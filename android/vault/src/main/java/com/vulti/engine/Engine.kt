@@ -1,0 +1,547 @@
+// docs/APP-PROTOCOL.md v2 for a phone: setup as guest (device 2 or 3), and
+// unlock in both roles (guest: scan another device's QR; host: show the QR).
+// A successful unlock leaves BOTH devices unlocked and returns the open link.
+// Plain Kotlin: no Android imports, so the same code runs in the app and in
+// the desktop loopback test (android/engine-test).
+//
+// Threading: setup(), join() and host() block and must run on a worker
+// thread. decide() and cancel() may be called from any thread (the UI).
+package com.vulti.engine
+
+import uniffi.vulti_ffi.*
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.SocketTimeoutException
+import java.util.concurrent.LinkedBlockingQueue
+import kotlin.concurrent.thread
+
+/** Where a phone is in setup after it scanned the Mac's QR. */
+enum class Stage {
+    /** Paired as the first phone; the Mac waits for the second phone to scan. */
+    WAITING_FOR_OTHER_PHONE,
+    /** All three devices are connected; keys are being generated. */
+    CREATING_VAULT,
+}
+
+/** Progress callbacks, called on the engine's worker thread. */
+interface EngineListener {
+    fun onStage(stage: Stage) {}
+    /** Guest: connecting to the device that showed the QR ("Finding <device>"). */
+    fun onFinding(device: String) {}
+    /** Guest: ask "Unlock with <name>?" (with biometrics) and answer with decide(). */
+    fun onAsk(peerName: String) {}
+    /** Host: show this QR until a guest connects. */
+    fun onQr(qr: String) {}
+    /** Host: a guest connected; waiting for its user. */
+    fun onGuestConnected() {}
+}
+
+sealed class Outcome {
+    data class SetupDone(val deviceId: Int) : Outcome()
+    /** Both devices are unlocked. The link is not started: add listeners, then call link.start(). */
+    class Unlocked(val vault: VaultSession, val link: Link) : Outcome() {
+        override fun toString() = "Unlocked(linked to ${link.peerName}, ${vault.contents.entries.size} entries)"
+    }
+    object Denied : Outcome() { override fun toString() = "Denied" }
+    object Cancelled : Outcome() { override fun toString() = "Cancelled" }
+    data class Failed(val reason: String) : Outcome()
+}
+
+class EngineConfig(
+    /** How long to wait for the host's reply to `hello`, and for a guest's `hello`. */
+    val helloTimeoutMs: Int = 15_000,
+    val pingMs: Long = 20_000,
+    val deadMs: Long = 50_000,
+    /** Host: interface to listen on; null = all (the app). Tests use loopback. */
+    val bindAddress: InetAddress? = null,
+)
+
+private class CancelledException : ProtocolException("cancelled")
+private class DeniedException : ProtocolException("denied")
+
+class Engine(
+    private val identity: IdentityKeyProvider,
+    private val store: VaultStore,
+    private val finder: HubFinder,
+    private val advertiser: Advertiser,
+    /** This device's user-visible name, sent as `name`. */
+    private val myName: String,
+    private val listener: EngineListener,
+    private val config: EngineConfig = EngineConfig(),
+) {
+    private class Decision(val ok: Boolean)
+    private object Cancel
+    private class Accepted(val conn: FrameConnection, val session: SecureSession)
+    private class HostFailed(val reason: String)
+
+    @Volatile private var run: Run? = null
+
+    /** Answer the current question (unlock approved after biometrics, or not). */
+    fun decide(ok: Boolean) { run?.events?.put(Decision(ok)) }
+
+    /** Abort whatever is running; the other side gets an `error`. */
+    fun cancel() { run?.cancel() }
+
+    fun setup(qr: String): Outcome = exec { it.setup(qr) }
+
+    /** Guest: scanned another device's unlock QR. */
+    fun join(qr: String): Outcome = exec { it.join(qr) }
+
+    /** Host: show a QR (via onQr) and wait for a guest. Ask for biometrics BEFORE calling this. */
+    fun host(): Outcome = exec { it.host() }
+
+    private fun exec(body: (Run) -> Outcome): Outcome {
+        val r = Run()
+        synchronized(this) {
+            check(run == null) { "already running" }
+            run = r
+        }
+        var keepOpen = false
+        return try {
+            body(r).also { keepOpen = it is Outcome.Unlocked }
+        } catch (e: CancelledException) {
+            r.fail("cancelled")
+            Outcome.Cancelled
+        } catch (e: DeniedException) {
+            Outcome.Denied
+        } catch (e: RemoteError) {
+            Outcome.Failed(e.reason)
+        } catch (e: Throwable) {
+            val reason = describe(e)
+            r.fail(reason)
+            Outcome.Failed(reason)
+        } finally {
+            if (!keepOpen) r.closeAll()
+            run = null
+        }
+    }
+
+    private fun describe(e: Throwable): String = when (e) {
+        is VultiException.UnknownDevice -> "unknown device"
+        is VultiException.HandshakeFailed -> "handshake failed"
+        is VultiException -> e.message ?: e::class.java.simpleName
+        is ProtocolException -> e.message ?: "protocol error"
+        is java.io.IOException -> "network: ${e.message ?: e::class.java.simpleName}"
+        else -> e.message ?: e::class.java.simpleName
+    }
+
+    private inner class Run {
+        val events = LinkedBlockingQueue<Any>()
+        /** Inner messages decrypted while waiting for a user decision. */
+        private val pending = ArrayDeque<JsonObject>()
+        @Volatile private var conn: FrameConnection? = null
+        @Volatile private var channel: Channel? = null
+        @Volatile private var server: ServerSocket? = null
+        @Volatile private var advertising = false
+        @Volatile private var cancelled = false
+        private var hostName = ""
+
+        fun cancel() {
+            cancelled = true
+            events.put(Cancel)
+            // Before a session is open the worker may be blocked in network calls.
+            if (channel == null) conn?.close()
+        }
+
+        fun closeAll() {
+            conn?.close()
+            stopHosting()
+        }
+
+        fun stopHosting() {
+            try { server?.close() } catch (_: Exception) {}
+            if (advertising) { advertising = false; try { advertiser.stop() } catch (_: Exception) {} }
+        }
+
+        /** Best effort: tell the other side, then close. */
+        fun fail(reason: String) {
+            val c = conn ?: return
+            try {
+                val ch = channel
+                if (ch != null) ch.send(mapOf("t" to "error", "reason" to reason))
+                else c.send(mapOf("t" to "error", "reason" to reason))
+            } catch (_: Exception) {}
+            c.close()
+        }
+
+        private fun checkCancelled() { if (cancelled) throw CancelledException() }
+
+        // --------------------------------------------------- guest: open a session
+
+        /** Find the host that owns this QR's session id and open the session. */
+        fun open(qr: String, purpose: SessionPurpose, allowedPeers: List<ByteArray>?): Channel {
+            val offer = try { readOffer(qr) } catch (e: VultiException) { throw ProtocolException("not a Vulti code") }
+            if (offer.purpose != purpose) throw ProtocolException("wrong code type")
+            val sid = hex(offer.sessionId)
+            val candidates = finder.find()
+            checkCancelled()
+            if (candidates.isEmpty()) throw ProtocolException("no hub found")
+            var last: Exception = ProtocolException("no hub found")
+            for (candidate in candidates) {
+                checkCancelled()
+                // A fresh responder per attempt: complete() can only run once.
+                val responder = SessionResponder(qr, identity, allowedPeers)
+                val c = try {
+                    FrameConnection.connect(candidate.address)
+                } catch (e: Exception) {
+                    last = e; continue
+                }
+                conn = c
+                try {
+                    c.setReadTimeout(config.helloTimeoutMs)
+                    c.send(mapOf("t" to "hello", "sid" to sid, "response" to B64.encode(responder.response())))
+                    while (true) {
+                        val reply = c.receive()
+                        when (reply.type) {
+                            "finish" -> {
+                                val session = responder.complete(reply.bytes("finish"))
+                                c.setReadTimeout(0)
+                                hostName = candidate.name
+                                val ch = Channel(c, session, events)
+                                channel = ch
+                                ch.startReader()
+                                return ch
+                            }
+                            "error" -> throw RemoteError(reply["reason"] as? String ?: "")
+                            else -> {} // unknown t: ignore
+                        }
+                    }
+                } catch (e: Exception) {
+                    c.close()
+                    conn = null
+                    checkCancelled()
+                    if (e is VultiException) throw e // the host owning this sid failed verification
+                    last = if (e is SocketTimeoutException) ProtocolException("hub did not answer") else e
+                }
+            }
+            throw last
+        }
+
+        /** Next inner message, in order. */
+        fun next(): JsonObject {
+            pending.removeFirstOrNull()?.let { return it }
+            while (true) {
+                when (val e = events.take()) {
+                    is Channel.Frame -> channel!!.unwrap(e.frame)?.let { return it }
+                    is Channel.Closed -> closed(e.error)
+                    Cancel -> throw CancelledException()
+                    else -> {} // stale tap
+                }
+            }
+        }
+
+        private fun closed(e: Throwable): Nothing {
+            checkCancelled()
+            throw if (isEof(e)) ProtocolException("connection closed") else e
+        }
+
+        /** Wait for the user; messages that arrive meanwhile are kept in order. */
+        fun awaitDecision(): Boolean {
+            while (true) {
+                when (val e = events.take()) {
+                    is Decision -> return e.ok
+                    is Channel.Frame -> channel!!.unwrap(e.frame)?.let { pending.addLast(it) }
+                    is Channel.Closed -> closed(e.error)
+                    Cancel -> throw CancelledException()
+                }
+            }
+        }
+
+        fun send(m: JsonObject) = channel!!.send(m)
+
+        // ------------------------------------------------------------------ setup
+
+        fun setup(qr: String): Outcome {
+            if (store.load() != null) throw ProtocolException("already set up")
+            val hub = open(qr, SessionPurpose.PAIR, null)
+            val hubSession = hub.session
+            // v2: nothing to confirm; a new vault is set up in private.
+            send(mapOf("t" to "confirmed"))
+
+            val s = SetupState()
+            pump(s) { s.myId != 0 }
+            val me = s.myId
+            val peerId = 5 - me
+            pump(s) { s.roster != null }
+            val roster = s.roster!!
+            if (!roster.getValue(me).contentEquals(identity.publicKey())) throw ProtocolException("roster has the wrong key for this device")
+            if (!roster.getValue(1).contentEquals(hubSession.peerIdentity())) throw ProtocolException("roster has the wrong hub key")
+            if (roster.values.map { hex(it) }.toSet().size != 3) throw ProtocolException("roster keys are not distinct")
+
+            // Peer link 2 <-> 3, relayed by the Mac (steps 5-7).
+            val peer: SecureSession
+            if (me == 2) {
+                val initiator = SessionInitiator(SessionPurpose.PAIR, identity)
+                relay(peerId, mapOf("t" to "peer_offer", "qr" to initiator.qr()))
+                val response = takePeer(s, "peer_response").bytes("response")
+                val result = initiator.finish(response, listOf(roster.getValue(3)))
+                peer = result.session
+                relay(peerId, mapOf("t" to "peer_finish", "finish" to B64.encode(result.finishMessage)))
+            } else {
+                val peerQr = takePeer(s, "peer_offer").str("qr")
+                val info = readOffer(peerQr)
+                if (info.purpose != SessionPurpose.PAIR || !info.identity.contentEquals(roster.getValue(2))) {
+                    throw ProtocolException("peer offer is not from device 2")
+                }
+                val responder = SessionResponder(peerQr, identity, listOf(roster.getValue(2)))
+                relay(peerId, mapOf("t" to "peer_response", "response" to B64.encode(responder.response())))
+                peer = responder.complete(takePeer(s, "peer_finish").bytes("finish"))
+            }
+            if (!peer.peerIdentity().contentEquals(roster.getValue(peerId))) throw ProtocolException("peer identity mismatch")
+            s.peer = peer
+            s.peerInbox.toList().also { s.peerInbox.clear() }.forEach { s.handlePeer(it) }
+
+            // Key generation (steps 8-10).
+            val dkg = SetupSession(me.toUByte(), s.setupId!!)
+            val myDealing = dkg.dealing()
+            send(mapOf("t" to "dealing", "dealing" to B64.encode(myDealing)))
+            pump(s) { s.dealings != null }
+            val dealings = s.dealings!!
+            if (!dealings.getValue(me).contentEquals(myDealing)) throw ProtocolException("hub changed this device's dealing")
+
+            send(mapOf("t" to "share", "from" to me, "share" to B64.encode(dkg.shareFor(1u))))
+            val toPeer = mapOf("t" to "share", "from" to me, "share" to B64.encode(dkg.shareFor(peerId.toUByte())))
+            relay(peerId, mapOf("t" to "peer", "c" to B64.encode(peer.seal(Json.write(toPeer).toByteArray(Charsets.UTF_8)))))
+            pump(s) { s.hubShare != null && s.peerShare != null }
+
+            val shares = mapOf<UByte, ByteArray>(
+                1u.toUByte() to s.hubShare!!,
+                peerId.toUByte() to s.peerShare!!,
+                me.toUByte() to dkg.shareFor(me.toUByte()),
+            )
+            val keyShare = dkg.finalize(listOf(1, 2, 3).map { dealings.getValue(it) }, shares)
+            if (keyShare.deviceId().toInt() != me) throw ProtocolException("key share has the wrong id")
+            sendVaultKey(keyShare)
+
+            // Vault (steps 11-12).
+            pump(s) { s.vault != null }
+            val vaultBytes = s.vault!!
+            Vault.fromBytes(vaultBytes).unlockChallenge() // parses and is usable
+            pump(s) { s.done }
+
+            store.saveSetup(VaultState(me, roster, vaultBytes, VaultLog().toBytes()), keyShare.toBytes())
+            conn?.close()
+            return Outcome.SetupDone(me)
+        }
+
+        private fun sendVaultKey(keyShare: KeyShare) =
+            send(mapOf("t" to "ready", "vault_key" to B64.encode(keyShare.vaultPublicKey())))
+
+        private inner class SetupState {
+            var myId = 0
+            var setupId: ByteArray? = null
+            var roster: Map<Int, ByteArray>? = null
+            var dealings: Map<Int, ByteArray>? = null
+            var hubShare: ByteArray? = null
+            var peerShare: ByteArray? = null
+            var vault: ByteArray? = null
+            var done = false
+            var peer: SecureSession? = null
+            /** Relayed link-handshake messages (`m` objects) not yet consumed. */
+            val peerInbox = ArrayDeque<JsonObject>()
+
+            val peerId get() = 5 - myId
+
+            fun handle(m: JsonObject) {
+                when (m.type) {
+                    "assigned" -> {
+                        if (myId != 0) throw ProtocolException("assigned twice")
+                        val id = m.int("device_id")
+                        if (id != 2 && id != 3) throw ProtocolException("bad device id $id")
+                        val sid = m.bytes("setup_id")
+                        if (sid.size != 16) throw ProtocolException("bad setup id")
+                        myId = id; setupId = sid
+                        listener.onStage(if (id == 2) Stage.WAITING_FOR_OTHER_PHONE else Stage.CREATING_VAULT)
+                    }
+                    "roster" -> {
+                        if (myId == 0) throw ProtocolException("roster before assigned")
+                        roster = idMap(m.obj("devices")).onEach { (_, k) ->
+                            if (k.size != 65 || k[0] != 4.toByte()) throw ProtocolException("bad identity key")
+                        }
+                        listener.onStage(Stage.CREATING_VAULT)
+                    }
+                    "relay" -> {
+                        if (roster == null) throw ProtocolException("relay before roster")
+                        if (m.int("from") != peerId) throw ProtocolException("relay from unexpected device")
+                        handlePeer(m.obj("m"))
+                    }
+                    "dealings" -> { if (dealings != null) throw ProtocolException("dealings twice"); dealings = idMap(m.obj("dealings")) }
+                    "share" -> {
+                        if (m.int("from") != 1) throw ProtocolException("hub share has wrong sender")
+                        if (hubShare != null) throw ProtocolException("hub share twice")
+                        hubShare = m.bytes("share")
+                    }
+                    "vault" -> vault = m.bytes("vault")
+                    "done" -> {
+                        if (vault == null) throw ProtocolException("done before vault")
+                        done = true
+                    }
+                    else -> {} // ignore unknown
+                }
+            }
+
+            fun handlePeer(m: JsonObject) {
+                val link = peer
+                if (m.type == "peer" && link != null) {
+                    val inner = Json.parseObject(String(link.open(m.bytes("c")), Charsets.UTF_8))
+                    when (inner.type) {
+                        "share" -> {
+                            if (inner.int("from") != peerId) throw ProtocolException("peer share has wrong sender")
+                            if (peerShare != null) throw ProtocolException("peer share twice")
+                            peerShare = inner.bytes("share")
+                        }
+                        "error" -> throw RemoteError("peer: " + (inner["reason"] as? String ?: ""))
+                        else -> {}
+                    }
+                } else if (m.type == "error") {
+                    throw RemoteError("peer: " + (m["reason"] as? String ?: ""))
+                } else {
+                    peerInbox.addLast(m)
+                }
+            }
+        }
+
+        private fun pump(s: SetupState, until: () -> Boolean) {
+            while (!until()) s.handle(next())
+        }
+
+        private fun takePeer(s: SetupState, type: String): JsonObject {
+            while (true) {
+                val i = s.peerInbox.indexOfFirst { it.type == type }
+                if (i >= 0) return s.peerInbox.removeAt(i)
+                s.handle(next())
+            }
+        }
+
+        private fun relay(to: Int, m: JsonObject) = send(mapOf("t" to "relay", "to" to to, "m" to m))
+
+        private fun idMap(o: JsonObject): Map<Int, ByteArray> {
+            if (o.keys != setOf("1", "2", "3")) throw ProtocolException("expected ids 1, 2, 3")
+            return o.keys.associate { it.toInt() to o.bytes(it) }
+        }
+
+        // ----------------------------------------------------------- unlock: guest
+
+        fun join(qr: String): Outcome {
+            val state = store.load() ?: throw ProtocolException("no vault")
+            val offer = try { readOffer(qr) } catch (e: VultiException) { throw ProtocolException("not a Vulti code") }
+            if (offer.purpose != SessionPurpose.UNLOCK) throw ProtocolException("not an unlock code")
+            val peerId = state.idOf(offer.identity)
+            if (peerId == null || peerId == state.deviceId) throw ProtocolException("unknown device")
+            listener.onFinding(roleName(peerId))
+            val ch = open(qr, SessionPurpose.UNLOCK, state.others())
+            if (!ch.session.peerIdentity().contentEquals(offer.identity)) throw ProtocolException("unknown device")
+
+            var request: JsonObject
+            do { request = next() } while (request.type != "unlock_request")
+            val challenge = request.bytes("challenge")
+            val vault = Vault.fromBytes(state.vault)
+            if (!challenge.contentEquals(vault.unlockChallenge())) throw ProtocolException("challenge does not match this vault")
+            val peerName = (request["name"] as? String)?.takeIf { it.isNotBlank() } ?: roleName(peerId)
+
+            listener.onAsk(peerName)
+            if (!awaitDecision()) {
+                send(mapOf("t" to "denied"))
+                conn?.close()
+                throw DeniedException()
+            }
+            val share = KeyShare.fromBytes(store.loadKeyShare())
+            val mine = share.partialUnlock(challenge)
+            send(mapOf("t" to "partial", "partial" to B64.encode(mine), "name" to myName))
+
+            var reply: JsonObject
+            do { reply = next() } while (reply.type != "partial" && reply.type != "denied")
+            if (reply.type == "denied") throw DeniedException()
+            val unlocked = vault.unlock(share.publicShares(), listOf(mine, reply.bytes("partial")))
+            return finishUnlock(state, vault, unlocked, ch, peerName) {}
+        }
+
+        // ------------------------------------------------------------ unlock: host
+
+        fun host(): Outcome {
+            val state = store.load() ?: throw ProtocolException("no vault")
+            val others = state.others()
+            val initiator = SessionInitiator(SessionPurpose.UNLOCK, identity)
+            val sid = hex(readOffer(initiator.qr()).sessionId)
+            val srv = ServerSocket(0, 8, config.bindAddress)
+            server = srv
+            advertiser.start(myName, srv.localPort)
+            advertising = true
+            var taken = false
+            val takenLock = Any()
+            thread(name = "vulti-accept", isDaemon = true) {
+                while (!srv.isClosed) {
+                    val socket = try { srv.accept() } catch (_: Exception) { break }
+                    socket.tcpNoDelay = true
+                    thread(name = "vulti-hello", isDaemon = true) {
+                        val c = FrameConnection(socket)
+                        try {
+                            c.setReadTimeout(config.helloTimeoutMs)
+                            val hello = c.receive()
+                            val mine = hello.type == "hello" && hello["sid"] == sid &&
+                                synchronized(takenLock) { if (taken) false else { taken = true; true } }
+                            if (!mine) {
+                                c.send(mapOf("t" to "error", "reason" to "unknown session")); c.close()
+                                return@thread
+                            }
+                            val result = try {
+                                initiator.finish(hello.bytes("response"), others)
+                            } catch (e: VultiException) {
+                                c.send(mapOf("t" to "error", "reason" to "unknown device")); c.close()
+                                events.put(HostFailed(if (e is VultiException.UnknownDevice) "unknown device" else describe(e)))
+                                return@thread
+                            }
+                            c.send(mapOf("t" to "finish", "finish" to B64.encode(result.finishMessage)))
+                            c.setReadTimeout(0)
+                            events.put(Accepted(c, result.session))
+                        } catch (_: Exception) {
+                            c.close()
+                        }
+                    }
+                }
+            }
+            listener.onQr(initiator.qr())
+
+            val accepted: Accepted
+            while (true) {
+                when (val e = events.take()) {
+                    is Accepted -> { accepted = e; break }
+                    is HostFailed -> throw ProtocolException(e.reason)
+                    Cancel -> throw CancelledException()
+                    else -> {}
+                }
+            }
+            conn = accepted.conn
+            val ch = Channel(accepted.conn, accepted.session, events)
+            channel = ch
+            ch.startReader()
+            val peerId = state.idOf(accepted.session.peerIdentity())
+            if (peerId == null || peerId == state.deviceId) throw ProtocolException("unknown device")
+            listener.onGuestConnected()
+
+            val vault = Vault.fromBytes(state.vault)
+            val challenge = vault.unlockChallenge()
+            send(mapOf("t" to "unlock_request", "challenge" to B64.encode(challenge), "name" to myName))
+            var answer: JsonObject
+            do { answer = next() } while (answer.type != "partial" && answer.type != "denied")
+            if (answer.type == "denied") throw DeniedException()
+            val peerName = (answer["name"] as? String)?.takeIf { it.isNotBlank() } ?: roleName(peerId)
+            val share = KeyShare.fromBytes(store.loadKeyShare())
+            val mine = share.partialUnlock(challenge)
+            // Verifies the guest's partial before ours leaves this device.
+            val unlocked = vault.unlock(share.publicShares(), listOf(mine, answer.bytes("partial")))
+            send(mapOf("t" to "partial", "partial" to B64.encode(mine)))
+            return finishUnlock(state, vault, unlocked, ch, peerName) { stopHosting() }
+        }
+
+        private fun finishUnlock(
+            state: VaultState, vault: Vault, unlocked: UnlockedVault, ch: Channel, peerName: String, onEnd: () -> Unit,
+        ): Outcome {
+            // Re-read the log: a locked save may have landed while the user was deciding.
+            val log = VaultLog.fromBytes((store.load() ?: state).log)
+            val session = VaultSession(vault, log, unlocked, store)
+            val link = Link(ch, events, peerName, session, config.pingMs, config.deadMs, onEnd)
+            return Outcome.Unlocked(session, link)
+        }
+    }
+}

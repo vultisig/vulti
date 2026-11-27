@@ -1,0 +1,162 @@
+// The quick tier on one device (APP-UI.md "Locked home"; SPEC.md 6.7): Get
+// one site, locked Add, and the rebuild after every unlock / reconcile.
+// Plain Kotlin; the device key comes from the app (AndroidKeyStore) or a test.
+//
+// Approval rules enforced here, on top of whatever the key enforces:
+// - lookup() and saveLocked() each need their own approved() call (one
+//   approval = one key operation = one site).
+// - rebuild runs only within [authWindowMs] of the last approval, because the
+//   key can only be used then; otherwise the store stays "dirty" and is rebuilt
+//   at the next approval or the next unlock.
+package com.vulti.engine
+
+import uniffi.vulti_ffi.*
+
+class NotApprovedException : ProtocolException("not approved")
+
+/** "https://Login.Bank.com:443/x" -> "login.bank.com", or null if it is not a valid site. */
+fun siteToHost(input: String): String? {
+    var s = input.trim()
+    val scheme = s.indexOf("://")
+    if (scheme >= 0) s = s.substring(scheme + 3)
+    s = s.takeWhile { it != '/' && it != '?' && it != '#' }
+    s = s.substringAfterLast('@')
+    s = if (s.startsWith("[")) {
+        s.substringBefore(']') + "]"
+    } else if (s.count { it == ':' } == 1) {
+        s.substringBefore(':')
+    } else s
+    s = s.lowercase().trimEnd('.')
+    if (s.isEmpty()) return null
+    return try { normalizeHost(s); s } catch (e: VultiException) { null }
+}
+
+/** Registrable domain, or null for an invalid host. */
+fun siteKey(host: String): String? = try { normalizeHost(host) } catch (e: VultiException) { null }
+
+/** A key that allows at most [uses] operations. */
+private class Limited(private val inner: DeviceKeyProvider, private var uses: Int) : DeviceKeyProvider {
+    override fun ecdh(peerPublicKey: ByteArray): ByteArray {
+        synchronized(this) {
+            if (uses <= 0) throw VultiException.DeviceKey("one operation per approval")
+            uses--
+        }
+        return inner.ecdh(peerPublicKey)
+    }
+}
+
+class QuickTier(
+    private val store: VaultStore,
+    private val key: DeviceKeyProvider,
+    /** How long after an approval the key can be used (the keystore's validity window). */
+    private val authWindowMs: Long,
+    private val clockMs: () -> Long = System::currentTimeMillis,
+    private val clockS: () -> Long = ::nowSeconds,
+) {
+    private var approvedAt = 0L
+    private var approvalUnused = false
+    /** What the store was last built from during this unlock; null = not built since unlock. */
+    private var built: List<Triple<String, String, String>>? = null
+    /** Entries waiting for a rebuild; null = nothing to do. */
+    private var wanted: List<Entry>? = null
+
+    /** Stats for tests: number of rebuilds done. */
+    @Volatile var rebuilds = 0
+        private set
+
+    val isDirty: Boolean @Synchronized get() = wanted != null
+
+    /** The user just passed biometrics / device credential. */
+    @Synchronized
+    fun approved() {
+        approvedAt = clockMs()
+        approvalUnused = true
+    }
+
+    private fun takeApproval() {
+        if (!approvalUnused || clockMs() - approvedAt > authWindowMs) throw NotApprovedException()
+        approvalUnused = false
+    }
+
+    private fun loadStore(): QuickStore = store.loadQuick()?.let { QuickStore.fromBytes(it) } ?: QuickStore()
+
+    /** Get: one site, one approval, one key operation. Empty = "None found". */
+    fun lookup(site: String): List<Credential> {
+        val host = siteToHost(site) ?: return emptyList()
+        synchronized(this) { takeApproval() }
+        return loadStore().get(Limited(key, 1), host)
+    }
+
+    /**
+     * Locked Add: a proposal in the vault log (joins the vault at the next
+     * unlock) and an upsert into this device's quick store, so Get finds it here
+     * straight away. One approval.
+     */
+    fun saveLocked(site: String, username: String, password: String): Entry {
+        val host = siteToHost(site) ?: throw ProtocolException("not a site")
+        if (password.isEmpty()) throw ProtocolException("empty password")
+        synchronized(this) { takeApproval() }
+        val state = store.load() ?: throw ProtocolException("no vault")
+        val vault = Vault.fromBytes(state.vault)
+        val log = VaultLog.fromBytes(state.log)
+        val t = clockS().toULong()
+        val entry = Entry(newEntryId(), host, username, password, "", true, t, t, false)
+        log.add(vault.sealEntry(entry))
+        store.saveLog(log.toBytes())
+        val quick = loadStore()
+        quick.upsert(Limited(key, 1), host, Credential(username, password))
+        store.saveQuick(quick.toBytes())
+        return entry
+    }
+
+    /** After every reconcile while unlocked: remember what the store should hold. */
+    @Synchronized
+    fun noteEntries(entries: List<Entry>) {
+        val target = signature(entries)
+        wanted = if (built == target) null else entries
+    }
+
+    /** Rebuild now if the store is dirty and an approval is recent enough. True if rebuilt. */
+    fun rebuildIfApproved(): Boolean {
+        val entries = synchronized(this) {
+            val w = wanted ?: return false
+            if (approvedAt == 0L || clockMs() - approvedAt > authWindowMs) return false
+            w
+        }
+        val sites = entries.filter { it.quick && !it.deleted && it.password.isNotEmpty() }
+            .mapNotNull { siteKey(it.host) }.toSet().size
+        val fresh = try {
+            QuickStore.rebuild(key, entries, decoysFor(sites).toUInt())
+        } catch (e: VultiException.DeviceKey) {
+            return false // window passed; stays dirty
+        }
+        store.saveQuick(fresh.toBytes())
+        synchronized(this) {
+            built = signature(entries)
+            if (wanted === entries) wanted = null
+            rebuilds++
+        }
+        return true
+    }
+
+    /** At lock: forget the entries. A dirty store keeps its last contents until the next unlock. */
+    @Synchronized
+    fun locked() {
+        wanted = null
+        built = null
+        approvalUnused = false
+    }
+
+    private fun signature(entries: List<Entry>) = entries
+        .filter { it.quick && !it.deleted && it.password.isNotEmpty() && siteKey(it.host) != null }
+        .map { Triple(siteKey(it.host)!!, it.username, it.password) }
+        .sortedWith(compareBy({ it.first }, { it.second }, { it.third }))
+
+    companion object {
+        /** Pad the slot count to a multiple of 16, with at least 4 decoys. */
+        fun decoysFor(sites: Int): Int {
+            val total = ((sites + 4 + 15) / 16) * 16
+            return total - sites
+        }
+    }
+}

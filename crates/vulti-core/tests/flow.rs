@@ -33,6 +33,7 @@ fn entry(host: &str) -> Entry {
         password: "correct horse".into(),
         notes: "recovery: 1234".into(),
         quick: true,
+        created_at: 1_800_000_000,
         updated_at: 1_800_000_000,
         deleted: false,
     }

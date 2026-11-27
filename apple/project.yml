@@ -1,0 +1,181 @@
+name: Vulti
+options:
+  bundleIdPrefix: com.vulti
+  deploymentTarget:
+    macOS: "14.0"
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: ""
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+
+# The generated bindings (../bindings/swift/vulti_ffi.swift) are referenced
+# in place, not copied, and the Rust core is linked from the xcframework
+# built by scripts/build-ios.sh.
+
+targets:
+  Vulti:
+    type: application
+    platform: macOS
+    sources:
+      - Shared
+      - Mac
+      - path: ../bindings/swift/vulti_ffi.swift
+        group: Bindings
+    dependencies:
+      - framework: ../bindings/ios/VultiFFI.xcframework
+        embed: false
+      # Chrome's native-messaging helper, in Contents/MacOS.
+      - target: VultiNativeHost
+        embed: true
+        codeSign: false
+        copy:
+          destination: executables
+    info:
+      path: Mac/Info.plist
+      properties:
+        CFBundleDisplayName: Vulti
+        LSApplicationCategoryType: public.app-category.utilities
+        NSLocalNetworkUsageDescription: Vulti talks to your phones on this network.
+        NSBonjourServices: [_vulti._tcp]
+        NSHumanReadableCopyright: ""
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vulti.mac
+        PRODUCT_NAME: Vulti
+        DEVELOPMENT_TEAM: VZ8YL6UYJY
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+
+  VultiPhone:
+    type: application
+    platform: iOS
+    sources:
+      - Shared
+      - path: Phone
+        excludes: ["*.entitlements"]
+      - path: ../bindings/swift/vulti_ffi.swift
+        group: Bindings
+    dependencies:
+      - framework: ../bindings/ios/VultiFFI.xcframework
+        embed: false
+      - target: VultiAutoFill
+    info:
+      path: Phone/Info.plist
+      properties:
+        VultiSharedKeychainGroup: $(AppIdentifierPrefix)com.vulti.shared
+        CFBundleDisplayName: Vulti
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSLocalNetworkUsageDescription: Vulti talks to your other devices on this network.
+        NSBonjourServices: [_vulti._tcp]
+        NSCameraUsageDescription: Vulti scans the code on your other device.
+        NSFaceIDUsageDescription: Vulti checks it is you before unlocking or showing a login.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vulti.phone
+        PRODUCT_NAME: VultiPhone
+        DEVELOPMENT_TEAM: VZ8YL6UYJY
+        CODE_SIGN_ENTITLEMENTS: Phone/VultiPhone.entitlements
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: NO
+
+  # AutoFill Credential Provider: Fill (Get flow) and, on iOS 26.2+, Save.
+  VultiAutoFill:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Shared/Core
+      - path: AutoFill
+        excludes: ["*.entitlements"]
+      - path: ../bindings/swift/vulti_ffi.swift
+        group: Bindings
+    dependencies:
+      - framework: ../bindings/ios/VultiFFI.xcframework
+        embed: false
+      - sdk: AuthenticationServices.framework
+    info:
+      path: AutoFill/Info.plist
+      properties:
+        CFBundleDisplayName: Vulti
+        NSFaceIDUsageDescription: Vulti checks it is you before filling a login.
+        VultiSharedKeychainGroup: $(AppIdentifierPrefix)com.vulti.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).CredentialProviderViewController
+          NSExtensionAttributes:
+            ASCredentialProviderExtensionCapabilities:
+              ProvidesPasswords: true
+              SupportsSavePasswordCredentials: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vulti.phone.autofill
+        PRODUCT_NAME: VultiAutoFill
+        DEVELOPMENT_TEAM: VZ8YL6UYJY
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: AutoFill/AutoFill.entitlements
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+
+  # Relays Chrome's native messages to the running app (bundled in Vulti.app).
+  VultiNativeHost:
+    type: tool
+    platform: macOS
+    sources:
+      - NativeHost
+    settings:
+      base:
+        PRODUCT_NAME: vulti-native-host
+        PRODUCT_BUNDLE_IDENTIFIER: com.vulti.native-host
+        DEVELOPMENT_TEAM: VZ8YL6UYJY
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: YES
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        SKIP_INSTALL: YES
+
+  # Loopback protocol test (hub + two companions in one process).
+  VultiHarness:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Shared/Core
+      - Harness
+      - path: ../bindings/swift/vulti_ffi.swift
+        group: Bindings
+    dependencies:
+      - framework: ../bindings/ios/VultiFFI.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_NAME: VultiHarness
+        PRODUCT_BUNDLE_IDENTIFIER: com.vulti.harness
+        CODE_SIGN_STYLE: Automatic
+
+schemes:
+  Vulti:
+    build:
+      targets:
+        Vulti: all
+    run:
+      config: Debug
+  VultiPhone:
+    build:
+      targets:
+        VultiPhone: all
+    run:
+      config: Debug
+  VultiHarness:
+    build:
+      targets:
+        VultiHarness: all
+    run:
+      config: Debug

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No compatibilityPackages: Chrome 135+ and current Chromium browsers call
+     the autofill framework natively once "Autofill using another service" is
+     chosen in the browser's settings. -->
+<autofill-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="com.vulti.app.MainActivity" />

@@ -131,6 +131,7 @@ impl State {
                     password: password.clone(),
                     notes: String::new(),
                     quick: true,
+                    created_at: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
                     updated_at: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
                     deleted: false,
                 };

@@ -586,7 +586,17 @@ RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_open_entry(uint64_t ptr, Rus
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_RECONCILE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_RECONCILE
-RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_reconcile(uint64_t ptr, uint64_t vault, uint64_t log, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_reconcile(uint64_t ptr, uint64_t vault, uint64_t log, uint64_t now, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_RESOLVE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_RESOLVE
+void uniffi_vulti_ffi_fn_method_unlockedvault_resolve(uint64_t ptr, uint64_t vault, uint64_t log, RustBuffer record, RustBuffer resolution, uint64_t now, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_SEAL_ENTRY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_SEAL_ENTRY
+RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_seal_entry(uint64_t ptr, uint64_t vault, RustBuffer entry, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_VAULT
@@ -678,6 +688,11 @@ RustBuffer uniffi_vulti_ffi_fn_method_vaultlog_summary(uint64_t ptr, RustCallSta
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_VAULTLOG_TO_BYTES
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_VAULTLOG_TO_BYTES
 RustBuffer uniffi_vulti_ffi_fn_method_vaultlog_to_bytes(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CREATE_VAULT_UNLOCKED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CREATE_VAULT_UNLOCKED
+RustBuffer uniffi_vulti_ffi_fn_func_create_vault_unlocked(uint64_t share, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_HOST
@@ -960,6 +975,12 @@ void ffi_vulti_ffi_rust_future_free_void(uint64_t handle
 void ffi_vulti_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CREATE_VAULT_UNLOCKED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CREATE_VAULT_UNLOCKED
+uint16_t uniffi_vulti_ffi_checksum_func_create_vault_unlocked(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_HOST
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_HOST
 uint16_t uniffi_vulti_ffi_checksum_func_normalize_host(void
@@ -1167,6 +1188,18 @@ uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_open_entry(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_RECONCILE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_RECONCILE
 uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_reconcile(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_RESOLVE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_RESOLVE
+uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_resolve(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_SEAL_ENTRY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_SEAL_ENTRY
+uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_seal_entry(void
     
 );
 #endif

@@ -1,0 +1,161 @@
+// End-to-end check of the Kotlin bindings on the desktop JVM. The key classes
+// use the same java.security APIs Android does; production swaps the
+// in-memory keys for AndroidKeyStore keys.
+import uniffi.vulti_ffi.*
+import java.math.BigInteger
+import java.security.AlgorithmParameters
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
+import java.security.spec.ECPoint
+import java.security.spec.ECPublicKeySpec
+import javax.crypto.KeyAgreement
+import kotlin.system.exitProcess
+
+val p256: ECParameterSpec = AlgorithmParameters.getInstance("EC")
+    .apply { init(ECGenParameterSpec("secp256r1")) }
+    .getParameterSpec(ECParameterSpec::class.java)
+
+fun newKeyPair() = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+
+fun fixed32(n: BigInteger): ByteArray {
+    val raw = n.toByteArray()
+    return ByteArray(32).also { out ->
+        val take = minOf(raw.size, 32)
+        raw.copyInto(out, 32 - take, raw.size - take, raw.size)
+    }
+}
+
+fun toX963(key: ECPublicKey) = byteArrayOf(4) + fixed32(key.w.affineX) + fixed32(key.w.affineY)
+
+fun fromX963(bytes: ByteArray): java.security.PublicKey {
+    require(bytes.size == 65 && bytes[0] == 4.toByte())
+    val point = ECPoint(BigInteger(1, bytes.copyOfRange(1, 33)), BigInteger(1, bytes.copyOfRange(33, 65)))
+    return KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(point, p256))
+}
+
+class SoftwareKey : DeviceKeyProvider {
+    private val pair = newKeyPair()
+    var uses = 0
+    override fun ecdh(peerPublicKey: ByteArray): ByteArray {
+        uses++
+        return KeyAgreement.getInstance("ECDH").run {
+            init(pair.private)
+            doPhase(fromX963(peerPublicKey), true)
+            generateSecret()
+        }
+    }
+}
+
+class CancelledKey : DeviceKeyProvider {
+    override fun ecdh(peerPublicKey: ByteArray): ByteArray = throw VultiException.DeviceKey("user cancelled")
+}
+
+class SoftwareIdentity : IdentityKeyProvider {
+    private val pair = newKeyPair()
+    override fun publicKey() = toX963(pair.public as ECPublicKey)
+    override fun sign(message: ByteArray): ByteArray =
+        Signature.getInstance("SHA256withECDSA").run { initSign(pair.private); update(message); sign() }
+}
+
+fun check(ok: Boolean, what: String) {
+    println((if (ok) "ok    " else "FAIL  ") + what)
+    if (!ok) exitProcess(1)
+}
+
+inline fun <reified T : Throwable> throws(block: () -> Unit): Boolean =
+    try { block(); false } catch (e: Throwable) { e is T }
+
+fun main() {
+    val ids = listOf<UByte>(1u, 2u, 3u)
+
+    // --- setup ---
+    val context = "pairing-session-42".toByteArray()
+    val sessions = ids.map { SetupSession(it, context) }
+    val dealings = sessions.map { it.dealing() }
+    val shares = ids.map { me ->
+        val mine = ids.zip(sessions).associate { (dealer, s) -> dealer to s.shareFor(me) }
+        sessions[me.toInt() - 1].finalize(dealings, mine)
+    }
+    check(shares[0].vaultPublicKey().contentEquals(shares[2].vaultPublicKey()), "three devices agree on the vault key")
+
+    // --- full tier ---
+    val vault = Vault.fromBytes(Vault.create(shares[0]).toBytes())
+    val entry = Entry("e1", "bank.com", "alice", "hunter2", "pin 1234", true, 1_800_000_000uL, 1_800_000_000uL, false)
+    val sealed = vault.sealEntry(entry)
+    val challenge = vault.unlockChallenge()
+    fun unlock(a: KeyShare, b: KeyShare) =
+        vault.unlock(a.publicShares(), listOf(a.partialUnlock(challenge), b.partialUnlock(challenge)))
+    check(unlock(shares[0], shares[1]).openEntry(sealed) == entry, "two devices unlock and read the entry")
+    check(throws<VultiException.NotEnoughDevices> {
+        vault.unlock(shares[0].publicShares(), listOf(shares[0].partialUnlock(challenge)))
+    }, "one device alone is refused")
+
+    // --- reshare after losing device 3 ---
+    val participants = byteArrayOf(1, 2)
+    val oldPublic = shares[0].publicShares()
+    val re = listOf(shares[0], shares[1]).map { ReshareSession(it, participants) }
+    val reDealings = re.map { it.dealing() }
+    val fresh = ids.map { me ->
+        reshareFinalize(me, oldPublic, participants, reDealings,
+            mapOf<UByte, ByteArray>(1u.toUByte() to re[0].shareFor(me), 2u.toUByte() to re[1].shareFor(me)))
+    }
+    check(fresh[2].vaultPublicKey().contentEquals(shares[0].vaultPublicKey()) && fresh[2].epoch() == 1u,
+        "reshare keeps the vault key and advances the epoch")
+    check(unlock(fresh[0], fresh[2]).openEntry(sealed) == entry, "new device unlocks the old entry")
+    check(throws<VultiException.StaleShare> { unlock(fresh[0], shares[2]) }, "lost device's share is rejected as stale")
+
+    // --- quick tier through a JCA key ---
+    val key = SoftwareKey()
+    val store = QuickStore()
+    store.upsert(key, "login.bank.com", Credential("alice", "hunter2"))
+    check(store.get(key, "www.bank.com") == listOf(Credential("alice", "hunter2")), "quick lookup works through a Java ECDH key")
+    check(store.get(key, "other.org").isEmpty() && key.uses == 3, "unknown site returns nothing; one key use per operation")
+    check(store.get(SoftwareKey(), "bank.com").isEmpty(), "another device's key finds nothing")
+    check(throws<VultiException.DeviceKey> { store.get(CancelledKey(), "bank.com") }, "cancelled biometric surfaces as DeviceKey")
+
+    // --- pairing and sessions through JCA signing keys ---
+    val macId = SoftwareIdentity(); val phoneId = SoftwareIdentity(); val stranger = SoftwareIdentity()
+    val init = SessionInitiator(SessionPurpose.UNLOCK, macId)
+    val info = readOffer(init.qr())
+    check(info.purpose == SessionPurpose.UNLOCK && info.identity.contentEquals(macId.publicKey()), "phone reads the QR")
+    val resp = SessionResponder(init.qr(), phoneId, listOf(macId.publicKey()))
+    val done = init.finish(resp.response(), listOf(phoneId.publicKey()))
+    val phoneSide = resp.complete(done.finishMessage)
+    check(done.session.confirmationCode() == phoneSide.confirmationCode(), "both sides derive the same code (Java ECDSA signatures verify)")
+    val partial = done.session.open(phoneSide.seal(fresh[1].partialUnlock(challenge)))
+    val unlocked = vault.unlock(fresh[0].publicShares(), listOf(fresh[0].partialUnlock(challenge), partial))
+    check(unlocked.openEntry(sealed) == entry, "unlock using a partial sent over the session")
+    check(throws<VultiException.UnknownDevice> {
+        SessionResponder(SessionInitiator(SessionPurpose.UNLOCK, stranger).qr(), phoneId, listOf(macId.publicKey()))
+    }, "QR from an unpinned device is refused")
+
+    // --- sync and merge ---
+    fun login(id: String, host: String, pw: String, at: ULong, deleted: Boolean = false) =
+        Entry(id, host, if (deleted) "" else "alice", pw, "", true, at, at, deleted)
+    val macLog = VaultLog(); val phoneLog = VaultLog()
+    val now = 1000uL
+    macLog.add(unlocked.sealEntry(vault, login("aaa", "bank.com", "old-pw", 10uL)))
+    phoneLog.add(vault.sealEntry(login("zzz", "login.bank.com", "new-pw", 30uL)))
+    phoneLog.add(vault.sealEntry(login("yyy", "shop.example", "shop-pw", 31uL)))
+    phoneLog.add(vault.sealEntry(Entry("aaa", "", "", "", "", true, 99_999uL, 99_999uL, true)))
+    macLog.apply(vault, phoneLog.deltaFor(macLog.summary()))
+    val held = unlocked.reconcile(vault, macLog, now)
+    check(held.accepted == 1u && held.dropped == 1u && held.pending.size == 1 &&
+        held.entries.first { it.id == "aaa" }.password == "old-pw",
+        "locked saves: new login accepted, change held, delete dropped")
+    unlocked.resolve(vault, macLog, held.pending[0].record, SaveResolution.Update("aaa"), now)
+    val contents = unlocked.reconcile(vault, macLog, now)
+    check(contents.pending.isEmpty() && contents.entries.first { it.id == "aaa" }.let { it.password == "new-pw" && it.host == "bank.com" },
+        "confirming a held save updates only the password")
+    phoneLog.apply(vault, macLog.deltaFor(phoneLog.summary()))
+    macLog.apply(vault, phoneLog.deltaFor(macLog.summary()))
+    check(phoneLog.toBytes().contentEquals(macLog.toBytes()), "logs converge")
+    val rebuilt = QuickStore.rebuild(key, contents.entries, 2u)
+    check(rebuilt.count() == 4uL && rebuilt.get(key, "bank.com")[0].password == "new-pw", "quick store rebuilt from the vault")
+    check(normalizeHost("A.B.Bank.co.uk") == "bank.co.uk", "host normalisation matches the core")
+    println("all checks passed")
+}

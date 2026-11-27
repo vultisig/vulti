@@ -8,14 +8,22 @@
 //!   other devices. It cannot read them, so it cannot tell which entry a
 //!   record belongs to, and it cannot remove anything. Sync is a plain set
 //!   union and always converges.
-//! * **Unlocked (two devices)**: [`UnlockedVault::reconcile`] decrypts
-//!   everything, keeps the newest version of each entry, folds in logins that
-//!   were added while locked, and *retires* the superseded records.
+//! * **Unlocked (two devices)**: can write *authenticated* records (see
+//!   [`UnlockedVault::seal_entry`]), which are the only records that can edit
+//!   or delete an entry. [`UnlockedVault::reconcile`] decrypts everything,
+//!   keeps the newest authenticated version of each entry and *retires* the
+//!   superseded records.
+//!
+//! A record written while locked is only a **proposal**. If its site and
+//! username are new it becomes a new entry at the next unlock. If it would
+//! change an existing entry it is held as a [`PendingSave`] until the user,
+//! in an unlocked session, accepts or rejects it. So one device on its own,
+//! even a compromised one, can add logins but cannot change or delete what
+//! is already in the vault.
 //!
 //! A retirement is the record's hash signed with a key only an unlocked
 //! session has. Every device checks that signature before dropping a record,
-//! so one compromised or buggy device on its own can add junk but cannot
-//! delete or overwrite the vault on the others.
+//! so a single device cannot make the others discard records either.
 //!
 //! Wire protocol, run in both directions over a [`crate::pairing::Session`]:
 //! send [`VaultLog::summary`], receive the peer's [`VaultLog::delta_for`]
@@ -72,17 +80,44 @@ pub struct Applied {
     pub records_retired: usize,
 }
 
+/// A login saved by a single locked device that would change an existing
+/// entry. Nothing happens to the vault until it is resolved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingSave {
+    /// Identifies this proposal for [`UnlockedVault::resolve`].
+    pub record: String,
+    pub host: String,
+    pub username: String,
+    pub password: String,
+    /// When the saving device says it was saved (not trusted for ordering).
+    pub saved_at: u64,
+    /// Ids of the existing entries for the same site and username.
+    pub matches: Vec<String>,
+}
+
+/// What to do with a [`PendingSave`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Resolution {
+    /// Set the password of this existing entry to the saved one.
+    Update { entry_id: String },
+    /// Keep it as a separate new entry.
+    AddAsNew,
+    /// Discard it.
+    Reject,
+}
+
 /// Result of a reconcile.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Reconciled {
     /// Every live entry, newest version, sorted by host then username.
     pub entries: Vec<Entry>,
-    /// Records that could not be decrypted (junk or corruption). They have
-    /// been retired.
-    pub unreadable: usize,
-    /// Logins added while locked that were folded into an existing entry
-    /// for the same site and username.
-    pub merged: usize,
+    /// Locked saves waiting for the user to accept or reject.
+    pub pending: Vec<PendingSave>,
+    /// Locked saves for a new site and username that became entries now.
+    pub accepted: usize,
+    /// Records dropped: undecryptable, forged, or locked saves that are not
+    /// a valid login (for example an attempted delete).
+    pub dropped: usize,
 }
 
 impl VaultLog {
@@ -187,100 +222,191 @@ impl Version {
     }
 }
 
+/// Site + username, the identity of a login as a user sees it. `None` for
+/// entries that are not for a website (pure notes).
+fn login_key(entry: &Entry) -> Option<(String, String)> {
+    normalize_host(&entry.host).ok().map(|host| (host, entry.username.clone()))
+}
+
+/// The entry id given to a locked save when it is accepted. Derived from the
+/// proposal's record id, so two devices accepting the same proposal create
+/// the same entry, and so a locked device cannot choose an id that collides
+/// with an existing entry.
+fn accepted_id(record: &str) -> String {
+    let d = Sha256::new().chain_update(b"vulti/accepted/v1").chain_update(record.as_bytes()).finalize();
+    hex::encode(&d[..16])
+}
+
+struct Scan {
+    /// Newest authenticated version of each entry id.
+    winners: BTreeMap<String, Version>,
+    /// Valid proposals from locked devices.
+    proposals: Vec<Version>,
+    /// Records to retire.
+    drop: Vec<String>,
+    invalid: usize,
+}
+
 impl UnlockedVault {
+    fn scan(&self, log: &VaultLog) -> Scan {
+        let mut scan = Scan { winners: BTreeMap::new(), proposals: Vec::new(), drop: Vec::new(), invalid: 0 };
+        for (record, blob) in &log.records {
+            let opened = hex::decode(blob).map_err(|_| Error::Malformed).and_then(|b| self.open_record(&b));
+            let v = match opened {
+                Ok((entry, true)) => Version { record: record.clone(), entry },
+                // A locked device may only propose a login. Anything else it
+                // writes (a delete marker, an empty password) is dropped.
+                Ok((entry, false)) if !entry.deleted && !entry.password.is_empty() => {
+                    scan.proposals.push(Version { record: record.clone(), entry });
+                    continue;
+                }
+                _ => {
+                    scan.invalid += 1;
+                    scan.drop.push(record.clone());
+                    continue;
+                }
+            };
+            match scan.winners.get(&v.entry.id) {
+                Some(current) if current.rank() >= v.rank() => scan.drop.push(v.record),
+                _ => {
+                    if let Some(old) = scan.winners.insert(v.entry.id.clone(), v) {
+                        scan.drop.push(old.record);
+                    }
+                }
+            }
+        }
+        scan
+    }
+
+    fn write(
+        &self,
+        vault: &VaultPublic,
+        log: &mut VaultLog,
+        entry: &Entry,
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<()> {
+        log.add(&self.seal_entry(vault, entry, rng)?);
+        Ok(())
+    }
+
     /// Read the whole vault and tidy the log. Run after every full unlock,
-    /// after syncing, and after every save or delete.
+    /// after syncing, and after every save, delete or [`Self::resolve`].
     ///
-    /// * Keeps the newest version of each entry and retires older ones.
-    /// * A login added while locked gets a fresh entry id, because the
-    ///   locked device could not see that the site already had an entry.
-    ///   Live entries for the same site and username are folded into the
-    ///   oldest one: the newest password wins; its id, host and notes stay.
-    /// * Deletion markers are kept, so a delete still beats an older edit
-    ///   that arrives later from a device that was offline.
+    /// * Authenticated records: the newest version of each entry wins, older
+    ///   ones are retired. Deletion markers are kept, so a delete still
+    ///   beats an older edit arriving later from a device that was offline.
+    /// * Locked saves for a site and username not yet in the vault become
+    ///   new entries, stamped with `now`.
+    /// * Locked saves that match an existing entry are returned as
+    ///   [`PendingSave`]s and left in the log, unless the entry already has
+    ///   that password, in which case they are dropped.
     ///
-    /// To save or edit: seal the entry with a new `updated_at`, `add` it,
-    /// reconcile. To delete: same, with `deleted = true`.
+    /// `now` is the current Unix time in seconds on this device.
+    ///
+    /// To save or edit while unlocked: [`Self::seal_entry`] with a new
+    /// `updated_at`, `add` it to the log, reconcile. To delete: the same
+    /// with `deleted = true`.
     pub fn reconcile(
         &self,
         vault: &VaultPublic,
         log: &mut VaultLog,
+        now: u64,
         rng: &mut impl CryptoRngCore,
     ) -> Result<Reconciled> {
-        let mut out = Reconciled::default();
+        let Scan { winners, proposals, mut drop, invalid } = self.scan(log);
+        let mut out = Reconciled { dropped: invalid, ..Default::default() };
+        let mut live: Vec<Entry> = winners.into_values().map(|v| v.entry).filter(|e| !e.deleted).collect();
 
-        // 1. Decrypt everything; group versions by entry id.
-        let mut by_entry: BTreeMap<String, Vec<Version>> = BTreeMap::new();
-        let mut drop_ids: Vec<String> = Vec::new();
-        for (record, blob) in &log.records {
-            let opened = hex::decode(blob).map_err(|_| Error::Malformed).and_then(|b| self.open_entry(&b));
-            match opened {
-                Ok(entry) => by_entry
-                    .entry(entry.id.clone())
-                    .or_default()
-                    .push(Version { record: record.clone(), entry }),
-                Err(_) => {
-                    out.unreadable += 1;
-                    drop_ids.push(record.clone());
+        // Group proposals by the login they are for. Proposals that are not
+        // for a website can't match anything and each stand alone.
+        let mut groups: BTreeMap<(String, String), Vec<Version>> = BTreeMap::new();
+        for (i, p) in proposals.into_iter().enumerate() {
+            let key = login_key(&p.entry).unwrap_or_else(|| (format!("\u{0}{i}"), String::new()));
+            groups.entry(key).or_default().push(p);
+        }
+        for (key, mut group) in groups {
+            let matches: Vec<&Entry> =
+                live.iter().filter(|e| login_key(e).as_ref() == Some(&key)).collect();
+            if matches.is_empty() {
+                // New login: accept the newest proposal, drop the rest.
+                group.sort_by(|a, b| a.rank().cmp(&b.rank()));
+                let chosen = group.last().expect("group is never empty");
+                let entry = Entry {
+                    id: accepted_id(&chosen.record),
+                    created_at: now,
+                    updated_at: now,
+                    ..chosen.entry.clone()
+                };
+                self.write(vault, log, &entry, rng)?;
+                out.accepted += 1;
+                drop.extend(group.into_iter().map(|v| v.record));
+                live.push(entry);
+                continue;
+            }
+            let ids: Vec<String> = matches.iter().map(|e| e.id.clone()).collect();
+            for p in group {
+                if matches.iter().any(|e| e.password == p.entry.password) {
+                    drop.push(p.record); // already the stored password
+                } else {
+                    out.pending.push(PendingSave {
+                        record: p.record,
+                        host: p.entry.host,
+                        username: p.entry.username,
+                        password: p.entry.password,
+                        saved_at: p.entry.updated_at,
+                        matches: ids.clone(),
+                    });
                 }
             }
         }
 
-        // 2. Newest version of each entry wins.
-        let mut winners: Vec<Version> = Vec::new();
-        for (_, mut versions) in by_entry {
-            versions.sort_by(|a, b| a.rank().cmp(&b.rank()));
-            let newest = versions.pop().expect("group is never empty");
-            drop_ids.extend(versions.into_iter().map(|v| v.record));
-            winners.push(newest);
-        }
-
-        // 3. Fold live entries for the same site + username into one.
-        let mut by_login: BTreeMap<(String, String), Vec<Version>> = BTreeMap::new();
-        let mut live: Vec<Entry> = Vec::new();
-        for v in winners {
-            if v.entry.deleted {
-                continue; // marker stays in the log, not in the result
-            }
-            match normalize_host(&v.entry.host) {
-                Ok(host) => by_login.entry((host, v.entry.username.clone())).or_default().push(v),
-                Err(_) => live.push(v.entry), // notes and other non-site entries
-            }
-        }
-        for (_, mut group) in by_login {
-            if group.len() == 1 {
-                live.push(group.pop().unwrap().entry);
-                continue;
-            }
-            group.sort_by(|a, b| a.rank().cmp(&b.rank()));
-            let newest = group.last().unwrap().entry.clone();
-            // The oldest entry is the one the user already had: keep its
-            // identity and its host (a browser save may carry a subdomain).
-            let oldest = &group.first().unwrap().entry;
-            let merged = Entry {
-                id: oldest.id.clone(),
-                host: oldest.host.clone(),
-                notes: group
-                    .iter()
-                    .rev()
-                    .map(|v| &v.entry.notes)
-                    .find(|n| !n.is_empty())
-                    .cloned()
-                    .unwrap_or_default(),
-                quick: group.iter().any(|v| v.entry.quick),
-                ..newest
-            };
-            out.merged += group.len() - 1;
-            drop_ids.extend(group.into_iter().map(|v| v.record));
-            log.add(&vault.seal_entry(&merged, rng)?);
-            live.push(merged);
-        }
-
-        for id in drop_ids {
+        for id in drop {
             log.retire(self, &id);
         }
         live.sort_by(|a, b| (&a.host, &a.username, &a.id).cmp(&(&b.host, &b.username, &b.id)));
+        out.pending.sort_by(|a, b| (&a.host, &a.username, a.saved_at, &a.record)
+            .cmp(&(&b.host, &b.username, b.saved_at, &b.record)));
         out.entries = live;
         Ok(out)
+    }
+
+    /// Accept or reject a [`PendingSave`]. Call [`Self::reconcile`] again
+    /// afterwards to get the updated entries.
+    pub fn resolve(
+        &self,
+        vault: &VaultPublic,
+        log: &mut VaultLog,
+        record: &str,
+        resolution: Resolution,
+        now: u64,
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<()> {
+        let scan = self.scan(log);
+        let proposal = scan.proposals.iter().find(|p| p.record == record).ok_or(Error::NoSuchRecord)?;
+        match resolution {
+            Resolution::Reject => {}
+            Resolution::AddAsNew => {
+                let entry = Entry { id: accepted_id(record), created_at: now, updated_at: now, ..proposal.entry.clone() };
+                self.write(vault, log, &entry, rng)?;
+            }
+            Resolution::Update { entry_id } => {
+                let current = scan
+                    .winners
+                    .get(&entry_id)
+                    .map(|v| &v.entry)
+                    .filter(|e| !e.deleted)
+                    .ok_or(Error::NoSuchRecord)?;
+                // Only the password changes. The entry keeps its id, host,
+                // notes and quick-tier setting.
+                let entry = Entry {
+                    password: proposal.entry.password.clone(),
+                    updated_at: now.max(current.updated_at + 1),
+                    ..current.clone()
+                };
+                self.write(vault, log, &entry, rng)?;
+            }
+        }
+        log.retire(self, record);
+        Ok(())
     }
 }

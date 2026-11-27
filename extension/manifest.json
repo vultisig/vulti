@@ -3,20 +3,40 @@
   "name": "Vulti",
   "version": "0.1.0",
   "description": "Fill and save logins with Vulti. One site per approval.",
-  "permissions": ["nativeMessaging", "activeTab", "scripting", "storage"],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_title": "Vulti", "default_popup": "popup.html" },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5/qaxwKr4yQ8ezudBlCAyR0/+xgmrSdpowrU+QYBvyB9ZlP2RkkRQ1sEuzPQ7K6VQhxn5iREX2Iotm7AwEs7NeI2kZzg04FnjlevBQzhxnihLnWWjWMS18FncUEX0YZ6gg5830MJnHIIts+PlAMaA8+cMxYZMDZVhq9v7ZfWoy6WhSnj6CB+/C/aRj3ISy7QXPyb8SLqnY968TFi4xxHWxE7nFMR6AmMmPM8bnGAMTXwyxMeArSHKyiTCgpbJ2SkBY3yk1JmQFemAi+eZqXEf1IU5JkztsNAylI7Uaw5kHd7SJnoLMoLadwtZQFMcmhSTRhNmhzlr7Vo+AHR+3NYsQIDAQAB",
+  "permissions": [
+    "nativeMessaging",
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Vulti",
+    "default_popup": "popup.html"
+  },
   "content_scripts": [
     {
-      "matches": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
-      "js": ["content.js"],
+      "matches": [
+        "https://*/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_idle",
       "all_frames": false
     }
   ],
   "commands": {
     "fill": {
-      "suggested_key": { "default": "Ctrl+Shift+L", "mac": "Command+Shift+L" },
+      "suggested_key": {
+        "default": "Ctrl+Shift+L",
+        "mac": "Command+Shift+L"
+      },
       "description": "Fill the login for this site"
     }
   }

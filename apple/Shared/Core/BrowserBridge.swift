@@ -1,0 +1,253 @@
+// Mac: the browser extension's native-messaging requests, relayed by the
+// bundled helper (vulti-native-host) over a Unix domain socket. Frames on
+// the socket are the same as Chrome's: a 4-byte length in native byte
+// order, then UTF-8 JSON, at most 1 MiB. Requests and replies are those
+// of crates/vulti-host (docs/SPEC.md 8.4):
+//   {"type":"status"}                                  -> {"ok":true}
+//   {"type":"query","host":H}                          -> {"ok":true,"credentials":[{username,password}]}
+//   {"type":"save","host":H,"username":U,"password":P} -> {"ok":true,"locked":Bool}
+//   errors                                             -> {"ok":false,"error":"..."}
+#if os(macOS)
+import Darwin
+import Foundation
+import Security
+
+/// What the app does for each request.
+protocol BrowserActions: Sendable {
+    /// The Get flow for `host`. Empty when there is no login.
+    func query(host: String) async -> Result<[Credential], BrowserFailure>
+    /// The Add flow prefilled; `locked` says it was a locked save.
+    func save(host: String, username: String, password: String) async -> Result<Bool, BrowserFailure>
+}
+
+struct BrowserFailure: Error, Equatable {
+    let message: String
+    init(_ message: String) { self.message = message }
+}
+
+enum BrowserRequests {
+    static func handle(_ req: JSON, _ actions: BrowserActions) async -> JSON {
+        func fail(_ s: String) -> JSON { ["ok": false, "error": s] }
+        switch req["type"] as? String {
+        case "status":
+            return ["ok": true]
+        case "query":
+            guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }
+            switch await actions.query(host: host) {
+            case .success(let creds):
+                return ["ok": true, "credentials": creds.map { ["username": $0.username, "password": $0.password] }]
+            case .failure(let e):
+                return fail(e.message)
+            }
+        case "save":
+            guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }
+            guard let password = req["password"] as? String, !password.isEmpty else { return fail("empty password") }
+            let username = req["username"] as? String ?? ""
+            switch await actions.save(host: host, username: username, password: password) {
+            case .success(let locked): return ["ok": true, "locked": locked]
+            case .failure(let e): return fail(e.message)
+            }
+        default:
+            return fail("unrecognised request")
+        }
+    }
+}
+
+enum NativeFrame {
+    static let max = 1 << 20
+
+    static func read(_ fd: Int32) -> Data? {
+        guard let header = readExact(fd, 4) else { return nil }
+        let n = header.withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self))) }
+        guard n <= max else { return nil }
+        return n == 0 ? Data() : readExact(fd, n)
+    }
+
+    @discardableResult static func write(_ fd: Int32, _ body: Data) -> Bool {
+        guard body.count <= max else { return false }
+        var n = UInt32(body.count).littleEndian
+        var out = Data(bytes: &n, count: 4)
+        out.append(body)
+        return writeAll(fd, out)
+    }
+
+    static func readExact(_ fd: Int32, _ count: Int) -> Data? {
+        var buf = [UInt8](repeating: 0, count: count)
+        var got = 0
+        while got < count {
+            let r = buf.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress! + got, count - got) }
+            if r > 0 { got += r; continue }
+            if r < 0 && errno == EINTR { continue }
+            return nil
+        }
+        return Data(buf)
+    }
+
+    static func writeAll(_ fd: Int32, _ data: Data) -> Bool {
+        data.withUnsafeBytes { raw -> Bool in
+            var sent = 0
+            while sent < raw.count {
+                let r = Darwin.write(fd, raw.baseAddress! + sent, raw.count - sent)
+                if r > 0 { sent += r; continue }
+                if r < 0 && errno == EINTR { continue }
+                return false
+            }
+            return true
+        }
+    }
+}
+
+/// Which processes may talk to the app: only the bundled helper, as far as
+/// macOS lets us check: the peer's code (found by its audit token) must be
+/// validly signed, live at `executable`, and, when the app itself is signed
+/// by a team, satisfy "same team, identifier `identifier`".
+struct PeerCheck: Sendable {
+    let executable: URL
+    let identifier: String
+    let teamId: String?
+
+    static func forBundledHelper(_ executable: URL, identifier: String) -> PeerCheck {
+        PeerCheck(executable: executable, identifier: identifier, teamId: ownTeamId())
+    }
+
+    func allows(_ fd: Int32) -> Bool {
+        var token = audit_token_t()
+        var len = socklen_t(MemoryLayout<audit_token_t>.size)
+        guard getsockopt(fd, SOL_LOCAL, LOCAL_PEERTOKEN, &token, &len) == 0 else { return false }
+        let tokenData = Data(bytes: &token, count: Int(len))
+        var code: SecCode?
+        guard SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributeAudit: tokenData] as CFDictionary, [], &code)
+                == errSecSuccess, let code else { return false }
+        var requirement: SecRequirement?
+        if let teamId {
+            let text = "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(teamId)\""
+            guard SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess else { return false }
+        }
+        guard SecCodeCheckValidity(code, [], requirement) == errSecSuccess else {
+            Log.net("browser: peer fails its code check")
+            return false
+        }
+        var staticCode: SecStaticCode?
+        var url: CFURL?
+        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
+              SecCodeCopyPath(staticCode, [], &url) == errSecSuccess, let path = url as URL? else { return false }
+        let ok = path.resolvingSymlinksInPath().standardizedFileURL.path
+            == executable.resolvingSymlinksInPath().standardizedFileURL.path
+        if !ok { Log.net("browser: peer is not the bundled helper (\(path.lastPathComponent))") }
+        return ok
+    }
+
+    /// The team that signed this process, nil for an ad-hoc build.
+    static func ownTeamId() -> String? {
+        var me: SecCode?
+        var staticMe: SecStaticCode?
+        var info: CFDictionary?
+        guard SecCodeCopySelf([], &me) == errSecSuccess, let me,
+              SecCodeCopyStaticCode(me, [], &staticMe) == errSecSuccess, let staticMe,
+              SecCodeCopySigningInformation(staticMe, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+              let dict = info as? [String: Any] else { return nil }
+        return dict[kSecCodeInfoTeamIdentifier as String] as? String
+    }
+}
+
+/// The app's end of the socket. One thread per connection; each request
+/// is answered before the next is read.
+final class BrowserBridge: @unchecked Sendable {
+    let path: String
+    private let check: PeerCheck
+    private let actions: BrowserActions
+    private let queue = DispatchQueue(label: "vulti.browser")
+    private var fd: Int32 = -1
+    private var source: DispatchSourceRead?
+
+    init(path: String, check: PeerCheck, actions: BrowserActions) {
+        self.path = path
+        self.check = check
+        self.actions = actions
+    }
+
+    static func defaultPath() -> String {
+        VaultStore.appSupport().appendingPathComponent("browser.sock").path
+    }
+
+    func start() throws {
+        let dir = (path as NSString).deletingLastPathComponent
+        if !dir.isEmpty {
+            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+        }
+        unlink(path)
+        let s = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard s >= 0 else { throw StorageError(message: "socket: \(errno)") }
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8)
+        guard bytes.count < MemoryLayout.size(ofValue: addr.sun_path) else {
+            close(s)
+            throw StorageError(message: "socket path too long")
+        }
+        withUnsafeMutableBytes(of: &addr.sun_path) { raw in
+            raw.copyBytes(from: bytes)
+            raw[bytes.count] = 0
+        }
+        let size = socklen_t(MemoryLayout<sockaddr_un>.size)
+        let bound = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(s, $0, size) }
+        }
+        guard bound == 0 else { close(s); throw StorageError(message: "bind: \(errno)") }
+        chmod(path, 0o600)
+        guard listen(s, 8) == 0 else { close(s); throw StorageError(message: "listen: \(errno)") }
+        fd = s
+        let src = DispatchSource.makeReadSource(fileDescriptor: s, queue: queue)
+        src.setEventHandler { [weak self] in self?.acceptOne() }
+        src.setCancelHandler { close(s) }
+        source = src
+        src.resume()
+        Log.net("browser: listening")
+    }
+
+    func stop() {
+        source?.cancel()
+        source = nil
+        fd = -1
+        unlink(path)
+    }
+
+    private func acceptOne() {
+        let c = accept(fd, nil, nil)
+        guard c >= 0 else { return }
+        var one: Int32 = 1
+        setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+        guard check.allows(c) else { close(c); return }
+        let actions = self.actions
+        Thread.detachNewThread {
+            defer { close(c) }
+            while let body = NativeFrame.read(c) {
+                let reply: JSON
+                if let req = try? Wire.parse(body) {
+                    reply = Self.wait { await BrowserRequests.handle(req, actions) }
+                } else {
+                    reply = ["ok": false, "error": "unrecognised request"]
+                }
+                guard let out = try? Wire.json(reply), NativeFrame.write(c, out) else { return }
+            }
+        }
+    }
+
+    /// Runs async work from a plain thread and waits for it.
+    private static func wait(_ body: @escaping @Sendable () async -> JSON) -> JSON {
+        let sem = DispatchSemaphore(value: 0)
+        let box = ReplyBox()
+        Task.detached {
+            box.value = await body()
+            sem.signal()
+        }
+        sem.wait()
+        return box.value ?? ["ok": false, "error": "no reply"]
+    }
+}
+
+private final class ReplyBox: @unchecked Sendable {
+    var value: JSON?
+}
+#endif

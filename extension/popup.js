@@ -28,6 +28,11 @@ async function init() {
   }
 }
 
+// The app answers `locked: true` for a locked save (APP-UI.md: Add).
+function savedText(reply) {
+  return reply.locked === false ? "Saved." : "Saved. Joins the vault at next unlock.";
+}
+
 function afterFill(reply) {
   if (!reply.ok) {
     $("fill-status").textContent = reply.error;
@@ -47,7 +52,7 @@ $("fill-find").addEventListener("click", async () => {
   if (!reply.ok) {
     $("fill-status").textContent = reply.error;
   } else if (reply.count === 0) {
-    $("fill-status").textContent = "No login saved for this site.";
+    $("fill-status").textContent = "None found";
   } else if (reply.count === 1) {
     afterFill(reply);
   } else {
@@ -68,7 +73,7 @@ $("pending-save").addEventListener("click", async () => {
   const reply = await send({ type: "save-pending" });
   if (reply.ok) {
     $("pending").hidden = true;
-    notice("Saved. It reaches your other devices at the next full unlock.");
+    notice(savedText(reply));
   } else {
     notice(reply.error);
   }
@@ -84,7 +89,7 @@ $("add-form").addEventListener("submit", async (e) => {
   const reply = await send({ type: "save", username: $("add-user").value.trim(), password: $("add-pass").value });
   if (reply.ok) {
     $("add-form").reset();
-    $("add-status").textContent = "Saved. It reaches your other devices at the next full unlock.";
+    $("add-status").textContent = savedText(reply);
   } else {
     $("add-status").textContent = reply.error;
   }

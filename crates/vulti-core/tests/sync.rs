@@ -2,7 +2,7 @@ use rand_core::OsRng;
 use std::collections::BTreeMap;
 use vulti_core::quick::{QuickStore, SoftwareDeviceKey};
 use vulti_core::sharing::{dkg_deal, dkg_finalize, KeyShare};
-use vulti_core::sync::VaultLog;
+use vulti_core::sync::{Resolution, VaultLog};
 use vulti_core::unlock::partial_unlock;
 use vulti_core::vault::{Credential, Entry, UnlockedVault, VaultPublic};
 use vulti_core::{Error, Scalar};
@@ -38,14 +38,27 @@ fn entry(id: &str, host: &str, user: &str, pw: &str, at: u64) -> Entry {
         password: pw.into(),
         notes: String::new(),
         quick: true,
+        created_at: at,
         updated_at: at,
         deleted: false,
     }
 }
 
-fn add(vault: &VaultPublic, log: &mut VaultLog, e: &Entry) {
+/// A save made by an unlocked session (authenticated).
+fn save(vault: &VaultPublic, u: &UnlockedVault, log: &mut VaultLog, e: &Entry) {
+    assert!(log.add(&u.seal_entry(vault, e, &mut OsRng).unwrap()));
+}
+
+/// A save made by a single locked device (a proposal).
+fn locked_save(vault: &VaultPublic, log: &mut VaultLog, e: &Entry) {
     assert!(log.add(&vault.seal_entry(e, &mut OsRng).unwrap()));
 }
+
+fn gone(id: &str, at: u64) -> Entry {
+    Entry { deleted: true, ..entry(id, "", "", "", at) }
+}
+
+const NOW: u64 = 1000;
 
 /// Sync both ways using the wire messages, as two devices would.
 fn sync(vault: &VaultPublic, a: &mut VaultLog, b: &mut VaultLog) {
@@ -57,12 +70,12 @@ fn sync(vault: &VaultPublic, a: &mut VaultLog, b: &mut VaultLog) {
 }
 
 #[test]
-fn locked_devices_sync_by_union_and_converge() {
+fn locked_devices_sync_by_union_and_new_logins_are_accepted() {
     let (vault, unlocked) = setup();
     let (mut mac, mut phone, mut backup) = (VaultLog::default(), VaultLog::default(), VaultLog::default());
-    add(&vault, &mut mac, &entry("a", "bank.com", "alice", "pw1", 10));
-    add(&vault, &mut phone, &entry("b", "mail.example", "alice", "pw2", 11));
-    add(&vault, &mut backup, &entry("c", "shop.example", "alice", "pw3", 12));
+    locked_save(&vault, &mut mac, &entry("a", "bank.com", "alice", "pw1", 10));
+    locked_save(&vault, &mut phone, &entry("b", "mail.example", "alice", "pw2", 11));
+    locked_save(&vault, &mut backup, &entry("c", "shop.example", "alice", "pw3", 12));
 
     sync(&vault, &mut mac, &mut phone);
     sync(&vault, &mut phone, &mut backup);
@@ -70,138 +83,203 @@ fn locked_devices_sync_by_union_and_converge() {
     assert_eq!(mac, phone);
     assert_eq!(phone, backup);
     assert_eq!(mac.len(), 3);
-    // Nothing readable in what gets stored or sent.
     let disk = serde_json::to_string(&mac).unwrap();
     assert!(!disk.contains("bank") && !disk.contains("alice") && !disk.contains("pw1"));
-    // Already in sync: nothing to send.
     assert!(mac.delta_for(&phone.summary()).records.is_empty());
 
-    let got = unlocked.reconcile(&vault, &mut mac, &mut OsRng).unwrap();
+    let got = unlocked.reconcile(&vault, &mut mac, NOW, &mut OsRng).unwrap();
     let hosts: Vec<_> = got.entries.iter().map(|e| e.host.as_str()).collect();
     assert_eq!(hosts, ["bank.com", "mail.example", "shop.example"]);
+    assert_eq!((got.accepted, got.pending.len(), got.dropped), (3, 0, 0));
+    // The ids the locked devices chose are not used.
+    assert!(got.entries.iter().all(|e| e.id.len() == 32 && e.updated_at == NOW && e.created_at == NOW));
+
+    // Idempotent, and two devices accepting independently agree.
+    let before = mac.clone();
+    let again = unlocked.reconcile(&vault, &mut mac, NOW + 5, &mut OsRng).unwrap();
+    assert_eq!(mac, before);
+    assert_eq!(again.entries, got.entries);
+    unlocked.reconcile(&vault, &mut phone, NOW + 9, &mut OsRng).unwrap();
+    sync(&vault, &mut mac, &mut phone);
+    let merged = unlocked.reconcile(&vault, &mut mac, NOW + 20, &mut OsRng).unwrap();
+    assert_eq!(merged.entries.len(), 3);
+    let ids = |v: &[Entry]| v.iter().map(|e| e.id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids(&merged.entries), ids(&got.entries));
 }
 
 #[test]
 fn newest_edit_wins_and_old_versions_are_retired_everywhere() {
     let (vault, unlocked) = setup();
     let (mut mac, mut phone) = (VaultLog::default(), VaultLog::default());
-    add(&vault, &mut mac, &entry("a", "bank.com", "alice", "old", 10));
+    save(&vault, &unlocked, &mut mac, &entry("a", "bank.com", "alice", "old", 10));
     sync(&vault, &mut mac, &mut phone);
 
-    add(&vault, &mut mac, &entry("a", "bank.com", "alice", "new", 20));
-    let got = unlocked.reconcile(&vault, &mut mac, &mut OsRng).unwrap();
+    save(&vault, &unlocked, &mut mac, &entry("a", "bank.com", "alice", "new", 20));
+    let got = unlocked.reconcile(&vault, &mut mac, NOW, &mut OsRng).unwrap();
     assert_eq!(got.entries.len(), 1);
     assert_eq!(got.entries[0].password, "new");
+    assert_eq!(got.entries[0].id, "a");
     assert_eq!(mac.len(), 1);
 
-    // The locked phone drops the old version on sync, and can't get it back.
-    assert_eq!(phone.len(), 1);
     sync(&vault, &mut mac, &mut phone);
     assert_eq!(phone, mac);
-    let old_only = {
-        let mut l = VaultLog::default();
-        add(&vault, &mut l, &entry("zzz", "x.example", "u", "p", 1));
-        l
-    };
-    sync(&vault, &mut phone, &mut old_only.clone());
-    assert_eq!(phone.len(), 2);
-
-    // Reconcile is idempotent.
     let before = mac.clone();
-    unlocked.reconcile(&vault, &mut mac, &mut OsRng).unwrap();
+    unlocked.reconcile(&vault, &mut mac, NOW, &mut OsRng).unwrap();
     assert_eq!(mac, before);
 }
 
 #[test]
-fn login_saved_while_locked_folds_into_the_existing_entry() {
+fn a_locked_save_for_an_existing_login_waits_for_confirmation() {
     let (vault, unlocked) = setup();
     let (mut mac, mut phone) = (VaultLog::default(), VaultLog::default());
     let mut original = entry("aaa", "bank.com", "alice", "old-pw", 10);
     original.notes = "security question: blue".into();
     original.quick = false;
-    add(&vault, &mut mac, &original);
-    add(&vault, &mut mac, &entry("bbb", "bank.com", "bob", "bob-pw", 10));
+    save(&vault, &unlocked, &mut mac, &original);
+    save(&vault, &unlocked, &mut mac, &entry("bbb", "bank.com", "bob", "bob-pw", 10));
     sync(&vault, &mut mac, &mut phone);
 
-    // Phone, locked, saves a changed password from the browser. It cannot
-    // see the existing entry, so it gets a new id and a subdomain host.
-    add(&vault, &mut phone, &entry("zzz", "login.bank.com", "alice", "new-pw", 30));
+    // Phone, locked, saves a changed password from the browser.
+    locked_save(&vault, &mut phone, &entry("zzz", "login.bank.com", "alice", "new-pw", 30));
     sync(&vault, &mut mac, &mut phone);
 
-    let got = unlocked.reconcile(&vault, &mut mac, &mut OsRng).unwrap();
-    assert_eq!(got.merged, 1);
+    // Nothing changes until the user decides.
+    let got = unlocked.reconcile(&vault, &mut mac, NOW, &mut OsRng).unwrap();
+    assert_eq!(got.entries.len(), 2);
+    assert_eq!(got.entries.iter().find(|e| e.username == "alice").unwrap().password, "old-pw");
+    assert_eq!(got.pending.len(), 1);
+    let p = &got.pending[0];
+    assert_eq!((p.username.as_str(), p.password.as_str(), p.saved_at), ("alice", "new-pw", 30));
+    assert_eq!(p.matches, ["aaa"]);
+    // Still pending after another reconcile and a sync.
+    sync(&vault, &mut mac, &mut phone);
+    assert_eq!(unlocked.reconcile(&vault, &mut mac, NOW, &mut OsRng).unwrap().pending.len(), 1);
+
+    // Accept: only the password changes.
+    unlocked
+        .resolve(&vault, &mut mac, &p.record, Resolution::Update { entry_id: "aaa".into() }, NOW, &mut OsRng)
+        .unwrap();
+    let got = unlocked.reconcile(&vault, &mut mac, NOW, &mut OsRng).unwrap();
+    assert!(got.pending.is_empty());
     assert_eq!(got.entries.len(), 2);
     let alice = got.entries.iter().find(|e| e.username == "alice").unwrap();
-    assert_eq!(alice.id, "aaa");
-    assert_eq!(alice.host, "bank.com");
-    assert_eq!(alice.password, "new-pw");
+    assert_eq!((alice.id.as_str(), alice.host.as_str(), alice.password.as_str()), ("aaa", "bank.com", "new-pw"));
     assert_eq!(alice.notes, "security question: blue");
-    assert!(alice.quick);
-    assert_eq!(got.entries.iter().find(|e| e.username == "bob").unwrap().password, "bob-pw");
+    assert!(!alice.quick, "accepting a save must not switch the quick tier on");
+    assert_eq!(alice.updated_at, NOW);
+    assert_eq!(alice.created_at, 10, "date added survives an accepted save");
     assert_eq!(mac.len(), 2);
 
-    // Both devices reconciling independently still converge to one entry.
-    let mut phone_copy = phone.clone();
-    unlocked.reconcile(&vault, &mut phone_copy, &mut OsRng).unwrap();
-    sync(&vault, &mut mac, &mut phone_copy);
-    let again = unlocked.reconcile(&vault, &mut mac, &mut OsRng).unwrap();
+    // The proposal is gone on the phone too after sync, and cannot return.
+    sync(&vault, &mut mac, &mut phone);
+    assert_eq!(phone, mac);
+}
+
+#[test]
+fn pending_saves_can_be_rejected_or_kept_separate() {
+    let (vault, unlocked) = setup();
+    let mut log = VaultLog::default();
+    save(&vault, &unlocked, &mut log, &entry("aaa", "bank.com", "alice", "pw", 10));
+    locked_save(&vault, &mut log, &entry("x", "bank.com", "alice", "typo", 20));
+    locked_save(&vault, &mut log, &entry("y", "app.bank.com", "alice", "other-account", 21));
+    locked_save(&vault, &mut log, &entry("z", "bank.com", "alice", "pw", 22)); // same as stored
+
+    let got = unlocked.reconcile(&vault, &mut log, NOW, &mut OsRng).unwrap();
+    assert_eq!(got.pending.len(), 2, "the save equal to the stored password is dropped");
+    let typo = got.pending.iter().find(|p| p.password == "typo").unwrap().record.clone();
+    let other = got.pending.iter().find(|p| p.password == "other-account").unwrap().record.clone();
+
+    unlocked.resolve(&vault, &mut log, &typo, Resolution::Reject, NOW, &mut OsRng).unwrap();
+    unlocked.resolve(&vault, &mut log, &other, Resolution::AddAsNew, NOW, &mut OsRng).unwrap();
+    assert_eq!(
+        unlocked.resolve(&vault, &mut log, &typo, Resolution::Reject, NOW, &mut OsRng),
+        Err(Error::NoSuchRecord)
+    );
+    let got = unlocked.reconcile(&vault, &mut log, NOW, &mut OsRng).unwrap();
+    assert!(got.pending.is_empty());
+    let pws: Vec<_> = got.entries.iter().map(|e| e.password.as_str()).collect();
+    assert_eq!(got.entries.len(), 2);
+    assert!(pws.contains(&"pw") && pws.contains(&"other-account"));
+    // Two deliberate entries for one site and username stay separate.
+    let again = unlocked.reconcile(&vault, &mut log, NOW + 1, &mut OsRng).unwrap();
     assert_eq!(again.entries, got.entries);
-    assert_eq!(again.merged, 0);
-    assert_eq!(mac.len(), 2);
 }
 
 #[test]
 fn delete_beats_an_older_offline_edit_but_not_a_newer_one() {
     let (vault, unlocked) = setup();
     let (mut mac, mut phone) = (VaultLog::default(), VaultLog::default());
-    add(&vault, &mut mac, &entry("a", "bank.com", "alice", "pw", 10));
-    add(&vault, &mut mac, &entry("b", "mail.example", "alice", "pw", 10));
+    save(&vault, &unlocked, &mut mac, &entry("a", "bank.com", "alice", "pw", 10));
+    save(&vault, &unlocked, &mut mac, &entry("b", "mail.example", "alice", "pw", 10));
     sync(&vault, &mut mac, &mut phone);
 
-    // Phone (offline) edits both: "a" before the delete, "b" after it.
-    add(&vault, &mut phone, &entry("a", "bank.com", "alice", "stale-edit", 15));
-    add(&vault, &mut phone, &entry("b", "mail.example", "alice", "later-edit", 50));
-    for id in ["a", "b"] {
-        let mut gone = entry(id, "", "", "", 20);
-        gone.deleted = true;
-        add(&vault, &mut mac, &gone);
-    }
-    assert!(unlocked.reconcile(&vault, &mut mac, &mut OsRng).unwrap().entries.is_empty());
+    // Unlocked edits made elsewhere while offline: "a" before the delete, "b" after.
+    save(&vault, &unlocked, &mut phone, &entry("a", "bank.com", "alice", "stale-edit", 15));
+    save(&vault, &unlocked, &mut phone, &entry("b", "mail.example", "alice", "later-edit", 50));
+    save(&vault, &unlocked, &mut mac, &gone("a", 20));
+    save(&vault, &unlocked, &mut mac, &gone("b", 20));
+    assert!(unlocked.reconcile(&vault, &mut mac, NOW, &mut OsRng).unwrap().entries.is_empty());
 
     sync(&vault, &mut mac, &mut phone);
-    let got = unlocked.reconcile(&vault, &mut mac, &mut OsRng).unwrap();
+    let got = unlocked.reconcile(&vault, &mut mac, NOW, &mut OsRng).unwrap();
     assert_eq!(got.entries.len(), 1);
     assert_eq!(got.entries[0].password, "later-edit");
 }
 
+/// Everything a single device can do without a second device.
 #[test]
-fn a_single_device_cannot_delete_or_replace_records() {
+fn a_single_device_cannot_change_or_delete_existing_entries() {
     let (vault, unlocked) = setup();
     let (mut mac, mut rogue) = (VaultLog::default(), VaultLog::default());
-    add(&vault, &mut mac, &entry("a", "bank.com", "alice", "pw", 10));
+    let mut real = entry("aaa", "bank.com", "alice", "real-pw", 10);
+    real.notes = "keep me".into();
+    save(&vault, &unlocked, &mut mac, &real);
     sync(&vault, &mut mac, &mut rogue);
     let victim = mac.summary().records.into_iter().next().unwrap();
+    let unchanged = |log: &mut VaultLog| {
+        let got = unlocked.reconcile(&vault, log, NOW, &mut OsRng).unwrap();
+        assert_eq!(got.entries.iter().find(|e| e.id == "aaa"), Some(&real));
+        assert_eq!(got.entries.iter().filter(|e| e.host == "bank.com").count(), 1);
+        got
+    };
 
-    // Forged removal: signed with a key from a different vault.
+    // 1. Overwrite by guessing the site and username, dated far in the future.
+    locked_save(&vault, &mut rogue, &entry("anything", "bank.com", "alice", "evil-pw", u64::MAX - 1));
+    // 2. Overwrite using the real entry id (known to any once-unlocked device).
+    locked_save(&vault, &mut rogue, &entry("aaa", "evil.example", "mallory", "evil-pw2", u64::MAX - 1));
+    // 3. Delete using the real entry id.
+    locked_save(&vault, &mut rogue, &gone("aaa", u64::MAX - 1));
+    sync(&vault, &mut mac, &mut rogue);
+    let got = unchanged(&mut mac);
+    assert_eq!(got.dropped, 1, "the unauthenticated delete is dropped");
+    assert_eq!(got.pending.len(), 1, "the overwrite is only a pending save");
+    assert_eq!(got.accepted, 1, "the other is a new login under a fresh id");
+    assert!(got.pending[0].password == "evil-pw");
+    // Rejecting it leaves no trace.
+    unlocked.resolve(&vault, &mut mac, &got.pending[0].record, Resolution::Reject, NOW, &mut OsRng).unwrap();
+
+    // 4. A removal signed by a different vault's key, aimed at the real record.
     let (other_vault, other_unlocked) = setup();
-    let mut forged = rogue.clone();
-    add(&other_vault, &mut forged, &entry("a", "bank.com", "alice", "evil", 99));
-    other_unlocked.reconcile(&other_vault, &mut forged, &mut OsRng).unwrap();
+    let mut forged = VaultLog::default();
+    save(&other_vault, &other_unlocked, &mut forged, &entry("q", "x.example", "u", "1", 1));
+    save(&other_vault, &other_unlocked, &mut forged, &entry("q", "x.example", "u", "2", 2));
+    other_unlocked.reconcile(&other_vault, &mut forged, NOW, &mut OsRng).unwrap();
     let mut delta = forged.delta_for(&mac.summary());
-    assert!(!delta.retired.is_empty());
-    // Point one of those (validly signed, wrong vault) removals at the victim.
-    let sig = delta.retired.values().next().unwrap().clone();
-    delta.retired.insert(victim.clone(), sig);
+    let sig = delta.retired.values().next().expect("one record was retired").clone();
+    delta.retired.insert(victim, sig);
     let before = mac.clone();
     assert_eq!(mac.apply(&vault, &delta), Err(Error::BadRetirement));
     assert_eq!(mac, before);
 
-    // Junk records are accepted while locked, then cleaned up on unlock.
+    // 5. A record from another vault that claims to be authenticated.
+    let foreign = other_unlocked.seal_entry(&vault, &entry("aaa", "bank.com", "alice", "evil-pw3", u64::MAX), &mut OsRng).unwrap();
+    assert!(mac.add(&foreign));
+    // 6. Junk.
     assert!(mac.add(b"not a real record"));
-    let got = unlocked.reconcile(&vault, &mut mac, &mut OsRng).unwrap();
-    assert_eq!(got.unreadable, 1);
-    assert_eq!(got.entries.len(), 1);
-    assert_eq!(got.entries[0].password, "pw");
+    let got = unlocked.reconcile(&vault, &mut mac, NOW, &mut OsRng).unwrap();
+    assert_eq!(got.dropped, 2);
+    assert_eq!(got.entries.iter().find(|e| e.id == "aaa"), Some(&real));
+    assert!(got.entries.iter().all(|e| !e.password.starts_with("evil-pw") || e.id != "aaa"));
     assert!(!mac.add(b"not a real record"));
 }
 
@@ -209,17 +287,17 @@ fn a_single_device_cannot_delete_or_replace_records() {
 fn quick_store_is_rebuilt_from_the_unlocked_vault() {
     let (vault, unlocked) = setup();
     let mut log = VaultLog::default();
-    add(&vault, &mut log, &entry("a", "bank.com", "alice", "pw-a", 10));
-    add(&vault, &mut log, &entry("b", "www.bank.com", "bob", "pw-b", 10));
+    save(&vault, &unlocked, &mut log, &entry("a", "bank.com", "alice", "pw-a", 10));
+    save(&vault, &unlocked, &mut log, &entry("b", "www.bank.com", "bob", "pw-b", 10));
     let mut full_only = entry("c", "tax.example", "alice", "pw-c", 10);
     full_only.quick = false;
-    add(&vault, &mut log, &full_only);
+    save(&vault, &unlocked, &mut log, &full_only);
     let mut note = entry("d", "", "", "", 10);
     note.notes = "wifi password".into();
-    add(&vault, &mut log, &note);
+    save(&vault, &unlocked, &mut log, &note);
 
     let device = SoftwareDeviceKey::generate(&mut OsRng);
-    let entries = unlocked.reconcile(&vault, &mut log, &mut OsRng).unwrap().entries;
+    let entries = unlocked.reconcile(&vault, &mut log, NOW, &mut OsRng).unwrap().entries;
     assert_eq!(entries.len(), 4);
     let store = QuickStore::rebuild(&device, &entries, 3, &mut OsRng).unwrap();
     assert_eq!(store.len(), 1 + 3);
@@ -228,14 +306,28 @@ fn quick_store_is_rebuilt_from_the_unlocked_vault() {
     assert!(bank.contains(&Credential { username: "bob".into(), password: "pw-b".into() }));
     assert_eq!(store.get(&device, "tax.example").unwrap(), None);
 
-    // After a delete, the next rebuild no longer has the site.
-    for id in ["a", "b"] {
-        let mut gone = entry(id, "", "", "", 20);
-        gone.deleted = true;
-        add(&vault, &mut log, &gone);
-    }
-    let entries = unlocked.reconcile(&vault, &mut log, &mut OsRng).unwrap().entries;
+    save(&vault, &unlocked, &mut log, &gone("a", 20));
+    save(&vault, &unlocked, &mut log, &gone("b", 20));
+    let entries = unlocked.reconcile(&vault, &mut log, NOW, &mut OsRng).unwrap().entries;
     let store = QuickStore::rebuild(&device, &entries, 0, &mut OsRng).unwrap();
     assert_eq!(store.get(&device, "bank.com").unwrap(), None);
     assert!(store.is_empty());
+}
+
+#[test]
+fn the_creating_device_can_open_the_vault_straight_after_setup() {
+    let s = shares();
+    let (vault, fresh) = VaultPublic::create_unlocked(&s[0].public.group_public, &mut OsRng).unwrap();
+    let mut log = VaultLog::default();
+    save(&vault, &fresh, &mut log, &entry("a", "bank.com", "alice", "pw", 10));
+    assert_eq!(fresh.reconcile(&vault, &mut log, NOW, &mut OsRng).unwrap().entries.len(), 1);
+    drop(fresh);
+    // Afterwards it is an ordinary vault: two devices unlock it and read the same data.
+    let ch = vault.unlock_challenge().unwrap();
+    let partials =
+        [partial_unlock(&s[1], &ch, &mut OsRng).unwrap(), partial_unlock(&s[2], &ch, &mut OsRng).unwrap()];
+    let later = vault.unlock(&s[1].public, &partials).unwrap();
+    let got = later.reconcile(&vault, &mut log, NOW, &mut OsRng).unwrap();
+    assert_eq!(got.entries[0].password, "pw");
+    assert_eq!(got.dropped, 0);
 }

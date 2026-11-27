@@ -1,0 +1,159 @@
+// Everything an unlocked device runs, without UI: the vault session, the
+// link to the device it unlocked with (if any), and quick-store rebuilds
+// after every change. The apps mirror `State` into their views; the
+// harness drives the same object.
+import Foundation
+
+final class UnlockedDevice: @unchecked Sendable {
+    struct State: Sendable {
+        var contents: VaultContents
+        /// Name of the linked device, nil when not linked.
+        var linkedTo: String?
+        var lastSync: Date?
+        var linkEnd: Link.End?
+        /// Completed quick-store rebuilds (tests).
+        var rebuilds = 0
+    }
+
+    let session: VaultSession
+    let quick: QuickTier?
+    let grant: SessionGrant
+    private let lock = NSLock()
+    private var _state: State
+    private var link: Link?
+    private var onState: (@Sendable (State) -> Void)?
+    private var rebuilding = false
+    private var rebuildAgain = false
+    private var quickDeclined = false
+    private var stale = false
+    private var locked = false
+    /// Contents have been reported at least once (the first reconcile).
+    private var firstContents = false
+
+    private init(session: VaultSession, contents: VaultContents, quick: QuickTier?, grant: SessionGrant) {
+        self.session = session
+        self.quick = quick
+        self.grant = grant
+        _state = State(contents: contents)
+    }
+
+    var state: State { lock.withLock { _state } }
+
+    /// Opens the session and, with `outcome`, the link. Rebuilds the quick
+    /// store once now and after every change. `grant` is the user check of
+    /// the unlock approval, if this device asked for one.
+    static func start(stored: StoredVault, unlocked: UnlockedVault, store: VaultStore?,
+                      outcome: UnlockOutcome?, quick: QuickTier?, grant: AuthGrant?,
+                      linkTiming: Link.Timing = Link.Timing(),
+                      onState: @escaping @Sendable (State) -> Void) async throws -> UnlockedDevice {
+        let session = try VaultSession.open(stored: stored, unlocked: unlocked, store: store,
+                                            reconcileNow: outcome == nil)
+        let device = UnlockedDevice(session: session, contents: await session.contents, quick: quick,
+                                    grant: SessionGrant(grant))
+        device.onState = onState
+        device.firstContents = outcome == nil
+        await session.setOnContents { [weak device] c in device?.contentsChanged(c) }
+        if let outcome {
+            store?.saveName(outcome.peerName, for: outcome.peerId)
+            let link = Link(channel: outcome.channel, session: session, peerId: outcome.peerId,
+                            peerName: outcome.peerName, timing: linkTiming)
+            device.lock.withLock {
+                device.link = link
+                device._state.linkedTo = outcome.peerName
+            }
+            link.start(synced: { [weak device] at in device?.update { $0.lastSync = at } },
+                       end: { [weak device] why in
+                device?.update { $0.linkedTo = nil; $0.linkEnd = why }
+                Task.detached { try? await session.reconcileIfNeeded() }
+            })
+        }
+        device.emit()
+        // With a link, the first rebuild follows the first reconcile.
+        if outcome == nil { device.scheduleRebuild() }
+        return device
+    }
+
+    /// The entries to rebuild from if the quick store is stale, else nil.
+    func staleEntries() -> [Entry]? { lock.withLock { stale ? _state.contents.entries : nil } }
+
+    /// A Get rebuilt the store under its own check.
+    func markFresh() { lock.withLock { stale = false } }
+
+    /// The open link (tests).
+    var currentLink: Link? { lock.withLock { link } }
+
+    // MARK: edits
+
+    func save(_ e: Entry) async throws { try await session.save(e) }
+    func delete(_ e: Entry) async throws { try await session.delete(e) }
+    func resolve(_ p: PendingSave, _ r: SaveResolution) async throws { try await session.resolve(p, r) }
+
+    /// Lock: `bye` to the linked device, forget the session's user check.
+    func lock(sendBye: Bool = true) {
+        let l: Link? = lock.withLock {
+            locked = true
+            onState = nil
+            return link
+        }
+        if sendBye { l?.close() }
+        grant.invalidate()
+    }
+
+    // MARK: internals
+
+    private func contentsChanged(_ c: VaultContents) {
+        let entriesChanged = lock.withLock { () -> Bool in
+            let changed = _state.contents.entries != c.entries || !firstContents
+            firstContents = true
+            _state.contents = c
+            return changed
+        }
+        emit()
+        if entriesChanged { scheduleRebuild() }
+    }
+
+    private func update(_ f: (inout State) -> Void) {
+        lock.withLock { f(&_state) }
+        emit()
+    }
+
+    private func emit() {
+        let (s, cb) = lock.withLock { (_state, onState) }
+        cb?(s)
+    }
+
+    /// One rebuild at a time; changes during a rebuild cause one more.
+    private func scheduleRebuild() {
+        guard let quick else { return }
+        let start: Bool = lock.withLock {
+            if locked || quickDeclined { return false }
+            if rebuilding { rebuildAgain = true; return false }
+            rebuilding = true
+            return true
+        }
+        guard start else { return }
+        Task.detached { [weak self] in
+            while let self {
+                let entries = self.lock.withLock { self._state.contents.entries }
+                do {
+                    try await quick.rebuild(entries: entries, session: self.grant)
+                    self.update { $0.rebuilds += 1 }
+                } catch {
+                    // Never ask again on our own (no prompts twice in a row):
+                    // the store is stale until the next authenticated Get /
+                    // Fill rebuilds it under that one check.
+                    Log.net("quick rebuild failed: \(error)")
+                    self.grant.invalidate()
+                    self.lock.withLock { self.quickDeclined = true; self.stale = true }
+                }
+                let again: Bool = self.lock.withLock {
+                    if self.rebuildAgain && !self.locked && !self.quickDeclined { self.rebuildAgain = false; return true }
+                    self.rebuilding = false
+                    self.rebuildAgain = false
+                    return false
+                }
+                if !again { return }
+            }
+        }
+    }
+}

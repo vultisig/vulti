@@ -32,6 +32,8 @@ pub enum Error {
     HandshakeFailed,
     #[error("a record removal was not signed by an unlocked session of this vault")]
     BadRetirement,
+    #[error("no such record or entry")]
+    NoSuchRecord,
     #[error("invalid host name")]
     BadHost,
     #[error("device key operation failed: {0}")]

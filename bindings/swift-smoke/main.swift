@@ -19,7 +19,7 @@ final class SoftwareKey: DeviceKeyProvider, @unchecked Sendable {
 
 final class CancelledKey: DeviceKeyProvider, @unchecked Sendable {
     func ecdh(peerPublicKey: Data) throws -> Data {
-        throw VultiError.DeviceKey(message: "user cancelled")
+        throw VultiError.DeviceKey(reason: "user cancelled")
     }
 }
 
@@ -46,7 +46,7 @@ check(shares[0].vaultPublicKey().count == 65, "vault key is X9.63")
 // --- add while locked, then full unlock with devices 1 + 2 ---
 let vault = try Vault.fromBytes(bytes: try Vault.create(share: shares[0]).toBytes())
 let entry = Entry(id: "e1", host: "bank.com", username: "alice", password: "hunter2",
-                  notes: "pin 1234", quick: true, updatedAt: 1_800_000_000, deleted: false)
+                  notes: "pin 1234", quick: true, createdAt: 1_800_000_000, updatedAt: 1_800_000_000, deleted: false)
 let sealed = try vault.sealEntry(entry: entry)
 let challenge = try vault.unlockChallenge()
 
@@ -187,7 +187,7 @@ check(try fp == rosterFingerprint(devices: roster, vaultPublicKey: fresh[2].vaul
 
 // --- sync and merge: Mac and phone each keep a log ---
 func login(_ id: String, _ host: String, _ user: String, _ pw: String, _ at: UInt64, deleted: Bool = false) -> Entry {
-    Entry(id: id, host: host, username: user, password: pw, notes: "", quick: true, updatedAt: at, deleted: deleted)
+    Entry(id: id, host: host, username: user, password: pw, notes: "", quick: true, createdAt: at, updatedAt: at, deleted: deleted)
 }
 /// Both directions, with every message crossing the encrypted session.
 func syncLogs(_ a: VaultLog, _ sa: SecureSession, _ b: VaultLog, _ sb: SecureSession) throws {
@@ -197,23 +197,40 @@ func syncLogs(_ a: VaultLog, _ sa: SecureSession, _ b: VaultLog, _ sb: SecureSes
     _ = try b.apply(vault: vault, delta: sb.open(ciphertext: sa.seal(plaintext: a.deltaFor(theirSummary: summaryB))))
 }
 let macLog = VaultLog(), phoneLog = VaultLog()
-macLog.add(sealed: try vault.sealEntry(entry: login("aaa", "bank.com", "alice", "old-pw", 10)))
-macLog.add(sealed: try vault.sealEntry(entry: login("bbb", "mail.example", "alice", "mail-pw", 10)))
+let now: UInt64 = 1000
+macLog.add(sealed: try viaSession.sealEntry(vault: vault, entry: login("aaa", "bank.com", "alice", "old-pw", 10)))
+macLog.add(sealed: try viaSession.sealEntry(vault: vault, entry: login("bbb", "mail.example", "alice", "mail-pw", 10)))
 try syncLogs(macLog, unlockDone.session, phoneLog, phoneUnlock)
 check(phoneLog.count() == 2, "locked phone receives the Mac's records")
 check(!String(decoding: try phoneLog.toBytes(), as: UTF8.self).contains("bank"), "log file has no readable hosts")
 
-// Phone, locked, saves a changed bank password from the browser.
+// Phone, locked, saves a changed bank password and a brand-new login.
 phoneLog.add(sealed: try vault.sealEntry(entry: login("zzz", "login.bank.com", "alice", "new-pw", 30)))
+phoneLog.add(sealed: try vault.sealEntry(entry: login("yyy", "shop.example", "alice", "shop-pw", 31)))
 try syncLogs(macLog, unlockDone.session, phoneLog, phoneUnlock)
-let contents = try viaSession.reconcile(vault: vault, log: macLog)
-check(contents.entries.count == 2 && contents.merged == 1, "locked save is folded into the existing bank entry")
-check(contents.entries.first { $0.host == "bank.com" }?.password == "new-pw", "newest password wins")
+let held = try viaSession.reconcile(vault: vault, log: macLog, now: now)
+check(held.accepted == 1 && held.entries.count == 3, "a locked save for a new site becomes an entry")
+check(held.pending.count == 1 && held.pending[0].matches == ["aaa"] &&
+      held.entries.first { $0.id == "aaa" }?.password == "old-pw",
+      "a locked save for an existing login changes nothing until confirmed")
+try viaSession.resolve(vault: vault, log: macLog, record: held.pending[0].record,
+                       resolution: .update(entryId: "aaa"), now: now)
+let contents = try viaSession.reconcile(vault: vault, log: macLog, now: now)
+check(contents.pending.isEmpty && contents.entries.first { $0.id == "aaa" }?.password == "new-pw" &&
+      contents.entries.first { $0.id == "aaa" }?.host == "bank.com", "confirming it updates only the password")
 
-// Unlocked Mac deletes the mail entry; the locked phone follows after sync.
-macLog.add(sealed: try vault.sealEntry(entry: login("bbb", "", "", "", 40, deleted: true)))
-let afterDelete = try viaSession.reconcile(vault: vault, log: macLog)
-check(afterDelete.entries.map(\.host) == ["bank.com"], "delete removes the entry")
+// A locked device tries to delete an entry by id: dropped.
+phoneLog.add(sealed: try vault.sealEntry(entry: login("aaa", "", "", "", 99_999, deleted: true)))
+try syncLogs(macLog, unlockDone.session, phoneLog, phoneUnlock)
+let afterForgery = try viaSession.reconcile(vault: vault, log: macLog, now: now)
+check(afterForgery.dropped == 1 && afterForgery.entries.contains { $0.id == "aaa" }, "a locked device cannot delete an entry")
+
+// Unlocked Mac deletes two entries; the locked phone follows after sync.
+macLog.add(sealed: try viaSession.sealEntry(vault: vault, entry: login("bbb", "", "", "", 40, deleted: true)))
+let shopId = afterForgery.entries.first { $0.host == "shop.example" }!.id
+macLog.add(sealed: try viaSession.sealEntry(vault: vault, entry: login(shopId, "", "", "", now + 1, deleted: true)))
+let afterDelete = try viaSession.reconcile(vault: vault, log: macLog, now: now)
+check(afterDelete.entries.map(\.host) == ["bank.com"], "an unlocked delete removes the entry")
 try syncLogs(macLog, unlockDone.session, phoneLog, phoneUnlock)
 check(try phoneLog.toBytes() == macLog.toBytes(), "phone and Mac logs converge to identical files")
 

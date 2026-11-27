@@ -783,6 +783,8 @@ internal object IntegrityCheckingUniffiLib {
     }
 
     internal fun ensureInitialized() = Unit
+    external fun uniffi_vulti_ffi_checksum_func_create_vault_unlocked(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_normalize_host(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_read_offer(
@@ -852,6 +854,10 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_open_entry(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_reconcile(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_unlockedvault_resolve(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_unlockedvault_seal_entry(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_vault_seal_entry(
     ): Int
@@ -1040,7 +1046,11 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_open_entry(`ptr`: Long,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_vulti_ffi_fn_method_unlockedvault_reconcile(`ptr`: Long,`vault`: Long,`log`: Long,uniffi_out_err: Pointer, 
+    external fun uniffi_vulti_ffi_fn_method_unlockedvault_reconcile(`ptr`: Long,`vault`: Long,`log`: Long,`now`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_unlockedvault_resolve(`ptr`: Long,`vault`: Long,`log`: Long,`record`: RustBuffer.ByValue,`resolution`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_vulti_ffi_fn_method_unlockedvault_seal_entry(`ptr`: Long,`vault`: Long,`entry`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_clone_vault(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
@@ -1077,6 +1087,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_method_vaultlog_summary(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_vaultlog_to_bytes(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_create_vault_unlocked(`share`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_normalize_host(`host`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1205,6 +1217,9 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_create_vault_unlocked() and 0xFFFF) != 35366) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_normalize_host() and 0xFFFF) != 3685) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1307,10 +1322,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_open_entry() and 0xFFFF) != 55678) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_reconcile() and 0xFFFF) != 53362) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_reconcile() and 0xFFFF) != 17051) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_vault_seal_entry() and 0xFFFF) != 28355) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_resolve() and 0xFFFF) != 313) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_seal_entry() and 0xFFFF) != 26686) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_vault_seal_entry() and 0xFFFF) != 55521) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_vault_to_bytes() and 0xFFFF) != 174) {
@@ -1322,7 +1343,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_vault_unlock_challenge() and 0xFFFF) != 31020) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_vaultlog_add() and 0xFFFF) != 42705) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_vaultlog_add() and 0xFFFF) != 21012) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_vaultlog_apply() and 0xFFFF) != 32170) {
@@ -4989,12 +5010,26 @@ public interface UnlockedVaultInterface {
     fun `openEntry`(`sealed`: kotlin.ByteArray): Entry
     
     /**
-     * Read the whole vault and tidy the log: newest version of each entry
-     * wins, logins saved while locked are folded into the matching entry,
-     * superseded records are retired. Run after every full unlock, after
-     * syncing, and after every save or delete; then persist the log.
+     * Read the whole vault and tidy the log. Run after every full unlock,
+     * after syncing, and after every save, delete or `resolve`; then
+     * persist the log. `now` is the current Unix time in seconds.
+     *
+     * Logins saved by a locked device for a new site and username become
+     * entries here. Those that would change an existing entry come back in
+     * `pending` and change nothing until `resolve` is called.
      */
-    fun `reconcile`(`vault`: Vault, `log`: VaultLog): VaultContents
+    fun `reconcile`(`vault`: Vault, `log`: VaultLog, `now`: kotlin.ULong): VaultContents
+    
+    /**
+     * Accept or reject a pending save, then call `reconcile` again.
+     */
+    fun `resolve`(`vault`: Vault, `log`: VaultLog, `record`: kotlin.String, `resolution`: SaveResolution, `now`: kotlin.ULong)
+    
+    /**
+     * Seal an authenticated version of an entry. Use for every save, edit
+     * and delete made while unlocked, then `VaultLog.add` it and reconcile.
+     */
+    fun `sealEntry`(`vault`: Vault, `entry`: Entry): kotlin.ByteArray
     
     companion object
 }
@@ -5126,12 +5161,15 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
 
     
     /**
-     * Read the whole vault and tidy the log: newest version of each entry
-     * wins, logins saved while locked are folded into the matching entry,
-     * superseded records are retired. Run after every full unlock, after
-     * syncing, and after every save or delete; then persist the log.
+     * Read the whole vault and tidy the log. Run after every full unlock,
+     * after syncing, and after every save, delete or `resolve`; then
+     * persist the log. `now` is the current Unix time in seconds.
+     *
+     * Logins saved by a locked device for a new site and username become
+     * entries here. Those that would change an existing entry come back in
+     * `pending` and change nothing until `resolve` is called.
      */
-    @Throws(VultiException::class)override fun `reconcile`(`vault`: Vault, `log`: VaultLog): VaultContents {
+    @Throws(VultiException::class)override fun `reconcile`(`vault`: Vault, `log`: VaultLog, `now`: kotlin.ULong): VaultContents {
             return FfiConverterTypeVaultContents.lift(
     callWithHandle {
     uniffiRustCallWithError(VultiException) { _status ->
@@ -5139,7 +5177,49 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
         it,
         
         FfiConverterTypeVault.lower(`vault`),
-        FfiConverterTypeVaultLog.lower(`log`),_status)
+        FfiConverterTypeVaultLog.lower(`log`),
+        FfiConverterULong.lower(`now`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Accept or reject a pending save, then call `reconcile` again.
+     */
+    @Throws(VultiException::class)override fun `resolve`(`vault`: Vault, `log`: VaultLog, `record`: kotlin.String, `resolution`: SaveResolution, `now`: kotlin.ULong)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_unlockedvault_resolve(
+        it,
+        
+        FfiConverterTypeVault.lower(`vault`),
+        FfiConverterTypeVaultLog.lower(`log`),
+        FfiConverterString.lower(`record`),
+        FfiConverterTypeSaveResolution.lower(`resolution`),
+        FfiConverterULong.lower(`now`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Seal an authenticated version of an entry. Use for every save, edit
+     * and delete made while unlocked, then `VaultLog.add` it and reconcile.
+     */
+    @Throws(VultiException::class)override fun `sealEntry`(`vault`: Vault, `entry`: Entry): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_unlockedvault_seal_entry(
+        it,
+        
+        FfiConverterTypeVault.lower(`vault`),
+        FfiConverterTypeEntry.lower(`entry`),_status)
 }
     }
     )
@@ -5286,7 +5366,11 @@ public object FfiConverterTypeUnlockedVault: FfiConverter<UnlockedVault, Long> {
 public interface VaultInterface {
     
     /**
-     * Seal an entry. Needs no unlock, so a single locked device can add.
+     * Seal a login WITHOUT unlocking, as a single locked device does. The
+     * result is a proposal: at the next full unlock it becomes a new entry
+     * if the site and username are new, or a `PendingSave` the user must
+     * confirm if it would change an existing entry. While unlocked, use
+     * `UnlockedVault.seal_entry` instead.
      */
     fun `sealEntry`(`entry`: Entry): kotlin.ByteArray
     
@@ -5417,7 +5501,11 @@ open class Vault: Disposable, AutoCloseable, VaultInterface
 
     
     /**
-     * Seal an entry. Needs no unlock, so a single locked device can add.
+     * Seal a login WITHOUT unlocking, as a single locked device does. The
+     * result is a proposal: at the next full unlock it becomes a new entry
+     * if the site and username are new, or a `PendingSave` the user must
+     * confirm if it would change an existing entry. While unlocked, use
+     * `UnlockedVault.seal_entry` instead.
      */
     @Throws(VultiException::class)override fun `sealEntry`(`entry`: Entry): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
@@ -5658,7 +5746,8 @@ public object FfiConverterTypeVault: FfiConverter<Vault, Long> {
 public interface VaultLogInterface {
     
     /**
-     * Add a record from `Vault.seal_entry`. Works while locked.
+     * Add a record from `Vault.seal_entry` (locked) or
+     * `UnlockedVault.seal_entry` (unlocked).
      */
     fun `add`(`sealed`: kotlin.ByteArray)
     
@@ -5808,7 +5897,8 @@ open class VaultLog: Disposable, AutoCloseable, VaultLogInterface
 
     
     /**
-     * Add a record from `Vault.seal_entry`. Works while locked.
+     * Add a record from `Vault.seal_entry` (locked) or
+     * `UnlockedVault.seal_entry` (unlocked).
      */override fun `add`(`sealed`: kotlin.ByteArray)
         = 
     callWithHandle {
@@ -6014,6 +6104,12 @@ data class Entry (
     var `quick`: kotlin.Boolean
     , 
     /**
+     * Unix seconds when first created ("date added"). Set it once when
+     * creating an entry and pass it through unchanged on every edit.
+     */
+    var `createdAt`: kotlin.ULong
+    , 
+    /**
      * Unix seconds; last writer wins on merge.
      */
     var `updatedAt`: kotlin.ULong
@@ -6046,6 +6142,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
             FfiConverterBoolean.read(buf),
         )
     }
@@ -6057,6 +6154,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterString.allocationSize(value.`password`) +
             FfiConverterString.allocationSize(value.`notes`) +
             FfiConverterBoolean.allocationSize(value.`quick`) +
+            FfiConverterULong.allocationSize(value.`createdAt`) +
             FfiConverterULong.allocationSize(value.`updatedAt`) +
             FfiConverterBoolean.allocationSize(value.`deleted`)
     )
@@ -6068,6 +6166,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterString.write(value.`password`, buf)
             FfiConverterString.write(value.`notes`, buf)
             FfiConverterBoolean.write(value.`quick`, buf)
+            FfiConverterULong.write(value.`createdAt`, buf)
             FfiConverterULong.write(value.`updatedAt`, buf)
             FfiConverterBoolean.write(value.`deleted`, buf)
     }
@@ -6129,6 +6228,62 @@ public object FfiConverterTypeInitiatorResult: FfiConverterRustBuffer<InitiatorR
 
 
 /**
+ * Result of [`create_vault_unlocked`].
+ */
+data class NewVault (
+    /**
+     * Public vault material: store it and send it to the other devices.
+     */
+    var `vault`: Vault
+    , 
+    /**
+     * An unlocked session for the device that just created the vault.
+     */
+    var `unlocked`: UnlockedVault
+    
+): Disposable{
+    
+
+    
+
+    
+    @Suppress("UNNECESSARY_SAFE_CALL") // codegen is much simpler if we unconditionally emit safe calls here
+    override fun destroy() {
+        
+    Disposable.destroy(
+        this.`vault`,
+        this.`unlocked`
+    )
+    }
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeNewVault: FfiConverterRustBuffer<NewVault> {
+    override fun read(buf: ByteBuffer): NewVault {
+        return NewVault(
+            FfiConverterTypeVault.read(buf),
+            FfiConverterTypeUnlockedVault.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: NewVault) = (
+            FfiConverterTypeVault.allocationSize(value.`vault`) +
+            FfiConverterTypeUnlockedVault.allocationSize(value.`unlocked`)
+    )
+
+    override fun write(value: NewVault, buf: ByteBuffer) {
+            FfiConverterTypeVault.write(value.`vault`, buf)
+            FfiConverterTypeUnlockedVault.write(value.`unlocked`, buf)
+    }
+}
+
+
+
+/**
  * What a scanned QR says, for the approval screen ("Mac wants to unlock").
  */
 data class OfferInfo (
@@ -6172,6 +6327,77 @@ public object FfiConverterTypeOfferInfo: FfiConverterRustBuffer<OfferInfo> {
             FfiConverterTypeSessionPurpose.write(value.`purpose`, buf)
             FfiConverterByteArray.write(value.`identity`, buf)
             FfiConverterByteArray.write(value.`sessionId`, buf)
+    }
+}
+
+
+
+/**
+ * A login saved by a single locked device that would change an existing
+ * entry. Show it to the user ("Phone saved a new password for bank.com").
+ */
+data class PendingSave (
+    /**
+     * Pass to `UnlockedVault.resolve`.
+     */
+    var `record`: kotlin.String
+    , 
+    var `host`: kotlin.String
+    , 
+    var `username`: kotlin.String
+    , 
+    var `password`: kotlin.String
+    , 
+    /**
+     * When the saving device says it was saved.
+     */
+    var `savedAt`: kotlin.ULong
+    , 
+    /**
+     * Ids of existing entries for the same site and username.
+     */
+    var `matches`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePendingSave: FfiConverterRustBuffer<PendingSave> {
+    override fun read(buf: ByteBuffer): PendingSave {
+        return PendingSave(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PendingSave) = (
+            FfiConverterString.allocationSize(value.`record`) +
+            FfiConverterString.allocationSize(value.`host`) +
+            FfiConverterString.allocationSize(value.`username`) +
+            FfiConverterString.allocationSize(value.`password`) +
+            FfiConverterULong.allocationSize(value.`savedAt`) +
+            FfiConverterSequenceString.allocationSize(value.`matches`)
+    )
+
+    override fun write(value: PendingSave, buf: ByteBuffer) {
+            FfiConverterString.write(value.`record`, buf)
+            FfiConverterString.write(value.`host`, buf)
+            FfiConverterString.write(value.`username`, buf)
+            FfiConverterString.write(value.`password`, buf)
+            FfiConverterULong.write(value.`savedAt`, buf)
+            FfiConverterSequenceString.write(value.`matches`, buf)
     }
 }
 
@@ -6228,14 +6454,19 @@ data class VaultContents (
     var `entries`: List<Entry>
     , 
     /**
-     * Records that could not be decrypted and were dropped.
+     * Locked saves waiting for the user to accept or reject.
      */
-    var `unreadable`: kotlin.UInt
+    var `pending`: List<PendingSave>
     , 
     /**
-     * Logins saved while locked that were folded into an existing entry.
+     * Locked saves for new logins that became entries in this call.
      */
-    var `merged`: kotlin.UInt
+    var `accepted`: kotlin.UInt
+    , 
+    /**
+     * Records dropped as unreadable, forged or not allowed.
+     */
+    var `dropped`: kotlin.UInt
     
 ){
     
@@ -6253,6 +6484,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
     override fun read(buf: ByteBuffer): VaultContents {
         return VaultContents(
             FfiConverterSequenceTypeEntry.read(buf),
+            FfiConverterSequenceTypePendingSave.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
         )
@@ -6260,16 +6492,115 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
 
     override fun allocationSize(value: VaultContents) = (
             FfiConverterSequenceTypeEntry.allocationSize(value.`entries`) +
-            FfiConverterUInt.allocationSize(value.`unreadable`) +
-            FfiConverterUInt.allocationSize(value.`merged`)
+            FfiConverterSequenceTypePendingSave.allocationSize(value.`pending`) +
+            FfiConverterUInt.allocationSize(value.`accepted`) +
+            FfiConverterUInt.allocationSize(value.`dropped`)
     )
 
     override fun write(value: VaultContents, buf: ByteBuffer) {
             FfiConverterSequenceTypeEntry.write(value.`entries`, buf)
-            FfiConverterUInt.write(value.`unreadable`, buf)
-            FfiConverterUInt.write(value.`merged`, buf)
+            FfiConverterSequenceTypePendingSave.write(value.`pending`, buf)
+            FfiConverterUInt.write(value.`accepted`, buf)
+            FfiConverterUInt.write(value.`dropped`, buf)
     }
 }
+
+
+
+sealed class SaveResolution {
+    
+    /**
+     * Set this existing entry's password to the saved one. Nothing else
+     * about the entry changes.
+     */
+    data class Update(
+        val `entryId`: kotlin.String) : SaveResolution()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Keep it as a separate new entry.
+     */
+    object AddAsNew : SaveResolution()
+    
+    
+    /**
+     * Discard it.
+     */
+    object Reject : SaveResolution()
+    
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSaveResolution : FfiConverterRustBuffer<SaveResolution>{
+    override fun read(buf: ByteBuffer): SaveResolution {
+        return when(buf.getInt()) {
+            1 -> SaveResolution.Update(
+                FfiConverterString.read(buf),
+                )
+            2 -> SaveResolution.AddAsNew
+            3 -> SaveResolution.Reject
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: SaveResolution): ULong = when(value) {
+        is SaveResolution.Update -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`entryId`)
+            )
+        }
+        is SaveResolution.AddAsNew -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is SaveResolution.Reject -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: SaveResolution, buf: ByteBuffer) {
+        when(value) {
+            is SaveResolution.Update -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`entryId`, buf)
+                Unit
+            }
+            is SaveResolution.AddAsNew -> {
+                buf.putInt(2)
+                Unit
+            }
+            is SaveResolution.Reject -> {
+                buf.putInt(3)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
 
 
 
@@ -6326,10 +6657,10 @@ sealed class VultiException: kotlin.Exception() {
      */
     class Malformed(
         
-        val `message`: kotlin.String
+        val `reason`: kotlin.String
         ) : VultiException() {
         override val message
-            get() = "message=${ `message` }"
+            get() = "reason=${ `reason` }"
     }
     
     /**
@@ -6348,10 +6679,10 @@ sealed class VultiException: kotlin.Exception() {
         
         val `device`: kotlin.UByte, 
         
-        val `message`: kotlin.String
+        val `reason`: kotlin.String
         ) : VultiException() {
         override val message
-            get() = "device=${ `device` }, message=${ `message` }"
+            get() = "device=${ `device` }, reason=${ `reason` }"
     }
     
     /**
@@ -6359,10 +6690,10 @@ sealed class VultiException: kotlin.Exception() {
      */
     class DeviceKey(
         
-        val `message`: kotlin.String
+        val `reason`: kotlin.String
         ) : VultiException() {
         override val message
-            get() = "message=${ `message` }"
+            get() = "reason=${ `reason` }"
     }
     
     /**
@@ -6392,12 +6723,21 @@ sealed class VultiException: kotlin.Exception() {
             get() = ""
     }
     
-    class Other(
-        
-        val `message`: kotlin.String
+    /**
+     * The pending save or entry named in the call does not exist (any more).
+     */
+    class NotFound(
         ) : VultiException() {
         override val message
-            get() = "message=${ `message` }"
+            get() = ""
+    }
+    
+    class Other(
+        
+        val `reason`: kotlin.String
+        ) : VultiException() {
+        override val message
+            get() = "reason=${ `reason` }"
     }
     
 
@@ -6433,7 +6773,8 @@ public object FfiConverterTypeVultiError : FfiConverterRustBuffer<VultiException
             5 -> VultiException.UnknownDevice()
             6 -> VultiException.HandshakeFailed()
             7 -> VultiException.StaleShare()
-            8 -> VultiException.Other(
+            8 -> VultiException.NotFound()
+            9 -> VultiException.Other(
                 FfiConverterString.read(buf),
                 )
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
@@ -6445,7 +6786,7 @@ public object FfiConverterTypeVultiError : FfiConverterRustBuffer<VultiException
             is VultiException.Malformed -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
-                + FfiConverterString.allocationSize(value.`message`)
+                + FfiConverterString.allocationSize(value.`reason`)
             )
             is VultiException.NotEnoughDevices -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
@@ -6455,12 +6796,12 @@ public object FfiConverterTypeVultiError : FfiConverterRustBuffer<VultiException
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
                 + FfiConverterUByte.allocationSize(value.`device`)
-                + FfiConverterString.allocationSize(value.`message`)
+                + FfiConverterString.allocationSize(value.`reason`)
             )
             is VultiException.DeviceKey -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
-                + FfiConverterString.allocationSize(value.`message`)
+                + FfiConverterString.allocationSize(value.`reason`)
             )
             is VultiException.UnknownDevice -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
@@ -6474,10 +6815,14 @@ public object FfiConverterTypeVultiError : FfiConverterRustBuffer<VultiException
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+            is VultiException.NotFound -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
             is VultiException.Other -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
-                + FfiConverterString.allocationSize(value.`message`)
+                + FfiConverterString.allocationSize(value.`reason`)
             )
         }
     }
@@ -6486,7 +6831,7 @@ public object FfiConverterTypeVultiError : FfiConverterRustBuffer<VultiException
         when(value) {
             is VultiException.Malformed -> {
                 buf.putInt(1)
-                FfiConverterString.write(value.`message`, buf)
+                FfiConverterString.write(value.`reason`, buf)
                 Unit
             }
             is VultiException.NotEnoughDevices -> {
@@ -6496,12 +6841,12 @@ public object FfiConverterTypeVultiError : FfiConverterRustBuffer<VultiException
             is VultiException.BadPeer -> {
                 buf.putInt(3)
                 FfiConverterUByte.write(value.`device`, buf)
-                FfiConverterString.write(value.`message`, buf)
+                FfiConverterString.write(value.`reason`, buf)
                 Unit
             }
             is VultiException.DeviceKey -> {
                 buf.putInt(4)
-                FfiConverterString.write(value.`message`, buf)
+                FfiConverterString.write(value.`reason`, buf)
                 Unit
             }
             is VultiException.UnknownDevice -> {
@@ -6516,9 +6861,13 @@ public object FfiConverterTypeVultiError : FfiConverterRustBuffer<VultiException
                 buf.putInt(7)
                 Unit
             }
-            is VultiException.Other -> {
+            is VultiException.NotFound -> {
                 buf.putInt(8)
-                FfiConverterString.write(value.`message`, buf)
+                Unit
+            }
+            is VultiException.Other -> {
+                buf.putInt(9)
+                FfiConverterString.write(value.`reason`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -6554,6 +6903,34 @@ public object FfiConverterOptionalSequenceByteArray: FfiConverterRustBuffer<List
         } else {
             buf.put(1)
             FfiConverterSequenceByteArray.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.String>> {
+    override fun read(buf: ByteBuffer): List<kotlin.String> {
+        val len = buf.getInt()
+        return List<kotlin.String>(len) {
+            FfiConverterString.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.String>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterString.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.String>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterString.write(it, buf)
         }
     }
 }
@@ -6648,6 +7025,34 @@ public object FfiConverterSequenceTypeEntry: FfiConverterRustBuffer<List<Entry>>
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypePendingSave: FfiConverterRustBuffer<List<PendingSave>> {
+    override fun read(buf: ByteBuffer): List<PendingSave> {
+        val len = buf.getInt()
+        return List<PendingSave>(len) {
+            FfiConverterTypePendingSave.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PendingSave>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePendingSave.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PendingSave>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePendingSave.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.UByte, kotlin.ByteArray>> {
     override fun read(buf: ByteBuffer): Map<kotlin.UByte, kotlin.ByteArray> {
         val len = buf.getInt()
@@ -6680,6 +7085,22 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
         }
     }
 }
+        /**
+         * Create the vault and return it already unlocked, so the device that runs
+         * setup can open the vault straight away. Later unlocks need two devices.
+         */
+    @Throws(VultiException::class) fun `createVaultUnlocked`(`share`: KeyShare): NewVault {
+            return FfiConverterTypeNewVault.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_create_vault_unlocked(
+    
+        
+        FfiConverterTypeKeyShare.lower(`share`),_status)
+}
+    )
+    }
+    
+
         /**
          * The string that is hashed for a quick-tier lookup: lowercase registrable
          * domain. Use it wherever hosts are compared so every platform agrees.

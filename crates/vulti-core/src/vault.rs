@@ -14,11 +14,13 @@ use crate::group::{hash_to_scalar, pk};
 use crate::seal;
 use crate::sharing::PublicShares;
 use crate::unlock::{combine, PartialUnlock};
+use hmac::{Hmac, Mac};
 use p256::ecdsa::SigningKey;
 use p256::elliptic_curve::{Field, PrimeField};
 use p256::{ProjectivePoint, PublicKey, Scalar};
 use rand_core::CryptoRngCore;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use zeroize::Zeroize;
 
 const WRAP_AAD: &[u8] = b"vulti/vault-key/v1";
@@ -41,12 +43,55 @@ pub struct Entry {
     pub notes: String,
     /// Whether devices may copy this entry into their single-device quick tier.
     pub quick: bool,
+    /// Unix seconds when the entry was first created. Set once by the device
+    /// that creates it and carried unchanged through edits.
+    #[serde(default)]
+    pub created_at: u64,
     /// Unix seconds; last writer wins on merge.
     pub updated_at: u64,
     /// A deletion marker. Kept in the log so a delete beats older edits
     /// arriving later from a device that was offline.
     #[serde(default)]
     pub deleted: bool,
+}
+
+/// What is actually sealed: the entry as JSON, plus an optional tag.
+///
+/// The tag is a MAC under a key derived from the entry secret, so only an
+/// unlocked (two-device) session can produce it. A record with a valid tag
+/// is an *authenticated* version of an entry. A record without one was
+/// written by a single locked device and is only a *proposal*: it can never
+/// change or delete anything by itself (see [`crate::sync`]).
+#[derive(Serialize, Deserialize)]
+struct Record {
+    body: String,
+    #[serde(default)]
+    auth: Option<String>,
+}
+
+fn author_key(entry_secret: &Scalar) -> [u8; 32] {
+    let mut bytes = entry_secret.to_repr();
+    let key = Sha256::new().chain_update(b"vulti/author-key/v1").chain_update(bytes).finalize();
+    bytes.zeroize();
+    key.into()
+}
+
+fn seal_record(
+    entry_public: &PublicKey,
+    entry: &Entry,
+    author: Option<&[u8; 32]>,
+    rng: &mut impl CryptoRngCore,
+) -> Result<Vec<u8>> {
+    let body = serde_json::to_string(entry).map_err(|_| Error::Malformed)?;
+    let auth = author.map(|key| {
+        let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("any key length is valid");
+        mac.update(body.as_bytes());
+        hex::encode(mac.finalize().into_bytes())
+    });
+    let mut json = serde_json::to_vec(&Record { body, auth }).map_err(|_| Error::Malformed)?;
+    let out = seal::seal(entry_public, &json, ENTRY_AAD, rng);
+    json.zeroize();
+    out
 }
 
 /// The key that authorises removing records from the vault log. It is
@@ -74,14 +119,29 @@ impl VaultPublic {
     /// Create the entry key and wrap it to the threshold key. Run once at
     /// vault setup; the creating device forgets the secret when this returns.
     pub fn create(group_public: &PublicKey, rng: &mut impl CryptoRngCore) -> Result<Self> {
-        let mut e = Scalar::random(&mut *rng);
-        let entry_public = pk(ProjectivePoint::GENERATOR * e)?;
-        let retire_public = retire_key(&e).map(|k| PublicKey::from(k.verifying_key()));
-        let mut bytes = e.to_repr();
+        Ok(Self::create_unlocked(group_public, rng)?.0)
+    }
+
+    /// Like [`Self::create`], but also returns an unlocked session, so the
+    /// device that creates the vault can open it straight after setup
+    /// without a second device. This grants nothing new: the creating device
+    /// necessarily holds the entry secret at the moment it generates it. It
+    /// is gone again as soon as the returned session is dropped.
+    pub fn create_unlocked(
+        group_public: &PublicKey,
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<(Self, UnlockedVault)> {
+        let secret = Scalar::random(&mut *rng);
+        let unlocked = UnlockedVault { secret, retire: retire_key(&secret)?, author: author_key(&secret) };
+        let mut bytes = secret.to_repr();
         let wrapped = seal::seal(group_public, &bytes, WRAP_AAD, rng);
         bytes.zeroize();
-        e.zeroize();
-        Ok(Self { entry_public, wrapped_entry_secret: wrapped?, retire_public: retire_public? })
+        let vault = Self {
+            entry_public: pk(ProjectivePoint::GENERATOR * secret)?,
+            wrapped_entry_secret: wrapped?,
+            retire_public: PublicKey::from(unlocked.retire.verifying_key()),
+        };
+        Ok((vault, unlocked))
     }
 
     /// The point each device must multiply by its share to unlock.
@@ -89,12 +149,12 @@ impl VaultPublic {
         seal::ephemeral_of(&self.wrapped_entry_secret)
     }
 
-    /// Seal an entry. Needs no unlock, so it works on a single locked device.
+    /// Seal an entry WITHOUT unlocking, as a single locked device does when
+    /// it saves a login. The result is a proposal: at the next full unlock it
+    /// becomes a new entry if the site and username are new, or waits for the
+    /// user to confirm if it would change an existing entry.
     pub fn seal_entry(&self, entry: &Entry, rng: &mut impl CryptoRngCore) -> Result<Vec<u8>> {
-        let mut json = serde_json::to_vec(entry).map_err(|_| Error::Malformed)?;
-        let out = seal::seal(&self.entry_public, &json, ENTRY_AAD, rng);
-        json.zeroize();
-        out
+        seal_record(&self.entry_public, entry, None, rng)
     }
 
     /// Complete a full unlock from `threshold` verified partials.
@@ -115,7 +175,8 @@ impl VaultPublic {
         {
             return Err(Error::Decrypt);
         }
-        Ok(UnlockedVault { secret, retire })
+        let author = author_key(&secret);
+        Ok(UnlockedVault { secret, retire, author })
     }
 }
 
@@ -123,19 +184,50 @@ impl VaultPublic {
 pub struct UnlockedVault {
     secret: Scalar,
     pub(crate) retire: SigningKey,
+    author: [u8; 32],
 }
 
 impl UnlockedVault {
-    pub fn open_entry(&self, sealed: &[u8]) -> Result<Entry> {
+    /// Seal an authenticated version of an entry. Use this for every save,
+    /// edit and delete made while unlocked.
+    pub fn seal_entry(
+        &self,
+        vault: &VaultPublic,
+        entry: &Entry,
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<Vec<u8>> {
+        seal_record(&vault.entry_public, entry, Some(&self.author), rng)
+    }
+
+    /// Decrypt a record. The flag is `true` if an unlocked session wrote it.
+    /// A record carrying a tag that does not verify is rejected outright.
+    pub fn open_record(&self, sealed: &[u8]) -> Result<(Entry, bool)> {
         let mut json = seal::open_with_secret(&self.secret, sealed, ENTRY_AAD)?;
-        let entry = serde_json::from_slice(&json).map_err(|_| Error::Malformed);
+        let record = serde_json::from_slice::<Record>(&json).map_err(|_| Error::Malformed);
         json.zeroize();
-        entry
+        let record = record?;
+        let authenticated = match &record.auth {
+            None => false,
+            Some(tag) => {
+                let tag = hex::decode(tag).map_err(|_| Error::Malformed)?;
+                let mut mac = Hmac::<Sha256>::new_from_slice(&self.author).expect("any key length is valid");
+                mac.update(record.body.as_bytes());
+                mac.verify_slice(&tag).map_err(|_| Error::Decrypt)?;
+                true
+            }
+        };
+        let entry = serde_json::from_str(&record.body).map_err(|_| Error::Malformed)?;
+        Ok((entry, authenticated))
+    }
+
+    pub fn open_entry(&self, sealed: &[u8]) -> Result<Entry> {
+        Ok(self.open_record(sealed)?.0)
     }
 }
 
 impl Drop for UnlockedVault {
     fn drop(&mut self) {
         self.secret.zeroize();
+        self.author.zeroize();
     }
 }

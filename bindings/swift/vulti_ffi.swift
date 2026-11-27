@@ -2445,12 +2445,26 @@ public protocol UnlockedVaultProtocol: AnyObject, Sendable {
     func openEntry(sealed: Data) throws  -> Entry
     
     /**
-     * Read the whole vault and tidy the log: newest version of each entry
-     * wins, logins saved while locked are folded into the matching entry,
-     * superseded records are retired. Run after every full unlock, after
-     * syncing, and after every save or delete; then persist the log.
+     * Read the whole vault and tidy the log. Run after every full unlock,
+     * after syncing, and after every save, delete or `resolve`; then
+     * persist the log. `now` is the current Unix time in seconds.
+     *
+     * Logins saved by a locked device for a new site and username become
+     * entries here. Those that would change an existing entry come back in
+     * `pending` and change nothing until `resolve` is called.
      */
-    func reconcile(vault: Vault, log: VaultLog) throws  -> VaultContents
+    func reconcile(vault: Vault, log: VaultLog, now: UInt64) throws  -> VaultContents
+    
+    /**
+     * Accept or reject a pending save, then call `reconcile` again.
+     */
+    func resolve(vault: Vault, log: VaultLog, record: String, resolution: SaveResolution, now: UInt64) throws 
+    
+    /**
+     * Seal an authenticated version of an entry. Use for every save, edit
+     * and delete made while unlocked, then `VaultLog.add` it and reconcile.
+     */
+    func sealEntry(vault: Vault, entry: Entry) throws  -> Data
     
 }
 /**
@@ -2521,18 +2535,53 @@ open func openEntry(sealed: Data)throws  -> Entry  {
 }
     
     /**
-     * Read the whole vault and tidy the log: newest version of each entry
-     * wins, logins saved while locked are folded into the matching entry,
-     * superseded records are retired. Run after every full unlock, after
-     * syncing, and after every save or delete; then persist the log.
+     * Read the whole vault and tidy the log. Run after every full unlock,
+     * after syncing, and after every save, delete or `resolve`; then
+     * persist the log. `now` is the current Unix time in seconds.
+     *
+     * Logins saved by a locked device for a new site and username become
+     * entries here. Those that would change an existing entry come back in
+     * `pending` and change nothing until `resolve` is called.
      */
-open func reconcile(vault: Vault, log: VaultLog)throws  -> VaultContents  {
+open func reconcile(vault: Vault, log: VaultLog, now: UInt64)throws  -> VaultContents  {
     return try  FfiConverterTypeVaultContents_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_method_unlockedvault_reconcile(
             self.uniffiCloneHandle(),
         FfiConverterTypeVault_lower(vault),
-        FfiConverterTypeVaultLog_lower(log),uniffiCallStatus
+        FfiConverterTypeVaultLog_lower(log),
+        FfiConverterUInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Accept or reject a pending save, then call `reconcile` again.
+     */
+open func resolve(vault: Vault, log: VaultLog, record: String, resolution: SaveResolution, now: UInt64)throws   {try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_unlockedvault_resolve(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeVault_lower(vault),
+        FfiConverterTypeVaultLog_lower(log),
+        FfiConverterString.lower(record),
+        FfiConverterTypeSaveResolution_lower(resolution),
+        FfiConverterUInt64.lower(now),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Seal an authenticated version of an entry. Use for every save, edit
+     * and delete made while unlocked, then `VaultLog.add` it and reconcile.
+     */
+open func sealEntry(vault: Vault, entry: Entry)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_unlockedvault_seal_entry(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeVault_lower(vault),
+        FfiConverterTypeEntry_lower(entry),uniffiCallStatus
     )
 })
 }
@@ -2593,7 +2642,11 @@ public func FfiConverterTypeUnlockedVault_lift(_ handle: UInt64) throws -> Unloc
 public protocol VaultProtocol: AnyObject, Sendable {
     
     /**
-     * Seal an entry. Needs no unlock, so a single locked device can add.
+     * Seal a login WITHOUT unlocking, as a single locked device does. The
+     * result is a proposal: at the next full unlock it becomes a new entry
+     * if the site and username are new, or a `PendingSave` the user must
+     * confirm if it would change an existing entry. While unlocked, use
+     * `UnlockedVault.seal_entry` instead.
      */
     func sealEntry(entry: Entry) throws  -> Data
     
@@ -2690,7 +2743,11 @@ public static func fromBytes(bytes: Data)throws  -> Vault  {
 
     
     /**
-     * Seal an entry. Needs no unlock, so a single locked device can add.
+     * Seal a login WITHOUT unlocking, as a single locked device does. The
+     * result is a proposal: at the next full unlock it becomes a new entry
+     * if the site and username are new, or a `PendingSave` the user must
+     * confirm if it would change an existing entry. While unlocked, use
+     * `UnlockedVault.seal_entry` instead.
      */
 open func sealEntry(entry: Entry)throws  -> Data  {
     return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
@@ -2800,7 +2857,8 @@ public func FfiConverterTypeVault_lift(_ handle: UInt64) throws -> Vault {
 public protocol VaultLogProtocol: AnyObject, Sendable {
     
     /**
-     * Add a record from `Vault.seal_entry`. Works while locked.
+     * Add a record from `Vault.seal_entry` (locked) or
+     * `UnlockedVault.seal_entry` (unlocked).
      */
     func add(sealed: Data) 
     
@@ -2903,7 +2961,8 @@ public static func fromBytes(bytes: Data)throws  -> VaultLog  {
 
     
     /**
-     * Add a record from `Vault.seal_entry`. Works while locked.
+     * Add a record from `Vault.seal_entry` (locked) or
+     * `UnlockedVault.seal_entry` (unlocked).
      */
 open func add(sealed: Data)  {try! rustCall() {
         uniffiCallStatus in
@@ -3089,6 +3148,11 @@ public struct Entry: Equatable, Hashable {
      */
     public var quick: Bool
     /**
+     * Unix seconds when first created ("date added"). Set it once when
+     * creating an entry and pass it through unchanged on every edit.
+     */
+    public var createdAt: UInt64
+    /**
      * Unix seconds; last writer wins on merge.
      */
     public var updatedAt: UInt64
@@ -3111,6 +3175,10 @@ public struct Entry: Equatable, Hashable {
          * Whether devices may copy this entry into their quick tier.
          */quick: Bool, 
         /**
+         * Unix seconds when first created ("date added"). Set it once when
+         * creating an entry and pass it through unchanged on every edit.
+         */createdAt: UInt64, 
+        /**
          * Unix seconds; last writer wins on merge.
          */updatedAt: UInt64, 
         /**
@@ -3123,6 +3191,7 @@ public struct Entry: Equatable, Hashable {
         self.password = password
         self.notes = notes
         self.quick = quick
+        self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.deleted = deleted
     }
@@ -3149,6 +3218,7 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
                 password: FfiConverterString.read(from: &buf), 
                 notes: FfiConverterString.read(from: &buf), 
                 quick: FfiConverterBool.read(from: &buf), 
+                createdAt: FfiConverterUInt64.read(from: &buf), 
                 updatedAt: FfiConverterUInt64.read(from: &buf), 
                 deleted: FfiConverterBool.read(from: &buf)
         )
@@ -3161,6 +3231,7 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
         FfiConverterString.write(value.password, into: &buf)
         FfiConverterString.write(value.notes, into: &buf)
         FfiConverterBool.write(value.quick, into: &buf)
+        FfiConverterUInt64.write(value.createdAt, into: &buf)
         FfiConverterUInt64.write(value.updatedAt, into: &buf)
         FfiConverterBool.write(value.deleted, into: &buf)
     }
@@ -3246,6 +3317,75 @@ public func FfiConverterTypeInitiatorResult_lift(_ buf: RustBuffer) throws -> In
 
 
 /**
+ * Result of [`create_vault_unlocked`].
+ */
+public struct NewVault {
+    /**
+     * Public vault material: store it and send it to the other devices.
+     */
+    public var vault: Vault
+    /**
+     * An unlocked session for the device that just created the vault.
+     */
+    public var unlocked: UnlockedVault
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Public vault material: store it and send it to the other devices.
+         */vault: Vault, 
+        /**
+         * An unlocked session for the device that just created the vault.
+         */unlocked: UnlockedVault) {
+        self.vault = vault
+        self.unlocked = unlocked
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension NewVault: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNewVault: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NewVault {
+        return
+            try NewVault(
+                vault: FfiConverterTypeVault.read(from: &buf), 
+                unlocked: FfiConverterTypeUnlockedVault.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: NewVault, into buf: inout [UInt8]) {
+        FfiConverterTypeVault.write(value.vault, into: &buf)
+        FfiConverterTypeUnlockedVault.write(value.unlocked, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNewVault_lift(_ buf: RustBuffer) throws -> NewVault {
+    return try FfiConverterTypeNewVault.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeNewVault_lower(_ value: NewVault) -> RustBuffer {
+    return FfiConverterTypeNewVault.lower(value)
+}
+
+
+/**
  * What a scanned QR says, for the approval screen ("Mac wants to unlock").
  */
 public struct OfferInfo: Equatable, Hashable {
@@ -3309,6 +3449,98 @@ public func FfiConverterTypeOfferInfo_lift(_ buf: RustBuffer) throws -> OfferInf
 #endif
 @Sendable public func FfiConverterTypeOfferInfo_lower(_ value: OfferInfo) -> RustBuffer {
     return FfiConverterTypeOfferInfo.lower(value)
+}
+
+
+/**
+ * A login saved by a single locked device that would change an existing
+ * entry. Show it to the user ("Phone saved a new password for bank.com").
+ */
+public struct PendingSave: Equatable, Hashable {
+    /**
+     * Pass to `UnlockedVault.resolve`.
+     */
+    public var record: String
+    public var host: String
+    public var username: String
+    public var password: String
+    /**
+     * When the saving device says it was saved.
+     */
+    public var savedAt: UInt64
+    /**
+     * Ids of existing entries for the same site and username.
+     */
+    public var matches: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Pass to `UnlockedVault.resolve`.
+         */record: String, host: String, username: String, password: String, 
+        /**
+         * When the saving device says it was saved.
+         */savedAt: UInt64, 
+        /**
+         * Ids of existing entries for the same site and username.
+         */matches: [String]) {
+        self.record = record
+        self.host = host
+        self.username = username
+        self.password = password
+        self.savedAt = savedAt
+        self.matches = matches
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PendingSave: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePendingSave: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PendingSave {
+        return
+            try PendingSave(
+                record: FfiConverterString.read(from: &buf), 
+                host: FfiConverterString.read(from: &buf), 
+                username: FfiConverterString.read(from: &buf), 
+                password: FfiConverterString.read(from: &buf), 
+                savedAt: FfiConverterUInt64.read(from: &buf), 
+                matches: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PendingSave, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.record, into: &buf)
+        FfiConverterString.write(value.host, into: &buf)
+        FfiConverterString.write(value.username, into: &buf)
+        FfiConverterString.write(value.password, into: &buf)
+        FfiConverterUInt64.write(value.savedAt, into: &buf)
+        FfiConverterSequenceString.write(value.matches, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePendingSave_lift(_ buf: RustBuffer) throws -> PendingSave {
+    return try FfiConverterTypePendingSave.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePendingSave_lower(_ value: PendingSave) -> RustBuffer {
+    return FfiConverterTypePendingSave.lower(value)
 }
 
 
@@ -3378,13 +3610,17 @@ public struct VaultContents: Equatable, Hashable {
      */
     public var entries: [Entry]
     /**
-     * Records that could not be decrypted and were dropped.
+     * Locked saves waiting for the user to accept or reject.
      */
-    public var unreadable: UInt32
+    public var pending: [PendingSave]
     /**
-     * Logins saved while locked that were folded into an existing entry.
+     * Locked saves for new logins that became entries in this call.
      */
-    public var merged: UInt32
+    public var accepted: UInt32
+    /**
+     * Records dropped as unreadable, forged or not allowed.
+     */
+    public var dropped: UInt32
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3393,14 +3629,18 @@ public struct VaultContents: Equatable, Hashable {
          * Every live entry, sorted by host then username.
          */entries: [Entry], 
         /**
-         * Records that could not be decrypted and were dropped.
-         */unreadable: UInt32, 
+         * Locked saves waiting for the user to accept or reject.
+         */pending: [PendingSave], 
         /**
-         * Logins saved while locked that were folded into an existing entry.
-         */merged: UInt32) {
+         * Locked saves for new logins that became entries in this call.
+         */accepted: UInt32, 
+        /**
+         * Records dropped as unreadable, forged or not allowed.
+         */dropped: UInt32) {
         self.entries = entries
-        self.unreadable = unreadable
-        self.merged = merged
+        self.pending = pending
+        self.accepted = accepted
+        self.dropped = dropped
     }
 
     
@@ -3420,15 +3660,17 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
         return
             try VaultContents(
                 entries: FfiConverterSequenceTypeEntry.read(from: &buf), 
-                unreadable: FfiConverterUInt32.read(from: &buf), 
-                merged: FfiConverterUInt32.read(from: &buf)
+                pending: FfiConverterSequenceTypePendingSave.read(from: &buf), 
+                accepted: FfiConverterUInt32.read(from: &buf), 
+                dropped: FfiConverterUInt32.read(from: &buf)
         )
     }
 
     public static func write(_ value: VaultContents, into buf: inout [UInt8]) {
         FfiConverterSequenceTypeEntry.write(value.entries, into: &buf)
-        FfiConverterUInt32.write(value.unreadable, into: &buf)
-        FfiConverterUInt32.write(value.merged, into: &buf)
+        FfiConverterSequenceTypePendingSave.write(value.pending, into: &buf)
+        FfiConverterUInt32.write(value.accepted, into: &buf)
+        FfiConverterUInt32.write(value.dropped, into: &buf)
     }
 }
 
@@ -3446,6 +3688,92 @@ public func FfiConverterTypeVaultContents_lift(_ buf: RustBuffer) throws -> Vaul
 @Sendable public func FfiConverterTypeVaultContents_lower(_ value: VaultContents) -> RustBuffer {
     return FfiConverterTypeVaultContents.lower(value)
 }
+
+
+
+public enum SaveResolution: Equatable, Hashable {
+    
+    /**
+     * Set this existing entry's password to the saved one. Nothing else
+     * about the entry changes.
+     */
+    case update(entryId: String
+    )
+    /**
+     * Keep it as a separate new entry.
+     */
+    case addAsNew
+    /**
+     * Discard it.
+     */
+    case reject
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SaveResolution: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSaveResolution: FfiConverterRustBuffer {
+    typealias SwiftType = SaveResolution
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SaveResolution {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .update(entryId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .addAsNew
+        
+        case 3: return .reject
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SaveResolution, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .update(entryId):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(entryId, into: &buf)
+            
+        
+        case .addAsNew:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .reject:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSaveResolution_lift(_ buf: RustBuffer) throws -> SaveResolution {
+    return try FfiConverterTypeSaveResolution.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSaveResolution_lower(_ value: SaveResolution) -> RustBuffer {
+    return FfiConverterTypeSaveResolution.lower(value)
+}
+
 
 
 
@@ -3538,7 +3866,7 @@ enum VultiError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
     /**
      * A blob could not be parsed. Usually corrupted storage or a version mismatch.
      */
-    case Malformed(message: String
+    case Malformed(reason: String
     )
     /**
      * Fewer than two devices contributed to an unlock or reshare.
@@ -3547,12 +3875,12 @@ enum VultiError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
     /**
      * Another device sent something that failed verification.
      */
-    case BadPeer(device: UInt8, message: String
+    case BadPeer(device: UInt8, reason: String
     )
     /**
      * The hardware key refused or failed (e.g. the user cancelled biometrics).
      */
-    case DeviceKey(message: String
+    case DeviceKey(reason: String
     )
     /**
      * The other device is not pinned as one of this vault's devices.
@@ -3566,7 +3894,11 @@ enum VultiError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
      * A share from before the last reshare was used.
      */
     case StaleShare
-    case Other(message: String
+    /**
+     * The pending save or entry named in the call does not exist (any more).
+     */
+    case NotFound
+    case Other(reason: String
     )
 
     
@@ -3598,21 +3930,22 @@ public struct FfiConverterTypeVultiError: FfiConverterRustBuffer {
 
         
         case 1: return .Malformed(
-            message: try FfiConverterString.read(from: &buf)
+            reason: try FfiConverterString.read(from: &buf)
             )
         case 2: return .NotEnoughDevices
         case 3: return .BadPeer(
             device: try FfiConverterUInt8.read(from: &buf), 
-            message: try FfiConverterString.read(from: &buf)
+            reason: try FfiConverterString.read(from: &buf)
             )
         case 4: return .DeviceKey(
-            message: try FfiConverterString.read(from: &buf)
+            reason: try FfiConverterString.read(from: &buf)
             )
         case 5: return .UnknownDevice
         case 6: return .HandshakeFailed
         case 7: return .StaleShare
-        case 8: return .Other(
-            message: try FfiConverterString.read(from: &buf)
+        case 8: return .NotFound
+        case 9: return .Other(
+            reason: try FfiConverterString.read(from: &buf)
             )
 
          default: throw UniffiInternalError.unexpectedEnumCase
@@ -3626,24 +3959,24 @@ public struct FfiConverterTypeVultiError: FfiConverterRustBuffer {
 
         
         
-        case let .Malformed(message):
+        case let .Malformed(reason):
             writeInt(&buf, Int32(1))
-            FfiConverterString.write(message, into: &buf)
+            FfiConverterString.write(reason, into: &buf)
             
         
         case .NotEnoughDevices:
             writeInt(&buf, Int32(2))
         
         
-        case let .BadPeer(device,message):
+        case let .BadPeer(device,reason):
             writeInt(&buf, Int32(3))
             FfiConverterUInt8.write(device, into: &buf)
-            FfiConverterString.write(message, into: &buf)
+            FfiConverterString.write(reason, into: &buf)
             
         
-        case let .DeviceKey(message):
+        case let .DeviceKey(reason):
             writeInt(&buf, Int32(4))
-            FfiConverterString.write(message, into: &buf)
+            FfiConverterString.write(reason, into: &buf)
             
         
         case .UnknownDevice:
@@ -3658,9 +3991,13 @@ public struct FfiConverterTypeVultiError: FfiConverterRustBuffer {
             writeInt(&buf, Int32(7))
         
         
-        case let .Other(message):
+        case .NotFound:
             writeInt(&buf, Int32(8))
-            FfiConverterString.write(message, into: &buf)
+        
+        
+        case let .Other(reason):
+            writeInt(&buf, Int32(9))
+            FfiConverterString.write(reason, into: &buf)
             
         }
     }
@@ -3702,6 +4039,31 @@ fileprivate struct FfiConverterOptionSequenceData: FfiConverterRustBuffer {
         case 1: return try FfiConverterSequenceData.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
+    typealias SwiftType = [String]
+
+    public static func write(_ value: [String], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterString.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [String]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterString.read(from: &buf))
+        }
+        return seq
     }
 }
 
@@ -3783,6 +4145,31 @@ fileprivate struct FfiConverterSequenceTypeEntry: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypePendingSave: FfiConverterRustBuffer {
+    typealias SwiftType = [PendingSave]
+
+    public static func write(_ value: [PendingSave], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePendingSave.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PendingSave] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PendingSave]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePendingSave.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterDictionaryUInt8Data: FfiConverterRustBuffer {
     public static func write(_ value: [UInt8: Data], into buf: inout [UInt8]) {
         let len = Int32(value.count)
@@ -3804,6 +4191,18 @@ fileprivate struct FfiConverterDictionaryUInt8Data: FfiConverterRustBuffer {
         }
         return dict
     }
+}
+/**
+ * Create the vault and return it already unlocked, so the device that runs
+ * setup can open the vault straight away. Later unlocks need two devices.
+ */
+public func createVaultUnlocked(share: KeyShare)throws  -> NewVault  {
+    return try  FfiConverterTypeNewVault_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_create_vault_unlocked(
+        FfiConverterTypeKeyShare_lower(share),uniffiCallStatus
+    )
+})
 }
 /**
  * The string that is hashed for a quick-tier lookup: lowercase registrable
@@ -3875,6 +4274,9 @@ private let initializationResult: InitializationResult = {
     let scaffolding_contract_version = ffi_vulti_ffi_uniffi_contract_version()
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_create_vault_unlocked() != 35366) {
+        return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_normalize_host() != 3685) {
         return InitializationResult.apiChecksumMismatch
@@ -3978,10 +4380,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_open_entry() != 55678) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_unlockedvault_reconcile() != 53362) {
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_reconcile() != 17051) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_vault_seal_entry() != 28355) {
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_resolve() != 313) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_seal_entry() != 26686) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_vault_seal_entry() != 55521) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_vault_to_bytes() != 174) {
@@ -3993,7 +4401,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_vault_unlock_challenge() != 31020) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_vaultlog_add() != 42705) {
+    if (uniffi_vulti_ffi_checksum_method_vaultlog_add() != 21012) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_vaultlog_apply() != 32170) {

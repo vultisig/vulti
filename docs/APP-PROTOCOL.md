@@ -1,0 +1,139 @@
+# Vulti app protocol v2 (local network)
+
+How the Mac, iPhone and Android apps talk to each other. The cryptography
+is in `vulti-core`; this document only defines who connects to whom and
+the order of messages, so that independently written apps interoperate.
+
+Changes from v1: setup has no code or fingerprint to confirm; an unlock
+unlocks **both** devices and leaves them **linked** with live sync; any
+device can show the unlock QR, not only the Mac.
+
+## Roles and transport
+
+- **Host**: the device showing a QR. It listens on a TCP port and advertises
+  it with Bonjour / DNS-SD as service type `_vulti._tcp` in the local
+  domain, only while a QR is on screen or a link is open.
+- **Guest**: the device that scans the QR. It browses for `_vulti._tcp` and
+  connects. If several hosts are visible it tries each: a host answers
+  `error` for a session id it does not own.
+- All devices must be on the same Wi-Fi network.
+- **Setup** is always hosted by the Mac, which is device id `1`. The two
+  phones become ids `2` and `3` in the order they scan.
+- **Unlock** can be hosted by any device and scanned by any phone. The Mac
+  has no scanner, so it always hosts.
+- **Frame**: 4-byte big-endian length, then that many bytes of UTF-8 JSON
+  (one object). Maximum 1 MiB. Binary values are standard padded base64
+  strings. Unknown `t` values are ignored.
+- A QR code contains exactly the string from `SessionInitiator.qr()`.
+
+## Opening a session (every connection)
+
+Plain frames:
+
+| Dir | Frame |
+|---|---|
+| G→H | `{"t":"hello","sid":"<lowercase hex of OfferInfo.sessionId>","response":"<b64 SessionResponder.response()>"}` |
+| H→G | `{"t":"finish","finish":"<b64 finishMessage>"}` or `{"t":"error","reason":"..."}` then close |
+
+`allowedPeers` is `null` only for a `pair` session on devices that have no
+roster yet. For `unlock` both sides pass the pinned identity keys of the
+other two devices from their stored roster.
+
+After `finish`, every frame in both directions is
+
+```json
+{"t":"s","c":"<b64 SecureSession.seal(utf8 of inner JSON)>"}
+```
+
+Inner messages are listed below. Each side sends strictly in order. An
+`error` may be sent plain before the session is open and sealed after; a
+receiver accepts both.
+
+## Setup (`pair` sessions, Mac hosts)
+
+There is nothing for the user to confirm: a new vault is assumed to be set
+up in private. The Mac shows QR 1; the first phone scans and opens a
+session. Then:
+
+1. G→H `{"t":"confirmed"}`, sent immediately.
+2. H→G `{"t":"assigned","device_id":2,"setup_id":"<b64 16 random bytes>"}`.
+   The connection stays open.
+3. The Mac shows QR 2; the second phone repeats steps 1–2 and gets id `3`
+   and the same `setup_id`.
+4. H→both `{"t":"roster","devices":{"1":"<b64 x963>","2":"...","3":"..."}}`.
+
+**Peer link (2↔3), relayed by the Mac.** Relay envelope, inside the Mac
+session: phone → Mac `{"t":"relay","to":N,"m":{...}}`; Mac → phone
+`{"t":"relay","from":N,"m":{...}}`. The Mac forwards `m` without
+interpreting it.
+
+5. Device 2 creates `SessionInitiator(.pair)` and relays
+   `{"t":"peer_offer","qr":"VULTI1:..."}` to 3.
+6. Device 3 creates `SessionResponder(qr, allowedPeers: [roster[2]])` and
+   relays `{"t":"peer_response","response":"<b64>"}` to 2.
+7. Device 2 calls `finish(response, allowedPeers: [roster[3]])` and relays
+   `{"t":"peer_finish","finish":"<b64>"}`. Device 3 completes. From here,
+   peer payloads are relayed as
+   `{"t":"peer","c":"<b64 peerSession.seal(utf8 inner JSON)>"}`.
+
+**Key generation.** Every device creates `SetupSession(deviceId, setup_id)`.
+
+8. Each phone → Mac `{"t":"dealing","dealing":"<b64>"}`. When the Mac has
+   both, H→both
+   `{"t":"dealings","dealings":{"1":"<b64>","2":"...","3":"..."}}`.
+   Pass dealings to `finalize` sorted by device id.
+9. After receiving `dealings`, private shares
+   `{"t":"share","from":A,"share":"<b64 shareFor(B)>"}`: Mac ↔ each phone
+   inside the Mac session; 2 ↔ 3 as a `peer` payload. Each device computes
+   its own `shareFor(self)` locally. Receivers accept shares in any order.
+10. Each device calls `finalize` and keeps its `KeyShare`. Phone → Mac
+    `{"t":"ready","vault_key":"<b64 vaultPublicKey()>"}`. The Mac checks
+    both equal its own; otherwise it sends `error`.
+11. The Mac calls `createVaultUnlocked(share)`; H→both
+    `{"t":"vault","vault":"<b64 Vault.toBytes()>"}`.
+12. H→both `{"t":"done"}`; every device saves its state when it has sent
+    or received `done`; connections close. The Mac goes straight to its
+    vault list, unlocked. The phones show their locked home screen.
+
+Any failure: send `{"t":"error","reason":"..."}`, close, and discard all
+setup state on that device.
+
+## Unlock and link (`unlock` session)
+
+The host's user chose Unlock (a phone requires biometrics / device passcode
+before showing the QR). The guest scans and opens a session with pinned
+peers. Then:
+
+1. H→G `{"t":"unlock_request","challenge":"<b64 Vault.unlockChallenge()>","name":"<host device name>"}`.
+2. The guest MUST check that `challenge` equals the `unlockChallenge()` of
+   its own stored vault, show "Unlock with <name>?", and require biometrics
+   / device passcode.
+3. G→H `{"t":"partial","partial":"<b64 KeyShare.partialUnlock(challenge)>","name":"<guest device name>"}`
+   or `{"t":"denied"}` (then both close).
+4. H→G `{"t":"partial","partial":"<b64 host's own partialUnlock(challenge)>"}`.
+5. Each side calls `Vault.unlock(publicShares, [own partial, peer's partial])`.
+   **Both devices are now unlocked.**
+6. Initial sync, both directions at once: each sends
+   `{"t":"summary","summary":"<b64 VaultLog.summary()>"}` and answers the
+   other's with `{"t":"delta","delta":"<b64 VaultLog.deltaFor(summary)>"}`.
+   On receiving a delta: `VaultLog.apply`, then `UnlockedVault.reconcile`,
+   save the log, refresh the list, rebuild the quick store.
+
+**The link stays open.** While it is open the two devices show each other
+as linked and keep their lists identical:
+
+- After any change to its own log (save, edit, delete, resolve, or a
+  reconcile that changed the log), a device sends `{"t":"changed"}`. Only
+  send it when `VaultLog.summary()` differs from the summary before the
+  operation, so two devices cannot ping-pong.
+- On receiving `changed`, send a fresh `summary`. The other side answers
+  with a `delta`, which is applied and reconciled as in step 6 (which may
+  in turn cause a `changed`).
+- Every 20 s of silence each side sends `{"t":"ping"}`. A side that has
+  received nothing for 50 s treats the link as lost.
+- When a device locks (button, idle timeout, app closed or backgrounded on
+  a phone), it sends `{"t":"bye"}` and closes. The other device stays
+  unlocked until its own lock, and shows that it is no longer linked.
+
+The third device, which was not part of this unlock, receives the changes
+the next time it takes part in an unlock.

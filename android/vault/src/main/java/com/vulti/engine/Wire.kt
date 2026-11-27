@@ -1,0 +1,157 @@
+// Transport for APP-PROTOCOL.md: TCP, 4-byte big-endian length, UTF-8 JSON
+// object, at most 1 MiB. Plain Java networking only (no Android classes).
+package com.vulti.engine
+
+import uniffi.vulti_ffi.SecureSession
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.EOFException
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.Base64
+
+const val MAX_FRAME = 1 shl 20
+
+/** Something the other side did wrong, or the user/hub aborted. */
+open class ProtocolException(message: String) : Exception(message)
+
+/** The hub (or peer) sent `{"t":"error"}`. */
+class RemoteError(val reason: String) : ProtocolException("peer error: $reason")
+
+object B64 {
+    fun encode(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
+    fun decode(text: String): ByteArray = try {
+        Base64.getDecoder().decode(text)
+    } catch (e: IllegalArgumentException) {
+        throw ProtocolException("bad base64")
+    }
+}
+
+fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+/** One length-prefixed JSON frame connection. Reads and writes are blocking. */
+class FrameConnection(private val socket: Socket) : AutoCloseable {
+    private val input = DataInputStream(socket.getInputStream().buffered())
+    private val output = DataOutputStream(socket.getOutputStream().buffered())
+    private val writeLock = Any()
+
+    fun send(frame: JsonObject) {
+        val bytes = Json.write(frame).toByteArray(Charsets.UTF_8)
+        require(bytes.size <= MAX_FRAME) { "frame too large" }
+        synchronized(writeLock) {
+            output.writeInt(bytes.size)
+            output.write(bytes)
+            output.flush()
+        }
+    }
+
+    /** Blocks for the next frame; throws EOFException when the other side closes. */
+    fun receive(): JsonObject {
+        val length = input.readInt()
+        if (length < 0 || length > MAX_FRAME) throw ProtocolException("frame length $length out of range")
+        val bytes = ByteArray(length)
+        input.readFully(bytes)
+        return try {
+            Json.parseObject(String(bytes, Charsets.UTF_8))
+        } catch (e: JsonException) {
+            throw ProtocolException("bad JSON: ${e.message}")
+        }
+    }
+
+    /** 0 = wait forever. */
+    fun setReadTimeout(ms: Int) { socket.soTimeout = ms }
+
+    override fun close() {
+        try { socket.close() } catch (_: Exception) {}
+    }
+
+    companion object {
+        fun connect(address: InetSocketAddress, timeoutMs: Int = 5000): FrameConnection {
+            val socket = Socket()
+            socket.tcpNoDelay = true
+            socket.connect(address, timeoutMs)
+            return FrameConnection(socket)
+        }
+    }
+}
+
+/** A host found by DNS-SD. `name` is the service instance name. */
+data class HubCandidate(val name: String, val address: InetSocketAddress)
+
+/**
+ * Finds hosts advertising `_vulti._tcp`. Android implements it with NsdManager;
+ * tests return loopback addresses. Must block until it has candidates or gives up.
+ */
+fun interface HubFinder {
+    fun find(): List<HubCandidate>
+}
+
+/**
+ * Advertises this device as a host (`_vulti._tcp` on [port]) while a QR is on
+ * screen or a link is open. Android implements it with NsdManager.registerService.
+ */
+interface Advertiser {
+    fun start(name: String, port: Int)
+    fun stop()
+}
+
+object NoAdvertiser : Advertiser {
+    override fun start(name: String, port: Int) {}
+    override fun stop() {}
+}
+
+internal fun isEof(e: Throwable): Boolean = e is EOFException || e is java.net.SocketException
+
+/**
+ * An open session over one connection: in-order sealed send, and a reader
+ * thread that puts every received outer frame (or the close) on [events].
+ */
+class Channel(
+    val conn: FrameConnection,
+    val session: SecureSession,
+    private val events: java.util.concurrent.BlockingQueue<Any>,
+) {
+    class Frame(val frame: JsonObject)
+    class Closed(val error: Throwable)
+
+    private val sendLock = Any()
+    @Volatile var lastSent = System.currentTimeMillis()
+        private set
+
+    fun startReader() {
+        kotlin.concurrent.thread(name = "vulti-reader", isDaemon = true) {
+            try {
+                while (true) events.put(Frame(conn.receive()))
+            } catch (e: Throwable) {
+                events.put(Closed(e))
+            }
+        }
+    }
+
+    /** Seal and send one inner message. Sealing order = sending order. */
+    fun send(inner: JsonObject) {
+        synchronized(sendLock) {
+            val sealed = session.seal(Json.write(inner).toByteArray(Charsets.UTF_8))
+            conn.send(mapOf("t" to "s", "c" to B64.encode(sealed)))
+            lastSent = System.currentTimeMillis()
+        }
+    }
+
+    /** Decrypt one outer frame. Null for frames to ignore; throws RemoteError for `error`. */
+    fun unwrap(frame: JsonObject): JsonObject? = when (frame.type) {
+        "s" -> {
+            val plain = session.open(frame.bytes("c"))
+            val inner = try {
+                Json.parseObject(String(plain, Charsets.UTF_8))
+            } catch (e: JsonException) {
+                throw ProtocolException("bad inner JSON")
+            }
+            if (inner.type == "error") throw RemoteError(inner["reason"] as? String ?: "")
+            inner
+        }
+        "error" -> throw RemoteError(frame["reason"] as? String ?: "")
+        else -> null
+    }
+
+    fun close() = conn.close()
+}

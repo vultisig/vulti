@@ -28,17 +28,17 @@ const MEMBERS: [u8; 3] = [1, 2, 3];
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum VultiError {
     /// A blob could not be parsed. Usually corrupted storage or a version mismatch.
-    #[error("malformed data: {message}")]
-    Malformed { message: String },
+    #[error("malformed data: {reason}")]
+    Malformed { reason: String },
     /// Fewer than two devices contributed to an unlock or reshare.
     #[error("not enough devices")]
     NotEnoughDevices,
     /// Another device sent something that failed verification.
-    #[error("device {device} sent invalid data: {message}")]
-    BadPeer { device: u8, message: String },
+    #[error("device {device} sent invalid data: {reason}")]
+    BadPeer { device: u8, reason: String },
     /// The hardware key refused or failed (e.g. the user cancelled biometrics).
-    #[error("device key: {message}")]
-    DeviceKey { message: String },
+    #[error("device key: {reason}")]
+    DeviceKey { reason: String },
     /// The other device is not pinned as one of this vault's devices.
     #[error("unknown device")]
     UnknownDevice,
@@ -48,44 +48,48 @@ pub enum VultiError {
     /// A share from before the last reshare was used.
     #[error("share is from an old epoch")]
     StaleShare,
-    #[error("{message}")]
-    Other { message: String },
+    /// The pending save or entry named in the call does not exist (any more).
+    #[error("not found")]
+    NotFound,
+    #[error("{reason}")]
+    Other { reason: String },
 }
 
 impl From<vulti_core::Error> for VultiError {
     fn from(e: vulti_core::Error) -> Self {
         use vulti_core::Error as E;
-        let message = e.to_string();
+        let reason = e.to_string();
         match e {
-            E::Malformed | E::BadPoint => Self::Malformed { message },
+            E::Malformed | E::BadPoint => Self::Malformed { reason },
             E::NotEnoughDevices { .. } => Self::NotEnoughDevices,
             E::BadDealing(device) | E::BadShare(device) | E::BadPartial(device) | E::Missing(device) => {
-                Self::BadPeer { device, message }
+                Self::BadPeer { device, reason }
             }
-            E::DeviceKey(message) => Self::DeviceKey { message },
+            E::DeviceKey(reason) => Self::DeviceKey { reason },
             E::UnknownDevice => Self::UnknownDevice,
             E::HandshakeFailed => Self::HandshakeFailed,
             E::EpochMismatch => Self::StaleShare,
-            E::BadRetirement => Self::BadPeer { device: 0, message },
-            _ => Self::Other { message },
+            E::BadRetirement => Self::BadPeer { device: 0, reason },
+            E::NoSuchRecord => Self::NotFound,
+            _ => Self::Other { reason },
         }
     }
 }
 
 impl From<uniffi::UnexpectedUniFFICallbackError> for VultiError {
     fn from(e: uniffi::UnexpectedUniFFICallbackError) -> Self {
-        Self::DeviceKey { message: e.reason }
+        Self::DeviceKey { reason: e.reason }
     }
 }
 
 type Result<T> = std::result::Result<T, VultiError>;
 
 fn to_blob<T: Serialize>(value: &T) -> Result<Vec<u8>> {
-    serde_json::to_vec(value).map_err(|e| VultiError::Malformed { message: e.to_string() })
+    serde_json::to_vec(value).map_err(|e| VultiError::Malformed { reason: e.to_string() })
 }
 
 fn from_blob<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
-    serde_json::from_slice(bytes).map_err(|e| VultiError::Malformed { message: e.to_string() })
+    serde_json::from_slice(bytes).map_err(|e| VultiError::Malformed { reason: e.to_string() })
 }
 
 fn x963(point: &PublicKey) -> Vec<u8> {
@@ -117,6 +121,9 @@ pub struct Entry {
     pub notes: String,
     /// Whether devices may copy this entry into their quick tier.
     pub quick: bool,
+    /// Unix seconds when first created ("date added"). Set it once when
+    /// creating an entry and pass it through unchanged on every edit.
+    pub created_at: u64,
     /// Unix seconds; last writer wins on merge.
     pub updated_at: u64,
     /// Deletion marker. To delete an entry, save it again with this set and
@@ -133,6 +140,7 @@ impl From<Entry> for vault::Entry {
             password: e.password,
             notes: e.notes,
             quick: e.quick,
+            created_at: e.created_at,
             updated_at: e.updated_at,
             deleted: e.deleted,
         }
@@ -148,6 +156,7 @@ impl From<vault::Entry> for Entry {
             password: e.password,
             notes: e.notes,
             quick: e.quick,
+            created_at: e.created_at,
             updated_at: e.updated_at,
             deleted: e.deleted,
         }
@@ -204,7 +213,7 @@ impl KeyShare {
     /// is the step that lets the other device decrypt.
     pub fn partial_unlock(&self, challenge: Vec<u8>) -> Result<Vec<u8>> {
         let challenge = PublicKey::from_sec1_bytes(&challenge)
-            .map_err(|_| VultiError::Malformed { message: "bad unlock challenge".into() })?;
+            .map_err(|_| VultiError::Malformed { reason: "bad unlock challenge".into() })?;
         to_blob(&vulti_core::unlock::partial_unlock(&self.0, &challenge, &mut OsRng)?)
     }
 }
@@ -338,7 +347,11 @@ impl Vault {
         to_blob(&self.0)
     }
 
-    /// Seal an entry. Needs no unlock, so a single locked device can add.
+    /// Seal a login WITHOUT unlocking, as a single locked device does. The
+    /// result is a proposal: at the next full unlock it becomes a new entry
+    /// if the site and username are new, or a `PendingSave` the user must
+    /// confirm if it would change an existing entry. While unlocked, use
+    /// `UnlockedVault.seal_entry` instead.
     pub fn seal_entry(&self, entry: Entry) -> Result<Vec<u8>> {
         Ok(self.0.seal_entry(&entry.into(), &mut OsRng)?)
     }
@@ -359,6 +372,23 @@ impl Vault {
     }
 }
 
+/// Result of [`create_vault_unlocked`].
+#[derive(uniffi::Record)]
+pub struct NewVault {
+    /// Public vault material: store it and send it to the other devices.
+    pub vault: Arc<Vault>,
+    /// An unlocked session for the device that just created the vault.
+    pub unlocked: Arc<UnlockedVault>,
+}
+
+/// Create the vault and return it already unlocked, so the device that runs
+/// setup can open the vault straight away. Later unlocks need two devices.
+#[uniffi::export]
+pub fn create_vault_unlocked(share: &KeyShare) -> Result<NewVault> {
+    let (vault, unlocked) = vault::VaultPublic::create_unlocked(&share.0.public.group_public, &mut OsRng)?;
+    Ok(NewVault { vault: Arc::new(Vault(vault)), unlocked: Arc::new(UnlockedVault(unlocked)) })
+}
+
 /// An unlocked session. Holds the entry key in memory; release the object to
 /// lock again.
 #[derive(uniffi::Object)]
@@ -370,18 +400,83 @@ impl UnlockedVault {
         Ok(self.0.open_entry(&sealed)?.into())
     }
 
-    /// Read the whole vault and tidy the log: newest version of each entry
-    /// wins, logins saved while locked are folded into the matching entry,
-    /// superseded records are retired. Run after every full unlock, after
-    /// syncing, and after every save or delete; then persist the log.
-    pub fn reconcile(&self, vault: &Vault, log: &VaultLog) -> Result<VaultContents> {
-        let got = self.0.reconcile(&vault.0, &mut log.lock(), &mut OsRng)?;
+    /// Seal an authenticated version of an entry. Use for every save, edit
+    /// and delete made while unlocked, then `VaultLog.add` it and reconcile.
+    pub fn seal_entry(&self, vault: &Vault, entry: Entry) -> Result<Vec<u8>> {
+        Ok(self.0.seal_entry(&vault.0, &entry.into(), &mut OsRng)?)
+    }
+
+    /// Read the whole vault and tidy the log. Run after every full unlock,
+    /// after syncing, and after every save, delete or `resolve`; then
+    /// persist the log. `now` is the current Unix time in seconds.
+    ///
+    /// Logins saved by a locked device for a new site and username become
+    /// entries here. Those that would change an existing entry come back in
+    /// `pending` and change nothing until `resolve` is called.
+    pub fn reconcile(&self, vault: &Vault, log: &VaultLog, now: u64) -> Result<VaultContents> {
+        let got = self.0.reconcile(&vault.0, &mut log.lock(), now, &mut OsRng)?;
         Ok(VaultContents {
             entries: got.entries.into_iter().map(Entry::from).collect(),
-            unreadable: got.unreadable as u32,
-            merged: got.merged as u32,
+            pending: got
+                .pending
+                .into_iter()
+                .map(|p| PendingSave {
+                    record: p.record,
+                    host: p.host,
+                    username: p.username,
+                    password: p.password,
+                    saved_at: p.saved_at,
+                    matches: p.matches,
+                })
+                .collect(),
+            accepted: got.accepted as u32,
+            dropped: got.dropped as u32,
         })
     }
+
+    /// Accept or reject a pending save, then call `reconcile` again.
+    pub fn resolve(
+        &self,
+        vault: &Vault,
+        log: &VaultLog,
+        record: String,
+        resolution: SaveResolution,
+        now: u64,
+    ) -> Result<()> {
+        use vulti_core::sync::Resolution;
+        let resolution = match resolution {
+            SaveResolution::Update { entry_id } => Resolution::Update { entry_id },
+            SaveResolution::AddAsNew => Resolution::AddAsNew,
+            SaveResolution::Reject => Resolution::Reject,
+        };
+        Ok(self.0.resolve(&vault.0, &mut log.lock(), &record, resolution, now, &mut OsRng)?)
+    }
+}
+
+/// A login saved by a single locked device that would change an existing
+/// entry. Show it to the user ("Phone saved a new password for bank.com").
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct PendingSave {
+    /// Pass to `UnlockedVault.resolve`.
+    pub record: String,
+    pub host: String,
+    pub username: String,
+    pub password: String,
+    /// When the saving device says it was saved.
+    pub saved_at: u64,
+    /// Ids of existing entries for the same site and username.
+    pub matches: Vec<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Enum)]
+pub enum SaveResolution {
+    /// Set this existing entry's password to the saved one. Nothing else
+    /// about the entry changes.
+    Update { entry_id: String },
+    /// Keep it as a separate new entry.
+    AddAsNew,
+    /// Discard it.
+    Reject,
 }
 
 /// Result of `UnlockedVault.reconcile`.
@@ -389,10 +484,12 @@ impl UnlockedVault {
 pub struct VaultContents {
     /// Every live entry, sorted by host then username.
     pub entries: Vec<Entry>,
-    /// Records that could not be decrypted and were dropped.
-    pub unreadable: u32,
-    /// Logins saved while locked that were folded into an existing entry.
-    pub merged: u32,
+    /// Locked saves waiting for the user to accept or reject.
+    pub pending: Vec<PendingSave>,
+    /// Locked saves for new logins that became entries in this call.
+    pub accepted: u32,
+    /// Records dropped as unreadable, forged or not allowed.
+    pub dropped: u32,
 }
 
 /// Result of `VaultLog.apply`.
@@ -438,7 +535,8 @@ impl VaultLog {
         self.lock().len() as u64
     }
 
-    /// Add a record from `Vault.seal_entry`. Works while locked.
+    /// Add a record from `Vault.seal_entry` (locked) or
+    /// `UnlockedVault.seal_entry` (unlocked).
     pub fn add(&self, sealed: Vec<u8>) {
         self.lock().add(&sealed);
     }
@@ -601,7 +699,7 @@ fn parse_keys(keys: Option<Vec<Vec<u8>>>) -> Result<Option<Vec<PublicKey>>> {
         list.iter()
             .map(|k| {
                 PublicKey::from_sec1_bytes(k)
-                    .map_err(|_| VultiError::Malformed { message: "bad identity key".into() })
+                    .map_err(|_| VultiError::Malformed { reason: "bad identity key".into() })
             })
             .collect()
     })
@@ -609,7 +707,7 @@ fn parse_keys(keys: Option<Vec<Vec<u8>>>) -> Result<Option<Vec<PublicKey>>> {
 }
 
 fn consumed() -> VultiError {
-    VultiError::Other { message: "this handshake step was already used".into() }
+    VultiError::Other { reason: "this handshake step was already used".into() }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -796,7 +894,7 @@ impl SecureSession {
 /// checks that they match.
 #[uniffi::export]
 pub fn roster_fingerprint(devices: HashMap<u8, Vec<u8>>, vault_public_key: Vec<u8>) -> Result<String> {
-    let bad = |what: &str| VultiError::Malformed { message: what.into() };
+    let bad = |what: &str| VultiError::Malformed { reason: what.into() };
     let devices = devices
         .into_iter()
         .map(|(id, key)| Ok((id, PublicKey::from_sec1_bytes(&key).map_err(|_| bad("bad identity key"))?)))

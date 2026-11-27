@@ -1,0 +1,89 @@
+// The browser relay end to end: the real helper executable, spoken to in
+// Chrome's framing on stdin/stdout, relaying to a BrowserBridge served by
+// this process (with test actions instead of the app).
+import Foundation
+
+private struct TestActions: BrowserActions {
+    func query(host: String) async -> Result<[Credential], BrowserFailure> {
+        host == "bank.com" ? .success([Credential(username: "alice", password: "pw")]) : .success([])
+    }
+    func save(host: String, username: String, password: String) async -> Result<Bool, BrowserFailure> {
+        username == "cancel" ? .failure(BrowserFailure("Not saved")) : .success(true)
+    }
+}
+
+enum BrowserRelayTest {
+    /// Runs the helper once with `messages`, returns its replies.
+    static func talk(_ helper: URL, socket: String, _ messages: [JSON]) throws -> [JSON] {
+        let p = Process()
+        p.executableURL = helper
+        p.arguments = ["chrome-extension://cdjidhmjomifpbpcpkfaafcplpjeffge/"]
+        p.environment = ["VULTI_BROWSER_SOCKET": socket, "HOME": NSHomeDirectory()]
+        p.currentDirectoryURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let inPipe = Pipe(), outPipe = Pipe()
+        p.standardInput = inPipe
+        p.standardOutput = outPipe
+        try p.run()
+        var replies: [JSON] = []
+        for m in messages {
+            let body = try Wire.json(m)
+            var n = UInt32(body.count).littleEndian // Chrome: native byte order
+            inPipe.fileHandleForWriting.write(Data(bytes: &n, count: 4) + body)
+            let fd = outPipe.fileHandleForReading.fileDescriptor
+            guard let reply = NativeFrame.read(fd) else { break }
+            replies.append(try Wire.parse(reply))
+        }
+        try inPipe.fileHandleForWriting.close()
+        p.waitUntilExit()
+        return replies
+    }
+
+    static func run(helper path: String, dir: URL) async throws {
+        print("-- browser relay through \(URL(fileURLWithPath: path).lastPathComponent)")
+        let helper = URL(fileURLWithPath: path)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // Relative to the test directory: temp paths exceed sun_path's 104 bytes.
+        FileManager.default.changeCurrentDirectoryPath(dir.path)
+        let socket = "b.sock"
+        let team = "VZ8YL6UYJY"
+        let bridge = BrowserBridge(path: socket,
+                                   check: PeerCheck(executable: helper, identifier: "com.vulti.native-host", teamId: team),
+                                   actions: TestActions())
+        try bridge.start()
+        defer { bridge.stop() }
+        let r = try talk(helper, socket: socket, [
+            ["type": "status"],
+            ["type": "query", "host": "bank.com"],
+            ["type": "query", "host": "other.org"],
+            ["type": "save", "host": "bank.com", "username": "bob", "password": "x"],
+            ["type": "save", "host": "bank.com", "username": "cancel", "password": "x"],
+            ["type": "save", "host": "bank.com", "username": "bob", "password": ""],
+            ["type": "nope"],
+        ])
+        check(r.count == 7, "helper relays every message and answers in order (\(r.count) replies)")
+        check(r[0]["ok"] as? Bool == true && r[0]["dev"] == nil, "status: ok, not the dev host")
+        let creds = r[1]["credentials"] as? [[String: String]]
+        check(creds == [["username": "alice", "password": "pw"]], "query returns the credentials")
+        check((r[2]["credentials"] as? [Any])?.isEmpty == true, "query with no login returns none")
+        check(r[3]["ok"] as? Bool == true && r[3]["locked"] as? Bool == true, "save answers ok, locked")
+        check(r[4]["ok"] as? Bool == false && r[4]["error"] as? String == "Not saved", "a cancelled save answers an error")
+        check(r[5]["ok"] as? Bool == false, "empty password refused")
+        check(r[6]["error"] as? String == "unrecognised request", "unknown type refused")
+
+        // A copy of the same signed helper elsewhere is not the bundled helper.
+        let copy = dir.appendingPathComponent("vulti-native-host")
+        try? FileManager.default.removeItem(at: copy)
+        try FileManager.default.copyItem(at: helper, to: copy)
+        let r2 = try talk(copy, socket: socket, [["type": "status"]])
+        check(r2.first?["ok"] as? Bool == false, "the app refuses a helper at another path: \(r2.first?["error"] ?? "-")")
+
+        // The right path but the wrong team.
+        let strict = BrowserBridge(path: socket + "2",
+                                   check: PeerCheck(executable: helper, identifier: "com.vulti.native-host", teamId: "AAAAAAAAAA"),
+                                   actions: TestActions())
+        try strict.start()
+        defer { strict.stop() }
+        let r3 = try talk(helper, socket: socket + "2", [["type": "status"]])
+        check(r3.first?["ok"] as? Bool == false, "the app refuses a helper signed by another team")
+    }
+}

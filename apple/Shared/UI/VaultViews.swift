@@ -1,0 +1,301 @@
+// The unlocked vault list, identical on all devices: search, sort, detail,
+// edit, delete, add, pending saves, link status, lock, settings.
+import SwiftUI
+
+struct VaultList: View {
+    @ObservedObject var model: AppModel
+    @State private var query = ""
+    @State private var sort: EntrySort = .name
+    @State private var path: [String] = []
+    @State private var adding = false
+    @State private var settings = false
+
+    private var visible: [Entry] { EntryList.visible(model.contents.entries, query: query, sort: sort) }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                if !model.contents.pending.isEmpty {
+                    Section {
+                        NavigationLink(value: "pending") {
+                            Label(EntryList.pendingTitle(model.contents.pending.count), systemImage: "exclamationmark.circle.fill")
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                }
+                ForEach(visible, id: \.id) { e in
+                    NavigationLink(value: e.id) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(e.host.isEmpty ? "—" : e.host)
+                            Text(e.username).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .overlay {
+                if model.contents.entries.isEmpty {
+                    VStack(spacing: 16) {
+                        Text("No logins yet").foregroundStyle(.secondary)
+                        Button { adding = true } label: {
+                            Image(systemName: "plus").font(.title.weight(.semibold)).padding(8)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityLabel("Add")
+                    }
+                }
+            }
+            .searchable(text: $query)
+            .navigationTitle("Vulti")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .navigationDestination(for: String.self) { id in
+                if id == "pending" {
+                    PendingList(model: model)
+                } else if let e = model.contents.entries.first(where: { $0.id == id }) {
+                    EntryDetail(model: model, entry: e, path: $path)
+                } else {
+                    Text("Deleted").foregroundStyle(.secondary)
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    Button("Lock") { model.lock() }
+                }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(EntrySort.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.inline)
+                    } label: { Image(systemName: "arrow.up.arrow.down") }
+                    .accessibilityLabel("Sort")
+                    Button { settings = true } label: { Image(systemName: "gearshape") }
+                        .accessibilityLabel("Settings")
+                    Button { adding = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("Add")
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                LinkStatus(linkedTo: model.linkedTo, lastSync: model.lastSync)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity)
+                    .background(.bar)
+            }
+        }
+        .sheet(isPresented: $adding) { EntryForm(model: model, editing: nil, draft: nil, locked: false) }
+        .sheet(item: $model.draft) { d in
+            // Browser Save while unlocked: the normal + form, prefilled.
+            EntryForm(model: model, editing: nil, draft: d, locked: false)
+        }
+        .sheet(isPresented: $settings) { SettingsView(model: model) }
+    }
+}
+
+struct EntryDetail: View {
+    @ObservedObject var model: AppModel
+    let entry: Entry
+    @Binding var path: [String]
+    @State private var editing = false
+    @State private var confirmDelete = false
+
+    var body: some View {
+        Form {
+            Section {
+                CopyRow(label: "Username", value: entry.username)
+                CopyRow(label: "Password", value: entry.password, secret: true)
+            }
+            if !entry.notes.isEmpty {
+                Section { Text(entry.notes).textSelection(.enabled) }
+            }
+            if entry.createdAt > 0 {
+                Section {
+                    Text("Added \(Date(timeIntervalSince1970: TimeInterval(entry.createdAt)).formatted(date: .abbreviated, time: .omitted))")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Section {
+                Button("Delete", role: .destructive) { confirmDelete = true }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle(entry.host.isEmpty ? "—" : entry.host)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true } }
+        }
+        .sheet(isPresented: $editing) { EntryForm(model: model, editing: entry, draft: nil, locked: false) }
+        .confirmationDialog("Delete \(entry.host)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                model.delete(entry)
+                if !path.isEmpty { path.removeLast() }
+            }
+        }
+    }
+}
+
+/// Add (locked or unlocked) and Edit.
+struct EntryForm: View {
+    @ObservedObject var model: AppModel
+    let editing: Entry?
+    let draft: AddDraft?
+    /// Locked Add: Site, Username, Password only.
+    let locked: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var site = ""
+    @State private var username = ""
+    @State private var password = ""
+    @State private var notes = ""
+    @State private var quick = true
+    @State private var reveal = false
+    @State private var saving = false
+    @State private var answered = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Site", text: $site).plainEntry()
+                    #if os(iOS)
+                    .keyboardType(.URL)
+                    #endif
+                TextField("Username", text: $username).plainEntry()
+                    #if os(iOS)
+                    .textContentType(.username)
+                    #endif
+                HStack {
+                    Group {
+                        if reveal { TextField("Password", text: $password) } else { SecureField("Password", text: $password) }
+                    }
+                    .plainEntry()
+                    Button { reveal.toggle() } label: { Image(systemName: reveal ? "eye.slash" : "eye") }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(reveal ? "Hide" : "Reveal")
+                }
+                if !locked {
+                    TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...6)
+                    Toggle("Quick access", isOn: $quick)
+                }
+            }
+            .formStyle(.grouped)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { close(saved: false) } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save).disabled(!canSave || saving)
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 380, minHeight: locked ? 220 : 320)
+        #endif
+        .onAppear(perform: fill)
+        .onDisappear { if !answered && draft != nil { model.finishDraft(saved: false) } }
+    }
+
+    private var canSave: Bool {
+        let hasSite = !site.trimmingCharacters(in: .whitespaces).isEmpty
+        return locked ? hasSite && !password.isEmpty : hasSite || !notes.isEmpty
+    }
+
+    private func fill() {
+        if let e = editing {
+            site = e.host; username = e.username; password = e.password; notes = e.notes; quick = e.quick
+        } else if let d = draft {
+            site = d.site; username = d.username; password = d.password
+        }
+    }
+
+    private func save() {
+        if let e = editing {
+            model.save(EntryList.edited(e, site: site, username: username, password: password, notes: notes, quick: quick))
+            close(saved: true)
+            return
+        }
+        saving = true
+        Task {
+            let ok = await model.add(site: site, username: username, password: password,
+                                     notes: locked ? "" : notes, quick: locked ? true : quick)
+            saving = false
+            if ok { close(saved: true) }
+        }
+    }
+
+    private func close(saved: Bool) {
+        answered = true
+        if draft != nil { model.finishDraft(saved: saved) }
+        dismiss()
+    }
+}
+
+/// "N saved logins to review": site, username, Update / Keep both / Discard.
+struct PendingList: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        List {
+            ForEach(model.contents.pending, id: \.record) { p in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(p.host)
+                    Text(p.username).font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        if let match = p.matches.first {
+                            Button("Update") { model.resolve(p, .update(entryId: match)) }
+                        }
+                        Button("Keep both") { model.resolve(p, .addAsNew) }
+                        Button("Discard", role: .destructive) { model.resolve(p, .reject) }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .padding(.vertical, 4)
+            }
+        }
+        .navigationTitle(EntryList.pendingTitle(model.contents.pending.count))
+        .overlay {
+            if model.contents.pending.isEmpty { Text("None").foregroundStyle(.secondary) }
+        }
+    }
+}
+
+struct SettingsView: View {
+    @ObservedObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var deleting = false
+    @State private var typed = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Picker("Auto-lock", selection: $model.autoLockMinutes) {
+                    Text("1 minute").tag(1)
+                    Text("5 minutes").tag(5)
+                    Text("15 minutes").tag(15)
+                }
+                Section("This device") {
+                    Text("Device \(model.deviceId) of 3")
+                    LabeledContent("Key storage", value: model.keyStorage.rawValue)
+                }
+                Section {
+                    if deleting {
+                        TextField("Type DELETE", text: $typed).plainEntry()
+                        Button("Delete vault", role: .destructive) {
+                            dismiss()
+                            model.deleteVault()
+                        }
+                        .disabled(typed != "DELETE")
+                    } else {
+                        Button("Delete vault", role: .destructive) { deleting = true }
+                    }
+                } footer: {
+                    Text("Your other two devices keep the vault.")
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("Settings")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 380, minHeight: 360)
+        #endif
+    }
+}

@@ -1,0 +1,153 @@
+// The quick tier on one device (docs/SPEC.md 6.7): Get one site, locked
+// Add, and rebuild after an unlock. The store file is opaque ciphertext.
+import Foundation
+
+actor QuickTier {
+    let url: URL
+    let key: QuickKey
+    let auth: Authenticator
+
+    init(url: URL, key: QuickKey, auth: Authenticator) {
+        self.url = url
+        self.key = key
+        self.auth = auth
+    }
+
+    nonisolated var storage: KeyStorage { key.storage }
+
+    private func load() -> QuickStore {
+        guard let d = try? Data(contentsOf: url), let s = try? QuickStore.fromBytes(bytes: d) else { return QuickStore() }
+        return s
+    }
+
+    private func save(_ s: QuickStore) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try s.toBytes().write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
+    }
+
+    /// The Get flow: a fresh user check every time, then one lookup.
+    /// Returns nil for something that is not a site.
+    /// `rebuildFirst`: entries of an unlocked session whose store is
+    /// stale; rebuilt under the same check before the lookup.
+    func get(site: String, rebuildFirst: [Entry]? = nil) async throws -> [Credential]? {
+        guard let host = Sites.lookupHost(site) else { return nil }
+        let grant = try await auth.authenticate(reason: "Get \(host)")
+        defer { grant.invalidate() }
+        if let entries = rebuildFirst { try rebuild(entries, grant) }
+        return try load().get(key: key.provider(grant), host: host)
+    }
+
+    /// The locked Add flow: one user check, then the login goes into this
+    /// device's quick store (so Get finds it here at once) and into the
+    /// vault log as a proposal.
+    func lockedAdd(_ entry: Entry, stored: StoredVault, store: VaultStore?) async throws {
+        try await lockedAdd(entry) { try VaultOps.lockedSave($0, stored, store: store) }
+    }
+
+    /// The same, with the proposal handed to `propose` (the AutoFill
+    /// extension queues it for the app).
+    func lockedAdd(_ entry: Entry, propose: @Sendable (Entry) throws -> Void) async throws {
+        guard let host = Sites.lookupHost(entry.host) else { throw SiteError() }
+        guard !entry.password.isEmpty else { throw SiteError() }
+        let grant = try await auth.authenticate(reason: "Add \(host)")
+        defer { grant.invalidate() }
+        try propose(entry)
+        let s = load()
+        try s.upsert(key: key.provider(grant), host: host,
+                     credential: Credential(username: entry.username, password: entry.password))
+        try save(s)
+    }
+
+    /// Rebuilds the store from an unlocked vault's entries. Needs one key
+    /// operation per site; all of them run under the session's one grant,
+    /// which is asked for only if there is at least one site to write and
+    /// no grant yet.
+    func rebuild(entries: [Entry], session: SessionGrant) async throws {
+        let grant: AuthGrant
+        if Self.quickSites(entries) == 0 {
+            grant = AuthGrant(context: nil) // no key operation will run
+        } else {
+            grant = try await session.grant(auth, reason: "Update quick access")
+        }
+        try rebuild(entries, grant)
+    }
+
+    private func rebuild(_ entries: [Entry], _ grant: AuthGrant) throws {
+        let decoys = UInt32(16 - Self.quickSites(entries) % 16)
+        let s = try QuickStore.rebuild(key: key.provider(grant), entries: entries, decoys: decoys)
+        try save(s)
+    }
+
+    /// Distinct registrable domains with a quick, live, non-empty login.
+    static func quickSites(_ entries: [Entry]) -> Int {
+        Set(entries.filter { $0.quick && !$0.deleted && !$0.password.isEmpty }
+            .compactMap { try? normalizeHost(host: $0.host) }).count
+    }
+}
+
+/// The user check that covers quick-store rebuilds for one unlocked
+/// session: the one from the unlock approval if there was one, otherwise
+/// asked for on the first rebuild that needs it. Invalidated on lock.
+final class SessionGrant: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: AuthGrant?
+    private var pending: Task<AuthGrant, Error>?
+
+    init(_ grant: AuthGrant? = nil) { current = grant }
+
+    func grant(_ auth: Authenticator, reason: String) async throws -> AuthGrant {
+        let (have, task): (AuthGrant?, Task<AuthGrant, Error>?) = lock.withLock {
+            if let current { return (current, nil) }
+            if let pending { return (nil, pending) }
+            let t = Task { try await auth.authenticate(reason: reason) }
+            pending = t
+            return (nil, t)
+        }
+        if let have { return have }
+        do {
+            let g = try await task!.value
+            lock.withLock { current = g; pending = nil }
+            return g
+        } catch {
+            lock.withLock { pending = nil }
+            throw error
+        }
+    }
+
+    func invalidate() {
+        let g: AuthGrant? = lock.withLock {
+            let g = current
+            current = nil
+            pending?.cancel()
+            pending = nil
+            return g
+        }
+        g?.invalidate()
+    }
+}
+
+struct SiteError: Error, LocalizedError {
+    var errorDescription: String? { "Not a site" }
+}
+
+enum Sites {
+    /// "https://www.Bank.com:443/login" -> "www.bank.com". Keeps the
+    /// hostname only; the quick tier reduces it to the registrable domain.
+    static func clean(_ input: String) -> String {
+        var s = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let r = s.range(of: "://") { s = String(s[r.upperBound...]) }
+        if let i = s.firstIndex(where: { "/?#".contains($0) }) { s = String(s[..<i]) }
+        if let at = s.lastIndex(of: "@") { s = String(s[s.index(after: at)...]) }
+        if !s.hasPrefix("["), let colon = s.lastIndex(of: ":"), s[s.index(after: colon)...].allSatisfy(\.isNumber) {
+            s = String(s[..<colon])
+        }
+        return s
+    }
+
+    /// The quick-tier lookup key, or nil if `input` is not a site.
+    static func lookupHost(_ input: String) -> String? {
+        let c = clean(input)
+        guard !c.isEmpty else { return nil }
+        return try? normalizeHost(host: c)
+    }
+}

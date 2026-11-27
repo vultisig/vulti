@@ -1,0 +1,82 @@
+# Vulti for Apple platforms
+
+One SwiftUI codebase. The Mac and the iPhone run the same app
+(docs/APP-UI.md) over protocol v2 (docs/APP-PROTOCOL.md).
+
+| Target | Platform | Bundle id | What |
+|---|---|---|---|
+| `Vulti` | macOS 14+ | `com.vulti.mac` | The app (device 1; hosts setup). Bundles `vulti-native-host`. |
+| `VultiNativeHost` | macOS CLI | `com.vulti.native-host` | Chrome native-messaging helper, in `Vulti.app/Contents/MacOS`. |
+| `VultiPhone` | iOS 17+ | `com.vulti.phone` | The app (device 2 or 3). Embeds `VultiAutoFill`. |
+| `VultiAutoFill` | iOS 17+ | `com.vulti.phone.autofill` | AutoFill Credential Provider (Fill; Save on iOS 26.2+). |
+| `VultiHarness` | macOS CLI | – | Loopback test of every engine. |
+
+The Rust core is linked from `../bindings/ios/VultiFFI.xcframework`, and
+`../bindings/swift/vulti_ffi.swift` is compiled in place. Rebuild both together
+whenever the core changes (`sh ../scripts/build-ios.sh`); a mismatch crashes at
+startup with a UniFFI checksum error.
+
+## Layout
+
+- `Shared/Core/`: UI-free engines (also built into the harness and the AutoFill extension).
+  - `Wire.swift`, `Connection.swift`, `Async.swift`: framing, `FramedConnection`, `SecureChannel`, mailbox.
+  - `HostServer.swift`: NWListener + Bonjour `_vulti._tcp`; created only while a QR is shown.
+  - `HostLocator.swift`: NWBrowser and the "try every host" connect loop.
+  - `Setup.swift`: setup, Mac host (`SetupHost`) and phone guest (`SetupGuest`).
+  - `Unlock.swift`: `UnlockHost` / `UnlockGuest` (partials both ways), device names, failure lines.
+  - `Link.swift`: the open link: `summary`/`delta`/`changed`, `ping` (20 s), lost (50 s), `bye`.
+  - `VaultSession.swift`: actor that serialises every log operation of an unlocked device.
+  - `UnlockedDevice.swift`: session + link + quick-store rebuilds; what the apps mirror.
+  - `QuickTier.swift`, `DeviceKeys.swift`: Get, locked Add, rebuild; Secure Enclave key-agreement key and `LAContext` grants.
+  - `EntryList.swift`: search, sort, new/edited entries.
+  - `SharedContainer.swift`: iPhone App Group files shared with AutoFill.
+  - `BrowserBridge.swift`: Mac socket server for the native-messaging helper, with the peer check.
+  - `Storage.swift`, `VaultOps.swift`: Keychain, identity key, files; entry operations.
+- `Shared/UI/`: the app's model and every view, shared by Mac and iPhone.
+- `Mac/`, `Phone/`: app entry points and platform glue. `NativeHost/`: the helper. `AutoFill/`: the extension.
+- `Harness/`: loopback test (`main.swift`) and the browser-relay test.
+
+## Build
+
+```sh
+cd apple
+xcodegen generate     # from project.yml (team VZ8YL6UYJY is set there)
+xcodebuild -project Vulti.xcodeproj -scheme Vulti -configuration Debug -derivedDataPath build -allowProvisioningUpdates build
+xcodebuild -project Vulti.xcodeproj -scheme VultiHarness -configuration Debug -derivedDataPath build -allowProvisioningUpdates build
+xcodebuild -project Vulti.xcodeproj -scheme VultiPhone -destination 'id=<iPhone udid>' -configuration Debug -derivedDataPath build -allowProvisioningUpdates build
+
+build/Build/Products/Debug/VultiHarness                       # -v for a frame log
+build/Build/Products/Debug/VultiHarness --helper "$PWD/build/Build/Products/Debug/Vulti.app/Contents/MacOS/vulti-native-host"
+build/Build/Products/Debug/VultiHarness --probe               # list hosts advertising on this network
+```
+
+## Chrome (Mac)
+
+Load `../extension` unpacked in Chrome. Its manifest `key` fixes the id to
+`cdjidhmjomifpbpcpkfaafcplpjeffge`. On every launch the Mac app writes
+`~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.vulti.host.json`
+pointing at its bundled `vulti-native-host`, which relays to the app over
+`~/Library/Application Support/Vulti/browser.sock` and starts the app if needed.
+This replaces the development host registration of `scripts/install-dev-host.sh`.
+
+## iPhone AutoFill
+
+Settings > General > AutoFill & Passwords: turn on Vulti. In a login form tap
+the key icon / Passwords and choose Vulti: Face ID, then the login for that
+site. The extension shares the quick store (App Group `group.com.vulti.shared`)
+and the quick device key (keychain group `<team>.com.vulti.shared`) with the
+app; the key share stays in the app's own keychain group.
+
+## Storage
+
+| What | Where |
+|---|---|
+| Identity key | Secure Enclave P-256 signing key, handle in the Keychain; software fallback ("software key"). |
+| Quick device key | Secure Enclave P-256 key-agreement key, access control `privateKeyUsage + userPresence`; handle in the Keychain (iPhone: shared group). Software fallback. |
+| Key share | Keychain, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, not synchronisable. |
+| Roster, vault, log, names | `~/Library/Application Support/Vulti/` (iOS: the app container). |
+| Quick store | Mac: `quick.bin` next to them. iPhone: App Group container, with `vault.bin` and `inbox/` for AutoFill saves. |
+
+The Mac build has no keychain-access-groups entitlement, so its items go to the
+login keychain (`keychain: using login keychain` in the log), where the
+accessibility class is not enforced.
