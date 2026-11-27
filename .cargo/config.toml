@@ -1,0 +1,5 @@
+# This Mac's default SDK (MacOSX27.0.sdk) is a stale beta that the installed
+# linker can't read. Point builds at the current stable SDK instead. Remove
+# this once `xcrun --show-sdk-path` returns a working SDK.
+[env]
+SDKROOT = "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk"

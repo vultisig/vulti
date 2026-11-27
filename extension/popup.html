@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Vulti</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #ffffff; --fg: #15171a; --muted: #6b7280; --line: #e3e6ea;
+        --accent: #2f6fed; --accent-fg: #ffffff; --warn: #a15c00; --soft: #f4f6f8;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root { --bg: #17191c; --fg: #eceef1; --muted: #9aa1ab; --line: #2c3036; --warn: #e0a34a; --soft: #20242a; }
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; width: 300px; background: var(--bg); color: var(--fg);
+             font: 13px/1.4 -apple-system, system-ui, sans-serif; }
+      header { display: flex; justify-content: space-between; align-items: baseline;
+               padding: 12px 14px 8px; border-bottom: 1px solid var(--line); }
+      header b { font-size: 14px; }
+      #host { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
+      section { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+      section:last-child { border-bottom: 0; }
+      h2 { margin: 0 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase;
+           letter-spacing: 0.04em; color: var(--muted); }
+      button { font: inherit; border: 1px solid var(--line); background: var(--soft); color: var(--fg);
+               border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+      button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+      button:disabled { opacity: 0.5; cursor: default; }
+      .row { display: flex; gap: 6px; align-items: center; }
+      .row > :first-child { flex: 1; min-width: 0; }
+      .login { width: 100%; text-align: left; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; }
+      input { font: inherit; width: 100%; padding: 6px 8px; margin-bottom: 6px; border: 1px solid var(--line);
+              border-radius: 6px; background: var(--bg); color: var(--fg); }
+      .note { color: var(--muted); margin: 0; }
+      .warn { color: var(--warn); }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <header><b>Vulti</b><span id="host"></span></header>
+
+    <section id="notice" hidden><p class="note warn" id="notice-text"></p></section>
+
+    <section id="pending" hidden>
+      <h2>Save this login?</h2>
+      <div class="row">
+        <span id="pending-user"></span>
+        <button id="pending-dismiss">Not now</button>
+        <button id="pending-save" class="primary">Save</button>
+      </div>
+    </section>
+
+    <section id="fill">
+      <h2>Fill</h2>
+      <button id="fill-find" class="primary">Fill login for this site</button>
+      <div id="logins"></div>
+      <p class="note" id="fill-status"></p>
+    </section>
+
+    <section id="add">
+      <h2>Add login</h2>
+      <form id="add-form">
+        <input id="add-user" placeholder="Username or email" autocomplete="off" />
+        <input id="add-pass" type="password" placeholder="Password" autocomplete="off" required />
+        <button class="primary">Save to Vulti</button>
+      </form>
+      <p class="note" id="add-status"></p>
+    </section>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

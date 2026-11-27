@@ -1,0 +1,268 @@
+//! Quick tier: single-device, one-site-at-a-time, blind lookups.
+//!
+//! For a host `h` the device computes `z = ECDH(device_key, HashToCurve(h))`
+//! inside its hardware keystore, where the key requires biometrics (or the
+//! device passcode) on every use. From `z` it derives a lookup tag and a
+//! decryption key. Consequences:
+//!
+//! * one user approval reveals at most one site's logins;
+//! * without an approval the store is random tags and ciphertext, so nobody
+//!   holding the file can test "is bank.com in here?" offline;
+//! * the store is bound to one device's key and is never synced.
+//!
+//! Remaining leakage: the number of slots (use [`QuickStore::add_decoys`]).
+//! Blob sizes are padded to 256-byte buckets.
+
+use crate::error::{Error, Result};
+use crate::group::pk;
+use crate::vault::{Credential, Entry};
+use chacha20poly1305::aead::{Aead, KeyInit};
+use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+use hkdf::Hkdf;
+use p256::elliptic_curve::hash2curve::{ExpandMsgXmd, GroupDigest};
+use p256::elliptic_curve::point::AffineCoordinates;
+use p256::elliptic_curve::Field;
+use p256::{NistP256, PublicKey, Scalar};
+use rand_core::CryptoRngCore;
+use serde::{Deserialize, Serialize};
+use sha2::Sha256;
+use std::collections::BTreeMap;
+use zeroize::Zeroize;
+
+const H2C_DST: &[u8] = b"vulti/quick/v1/P256_XMD:SHA-256_SSWU_RO_";
+const BUCKET: usize = 256;
+const NONCE_LEN: usize = 24;
+
+/// A hardware-held P-256 key that can only do ECDH, gated on user presence.
+///
+/// Implemented by the platform: Secure Enclave on Apple devices, StrongBox /
+/// hardware Keystore on Android.
+///
+/// Rebuilding the store after a full unlock needs one operation per site.
+/// Platforms let one user approval cover several operations (on Apple, by
+/// reusing one authenticated `LAContext`). Use that ONLY for the rebuild and
+/// use a fresh approval for every lookup. Be aware this means "one site per
+/// approval" is enforced by the app for lookups, not by the hardware: code
+/// running inside the app at the moment the user approves could ask for
+/// more. A stolen store file or a stolen locked device gets nothing either
+/// way. Must return the raw 32-byte x-coordinate of
+/// the shared point, which is what both platforms' key-agreement APIs yield.
+pub trait DeviceKey {
+    fn ecdh(&self, peer: &PublicKey) -> Result<[u8; 32]>;
+}
+
+/// In-memory device key. For tests and development only: it has no user
+/// presence check and no hardware protection.
+pub struct SoftwareDeviceKey(Scalar);
+
+impl SoftwareDeviceKey {
+    pub fn generate(rng: &mut impl CryptoRngCore) -> Self {
+        Self(Scalar::random(rng))
+    }
+    pub fn from_bytes(bytes: [u8; 32]) -> Result<Self> {
+        use p256::elliptic_curve::PrimeField;
+        Option::<Scalar>::from(Scalar::from_repr(bytes.into()))
+            .filter(|s| !bool::from(s.is_zero()))
+            .map(Self)
+            .ok_or(Error::Malformed)
+    }
+    pub fn to_bytes(&self) -> [u8; 32] {
+        use p256::elliptic_curve::PrimeField;
+        self.0.to_repr().into()
+    }
+}
+
+impl DeviceKey for SoftwareDeviceKey {
+    fn ecdh(&self, peer: &PublicKey) -> Result<[u8; 32]> {
+        let shared = pk(peer.to_projective() * self.0)?;
+        Ok(shared.as_affine().x().into())
+    }
+}
+
+/// Reduce a host name to the string that is hashed. A blind lookup cannot
+/// fuzzy-match, so every platform must normalise identically: lowercase, no
+/// trailing dot, then the registrable domain per the Public Suffix List
+/// (`login.bank.co.uk` → `bank.co.uk`). Hosts with no registrable domain
+/// (`localhost`, IP addresses) are kept whole. Internationalised names must
+/// already be in punycode, which is what browsers report.
+pub fn normalize_host(host: &str) -> Result<String> {
+    let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    // IP literals have no registrable domain and must never go through the
+    // suffix list, or 10.0.1.10 and 192.168.1.10 would share a slot.
+    let bare = h.strip_prefix('[').and_then(|s| s.strip_suffix(']')).unwrap_or(&h);
+    if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
+        return Ok(ip.to_string());
+    }
+    let valid = !h.is_empty()
+        && h.len() <= 253
+        && h.split('.').all(|label| {
+            !label.is_empty() && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        });
+    if !valid {
+        return Err(Error::BadHost);
+    }
+    Ok(psl::domain_str(&h).map(str::to_owned).unwrap_or(h))
+}
+
+struct Slot {
+    tag: String,
+    key: [u8; 32],
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.key.zeroize();
+    }
+}
+
+/// One hardware operation (one user approval) per call.
+fn derive(device: &dyn DeviceKey, host: &str) -> Result<Slot> {
+    let host = normalize_host(host)?;
+    let point = NistP256::hash_from_bytes::<ExpandMsgXmd<Sha256>>(&[host.as_bytes()], &[H2C_DST])
+        .map_err(|_| Error::BadHost)?;
+    let mut z = device.ecdh(&pk(point)?)?;
+    let hk = Hkdf::<Sha256>::new(None, &z);
+    z.zeroize();
+    let mut tag = [0u8; 32];
+    let mut key = [0u8; 32];
+    hk.expand(b"vulti/quick/tag/v1", &mut tag).expect("valid length");
+    hk.expand(b"vulti/quick/key/v1", &mut key).expect("valid length");
+    Ok(Slot { tag: hex::encode(tag), key })
+}
+
+fn pad(mut data: Vec<u8>) -> Vec<u8> {
+    let mut out = (data.len() as u32).to_be_bytes().to_vec();
+    out.append(&mut data);
+    out.resize(out.len().div_ceil(BUCKET) * BUCKET, 0);
+    out
+}
+
+fn unpad(data: &[u8]) -> Result<&[u8]> {
+    let len = u32::from_be_bytes(data.get(..4).ok_or(Error::Malformed)?.try_into().unwrap()) as usize;
+    data.get(4..4 + len).ok_or(Error::Malformed)
+}
+
+/// The on-disk quick store for one device. Serialises to JSON of opaque hex.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct QuickStore {
+    slots: BTreeMap<String, String>,
+}
+
+impl QuickStore {
+    pub fn len(&self) -> usize {
+        self.slots.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.slots.is_empty()
+    }
+
+    fn read(&self, slot: &Slot) -> Result<Option<Vec<Credential>>> {
+        let Some(blob) = self.slots.get(&slot.tag) else { return Ok(None) };
+        let blob = hex::decode(blob).map_err(|_| Error::Malformed)?;
+        if blob.len() < NONCE_LEN {
+            return Err(Error::Malformed);
+        }
+        let (nonce, ct) = blob.split_at(NONCE_LEN);
+        let mut plain = XChaCha20Poly1305::new((&slot.key).into())
+            .decrypt(XNonce::from_slice(nonce), ct)
+            .map_err(|_| Error::Decrypt)?;
+        let creds = serde_json::from_slice(unpad(&plain)?).map_err(|_| Error::Malformed);
+        plain.zeroize();
+        creds.map(Some)
+    }
+
+    fn write(&mut self, slot: &Slot, creds: &[Credential], rng: &mut impl CryptoRngCore) -> Result<()> {
+        if creds.is_empty() {
+            self.slots.remove(&slot.tag);
+            return Ok(());
+        }
+        let mut plain = pad(serde_json::to_vec(creds).map_err(|_| Error::Malformed)?);
+        let mut nonce = [0u8; NONCE_LEN];
+        rng.fill_bytes(&mut nonce);
+        let ct = XChaCha20Poly1305::new((&slot.key).into())
+            .encrypt(XNonce::from_slice(&nonce), plain.as_slice())
+            .map_err(|_| Error::Malformed)?;
+        plain.zeroize();
+        let mut blob = nonce.to_vec();
+        blob.extend_from_slice(&ct);
+        self.slots.insert(slot.tag.clone(), hex::encode(blob));
+        Ok(())
+    }
+
+    /// Logins for exactly this host, or `None`. One user approval.
+    pub fn get(&self, device: &dyn DeviceKey, host: &str) -> Result<Option<Vec<Credential>>> {
+        self.read(&derive(device, host)?)
+    }
+
+    /// Replace all logins for this host (empty list removes it). One approval.
+    pub fn put(
+        &mut self,
+        device: &dyn DeviceKey,
+        host: &str,
+        creds: &[Credential],
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<()> {
+        self.write(&derive(device, host)?, creds, rng)
+    }
+
+    /// Add a login for this host, or update the password if the username
+    /// already exists. One approval.
+    pub fn upsert(
+        &mut self,
+        device: &dyn DeviceKey,
+        host: &str,
+        cred: Credential,
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<()> {
+        let slot = derive(device, host)?;
+        let mut creds = self.read(&slot)?.unwrap_or_default();
+        match creds.iter_mut().find(|c| c.username == cred.username) {
+            Some(existing) => existing.password = cred.password,
+            None => creds.push(cred),
+        }
+        self.write(&slot, &creds, rng)
+    }
+
+    /// Build a fresh store from the unlocked vault: every live entry marked
+    /// `quick`, grouped by site. Run after each full unlock. Starting from
+    /// empty is what removes sites that were deleted or un-marked, since a
+    /// blind store cannot be searched for them.
+    ///
+    /// Costs one hardware-key operation per site. See the note on
+    /// `DeviceKey` about how platforms batch the approval for this.
+    pub fn rebuild(
+        device: &dyn DeviceKey,
+        entries: &[Entry],
+        decoys: usize,
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<Self> {
+        let mut by_host: BTreeMap<String, Vec<Credential>> = BTreeMap::new();
+        for e in entries.iter().filter(|e| e.quick && !e.deleted && !e.password.is_empty()) {
+            if let Ok(host) = normalize_host(&e.host) {
+                by_host
+                    .entry(host)
+                    .or_default()
+                    .push(Credential { username: e.username.clone(), password: e.password.clone() });
+            }
+        }
+        let mut store = Self::default();
+        for (host, creds) in &by_host {
+            store.put(device, host, creds, rng)?;
+        }
+        store.add_decoys(decoys, rng);
+        Ok(store)
+    }
+
+    /// Insert `n` random slots that look like single-bucket entries, to hide
+    /// how many real sites are stored.
+    pub fn add_decoys(&mut self, n: usize, rng: &mut impl CryptoRngCore) {
+        for _ in 0..n {
+            let mut tag = [0u8; 32];
+            let mut blob = [0u8; NONCE_LEN + BUCKET + 16];
+            rng.fill_bytes(&mut tag);
+            rng.fill_bytes(&mut blob);
+            self.slots.insert(hex::encode(tag), hex::encode(blob));
+        }
+    }
+}

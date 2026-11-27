@@ -1,0 +1,25 @@
+//! Vulti crypto core.
+//!
+//! * [`sharing`] — 2-of-3 distributed key generation and resharing.
+//! * [`unlock`] — threshold unlock (two devices cooperate, key never assembled).
+//! * [`vault`] — full tier: vault key hierarchy and sealed entries.
+//! * [`quick`] — quick tier: single-device blind lookups, one site per approval.
+//! * [`sync`] — the vault log: add-only sync while locked, merge on unlock.
+//! * [`pairing`] — device identities, QR handshake, encrypted sessions.
+//! * [`seal`] — the public-key sealing primitive the tiers build on.
+//!
+//! This code has NOT been independently audited.
+
+pub mod error;
+mod group;
+pub mod pairing;
+pub mod quick;
+pub mod seal;
+pub mod sharing;
+pub mod sync;
+pub mod unlock;
+pub mod vault;
+
+pub use error::{Error, Result};
+pub use group::DeviceId;
+pub use p256::{PublicKey, Scalar};

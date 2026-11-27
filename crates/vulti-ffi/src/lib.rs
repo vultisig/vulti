@@ -1,0 +1,806 @@
+//! Swift and Kotlin bindings for the Vulti crypto core.
+//!
+//! Protocol messages (dealings, private shares, partial unlocks, public share
+//! sets) cross the boundary as opaque byte blobs: apps move them between
+//! devices and store them, but never look inside. Curve points the platform
+//! must handle itself (for the Secure Enclave / Android Keystore, or to show
+//! in a pairing QR) are X9.63 uncompressed, 65 bytes.
+//!
+//! The vault is fixed at 2-of-3 with device ids 1, 2 and 3.
+
+use p256::elliptic_curve::sec1::ToEncodedPoint;
+use rand_core::OsRng;
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
+use vulti_core::pairing::{self, IdentityKey};
+use vulti_core::quick::DeviceKey;
+use vulti_core::sharing::{self, DealerSecret, Dealing, PublicShares};
+use vulti_core::unlock::PartialUnlock;
+use vulti_core::{vault, PublicKey, Scalar};
+
+uniffi::setup_scaffolding!();
+
+const THRESHOLD: u8 = 2;
+const MEMBERS: [u8; 3] = [1, 2, 3];
+
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum VultiError {
+    /// A blob could not be parsed. Usually corrupted storage or a version mismatch.
+    #[error("malformed data: {message}")]
+    Malformed { message: String },
+    /// Fewer than two devices contributed to an unlock or reshare.
+    #[error("not enough devices")]
+    NotEnoughDevices,
+    /// Another device sent something that failed verification.
+    #[error("device {device} sent invalid data: {message}")]
+    BadPeer { device: u8, message: String },
+    /// The hardware key refused or failed (e.g. the user cancelled biometrics).
+    #[error("device key: {message}")]
+    DeviceKey { message: String },
+    /// The other device is not pinned as one of this vault's devices.
+    #[error("unknown device")]
+    UnknownDevice,
+    /// The other device failed to prove its identity, or did not see the QR.
+    #[error("handshake failed")]
+    HandshakeFailed,
+    /// A share from before the last reshare was used.
+    #[error("share is from an old epoch")]
+    StaleShare,
+    #[error("{message}")]
+    Other { message: String },
+}
+
+impl From<vulti_core::Error> for VultiError {
+    fn from(e: vulti_core::Error) -> Self {
+        use vulti_core::Error as E;
+        let message = e.to_string();
+        match e {
+            E::Malformed | E::BadPoint => Self::Malformed { message },
+            E::NotEnoughDevices { .. } => Self::NotEnoughDevices,
+            E::BadDealing(device) | E::BadShare(device) | E::BadPartial(device) | E::Missing(device) => {
+                Self::BadPeer { device, message }
+            }
+            E::DeviceKey(message) => Self::DeviceKey { message },
+            E::UnknownDevice => Self::UnknownDevice,
+            E::HandshakeFailed => Self::HandshakeFailed,
+            E::EpochMismatch => Self::StaleShare,
+            E::BadRetirement => Self::BadPeer { device: 0, message },
+            _ => Self::Other { message },
+        }
+    }
+}
+
+impl From<uniffi::UnexpectedUniFFICallbackError> for VultiError {
+    fn from(e: uniffi::UnexpectedUniFFICallbackError) -> Self {
+        Self::DeviceKey { message: e.reason }
+    }
+}
+
+type Result<T> = std::result::Result<T, VultiError>;
+
+fn to_blob<T: Serialize>(value: &T) -> Result<Vec<u8>> {
+    serde_json::to_vec(value).map_err(|e| VultiError::Malformed { message: e.to_string() })
+}
+
+fn from_blob<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+    serde_json::from_slice(bytes).map_err(|e| VultiError::Malformed { message: e.to_string() })
+}
+
+fn x963(point: &PublicKey) -> Vec<u8> {
+    point.to_encoded_point(false).as_bytes().to_vec()
+}
+
+fn parse_all<T: DeserializeOwned>(blobs: &[Vec<u8>]) -> Result<Vec<T>> {
+    blobs.iter().map(|b| from_blob(b)).collect()
+}
+
+fn parse_shares(shares: HashMap<u8, Vec<u8>>) -> Result<BTreeMap<u8, Scalar>> {
+    shares.into_iter().map(|(dealer, blob)| Ok((dealer, from_blob(&blob)?))).collect()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Credential {
+    pub username: String,
+    pub password: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Entry {
+    /// Random unique id, stable across edits. Used to merge on sync.
+    pub id: String,
+    /// Host the entry belongs to (empty for a pure note).
+    pub host: String,
+    pub username: String,
+    pub password: String,
+    pub notes: String,
+    /// Whether devices may copy this entry into their quick tier.
+    pub quick: bool,
+    /// Unix seconds; last writer wins on merge.
+    pub updated_at: u64,
+    /// Deletion marker. To delete an entry, save it again with this set and
+    /// a new `updated_at`.
+    pub deleted: bool,
+}
+
+impl From<Entry> for vault::Entry {
+    fn from(e: Entry) -> Self {
+        Self {
+            id: e.id,
+            host: e.host,
+            username: e.username,
+            password: e.password,
+            notes: e.notes,
+            quick: e.quick,
+            updated_at: e.updated_at,
+            deleted: e.deleted,
+        }
+    }
+}
+
+impl From<vault::Entry> for Entry {
+    fn from(e: vault::Entry) -> Self {
+        Self {
+            id: e.id,
+            host: e.host,
+            username: e.username,
+            password: e.password,
+            notes: e.notes,
+            quick: e.quick,
+            updated_at: e.updated_at,
+            deleted: e.deleted,
+        }
+    }
+}
+
+/// The string that is hashed for a quick-tier lookup: lowercase registrable
+/// domain. Use it wherever hosts are compared so every platform agrees.
+#[uniffi::export]
+pub fn normalize_host(host: String) -> Result<String> {
+    Ok(vulti_core::quick::normalize_host(&host)?)
+}
+
+// ---------------------------------------------------------------- key share
+
+/// This device's share of the vault key. Persist `to_bytes()` in the
+/// hardware-backed keychain, never in plain files.
+#[derive(uniffi::Object)]
+pub struct KeyShare(sharing::KeyShare);
+
+#[uniffi::export]
+impl KeyShare {
+    #[uniffi::constructor]
+    pub fn from_bytes(bytes: Vec<u8>) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self(from_blob(&bytes)?)))
+    }
+
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
+        to_blob(&self.0)
+    }
+
+    pub fn device_id(&self) -> u8 {
+        self.0.id
+    }
+
+    /// Increases by one on every reshare.
+    pub fn epoch(&self) -> u32 {
+        self.0.public.epoch
+    }
+
+    /// Public description of the sharing. Not secret; sync it freely.
+    pub fn public_shares(&self) -> Result<Vec<u8>> {
+        to_blob(&self.0.public)
+    }
+
+    /// The vault's public key (X9.63). A new device must compare this with
+    /// the value in the pairing QR before accepting a reshare.
+    pub fn vault_public_key(&self) -> Vec<u8> {
+        x963(&self.0.public.group_public)
+    }
+
+    /// This device's contribution to a full unlock. ONLY call after
+    /// authenticating the requesting device and getting user approval: this
+    /// is the step that lets the other device decrypt.
+    pub fn partial_unlock(&self, challenge: Vec<u8>) -> Result<Vec<u8>> {
+        let challenge = PublicKey::from_sec1_bytes(&challenge)
+            .map_err(|_| VultiError::Malformed { message: "bad unlock challenge".into() })?;
+        to_blob(&vulti_core::unlock::partial_unlock(&self.0, &challenge, &mut OsRng)?)
+    }
+}
+
+// -------------------------------------------------------------- vault setup
+
+/// One device's side of the initial three-device vault setup.
+///
+/// 1. Every device creates a session with the same `context` (a random
+///    session id from the pairing QR) and broadcasts `dealing()`.
+/// 2. Every device sends `share_for(n)` privately to device `n`, over a
+///    channel encrypted to that device's pairing key.
+/// 3. Every device calls `finalize` with all three dealings and the three
+///    shares addressed to it (its own included).
+#[derive(uniffi::Object)]
+pub struct SetupSession {
+    me: u8,
+    context: Vec<u8>,
+    secret: DealerSecret,
+    dealing: Dealing,
+}
+
+#[uniffi::export]
+impl SetupSession {
+    #[uniffi::constructor]
+    pub fn new(device_id: u8, context: Vec<u8>) -> Result<Arc<Self>> {
+        if !MEMBERS.contains(&device_id) {
+            return Err(vulti_core::Error::BadDeviceId.into());
+        }
+        let (secret, dealing) = sharing::dkg_deal(device_id, THRESHOLD, &context, &mut OsRng)?;
+        Ok(Arc::new(Self { me: device_id, context, secret, dealing }))
+    }
+
+    pub fn dealing(&self) -> Result<Vec<u8>> {
+        to_blob(&self.dealing)
+    }
+
+    /// SECRET. Send only to `recipient`, encrypted.
+    pub fn share_for(&self, recipient: u8) -> Result<Vec<u8>> {
+        to_blob(&self.secret.share_for(recipient)?)
+    }
+
+    pub fn finalize(&self, dealings: Vec<Vec<u8>>, shares_for_me: HashMap<u8, Vec<u8>>) -> Result<Arc<KeyShare>> {
+        let share = sharing::dkg_finalize(
+            self.me,
+            THRESHOLD,
+            &MEMBERS,
+            &self.context,
+            &parse_all::<Dealing>(&dealings)?,
+            &parse_shares(shares_for_me)?,
+        )?;
+        Ok(Arc::new(KeyShare(share)))
+    }
+}
+
+// ------------------------------------------------------------------ reshare
+
+/// A surviving device's side of replacing a lost device. Both survivors
+/// create one with the same `participants` (their two ids), broadcast
+/// `dealing()` and send `share_for(n)` privately to all three ids: each
+/// other, themselves, and the replacement device.
+#[derive(uniffi::Object)]
+pub struct ReshareSession {
+    secret: DealerSecret,
+    dealing: Dealing,
+}
+
+#[uniffi::export]
+impl ReshareSession {
+    #[uniffi::constructor]
+    pub fn new(current: &KeyShare, participants: Vec<u8>) -> Result<Arc<Self>> {
+        let (secret, dealing) = sharing::reshare_deal(&current.0, &participants, THRESHOLD, &mut OsRng)?;
+        Ok(Arc::new(Self { secret, dealing }))
+    }
+
+    pub fn dealing(&self) -> Result<Vec<u8>> {
+        to_blob(&self.dealing)
+    }
+
+    /// SECRET. Send only to `recipient`, encrypted.
+    pub fn share_for(&self, recipient: u8) -> Result<Vec<u8>> {
+        to_blob(&self.secret.share_for(recipient)?)
+    }
+}
+
+/// Run by all three devices of the new set to obtain their new share.
+/// `old_public_shares` is the pre-reshare `KeyShare.public_shares()`. A
+/// replacement device receives it from a survivor and MUST check the
+/// resulting `vault_public_key()` against the pairing QR.
+#[uniffi::export]
+pub fn reshare_finalize(
+    device_id: u8,
+    old_public_shares: Vec<u8>,
+    participants: Vec<u8>,
+    dealings: Vec<Vec<u8>>,
+    shares_for_me: HashMap<u8, Vec<u8>>,
+) -> Result<Arc<KeyShare>> {
+    let share = sharing::reshare_finalize(
+        device_id,
+        &from_blob::<PublicShares>(&old_public_shares)?,
+        &participants,
+        THRESHOLD,
+        &MEMBERS,
+        &parse_all::<Dealing>(&dealings)?,
+        &parse_shares(shares_for_me)?,
+    )?;
+    Ok(Arc::new(KeyShare(share)))
+}
+
+// ---------------------------------------------------------------- full tier
+
+/// Public vault material. Not secret; store and sync it freely.
+#[derive(uniffi::Object)]
+pub struct Vault(vault::VaultPublic);
+
+#[uniffi::export]
+impl Vault {
+    /// Create the vault's entry key. Run once, on one device, right after
+    /// setup, then sync `to_bytes()` to the others.
+    #[uniffi::constructor]
+    pub fn create(share: &KeyShare) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self(vault::VaultPublic::create(&share.0.public.group_public, &mut OsRng)?)))
+    }
+
+    #[uniffi::constructor]
+    pub fn from_bytes(bytes: Vec<u8>) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self(from_blob(&bytes)?)))
+    }
+
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
+        to_blob(&self.0)
+    }
+
+    /// Seal an entry. Needs no unlock, so a single locked device can add.
+    pub fn seal_entry(&self, entry: Entry) -> Result<Vec<u8>> {
+        Ok(self.0.seal_entry(&entry.into(), &mut OsRng)?)
+    }
+
+    /// What each device passes to `KeyShare.partial_unlock`.
+    pub fn unlock_challenge(&self) -> Result<Vec<u8>> {
+        Ok(x963(&self.0.unlock_challenge()?))
+    }
+
+    /// Complete a full unlock from two devices' partials (this device's own
+    /// and the companion's).
+    pub fn unlock(&self, public_shares: Vec<u8>, partials: Vec<Vec<u8>>) -> Result<Arc<UnlockedVault>> {
+        let unlocked = self.0.unlock(
+            &from_blob::<PublicShares>(&public_shares)?,
+            &parse_all::<PartialUnlock>(&partials)?,
+        )?;
+        Ok(Arc::new(UnlockedVault(unlocked)))
+    }
+}
+
+/// An unlocked session. Holds the entry key in memory; release the object to
+/// lock again.
+#[derive(uniffi::Object)]
+pub struct UnlockedVault(vault::UnlockedVault);
+
+#[uniffi::export]
+impl UnlockedVault {
+    pub fn open_entry(&self, sealed: Vec<u8>) -> Result<Entry> {
+        Ok(self.0.open_entry(&sealed)?.into())
+    }
+
+    /// Read the whole vault and tidy the log: newest version of each entry
+    /// wins, logins saved while locked are folded into the matching entry,
+    /// superseded records are retired. Run after every full unlock, after
+    /// syncing, and after every save or delete; then persist the log.
+    pub fn reconcile(&self, vault: &Vault, log: &VaultLog) -> Result<VaultContents> {
+        let got = self.0.reconcile(&vault.0, &mut log.lock(), &mut OsRng)?;
+        Ok(VaultContents {
+            entries: got.entries.into_iter().map(Entry::from).collect(),
+            unreadable: got.unreadable as u32,
+            merged: got.merged as u32,
+        })
+    }
+}
+
+/// Result of `UnlockedVault.reconcile`.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct VaultContents {
+    /// Every live entry, sorted by host then username.
+    pub entries: Vec<Entry>,
+    /// Records that could not be decrypted and were dropped.
+    pub unreadable: u32,
+    /// Logins saved while locked that were folded into an existing entry.
+    pub merged: u32,
+}
+
+/// Result of `VaultLog.apply`.
+#[derive(Clone, Copy, Debug, uniffi::Record)]
+pub struct SyncResult {
+    pub records_added: u32,
+    pub records_retired: u32,
+}
+
+/// This device's copy of the vault: ciphertext only, safe to store in a
+/// plain file and to send to any paired device. Persist `to_bytes()` after
+/// every change.
+///
+/// To sync with a peer over a `SecureSession`, both sides do:
+/// send `summary()` → receive the peer's `delta_for(summary)` → `apply` it.
+/// This works while locked.
+#[derive(uniffi::Object)]
+pub struct VaultLog(Mutex<vulti_core::sync::VaultLog>);
+
+impl VaultLog {
+    fn lock(&self) -> std::sync::MutexGuard<'_, vulti_core::sync::VaultLog> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+#[uniffi::export]
+impl VaultLog {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self(Mutex::default()))
+    }
+
+    #[uniffi::constructor]
+    pub fn from_bytes(bytes: Vec<u8>) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self(Mutex::new(from_blob(&bytes)?))))
+    }
+
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
+        to_blob(&*self.lock())
+    }
+
+    pub fn count(&self) -> u64 {
+        self.lock().len() as u64
+    }
+
+    /// Add a record from `Vault.seal_entry`. Works while locked.
+    pub fn add(&self, sealed: Vec<u8>) {
+        self.lock().add(&sealed);
+    }
+
+    pub fn summary(&self) -> Result<Vec<u8>> {
+        to_blob(&self.lock().summary())
+    }
+
+    /// What the peer with `their_summary` is missing.
+    pub fn delta_for(&self, their_summary: Vec<u8>) -> Result<Vec<u8>> {
+        to_blob(&self.lock().delta_for(&from_blob(&their_summary)?))
+    }
+
+    /// Merge a peer's delta. Removals are only honoured if signed by an
+    /// unlocked session of this vault; otherwise nothing changes and this
+    /// throws.
+    pub fn apply(&self, vault: &Vault, delta: Vec<u8>) -> Result<SyncResult> {
+        let applied = self.lock().apply(&vault.0, &from_blob(&delta)?)?;
+        Ok(SyncResult {
+            records_added: applied.records_added as u32,
+            records_retired: applied.records_retired as u32,
+        })
+    }
+}
+
+// --------------------------------------------------------------- quick tier
+
+/// Implemented by the app on top of the Secure Enclave (Apple) or the
+/// hardware Keystore (Android).
+///
+/// The key must be a P-256 key-agreement key that never leaves hardware and
+/// requires biometrics or the device passcode on EVERY use. That per-use
+/// gate is the whole "one site per approval" guarantee: a key that stays
+/// unlocked for a time window silently breaks it.
+#[uniffi::export(with_foreign)]
+pub trait DeviceKeyProvider: Send + Sync {
+    /// ECDH with `peer_public_key` (X9.63 uncompressed, 65 bytes). Return the
+    /// raw 32-byte shared secret (the x-coordinate), with no KDF applied.
+    fn ecdh(&self, peer_public_key: Vec<u8>) -> Result<Vec<u8>>;
+}
+
+struct Adapter<'a>(&'a dyn DeviceKeyProvider);
+
+impl DeviceKey for Adapter<'_> {
+    fn ecdh(&self, peer: &PublicKey) -> vulti_core::Result<[u8; 32]> {
+        let out = self.0.ecdh(x963(peer)).map_err(|e| vulti_core::Error::DeviceKey(e.to_string()))?;
+        out.try_into()
+            .map_err(|_| vulti_core::Error::DeviceKey("shared secret must be 32 bytes".into()))
+    }
+}
+
+fn creds_in(creds: Vec<Credential>) -> Vec<vault::Credential> {
+    creds.into_iter().map(|c| vault::Credential { username: c.username, password: c.password }).collect()
+}
+
+/// This device's quick store. Never synced: it only works with this
+/// device's hardware key. Persist `to_bytes()` after every change.
+#[derive(uniffi::Object)]
+pub struct QuickStore(Mutex<vulti_core::quick::QuickStore>);
+
+impl QuickStore {
+    fn lock(&self) -> std::sync::MutexGuard<'_, vulti_core::quick::QuickStore> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+#[uniffi::export]
+impl QuickStore {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self(Mutex::default()))
+    }
+
+    #[uniffi::constructor]
+    pub fn from_bytes(bytes: Vec<u8>) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self(Mutex::new(from_blob(&bytes)?))))
+    }
+
+    /// Build a fresh store from `UnlockedVault.reconcile` output: every live
+    /// entry marked `quick`. Run after each full unlock and replace the old
+    /// store with the result. Costs one key operation per site, so have the
+    /// key cover the whole rebuild with a single approval (on Apple, one
+    /// authenticated `LAContext`), and go back to one approval per lookup
+    /// afterwards.
+    #[uniffi::constructor]
+    pub fn rebuild(key: Arc<dyn DeviceKeyProvider>, entries: Vec<Entry>, decoys: u32) -> Result<Arc<Self>> {
+        let entries: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
+        let store = vulti_core::quick::QuickStore::rebuild(
+            &Adapter(key.as_ref()),
+            &entries,
+            decoys as usize,
+            &mut OsRng,
+        )?;
+        Ok(Arc::new(Self(Mutex::new(store))))
+    }
+
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
+        to_blob(&*self.lock())
+    }
+
+    /// Number of slots, decoys included.
+    pub fn count(&self) -> u64 {
+        self.lock().len() as u64
+    }
+
+    /// Logins for exactly this host; empty if there are none. One approval.
+    pub fn get(&self, key: Arc<dyn DeviceKeyProvider>, host: String) -> Result<Vec<Credential>> {
+        // Clone so the store isn't locked while the user is looking at a
+        // biometric prompt.
+        let snapshot = self.lock().clone();
+        let found = snapshot.get(&Adapter(key.as_ref()), &host)?.unwrap_or_default();
+        Ok(found.into_iter().map(|c| Credential { username: c.username, password: c.password }).collect())
+    }
+
+    /// Replace all logins for this host; an empty list removes it. One approval.
+    pub fn put(&self, key: Arc<dyn DeviceKeyProvider>, host: String, credentials: Vec<Credential>) -> Result<()> {
+        Ok(self.lock().put(&Adapter(key.as_ref()), &host, &creds_in(credentials), &mut OsRng)?)
+    }
+
+    /// Add a login, or update the password if the username exists. One approval.
+    pub fn upsert(&self, key: Arc<dyn DeviceKeyProvider>, host: String, credential: Credential) -> Result<()> {
+        let cred = vault::Credential { username: credential.username, password: credential.password };
+        Ok(self.lock().upsert(&Adapter(key.as_ref()), &host, cred, &mut OsRng)?)
+    }
+
+    /// Add random slots to hide how many sites are stored.
+    pub fn add_decoys(&self, count: u32) {
+        self.lock().add_decoys(count as usize, &mut OsRng)
+    }
+}
+
+// ------------------------------------------------------------------ pairing
+
+/// Implemented by the app on top of a hardware signing key (Secure Enclave
+/// `P256.Signing`, or an Android Keystore EC key). Unlike the quick-tier key
+/// it should NOT require biometrics per use: approval is asked by the app
+/// before it answers a session, not by the key.
+#[uniffi::export(with_foreign)]
+pub trait IdentityKeyProvider: Send + Sync {
+    /// X9.63 uncompressed public key, 65 bytes.
+    fn public_key(&self) -> Result<Vec<u8>>;
+    /// ECDSA P-256 over SHA-256 of `message`, DER-encoded.
+    fn sign(&self, message: Vec<u8>) -> Result<Vec<u8>>;
+}
+
+struct IdentityAdapter<'a>(&'a dyn IdentityKeyProvider);
+
+impl IdentityKey for IdentityAdapter<'_> {
+    fn public_key(&self) -> vulti_core::Result<PublicKey> {
+        let bytes = self.0.public_key().map_err(|e| vulti_core::Error::DeviceKey(e.to_string()))?;
+        PublicKey::from_sec1_bytes(&bytes).map_err(|_| vulti_core::Error::BadPoint)
+    }
+    fn sign(&self, message: &[u8]) -> vulti_core::Result<Vec<u8>> {
+        self.0.sign(message.to_vec()).map_err(|e| vulti_core::Error::DeviceKey(e.to_string()))
+    }
+}
+
+fn parse_keys(keys: Option<Vec<Vec<u8>>>) -> Result<Option<Vec<PublicKey>>> {
+    keys.map(|list| {
+        list.iter()
+            .map(|k| {
+                PublicKey::from_sec1_bytes(k)
+                    .map_err(|_| VultiError::Malformed { message: "bad identity key".into() })
+            })
+            .collect()
+    })
+    .transpose()
+}
+
+fn consumed() -> VultiError {
+    VultiError::Other { message: "this handshake step was already used".into() }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SessionPurpose {
+    /// First contact: exchange and pin identity keys, run vault setup.
+    Pair,
+    /// Full unlock of the vault.
+    Unlock,
+    /// Replace a lost device.
+    Reshare,
+}
+
+impl From<SessionPurpose> for pairing::Purpose {
+    fn from(p: SessionPurpose) -> Self {
+        match p {
+            SessionPurpose::Pair => Self::Pair,
+            SessionPurpose::Unlock => Self::Unlock,
+            SessionPurpose::Reshare => Self::Reshare,
+        }
+    }
+}
+
+impl From<pairing::Purpose> for SessionPurpose {
+    fn from(p: pairing::Purpose) -> Self {
+        match p {
+            pairing::Purpose::Pair => Self::Pair,
+            pairing::Purpose::Unlock => Self::Unlock,
+            pairing::Purpose::Reshare => Self::Reshare,
+        }
+    }
+}
+
+/// What a scanned QR says, for the approval screen ("Mac wants to unlock").
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct OfferInfo {
+    pub purpose: SessionPurpose,
+    /// Identity key (X9.63) of the device showing the QR.
+    pub identity: Vec<u8>,
+    pub session_id: Vec<u8>,
+}
+
+/// Inspect a scanned QR before deciding to answer it.
+#[uniffi::export]
+pub fn read_offer(qr: String) -> Result<OfferInfo> {
+    let offer = pairing::Offer::from_qr(&qr)?;
+    Ok(OfferInfo {
+        purpose: offer.purpose.into(),
+        identity: x963(&offer.identity),
+        session_id: offer.session_id.to_vec(),
+    })
+}
+
+/// The device that shows the QR.
+#[derive(uniffi::Object)]
+pub struct SessionInitiator {
+    identity: Arc<dyn IdentityKeyProvider>,
+    qr: String,
+    inner: Mutex<Option<pairing::Initiator>>,
+}
+
+/// Result of [`SessionInitiator::finish`].
+#[derive(uniffi::Record)]
+pub struct InitiatorResult {
+    /// Send this to the other device to complete its side.
+    pub finish_message: Vec<u8>,
+    pub session: Arc<SecureSession>,
+}
+
+#[uniffi::export]
+impl SessionInitiator {
+    #[uniffi::constructor]
+    pub fn new(purpose: SessionPurpose, identity: Arc<dyn IdentityKeyProvider>) -> Result<Arc<Self>> {
+        let inner = pairing::Initiator::new(purpose.into(), &IdentityAdapter(identity.as_ref()), &mut OsRng)?;
+        Ok(Arc::new(Self { identity, qr: inner.offer().to_qr(), inner: Mutex::new(Some(inner)) }))
+    }
+
+    /// Text to render as a QR code. Show it once and discard it.
+    pub fn qr(&self) -> String {
+        self.qr.clone()
+    }
+
+    /// Process the other device's response. `allowed_peers` is the pinned
+    /// identity keys of this vault's other devices; pass `nil`/`null` ONLY
+    /// during first pairing, and then confirm `confirmation_code()` with the
+    /// user before pinning the peer.
+    pub fn finish(&self, response: Vec<u8>, allowed_peers: Option<Vec<Vec<u8>>>) -> Result<InitiatorResult> {
+        let allowed = parse_keys(allowed_peers)?;
+        let inner = self.inner.lock().unwrap_or_else(|p| p.into_inner()).take().ok_or_else(consumed)?;
+        let (finish_message, session) =
+            inner.finish(&IdentityAdapter(self.identity.as_ref()), &response, allowed.as_deref())?;
+        Ok(InitiatorResult { finish_message, session: SecureSession::wrap(session) })
+    }
+}
+
+/// The device that scanned the QR.
+#[derive(uniffi::Object)]
+pub struct SessionResponder {
+    response: Vec<u8>,
+    inner: Mutex<Option<pairing::Responder>>,
+}
+
+#[uniffi::export]
+impl SessionResponder {
+    /// Answer a scanned QR. Same `allowed_peers` rule as
+    /// `SessionInitiator.finish`. Get the user's approval first.
+    #[uniffi::constructor]
+    pub fn new(
+        qr: String,
+        identity: Arc<dyn IdentityKeyProvider>,
+        allowed_peers: Option<Vec<Vec<u8>>>,
+    ) -> Result<Arc<Self>> {
+        let offer = pairing::Offer::from_qr(&qr)?;
+        let allowed = parse_keys(allowed_peers)?;
+        let (response, inner) = pairing::Responder::respond(
+            &offer,
+            &IdentityAdapter(identity.as_ref()),
+            allowed.as_deref(),
+            &mut OsRng,
+        )?;
+        Ok(Arc::new(Self { response, inner: Mutex::new(Some(inner)) }))
+    }
+
+    /// Send this to the device showing the QR.
+    pub fn response(&self) -> Vec<u8> {
+        self.response.clone()
+    }
+
+    /// Verify the initiator's finish message and open the session.
+    pub fn complete(&self, finish_message: Vec<u8>) -> Result<Arc<SecureSession>> {
+        let inner = self.inner.lock().unwrap_or_else(|p| p.into_inner()).take().ok_or_else(consumed)?;
+        Ok(SecureSession::wrap(inner.complete(&finish_message)?))
+    }
+}
+
+/// An encrypted, mutually authenticated session with one other device.
+/// Messages must be delivered in order.
+#[derive(uniffi::Object)]
+pub struct SecureSession {
+    purpose: SessionPurpose,
+    peer: Vec<u8>,
+    code: String,
+    inner: Mutex<pairing::Session>,
+}
+
+impl SecureSession {
+    fn wrap(session: pairing::Session) -> Arc<Self> {
+        Arc::new(Self {
+            purpose: session.purpose.into(),
+            peer: x963(&session.peer),
+            code: session.code.clone(),
+            inner: Mutex::new(session),
+        })
+    }
+}
+
+#[uniffi::export]
+impl SecureSession {
+    pub fn purpose(&self) -> SessionPurpose {
+        self.purpose
+    }
+
+    /// The other device's identity key (X9.63). Pin it after first pairing.
+    pub fn peer_identity(&self) -> Vec<u8> {
+        self.peer.clone()
+    }
+
+    /// Six digits, identical on both devices. During first pairing show it
+    /// on both screens and have the user confirm they match.
+    pub fn confirmation_code(&self) -> String {
+        self.code.clone()
+    }
+
+    pub fn seal(&self, plaintext: Vec<u8>) -> Result<Vec<u8>> {
+        Ok(self.inner.lock().unwrap_or_else(|p| p.into_inner()).seal(&plaintext)?)
+    }
+
+    pub fn open(&self, ciphertext: Vec<u8>) -> Result<Vec<u8>> {
+        Ok(self.inner.lock().unwrap_or_else(|p| p.into_inner()).open(&ciphertext)?)
+    }
+}
+
+/// Eight digits covering every device identity and the vault key. Show on
+/// all three devices at the end of setup and after a reshare; the user
+/// checks that they match.
+#[uniffi::export]
+pub fn roster_fingerprint(devices: HashMap<u8, Vec<u8>>, vault_public_key: Vec<u8>) -> Result<String> {
+    let bad = |what: &str| VultiError::Malformed { message: what.into() };
+    let devices = devices
+        .into_iter()
+        .map(|(id, key)| Ok((id, PublicKey::from_sec1_bytes(&key).map_err(|_| bad("bad identity key"))?)))
+        .collect::<Result<BTreeMap<_, _>>>()?;
+    let vault = PublicKey::from_sec1_bytes(&vault_public_key).map_err(|_| bad("bad vault key"))?;
+    Ok(pairing::Roster { devices }.fingerprint(&vault))
+}

@@ -1,0 +1,227 @@
+// End-to-end check of the Swift bindings: three devices set up a vault,
+// unlock, lose a device, reshare, and use the quick tier.
+//
+// SoftwareKey has the same shape as the production key, which swaps
+// P256.KeyAgreement.PrivateKey for SecureEnclave.P256.KeyAgreement.PrivateKey
+// created with a per-use biometric access control.
+import CryptoKit
+import Foundation
+
+final class SoftwareKey: DeviceKeyProvider, @unchecked Sendable {
+    private let key = P256.KeyAgreement.PrivateKey()
+    private(set) var uses = 0
+    func ecdh(peerPublicKey: Data) throws -> Data {
+        uses += 1
+        let peer = try P256.KeyAgreement.PublicKey(x963Representation: peerPublicKey)
+        return try key.sharedSecretFromKeyAgreement(with: peer).withUnsafeBytes { Data($0) }
+    }
+}
+
+final class CancelledKey: DeviceKeyProvider, @unchecked Sendable {
+    func ecdh(peerPublicKey: Data) throws -> Data {
+        throw VultiError.DeviceKey(message: "user cancelled")
+    }
+}
+
+func check(_ ok: Bool, _ what: String) {
+    print(ok ? "ok   " : "FAIL ", what)
+    if !ok { exit(1) }
+}
+
+let ids: [UInt8] = [1, 2, 3]
+
+// --- setup ---
+let context = Data("pairing-session-42".utf8)
+let sessions = try ids.map { try SetupSession(deviceId: $0, context: context) }
+let dealings = try sessions.map { try $0.dealing() }
+var shares: [KeyShare] = []
+for me in ids {
+    var mine: [UInt8: Data] = [:]
+    for (dealer, s) in zip(ids, sessions) { mine[dealer] = try s.shareFor(recipient: me) }
+    shares.append(try sessions[Int(me) - 1].finalize(dealings: dealings, sharesForMe: mine))
+}
+check(shares[0].vaultPublicKey() == shares[2].vaultPublicKey(), "three devices agree on the vault key")
+check(shares[0].vaultPublicKey().count == 65, "vault key is X9.63")
+
+// --- add while locked, then full unlock with devices 1 + 2 ---
+let vault = try Vault.fromBytes(bytes: try Vault.create(share: shares[0]).toBytes())
+let entry = Entry(id: "e1", host: "bank.com", username: "alice", password: "hunter2",
+                  notes: "pin 1234", quick: true, updatedAt: 1_800_000_000, deleted: false)
+let sealed = try vault.sealEntry(entry: entry)
+let challenge = try vault.unlockChallenge()
+
+func unlock(_ a: KeyShare, _ b: KeyShare) throws -> UnlockedVault {
+    try vault.unlock(publicShares: try a.publicShares(),
+                     partials: [try a.partialUnlock(challenge: challenge), try b.partialUnlock(challenge: challenge)])
+}
+check(try unlock(shares[0], shares[1]).openEntry(sealed: sealed) == entry, "two devices unlock and read the entry")
+
+do {
+    _ = try vault.unlock(publicShares: try shares[0].publicShares(),
+                         partials: [try shares[0].partialUnlock(challenge: challenge)])
+    check(false, "one device must not unlock")
+} catch VultiError.NotEnoughDevices {
+    check(true, "one device alone is refused")
+}
+
+// --- key share survives keychain storage ---
+let restored = try KeyShare.fromBytes(bytes: try shares[1].toBytes())
+check(try unlock(shares[0], restored).openEntry(sealed: sealed) == entry, "stored key share still works")
+
+// --- device 3 lost: 1 and 2 reshare, a new device takes id 3 ---
+let participants = Data([1, 2])
+let oldPublic = try shares[0].publicShares()
+let re = try [shares[0], shares[1]].map { try ReshareSession(current: $0, participants: participants) }
+let reDealings = try re.map { try $0.dealing() }
+var fresh: [KeyShare] = []
+for me in ids {
+    let mine: [UInt8: Data] = [1: try re[0].shareFor(recipient: me), 2: try re[1].shareFor(recipient: me)]
+    fresh.append(try reshareFinalize(deviceId: me, oldPublicShares: oldPublic, participants: participants,
+                                     dealings: reDealings, sharesForMe: mine))
+}
+check(fresh[2].vaultPublicKey() == shares[0].vaultPublicKey(), "reshare keeps the vault key")
+check(fresh[2].epoch() == 1, "epoch advanced")
+check(try unlock(fresh[0], fresh[2]).openEntry(sealed: sealed) == entry, "new device unlocks the old entry")
+do {
+    _ = try unlock(fresh[0], shares[2])
+    check(false, "lost share must not work")
+} catch VultiError.StaleShare {
+    check(true, "lost device's share is rejected as stale")
+}
+
+// --- quick tier through a platform key ---
+let key = SoftwareKey()
+let store = QuickStore()
+try store.upsert(key: key, host: "login.bank.com", credential: Credential(username: "alice", password: "hunter2"))
+store.addDecoys(count: 4)
+let reloaded = try QuickStore.fromBytes(bytes: try store.toBytes())
+check(reloaded.count() == 5, "store holds 1 real + 4 decoy slots")
+check(try reloaded.get(key: key, host: "www.bank.com") == [Credential(username: "alice", password: "hunter2")],
+      "quick lookup finds the login via the platform key")
+check(try reloaded.get(key: key, host: "other.org").isEmpty, "unknown site returns nothing")
+check(key.uses == 3, "three operations cost three key uses (got \(key.uses))")
+check(try reloaded.get(key: SoftwareKey(), host: "bank.com").isEmpty, "another device's key finds nothing")
+check(String(decoding: try store.toBytes(), as: UTF8.self).contains("bank") == false, "store file has no host names")
+
+do {
+    _ = try reloaded.get(key: CancelledKey(), host: "bank.com")
+    check(false, "cancelled biometric must fail")
+} catch VultiError.DeviceKey(let message) {
+    check(message.contains("user cancelled"), "cancelled biometric surfaces as DeviceKey error")
+}
+check(try normalizeHost(host: "A.B.Bank.co.uk") == "bank.co.uk", "host normalisation matches the core")
+
+// --- pairing and encrypted sessions through platform identity keys ---
+// Production swaps P256.Signing.PrivateKey for SecureEnclave.P256.Signing.PrivateKey.
+final class SoftwareIdentityKey: IdentityKeyProvider, @unchecked Sendable {
+    private let key = P256.Signing.PrivateKey()
+    func publicKey() throws -> Data { key.publicKey.x963Representation }
+    func sign(message: Data) throws -> Data { try key.signature(for: message).derRepresentation }
+}
+
+let macId = SoftwareIdentityKey(), phoneId = SoftwareIdentityKey(), strangerId = SoftwareIdentityKey()
+
+// First pairing: Mac shows a QR, phone scans it.
+let pairInit = try SessionInitiator(purpose: .pair, identity: macId)
+let info = try readOffer(qr: pairInit.qr())
+check(try info.purpose == .pair && info.identity == macId.publicKey(), "phone reads who is asking and why from the QR")
+let pairResp = try SessionResponder(qr: pairInit.qr(), identity: phoneId, allowedPeers: nil)
+let pairDone = try pairInit.finish(response: pairResp.response(), allowedPeers: nil)
+let macSide = pairDone.session
+let phoneSide = try pairResp.complete(finishMessage: pairDone.finishMessage)
+check(macSide.confirmationCode() == phoneSide.confirmationCode() && macSide.confirmationCode().count == 6,
+      "both devices show the same 6-digit code")
+check(try macSide.peerIdentity() == phoneId.publicKey() && phoneSide.peerIdentity() == macId.publicKey(),
+      "each side learns the other's identity key")
+
+// A real secret (a setup share) crosses the session.
+let secretShare = try sessions[0].shareFor(recipient: 2)
+let wire = try macSide.seal(plaintext: secretShare)
+check(try wire != secretShare && phoneSide.open(ciphertext: wire) == secretShare, "share travels encrypted and arrives intact")
+do {
+    _ = try phoneSide.open(ciphertext: wire)
+    check(false, "replay must fail")
+} catch {
+    check(true, "replayed message is rejected")
+}
+do {
+    _ = try pairInit.finish(response: pairResp.response(), allowedPeers: nil)
+    check(false, "QR must be single use")
+} catch {
+    check(true, "a QR session cannot be finished twice")
+}
+
+// Later unlock session: both sides pin each other.
+let pinnedMac = [try macId.publicKey()], pinnedPhone = [try phoneId.publicKey()]
+let unlockInit = try SessionInitiator(purpose: .unlock, identity: macId)
+let unlockResp = try SessionResponder(qr: unlockInit.qr(), identity: phoneId, allowedPeers: pinnedMac)
+let unlockDone = try unlockInit.finish(response: unlockResp.response(), allowedPeers: pinnedPhone)
+let phoneUnlock = try unlockResp.complete(finishMessage: unlockDone.finishMessage)
+// The phone's partial unlock goes back to the Mac inside the session.
+let partialWire = try phoneUnlock.seal(plaintext: try fresh[1].partialUnlock(challenge: challenge))
+let phonePartial = try unlockDone.session.open(ciphertext: partialWire)
+let viaSession = try vault.unlock(publicShares: try fresh[0].publicShares(),
+                                  partials: [try fresh[0].partialUnlock(challenge: challenge), phonePartial])
+check(try viaSession.openEntry(sealed: sealed) == entry, "Mac unlocks using the phone's partial sent over the session")
+
+do {
+    _ = try SessionResponder(qr: try SessionInitiator(purpose: .unlock, identity: strangerId).qr(),
+                             identity: phoneId, allowedPeers: pinnedMac)
+    check(false, "unknown initiator must be refused")
+} catch VultiError.UnknownDevice {
+    check(true, "phone refuses a QR from an unpinned device")
+}
+do {
+    let i = try SessionInitiator(purpose: .unlock, identity: macId)
+    let r = try SessionResponder(qr: i.qr(), identity: strangerId, allowedPeers: nil)
+    _ = try i.finish(response: r.response(), allowedPeers: pinnedPhone)
+    check(false, "unknown responder must be refused")
+} catch VultiError.UnknownDevice {
+    check(true, "Mac refuses an answer from an unpinned device")
+}
+
+let roster: [UInt8: Data] = [1: try macId.publicKey(), 2: try phoneId.publicKey(), 3: try strangerId.publicKey()]
+let fp = try rosterFingerprint(devices: roster, vaultPublicKey: fresh[0].vaultPublicKey())
+check(try fp == rosterFingerprint(devices: roster, vaultPublicKey: fresh[2].vaultPublicKey()) && fp.count == 9,
+      "devices compute the same setup fingerprint (\(fp))")
+
+// --- sync and merge: Mac and phone each keep a log ---
+func login(_ id: String, _ host: String, _ user: String, _ pw: String, _ at: UInt64, deleted: Bool = false) -> Entry {
+    Entry(id: id, host: host, username: user, password: pw, notes: "", quick: true, updatedAt: at, deleted: deleted)
+}
+/// Both directions, with every message crossing the encrypted session.
+func syncLogs(_ a: VaultLog, _ sa: SecureSession, _ b: VaultLog, _ sb: SecureSession) throws {
+    let summaryA = try sb.open(ciphertext: sa.seal(plaintext: a.summary()))
+    let summaryB = try sa.open(ciphertext: sb.seal(plaintext: b.summary()))
+    _ = try a.apply(vault: vault, delta: sa.open(ciphertext: sb.seal(plaintext: b.deltaFor(theirSummary: summaryA))))
+    _ = try b.apply(vault: vault, delta: sb.open(ciphertext: sa.seal(plaintext: a.deltaFor(theirSummary: summaryB))))
+}
+let macLog = VaultLog(), phoneLog = VaultLog()
+macLog.add(sealed: try vault.sealEntry(entry: login("aaa", "bank.com", "alice", "old-pw", 10)))
+macLog.add(sealed: try vault.sealEntry(entry: login("bbb", "mail.example", "alice", "mail-pw", 10)))
+try syncLogs(macLog, unlockDone.session, phoneLog, phoneUnlock)
+check(phoneLog.count() == 2, "locked phone receives the Mac's records")
+check(!String(decoding: try phoneLog.toBytes(), as: UTF8.self).contains("bank"), "log file has no readable hosts")
+
+// Phone, locked, saves a changed bank password from the browser.
+phoneLog.add(sealed: try vault.sealEntry(entry: login("zzz", "login.bank.com", "alice", "new-pw", 30)))
+try syncLogs(macLog, unlockDone.session, phoneLog, phoneUnlock)
+let contents = try viaSession.reconcile(vault: vault, log: macLog)
+check(contents.entries.count == 2 && contents.merged == 1, "locked save is folded into the existing bank entry")
+check(contents.entries.first { $0.host == "bank.com" }?.password == "new-pw", "newest password wins")
+
+// Unlocked Mac deletes the mail entry; the locked phone follows after sync.
+macLog.add(sealed: try vault.sealEntry(entry: login("bbb", "", "", "", 40, deleted: true)))
+let afterDelete = try viaSession.reconcile(vault: vault, log: macLog)
+check(afterDelete.entries.map(\.host) == ["bank.com"], "delete removes the entry")
+try syncLogs(macLog, unlockDone.session, phoneLog, phoneUnlock)
+check(try phoneLog.toBytes() == macLog.toBytes(), "phone and Mac logs converge to identical files")
+
+// Quick store rebuilt from the unlocked vault.
+let rebuiltKey = SoftwareKey()
+let rebuilt = try QuickStore.rebuild(key: rebuiltKey, entries: afterDelete.entries, decoys: 2)
+check(rebuilt.count() == 3 && rebuiltKey.uses == 1, "quick store rebuilt: 1 site + 2 decoys, one key use per site")
+check(try rebuilt.get(key: rebuiltKey, host: "bank.com") == [Credential(username: "alice", password: "new-pw")],
+      "rebuilt quick store serves the merged login")
+check(try rebuilt.get(key: rebuiltKey, host: "mail.example").isEmpty, "deleted site is gone from the quick store")
+print("all checks passed")

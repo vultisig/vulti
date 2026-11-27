@@ -1,0 +1,41 @@
+use thiserror::Error;
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum Error {
+    #[error("device id must be non-zero and unique")]
+    BadDeviceId,
+    #[error("invalid threshold or member set")]
+    BadThreshold,
+    #[error("invalid curve point")]
+    BadPoint,
+    #[error("dealing from device {0} is invalid")]
+    BadDealing(u8),
+    #[error("share from device {0} does not match its commitments")]
+    BadShare(u8),
+    #[error("missing dealing or share from device {0}")]
+    Missing(u8),
+    #[error("reshare does not preserve the vault key")]
+    GroupKeyChanged,
+    #[error("partial unlock from device {0} failed verification")]
+    BadPartial(u8),
+    #[error("partial unlock is from a different share epoch")]
+    EpochMismatch,
+    #[error("not enough devices: need {need}, have {have}")]
+    NotEnoughDevices { need: usize, have: usize },
+    #[error("sealed data is malformed")]
+    Malformed,
+    #[error("decryption failed")]
+    Decrypt,
+    #[error("the other device is not one of this vault's devices")]
+    UnknownDevice,
+    #[error("handshake failed: the other device could not prove who it is")]
+    HandshakeFailed,
+    #[error("a record removal was not signed by an unlocked session of this vault")]
+    BadRetirement,
+    #[error("invalid host name")]
+    BadHost,
+    #[error("device key operation failed: {0}")]
+    DeviceKey(String),
+}
+
+pub type Result<T> = core::result::Result<T, Error>;

@@ -1,0 +1,222 @@
+use rand_core::OsRng;
+use std::collections::BTreeMap;
+use vulti_core::pairing::{IdentityKey, Initiator, Offer, Purpose, Responder, Roster, Session, SoftwareIdentity};
+use vulti_core::sharing::{dkg_deal, dkg_finalize};
+use vulti_core::{Error, PublicKey, Scalar};
+
+fn id() -> SoftwareIdentity {
+    SoftwareIdentity::generate(&mut OsRng)
+}
+
+fn connect(
+    purpose: Purpose,
+    a: &SoftwareIdentity,
+    b: &SoftwareIdentity,
+    a_allows: Option<&[PublicKey]>,
+    b_allows: Option<&[PublicKey]>,
+) -> vulti_core::Result<(Session, Session)> {
+    let init = Initiator::new(purpose, a, &mut OsRng)?;
+    // The offer travels as a QR string.
+    let offer = Offer::from_qr(&init.offer().to_qr())?;
+    let (response, pending) = Responder::respond(&offer, b, b_allows, &mut OsRng)?;
+    let (finish, sa) = init.finish(a, &response, a_allows)?;
+    Ok((sa, pending.complete(&finish)?))
+}
+
+#[test]
+fn first_pairing_opens_a_two_way_session() {
+    let (mac, phone) = (id(), id());
+    let (mut m, mut p) = connect(Purpose::Pair, &mac, &phone, None, None).unwrap();
+    assert_eq!(m.peer, phone.public_key().unwrap());
+    assert_eq!(p.peer, mac.public_key().unwrap());
+    assert_eq!(m.code, p.code);
+    assert_eq!(m.code.len(), 6);
+    assert_eq!(p.purpose, Purpose::Pair);
+
+    let c1 = m.seal(b"hello phone").unwrap();
+    let c2 = m.seal(b"second").unwrap();
+    assert!(!c1.windows(5).any(|w| w == b"hello"));
+    assert_eq!(p.open(&c1).unwrap(), b"hello phone");
+    assert_eq!(p.open(&c2).unwrap(), b"second");
+    let back = p.seal(b"hello mac").unwrap();
+    assert_eq!(m.open(&back).unwrap(), b"hello mac");
+}
+
+#[test]
+fn replayed_reordered_and_reflected_messages_fail() {
+    let (mac, phone) = (id(), id());
+    let (mut m, mut p) = connect(Purpose::Unlock, &mac, &phone, None, None).unwrap();
+    let c1 = m.seal(b"one").unwrap();
+    let c2 = m.seal(b"two").unwrap();
+    assert_eq!(p.open(&c2), Err(Error::Decrypt)); // out of order
+    assert_eq!(p.open(&c1).unwrap(), b"one");
+    assert_eq!(p.open(&c1), Err(Error::Decrypt)); // replay
+    assert_eq!(p.open(&c2).unwrap(), b"two"); // session still usable
+    let mine = m.seal(b"three").unwrap();
+    assert_eq!(m.open(&mine), Err(Error::Decrypt)); // reflected back at sender
+}
+
+#[test]
+fn qr_round_trips_and_rejects_garbage() {
+    let init = Initiator::new(Purpose::Reshare, &id(), &mut OsRng).unwrap();
+    let qr = init.offer().to_qr();
+    assert!(qr.starts_with("VULTI1:") && qr.len() < 220);
+    assert!(qr.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b':'));
+    assert_eq!(&Offer::from_qr(&qr).unwrap(), init.offer());
+    for bad in ["", "VULTI1:", "VULTI1:00FF", "https://example.com", &qr[..qr.len() - 2]] {
+        assert_eq!(Offer::from_qr(bad), Err(Error::Malformed), "{bad}");
+    }
+}
+
+#[test]
+fn pinned_devices_only() {
+    let (mac, phone, stranger) = (id(), id(), id());
+    let mac_pk = [mac.public_key().unwrap()];
+    let phone_pk = [phone.public_key().unwrap()];
+    assert!(connect(Purpose::Unlock, &mac, &phone, Some(&phone_pk), Some(&mac_pk)).is_ok());
+    // Phone refuses a QR shown by a device it has not pinned.
+    assert!(matches!(
+        connect(Purpose::Unlock, &stranger, &phone, None, Some(&mac_pk)),
+        Err(Error::UnknownDevice)
+    ));
+    // Mac refuses an answer from a device it has not pinned, even one that
+    // saw the QR.
+    assert!(matches!(
+        connect(Purpose::Unlock, &mac, &stranger, Some(&phone_pk), None),
+        Err(Error::UnknownDevice)
+    ));
+}
+
+/// Claims another device's identity but signs with its own key.
+struct Impostor(SoftwareIdentity, PublicKey);
+impl IdentityKey for Impostor {
+    fn public_key(&self) -> vulti_core::Result<PublicKey> {
+        Ok(self.1)
+    }
+    fn sign(&self, m: &[u8]) -> vulti_core::Result<Vec<u8>> {
+        self.0.sign(m)
+    }
+}
+
+#[test]
+fn claiming_a_pinned_identity_without_its_key_fails() {
+    let (mac, phone) = (id(), id());
+    let mac_pk = [mac.public_key().unwrap()];
+    let phone_pk = [phone.public_key().unwrap()];
+
+    // Fake phone answering the Mac's QR.
+    let fake_phone = Impostor(id(), phone_pk[0]);
+    let init = Initiator::new(Purpose::Unlock, &mac, &mut OsRng).unwrap();
+    let (response, _) = Responder::respond(init.offer(), &fake_phone, Some(&mac_pk), &mut OsRng).unwrap();
+    assert!(matches!(init.finish(&mac, &response, Some(&phone_pk)), Err(Error::HandshakeFailed)));
+
+    // Fake Mac showing a QR to the phone.
+    let fake_mac = Impostor(id(), mac_pk[0]);
+    let init = Initiator::new(Purpose::Unlock, &fake_mac, &mut OsRng).unwrap();
+    let (response, pending) = Responder::respond(init.offer(), &phone, Some(&mac_pk), &mut OsRng).unwrap();
+    let (finish, _) = init.finish(&fake_mac, &response, Some(&phone_pk)).unwrap();
+    assert!(matches!(pending.complete(&finish), Err(Error::HandshakeFailed)));
+}
+
+#[test]
+fn someone_who_did_not_see_the_qr_cannot_pair() {
+    let (mac, attacker) = (id(), id());
+    let init = Initiator::new(Purpose::Pair, &mac, &mut OsRng).unwrap();
+    // The attacker learned everything public (session id, keys) from the
+    // network, but not the secret that is only in the QR.
+    let mut guessed = init.offer().clone();
+    guessed.secret = [0u8; 16];
+    let (response, _) = Responder::respond(&guessed, &attacker, None, &mut OsRng).unwrap();
+    assert!(matches!(init.finish(&mac, &response, None), Err(Error::HandshakeFailed)));
+}
+
+#[test]
+fn tampering_with_handshake_messages_fails() {
+    let (mac, phone) = (id(), id());
+    for i in [0usize, 40, 70, 100] {
+        let init = Initiator::new(Purpose::Pair, &mac, &mut OsRng).unwrap();
+        let (mut response, _) = Responder::respond(init.offer(), &phone, None, &mut OsRng).unwrap();
+        response[i] ^= 1;
+        assert!(init.finish(&mac, &response, None).is_err(), "byte {i}");
+    }
+    // A response recorded from one session is useless in another.
+    let first = Initiator::new(Purpose::Pair, &mac, &mut OsRng).unwrap();
+    let (old_response, _) = Responder::respond(first.offer(), &phone, None, &mut OsRng).unwrap();
+    let second = Initiator::new(Purpose::Pair, &mac, &mut OsRng).unwrap();
+    assert!(matches!(second.finish(&mac, &old_response, None), Err(Error::HandshakeFailed)));
+    // Changing the purpose in transit (pair → unlock) breaks the keys.
+    let init = Initiator::new(Purpose::Pair, &mac, &mut OsRng).unwrap();
+    let mut altered = init.offer().clone();
+    altered.purpose = Purpose::Unlock;
+    let (response, _) = Responder::respond(&altered, &phone, None, &mut OsRng).unwrap();
+    assert!(matches!(init.finish(&mac, &response, None), Err(Error::HandshakeFailed)));
+}
+
+#[test]
+fn roster_fingerprint_detects_a_swapped_device_or_vault_key() {
+    let keys: Vec<PublicKey> = (0..4).map(|_| id().public_key().unwrap()).collect();
+    let roster = Roster { devices: BTreeMap::from([(1, keys[0]), (2, keys[1]), (3, keys[2])]) };
+    let vault = id().public_key().unwrap();
+    let fp = roster.fingerprint(&vault);
+    assert_eq!(fp.len(), 9);
+    assert_eq!(fp, roster.clone().fingerprint(&vault));
+    let mut swapped = roster.clone();
+    swapped.devices.insert(3, keys[3]);
+    assert_ne!(fp, swapped.fingerprint(&vault));
+    assert_ne!(fp, roster.fingerprint(&keys[3]));
+    assert_eq!(roster.id_of(&keys[1]), Some(2));
+    assert_eq!(roster.id_of(&keys[3]), None);
+    assert_eq!(roster.peers_of(1), vec![keys[1], keys[2]]);
+}
+
+/// The whole first-run flow: pair, share the roster, run vault setup with
+/// every private share travelling inside a session.
+#[test]
+fn vault_setup_over_paired_sessions() {
+    let ids = [id(), id(), id()];
+    let pks: Vec<PublicKey> = ids.iter().map(|i| i.public_key().unwrap()).collect();
+    let roster = Roster { devices: BTreeMap::from([(1, pks[0]), (2, pks[1]), (3, pks[2])]) };
+
+    // Mac pairs with phone and backup by QR; phone and backup then connect
+    // to each other using the roster as their pin list.
+    let mut links: BTreeMap<(u8, u8), Session> = BTreeMap::new();
+    for (a, b) in [(1u8, 2u8), (1, 3), (2, 3)] {
+        let pinned = a != 1;
+        let (sa, sb) = connect(
+            Purpose::Pair,
+            &ids[a as usize - 1],
+            &ids[b as usize - 1],
+            pinned.then(|| roster.peers_of(a)).as_deref(),
+            pinned.then(|| roster.peers_of(b)).as_deref(),
+        )
+        .unwrap();
+        links.insert((a, b), sa);
+        links.insert((b, a), sb);
+    }
+
+    let ctx = b"setup";
+    let dealt: Vec<_> = (1..=3u8).map(|m| dkg_deal(m, 2, ctx, &mut OsRng).unwrap()).collect();
+    let dealings: Vec<_> = dealt.iter().map(|(_, d)| d.clone()).collect();
+    let mut vault_keys = vec![];
+    for me in 1..=3u8 {
+        let mut shares = BTreeMap::<u8, Scalar>::new();
+        for dealer in 1..=3u8 {
+            let share = dealt[dealer as usize - 1].0.share_for(me).unwrap();
+            if dealer == me {
+                shares.insert(dealer, share);
+                continue;
+            }
+            let wire = links
+                .get_mut(&(dealer, me))
+                .unwrap()
+                .seal(&serde_json::to_vec(&share).unwrap())
+                .unwrap();
+            let plain = links.get_mut(&(me, dealer)).unwrap().open(&wire).unwrap();
+            shares.insert(dealer, serde_json::from_slice(&plain).unwrap());
+        }
+        let ks = dkg_finalize(me, 2, &[1, 2, 3], ctx, &dealings, &shares).unwrap();
+        vault_keys.push(ks.public.group_public);
+    }
+    let fps: Vec<String> = vault_keys.iter().map(|v| roster.fingerprint(v)).collect();
+    assert!(fps[0] == fps[1] && fps[1] == fps[2]);
+}
