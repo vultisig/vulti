@@ -30,6 +30,7 @@ class NsdHubFinder(
 
     override fun find(): List<HubCandidate> {
         val results = LinkedHashMap<String, HubCandidate>()
+        @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN") // wait / notifyAll
         val lock = Object()
         var firstAt = 0L
         val resolver = Executors.newSingleThreadExecutor()

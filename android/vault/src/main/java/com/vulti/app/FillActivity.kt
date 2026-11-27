@@ -8,16 +8,12 @@ import android.app.assist.AssistStructure
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.view.Gravity
-import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
 import android.view.autofill.AutofillManager
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.service.autofill.FillResponse
+import androidx.activity.compose.setContent
 import androidx.fragment.app.FragmentActivity
+import com.vulti.app.ui.NoneFoundDialog
 import java.util.concurrent.Executors
 
 class FillActivity : FragmentActivity() {
@@ -25,7 +21,7 @@ class FillActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (!BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setResult(Activity.RESULT_CANCELED)
         val structure: AssistStructure? = if (Build.VERSION.SDK_INT >= 33) {
             intent.getParcelableExtra(AutofillManager.EXTRA_ASSIST_STRUCTURE, AssistStructure::class.java)
@@ -63,19 +59,7 @@ class FillActivity : FragmentActivity() {
         }
     }
 
-    private fun noneFound() {
-        val d = resources.displayMetrics.density
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding((24 * d).toInt(), (24 * d).toInt(), (24 * d).toInt(), (24 * d).toInt())
-        }
-        box.addView(TextView(this).apply { text = "None found"; textSize = 20f; gravity = Gravity.CENTER },
-            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        box.addView(Button(this).apply { text = "Done"; isAllCaps = false; setOnClickListener { finish() } },
-            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = (16 * d).toInt() })
-        setContentView(box)
-    }
+    private fun noneFound() = setContent { NoneFoundDialog(onDone = ::finish) }
 
     override fun onDestroy() {
         io.shutdown()

@@ -26,8 +26,11 @@ imports, tested on the desktop JVM:
 | `AutofillPolicy.kt` | which site an autofill request is for |
 | `Store.kt` | what is persisted (`VaultStore`) |
 
-`vault/src/main/java/com/vulti/app/` is the Android side: `MainActivity`
-(every screen, classic Views), `Controller` (state machine), `Keys`
+`vault/src/main/java/com/vulti/app/` is the Android side: `ui/` (every
+screen in Jetpack Compose with Material 3: `Screens.kt`, plus `Model.kt` for
+the `UiState` / `Actions` the screens use, `Theme.kt`, `Icons.kt`),
+`MainActivity` (hosts the UI and connects it to `Controller`), `Controller`
+(state machine), `Keys`
 (AndroidKeyStore: identity, share-wrapping key, quick key), `FileStore`,
 `NsdHubFinder` / `NsdAdvertiser` (`_vulti._tcp`), `QrScanner` (CameraX +
 ZXing), `Biometrics`, `Autofill` + `FillActivity`, `VultiApp` (background
@@ -70,6 +73,38 @@ To start over on one phone use Settings (gear) → Delete vault, or uninstall
 ```sh
 adb uninstall com.vulti.app
 ```
+
+## Demo mode (debug builds only)
+
+To look at every screen without a vault or another device, debug builds have
+`DemoActivity` (in `vault/src/debug/`, so it is not in release builds at all).
+It renders the real screens from made-up, in-memory logins; it never creates
+the `Controller`, so it never reads or writes the store, the keys or the
+network. It may show over the lock screen (made-up data only).
+
+```sh
+adb shell am start -n com.vulti.app/.DemoActivity --es demo list
+adb shell cmd uimode night yes     # or no: check both themes
+adb exec-out screencap -p > list.png
+```
+
+Screens (`--es demo <name>`):
+
+| Area | Names |
+|---|---|
+| No vault / scan | `novault`, `novault-nowifi`, `scan`, `scan-nowifi` |
+| Working | `finding`, `finding-phone`, `paired`, `creating`, `approve`, `busy`, `busy-nowifi` |
+| Unlock | `ask`, `code`, `code-nowifi`, `denied`, `failed`, `failed-long` |
+| Locked home | `home`, `home-nowifi`, `home-found`, `home-found2`, `home-none`, `home-saved`, `add-locked`, `add-locked-prefilled` |
+| Vault list | `list` (one pending save), `list-pending`, `list-clean`, `list-notlinked`, `list-neversynced`, `list-empty`, `list-loading`, `list-sort`, `list-search`, `list-nomatch` |
+| Entry | `detail`, `detail-long`, `detail-note`, `detail-delete`, `detail-gone`, `add`, `edit`, `save-from-browser` |
+| Other | `pending`, `pending-one`, `settings`, `delete-vault`, `fill-none` (the autofill "None found") |
+
+Buttons work inside the demo on the made-up data (open a login, sort, search,
+add, lock, ...). BiometricPrompt is not shown in the demo.
+
+In debug builds `FLAG_SECURE` is off so screens can be captured; release builds
+keep it on every screen that shows a password or the unlock code.
 
 ## Biometrics and the quick tier
 

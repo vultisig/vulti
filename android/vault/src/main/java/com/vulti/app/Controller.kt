@@ -162,7 +162,7 @@ class Controller private constructor(context: Context) {
         override fun onFinding(device: String) = show(Screen.Busy("Finding $device"))
         override fun onAsk(peerName: String) = show(Screen.Ask(peerName))
         override fun onQr(qr: String) = show(Screen.ShowCode(qr))
-        override fun onGuestConnected() = show(Screen.Busy(null, "Confirm on the other device"))
+        override fun onGuestConnected() = show(Screen.Busy("Approve on your phone"))
     }
 
     private fun newEngine() = Engine(KeystoreIdentity.getOrCreate(), store, NsdHubFinder(app), NsdAdvertiser(app), deviceName, listener)
@@ -218,7 +218,7 @@ class Controller private constructor(context: Context) {
         "challenge does not match this vault" -> "A different vault"
         "hub did not answer" -> "No answer"
         "connection closed" -> "Connection lost"
-        "not a Vulti code", "not an unlock code", "wrong code type" -> "Not a Vulti unlock code"
+        "not a Vulti code", "not an unlock code", "wrong code type" -> "Not a Vulti code"
         else -> reason.replaceFirstChar { it.uppercase() }
     }
 
@@ -248,7 +248,7 @@ class Controller private constructor(context: Context) {
     /** Phone host: biometrics first, then the QR. */
     fun showCode() {
         val u = ui ?: return
-        u.authenticate("Unlock") { ok ->
+        u.authenticate("Show unlock code") { ok ->
             if (!ok) return@authenticate
             quick.approved()
             show(Screen.Busy())

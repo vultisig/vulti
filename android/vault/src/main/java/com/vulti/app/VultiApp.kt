@@ -24,10 +24,12 @@ class VultiApp : Application() {
         super.onCreate()
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
+                if (activity is Detached) return
                 started++
                 Controller.get(activity).foreground = true
             }
             override fun onActivityStopped(activity: Activity) {
+                if (activity is Detached) return
                 started--
                 // A light/dark switch recreates the activity: not a trip to the background.
                 if (started <= 0 && !activity.isChangingConfigurations) {
@@ -44,6 +46,9 @@ class VultiApp : Application() {
         })
     }
 }
+
+/** An activity that never touches the vault (the debug-only demo): it does not count as the app being open. */
+interface Detached
 
 object Clip {
     private val main = Handler(Looper.getMainLooper())
