@@ -22,11 +22,8 @@ struct Primary: View {
             Group {
                 if let systemImage { Label(title, systemImage: systemImage) } else { Text(title) }
             }
-            .font(.title3.weight(.semibold))
-            .padding(.horizontal, 12)
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.extraLarge)
+        .buttonStyle(PrimaryStyle())
     }
 }
 
@@ -47,7 +44,7 @@ struct Hint: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        Text(text).font(.callout).foregroundStyle(Palette.onSurfaceVariant).multilineTextAlignment(.center)
     }
 }
 
@@ -115,10 +112,12 @@ struct CopyRow: View {
                 if secret {
                     Button { reveal.toggle() } label: { Image(systemName: reveal ? "eye.slash" : "eye") }
                         .buttonStyle(.borderless)
+                        .foregroundStyle(Palette.primary)
                         .accessibilityLabel(reveal ? "Hide" : "Reveal")
                 }
                 Button("Copy") { Clipboard.copy(value, secret: secret) }
                     .buttonStyle(.borderless)
+                    .foregroundStyle(Palette.primary)
             }
         }
     }
@@ -157,5 +156,141 @@ extension View {
         #else
         return self.autocorrectionDisabled()
         #endif
+    }
+}
+
+// MARK: palette
+
+/// Vulti's colours, the same roles and values as the Android app
+/// (android/.../ui/Theme.kt): Material 3 in warm amber, light and dark.
+enum Palette {
+    static let primary = Color(light: 0x7D581D, dark: 0xE9C088)
+    static let onPrimary = Color(light: 0xFFF8F2, dark: 0x563B0F)
+    static let primaryContainer = Color(light: 0xFFCC85, dark: 0x6A4D20)
+    static let onPrimaryContainer = Color(light: 0x644206, dark: 0xFFDEB4)
+    static let secondaryContainer = Color(light: 0xFADEBC, dark: 0x4A3820)
+    static let onSecondaryContainer = Color(light: 0x624F34, dark: 0xD5BB9A)
+    static let background = Color(light: 0xFFF8F4, dark: 0x120D08)
+    static let surface = Color(light: 0xFFF8F4, dark: 0x120D08)
+    static let onSurface = Color(light: 0x3A3125, dark: 0xF3E3D1)
+    static let onSurfaceVariant = Color(light: 0x695D4F, dark: 0xB7A998)
+    static let outline = Color(light: 0x85796A, dark: 0x807365)
+    static let outlineVariant = Color(light: 0xBEB09F, dark: 0x514639)
+    static let surfaceContainer = Color(light: 0xFAECDD, dark: 0x1F1810)
+    static let surfaceContainerHigh = Color(light: 0xF5E6D6, dark: 0x261E15)
+    static let surfaceContainerHighest = Color(light: 0xF0E0CE, dark: 0x2D2419)
+    static let error = Color(light: 0xA73B21, dark: 0xF97758)
+    static let errorContainer = Color(light: 0xFD795A, dark: 0x85230A)
+    static let onErrorContainer = Color(light: 0x6E1400, dark: 0xFF9B82)
+    /// Pending saves: the amber "needs a look" colour, as on Android.
+    static let review = Color(light: 0x9A5B00, dark: 0xFFB951)
+}
+
+extension Color {
+    /// A colour with one value for light mode and one for dark mode.
+    init(light: UInt32, dark: UInt32) {
+        func rgb(_ v: UInt32) -> (CGFloat, CGFloat, CGFloat) {
+            (CGFloat((v >> 16) & 0xFF) / 255, CGFloat((v >> 8) & 0xFF) / 255, CGFloat(v & 0xFF) / 255)
+        }
+        let (lr, lg, lb) = rgb(light), (dr, dg, db) = rgb(dark)
+        #if os(macOS)
+        self.init(nsColor: NSColor(name: nil) { a in
+            a.bestMatch(from: [.darkAqua, .vibrantDark, .accessibilityHighContrastDarkAqua]) != nil
+                ? NSColor(srgbRed: dr, green: dg, blue: db, alpha: 1)
+                : NSColor(srgbRed: lr, green: lg, blue: lb, alpha: 1)
+        })
+        #else
+        self.init(uiColor: UIColor { t in
+            t.userInterfaceStyle == .dark
+                ? UIColor(red: dr, green: dg, blue: db, alpha: 1)
+                : UIColor(red: lr, green: lg, blue: lb, alpha: 1)
+        })
+        #endif
+    }
+}
+
+extension View {
+    /// The whole app's look: gold tint on a warm background. No app-wide
+    /// foreground style: it would turn every plain button's gold to black.
+    func vultiTheme() -> some View {
+        self.tint(Palette.primary)
+            .background(Palette.surface.ignoresSafeArea())
+    }
+
+    /// A toolbar or inline text/icon button in gold. iPhone buttons take the
+    /// tint already; Mac toolbar and borderless buttons do not.
+    @ViewBuilder func vultiAction() -> some View {
+        #if os(macOS)
+        self.buttonStyle(.borderless).foregroundStyle(Palette.primary)
+        #else
+        self
+        #endif
+    }
+
+    /// The same for a Menu in a toolbar.
+    @ViewBuilder func vultiMenu() -> some View {
+        #if os(macOS)
+        self.menuStyle(.borderlessButton).menuIndicator(.hidden).foregroundStyle(Palette.primary).tint(Palette.primary)
+        #else
+        self
+        #endif
+    }
+
+    /// A List or Form on the app's background.
+    func vultiList() -> some View {
+        self.scrollContentBackground(.hidden).background(Palette.surface.ignoresSafeArea())
+    }
+}
+
+/// Every full-size button on a page has this size, on every platform
+/// (Android: ButtonWidth in ui/Screens.kt).
+enum PageButton {
+    static let width: CGFloat = 240
+    static let height: CGFloat = 56
+}
+
+/// The filled, rounded primary button, as on Android.
+struct PrimaryStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.title3.weight(.semibold))
+            .lineLimit(1)
+            .frame(width: PageButton.width, height: PageButton.height)
+            .foregroundStyle(Palette.onPrimary)
+            .background(Palette.primary.opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.4), in: Capsule())
+            .contentShape(Capsule())
+    }
+}
+
+/// Get on the home screen: filled like Primary, as tall as the search field.
+struct GetStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.title3.weight(.semibold))
+            .padding(.horizontal, 26)
+            .frame(height: 60)
+            .foregroundStyle(Palette.onPrimary)
+            .background(Palette.primary.opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.4), in: Capsule())
+            .contentShape(Capsule())
+    }
+}
+
+/// The outlined button beside or under a Primary, the same size. `filled`
+/// puts it on a solid background, for use over the camera.
+struct SecondaryStyle: ButtonStyle {
+    var filled = false
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.title3.weight(.medium))
+            .lineLimit(1)
+            .frame(width: PageButton.width, height: PageButton.height)
+            .foregroundStyle(filled ? Palette.onSurface : Palette.primary)
+            .background(filled ? Palette.surface : Color.clear, in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.outline, lineWidth: filled ? 0 : 1))
+            .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+            .contentShape(Capsule())
     }
 }

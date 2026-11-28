@@ -29,6 +29,19 @@ struct ImportPlan: Sendable {
     var duplicates: Int
     /// Rows with no site, password or notes.
     var unusable: Int
+    /// Items Vulti does not store (passkeys, cards, ...): from an app
+    /// exchange only.
+    var unsupported: Int = 0
+}
+
+/// One login to import, from a CSV row or an exchanged item.
+struct ImportRow: Sendable {
+    var title = ""
+    var url = ""
+    var username = ""
+    var password = ""
+    var notes = ""
+    var otp = ""
 }
 
 enum PasswordImport {
@@ -102,30 +115,54 @@ enum PasswordImport {
         guard let header = rows.first else { throw ImportError.empty }
         let cols = Columns(header)
         guard cols.usable else { throw ImportError.noColumns }
-
-        func key(_ host: String, _ user: String, _ pass: String) -> String { "\(host)\u{0}\(user.lowercased())\u{0}\(pass)" }
-        var seen = Set(existing.filter { $0.file == nil && !$0.deleted }.map { key($0.host, $0.username, $0.password) })
-        var plan = ImportPlan(entries: [], duplicates: 0, unusable: 0)
-
-        for row in rows.dropFirst() {
+        let imports = rows.dropFirst().map { row -> ImportRow in
             func cell(_ i: Int?) -> String {
                 guard let i, i < row.count else { return "" }
                 return row[i].trimmingCharacters(in: .whitespacesAndNewlines)
             }
-            let title = cell(cols.title), url = cell(cols.url), otp = cell(cols.otp)
-            let username = cell(cols.username)
             // Passwords keep their spaces; only line ends from the export go.
             let password = cols.password.flatMap { $0 < row.count ? row[$0] : nil }?
                 .trimmingCharacters(in: .newlines) ?? ""
-            var site = Sites.clean(url)
+            return ImportRow(title: cell(cols.title), url: cell(cols.url), username: cell(cols.username),
+                             password: password, notes: cell(cols.notes), otp: cell(cols.otp))
+        }
+        let plan = plan(imports, existing: existing, now: now)
+        guard !plan.entries.isEmpty || plan.duplicates > 0 else { throw ImportError.empty }
+        return plan
+    }
+
+    /// What makes two logins the same for an import.
+    private static func key(_ host: String, _ user: String, _ pass: String) -> String {
+        "\(host)\u{0}\(user.lowercased())\u{0}\(pass)"
+    }
+
+    private static func keys(_ entries: [Entry]) -> Set<String> {
+        Set(entries.filter { $0.file == nil && !$0.deleted }.map { key($0.host, $0.username, $0.password) })
+    }
+
+    /// `entries` without those already in `existing`.
+    static func notIn(_ existing: [Entry], _ entries: [Entry]) -> [Entry] {
+        let have = keys(existing)
+        return entries.filter { !have.contains(key($0.host, $0.username, $0.password)) }
+    }
+
+    /// Rows as new entries, minus duplicates of `existing` and of each other.
+    static func plan(_ rows: [ImportRow], existing: [Entry], now: UInt64 = VaultOps.now()) -> ImportPlan {
+        var seen = keys(existing)
+        var plan = ImportPlan(entries: [], duplicates: 0, unusable: 0)
+
+        for row in rows {
+            let title = row.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let otp = row.otp.trimmingCharacters(in: .whitespacesAndNewlines)
+            var site = Sites.clean(row.url)
             if site.isEmpty, !title.isEmpty, !title.contains(" ") { site = Sites.clean(title) }
 
-            var notes = cell(cols.notes)
+            var notes = row.notes.trimmingCharacters(in: .whitespacesAndNewlines)
             if site.isEmpty && !title.isEmpty { notes = notes.isEmpty ? title : "\(title)\n\(notes)" }
             if !otp.isEmpty { notes = notes.isEmpty ? otp : "\(notes)\n\(otp)" }
 
-            guard !site.isEmpty || !password.isEmpty || !notes.isEmpty else { plan.unusable += 1; continue }
-            let entry = EntryList.new(site: site, username: username, password: password, notes: notes,
+            guard !site.isEmpty || !row.password.isEmpty || !notes.isEmpty else { plan.unusable += 1; continue }
+            let entry = EntryList.new(site: site, username: row.username, password: row.password, notes: notes,
                                       quick: !site.isEmpty, now: now)
             guard seen.insert(key(entry.host, entry.username, entry.password)).inserted else {
                 plan.duplicates += 1
@@ -133,7 +170,6 @@ enum PasswordImport {
             }
             plan.entries.append(entry)
         }
-        guard !plan.entries.isEmpty || plan.duplicates > 0 else { throw ImportError.empty }
         return plan
     }
 }

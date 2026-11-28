@@ -26,10 +26,14 @@ struct AddDraft: Identifiable, Equatable {
 }
 
 /// A picked file waiting in the add form (docs/APP-UI.md "Files").
-/// A password CSV read and planned, waiting for Import on the sheet.
+/// A password CSV or an app's export, planned and waiting for Import on
+/// the sheet.
 struct ImportDraft: Identifiable {
     let id = UUID()
-    let file: URL
+    /// The CSV, to be trashed after the import; nil for an app exchange.
+    let file: URL?
+    /// "Passwords.csv" or the exporting app's name.
+    let source: String
     let plan: ImportPlan
 }
 
@@ -78,6 +82,10 @@ final class AppModel: ObservableObject {
     @Published var fileDraft: FileDraft?
     /// A password CSV to show the import sheet for.
     @Published var importDraft: ImportDraft?
+    /// An app exchange that arrived while locked (its token only).
+    private var pendingExchange: UUID?
+    /// A token is good once; the system may deliver it twice.
+    private var lastExchange: UUID?
     @Published private(set) var linkedTo: String?
     @Published private(set) var lastSync: Date?
     @Published private(set) var keyStorage: KeyStorage = .secureEnclave
@@ -438,6 +446,7 @@ final class AppModel: ObservableObject {
         lastActivity = Date()
         refresh()
         screen = .unlocked
+        if let t = pendingExchange { fetchExchange(t) }
     }
 
     private func refresh() {
@@ -603,19 +612,50 @@ final class AppModel: ObservableObject {
                     }
                     return try PasswordImport.plan(try Data(contentsOf: url), existing: existing)
                 }.value
-                if self.device != nil { self.importDraft = ImportDraft(file: url, plan: plan) }
+                if self.device != nil { self.importDraft = ImportDraft(file: url, source: url.lastPathComponent, plan: plan) }
             } catch {
                 self.error = FailureText.describe(error)
             }
         }
     }
 
-    /// Import on the sheet: every new entry in one save. True when saved.
-    func importEntries(_ d: ImportDraft) async -> Bool {
-        guard let device else { return false }
-        do { try await device.saveAll(d.plan.entries); return true } catch {
+    /// An app exchange (Passwords > Export to app) arrived. The token is
+    /// held, never the passwords, until a vault is unlocked to import into.
+    func receiveExchange(_ token: UUID) {
+        guard token != lastExchange else { return }
+        lastExchange = token
+        guard device != nil else {
+            pendingExchange = token
+            notice = "Unlock to finish the import."
+            return
+        }
+        fetchExchange(token)
+    }
+
+    private func fetchExchange(_ token: UUID) {
+        pendingExchange = nil
+        guard #available(iOS 26.0, macOS 26.0, *) else { return }
+        Task {
+            do {
+                let data = try await CredentialExchange.fetch(token)
+                guard self.device != nil else { return }
+                let plan = CredentialExchange.plan(data, existing: self.contents.entries)
+                let name = data.exporterDisplayName.isEmpty ? "Another app" : data.exporterDisplayName
+                self.importDraft = ImportDraft(file: nil, source: name, plan: plan)
+            } catch {
+                self.error = "The import did not arrive. Export again from the other app."
+            }
+        }
+    }
+
+    /// Import on the sheet: every new entry in one save, skipping any that
+    /// reached the vault since the sheet opened. The number saved, or nil.
+    func importEntries(_ d: ImportDraft) async -> Int? {
+        guard let device else { return nil }
+        let fresh = PasswordImport.notIn(contents.entries, d.plan.entries)
+        do { try await device.saveAll(fresh); return fresh.count } catch {
             self.error = FailureText.describe(error)
-            return false
+            return nil
         }
     }
 

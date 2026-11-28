@@ -32,6 +32,17 @@ struct VultiMacApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var activityMonitor: Any?
     private var browser: BrowserService?
+    private weak var model: AppModel?
+    /// An exchange token delivered before the window (and model) appeared.
+    private var earlyExchange: UUID?
+
+    /// Passwords > Export to app, when AppKit rather than the scene gets it.
+    func application(_ application: NSApplication, continue userActivity: NSUserActivity,
+                     restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void) -> Bool {
+        guard let token = CredentialExchange.token(userActivity) else { return false }
+        if let model { model.receiveExchange(token) } else { earlyExchange = token }
+        return true
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
@@ -41,6 +52,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func attach(_ model: AppModel) {
         guard activityMonitor == nil else { return }
+        self.model = model
+        if let t = earlyExchange { earlyExchange = nil; model.receiveExchange(t) }
         activityMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.keyDown, .leftMouseDown, .rightMouseDown, .scrollWheel, .mouseMoved]) { [weak model] e in
             model?.activity()
