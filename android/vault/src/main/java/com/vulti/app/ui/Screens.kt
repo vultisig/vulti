@@ -104,6 +104,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -138,6 +139,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.vulti.app.Screen
 import com.vulti.app.qrBitmap
+import com.vulti.engine.Items
 import com.vulti.engine.Kind
 import com.vulti.engine.Sort
 import com.vulti.engine.defaultLabel
@@ -146,6 +148,7 @@ import com.vulti.engine.fileSize
 import com.vulti.engine.fullSite
 import com.vulti.engine.hasFiles
 import com.vulti.engine.isBareName
+import com.vulti.engine.shownKinds
 import com.vulti.engine.updateTarget
 import com.vulti.engine.visibleEntries
 import uniffi.vulti_ffi.Entry
@@ -162,6 +165,7 @@ import uniffi.vulti_ffi.passwordStrength
 import uniffi.vulti_ffi.parseOtpauth
 import uniffi.vulti_ffi.totpCode
 import uniffi.vulti_ffi.totpFromSecret
+import uniffi.vulti_ffi.wifiQr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
@@ -212,6 +216,7 @@ fun VultiApp(
                 is Screen.Detail -> {
                     val e = state.entries.firstOrNull { it.id == s.id }
                     if (e?.file != null) FileDetail(e, e.file!!.blob in state.held, s.note, state.openDialog == "delete", a)
+                    else if (e?.item != null) ItemDetail(e, e.id in state.decoyIds, state.openDialog == "delete", a)
                     else EntryDetail(e, e?.let { it.id in state.decoyIds }, state.openDialog == "delete", a,
                         shared = e?.let { it.id in state.sharedIds }, shareAll = state.shareAll,
                         health = e?.let { x -> state.health?.logins?.firstOrNull { it.id == x.id } })
@@ -219,7 +224,10 @@ fun VultiApp(
                 is Screen.Edit -> {
                     val old = s.id?.let { id -> state.entries.firstOrNull { it.id == id } }
                     val f = old?.file
+                    val item = old?.item
                     if (f != null) FileForm(s, old, f.name, f.size.toLong(), tooLarge = false, a)
+                    else if (item != null) ItemForm(s, old, item.kind, a)
+                    else if (old == null && s.kind != null) ItemForm(s, null, s.kind, a)
                     else EntryForm(s, old, locked = false, s.site, s.username, s.password, a, scanTotp)
                 }
                 is Screen.AddFile -> FileForm(s, null, s.name, s.size, s.tooLarge, a)
@@ -238,7 +246,7 @@ fun VultiApp(
 /** Which screen this is, ignoring what it shows (Busy's steps, Home's result). */
 private fun screenKey(s: Screen): Any = when (s) {
     is Screen.Detail -> "detail:${s.id}"
-    is Screen.Edit -> "edit:${s.id}"
+    is Screen.Edit -> "edit:${s.id}:${s.kind}"
     else -> s::class
 }
 
@@ -1125,7 +1133,7 @@ private fun VaultList(state: UiState, a: Actions) {
                     }
                 },
                 actions = {
-                    if (withFiles) KindMenu(kind, Kind.entries.associateWith { k -> all.count { k.matches(it) && (only == null || it.id in only) } },
+                    if (withFiles) KindMenu(kind, shownKinds(all, kind).associateWith { k -> all.count { k.matches(it) && (only == null || it.id in only) } },
                         state.openDialog == "filter", a)
                     SortMenu(state.sort, state.openDialog == "sort", a)
                     IconButton(onClick = { a.openSettings() }) { Icon(Icons.Settings, contentDescription = "Settings") }
@@ -1161,11 +1169,11 @@ private fun VaultList(state: UiState, a: Actions) {
                     }
                     if (!state.decoyOnly && !state.sharedOnly) state.health?.let { h -> if (h.checked > 0u) item(key = "health") { HealthBanner(h, a) } }
                     items(visible, key = { it.id }) { e ->
-                        // null: no label and no menu (a file).
+                        // null: no label and no menu (a file). Items go in the decoy but are never shared.
                         val inDecoy = if (e.file == null) e.id in state.decoyIds else null
                         EntryRow(e, inDecoy, state.openDialog == "row" && e.id == visible.firstOrNull()?.id,
                             onToggle = { on -> a.setInDecoy(e.id, on) },
-                            shared = if (e.file == null) e.id in state.sharedIds else null, shareAll = state.shareAll,
+                            shared = if (e.file == null && e.item == null) e.id in state.sharedIds else null, shareAll = state.shareAll,
                             onShare = { on -> a.setShared(e.id, on) }) { a.openDetail(e.id) }
                     }
                     if (visible.isEmpty()) item(key = "none") {
@@ -1298,7 +1306,7 @@ private fun RowLabel(text: String, color: Color) {
     }
 }
 
-/** "+": Login or File. [button] opens the menu. */
+/** "+": Login, File, or an item kind. [button] opens the menu. */
 @Composable
 private fun AddMenu(openAtStart: Boolean, a: Actions, button: @Composable (open: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(openAtStart) }
@@ -1313,6 +1321,10 @@ private fun AddMenu(openAtStart: Boolean, a: Actions, button: @Composable (open:
                 onClick = { open = false; a.takePhoto() })
             DropdownMenuItem(text = { Text("Choose from Photos") }, leadingIcon = { Icon(Icons.File, contentDescription = null) },
                 onClick = { open = false; a.pickPhotos() })
+            Items.kinds.forEach { k ->
+                DropdownMenuItem(text = { Text(k.name) }, leadingIcon = { Icon(itemIcon(k.kind), contentDescription = null) },
+                    onClick = { open = false; a.openNewItem(k.kind) })
+            }
         }
     }
 }
@@ -1326,7 +1338,7 @@ private fun KindMenu(kind: Kind, counts: Map<Kind, Int>, openAtStart: Boolean, a
             Text(kind.label, style = MaterialTheme.typography.titleSmall)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Kind.entries.forEach { k ->
+            counts.keys.forEach { k ->
                 DropdownMenuItem(
                     // What each option would show (the decoy segment applies; the search does not).
                     text = { Text("${k.label} (${counts[k] ?: 0})") },
@@ -1441,6 +1453,27 @@ private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (
             leadingContent = { FileIcon() },
             modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 4.dp),
         )
+        return
+    }
+    val item = e.item
+    if (item != null && inDecoy != null) {
+        // The title, the kind under it, and the decoy pill; a long press for Add to / Remove from decoy.
+        var menu by remember { mutableStateOf(menuOpen) }
+        val action = if (inDecoy) "Remove from decoy" else "Add to decoy"
+        Box {
+            ListItem(
+                headlineContent = { Text(Items.title(item)) },
+                supportingContent = { Text(Items.subtitle(item)) },
+                leadingContent = { ItemIcon(item.kind) },
+                trailingContent = if (inDecoy) ({ DecoyLabel() }) else null,
+                modifier = Modifier
+                    .combinedClickable(onClick = onClick, onLongClick = { menu = true }, onLongClickLabel = action)
+                    .padding(horizontal = 4.dp),
+            )
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text(action) }, onClick = { menu = false; onToggle(!inDecoy) })
+            }
+        }
         return
     }
     if (inDecoy == null) {
@@ -1677,6 +1710,273 @@ private fun CameraScreen(a: Actions, camera: @Composable () -> Unit) {
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) { camera() }
+    }
+}
+
+// ------------------------------------------------------------------- items
+
+/** The row's, the menu's and the detail's icon for an item kind. */
+private fun itemIcon(kind: String): ImageVector = when (kind) {
+    "card" -> Icons.CreditCard
+    "identity" -> Icons.IdCard
+    "wifi" -> Icons.Wifi
+    "note" -> Icons.Note
+    "ssh" -> Icons.Terminal
+    else -> Icons.File
+}
+
+/** An item's icon in a tinted circle, like a file's. */
+@Composable
+private fun ItemIcon(kind: String) {
+    Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiaryContainer), contentAlignment = Alignment.Center) {
+        Icon(itemIcon(kind), contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.size(22.dp))
+    }
+}
+
+/** Card numbers, CVV and PIN are typed on the number pad. */
+private fun digitsOnly(kind: String, key: String) = kind == "card" && key in setOf("number", "cvv", "pin")
+
+/**
+ * Add (from "+" with a kind) or Edit an item: Name (a note's Title), the
+ * kind's fields in order (secrets hidden until revealed; a choice as a
+ * menu), Notes (a note's Text). Unknown fields are kept by the engine.
+ */
+@Composable
+private fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions) {
+    val kind = Items.kind(kindName)
+    val isNote = kindName == "note"
+    var title by rememberSaveable(key) { mutableStateOf(old?.item?.title ?: "") }
+    var notes by rememberSaveable(key) { mutableStateOf(old?.notes ?: "") }
+    val values = remember(key) {
+        mutableStateMapOf<String, String>().apply {
+            old?.item?.fields?.let { putAll(it) }
+            kind?.fields?.forEach { f -> if (f.choices.isNotEmpty() && this[f.key] == null) this[f.key] = f.choices.first() }
+        }
+    }
+    val revealed = remember(key) { mutableStateMapOf<String, Boolean>() }
+    var error by remember(key) { mutableStateOf<String?>(null) }
+    var saving by remember(key) { mutableStateOf(false) }
+    val canSave = kind != null && !saving && Items.canSave(title, values, notes)
+    val save = {
+        if (canSave) {
+            error = null
+            saving = true
+            a.saveItem(old?.id, kindName, title, values.toMap(), notes) { error = it; saving = false }
+        }
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (old != null) "Edit" else kind?.name ?: "Add") },
+                navigationIcon = { IconButton(onClick = { a.back() }) { Icon(Icons.Close, contentDescription = "Cancel") } },
+                actions = {
+                    TextButton(onClick = save, enabled = canSave, modifier = Modifier.padding(end = 4.dp)) {
+                        Text("Save", style = MaterialTheme.typography.titleSmall)
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
+                .verticalScroll(rememberScrollState()).padding(horizontal = Gutter, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedTextField(
+                value = title, onValueChange = { title = it; error = null },
+                label = { Text(if (isNote) "Title" else "Name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                isError = error != null, supportingText = error?.let { { Text(it) } },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+            )
+            kind?.fields?.forEach { f ->
+                val value = values[f.key] ?: ""
+                if (f.choices.isNotEmpty()) {
+                    ChoiceField(f.label, value, f.choices) { values[f.key] = it }
+                } else {
+                    val shown = !f.secret || revealed[f.key] == true
+                    OutlinedTextField(
+                        value = value, onValueChange = { values[f.key] = it },
+                        label = { Text(f.label) },
+                        placeholder = if (f.hint.isEmpty()) null else ({ Text(f.hint) }),
+                        singleLine = !f.multiline, minLines = if (f.multiline) 3 else 1, maxLines = if (f.multiline) 12 else 1,
+                        modifier = Modifier.fillMaxWidth(),
+                        visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+                        textStyle = if (f.secret || f.multiline) MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace)
+                            else MaterialTheme.typography.bodyLarge,
+                        trailingIcon = if (!f.secret) null else ({
+                            IconButton(onClick = { revealed[f.key] = !shown }) {
+                                Icon(if (shown) Icons.VisibilityOff else Icons.Visibility, contentDescription = if (shown) "Hide" else "Reveal")
+                            }
+                        }),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
+                            keyboardType = when {
+                                digitsOnly(kindName, f.key) -> KeyboardType.NumberPassword
+                                f.secret && !f.multiline -> KeyboardType.Password
+                                else -> KeyboardType.Text
+                            },
+                            imeAction = if (f.multiline) ImeAction.Default else ImeAction.Next,
+                        ),
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = notes, onValueChange = { notes = it },
+                label = { Text(if (isNote) "Text" else "Notes") },
+                minLines = if (isNote) 6 else 3, maxLines = if (isNote) 20 else 8, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            )
+        }
+    }
+}
+
+/** A field with fixed choices (Wi-Fi security): the value, and a menu to pick another. */
+@Composable
+private fun ChoiceField(label: String, value: String, choices: List<String>, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            ListItem(
+                headlineContent = { Text(value.ifEmpty { dash }) },
+                overlineContent = { Text(label) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                modifier = Modifier.clickable { open = true },
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            choices.forEach { c ->
+                DropdownMenuItem(text = { Text(c) }, onClick = { onPick(c); open = false },
+                    trailingIcon = { if (c == value) Icon(Icons.Check, contentDescription = "Selected") })
+            }
+        }
+    }
+}
+
+/**
+ * An item's detail: its fields (secrets masked, with Reveal and Copy; a key
+ * in full once revealed), Show QR for a Wi-Fi network, notes, "Show in
+ * decoy", "Added <date>", Edit and Delete. Items are never shared.
+ */
+@Composable
+private fun ItemDetail(e: Entry, inDecoy: Boolean, confirmOpen: Boolean, a: Actions) {
+    val item = e.item!!
+    val kind = Items.kind(item.kind)
+    val title = Items.title(item)
+    var confirm by remember { mutableStateOf(confirmOpen) }
+    var qr by remember { mutableStateOf(false) }
+    val filled = kind?.fields?.filter { !item.fields[it.key].isNullOrEmpty() } ?: emptyList()
+    // Fields this version does not know: masked, since it cannot tell whether they are secret.
+    val unknown = item.fields.filterKeys { k -> kind?.fields?.none { it.key == k } ?: true }.filterValues { it.isNotEmpty() }.toSortedMap()
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {},
+                navigationIcon = { BackArrow(a) },
+                actions = {
+                    if (kind != null) TextButton(onClick = { a.openEdit(e.id) }, modifier = Modifier.padding(end = 4.dp)) {
+                        Text("Edit", style = MaterialTheme.typography.titleSmall)
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState())
+                .padding(horizontal = Gutter).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)) {
+                ItemIcon(item.kind)
+                Spacer(Modifier.width(16.dp))
+                Column {
+                    Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+                    Text(Items.subtitle(item), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (filled.isNotEmpty()) {
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    filled.forEachIndexed { i, f ->
+                        if (i > 0) HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
+                        ValueRow(f.label, item.fields[f.key] ?: "", secret = f.secret, a)
+                    }
+                }
+            }
+            if (unknown.isNotEmpty()) {
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    unknown.entries.forEachIndexed { i, (k, v) ->
+                        if (i > 0) HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
+                        ValueRow(k, v, secret = true, a)
+                    }
+                }
+            }
+            if (item.kind == "wifi" && wifiQr(item) != null) {
+                OutlinedButton(onClick = { qr = true }, modifier = Modifier.align(Alignment.CenterHorizontally).then(PageButton)) {
+                    Icon(Icons.QrScan, contentDescription = null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Show QR")
+                }
+            }
+            if (e.notes.isNotEmpty()) {
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
+                        Text(if (item.kind == "note") "Text" else "Notes", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(4.dp))
+                        SelectionContainer { Text(e.notes, style = MaterialTheme.typography.bodyLarge) }
+                    }
+                }
+            }
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                ListItem(
+                    headlineContent = { Text("Show in decoy") },
+                    trailingContent = { Switch(checked = inDecoy, onCheckedChange = null) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.selectable(selected = inDecoy, role = Role.Switch) { a.setInDecoy(e.id, !inDecoy) },
+                )
+            }
+            if (e.createdAt > 0u) {
+                val date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(e.createdAt.toLong() * 1000))
+                Text("Added $date", Modifier.padding(horizontal = Gutter), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { confirm = true },
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                modifier = Modifier.align(Alignment.CenterHorizontally).then(PageButton),
+            ) {
+                Icon(Icons.Delete, contentDescription = null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Delete")
+            }
+        }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Delete $title?") },
+            text = { Text("Deletes it from all three devices") },
+            confirmButton = {
+                TextButton(onClick = { confirm = false; a.delete(e.id) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
+    }
+    if (qr) {
+        // The standard join code: it carries the password in the clear to whoever sees the screen.
+        AlertDialog(
+            onDismissRequest = { qr = false },
+            title = { Text(item.fields["ssid"] ?: title) },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    wifiQr(item)?.let { QrCard(it) }
+                    Text("Scan with the camera to join", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = { TextButton(onClick = { qr = false }) { Text("Done") } },
+        )
     }
 }
 

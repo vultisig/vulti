@@ -29,7 +29,8 @@ startup with a UniFFI checksum error.
   - `VaultSession.swift`: actor that serialises every log operation of an unlocked device.
   - `UnlockedDevice.swift`: session + link + quick-store rebuilds; what the apps mirror.
   - `QuickTier.swift`, `DeviceKeys.swift`: Get, locked Add, rebuild; Secure Enclave key-agreement key and `LAContext` grants.
-  - `EntryList.swift`: search, sort, new/edited entries.
+  - `EntryList.swift`: search, sort, the list filter, new/edited entries.
+  - `Items.swift`: cards, IDs, Wi-Fi, notes and SSH keys: new and edited item entries from the core's `itemKinds()`.
   - `SharedContainer.swift`: the main vault's files (public vault, quick store, inbox of locked saves); on the iPhone in the App Group, shared with AutoFill.
   - `BrowserBridge.swift`: Mac socket server for the native-messaging helper, with the peer check.
   - `Storage.swift`, `VaultOps.swift`: identity key, the blind vault slots (`VaultStore`), the main vault; entry operations.
@@ -38,6 +39,7 @@ startup with a UniFFI checksum error.
   - `SharedFolder.swift`: Mac accounts through `/Users/Shared/Vulti` (cards, packages, `.removed`, the shared inbox; only regular files, not links, at most 1 MiB, owned by the right account); `MacMember` (offer, Use, refresh at Get, deliver, leave). Root and file-owner check are injectable for the harness.
   - `HealthModel.swift`, `BreachCheck.swift`: password health of the unlocked vault (the core's report, memory only) and the optional Have I Been Pwned range check (fetch injectable; never used by Get or AutoFill).
   - `BlobStore.swift`: the `blobs` directory (app's own directory, never the App Group), one file per blob id; `VaultFiles` (seal, edit, open a file entry).
+- `Shared/UI/`: the app's model and every view, shared by Mac and iPhone. `FileViews.swift`: the file form and detail (Quick Look, Export). `ItemViews.swift`: the item form and detail (secrets masked, Copy, Wi-Fi Show QR). `SharingModel.swift`: sharing in the model (owner's Settings, Sharing and the share QR; a member's locked home).
 - `Shared/UI/`: the app's model and every view, shared by Mac and iPhone. `FileViews.swift`: the file form and detail (Quick Look, Export). `SharingModel.swift`: sharing in the model (owner's Settings, Sharing and the share QR; a member's "with me" list and Leave).
 - `Shared/UI/`: the app's model and every view, shared by Mac and iPhone. `FileViews.swift`: the file form and detail (Quick Look, Export). `HealthViews.swift`: the Password health row and page, the detail's flags, Change password on site, the breach switch. `SharingModel.swift`: sharing in the model (owner's Settings, Sharing and the share QR; a member's locked home).
 - `Mac/VultiMacApp.swift` also locks the vault when the screen locks, the Mac sleeps or another account is switched to.

@@ -101,9 +101,13 @@ sealed class Screen {
     object VaultList : Screen()
     /** [note]: one line under a file's buttons ("No preview. Use Export"). */
     data class Detail(val id: String, val note: String? = null) : Screen()
-    /** id == null: "+" (new entry), with optional prefill. */
+    /**
+     * id == null: "+" (new entry), with optional prefill; with [kind] a new
+     * item of that kind (card, identity, wifi, note, ssh). An existing item is
+     * edited by its id alone.
+     */
     data class Edit(val id: String?, val site: String = "", val username: String = "", val password: String = "",
-                    val totp: Totp? = null) : Screen()
+                    val totp: Totp? = null, val kind: String? = null) : Screen()
     /** An otpauth:// setup link: which login the code goes on, or a new one. */
     data class AddCode(val totp: Totp) : Screen()
     /** "+", File, after the picker: the form for the picked file, or only "Too large. 16 MB at most". */
@@ -564,6 +568,8 @@ class Controller private constructor(context: Context) {
 
     fun openDetail(id: String) = push(Screen.Detail(id))
     fun openEdit(id: String?) = push(Screen.Edit(id))
+    /** "+", Card / ID / Wi-Fi / Secure note / SSH key. */
+    fun openNewItem(kind: String) = push(Screen.Edit(null, kind = kind))
     fun openPending() = push(Screen.Pending)
     fun openSettings() = push(Screen.SettingsPage)
     fun openHealth() = push(Screen.Health)
@@ -613,6 +619,21 @@ class Controller private constructor(context: Context) {
                 onMain { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id)) }
             } catch (e: Exception) {
                 onMain { error(e.message ?: "Not saved") }
+            }
+        }
+    }
+
+    /** Save from an item's form: id == null adds a new item of [kind]; otherwise Edit. Unlocked only. */
+    fun saveItem(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) {
+        val v = vault ?: return
+        io.execute {
+            try {
+                val old = id?.let { v.entry(it) }
+                val saved = if (old != null) v.editItem(old, title, fields, notes) else v.addItem(kind, title, fields, notes)
+                onMain { if (vault === v) { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id)) } }
+            } catch (e: Exception) {
+                Log.w(TAG, "save item: ${e::class.java.simpleName}")
+                onMain { error("Not saved") }
             }
         }
     }

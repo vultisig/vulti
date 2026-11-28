@@ -43,6 +43,11 @@ other people: phones, and other accounts on the owner's Mac (6.11, issues
 25 to 30, decisions 18 to 20). The people shared with never hold a key
 share.
 
+**Revised 2026-11-28, typed items.** Besides logins and files the vault
+holds payment cards, IDs, Wi-Fi networks, secure notes and SSH keys, as one
+optional field `item` on the entry (6.13). Like files they are full tier
+only: never in the quick tier, never shared; they can be in the decoy.
+
 **Revised 2026-11-28, Windows and Linux.** A desktop app for Windows and
 Linux (`desktop/`, Kotlin with Compose Multiplatform) takes the Mac's role:
 device 1, setup host, always the host of an unlock, the browser extension's
@@ -176,6 +181,7 @@ These words are used with one meaning throughout.
 | Add an entry | Yes (seal to `E`) | n/a | Yes |
 | Read, list or open a file | No | No | Yes |
 | Add a file | The core allows it as a proposal; no app offers it (6.10) | n/a | Yes |
+| Read or add a card, ID, Wi-Fi network, note or SSH key | No; a proposal carrying one is dropped (6.13) | No | Yes |
 | Sync records with another device | Yes | n/a | Yes |
 | Remove a record from the log (sign a retirement) | No | No | Yes |
 | Change or delete an entry's content | No; it can only propose a save (6.6) | No | Yes |
@@ -567,8 +573,9 @@ coded:
    ranked by `(updated_at, record id)`; older versions are retired. Deletion
    markers are left out of the result but the marker record stays in the log,
    so a delete still beats an older edit that arrives later.
-3. **Proposals.** A proposal that is a deletion marker or has an empty
-   password is counted in `dropped` and retired. The rest are grouped by
+3. **Proposals.** A proposal that is a deletion marker, carries an item
+   (6.13) or has an empty password and no file is counted in `dropped` and
+   retired. The rest are grouped by
    `(normalize_host(host), username)`; a proposal whose host is not a valid
    host stands alone.
    - No live entry has that site and username: the newest proposal in the
@@ -952,7 +959,7 @@ real vault; every other name opens the decoy, through the same unlock.
   with the decoy's public material and the ids chosen for it; `reconcile`
   returns it as `VaultContents.decoy`, never as an entry. Each device copies
   the chosen entries into its decoy vault whenever the real vault is
-  unlocked there. Files are not copied.
+  unlocked there. Files are not copied; items (6.13) are.
 
 What this changes for someone holding a device and able to pass its
 approval: they can always open a vault (the decoy) with a second device, and
@@ -1221,6 +1228,69 @@ earlier passwords would be the real vault's.
 away; opened, each earlier password is masked until revealed, with Copy and
 "Replaced <date>" (`docs/APP-UI.md`). Nothing is filled from it.
 
+### 6.13 Typed items: cards, IDs, Wi-Fi, notes, SSH keys
+
+Sources: `crates/vulti-core/src/item.rs`, `vault.rs` (`Entry.item`),
+`quick.rs` (`rebuild`), `sync.rs` (`scan`), `vulti-ffi` (`Item`,
+`ItemKind`, `ItemField`, `item_kinds`, `item_title`, `item_search_text`,
+`wifi_qr`; `mirror`, `shared_logins`); `docs/APP-PROTOCOL.md` "Items".
+Tests: `tests/items.rs`, the unit tests in `item.rs`, the items sections of
+the Apple harness and the Android engine test.
+
+**Model change (additive).** `Entry` gains one optional field, `item:
+Option<Item>`, serialised only when set (`skip_serializing_if`), read as
+`None` when absent. `Item` is `{kind, title, fields}`: `kind` a string,
+`title` a string, `fields` a map from key to string. Nothing else in the
+entry, the record format, the log or the protocol changed. A login, file or
+older record serialises exactly as before.
+
+**Why a string map.** A record that does not parse is retired at the next
+reconcile (6.6). A strict typed enum would make an older device's
+reconcile retire, and so delete everywhere, every item of a kind it does
+not know. With a kind string and a field map, every version parses every
+item, and an app keeps fields it does not know when it edits. The kinds and
+their fields are defined once, in the core (`item::kinds`), and the apps
+build their screens from `item_kinds()`.
+
+**Kinds.** `card` (cardholder, number, expiry, CVV, PIN), `identity` (kind
+of document, name, number, issuer or country, issued, expires), `wifi`
+(network name, password, security), `note` (no fields: the text is the
+entry's `notes`), `ssh` (private key, public key, passphrase). The secret
+fields are the card number, CVV and PIN, the Wi-Fi password, the private
+key and the passphrase: masked until revealed, copied as secrets, never
+searched (`Item::search_text`).
+
+**Which tier.** Items are full tier only, like files:
+
+- `QuickStore::rebuild` skips every entry with an item, whatever its
+  `quick` flag, host or password. Nothing of an item (not even its title,
+  unlike a file's label) is in the quick store, so a locked device and its
+  AutoFill or browser path cannot reach one.
+- A proposal (an unauthenticated record) that carries an item is dropped
+  and retired at reconcile, so a locked device or a member cannot plant
+  one. No app offers adding an item while locked.
+- Card AutoFill is not built. The iOS 27.2 SDK's credential provider
+  (`ASCredentialRequestType`) has password, passkey and one-time-code
+  requests only; there is no credit-card request for third-party providers.
+  iOS 18 added "text to insert" (`prepareInterfaceForUserChoosingTextToInsert`),
+  which a user picks from the context menu of any text field; it is not
+  card autofill, and it would run in the extension, which cannot take part
+  in an unlock, so it would need the card in the quick store. Android's
+  autofill framework has card hints, but this app fills browsers only, from
+  the quick store, one site per approval (8.5). Both would put card numbers
+  within reach of one device and one approval; neither was done.
+
+**Sharing and the decoy.** `shared_logins` never returns an item, so items
+never reach a member (members fill from a host-keyed quick store and cannot
+unlock). The Android engine also refuses to mark one shared. An item can be
+in the decoy vault like a login: `mirror` compares and copies the item.
+
+**Older app versions.** They ignore the unknown field, so they read an item
+entry as a login with no site, username or password, list it as such, and
+keep syncing its record unchanged. If one edits it, it writes it back
+without the item and the fields are lost on every device (the edit is
+newer). Update every device before using items.
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.
@@ -1232,7 +1302,7 @@ All serialised objects are JSON via serde unless stated.
 | `Vault` (`VaultPublic`) | `E`, wrapped `e`, retire public key | No | Any; created once, copied to all devices | Yes |
 | `VaultLog` | record id → sealed record (hex); record id → retirement signature (hex, 64-byte r‖s) | No (ciphertext only) | Plain file | Yes, via summary/delta |
 | Sealed record | `R (33) || ChaCha20-Poly1305 ciphertext` of the entry JSON | No | In the vault log | Yes |
-| Entry JSON (inside a record) | id, host, username, password, notes, quick, created_at, updated_at, deleted, and for a file `file` = {label, name, mime, size, blob, key}; for a login whose password changed, `password_history` = [{password, replaced_at}] (6.13) | Yes | Only inside a sealed record, or in memory while unlocked | Only as ciphertext |
+| Entry JSON (inside a record) | id, host, username, password, notes, quick, created_at, updated_at, deleted, for a file `file` = {label, name, mime, size, blob, key}, for an item `item` = {kind, title, fields: {key: value}} | Yes | Only inside a sealed record, or in memory while unlocked | Only as ciphertext |
 | Blob | `nonce (24) || XChaCha20-Poly1305 ciphertext` of one file | No without its entry | One file per blob, named by blob id, in a directory shared by the device's vaults | Yes, by blob id over the link |
 | `QuickStore` | tag (hex) → nonce‖ciphertext (hex), for host slots, name slots and decoys alike | No without the device key | Plain file on one device (iPhone: in the App Group container shared with AutoFill) | No |
 | Offer / QR | see 6.2 | The QR secret is meant to be seen only by the scanning device | Screen | n/a |
@@ -1283,9 +1353,10 @@ Objects: `KeyShare`, `SetupSession`, `ReshareSession`, `Vault`,
 `UnlockedVault`, `VaultLog`, `QuickStore`, `SessionInitiator`,
 `SessionResponder`, `SecureSession`. Functions: `normalize_host`,
 `reshare_finalize`, `create_vault_unlocked`, `read_offer`,
-`roster_fingerprint`, and for files `seal_file`, `open_file`,
-`file_blob_id`, `is_file_blob_id`, `max_file_size`, `max_blob_size`.
-Records: `Entry`, `FileRef`, `SealedFile`, `Credential`, `NewVault`,
+`roster_fingerprint`, for files `seal_file`, `open_file`,
+`file_blob_id`, `is_file_blob_id`, `max_file_size`, `max_blob_size`, and
+for items `item_kinds`, `item_title`, `item_search_text`, `wifi_qr`.
+Records: `Entry`, `FileRef`, `Item`, `ItemKind`, `ItemField`, `SealedFile`, `Credential`, `NewVault`,
 `PendingSave`, `VaultContents`, `SyncResult`, `OfferInfo`, `InitiatorResult`.
 Enums: `SaveResolution`, `SessionPurpose`. Callback interfaces:
 `DeviceKeyProvider`, `IdentityKeyProvider`.
@@ -1530,6 +1601,11 @@ independently audited.
 - Fill and save for native Android apps (8.5).
 - Showing the pairing code or the roster fingerprint (issue 19).
 - Files in the quick tier, and adding a file while locked (6.10).
+- Items in the quick tier or added while locked; card AutoFill on iOS or
+  Android; sharing items (6.13). The Windows and Linux app lists items as
+  empty logins and has no screens for them; it keeps their fields when it
+  edits and clears them when it deletes. CSV and credential-exchange import
+  still skip cards and IDs.
 - Sharing: a device that is both an owner's device and a member of someone
   else's vault; a member of two vaults; sharing files or notes; updates to
   a phone member without scanning again; a member editing or deleting
@@ -1539,10 +1615,10 @@ independently audited.
 
 ## 11. Build and test status
 
-- **Rust core.** 46 integration tests: 16 in `tests/flow.rs`, 9 in
-  `tests/pairing.rs`, 3 in `tests/share.rs`, 12 in `tests/sync.rs`, 6 in
-  `tests/vaults.rs`, and 8 unit tests inside `src/`. All pass. Password
-  history (6.13) adds 4 in `tests/history.rs`.
+- **Rust core.** 51 integration tests: 17 in `tests/flow.rs`, 3 in
+  `tests/items.rs`, 9 in `tests/pairing.rs`, 3 in `tests/share.rs`, 13 in
+  `tests/sync.rs`, 6 in `tests/vaults.rs`, and 18 unit tests inside `src/`
+  (4 of them in `item.rs`). All pass.
 - **Swift and Kotlin.** `scripts/build-bindings.sh` regenerates the bindings
   and runs both smoke tests on the Mac (Kotlin on the desktop JVM against the
   macOS library), using software keys. Both pass.

@@ -143,7 +143,7 @@ class VaultSession(
                 d.save(held)
             }
             val dlog = decoyLog ?: VaultLog.fromBytes(held.log).also { decoyLog = it }
-            // 3. It shows exactly the entries chosen for it. Files are never in the decoy.
+            // 3. It shows exactly the entries chosen for it (logins and items). Files are never in the decoy.
             val ids = state.ids.toSet()
             // The same devices and sync times as here: the decoy looks like any vault.
             val wanted = c.entries.filter { it.id in ids && it.file == null } + c.devices.map { deviceEntry(it) }
@@ -219,11 +219,28 @@ class VaultSession(
         return e
     }
 
-    /** The deletion marker keeps `file`, so every device learns which blob to drop. */
+    /** The deletion marker keeps `file`, so every device learns which blob to drop; an item's fields go. */
     fun delete(old: Entry) {
-        val e = old.copy(host = "", username = "", password = "", notes = "", quick = false,
+        val e = old.copy(host = "", username = "", password = "", notes = "", quick = false, item = null,
             updatedAt = maxOf(now(), old.updatedAt + 1u), deleted = true)
         mutate { log.add(unlocked.sealEntry(vault, e)) }
+    }
+
+    // ------------------------------------------------------------- items
+
+    /** "+", Card / ID / Wi-Fi / Secure note / SSH key (unlocked only): a new item entry. */
+    fun addItem(kind: String, title: String, fields: Map<String, String>, notes: String): Entry {
+        val e = Items.newEntry(kind, title, fields, notes, now())
+        mutate { log.add(unlocked.sealEntry(vault, e)) }
+        return e
+    }
+
+    /** Edit of an item: title, the kind's fields and notes; unknown fields are kept. */
+    fun editItem(old: Entry, title: String, fields: Map<String, String>, notes: String): Entry {
+        if (old.item == null) throw ProtocolException("not an item")
+        val e = Items.edited(old, title, fields, notes, now())
+        mutate { log.add(unlocked.sealEntry(vault, e)) }
+        return e
     }
 
     // ------------------------------------------------------------- files
@@ -364,9 +381,10 @@ class VaultSession(
         log.add(unlocked.sealEntry(vault, sharedEntry(changed.copy(updatedAt = at))))
     }
 
-    /** Share / Stop sharing, the "Shared" switch. `ids` may name entries that do not exist; it is never pruned. Not for files. */
+    /** Share / Stop sharing, the "Shared" switch. `ids` may name entries that do not exist; it is never pruned. Not for files or items. */
     fun setShared(e: Entry, on: Boolean): Boolean {
         if (e.file != null) throw ProtocolException("a file cannot be shared")
+        if (e.item != null) throw ProtocolException("an item cannot be shared")
         return mutate {
             saveShared { s ->
                 val ids = if (on) (s.ids + e.id).distinct() else s.ids - e.id

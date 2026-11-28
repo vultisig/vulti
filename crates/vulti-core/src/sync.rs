@@ -247,6 +247,7 @@ fn login_key(entry: &Entry) -> Option<(String, String)> {
 /// What a locked device may write: see [`UnlockedVault::scan`].
 fn proposable(e: &Entry) -> bool {
     !e.deleted
+        && e.item.is_none()
         && match &e.passkey {
             Some(_) => e.password.is_empty() && e.edit_of.is_none(),
             None => !e.password.is_empty() || e.file.is_some(),
@@ -300,7 +301,7 @@ impl UnlockedVault {
                 // A locked device may only propose a login, a file or a new
                 // passkey (with no password: it cannot carry a password
                 // change). Anything else it writes (a delete marker, an
-                // empty password with nothing else) is dropped.
+                // empty password with nothing else, a typed item) is dropped.
                 Ok((entry, false)) if proposable(&entry) => {
                     scan.proposals.push(Version { record: record.clone(), entry });
                     continue;

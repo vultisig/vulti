@@ -95,6 +95,14 @@ pub struct Entry {
     /// copied into the quick tier, a sharing package or a decoy vault.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub password_history: Vec<PastPassword>,
+    /// Set when the entry is a typed item (a card, an ID, a Wi-Fi network,
+    /// a secure note, an SSH key): see [`crate::item`]. An item entry has
+    /// an empty host, username and password, `quick = false` and no file.
+    /// Absent on logins, files and older records, which open unchanged; a
+    /// version without the field reads an item as an empty login and keeps
+    /// syncing it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<crate::item::Item>,
 }
 
 /// How many earlier passwords a login keeps.

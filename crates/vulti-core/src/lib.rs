@@ -8,6 +8,7 @@
 //! * [`totp`] — time-based one-time codes carried as an entry field.
 //! * [`passkey`] — passkeys (WebAuthn) carried as an entry field.
 //! * [`pairing`] — device identities, QR handshake, encrypted sessions.
+//! * [`item`] — typed items (cards, IDs, Wi-Fi, notes, SSH keys) on an entry.
 //! * [`blob`] — files: encrypted blobs named by their hash.
 //! * [`vaults`] — blind vault slots: several vaults on one device, none listed.
 //! * [`share`] — sharing chosen logins with other people's devices.
@@ -21,6 +22,7 @@ pub mod error;
 pub mod genpass;
 mod group;
 pub mod health;
+pub mod item;
 pub mod pairing;
 pub mod passkey;
 pub mod quick;

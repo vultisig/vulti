@@ -66,7 +66,8 @@ screen says which of the two is open.
   its row.
 - **Add / remove**: swipe a row (Mac: right-click) for **Add to decoy** /
   **Remove from decoy**; the same as a switch "Show in decoy" on the item's
-  detail. No confirmation. Files cannot be in the decoy and offer neither.
+  detail. No confirmation. Cards, IDs, Wi-Fi, notes and SSH keys can be in
+  the decoy like logins. Files cannot be in the decoy and offer neither.
 - Inside the decoy vault all of this is present and works on what the decoy
   holds (the pill shows the name as typed). Settings are the same too;
   Delete vault there removes every vault from the device.
@@ -77,14 +78,15 @@ The owner chooses logins to share and people to share them with
 (docs/APP-PROTOCOL.md, "Sharing"). Those people can Get the shared logins
 on their own device, Edit them and Add new ones; every change reaches the
 owner, who takes it in. They cannot unlock, list or delete, and they never
-see anything that is not shared. Files are never shared.
+see anything that is not shared. Files and items (cards, IDs, Wi-Fi, notes,
+SSH keys) are never shared.
 
 **In the owner's vault (unlocked):**
 
 - **Row label**: a shared item has a small "shared" pill on its row.
 - **Add / remove**: swipe a row (Mac: right-click) for **Share** / **Stop
   sharing**; the same as a switch "Shared" on the item's detail. No
-  confirmation. Files offer neither.
+  confirmation. Files and items offer neither.
 - **The `shared` filter** (the middle segment of the pill) is where
   sharing is run from. Above its list:
   - the button **Show share code**: a QR with "Scan with their phone" and
@@ -215,8 +217,10 @@ without one the screen is just the Unlock part.
   history with it. Never in the quick tier (Get, Fill), a member's
   package or the decoy vault.
 - **+** offers **Login**, **File**, **Take Photo** (phones with a camera),
-  **Choose from Photos** (see "Photos" below) and **Import Passwords…** (see
-  "Importing passwords" below). Login adds an entry: Site, Username,
+  **Choose from Photos** (see "Photos" below), **Card**, **ID**, **Wi-Fi**,
+  **Secure note**, **SSH key** and **Import Passwords…** (see "Files",
+  "Cards, IDs, Wi-Fi, notes and SSH keys" and "Importing passwords" below).
+  Login adds an entry: Site, Username,
   Password, Notes. New entries have
   `quick = true` and `createdAt = now`. Edit keeps `id` and `createdAt`.
   The form has a "Quick access" switch (default on) for `quick`.
@@ -235,10 +239,12 @@ without one the screen is just the Unlock part.
   the like), e.g. "about 34 seconds … about 11 years" for the default, then
   "Turn off what a site does not allow; add a word to make up for it." The
   options are kept for the next form.
-- Files are in the same list (see "Files" below). When the vault holds a
-  file or a one-time code, a filter sits beside the sort menu:
-  **Passwords**, **Files**, **2FA** (anything with a one-time code), **All**
-  (default). A code saved alone is under 2FA only.
+- Files and items are in the same list (see below). When the vault holds
+  a file, a one-time code or an item, a filter sits beside the sort menu:
+  **Passwords**, **Files**, **2FA** (anything with a one-time code), then
+  **Cards**, **IDs**, **Wi-Fi**, **Notes**, **SSH keys** (each listed only
+  while the vault holds one), **All** (default). A code saved alone is
+  under 2FA only; Passwords never shows a file or an item.
 - **Link status**, always visible, small: a green dot and "Linked to
   <device name>", or a grey dot and "Not linked". Under it or on tap:
   "Synced <time>".
@@ -357,6 +363,47 @@ Photos are files (one file entry per photo) and follow everything above.
   (`docs/SPEC.md` 6.10). Nothing is written unencrypted: the photo is read,
   re-encoded and sealed in memory, and never saved to the photo library,
   the gallery or a cache.
+
+## Cards, IDs, Wi-Fi, notes and SSH keys (unlocked only)
+
+Typed items, stored and synced like logins (docs/APP-PROTOCOL.md "Items").
+Nothing about them is available while locked: Get, Fill and the locked Add
+never show them, and they are never in the quick store.
+
+- **Add**: **+**, then the kind. A form with **Name** (a note: **Title**),
+  the kind's fields in order, and **Notes** (a note: **Text**, larger):
+  - Card: Cardholder, Number, Expiry (MM/YY), CVV, PIN (optional).
+  - ID: Kind (Passport, driver's licence...), Name, Number, Issuer or
+    country, Issued, Expires.
+  - Wi-Fi: Network name, Password, Security (WPA, WEP, None; a menu,
+    default WPA).
+  - Secure note: no fields.
+  - SSH key: Private key, Public key (both several lines, monospaced),
+    Passphrase.
+  Secret fields (card number, CVV, PIN, Wi-Fi password, private key,
+  passphrase) are masked while typing, with a reveal button; the number
+  pad for card number, CVV and PIN. Save once anything is filled in. After
+  Save the list shows the item and opens its detail.
+- **Row**: the kind's icon (card, ID, Wi-Fi, note, key / terminal), the
+  title (without one: the first field that is not secret, e.g. the network
+  name; then the kind's name) and under it the kind: "Card", "Wi-Fi". The
+  "decoy" pill as for a login. Search matches the title, the kind and the
+  fields that are not secret, and the notes; never a secret. Sort by Name
+  uses the title.
+- **Detail**: title and kind; each filled-in field with **Copy**, secrets
+  masked with a reveal button (a key shows in full, monospaced, once
+  revealed); notes ("Text" for a note); **Show in decoy**; "Added <date>";
+  **Edit**; **Delete** (confirm: "Deletes it from all three devices"). No
+  "Shared" switch.
+  - Wi-Fi: **Show QR**: the network's join code (`WIFI:T:WPA;S:...;P:...;;`)
+    large, with the network name and "Scan with the camera to join".
+  - SSH key: **Copy** on the public key copies it as plain text; the
+    private key and passphrase copy as secrets.
+  - A field this version does not know (written by a newer app) is shown
+    masked under "Other fields" and kept on Edit. An item of a kind this
+    version does not know shows its title and notes, with no Edit.
+- **Edit**: the same form, filled in. **Delete** removes it everywhere.
+- Copied secrets leave the clipboard after 60 s where the platform allows.
 
 ## Importing passwords (unlocked only; Apple apps so far)
 

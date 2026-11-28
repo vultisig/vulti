@@ -1153,6 +1153,125 @@ do {
           "the blob store refuses anything that is not a blob id")
 }
 
+print("-- cards, IDs, Wi-Fi, notes and SSH keys")
+do {
+    let it = try await unlock(host: mac, guest: phone)
+    check(await settled(it), "Mac and phone link")
+    let loginsBefore = await it.host.session.contents.entries
+    check(!loginsBefore.isEmpty && loginsBefore.allSatisfy { $0.item == nil },
+          "entries saved before items existed read with no item (\(loginsBefore.count))")
+    let card = Items.new(kind: "card", title: "Visa", fields: ["cardholder": "A Smith", "number": "4111 1111 1111 1111",
+                                                             "expiry": "08/29", "cvv": "123", "pin": "0000", "unused": ""],
+                         notes: "travel card")
+    let passport = Items.new(kind: "identity", title: "", fields: ["document": "Passport", "name": "Alice Smith",
+                                                                 "number": "PA1234567", "issuer": "New Zealand",
+                                                                 "issued": "2021-03-01", "expires": "2031-03-01"], notes: "")
+    let wifi = Items.new(kind: "wifi", title: "", fields: ["ssid": "Home;5G", "password": "correct horse", "security": "WPA"], notes: "")
+    let note = Items.new(kind: "note", title: "Safe", fields: [:], notes: "12-34-56\nturn left first")
+    let ssh = Items.new(kind: "ssh", title: "github", fields: [
+        "private_key": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----\n",
+        "public_key": "ssh-ed25519 AAAAC3NzaC1 alice@mac", "passphrase": "hunter2"], notes: "")
+    let made = [card, passport, wifi, note, ssh]
+    check(made.allSatisfy { $0.host.isEmpty && $0.username.isEmpty && $0.password.isEmpty && !$0.quick && $0.file == nil }
+          && card.item?.fields["unused"] == nil,
+          "an item entry has no site, username or password, is not quick, and keeps no empty field")
+    check(Items.kinds.map(\.kind) == ["card", "identity", "wifi", "note", "ssh"]
+          && Items.kind("card")!.fields.filter(\.secret).map(\.key) == ["number", "cvv", "pin"]
+          && Items.kind("ssh")!.fields.filter(\.secret).map(\.key) == ["private_key", "passphrase"]
+          && Items.kind("wifi")!.fields.filter(\.secret).map(\.key) == ["password"],
+          "five kinds; card number, CVV, PIN, Wi-Fi password, private key and passphrase are secret")
+    try await it.host.saveAll(made)
+    check(await settled(it), "five items saved on the Mac sync")
+    for e in made {
+        let there = await it.guest.session.contents.entries.first { $0.id == e.id }
+        check(there?.item == e.item && there?.notes == e.notes && there?.createdAt == e.createdAt && there?.quick == false,
+              "the \(Items.kind(e.item!.kind)!.name) arrives on the phone unchanged")
+    }
+    let all = await it.guest.session.contents.entries
+    check(EntryList.title(card) == "Visa" && EntryList.title(passport) == "Passport" && EntryList.title(wifi) == "Home;5G"
+          && EntryList.title(note) == "Safe", "an item is called by its title, else its first field (an ID's kind, a network's name)")
+    let byFilter: [EntryFilter: String] = [.cards: card.id, .ids: passport.id, .wifi: wifi.id, .notes: note.id, .ssh: ssh.id]
+    check(byFilter.allSatisfy { EntryList.visible(all, query: "", sort: .name, filter: $0.key).map(\.id) == [$0.value] },
+          "each item filter shows exactly its kind")
+    check(EntryList.visible(all, query: "", sort: .name, filter: .passwords).allSatisfy { $0.item == nil }
+          && EntryList.visible(all, query: "", sort: .name, filter: .files).allSatisfy { $0.item == nil },
+          "Passwords and Files show no items")
+    check(EntryFilter.offered(all) && EntryFilter.shown(all, current: .all).contains(.ssh)
+          && !EntryFilter.shown(loginsBefore, current: .all).contains(.cards)
+          && EntryFilter.cards.label == "Cards" && EntryFilter.ssh.label == "SSH keys",
+          "the filter offers an item kind once the vault holds one")
+    check(EntryList.visible(all, query: "new zealand", sort: .name).map(\.id) == [passport.id]
+          && EntryList.visible(all, query: "wi-fi", sort: .name).map(\.id) == [wifi.id]
+          && EntryList.visible(all, query: "turn left", sort: .name).map(\.id) == [note.id],
+          "search finds an item by a field, its kind or its notes")
+    check(EntryList.visible(all, query: "4111", sort: .name).isEmpty && EntryList.visible(all, query: "hunter2", sort: .name).isEmpty
+          && EntryList.visible(all, query: "correct horse", sort: .name).isEmpty,
+          "search never looks in a secret")
+    let byName = EntryList.visible(made, query: "", sort: .name).map(EntryList.title)
+    check(byName == ["github", "Home;5G", "Passport", "Safe", "Visa"], "items sort by their title: \(byName)")
+    check(wifiQr(item: wifi.item!) == "WIFI:T:WPA;S:Home\\;5G;P:correct horse;;" && wifiQr(item: card.item!) == nil,
+          "Show QR gives the standard Wi-Fi join code, escaped")
+
+    // Nothing of an item reaches the quick tier, or a member.
+    check(try QuickStore.rebuild(key: mac.key.provider(AuthGrant(context: nil)), entries: made, decoys: 0).count() == 0,
+          "no item reaches the quick store")
+    let everything = SharedState(all: true, ids: made.map(\.id), members: [], createdAt: 0, updatedAt: 0)
+    check(sharedLogins(state: everything, entries: all).allSatisfy { $0.item == nil },
+          "items are never shared, even with Share all logins")
+
+    // An edit on the phone (a new CVV) reaches the Mac; a field this
+    // version does not know is kept.
+    var withUnknown = card
+    withUnknown.item!.fields["billing_zip"] = "1010"
+    let keep = Items.edited(withUnknown, title: "Visa", fields: ["number": "4111 1111 1111 1111", "cvv": "999"], notes: "x")
+    check(keep.item?.fields["billing_zip"] == "1010" && keep.item?.fields["cardholder"] == nil && keep.item?.fields["cvv"] == "999",
+          "an edit replaces the kind's fields and keeps unknown ones")
+    let onPhone = await it.guest.session.contents.entries.first { $0.id == card.id }!
+    var fields = onPhone.item!.fields
+    fields["cvv"] = "999"
+    let edited = Items.edited(onPhone, title: "Visa Gold", fields: fields, notes: onPhone.notes)
+    try await it.guest.save(edited)
+    check(await settled(it), "an edited card syncs")
+    let onMac = await it.host.session.contents.entries.first { $0.id == card.id }
+    check(onMac?.item?.fields["cvv"] == "999" && onMac?.item?.title == "Visa Gold" && onMac?.createdAt == card.createdAt
+          && (onMac?.updatedAt ?? 0) > card.updatedAt, "the Mac has the edit, with the same id and date added")
+
+    // In the decoy, like a login.
+    try await it.host.setDecoy(wifi.id, true)
+    check(await settled(it), "putting the Wi-Fi network in the decoy syncs")
+    _ = await decoyKept(it.host)
+    it.lock()
+    let dv = try await unlock(host: mac, guest: android, vault: "not the name")
+    check(await settled(dv), "the decoy vault opens")
+    let inDecoy = await dv.guest.session.contents.entries.first { $0.id == wifi.id }
+    check(inDecoy?.item == wifi.item && inDecoy?.quick == false, "the decoy holds a copy of the item")
+    dv.lock()
+
+    // Read back from storage at the next unlock, the other way round.
+    let again = try await unlock(host: phone, guest: mac)
+    check(await settled(again), "Mac and phone link again")
+    let reread = await again.host.session.contents.entries
+    for e in [edited, passport, wifi, note, ssh] {
+        check(reread.first { $0.id == e.id }?.item == e.item, "the \(Items.kind(e.item!.kind)!.name) reads back from storage unchanged")
+    }
+    check(loginsBefore.allSatisfy { l in reread.contains { $0.id == l.id && $0.item == nil && $0.password == l.password } },
+          "the logins are unchanged by all this")
+    let marker = VaultOps.deletionMarker(ssh)
+    check(marker.item == nil && marker.notes.isEmpty && marker.deleted, "a delete marker keeps nothing of the item")
+
+    // Clean up for the sections that follow: out of the decoy, then delete.
+    try await again.guest.setDecoy(wifi.id, false)
+    for e in made {
+        let current = await again.guest.session.contents.entries.first { $0.id == e.id }!
+        try await again.guest.delete(current)
+    }
+    check(await settled(again), "deletes sync")
+    let left = await again.host.session.contents.entries.filter { $0.item != nil }
+    check(left.isEmpty, "a delete on the Mac removes every item on the phone")
+    _ = await decoyKept(again.guest)
+    again.lock()
+}
+
 print("-- blobs that must be dropped")
 do {
     // The Mac gets three more files while only the phone is linked; then

@@ -1,0 +1,45 @@
+// Typed items (APP-UI.md "Cards, IDs, Wi-Fi, notes and SSH keys"): new and
+// edited item entries, built from the core's kinds (`itemKinds()`) so every
+// screen, the desktop JVM test and the Apple apps agree. Plain Kotlin.
+package com.vulti.engine
+
+import uniffi.vulti_ffi.Entry
+import uniffi.vulti_ffi.Item
+import uniffi.vulti_ffi.ItemKind
+import uniffi.vulti_ffi.itemKinds
+import uniffi.vulti_ffi.itemTitle
+
+object Items {
+    /** Every kind, in "+" menu order. */
+    val kinds: List<ItemKind> by lazy { itemKinds() }
+
+    fun kind(name: String): ItemKind? = kinds.firstOrNull { it.kind == name }
+
+    /** What a row and the detail are called. */
+    fun title(item: Item): String = itemTitle(item)
+
+    /** A new item entry: no site, username or password, not quick, added at [now]. */
+    fun newEntry(kind: String, title: String, fields: Map<String, String>, notes: String, now: ULong): Entry =
+        Entry(newEntryId(), "", "", "", notes, false, now, now, false,
+            item = Item(kind, title.trim(), fields.filterValues { it.isNotEmpty() }))
+
+    /**
+     * An edit keeps id, createdAt, the kind and any field this version does not
+     * know; the kind's own fields are replaced by [fields].
+     */
+    fun edited(old: Entry, title: String, fields: Map<String, String>, notes: String, now: ULong): Entry {
+        val item = old.item ?: return old
+        val known = kind(item.kind)?.fields?.map { it.key }?.toSet() ?: emptySet()
+        val all = item.fields.filterKeys { it !in known } + fields
+        return old.copy(host = "", username = "", password = "", quick = false, notes = notes,
+            item = Item(item.kind, title.trim(), all.filterValues { it.isNotEmpty() }),
+            updatedAt = maxOf(now, old.updatedAt + 1u), deleted = false)
+    }
+
+    /** Save is allowed once there is a title, a field or (a note) text. */
+    fun canSave(title: String, fields: Map<String, String>, notes: String): Boolean =
+        title.isNotBlank() || fields.values.any { it.isNotBlank() } || notes.isNotBlank()
+
+    /** The row's second line: the kind's name ("Card"), or "Item" for a kind this version does not know. */
+    fun subtitle(item: Item): String = kind(item.kind)?.name ?: "Item"
+}

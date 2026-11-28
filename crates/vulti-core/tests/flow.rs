@@ -41,6 +41,7 @@ fn entry(host: &str) -> Entry {
         edit_of: None,
         passkey: None,
         password_history: Vec::new(),
+        item: None,
     }
 }
 

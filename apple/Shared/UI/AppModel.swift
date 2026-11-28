@@ -889,6 +889,21 @@ final class AppModel: ObservableObject {
         return try? await device.fileData(e)
     }
 
+    // MARK: items
+
+    /// Save on a new item's form (unlocked only). Returns the new entry's id.
+    func addItem(kind: String, title: String, fields: [String: String], notes: String) async -> String? {
+        guard let device else { return nil }
+        let entry = Items.new(kind: kind, title: title, fields: fields, notes: notes)
+        do {
+            try await device.save(entry)
+            return entry.id
+        } catch {
+            self.error = FailureText.describe(error)
+            return nil
+        }
+    }
+
     /// "On this device" (true) or "Not on this device yet".
     func isHere(_ e: Entry) -> Bool { e.file.map { !missingBlobs.contains($0.blob) } ?? true }
 
