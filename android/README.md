@@ -8,7 +8,7 @@ Two modules:
   name, and its decoy vault, which every other name opens; setup as guest of
   the Mac (device 2 or 3), unlock as guest (Scan) or host (Unlock, then the
   vault name), and the live-sync link, with files in the vault (their blobs
-  sent over the link). Also an Android autofill service ("Open in app").
+  sent over the link); Rename vault and Add device, both as guest of the Mac. Also an Android autofill service ("Open in app").
 - `:app` (`com.vulti.devicetest`): the on-device test of the core and the
   hardware keystore.
 
@@ -20,7 +20,7 @@ imports, tested on the desktop JVM:
 | File | What |
 |---|---|
 | `Wire.kt`, `Json.kt` | frames, base64, `Channel` (sealed send + reader thread), `HubFinder` / `Advertiser` interfaces |
-| `Engine.kt` | `readScan` (QR to offer, vault name, purpose), setup (guest; also saves the decoy vault the Mac sends), unlock as guest (`join`) and host (`host`) of whatever the name found (`Located`); both end unlocked |
+| `Engine.kt` | `readScan` (QR to offer, vault name, purpose), setup (guest; also saves the decoy vault the Mac sends), unlock as guest (`join`) and host (`host`) of whatever the name found (`Located`); both end unlocked. Rename vault (`rename`) and Add device (`survive`, `addAsNewPhone`) as guest of the Mac |
 | `Link.kt` | the open link: `summary` / `delta` / `changed`, `ping`, 50 s loss, `bye`; `blob_want` / `blob` / `blob_none` (one 262144-byte piece per loop turn) |
 | `VaultSession.kt` | the unlocked vault: add / edit / delete / resolve, files (add, edit, open, missing blobs, `goneBlobs` deleted after every reconcile), reconcile, `changed` detection; in the real vault also the decoy: `keepDecoy` after every reconcile, `setInDecoy` |
 | `Quick.kt` | quick tier of the main vault: Get, locked Add (into the inbox), rebuild policy; site-field parsing |
@@ -86,6 +86,16 @@ new name opens the vault with the same log, share and device id, the slot
 count is unchanged, the old name opens the decoy, the decoy slot and main-vault files are untouched, and an
 unlock under the new name works; a rename to the current name changes nothing;
 and a connection lost after `renamed` leaves both names opening the vault.
+For Add device, hosted by a test Mac written from the document, it checks: a
+run from the decoy vault takes the same steps and screens, then ends with
+"Could not add the device" on both phones and saves nothing anywhere; after the
+real run the new phone has the lost phone's id; all three hold the new roster
+(only the lost phone's key changed); every share is at the old epoch + 1 with
+the same vault key; the new phone holds the vault as its main vault, and both
+phones' decoy slots hold the new share; the new phone unlocks with the Mac
+(and gets the entries) and with the other phone, also into the decoy vault;
+the lost phone still holds its old share, but cannot unlock with the Mac or
+the other phone, and its old partial no longer combines with the Mac's.
 For the decoy vault it checks: after setup both phones hold the decoy vault the
 Mac sent, in the decoy slot; a wrong name unlocks it on host and guest (also as
 guest of the Mac) with the QR carrying the name as typed, and the right name
@@ -200,6 +210,37 @@ logged (`Outcome.Renamed` prints as "Renamed"). A new name whose slot already
 holds another vault (a phone with two vaults from an earlier version) is
 refused with "Not renamed" before `rename_ready`.
 
+## Add device
+
+`docs/APP-PROTOCOL.md` "Adding a device". A new phone takes the place of a
+lost one. The Mac hosts (Settings, Add device); a phone is only ever a guest
+and stays locked, in one of two roles:
+
+- **The phone that still has the vault** scans the Mac's first code, an
+  ordinary unlock code. After its one approval the first message is
+  `add_request`; `Engine` (`survive`) checks the challenge as for an unlock,
+  shows "Adding a phone / Now scan the Mac with the new phone" (like setup it
+  keeps running in the background while the new phone scans), and reshares
+  its key share with the Mac (`ReshareSession` with ids 1 and its own). Its
+  share for the new phone goes only over the peer link (relayed by the Mac,
+  device 2 makes the offer: the same code as setup). On `add_commit` it
+  writes the new share and roster into the vault's slot and the decoy slot
+  (`Vaults.reshared`) and answers `saved`; then "Phone added / Your lost phone
+  can no longer unlock the vault". In the decoy vault it never writes (and
+  the Mac ends the run with "Could not add the device" before `add_commit`).
+- **The new phone** scans the Mac's second code (purpose reshare) from its
+  home screen; it must have no vault, as for setup ("Add this phone to
+  <name>?", otherwise "Already set up"). It takes the lost phone's id
+  (`assigned`), shows "Adding this phone", gets a share from the Mac and one
+  from the other phone (`reshareFinalize`), saves the vault and the decoy
+  vault the Mac sends (`addAsNewPhone`; the first vault becomes the main
+  vault) and shows "Phone added / Unlock with your Mac to bring your
+  passwords over". Its entries arrive at its first unlock.
+
+The lost phone's old share no longer combines with the new ones, and its
+identity key is no longer in the roster. Neither outcome's text (which is
+logged) holds the vault's name.
+
 ## Install and launch
 
 ```sh
@@ -236,7 +277,7 @@ Screens (`--es demo <name>`):
 | Area | Names |
 |---|---|
 | Scan | `scan`, `scan-nowifi` |
-| Working | `finding`, `finding-phone`, `paired`, `creating`, `unlocking`, `renaming`, `renamed`, `busy`, `busy-nowifi` |
+| Working | `finding`, `finding-phone`, `paired`, `creating`, `unlocking`, `renaming`, `renamed`, `adding`, `adding-new`, `added`, `added-new`, `failed-add`, `busy`, `busy-nowifi` |
 | Unlock | `name` (whatever is typed leads to the code), `no-vault` and `no-vault-nowifi` (a phone with no vault at all), `code`, `code-nowifi`, `denied`, `failed`, `failed-long`, `failed-setup` ("Already set up") |
 | Locked home | `home-novault` and `home-novault-nowifi` (no main vault: Scan and Unlock only), `home`, `home-nowifi`, `home-found`, `home-found2`, `home-none`, `home-saved`, `add-locked`, `add-locked-prefilled` |
 | Vault list | `list` (one pending save), `list-pending`, `list-clean`, `list-notlinked`, `list-neversynced`, `list-empty`, `list-loading`, `list-sort`, `list-search`, `list-nomatch` |

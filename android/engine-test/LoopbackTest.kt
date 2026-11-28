@@ -13,6 +13,8 @@
 //    vault decides what it shows and keeps it up to date on every device;
 //  - rename vault: the test Mac hosts, both phones follow; cancel, the decoy,
 //    the same slot, and a connection lost between `renamed` and `rename_done`;
+//  - add device: the test Mac hosts, the phone that has the vault and a new
+//    phone reshare with it; the lost phone's share stops working; the decoy;
 //  - quick tier (Get, locked Add, rebuild), pending saves, list sort/search;
 //  - files: blobs asked for and sent in pieces over the link in both
 //    directions, bad blobs dropped, delete, delete vault, list rules.
@@ -175,6 +177,9 @@ class Device(val name: String, net: LocalNet) {
     @Volatile var finding: String? = null
     /** The new name from "Renaming vault / New name: <name>". */
     @Volatile var renaming: String? = null
+    /** "Adding a phone" (the phone that has the vault) and "Adding this phone" (the new phone) were shown. */
+    @Volatile var adding = false
+    @Volatile var addingHere = false
     @Volatile var qr: String? = null
     val qrs = LinkedBlockingQueue<String>()
     val stages = mutableListOf<Stage>()
@@ -194,6 +199,8 @@ class Device(val name: String, net: LocalNet) {
             override fun onFinding(device: String) { finding = device }
             override fun onUnlocking(peerName: String) { unlockingWith = peerName }
             override fun onRenaming(newName: String) { renaming = newName }
+            override fun onAdding() { adding = true }
+            override fun onAddingThisPhone() { addingHere = true }
             override fun onQr(qr: String) { this@Device.qr = qr; qrs.put(qr) }
         }, fast)
     }
@@ -984,6 +991,7 @@ fun runAll() {
     filesTest(hub, a, b)
     decoyTest(net, hub, a, b, bank.id)
     renameTest(net)
+    addDeviceTest(net)
     vaultsTest(net, a, b)
 }
 
@@ -1500,6 +1508,193 @@ fun renameTest(net: LocalNet) {
     check(a.adopt(hB) && b.adopt(gB) && !a.vault!!.isDecoy && !b.vault!!.isDecoy && eventually { same(a.entries(), b.entries()) && a.entry(kept.id) != null },
         "rename: and the name both phones have still unlocks the vault between them ($hB / $gB)")
     a.lock(); b.lock()
+}
+
+/**
+ * The Mac's side of "Adding a device", written from the document: [survivor]
+ * scans an unlock code carrying [qrName], then [newPhone] scans the reshare
+ * code. [decoy]: the Mac has the decoy vault open, so it runs steps 1-7 and
+ * then fails with "Could not add the device". Returns both phones' outcomes
+ * and the id the new phone took.
+ */
+fun hubAddDevice(hub: TestHub, survivor: Device, newPhone: Device, qrName: String, decoy: Boolean): Triple<Outcome, Outcome, Int> {
+    val vault = if (decoy) hub.decoyVault else hub.vault
+    // 1. The phone that still has the vault: an ordinary unlock session.
+    val outS = survivor.scan(hub.offer(SessionPurpose.UNLOCK, hub.others(), qrName))
+    val pS = hub.opened.next()
+    val s = hub.roster.entries.first { it.value.contentEquals(pS.session.peerIdentity()) }.key
+    if (s != 2 && s != 3) error("survivor id $s")
+    val lost = 5 - s
+    pS.id = s
+    pS.send(mapOf("t" to "add_request", "challenge" to B64.encode(vault.unlockChallenge()), "host" to hub.name))
+    hub.expect(pS, "add_ready")
+
+    // 2. The new phone: unpinned, like setup.
+    val outN = newPhone.scan(hub.offer(SessionPurpose.RESHARE, null, qrName))
+    val pN = hub.opened.next()
+    hub.expect(pN, "confirmed")
+    val newKey = pN.session.peerIdentity()
+    if (newKey.contentEquals(hub.identity.publicKey()) || newKey.contentEquals(hub.roster.getValue(s))) error("not a new phone")
+    pN.id = lost
+    pN.send(mapOf("t" to "assigned", "device_id" to lost))
+
+    // 3. The new roster, and the key shares as they are now.
+    val roster = hub.roster + (lost to newKey)
+    val oldPublic = hub.share.publicShares()
+    val rosterMsg = mapOf("t" to "roster", "devices" to roster.mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) },
+        "public_shares" to B64.encode(oldPublic))
+    pS.send(rosterMsg); pN.send(rosterMsg)
+
+    // 4-7. Relay the peer link; the dealings; the shares; ready.
+    val participants = byteArrayOf(1, s.toByte())
+    val me = ReshareSession(hub.share, participants)
+    val dealings = mutableMapOf(1 to me.dealing())
+    val mine = mutableMapOf<UByte, ByteArray>(1u.toUByte() to me.shareFor(1u))
+    val readyKeys = mutableMapOf<Int, ByteArray>()
+    val peers = mapOf(s to pS, lost to pN)
+    var relayed = 0
+    while (readyKeys.size < 2 || mine.size < 2) {
+        val (p, m) = hub.inbox.next()
+        if (p !== pS && p !== pN) continue // earlier connections going away
+        when (m.type) {
+            "relay" -> {
+                @Suppress("UNCHECKED_CAST")
+                peers.getValue((m["to"] as Number).toInt()).send(mapOf("t" to "relay", "from" to p.id, "m" to (m["m"] as JsonObject)))
+                relayed++
+            }
+            "dealing" -> {
+                if (p !== pS) error("the new phone dealt")
+                dealings[s] = m.bytes("dealing")
+                val all = mapOf("t" to "dealings", "dealings" to dealings.mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) })
+                pS.send(all); pN.send(all)
+                pS.send(mapOf("t" to "share", "from" to 1, "share" to B64.encode(me.shareFor(s.toUByte()))))
+                pN.send(mapOf("t" to "share", "from" to 1, "share" to B64.encode(me.shareFor(lost.toUByte()))))
+            }
+            "share" -> {
+                if (p !== pS || (m["from"] as Number).toInt() != s) error("share from the wrong device")
+                mine[s.toUByte()] = m.bytes("share")
+            }
+            "ready" -> readyKeys[p.id] = m.bytes("vault_key")
+            "error", "_closed" -> error("phone ${p.id} sent ${m.type} ${m["reason"] ?: ""}")
+        }
+    }
+    val share = reshareFinalize(1u, oldPublic, participants, listOf(1, s).map { dealings.getValue(it) }, mine)
+    if (!share.vaultPublicKey().contentEquals(hub.share.vaultPublicKey()) || readyKeys.values.any { !it.contentEquals(share.vaultPublicKey()) }) {
+        error("vault key mismatch")
+    }
+    if (relayed != 4) error("expected 4 relayed peer messages (offer, response, finish, share), got $relayed")
+
+    // The decoy vault ends here: nothing is saved anywhere.
+    if (decoy) {
+        listOf(pS, pN).forEach { it.send(mapOf("t" to "error", "reason" to "Could not add the device")); it.conn.close() }
+        return Triple(outS.next(), outN.next(), lost)
+    }
+
+    // 8. The new phone saves first.
+    pN.send(mapOf("t" to "vault", "vault" to B64.encode(hub.vault.toBytes()), "decoy" to B64.encode(hub.decoyVault.toBytes())))
+    hub.expect(pN, "saved")
+    // 9. The Mac, then the other phone.
+    hub.share = share
+    hub.roster = roster
+    pS.send(mapOf("t" to "add_commit"))
+    hub.expect(pS, "saved")
+    // 10.
+    listOf(pS, pN).forEach { it.send(mapOf("t" to "done")); it.conn.close() }
+    return Triple(outS.next(), outN.next(), lost)
+}
+
+/** Add device (APP-PROTOCOL.md "Adding a device"): the Mac hosts; a new phone takes the lost phone's place. */
+fun addDeviceTest(net: LocalNet) {
+    val hub = TestHub("Add Mac")
+    net.fixed += HubCandidate(hub.name, hub.address)
+    val a = Device("Pixel Kept", net)
+    val lostPhone = Device("Pixel Lost", net)
+    val (sA, sL) = setupVault(hub, a, lostPhone, "main")
+    check(sA == Outcome.SetupDone(2) && sL == Outcome.SetupDone(3), "add device: a vault on two phones ($sA / $sL)")
+    // The phones know each other's names; the Mac has a login.
+    val (h0, g0) = hostAndJoin(a, lostPhone)
+    check(a.adopt(h0) && lostPhone.adopt(g0), "add device: the two phones unlock together once ($h0 / $g0)")
+    a.lock(); lostPhone.lock()
+    val l = unlockWithHub(hub, a)
+    val kept = login("kept.example", "k", "k3pt")
+    l.save(kept)
+    check(eventually { a.entry(kept.id) != null && same(a.entries(), hub.entries()) }, "add device: the Mac and the phone share a login")
+    a.lock()
+    check(eventually { l.ended != null }, "add device: the phone locked")
+    val epoch = hub.share.epoch()
+    val key = hub.share.vaultPublicKey()
+    val oldRoster = hub.roster
+    val lostState = lostPhone.stored("main")!!
+    val beforeA = a.stored("main")!!
+    val decoyBeforeA = a.decoyStored()!!
+
+    // ---- from the decoy vault: the same steps, then a failure, and nothing changes ----
+    val spare = Device("Pixel Spare", net)
+    val spareSlots = spare.store.slotCount
+    val (dS, dN, _) = hubAddDevice(hub, a, spare, "not the name", decoy = true)
+    check(dS == Outcome.Failed("Could not add the device") && dN == Outcome.Failed("Could not add the device") && a.adding && spare.addingHere,
+        "add device from the decoy vault: the same screens, then \"Could not add the device\" on both phones ($dS / $dN)")
+    val afterA = a.stored("main")!!
+    val decoyAfterA = a.decoyStored()!!
+    check(afterA.share.contentEquals(beforeA.share) && decoyAfterA.share.contentEquals(decoyBeforeA.share) &&
+        spare.store.slotCount == spareSlots && spare.decoyStored() == null && spare.stored("main") == null && !spare.vaults.hasMain() &&
+        hub.share.epoch() == epoch, "add device from the decoy vault: nothing was saved on any device")
+
+    // ---- the real run ----
+    a.adding = false
+    val newPhone = Device("Pixel New", net)
+    val approvals = a.approvals
+    val newApprovals = newPhone.approvals
+    val (rS, rN, lost) = hubAddDevice(hub, a, newPhone, "main", decoy = false)
+    check(rS == Outcome.Added && rN == Outcome.AddedHere(3) && lost == 3 && a.adding && newPhone.addingHere,
+        "add device: \"Phone added\" on the phone that has the vault and on the new phone ($rS / $rN)")
+    check(a.approvals - approvals == 1 && newPhone.approvals - newApprovals == 1, "add device: one approval on each phone, right after its scan")
+    check("main" !in rS.toString() && "main" !in rN.toString(), "add device: the outcomes' text (which the app logs) holds no vault name")
+    val added = newPhone.stored("main")!!
+    val kept2 = a.stored("main")!!
+    check(added.deviceId == 3 && kept2.deviceId == 2, "add device: the new phone took the lost phone's id")
+    fun sameRoster(x: Map<Int, ByteArray>, y: Map<Int, ByteArray>) = x.keys == y.keys && x.all { (k, v) -> v.contentEquals(y.getValue(k)) }
+    check(sameRoster(hub.roster, kept2.roster) && sameRoster(hub.roster, added.roster) && hub.roster.getValue(3).contentEquals(newPhone.identity.publicKey()) &&
+        hub.roster.getValue(1).contentEquals(oldRoster.getValue(1)) && hub.roster.getValue(2).contentEquals(oldRoster.getValue(2)),
+        "add device: all three hold the new roster, with only the lost phone's key changed")
+    val shares = listOf(hub.share, KeyShare.fromBytes(kept2.share), KeyShare.fromBytes(added.share))
+    check(shares.all { it.epoch() == epoch + 1u && it.vaultPublicKey().contentEquals(key) },
+        "add device: every share moved to the next epoch (${shares.map { it.epoch() }}); the vault key is the same")
+    check(added.vault.contentEquals(hub.vault.toBytes()) && newPhone.vaults.isMain(hub.vault.toBytes()) && VaultLog.fromBytes(added.log).count() == 0uL,
+        "add device: the new phone holds the same vault, as its main vault, with an empty log")
+    val keptLog = kept2.log.contentEquals(beforeA.log) && kept2.vault.contentEquals(beforeA.vault) && beforeA.names[3] == "Pixel Lost" && kept2.names[3] == null && kept2.names[1] == beforeA.names[1]
+    check(keptLog, "add device: the phone that has the vault keeps its vault and log; the lost phone's name is dropped")
+    val decoyA = a.decoyStored()!!
+    val decoyN = newPhone.decoyStored()!!
+    check(decoyA.share.contentEquals(kept2.share) && sameRoster(decoyA.roster, hub.roster) && decoyA.vault.contentEquals(decoyBeforeA.vault) &&
+        decoyA.log.contentEquals(decoyBeforeA.log) && decoyN.vault.contentEquals(hub.decoyVault.toBytes()) && decoyN.share.contentEquals(added.share),
+        "add device: the decoy slots hold the new share and roster (and the decoy vault the Mac sent, on the new phone)")
+
+    // ---- the vault works with the new phone ----
+    val fresh = unlockWithHub(hub, newPhone)
+    check(eventually { newPhone.entry(kept.id)?.password == "k3pt" && same(newPhone.entries(), hub.entries()) },
+        "add device: the Mac and the new phone unlock together, and the entries reach the new phone")
+    newPhone.lock()
+    check(eventually { fresh.ended != null }, "add device: the new phone locked")
+    val (h1, g1) = hostAndJoin(newPhone, a)
+    check(newPhone.adopt(h1) && a.adopt(g1) && eventually { same(a.entries(), newPhone.entries()) && a.entry(kept.id) != null },
+        "add device: the other phone and the new phone unlock together ($h1 / $g1)")
+    newPhone.lock(); a.lock()
+    val (h2, g2) = hostAndJoin(a, newPhone, "not the name")
+    check(a.adopt(h2) && newPhone.adopt(g2) && a.vault!!.isDecoy && newPhone.vault!!.isDecoy, "add device: the decoy vault opens with the new phone too ($h2 / $g2)")
+    a.lock(); newPhone.lock()
+
+    // ---- the lost phone can no longer unlock ----
+    check(lostPhone.stored("main")!!.share.contentEquals(lostState.share) && KeyShare.fromBytes(lostState.share).epoch() == epoch,
+        "add device: the lost phone still holds its old share")
+    val outL = lostPhone.scan(hub.offer(SessionPurpose.UNLOCK, hub.others()))
+    check(outL.next() is Outcome.Failed && hub.opened.isEmpty(), "add device: the lost phone can no longer unlock with the Mac")
+    val challenge = hub.vault.unlockChallenge()
+    check(throws<VultiException> {
+        hub.vault.unlock(hub.share.publicShares(), listOf(hub.share.partialUnlock(challenge), KeyShare.fromBytes(lostState.share).partialUnlock(challenge)))
+    }, "add device: and its old share no longer combines with the Mac's")
+    val (h3, g3) = hostAndJoin(a, lostPhone)
+    check(h3 == Outcome.Failed("unknown device") && g3 is Outcome.Failed, "add device: nor with the other phone ($h3 / $g3)")
 }
 
 /** The main vault's privileges, delete, and a vault from before slots. */

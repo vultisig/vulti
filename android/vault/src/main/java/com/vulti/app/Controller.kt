@@ -234,6 +234,12 @@ class Controller private constructor(context: Context) {
             runningSetup = true
             show(Screen.Busy("Renaming vault", "New name: $newName"))
         }
+        override fun onAdding() {
+            // Add device: the Mac now waits for the new phone to scan, so it keeps running in the background.
+            runningSetup = true
+            show(Screen.Busy("Adding a phone", "Now scan the Mac with the new phone"))
+        }
+        override fun onAddingThisPhone() = show(Screen.Busy("Adding this phone"))
         override fun onQr(qr: String) = show(Screen.ShowCode(qr))
         override fun onGuestConnected() = show(Screen.Busy("Unlocking"))
     }
@@ -241,29 +247,37 @@ class Controller private constructor(context: Context) {
     private fun newEngine() = Engine(KeystoreIdentity.getOrCreate(), vaults, NsdHubFinder(app), NsdAdvertiser(app), deviceName, listener)
 
     /**
-     * A scanned code carries the vault's name. One approval ("Unlock <vault>?"
-     * or "Add vault <vault>?") finds the vault for that name (the vault with
-     * that name, or for any other name the decoy vault), counts as the
-     * quick-tier approval, and is the only question of the whole unlock.
+     * A scanned code carries the vault's name. One approval ("Unlock <vault>?",
+     * "Add vault <vault>?" or, for the new phone in Add device, "Add this
+     * phone to <vault>?") finds the vault for that name (the vault with that
+     * name, or for any other name the decoy vault), counts as the quick-tier
+     * approval, and is the only question of the whole run.
      */
     fun scanned(text: String) {
         val scan = try { readScan(text) } catch (e: Exception) { null }
         val setup = scan?.purpose == SessionPurpose.PAIR
-        if (scan == null || (!setup && scan.purpose != SessionPurpose.UNLOCK)) {
+        val joining = scan?.purpose == SessionPurpose.RESHARE
+        if (scan == null || (!setup && !joining && scan.purpose != SessionPurpose.UNLOCK)) {
             show(Screen.Result(false, "Not a Vulti code")); return
         }
         val u = ui ?: return home()
         show(Screen.Busy())
-        u.authenticate(if (setup) "Add vault ${scan.vaultName}?" else "Unlock ${scan.vaultName}?") { ok ->
+        val question = when {
+            setup -> "Add vault ${scan.vaultName}?"
+            joining -> "Add this phone to ${scan.vaultName}?"
+            else -> "Unlock ${scan.vaultName}?"
+        }
+        u.authenticate(question) { ok ->
             if (!ok) { home(); return@authenticate }
             quick.approved()
-            run(setup, scan.vaultName) { e, at ->
+            // Both wait on the Mac for another phone, so both keep running in the background.
+            run(setup || joining, scan.vaultName) { e, at ->
                 when {
                     // One vault per phone: a new one only when it has neither a vault nor a decoy vault.
-                    setup && !at.isEmpty -> refuse(at, Screen.Result(false, "Already set up"))
-                    !setup && !at.hasVault -> refuse(at, Screen.NoVault)
+                    (setup || joining) && !at.isEmpty -> refuse(at, Screen.Result(false, "Already set up"))
+                    !setup && !joining && !at.hasVault -> refuse(at, Screen.NoVault)
                     else -> {
-                        if (setup) show(Screen.Busy("Finding Mac"))
+                        if (setup || joining) show(Screen.Busy("Finding Mac"))
                         e.answer(scan, at)
                     }
                 }
@@ -343,6 +357,9 @@ class Controller private constructor(context: Context) {
                     }
                     // The phone stays locked. The new name is on this screen only, until Done or the background.
                     is Outcome.Renamed -> { stack.clear(); show(Screen.Result(true, "Renamed", "Unlock with ${outcome.newName} from now on")) }
+                    // Add device. Both phones stay locked.
+                    is Outcome.Added -> { stack.clear(); show(Screen.Result(true, "Phone added", "Your lost phone can no longer unlock the vault")) }
+                    is Outcome.AddedHere -> { stack.clear(); show(Screen.Result(true, "Phone added", "Unlock with your Mac to bring your passwords over")) }
                     is Outcome.Denied -> show(Screen.Result(false, "Denied"))
                     is Outcome.Cancelled -> home()
                     is Outcome.Failed -> show(Screen.Result(false, failureLine(outcome.reason, setup)))

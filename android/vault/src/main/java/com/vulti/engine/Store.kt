@@ -32,6 +32,14 @@ class VaultState(
     fun with(log: ByteArray = this.log, names: Map<Int, String> = this.names) =
         VaultState(share, roster, vault, log, names, deviceId)
 
+    /**
+     * Add device: the new key share and roster. The name of a device whose
+     * key changed (the lost phone) is dropped; the new phone gives its own at
+     * its first unlock.
+     */
+    fun reshared(share: ByteArray, roster: Map<Int, ByteArray>) =
+        VaultState(share, roster, vault, log, names.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true }, deviceId)
+
     fun toBlob(): ByteArray = Json.write(mapOf(
         "v" to 1,
         "share" to B64.encode(share),
@@ -294,6 +302,19 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     fun retire(old: Slot) {
         old.close()
         synchronized(files) { files.deleteSlot(old.tag) }
+    }
+
+    /**
+     * Add device: the vault's new key share and roster, in its slot and in the
+     * decoy slot (whose decoy vault keeps a copy of both). The old share is
+     * overwritten, so it is gone from this device. Nothing happens when [at]
+     * is the decoy vault.
+     */
+    fun reshared(at: Located, share: ByteArray, roster: Map<Int, ByteArray>) {
+        if (at.isDecoy) return
+        val real = at.slot.state ?: throw ProtocolException("no vault")
+        at.slot.save(real.reshared(share, roster))
+        at.decoy?.let { d -> d.state?.let { d.save(it.reshared(share, roster)) } }
     }
 
     // ------------------------------------------------------------ main vault
