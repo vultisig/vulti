@@ -18,6 +18,7 @@ struct VaultList: View {
     @State private var pickTarget: PickTarget = .file
     @State private var picking = false
     @State private var settings = false
+    @State private var help: HelpTopic?
 
     /// The filter is only offered while the vault holds a file.
     private var hasFiles: Bool { model.contents.entries.contains { $0.file != nil } }
@@ -35,6 +36,7 @@ struct VaultList: View {
             Button("File") { pickTarget = .file; picking = true }
             Divider()
             Button("Import Passwords…") { pickTarget = .passwords; picking = true }
+            Button("How to import", systemImage: "questionmark.circle") { help = .importing }
         } label: { label() }
         .accessibilityLabel("Add")
     }
@@ -50,12 +52,15 @@ struct VaultList: View {
     /// What both platforms' lists hold: the pill, pending saves, the rows.
     @ViewBuilder private var rows: some View {
         // "<vault> | decoy": the whole vault, or what a wrong name would show.
-        Picker("Show", selection: $decoyOnly) {
-            Text(model.vaultName).tag(false)
-            Text("decoy").tag(true)
+        HStack(spacing: 6) {
+            Picker("Show", selection: $decoyOnly) {
+                Text(model.vaultName).tag(false)
+                Text("decoy").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            HelpButton(topic: .decoy)
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
         .listRowSeparator(.hidden)
         if !model.contents.pending.isEmpty {
             Section {
@@ -181,6 +186,9 @@ struct VaultList: View {
             EntryForm(model: model, editing: nil, draft: d, locked: false).vultiTheme()
         }
         .sheet(isPresented: $settings) { SettingsView(model: model).vultiTheme() }
+        .sheet(item: $help) { HelpSheet(topic: $0).vultiTheme() }
+        // Filling in browsers: once, after the first unlock on this device.
+        .helpOnce(.autofill)
         .sheet(item: $model.importDraft) { d in ImportSheet(model: model, draft: d).vultiTheme() }
         .fileImporter(isPresented: $picking, allowedContentTypes: pickTarget.types) { result in
             switch pickTarget {
@@ -590,6 +598,17 @@ struct SettingsView: View {
                     Text("1 minute").tag(1)
                     Text("5 minutes").tag(5)
                     Text("15 minutes").tag(15)
+                }
+                Section {
+                    HStack {
+                        Label("Fill in Safari and apps", systemImage: "key.viewfinder")
+                        Spacer()
+                        HelpButton(topic: .autofill)
+                    }
+                } header: {
+                    Text("AutoFill")
+                } footer: {
+                    Text("Turn on Vulti in \(HelpTopic.autofillSettings).")
                 }
                 Section("This vault") {
                     LabeledContent("Name") {

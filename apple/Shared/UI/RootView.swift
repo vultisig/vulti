@@ -212,6 +212,7 @@ struct LockedHome: View {
                         .buttonStyle(GetStyle())
                         // Greyed while this site's result is showing: it has already been got.
                         .disabled(site.trimmingCharacters(in: .whitespaces).isEmpty || busy || result != nil)
+                    HelpButton(topic: .whileLocked)
                 }
                 .frame(maxWidth: 480)
                 if let result {
@@ -240,20 +241,29 @@ struct LockedHome: View {
                 if model.isMac {
                     Button("Unlock") { model.askUnlock() }
                         .buttonStyle(SecondaryStyle())
-                    Hint("Needs one of your phones")
+                    HStack(spacing: 4) {
+                        Hint("Needs one of your phones")
+                        HelpButton(topic: .unlocking)
+                    }
                 } else {
                     Button { model.scan() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
                         .buttonStyle(SecondaryStyle())
                     Button("Unlock") { model.askUnlock() }
                         .buttonStyle(SecondaryStyle())
-                    Hint(model.onWifi ? "Scan a Vulti code, or Unlock to show one"
-                                      : "No Wi-Fi. Join the Mac's network")
+                    HStack(spacing: 4) {
+                        Hint(model.onWifi ? "Scan a Vulti code, or Unlock to show one"
+                                          : "No Wi-Fi. Join the Mac's network")
+                        HelpButton(topic: .unlocking)
+                    }
                 }
             }
             .padding(.bottom, 24)
             }
         }
         .padding()
+        // How Vulti works: opens by itself the first time, then from here.
+        .overlay(alignment: .topTrailing) { HelpButton(topic: .howItWorks).padding(12) }
+        .helpOnce(.howItWorks)
         // A tap on empty space ends the search and brings the buttons back.
         .background(Color.clear.contentShape(Rectangle()).onTapGesture {
             searching = false

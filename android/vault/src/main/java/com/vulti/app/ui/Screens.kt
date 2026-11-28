@@ -434,6 +434,16 @@ private fun ResultScreen(s: Screen.Result, a: Actions) = CenteredPage {
 /** Get and Add belong to the main vault; a phone without one shows only Scan and Unlock. */
 @Composable
 private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions) {
+    // How Vulti works: opens by itself the first time, then from the (?).
+    HelpOnce(HelpTopic.HowItWorks)
+    Box(Modifier.fillMaxSize()) {
+        LockedHomeContent(s, hasMain, onWifi, a)
+        HelpButton(HelpTopic.HowItWorks, Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(4.dp))
+    }
+}
+
+@Composable
+private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions) {
     if (!hasMain) {
         CenteredPage { UnlockButtons(null, onWifi, a) }
         return
@@ -494,6 +504,7 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Act
                         contentPadding = PaddingValues(horizontal = 26.dp)) {
                         Text("Get", style = MaterialTheme.typography.titleMedium)
                     }
+                    HelpButton(HelpTopic.WhileLocked)
                 }
                 val found = s.found
                 if (found != null && current) {
@@ -544,7 +555,10 @@ private fun UnlockButtons(note: String?, onWifi: Boolean, a: Actions) {
         // Get above is the lead; unlocking is the way to the full list.
         Secondary("Scan", { a.startScan() }, icon = Icons.QrScan)
         Secondary("Unlock", { a.startUnlock() }, Modifier.padding(top = 12.dp))
-        Hint(if (onWifi) "Scan a Vulti code, or Unlock to show one" else NO_WIFI, Modifier.padding(top = 12.dp))
+        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Hint(if (onWifi) "Scan a Vulti code, or Unlock to show one" else NO_WIFI)
+            HelpButton(HelpTopic.Unlocking)
+        }
     }
 }
 
@@ -819,6 +833,8 @@ private fun VaultList(state: UiState, a: Actions) {
     val only = if (state.decoyOnly) state.decoyIds else null
     val visible = remember(all, state.query, state.sort, kind, only) { visibleEntries(all, state.query, state.sort, kind, only) }
     val empty = state.ready && all.isEmpty()
+    // Filling in browsers: once, after the first unlock on this device.
+    HelpOnce(HelpTopic.Autofill)
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
@@ -876,7 +892,9 @@ private fun VaultList(state: UiState, a: Actions) {
 @Composable
 private fun DecoyPill(vaultName: String, decoyOnly: Boolean, a: Actions) {
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.width(48.dp))
         Surface(shape = CircleShape, color = colors.surfaceContainerHigh) {
             Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 for ((label, value) in listOf(vaultName to false, DECOY to true)) {
@@ -897,6 +915,7 @@ private fun DecoyPill(vaultName: String, decoyOnly: Boolean, a: Actions) {
                 }
             }
         }
+        HelpButton(HelpTopic.Decoy)
     }
 }
 
@@ -1462,6 +1481,13 @@ private fun SettingsScreen(state: UiState, a: Actions) {
                     modifier = Modifier.selectable(selected = selected, role = Role.RadioButton) { a.setAutoLock(m) }.padding(horizontal = 8.dp),
                 )
             }
+            SectionHeader("AutoFill")
+            ListItem(
+                headlineContent = { Text("Fill in Chrome and apps") },
+                supportingContent = { Text("Choose Vulti as the autofill service in Settings.") },
+                trailingContent = { HelpButton(HelpTopic.Autofill) },
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
             SectionHeader("This vault")
             ListItem(
                 headlineContent = { Text("Name") },
