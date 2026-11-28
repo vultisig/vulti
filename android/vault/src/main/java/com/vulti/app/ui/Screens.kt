@@ -4,6 +4,12 @@
 
 package com.vulti.app.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -166,7 +172,18 @@ fun VultiApp(
     VultiTheme {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             val wifiHint = if (state.onWifi) null else NO_WIFI
-            when (val s = state.screen) {
+            // A new screen fades through with a slight zoom; updates to the
+            // same screen (progress, results) do not animate here.
+            AnimatedContent(
+                targetState = state.screen,
+                contentKey = ::screenKey,
+                transitionSpec = {
+                    (fadeIn(tween(260, delayMillis = 60)) + scaleIn(tween(260, delayMillis = 60), initialScale = 0.97f))
+                        .togetherWith(fadeOut(tween(120)))
+                },
+                label = "screen",
+            ) { s ->
+            when (s) {
                 Screen.Scan -> ScanScreen(wifiHint, camera, a)
                 Screen.VaultName -> VaultNameScreen(a)
                 Screen.NoVault -> NoVaultScreen(wifiHint, a)
@@ -193,8 +210,16 @@ fun VultiApp(
                 is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a)
                 Screen.SettingsPage -> SettingsScreen(state, a)
             }
+            }
         }
     }
+}
+
+/** Which screen this is, ignoring what it shows (Busy's steps, Home's result). */
+private fun screenKey(s: Screen): Any = when (s) {
+    is Screen.Detail -> "detail:${s.id}"
+    is Screen.Edit -> "edit:${s.id}"
+    else -> s::class
 }
 
 // ------------------------------------------------------------------ pieces
@@ -279,7 +304,11 @@ private fun BackArrow(a: Actions) {
 
 @Composable
 private fun StatusIcon(icon: ImageVector, tint: Color) {
-    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(80.dp))
+    // Pops in: a tick or cross is news.
+    val scale = remember(icon) { Animatable(0.5f) }
+    LaunchedEffect(icon) { scale.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 380f)) }
+    Icon(icon, contentDescription = null, tint = tint,
+        modifier = Modifier.size(80.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value })
 }
 
 private val dash = "—"
@@ -1590,7 +1619,8 @@ private fun PendingList(pending: List<PendingSave>, entries: List<Entry>, a: Act
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(pending, key = { it.record }) { p ->
-                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                // Resolved rows slide away; the rest close the gap.
+                Card(Modifier.fillMaxWidth().animateItem(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                     Column(Modifier.padding(16.dp)) {
                         Text(p.host.ifEmpty { dash }, style = MaterialTheme.typography.titleMedium)
                         pendingChanges(p, entries.firstOrNull { it.id == updateTarget(p.matches) }).forEach { line ->

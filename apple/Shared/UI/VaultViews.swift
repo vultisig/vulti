@@ -470,6 +470,8 @@ struct PendingList: View {
         }.listRowBackground(Palette.surfaceContainerHigh) }
         .formStyle(.grouped)
         .vultiList()
+        // Resolved rows slide away; the rest close the gap.
+        .animation(.smooth(duration: 0.3), value: model.contents.pending.map(\.record))
         .navigationTitle(EntryList.pendingTitle(model.contents.pending.count))
         .overlay {
             if model.contents.pending.isEmpty { Text("None").foregroundStyle(.secondary) }

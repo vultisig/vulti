@@ -7,8 +7,13 @@ struct RootView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
+            // A new screen fades through with a slight zoom; updates to the
+            // same screen (a step's title, a result) do not animate here.
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
                 .vultiTheme()
+                .id(model.screen.kind)
+                .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.97)),
+                                        removal: .opacity))
             if model.keyStorage == .software {
                 Text("software key")
                     .font(.caption2)
@@ -17,6 +22,7 @@ struct RootView: View {
                     .allowsHitTesting(false)
             }
         }
+        .animation(.smooth(duration: 0.3), value: model.screen.kind)
         .sheet(item: Binding(get: { model.screen == .unlocked ? nil : model.draft },
                              set: { if $0 == nil { model.finishDraft(saved: false) } })) { d in
             // Locked: Site, Username, Password, Save.
@@ -73,7 +79,7 @@ struct RootView: View {
         case .working(let title, let hint, let done):
             VStack(spacing: 24) {
                 if done {
-                    Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundStyle(.green)
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundStyle(.green).popIn()
                 } else {
                     ProgressView().controlSize(.large)
                 }
@@ -114,14 +120,14 @@ struct RootView: View {
             .padding()
         case .finished(let title, let hint):
             VStack(spacing: 24) {
-                Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundStyle(.green)
+                Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundStyle(.green).popIn()
                 Guide(title: title, hint: hint)
                 Primary("Done") { model.done() }
             }
             .padding()
         case .failed(let why):
             VStack(spacing: 24) {
-                Image(systemName: "xmark.circle.fill").font(.system(size: 72)).foregroundStyle(.red)
+                Image(systemName: "xmark.circle.fill").font(.system(size: 72)).foregroundStyle(.red).popIn()
                 Guide(title: why)
                 Primary("Done") { model.done() }
             }
@@ -132,6 +138,41 @@ struct RootView: View {
             VaultList(model: model)
         }
     }
+}
+
+extension AppModel.Screen {
+    /// Which screen this is, ignoring what it shows.
+    var kind: String {
+        switch self {
+        case .loading: "loading"
+        case .vaultName(let create): "name\(create)"
+        case .noSuchVault: "nosuch"
+        case .setupQR(let slot, _): "setup\(slot)"
+        case .working: "working"
+        case .scanning: "scanning"
+        case .hosting: "hosting"
+        case .approve: "approve"
+        case .failed: "failed"
+        case .finished: "finished"
+        case .locked: "locked"
+        case .unlocked: "unlocked"
+        }
+    }
+}
+
+/// A tick or cross is news: it springs in.
+struct PopIn: ViewModifier {
+    @State private var shown = false
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(shown ? 1 : 0.5)
+            .opacity(shown ? 1 : 0)
+            .onAppear { withAnimation(.spring(response: 0.4, dampingFraction: 0.55)) { shown = true } }
+    }
+}
+
+extension View {
+    func popIn() -> some View { modifier(PopIn()) }
 }
 
 /// The vault-name field. It never suggests a name, so nobody at the screen
