@@ -105,6 +105,8 @@ sealed class Screen {
         val site: String = "", val username: String = "", val password: String = "",
         val edit: Boolean = false, val totp: Totp? = null, val fromBrowser: Boolean = false,
         val notes: String = "",
+        /** An Edit of a login from the shared logins: it goes to their owner. */
+        val shared: Boolean = false,
     ) : Screen()
 
     // ---- unlocked
@@ -321,6 +323,10 @@ data class UiState(
     val sharedUpdatedMs: Long = 0,
     /** Settings, "Remind me about unsynced passwords" (this computer only, not in the vault). */
     val remindUnsynced: Boolean = true,
+    /** This computer has a vault of its own (beside any shared logins): with [sharedBy], Add offers "Save to". */
+    val hasOwnVault: Boolean = false,
+    /** Add's "Save to" last chosen: the shared logins rather than this computer's own vault. */
+    val saveToShared: Boolean = false,
     /** Locked, with no vault here: what other accounts shared with this one ("<name> shared logins with you"). */
     val offers: List<SharedFolder.Offer> = emptyList(),
     /** Settings: the vault's three devices. */
@@ -398,9 +404,10 @@ interface DesktopActions {
     /**
      * Save on [Screen.AddLocked]: into the main vault's inbox and this
      * computer's quick store; a locked Edit names the login by its username
-     * before. On a member, the save also goes to its owner.
+     * before. Into the shared logins (Add's [toShared] "Save to", an Edit
+     * of a shared login, or no vault of its own) it goes to their owner.
      */
-    fun saveLocked(site: String, username: String, password: String, notes: String = "")
+    fun saveLocked(site: String, username: String, password: String, notes: String = "", toShared: Boolean? = null)
 
     // ---- sharing, on the other person's computer
 
@@ -516,7 +523,7 @@ const val NO_PREVIEW = "No preview. Use Export"
 
 /** A scanned share code on a computer with a vault of its own. */
 const val OWN_VAULT = "This computer has its own vault"
-const val SHARING_LINE = "They can look up and add. They can't unlock or see anything else."
+const val SHARING_LINE = "They can look up, update and add to what you share. They can't unlock or see anything else."
 const val NO_ACCOUNTS = "No other account on this computer has opened Vulti"
 const val NOT_SHARED_YET = "Not shared with anyone yet"
 const val LEAVE_CONFIRM = "Remove the shared logins from this device?"

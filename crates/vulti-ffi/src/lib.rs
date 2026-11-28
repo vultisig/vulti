@@ -451,6 +451,11 @@ pub struct FoundLogin {
     /// The login's notes.
     #[uniffi(default = "")]
     pub notes: String,
+    /// From the logins someone shared with this device, not its own vault:
+    /// set by the app, which knows which store it searched. A locked Edit of
+    /// a shared login goes to the owner.
+    #[uniffi(default = false)]
+    pub shared: bool,
 }
 
 fn found_out(c: vulti_core::quick::Found) -> FoundLogin {
@@ -461,6 +466,7 @@ fn found_out(c: vulti_core::quick::Found) -> FoundLogin {
         totp: c.totp.map(Into::into),
         file: c.file,
         notes: c.notes,
+        shared: false,
     }
 }
 
@@ -972,6 +978,26 @@ impl UnlockedVault {
 
     pub fn open_entry(&self, sealed: Vec<u8>) -> Result<Entry> {
         Ok(self.0.open_entry(&sealed)?.into())
+    }
+
+    /// Whether the owner takes in one of a member's saves (APP-PROTOCOL.md
+    /// "The owner taking in a member's saves"): a new login, or a change to
+    /// a login that is shared. A save that would change a login that is not
+    /// shared, or one that does not open, is dropped. `entries`: the vault's
+    /// entries now (`VaultContents.entries`).
+    pub fn member_save_allowed(&self, sealed: Vec<u8>, entries: Vec<Entry>, shared: SharedState) -> bool {
+        let Ok(save) = self.0.open_entry(&sealed) else { return false };
+        if shared.all {
+            return true;
+        }
+        let Some(target) = vulti_core::sync::proposal_key(&save) else { return true };
+        let existing = entries.iter().find(|e| {
+            !e.deleted
+                && e.file.is_none()
+                && vulti_core::quick::normalize_host(&e.host).ok().is_some_and(|h| h == target.0)
+                && e.username == target.1
+        });
+        existing.is_none_or(|e| shared.ids.contains(&e.id))
     }
 
     /// Seal an authenticated version of an entry. Use for every save, edit

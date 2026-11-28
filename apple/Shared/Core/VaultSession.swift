@@ -150,7 +150,11 @@ actor VaultSession {
         let saves = saves.filter { !$0.isEmpty && $0.count <= ShareOps.maxSave }
         guard !saves.isEmpty else { return }
         var state = ShareOps.state(contents)
+        let entries = contents.entries
         try mutate { unlocked, stored, store in
+            // A save that would change a login that is not shared is dropped.
+            let saves = saves.filter { unlocked.memberSaveAllowed(sealed: $0, entries: entries, shared: state) }
+            guard !saves.isEmpty else { return try VaultOps.reconcile(unlocked, stored, store: store) }
             saves.forEach { stored.log.add(sealed: $0) }
             guard !state.all else { return try VaultOps.reconcile(unlocked, stored, store: store) }
             for save in saves {

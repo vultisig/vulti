@@ -215,8 +215,9 @@ try await macAfterSetup.save(EntryList.new(site: "first.example", username: "u",
 check(await macAfterSetup.session.contents.entries.map(\.host) == ["first.example"], "Mac saves an entry straight after setup")
 check(await eventually { macStates.value?.rebuilds == 2 } && mac.auth.count == 1,
       "Mac's first rebuild with a site asks once (\(mac.auth.count))")
-check(try await mac.quick.get(site: "https://first.example/login") == [Credential(username: "u", password: "p1", notes: "n")]
-      && mac.auth.count == 2, "Get on the Mac finds it, with a fresh user check")
+let firstGet = try await mac.quick.get(site: "https://first.example/login")
+check(firstGet == [Credential(username: "u", password: "p1", notes: "n")]
+      && mac.auth.count == 2, "Get on the Mac finds it, with a fresh user check (\(firstGet), \(mac.auth.count) checks)")
 macAfterSetup.lock()
 try mac.reload()
 
@@ -325,6 +326,8 @@ check(aHosts == ["first.example", "login.bank.com"], "the list has the Mac's ent
 check(await eventually { a.hostState.value?.lastSync != nil && a.guestState.value?.lastSync != nil }, "both record a sync time")
 check(try mac.load("main")!.names[2] == "Test Phone" && phone.load("main")!.names[1] == "Test Mac",
       "both remember the other's name, inside the slot")
+check(try mac.load("main")!.addrs.all.isEmpty && phone.load("main")!.addrs.all.isEmpty,
+      "without Tailscale no addresses are sent or kept")
 do {
     // While linked the host still listens: a second scanner's hello gets a plain error.
     let probe = FramedConnection(endpoint: ep(a.port))
@@ -1352,6 +1355,38 @@ check(EntryList.edited(f1, site: "", username: "", password: "", notes: "", quic
 // Framing limits.
 check((try? Wire.bodyLength(Data([0x00, 0x10, 0x00, 0x01]))) == nil, "frames over 1 MiB are rejected")
 check(try Wire.bodyLength(Data([0x00, 0x10, 0x00, 0x00])) == 1 << 20, "a 1 MiB frame is accepted")
+
+print("-- Tailscale: addresses learned during an unlock")
+do {
+    check(Tailnet.isTailnet("100.64.0.1") && Tailnet.isTailnet("100.127.255.254") && !Tailnet.isTailnet("100.128.0.1")
+          && !Tailnet.isTailnet("192.168.1.2") && Tailnet.isTailnet("fd7a:115c:a1e0::1") && !Tailnet.isTailnet("fd00::1")
+          && !Tailnet.isTailnet("example.com"), "only Tailscale's address ranges count")
+    check(Tailnet.parse(["100.64.0.1", "10.0.0.1", 5, "100.64.0.1", "100.64.0.2", "100.64.0.3", "100.64.0.4", "100.64.0.5"])
+          == ["100.64.0.1", "100.64.0.2", "100.64.0.3", "100.64.0.4"], "received addresses: Tailscale only, no repeats, at most 4")
+    Tailnet.testAddresses = ["100.100.1.2", "fd7a:115c:a1e0::12"]
+    let t = try await unlock(host: mac, guest: phone)
+    _ = await settled(t)
+    t.lock()
+    Tailnet.testAddresses = nil
+    check(try mac.load("main")!.addrs[2] == ["100.100.1.2", "fd7a:115c:a1e0::12"]
+          && phone.load("main")!.addrs[1] == ["100.100.1.2", "fd7a:115c:a1e0::12"],
+          "an unlock leaves each device the other's Tailscale addresses, inside the slot")
+    let t2 = try await unlock(host: mac, guest: phone)
+    _ = await settled(t2)
+    t2.lock()
+    check(try mac.load("main")!.addrs[2] == ["100.100.1.2", "fd7a:115c:a1e0::12"],
+          "an unlock without Tailscale keeps the addresses known")
+    let hosts = Tailnet.hosts(try phone.load("main")!.addrs[1], name: "Test Mac")
+    check(hosts.count == 2 && hosts.allSatisfy { if case .hostPort(_, let p) = $0.endpoint { return p.rawValue == Tailnet.port } else { return false } },
+          "the phone would try the Mac at those addresses on port \(Tailnet.port)")
+    let b = BonjourHosts(also: hosts, after: 0.3)
+    b.start()
+    let early = b.current().count
+    try await Task.sleep(nanoseconds: 500_000_000)
+    let late = b.current().filter { h in hosts.contains { "\($0.endpoint)" == "\(h.endpoint)" } }.count
+    b.stop()
+    check(early == 0 && late == 2, "known addresses are tried only after Bonjour has had a moment")
+}
 
 // Sharing with other people's phones and other Mac accounts (ShareTest.swift).
 try await ShareTest.run()

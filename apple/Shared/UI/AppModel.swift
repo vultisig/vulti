@@ -30,6 +30,8 @@ struct AddDraft: Identifiable, Equatable {
     var editing = false
     /// A locked Edit's current notes.
     var notes = ""
+    /// A locked Edit of a login from the shared logins: it goes to their owner.
+    var shared = false
 }
 
 /// An otpauth:// setup link, waiting for the person to pick the login it
@@ -195,9 +197,9 @@ final class AppModel: ObservableObject {
         let saved = UserDefaults.standard.integer(forKey: "autoLockMinutes")
         autoLockMinutes = [1, 5, 15].contains(saved) ? saved : 5
         #if os(iOS)
-        // Other devices are found over the local network; mobile data is no use.
+        // Other devices are found over the local network or Tailscale; mobile data alone is no use.
         pathMonitor.pathUpdateHandler = { [weak self] path in
-            let ok = path.status == .satisfied
+            let ok = path.status == .satisfied || !Tailnet.addresses().isEmpty
             Task { @MainActor in self?.onWifi = ok }
         }
         pathMonitor.start(queue: .global(qos: .utility))
@@ -535,7 +537,8 @@ final class AppModel: ObservableObject {
             })
         // The user approved this unlock right after the scan; no second question.
         let answer = try await UnlockGuest.answer(qr: qr, identity: identity, stored: stored, name: platform.deviceName,
-                                                  locator: BonjourHosts(), approve: { host in
+                                                  locator: BonjourHosts(also: Tailnet.hosts(stored.addrs[hostId], name: hostName)),
+                                                  approve: { host in
             await MainActor.run { self.show(.approve(name: host), id) }
             try Task.checkCancellation()
             return true
@@ -700,7 +703,7 @@ final class AppModel: ObservableObject {
 
     /// Locked Add, or a normal save when unlocked. Returns true when saved.
     func add(site: String, username: String, password: String, notes: String = "", quick isQuick: Bool = true,
-             totp: Totp? = nil, editOf: String? = nil) async -> Bool {
+             totp: Totp? = nil, editOf: String? = nil, toShared: Bool? = nil) async -> Bool {
         var entry = EntryList.new(site: site, username: username, password: password, notes: notes, quick: isQuick, totp: totp)
         if let device {
             do { try await device.save(entry); return true } catch {
@@ -711,11 +714,12 @@ final class AppModel: ObservableObject {
         guard let quick, hasMain || membership != nil else { return false }
         // A locked Edit names the login it changes (its username before).
         entry.editOf = editOf
+        // Into the shared logins (Add's "Save to", an Edit of a shared login, or no vault of its own): their owner gets it.
+        let shared = membership != nil && (toShared ?? !hasMain)
         do {
-            try await quick.lockedAdd(entry, main: store.main)
+            try await quick.lockedAdd(entry, main: store.main, toShared: shared)
             notice = editOf != nil ? "Saved. Approve it at next unlock." : "Saved. Joins the vault at next unlock."
-            // No vault of its own: it went to the shared logins' owner.
-            if !hasMain { memberSaved() }
+            if shared { memberSaved() }
             return true
         } catch is AuthCancelled {
             return false

@@ -272,8 +272,9 @@ The vault's **owner** (the person with the three devices) marks logins as
 shared and names **members**: other people's phones, or other accounts on
 the owner's Mac. A member's device gets the shared logins, builds its own
 quick store from them under its own device key, and can then Get them (and
-Fill) and Add new ones. A member never has a key share: it cannot unlock,
-list, edit or delete, and it never sees a login that is not shared.
+Fill), propose changes to them and Add new ones. A member never has a key
+share: it cannot unlock, list or delete, and it never sees a login that is
+not shared.
 
 ### State
 
@@ -338,11 +339,19 @@ A device is a member exactly when it has a membership. Then:
 
 - **Get and Fill** search the device's own quick store and the shared one,
   under the same one approval.
-- **Add** goes to the device's own main vault when it has one. A member
-  with no vault of its own adds for the owner: `Vault.sealEntry` with the
-  shared vault, queued in the inbox (marked with the shared vault), and
-  upserted into the shared quick store. Those saves are delivered to the
-  owner as described below and removed from the inbox once delivered.
+- A Get result from the shared quick store has `FoundLogin.shared` set (the
+  app sets it; the core returns false).
+- A **save for the owner** is `Vault.sealEntry` with the shared vault,
+  queued in the inbox (marked with the shared vault), and upserted into the
+  shared quick store. Those saves are delivered to the owner as described
+  below and removed from the inbox once delivered. A save goes to the owner
+  when it is:
+  - a locked **Edit** of a shared result (`editOf` set, as on any locked
+    device);
+  - an **Add** with "Save to" set to the shared logins, on a device with a
+    vault of its own;
+  - any Add on a member with no vault of its own.
+  Otherwise Add and Edit go to the device's own main vault as usual.
 - A device with a vault of its own can become a member, and a member can
   set up or join a vault, keeping what is shared. One of the shared vault's
   own devices (its identity is in the vault's roster) is refused by the
@@ -353,10 +362,15 @@ A device is a member exactly when it has a membership. Then:
 ### The owner taking in a member's saves
 
 For each delivered save (the bytes of `Vault.sealEntry`, at most 65536
-bytes): `VaultLog.add` it and, unless `state.all`, add
-`acceptedEntryId(save)` to `state.ids` and save the state; then reconcile.
-A save for a new login becomes an entry and is shared at once. A save that
-would change an existing login is a pending save like any other.
+bytes), first `UnlockedVault.memberSaveAllowed(save, contents.entries,
+state)`: false drops it. That is a save that does not open, or one whose
+login (site and `editOf`, or else username) is an existing login that is
+not shared (always true while `state.all`). A member never sees such a
+login, so only a forged save names one. For each save that is kept:
+`VaultLog.add` it and, unless `state.all`, add `acceptedEntryId(save)` to
+`state.ids` and save the state; then reconcile. A save for a new login
+becomes an entry and is shared at once. A save that would change a shared
+login is a pending save like any other.
 
 ### Phones: the `share` session
 
@@ -620,7 +634,8 @@ hasn't"). Nothing in it names the vault, a site or a login.
 - **Guest**: the device that scans the QR. It browses for `_vulti._tcp` and
   connects. If several hosts are visible it tries each: a host answers
   `error` for a session id it does not own.
-- All devices must be on the same Wi-Fi network.
+- The devices are on the same Wi-Fi network, or reach each other over
+  Tailscale (below).
 - **Setup** is always hosted by the Mac, which is device id `1`. The two
   phones become ids `2` and `3` in the order they scan.
 - **Unlock** can be hosted by any device and scanned by any other device:
@@ -637,6 +652,32 @@ hasn't"). Nothing in it names the vault, a site or a login.
   it, or failing that its decoy vault. For `unlock` a device with neither
   says "No vault on this phone"; for `pair` the device must have neither
   ("Already set up").
+
+### Over Tailscale
+
+Bonjour does not cross a tailnet, so devices that know each other learn
+where to look instead. Nothing here is needed on one Wi-Fi, and an app
+without it works as before.
+
+- **Addresses.** A device's Tailscale addresses are those on a tunnel
+  interface (`utun*`, `tun*`) in 100.64.0.0/10 or fd7a:115c:a1e0::/48, at
+  most 4. Only addresses in those ranges are sent, kept or tried.
+- **Sent during an unlock.** `unlock_request` (host) and the guest's
+  `partial` carry `"addrs":["100.x.y.z", ...]` when the device has any.
+  Each device keeps the other's in the vault's slot (`"addrs":{"<id>":[...]}`
+  beside `names`), replaced by a newer non-empty list, kept when the peer
+  sends none, and dropped with the device's name when Add device replaces
+  it.
+- **Fixed port.** An app's host listens on TCP **47823** when it is free
+  (one host per app at a time), else on any port as before. Bonjour still
+  advertises whichever it got.
+- **Guest.** After a scan, the guest knows which of the vault's devices
+  showed the code (the offer's identity key). It browses Bonjour as usual;
+  if nothing answers within about 2 seconds, it also tries that device's
+  known addresses on port 47823, after any Bonjour hosts. The session is
+  the same pinned, encrypted one either way.
+- Setup and Add device stay on the local network: a new device knows no
+  addresses yet.
 
 ## Opening a session (every connection)
 
@@ -729,12 +770,13 @@ key). The device unlocks the vault found for that name: the real one, or
 the decoy for any other name (see "The decoy vault"). The guest scans, approves (see "After a scan") and opens a session
 with the pinned peers of that vault. Then:
 
-1. H→G `{"t":"unlock_request","challenge":"<b64 Vault.unlockChallenge()>","name":"<host device name>"}`.
+1. H→G `{"t":"unlock_request","challenge":"<b64 Vault.unlockChallenge()>","name":"<host device name>","addrs":[...]}`
+   (`addrs` and the guest's in step 3 are optional; see "Over Tailscale").
 2. The guest MUST check that `challenge` equals the `unlockChallenge()` of
    the vault it opened for the QR's name. It has already been approved by
    its user for this scan and does not ask again; it shows "Unlocking with
    <name>".
-3. G→H `{"t":"partial","partial":"<b64 KeyShare.partialUnlock(challenge)>","name":"<guest device name>"}`
+3. G→H `{"t":"partial","partial":"<b64 KeyShare.partialUnlock(challenge)>","name":"<guest device name>","addrs":[...]}`
    or `{"t":"denied"}` (then both close; a host must still accept it).
 4. H→G `{"t":"partial","partial":"<b64 host's own partialUnlock(challenge)>"}`.
 5. Each side calls `Vault.unlock(publicShares, [own partial, peer's partial])`.

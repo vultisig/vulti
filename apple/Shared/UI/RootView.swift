@@ -526,7 +526,7 @@ struct LockedHome: View {
     private func openEdit(_ c: FoundLogin) {
         Task {
             let d = AddDraft(site: c.site, username: c.username, password: c.password, totp: c.totp, editing: true,
-                             notes: c.notes)
+                             notes: c.notes, shared: c.shared)
             if await model.requestAdd(d) { clear() }
         }
     }
@@ -591,6 +591,8 @@ struct LoginCard: View {
                 Text(login.site)
                     .font(.headline)
                     .foregroundStyle(Palette.primary)
+                // From the logins someone shared: an Edit goes to them.
+                if login.shared { DecoyLabel(text: "shared", spoken: "Shared", color: Palette.shared) }
                 Spacer()
                 if let onEdit, !standalone {
                     Button("Edit", action: onEdit)

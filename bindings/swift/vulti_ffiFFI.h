@@ -604,6 +604,11 @@ void uniffi_vulti_ffi_fn_free_unlockedvault(uint64_t handle, RustCallStatus *_No
 uint64_t uniffi_vulti_ffi_fn_method_unlockedvault_create_decoy(uint64_t ptr, uint64_t share, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MEMBER_SAVE_ALLOWED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MEMBER_SAVE_ALLOWED
+int8_t uniffi_vulti_ffi_fn_method_unlockedvault_member_save_allowed(uint64_t ptr, RustBuffer sealed, RustBuffer entries, RustBuffer shared, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MIRROR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MIRROR
 int8_t uniffi_vulti_ffi_fn_method_unlockedvault_mirror(uint64_t ptr, uint64_t vault, uint64_t log, RustBuffer wanted, uint64_t now, RustCallStatus *_Nonnull out_status
@@ -1667,6 +1672,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_setupsession_share_for(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_CREATE_DECOY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_CREATE_DECOY
 uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_MEMBER_SAVE_ALLOWED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_MEMBER_SAVE_ALLOWED
+uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_member_save_allowed(void
     
 );
 #endif

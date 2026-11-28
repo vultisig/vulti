@@ -112,6 +112,9 @@ class MemoryStore : DeviceStore {
     override fun saveMain(vault: ByteArray?) { main = vault }
     override fun loadQuick() = quick
     @Synchronized override fun saveQuick(bytes: ByteArray?) { quick = bytes; quickWrites++ }
+    @Volatile var passkeys: ByteArray? = null
+    override fun loadPasskeys() = passkeys
+    override fun savePasskeys(bytes: ByteArray?) { passkeys = bytes }
     @Synchronized override fun inbox(): Map<String, ByteArray> = items.toMap()
     @Synchronized override fun addInbox(item: ByteArray) { items["item${next++}"] = item }
     @Synchronized override fun removeInbox(id: String) { items.remove(id) }
@@ -158,6 +161,19 @@ fun check(ok: Boolean, what: String) {
 }
 
 fun <T> LinkedBlockingQueue<T>.next(): T = poll(30, TimeUnit.SECONDS) ?: error("timed out waiting")
+
+/** Waits until [value] has stayed the same for [quietMs] (more packages may still be on their way from a second host). */
+fun settled(quietMs: Long = 1_000, timeoutMs: Long = 10_000, value: () -> ByteArray?) {
+    val end = System.currentTimeMillis() + timeoutMs
+    var last = value()
+    var since = System.currentTimeMillis()
+    while (System.currentTimeMillis() < end) {
+        Thread.sleep(100)
+        val now = value()
+        if (!(now contentEquals last)) { last = now; since = System.currentTimeMillis() }
+        else if (System.currentTimeMillis() - since >= quietMs) return
+    }
+}
 
 fun eventually(timeoutMs: Long = 10_000, cond: () -> Boolean): Boolean {
     val end = System.currentTimeMillis() + timeoutMs
@@ -798,7 +814,12 @@ class Proxy(private val target: InetSocketAddress) {
 fun login(host: String, user: String, pw: String, quick: Boolean = true, at: Long = nowSeconds()) =
     Entry(newEntryId(), host, user, pw, "", quick, at.toULong(), at.toULong(), false)
 
-fun same(a: List<Entry>, b: List<Entry>) = a.sortedBy { it.id } == b.sortedBy { it.id }
+fun same(a: List<Entry>, b: List<Entry>) = a.sortedBy { it.id }.map(::comparable) == b.sortedBy { it.id }.map(::comparable)
+
+/** Entries compared by value: a data class compares its ByteArrays (a passkey's) by reference. */
+fun comparable(e: Entry): Any = e.copy(passkey = null) to e.passkey?.let {
+    listOf(it.rpId, hex(it.credentialId), hex(it.userHandle), it.userName, it.userDisplayName, hex(it.privateKey), it.createdAt)
+}
 
 /** Host on [host], guest [guest]; returns both outcomes. */
 fun hostAndJoin(host: Device, guest: Device, vaultName: String = "main"): Pair<Outcome, Outcome> {
@@ -1094,6 +1115,81 @@ fun runAll() {
     check(a.store.inboxCount == 3 && VaultLog.fromBytes(a.stored("main")!!.log).count() == 0uL,
         "all three locked saves are in the inbox; the vault's blob is untouched while locked")
 
+    // ---- passkeys while locked (phone A) ----
+    a.quick.locked() // the stored() check above left an approval unused
+    check(a.vaults.passkeys().isEmpty(), "no passkeys listed with the system yet")
+    check(throws<NotApprovedException> { a.quick.createPasskey("login.shop.example", "bob", byteArrayOf(1, 2, 3), emptyList()) },
+        "saving a passkey needs an approval")
+    a.biometrics()
+    val pkUses = a.key.uses
+    val pk = a.quick.createPasskey("Login.Shop.example", "bob", byteArrayOf(1, 2, 3), emptyList())
+    check(a.key.uses - pkUses == 1 && pk.rpId == "login.shop.example" && pk.privateKey.size == 32,
+        "a new passkey: one approval, one key operation, its rpId lowercased")
+    val listed = a.vaults.passkeys()
+    check(listed.size == 1 && listed[0].credentialId.contentEquals(pk.credentialId) && listed[0].userName == "bob" &&
+        listed[0].userHandle.contentEquals(byteArrayOf(1, 2, 3)) && a.store.passkeys!!.toString(Charsets.UTF_8).let { s ->
+            !s.contains(B64.encode(pk.privateKey)) && !s.contains(hex(pk.privateKey)) },
+        "it is listed with the system at once, without its key")
+    check(a.store.inboxCount == 4, "the passkey waits in the inbox like any locked save")
+    a.biometrics()
+    check(throws<PasskeyExistsException> { a.quick.createPasskey("login.shop.example", "bob", byteArrayOf(1, 2, 3), listOf(pk.credentialId)) } &&
+        a.store.inboxCount == 4 && a.vaults.passkeys().size == 1,
+        "a site that excludes a passkey this device has: refused, nothing saved")
+    check(throws<NotApprovedException> { a.quick.passkeys("login.shop.example", emptyList()) }, "sign-in needs its own approval")
+    a.biometrics()
+    val signIn = a.quick.passkeys("login.shop.example", emptyList())
+    check(signIn.size == 1 && signIn[0].privateKey.contentEquals(pk.privateKey), "sign-in finds it with one approval")
+    a.biometrics()
+    check(a.quick.passkeys("shop.example", emptyList()).isEmpty(), "only for exactly its rpId, not the parent domain")
+    a.biometrics()
+    check(a.quick.passkeys("login.shop.example", listOf(byteArrayOf(9))).isEmpty(), "not when the site allows other ids only")
+    a.biometrics()
+    check(a.quick.lookup("login.shop.example").map { it.password } == listOf("sh0p2"),
+        "fill on the same site gets the password only, never the passkey as an empty login")
+    val assertion = passkeyAssert(signIn[0], ByteArray(32))
+    check(assertion.userHandle.contentEquals(byteArrayOf(1, 2, 3)) && assertion.signature.isNotEmpty(), "the found passkey signs")
+
+    // ---- what a browser sends through Credential Manager (WebAuthn.kt) ----
+    check(WebAuthn.rpMatchesOrigin("shop.example", "https://login.shop.example") &&
+        WebAuthn.rpMatchesOrigin("login.shop.example", "https://login.shop.example:443") &&
+        !WebAuthn.rpMatchesOrigin("login.shop.example", "https://shop.example") &&
+        !WebAuthn.rpMatchesOrigin("shop.example", "https://evilshop.example") &&
+        !WebAuthn.rpMatchesOrigin("shop.example", "http://shop.example") &&
+        !WebAuthn.rpMatchesOrigin("co.uk", "https://bank.co.uk") &&
+        !WebAuthn.rpMatchesOrigin("other.example", "https://shop.example"),
+        "a site's passkey only for its own https origin or a subdomain, never a public suffix")
+    val createJson = """{"rp":{"id":"Shop.Example","name":"Shop"},"user":{"id":"${WebAuthn.b64url(byteArrayOf(7, 8))}","name":"bob@shop","displayName":"Bob"},
+        "challenge":"${WebAuthn.b64url(byteArrayOf(1, 2, 3, 4))}","pubKeyCredParams":[{"type":"public-key","alg":-8},{"type":"public-key","alg":-7}],
+        "excludeCredentials":[{"type":"public-key","id":"${WebAuthn.b64url(pk.credentialId)}"}]}"""
+    val cr = WebAuthn.parseCreate(createJson, "https://shop.example")
+    check(cr.rpId == "shop.example" && cr.userHandle.contentEquals(byteArrayOf(7, 8)) && cr.userName == "bob@shop" && cr.es256 &&
+        cr.challenge.contentEquals(byteArrayOf(1, 2, 3, 4)) && cr.excluded.single().contentEquals(pk.credentialId),
+        "create(): rpId, user, challenge, ES256 and the excluded ids are read")
+    check(!WebAuthn.parseCreate(createJson.replace("\"alg\":-7", "\"alg\":-257"), "https://shop.example").es256 &&
+        WebAuthn.parseCreate(createJson.replace("\"rp\":{\"id\":\"Shop.Example\",", "\"rp\":{"), "https://www.shop.example").rpId == "www.shop.example",
+        "create(): a site without ES256 is refused; no rp id means the origin's host")
+    val getJson = """{"rpId":"login.shop.example","challenge":"${WebAuthn.b64url(byteArrayOf(5))}","allowCredentials":[{"type":"public-key","id":"${WebAuthn.b64url(pk.credentialId)}"}]}"""
+    val gr = WebAuthn.parseGet(getJson, "https://login.shop.example")
+    check(gr.rpId == "login.shop.example" && gr.allow.single().contentEquals(pk.credentialId) && WebAuthn.rpIdOf(getJson) == "login.shop.example" &&
+        WebAuthn.allowOf(getJson).size == 1 && WebAuthn.rpIdOf("not json") == null, "get(): rpId, challenge and allowed ids are read")
+    val (cdj, hash) = WebAuthn.clientData("webauthn.get", gr.challenge, "https://login.shop.example", null)
+    val cd = Json.parseObject(cdj.toString(Charsets.UTF_8))
+    check(cd["type"] == "webauthn.get" && cd["origin"] == "https://login.shop.example" && cd["challenge"] == WebAuthn.b64url(byteArrayOf(5)) &&
+        hash.contentEquals(java.security.MessageDigest.getInstance("SHA-256").digest(cdj)) &&
+        WebAuthn.clientData("webauthn.get", gr.challenge, "https://x.example", ByteArray(32) { 3 }).second.contentEquals(ByteArray(32) { 3 }),
+        "clientDataJSON for the origin; the browser's own hash is signed when it sends one")
+    val aj = Json.parseObject(WebAuthn.assertionJson(passkeyAssert(signIn[0], hash), cdj))
+    val ar = aj["response"] as Map<*, *>
+    check(aj["id"] == WebAuthn.b64url(pk.credentialId) && aj["type"] == "public-key" &&
+        WebAuthn.unb64url(ar["userHandle"] as String).contentEquals(byteArrayOf(1, 2, 3)) &&
+        WebAuthn.unb64url(ar["authenticatorData"] as String).size == 37,
+        "get() answer: the credential id, user handle and authenticator data, base64url")
+    val rj = Json.parseObject(WebAuthn.registrationJson(passkeyRegister(signIn[0], hash), cdj))
+    val rr = rj["response"] as Map<*, *>
+    check((rr["publicKeyAlgorithm"] as Number).toInt() == -7 && WebAuthn.unb64url(rr["publicKey"] as String).size == 91 &&
+        (rr["attestationObject"] as String).isNotEmpty() && !(rr["publicKey"] as String).contains('='),
+        "create() answer: an ES256 public key (SPKI) and the attestation object")
+
     // ---- engine as host (A) with engine as guest (B) ----
     val (hA, gB) = hostAndJoin(a, b) // a phone host asks for biometrics before showing the QR
     check(splitQr(a.qr!!).vaultName == "main", "phone host: the QR it shows carries the vault name")
@@ -1108,6 +1204,10 @@ fun runAll() {
     check(pending?.host == "bank.com" && pending.username == "alice.b" && pending.editOf == "alice" && pending.notes == "pin 4321",
         "pending save shows site, the new username, the old one and the notes")
     check(eventually { !a.quick.isDirty } && a.quick.rebuilds >= 1, "host rebuilt its quick store under the approval it gave for Unlock")
+    check(a.entries().count { it.passkey != null } == 1 && a.entries().first { it.passkey != null }.let { it.password.isEmpty() && it.host == "login.shop.example" },
+        "unlock added the locked passkey as its own entry, with no password")
+    check(a.vaults.passkeys().map { it.credentialId.toList() } == listOf(pk.credentialId.toList()),
+        "the rebuild lists the vault's passkeys with the system")
     if (pending != null) a.vault!!.resolve(pending, SaveResolution.Update(updateTarget(pending.matches)!!))
     check(eventually { b.entries().any { it.id == bank.id && it.password == "locked-pw" && it.username == "alice.b" && it.notes == "pin 4321" && it.editOf == null } } &&
         a.vault!!.contents.pending.isEmpty(),
@@ -1443,7 +1543,7 @@ fun decoyTest(net: LocalNet, hub: TestHub, a: Device, b: Device, bankId: String)
     val shown = a.vault!!.add("news.example", "reader", "n3ws", "harmless")
     check(eventually { b.entry(shown.id) != null } && decoyShows(hub, a)!!.isEmpty(), "decoy: a new login is not in the decoy until it is chosen")
     val listBefore = a.entries()
-    check(a.vault!!.setInDecoy(a.entry(shown.id)!!, true) && a.vault!!.decoyIds() == setOf(shown.id) && a.entries() == listBefore,
+    check(a.vault!!.setInDecoy(a.entry(shown.id)!!, true) && a.vault!!.decoyIds() == setOf(shown.id) && a.entries().map(::comparable) == listBefore.map(::comparable),
         "decoy: Add to decoy marks the entry; the list itself is unchanged")
     val copyA = decoyShows(hub, a)!!.singleOrNull()
     check(copyA != null && copyA.id == shown.id && copyA.host == "news.example" && copyA.username == "reader" && copyA.password == "n3ws" &&
@@ -1921,6 +2021,27 @@ fun addDeviceTest(net: LocalNet) {
     val (h2, g2) = hostAndJoin(a, newPhone, "not the name")
     check(a.adopt(h2) && newPhone.adopt(g2) && a.vault!!.isDecoy && newPhone.vault!!.isDecoy, "add device: the decoy vault opens with the new phone too ($h2 / $g2)")
     a.lock(); newPhone.lock()
+
+    // ---- Tailscale: addresses learned during an unlock ----
+    check(Tailnet.isTailnet("100.64.0.1") && Tailnet.isTailnet("100.127.255.254") && !Tailnet.isTailnet("100.128.0.1") &&
+        !Tailnet.isTailnet("192.168.1.2") && Tailnet.isTailnet("fd7a:115c:a1e0::1") && !Tailnet.isTailnet("fd00::1") &&
+        !Tailnet.isTailnet("example.com"), "tailscale: only Tailscale's address ranges count")
+    check(Tailnet.parse(listOf("100.64.0.1", "10.0.0.1", 5, "100.64.0.1", "100.64.0.2", "100.64.0.3", "100.64.0.4", "100.64.0.5")) ==
+        listOf("100.64.0.1", "100.64.0.2", "100.64.0.3", "100.64.0.4"), "tailscale: received addresses are Tailscale only, no repeats, at most 4")
+    check(a.stored("main")!!.addrs.isEmpty(), "tailscale: without it no addresses are kept")
+    Tailnet.testAddresses = listOf("100.100.1.2", "fd7a:115c:a1e0::12")
+    val (t1, u1) = hostAndJoin(a, newPhone)
+    check(a.adopt(t1) && newPhone.adopt(u1), "tailscale: the phones unlock together ($t1 / $u1)")
+    a.lock(); newPhone.lock()
+    Tailnet.testAddresses = null
+    val want = listOf("100.100.1.2", "fd7a:115c:a1e0::12")
+    check(eventually { a.stored("main")!!.addrs[3] == want && newPhone.stored("main")!!.addrs[2] == want },
+        "tailscale: each keeps the other's addresses, inside the slot")
+    val (t2, u2) = hostAndJoin(a, newPhone)
+    check(a.adopt(t2) && newPhone.adopt(u2), "tailscale: and again without Tailscale")
+    a.lock(); newPhone.lock()
+    check(a.stored("main")!!.addrs[3] == want && Tailnet.hubs(want, "x").all { it.address.port == Tailnet.PORT },
+        "tailscale: the known addresses stay, tried on port ${Tailnet.PORT}")
 
     // ---- the lost phone can no longer unlock ----
     check(lostPhone.stored("main")!!.share.contentEquals(lostState.share) && KeyShare.fromBytes(lostState.share).epoch() == epoch,
@@ -2483,6 +2604,32 @@ fun shareTest(net: LocalNet) {
     o.biometrics()
     o.quick.saveLocked("mine2.example", "me", "m2")
     check(o.store.inboxCount == inboxBefore + 1 && o.vaults.sharedSaves().isEmpty(), "share: Add goes to its own vault, not to the owner")
+    // Get says which results are shared; Add can choose the shared logins; an Edit of a shared login goes to the owner.
+    o.biometrics()
+    val oFound = o.quick.find(sharedHost)
+    o.biometrics()
+    check(oFound.isNotEmpty() && oFound.all { it.shared } && o.quick.find("mine.example").none { it.shared },
+        "share: Get marks the results that are shared")
+    val sharedLogin = a.entries().first { it.host == sharedHost && it.id in a.vault!!.sharedIds() }
+    val unshared = a.entries().first { it.id !in a.vault!!.sharedIds() && it.password.isNotEmpty() && it.file == null && siteKey(it.host) != null }
+    o.biometrics()
+    o.quick.saveLocked("toowner.example", "me", "t1", toShared = true)
+    o.biometrics()
+    o.quick.saveLocked(sharedHost, sharedLogin.username, "edited-by-o", editOf = sharedLogin.username, toShared = true)
+    o.biometrics()
+    // Not shared with it, so it can't see it; a save naming it anyway is dropped by the owner.
+    o.quick.saveLocked(unshared.host, unshared.username, "sneaky", editOf = unshared.username, toShared = true)
+    check(o.vaults.sharedSaves().size == 3 && o.store.inboxCount == inboxBefore + 4, "share: Save to shared and a shared Edit go to the owner, not its own vault")
+    val pendingBefore = a.vault!!.contents.pending.size
+    val (hO3, gO3, _) = shareWith(a, o, answer = null)
+    check(hO3 is Outcome.SharedWith && gO3 is Outcome.SharedBy && o.vaults.sharedSaves().isEmpty() &&
+        eventually { a.entries().any { it.host == "toowner.example" && it.id in a.vault!!.sharedIds() } },
+        "share: the owner takes in the member's new login, shared at once ($hO3 / $gO3)")
+    val pend = a.vault!!.contents.pending
+    check(pend.size == pendingBefore + 1 && pend.any { it.host == sharedHost && it.password == "edited-by-o" && it.editOf == sharedLogin.username } &&
+        pend.none { it.password == "sneaky" } && a.entries().first { it.id == unshared.id }.password == unshared.password,
+        "share: the member's Edit of a shared login is a pending save; one naming a login not shared is dropped")
+    a.vault!!.contents.pending.filter { it.password == "edited-by-o" }.forEach { a.vault!!.resolve(it, SaveResolution.Reject) }
     o.biometrics()
     val oSites = o.quick.sharedSites()
     check(oSites != null && sharedHost in oSites && "mine.example" !in oSites, "share: the unlocked vault lists the shared sites only (${oSites?.size} sites)")
@@ -2554,10 +2701,11 @@ fun autoSyncTest(net: LocalNet) {
     val added2 = a.vault!!.edit(a.entry(added.id)!!, "added.example", "n", "n3wer", "", true)
     check(eventually { c.store.devicePackage != null && !c.store.devicePackage!!.contentEquals(before) },
         "auto: a change on the unlocked pair sends the locked phone a new package while connected")
+    settled { c.store.devicePackage } // both unlocked phones send one
     c.biometrics()
     val got = c.quick.lookup("added.example")
     check(got.map { it.password } == listOf(added2.password) && c.store.devicePackage == null && c.vaults.deviceSeq() > 0,
-        "auto: C's next Get opens the package, rebuilds the quick store before the lookup and deletes it (${got.map { it.password }})")
+        "auto: C's next Get opens the package, rebuilds the quick store before the lookup and deletes it (${got.map { it.password }}, waiting ${c.store.devicePackage != null}, seq ${c.vaults.deviceSeq()})")
     c.biometrics()
     check(c.quick.lookup("locked.example").map { it.password } == listOf("l0cked") && run { c.biometrics(); c.quick.lookup("kept.example").size == 1 },
         "auto: and finds everything the vault holds, its own locked save included")
@@ -2598,9 +2746,11 @@ fun autoSyncTest(net: LocalNet) {
     val updates = m.memberUpdated
     a.vault!!.setShared(a.entry(added.id)!!, true)
     check(eventually { m.memberUpdated > updates && m.store.waitingShare != null }, "auto: a change to what is shared reaches M while connected, stored sealed")
+    settled { m.store.waitingShare } // both owner phones send one
     m.biometrics()
-    check(m.quick.lookup("added.example").map { it.password } == listOf(added2.password) && m.store.waitingShare == null,
-        "auto: M's next Get opens the waiting package first and finds the newly shared login")
+    val gotM = m.quick.lookup("added.example").map { it.password }
+    check(gotM == listOf(added2.password) && m.store.waitingShare == null,
+        "auto: M's next Get opens the waiting package first and finds the newly shared login ($gotM, waiting ${m.store.waitingShare != null})")
     val memberId = m.vaults.membership()!!.member
     check(eventually { a.vault!!.sharedState().members.first { it.id == memberId }.let { it.lastSeen > 0u && it.synced == a.vault!!.currentSharedDigest() } },
         "auto: the owner records Last connected and Up to date, as for a scan")

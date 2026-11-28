@@ -135,7 +135,7 @@ class DemoActivity : ComponentActivity(), Detached {
             stack.clear(); stack.addLast(Screen.Home())
             show(Screen.AddLocked(login.site, login.username, login.password, edit = true, totp = login.totp, notes = login.notes))
         }
-        override fun saveLocked(site: String, username: String, password: String, notes: String, error: (String) -> Unit) {
+        override fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?, error: (String) -> Unit) {
             if (!site.contains('.')) return error("Not a site")
             val from = state.sharedBy
             stack.clear(); show(Screen.Home(note = if (from != null) "Saved. Scan $from's code to send it." else "Saved. Joins the vault at next unlock."))

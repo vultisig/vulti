@@ -55,6 +55,7 @@ import com.vulti.engine.getQuery
 import uniffi.vulti_ffi.Credential
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.FoundLogin
+import uniffi.vulti_ffi.PasskeyIdentity
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.SessionPurpose
@@ -89,10 +90,12 @@ sealed class Screen {
     data class Home(val found: Found? = null, val notFound: String? = null, val note: String? = null) : Screen()
     /**
      * Locked Add, or with [edit] a locked Edit of a found login: username,
-     * password and notes can change; [totp] is kept.
+     * password and notes can change; [totp] is kept. [shared]: an Edit of a
+     * login from the shared logins, which goes to their owner.
      */
     data class AddLocked(val site: String = "", val username: String = "", val password: String = "",
-                         val edit: Boolean = false, val totp: Totp? = null, val notes: String = "") : Screen()
+                         val edit: Boolean = false, val totp: Totp? = null, val notes: String = "",
+                         val shared: Boolean = false) : Screen()
     // Unlocked
     object VaultList : Screen()
     /** [note]: one line under a file's buttons ("No preview. Use Export"). */
@@ -309,6 +312,19 @@ class Controller private constructor(context: Context) {
     fun hasOwnVault(): Boolean = try { vaults.hasMain() } catch (e: Exception) { false }
 
     val isUnlocked get() = vault != null
+
+    /** The main vault's passkeys as the system lists them (no key needed). */
+    fun passkeyList(): List<PasskeyIdentity> = try { vaults.passkeys() } catch (e: Exception) { emptyList() }
+
+    /**
+     * Where a new passkey goes besides the quick store: straight into the main
+     * vault while it is the one unlocked here, otherwise (null) its inbox.
+     */
+    fun passkeyTarget(): ((Entry) -> Unit)? {
+        val v = vault ?: return null
+        if (!v.ready || v.isDecoy || !vaults.isMain(v.vaultBytes)) return null
+        return { v.addAll(listOf(it)) }
+    }
 
     /** There is no "No vault" screen: the phone cannot know, so it always starts on the locked home. */
     private fun base(): Screen = if (vault != null) Screen.VaultList else Screen.Home()
@@ -1148,28 +1164,35 @@ class Controller private constructor(context: Context) {
     }
 
     fun openAddLocked(site: String = "", username: String = "", password: String = "",
-                      edit: Boolean = false, totp: Totp? = null, notes: String = "") {
+                      edit: Boolean = false, totp: Totp? = null, notes: String = "", shared: Boolean = false) {
         stack.clear()
         stack.addLast(Screen.Home())
-        show(Screen.AddLocked(site, username, password, edit, totp, notes))
+        show(Screen.AddLocked(site, username, password, edit, totp, notes, shared))
     }
 
-    /** Locked Add: into the main vault's inbox plus this device's quick store. One approval. */
-    fun saveLocked(site: String, username: String, password: String, notes: String, error: (String) -> Unit) {
+    /**
+     * Locked Add: into the main vault's inbox plus this device's quick store.
+     * One approval. [toShared]: Add's "Save to" choice on a device with its
+     * own vault and shared logins (null: its own vault if it has one). An
+     * Edit goes where the login came from.
+     */
+    fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?,
+                   error: (String) -> Unit) {
         val host = siteToHost(site) ?: return error("Not a site")
         if (password.isEmpty()) return error("Password needed")
         val form = screen as? Screen.AddLocked
         val edit = form?.edit == true
-        // No vault of its own: the save goes to the shared logins' owner.
-        val owner = if (hasOwnVault()) null else sharedBy()
+        val shared = if (edit) form?.shared == true else (toShared ?: !hasOwnVault())
+        // Into the shared logins: the save goes to their owner.
+        val owner = if (shared) sharedBy() else null
         val u = ui ?: return
         u.authenticate("Save $host") { ok ->
             if (!ok) return@authenticate
             quick.approved()
             io.execute {
                 try {
-                    if (edit) quick.saveLocked(host, username, password, form?.totp, notes, editOf = form?.username)
-                    else quick.saveLocked(host, username, password, notes = notes)
+                    if (edit) quick.saveLocked(host, username, password, form?.totp, notes, editOf = form?.username, toShared = shared)
+                    else quick.saveLocked(host, username, password, notes = notes, toShared = shared)
                     // A member's saves reach the owner with its next scan of the owner's code.
                     val note = if (owner != null) "Saved. Scan $owner's code to send it."
                         else if (edit) "Saved. Approve it at next unlock." else "Saved. Joins the vault at next unlock."

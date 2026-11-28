@@ -71,7 +71,7 @@ final class UnlockedDevice: @unchecked Sendable {
         device.firstContents = outcome == nil
         await session.setOnContents { [weak device] c, missing in device?.contentsChanged(c, missing) }
         if let outcome {
-            store?.saveName(outcome.peerName, for: outcome.peerId, in: stored)
+            store?.remember(name: outcome.peerName, addrs: outcome.peerAddrs, for: outcome.peerId, in: stored)
             device.attachLink(channel: outcome.channel, peerId: outcome.peerId, peerName: outcome.peerName,
                               timing: linkTiming, emit: false)
         }

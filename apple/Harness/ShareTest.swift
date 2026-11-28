@@ -179,7 +179,16 @@ enum ShareTest {
                                      main: m1.store.main)
         try await m1.quick.lockedAdd(EntryList.new(site: "share-a.example", username: "ann", password: "member-changed"),
                                      main: m1.store.main)
-        check(m1.store.member.queuedSaves().count == 2, "the member's Adds wait in its inbox")
+        // A save naming a login that is not shared with it (it can't see one, but a save can say anything).
+        let before = await owner.session.contents
+        let unshared = before.entries.first {
+            !ShareOps.state(before).ids.contains($0.id) && !$0.password.isEmpty && $0.file == nil && $0.passkey == nil
+                && Sites.lookupHost($0.host) != nil && !$0.id.hasPrefix("vulti-")
+        }!
+        var sneaky = EntryList.new(site: unshared.host, username: unshared.username, password: "sneaky")
+        sneaky.editOf = unshared.username
+        try await m1.quick.lockedAdd(sneaky, main: m1.store.main)
+        check(m1.store.member.queuedSaves().count == 3, "the member's Adds wait in its inbox")
         check(try await found(m1, "member-new.example").count == 1, "and Get finds them on the member at once")
         check(!(await owner.session.contents.entries.contains { $0.host == "member-new.example" }),
               "the owner has nothing before the member scans")
@@ -193,6 +202,9 @@ enum ShareTest {
         check(after.pending.contains { $0.host == "share-a.example" && $0.password == "member-changed" }
               && after.entries.first { $0.id == ea.id }?.password == "a-pw",
               "a change to an existing login is a pending save")
+        check(!after.pending.contains { $0.password == "sneaky" }
+              && after.entries.first { $0.id == unshared.id }?.password == unshared.password,
+              "a save that would change a login that is not shared is dropped")
         check(m1.store.member.queuedSaves().isEmpty, "delivered saves leave the member's inbox")
         check(await settled(pair), "the owner's other device gets them too")
         check(try await found(m1, "member-new.example").count == 1, "the member still Gets its login, now from the package")
@@ -505,6 +517,17 @@ enum ShareTest {
         check(try both.store.member.queuedSaves().isEmpty && (FileManager.default.contentsOfDirectory(
                 atPath: both.store.main.inboxURL.path).count) == 2,
               "Add goes to its own vault, not to the owner")
+        check(bothShared.allSatisfy(\.shared) && !bothMine.contains { $0.shared }, "Get marks the results that are shared")
+        try await both.quick.lockedAdd(EntryList.new(site: "for-owner.example", username: "me", password: "fo"),
+                                       main: both.store.main, toShared: true)
+        var bothEdit = EntryList.new(site: bothShared[0].site, username: bothShared[0].username, password: "edited")
+        bothEdit.editOf = bothShared[0].username
+        try await both.quick.lockedAdd(bothEdit, main: both.store.main, toShared: true)
+        check(try both.store.member.queuedSaves().count == 2 && (FileManager.default.contentsOfDirectory(
+                atPath: both.store.main.inboxURL.path).count) == 2,
+              "Save to shared, and an Edit of a shared login, go to the owner")
+        let forOwner = try await found(both, "for-owner.example")
+        check(forOwner.count == 1 && forOwner[0].shared, "Get finds the login saved to the shared ones, as shared")
         let sites = try MemberOps.sites(member: both.store.member, key: both.key.provider(AuthGrant(context: nil)))
         check(sites == ["decoy-share.example"], "the unlocked vault lists the shared sites only: \(sites ?? [])")
         both.store.member.leave()

@@ -931,6 +931,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_method_unlockedvault_member_save_allowed(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_mirror(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_open_decoy(
@@ -1148,6 +1150,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_create_decoy(`ptr`: Long,`share`: Long,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_vulti_ffi_fn_method_unlockedvault_member_save_allowed(`ptr`: Long,`sealed`: RustBuffer.ByValue,`entries`: RustBuffer.ByValue,`shared`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_mirror(`ptr`: Long,`vault`: Long,`log`: Long,`wanted`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_open_decoy(`ptr`: Long,`decoy`: Long,uniffi_out_err: Pointer, 
@@ -1629,6 +1633,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy() and 0xFFFF) != 12240) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_member_save_allowed() and 0xFFFF) != 49446) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() and 0xFFFF) != 35701) {
@@ -5469,6 +5476,15 @@ public interface UnlockedVaultInterface {
     fun `createDecoy`(`share`: KeyShare): Vault
     
     /**
+     * Whether the owner takes in one of a member's saves (APP-PROTOCOL.md
+     * "The owner taking in a member's saves"): a new login, or a change to
+     * a login that is shared. A save that would change a login that is not
+     * shared, or one that does not open, is dropped. `entries`: the vault's
+     * entries now (`VaultContents.entries`).
+     */
+    fun `memberSaveAllowed`(`sealed`: kotlin.ByteArray, `entries`: List<Entry>, `shared`: SharedState): kotlin.Boolean
+    
+    /**
      * Call on the DECOY vault's session (from `open_decoy`), with the decoy
      * vault and its log: makes the decoy hold exactly `wanted` (the real
      * vault's entries chosen for it), adding, updating and deleting as
@@ -5636,6 +5652,29 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
         it,
         
         FfiConverterTypeKeyShare.lower(`share`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Whether the owner takes in one of a member's saves (APP-PROTOCOL.md
+     * "The owner taking in a member's saves"): a new login, or a change to
+     * a login that is shared. A save that would change a login that is not
+     * shared, or one that does not open, is dropped. `entries`: the vault's
+     * entries now (`VaultContents.entries`).
+     */override fun `memberSaveAllowed`(`sealed`: kotlin.ByteArray, `entries`: List<Entry>, `shared`: SharedState): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_unlockedvault_member_save_allowed(
+        it,
+        
+        FfiConverterByteArray.lower(`sealed`),
+        FfiConverterSequenceTypeEntry.lower(`entries`),
+        FfiConverterTypeSharedState.lower(`shared`),_status)
 }
     }
     )
@@ -7478,6 +7517,13 @@ data class FoundLogin (
      * The login's notes.
      */
     var `notes`: kotlin.String = "" 
+    , 
+    /**
+     * From the logins someone shared with this device, not its own vault:
+     * set by the app, which knows which store it searched. A locked Edit of
+     * a shared login goes to the owner.
+     */
+    var `shared`: kotlin.Boolean = false 
     
 ){
     
@@ -7500,6 +7546,7 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterOptionalTypeTotp.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -7509,7 +7556,8 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterString.allocationSize(value.`password`) +
             FfiConverterOptionalTypeTotp.allocationSize(value.`totp`) +
             FfiConverterOptionalString.allocationSize(value.`file`) +
-            FfiConverterString.allocationSize(value.`notes`)
+            FfiConverterString.allocationSize(value.`notes`) +
+            FfiConverterBoolean.allocationSize(value.`shared`)
     )
 
     override fun write(value: FoundLogin, buf: ByteBuffer) {
@@ -7519,6 +7567,7 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterOptionalTypeTotp.write(value.`totp`, buf)
             FfiConverterOptionalString.write(value.`file`, buf)
             FfiConverterString.write(value.`notes`, buf)
+            FfiConverterBoolean.write(value.`shared`, buf)
     }
 }
 

@@ -1039,7 +1039,9 @@ and merged like any entry field.
   device's quick store and is sealed as a proposal. At reconcile a passkey
   proposal always becomes a new entry (like a file); one that also carries a
   password or `edit_of` is dropped, so a locked device cannot use a passkey
-  to change an existing login.
+  to change an existing login. Nor is a passkey's entry the target of a
+  locked password save: a new password for the same site and username is a
+  new login, not a pending change to the passkey.
 - **Visibility**: unlike passwords, passkeys are listed with the system
   (`identities`: rpId, credential id, user handle and user name of every
   live quick passkey; never the key) so the platform offers Vulti when a
@@ -1062,7 +1064,27 @@ vault. Password fill and Get never see a passkey (`find` and the FFI's
 `get` return logins only). In the vault a passkey entry shows its site and
 account, has no Edit (both are the site's) and is not shareable.
 
-Not built yet: Android Credential Manager, the extension route, sharing
+**Android** (Android 14+; `app/Passkeys.kt`, `engine/WebAuthn.kt`,
+`QuickTier.createPasskey` / `passkeys`): a Credential Manager provider,
+passkeys only (passwords stay with autofill, unlisted), with no Play
+services. Browsers only: the caller's origin comes from
+`CallingAppInfo.getOrigin` against `res/raw/privileged_browsers.json`
+(Vanadium, Chrome, Chrome Beta, Firefox and Brave, fingerprints from
+Google's privileged-apps list), and the rpId must be that https origin's
+host or a parent of it within the same site. An app calling for its own
+passkeys is refused, as with Fill. The system's sign-in sheet is answered
+before any approval from `passkeys.json` beside the quick store (the
+identities, never a key), written at every rebuild, added to at a locked
+save and removed with the main vault. Picking one opens `PasskeyActivity`:
+one biometric check, one quick-store operation, the assertion. Saving is
+one check: the excluded ids are checked, then the passkey goes into the
+quick store and the inbox, or straight into the main vault when it is the
+one unlocked here. The browser's `clientDataHash` is signed when it sends
+one; otherwise `clientDataJSON` is built for the verified origin. The vault
+list marks a passkey's entry "Passkey"; its detail has no Edit and no
+Shared switch.
+
+Not built yet: the extension route, sharing
 passkeys (share packages leave them out), and importing passkeys from
 Credential Exchange. Not yet tried against a real site on a device.
 

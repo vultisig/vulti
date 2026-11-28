@@ -27,47 +27,87 @@ final class HostServer: @unchecked Sendable {
         func cancel() { result.fail(ProtocolError.cancelled) }
     }
 
-    private let listener: NWListener
+    private var listener: NWListener
     private let lock = NSLock()
     private var offers: [String: Offer] = [:]
     private let queue = DispatchQueue(label: "vulti.host")
+    private let bonjourName: String?
+    /// An app's host (Bonjour on, any port asked for) tries `Tailnet.port`
+    /// first, so devices that know its Tailscale address can reach it.
+    private let wantsFixed: Bool
+    private var holdsFixed = false
+    /// One host in this process holds the fixed port at a time.
+    private static let fixedLock = NSLock()
+    nonisolated(unsafe) private static var fixedInUse = false
 
     /// `bonjourName` nil = no Bonjour (loopback tests); "" = system device name.
     init(bonjourName: String?, port: NWEndpoint.Port = .any, loopbackOnly: Bool = false) throws {
-        let params = NWParameters.tcp
-        params.allowLocalEndpointReuse = true
+        self.bonjourName = bonjourName
+        wantsFixed = !loopbackOnly && port == .any && bonjourName != nil
         if loopbackOnly {
+            let params = NWParameters.tcp
+            params.allowLocalEndpointReuse = true
             params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: port)
             listener = try NWListener(using: params)
         } else {
-            listener = try NWListener(using: params, on: port)
+            listener = try Self.listener(on: port, bonjourName: bonjourName)
         }
+    }
+
+    private static func listener(on port: NWEndpoint.Port, bonjourName: String?) throws -> NWListener {
+        let params = NWParameters.tcp
+        params.allowLocalEndpointReuse = true
+        let l = try NWListener(using: params, on: port)
         if let bonjourName {
-            listener.service = NWListener.Service(name: bonjourName.isEmpty ? nil : bonjourName,
-                                                  type: Wire.serviceType)
+            l.service = NWListener.Service(name: bonjourName.isEmpty ? nil : bonjourName, type: Wire.serviceType)
         }
+        return l
     }
 
     /// Starts listening; returns the bound port.
     func start() async throws -> UInt16 {
+        if wantsFixed, Self.fixedLock.withLock({ Self.fixedInUse ? false : { Self.fixedInUse = true; return true }() }) {
+            do {
+                let fixed = try Self.listener(on: NWEndpoint.Port(rawValue: Tailnet.port)!, bonjourName: bonjourName)
+                listener = fixed
+                let p = try await run(fixed, timeout: 3, failOnWaiting: true)
+                holdsFixed = true
+                return p
+            } catch {
+                // Taken by another app or account: any port, Bonjour only.
+                Log.net("fixed port: \(error)")
+                listener.cancel()
+                Self.fixedLock.withLock { Self.fixedInUse = false }
+                listener = try Self.listener(on: .any, bonjourName: bonjourName)
+            }
+        }
+        return try await run(listener, timeout: 10, failOnWaiting: false)
+    }
+
+    private func run(_ l: NWListener, timeout: Double, failOnWaiting: Bool) async throws -> UInt16 {
         let ready = OneShot<UInt16>()
-        listener.stateUpdateHandler = { [listener] state in
+        l.stateUpdateHandler = { [l] state in
             switch state {
-            case .ready: ready.resolve(listener.port?.rawValue ?? 0)
+            case .ready: ready.resolve(l.port?.rawValue ?? 0)
             case .failed(let e): Log.net("listener failed: \(e)"); ready.fail(e)
+            case .waiting(let e) where failOnWaiting: Log.net("listener waiting: \(e)"); ready.fail(e)
             default: break
             }
         }
-        listener.serviceRegistrationUpdateHandler = { change in
+        l.serviceRegistrationUpdateHandler = { change in
             if case .add(let ep) = change { Log.net("advertising \(ep)") }
         }
-        listener.newConnectionHandler = { [weak self] c in self?.handle(c) }
-        listener.start(queue: queue)
-        return try await withTimeout(10) { try await ready.wait() }
+        l.newConnectionHandler = { [weak self] c in self?.handle(c) }
+        l.start(queue: queue)
+        return try await withTimeout(timeout) { try await ready.wait() }
     }
 
     func stop() {
         listener.cancel()
+        if holdsFixed {
+            holdsFixed = false
+            Self.fixedLock.withLock { Self.fixedInUse = false }
+        }
         lock.lock(); let all = offers.values; offers = [:]; lock.unlock()
         all.forEach { $0.cancel() }
     }
