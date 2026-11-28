@@ -40,7 +40,7 @@ the `UiState` / `Actions` the screens use, `Export.kt` for Settings, Backup and 
 (state machine), `Keys`
 (AndroidKeyStore: identity, quick key), `FileStore`,
 `NsdHubFinder` / `NsdAdvertiser` (`_vulti._tcp`), `QrScanner` (CameraX +
-ZXing), `Biometrics`, `Autofill` + `FillActivity`, `VultiApp` (background
+ZXing), `Biometrics`, `Autofill` + `FillActivity`, `ShareActivity` (Vulti in the share sheet), `VultiApp` (background
 lock, clipboard clear, save hand-off), `Preview` (Open: images, text and PDF
 shown from memory), `PhotoCamera` (+ Take Photo: CameraX capture into
 memory), `PhotoPrep` (a photo decoded, turned upright, scaled to 4096 px at
@@ -425,6 +425,17 @@ services → "Autofill using another service" and restart the browser.
   app process; only a one-time token is in the Intent.
 - Fill and a locked Save use the main vault. On a phone without one, Fill is
   not offered and a locked Save does nothing.
+
+## Share sheet
+
+`ShareActivity` takes text shared to Vulti (`ACTION_SEND`, `text/plain`) and
+uses the first https or http address in it. It shows the site with **Get**
+(biometrics, one lookup for exactly that site as Fill does it, then the
+login with Copy for username, password and one-time code; a copy is marked
+sensitive and cleared after a minute) and **New login** (the app's Add form
+with the site and, as the login page, the shared address without its query
+or fragment). The window is `FLAG_SECURE` in release builds. Not yet run on
+a device.
 
 ## Troubleshooting
 

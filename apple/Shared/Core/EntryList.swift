@@ -108,18 +108,31 @@ enum EntryList {
     }
 
     /// A new entry from the + form (or a locked Add): new id, added now.
+    /// `loginPage`: an address the user gave (typed, shared, a CSV row's
+    /// URL); kept only as far as `loginPage(_:site:)` keeps it.
     static func new(site: String, username: String, password: String, notes: String = "",
-                    quick: Bool = true, totp: Totp? = nil, now: UInt64 = VaultOps.now()) -> Entry {
-        Entry(id: VaultOps.newId(), host: Sites.clean(site), username: username.trimmingCharacters(in: .whitespaces),
-              password: password, notes: notes, quick: quick, createdAt: now, updatedAt: now, deleted: false, totp: totp)
+                    quick: Bool = true, totp: Totp? = nil, loginPage: String = "", now: UInt64 = VaultOps.now()) -> Entry {
+        let host = Sites.clean(site)
+        return Entry(id: VaultOps.newId(), host: host, username: username.trimmingCharacters(in: .whitespaces),
+                     password: password, notes: notes, quick: quick, createdAt: now, updatedAt: now, deleted: false, totp: totp,
+                     loginUrl: Self.loginPage(loginPage, site: host))
+    }
+
+    /// The login page stored for what the user gave: scheme, host and path
+    /// (the core's `normalizeLoginUrl`). nil: nothing to store.
+    static func loginPage(_ address: String, site: String) -> String? {
+        normalizeLoginUrl(address: address, site: Sites.clean(site))
     }
 
     /// An edit keeps `id` and `createdAt`. A changed password goes into
     /// the login's password history (`withPasswordHistory`).
+    /// `loginPage`: what the form's Login page field holds; nil leaves the
+    /// login page as it is.
     static func edited(_ e: Entry, site: String, username: String, password: String, notes: String, quick: Bool,
-                       totp: Totp? = nil, now: UInt64 = VaultOps.now()) -> Entry {
+                       totp: Totp? = nil, loginPage: String? = nil, now: UInt64 = VaultOps.now()) -> Entry {
         var x = e
         x.host = Sites.clean(site)
+        if let loginPage { x.loginUrl = Self.loginPage(loginPage, site: x.host) }
         x.username = username.trimmingCharacters(in: .whitespaces)
         x.password = password
         x.notes = notes

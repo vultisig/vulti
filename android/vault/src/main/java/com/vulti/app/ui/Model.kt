@@ -110,8 +110,9 @@ interface Actions {
     fun openAddLocked(site: String)
     /** Locked Edit of a Get result: username, password and notes, held for approval at the next unlock. */
     fun editLocked(login: FoundLogin)
-    /** [toShared]: Add's "Save to" choice; null where there is none. */
-    fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?, error: (String) -> Unit)
+    /** [toShared]: Add's "Save to" choice; null where there is none. [loginPage]: the form's Login page field. */
+    fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?, loginPage: String,
+                   error: (String) -> Unit)
 
     fun openDetail(id: String)
     fun openEdit(id: String?)
@@ -119,7 +120,9 @@ interface Actions {
     fun openSettings()
     /** Settings, Activity. */
     fun openActivity() {}
-    fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?, error: (String) -> Unit)
+    /** [loginPage]: the form's Login page field, as typed ("" for none). */
+    fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
+                  loginPage: String, error: (String) -> Unit)
     /** "+", Card / ID / Wi-Fi / Secure note / SSH key: the item form for [kind]. */
     fun openNewItem(kind: String) {}
     /** Save from an item's form: id == null adds a new item of [kind]; otherwise Edit (title, fields, notes). */
@@ -198,7 +201,7 @@ interface Actions {
     fun openHealth() {}
     /** Settings: the breach check on or off. */
     fun setBreachCheck(on: Boolean) {}
-    /** "Change password on site": [url] (https://<host>/) in the default browser. */
+    /** "Open site" and "Change password on site": [url] (the login page, or https://<host>/) in the default browser. */
     fun openSite(url: String) {}
 }
 

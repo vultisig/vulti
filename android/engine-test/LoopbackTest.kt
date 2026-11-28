@@ -1860,7 +1860,9 @@ fun activityTest(a: Device, b: Device) {
     fun approve() { b.approvals++; b.key.authenticate(); tier.approved() }
     approve(); val found = tier.find("bank.com")
     approve(); tier.find("nowhere-at-all.example")
-    approve(); tier.saveLocked("activity-add.example", "act", "act-pw")
+    // As New login from the share sheet saves it: the shared address is the login page.
+    approve(); tier.saveLocked("activity-add.example", "act", "act-pw",
+        loginUrl = normalizeLoginUrl("https://jo:pw@Activity-Add.example/signin?next=/home#form", "activity-add.example"))
     for (i in 0 until 4) { approve(); tier.find("miss$i.example") }
     val refused = throws<GetThrottledException> { tier.find("one-more.example") }
     try { tier.find("and-another.example") } catch (e: GetThrottledException) {} // refused again at once: not recorded twice
@@ -1878,6 +1880,8 @@ fun activityTest(a: Device, b: Device) {
     check(eventually { lines(b).containsAll(want) }, "activity: the phone's unlock reads what happened while it was locked: ${lines(b)}")
     check(eventually { lines(a).containsAll(want) && "Unlocked with Pixel B" in lines(a) },
         "activity: the other phone shows those events too (synced), and its own unlock")
+    check(eventually { listOf(a, b).all { d -> d.entries().firstOrNull { it.host == "activity-add.example" }?.loginUrl == "https://activity-add.example/signin" } },
+        "login page: a locked save brings it into the vault, on both phones, without the query, fragment or credentials")
     val events = a.vault!!.contents.activity
     check(events.count { it.kind == "get_refused" } == 1, "activity: a refusal is recorded once per 10 minutes")
     check(events.filter { it.kind == "add" && it.site == "activity-add.example" }.map { it.device.toInt() } == listOf(3) && events.any { it.kind == "unlock" && it.device.toInt() == 2 },
@@ -3086,6 +3090,35 @@ fun backupTest(net: LocalNet) {
     check(t.secret == "GEZDGNBVGY3TQOJQ" && t.issuer == "Acme & Co" && t.account == "me@x.com" &&
         totpCode(t, 59u).code == totpCode(awkward.totp!!, 59u).code, "csv: the one-time code reads back as the same code")
     check(rows.none { r -> r.any { it == "a note alone" } }, "csv: a note alone is not exported")
+
+    // The login page (SPEC.md 6.20): in the vault, through an edit, in the CSV; never in the quick store.
+    check(normalizeLoginUrl("https://u:p@Accounts.Page.example/signin?next=1#top", "page.example") == "https://accounts.page.example/signin" &&
+        normalizeLoginUrl("https://page.example/", "page.example") == null && normalizeLoginUrl("ftp://page.example/x", "page.example") == null &&
+        normalizeLoginUrl("javascript:alert(1)", "page.example") == null,
+        "login page: scheme, host and path only; https or http only; the site alone is nothing")
+    val paged = a.vault!!.add("page.example", "p", "page-pw", "", loginUrl = normalizeLoginUrl("https://accounts.page.example/signin?x=1", "page.example"))
+    val pagedEdit = a.vault!!.edit(a.vault!!.entry(paged.id)!!, "page.example", "p", "page-pw2", "", true)
+    check(pagedEdit.loginUrl == "https://accounts.page.example/signin" && a.entry(paged.id)?.loginUrl == pagedEdit.loginUrl &&
+        eventually { b.entry(paged.id)?.let { it.password == "page-pw2" && it.loginUrl == pagedEdit.loginUrl } == true },
+        "login page: it round trips through the vault, an edit that does not touch it keeps it, and it syncs")
+    check(parseCsv(String(a.vault!!.loginsCsv(), Charsets.UTF_8)).first { it[0] == "page.example" }[1] == "https://accounts.page.example/signin",
+        "login page: the CSV's URL column")
+    check(openSiteUrl("page.example", pagedEdit.loginUrl) == "https://accounts.page.example/signin" &&
+        openSiteUrl("page.example", null) == "https://page.example/" && openSiteUrl("page.example", "javascript:alert(1)") == "https://page.example/",
+        "login page: Open site opens it, or https://<site>/ without one")
+    a.biometrics()
+    a.quick.noteEntries(a.vault!!.vaultBytes, a.entries()); a.quick.rebuildIfApproved()
+    a.biometrics()
+    val pageGot = a.quick.find("page.example")
+    check(pageGot.map { it.site to it.password } == listOf("page.example" to "page-pw2") &&
+        "signin" !in String(a.store.quick!!, Charsets.ISO_8859_1),
+        "login page: Get returns the site, username and password; the quick store is built without it")
+    check(a.vault!!.edit(a.vault!!.entry(paged.id)!!, "page.example", "p", "page-pw2", "", true, loginUrl = null).loginUrl == null,
+        "login page: an edit can remove it")
+    check(sharedAddress("https://shop.example/login?x=1") == "https://shop.example/login?x=1" &&
+        sharedAddress("Sign in - Shop\nhttps://shop.example/login") == "https://shop.example/login" &&
+        sharedAddress("just some text") == null && sharedAddress("ftp://shop.example/x") == null && sharedAddress("https:// shop.example") == null,
+        "share: the web address in shared text, or none")
     a.lock(); b.lock()
 }
 

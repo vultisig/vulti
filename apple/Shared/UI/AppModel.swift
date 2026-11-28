@@ -32,6 +32,8 @@ struct AddDraft: Identifiable, Equatable {
     var notes = ""
     /// A locked Edit of a login from the shared logins: it goes to their owner.
     var shared = false
+    /// The page the browser saved on, for the form's Login page field.
+    var loginPage = ""
 }
 
 /// An otpauth:// setup link, waiting for the person to pick the login it
@@ -690,8 +692,9 @@ final class AppModel: ObservableObject {
 
     /// Locked Add, or a normal save when unlocked. Returns true when saved.
     func add(site: String, username: String, password: String, notes: String = "", quick isQuick: Bool = true,
-             totp: Totp? = nil, editOf: String? = nil, toShared: Bool? = nil) async -> Bool {
-        var entry = EntryList.new(site: site, username: username, password: password, notes: notes, quick: isQuick, totp: totp)
+             totp: Totp? = nil, editOf: String? = nil, toShared: Bool? = nil, loginPage: String = "") async -> Bool {
+        var entry = EntryList.new(site: site, username: username, password: password, notes: notes, quick: isQuick, totp: totp,
+                                  loginPage: loginPage)
         if let device {
             do { try await device.save(entry); return true } catch {
                 self.error = FailureText.describe(error)

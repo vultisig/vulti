@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.dp
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.LoginHealth
 import uniffi.vulti_ffi.PasswordHealth
-import uniffi.vulti_ffi.changePasswordUrl
+import uniffi.vulti_ffi.openSiteUrl
 
 object HealthWords {
     const val TITLE = "Password health"
@@ -120,10 +120,10 @@ fun HealthBanner(h: PasswordHealth, a: Actions) {
     }
 }
 
-/** "Change password on site": https://<host>/ in the default browser. Nothing without a host. */
+/** "Change password on site": the login's login page, or https://<host>/, in the default browser. Nothing without either. */
 @Composable
-fun ChangePasswordButton(host: String, a: Actions, modifier: Modifier = Modifier) {
-    val url = changePasswordUrl(host) ?: return
+fun ChangePasswordButton(e: Entry, a: Actions, modifier: Modifier = Modifier) {
+    val url = openSiteUrl(e.host, e.loginUrl) ?: return
     TextButton(onClick = { a.openSite(url) }, modifier = modifier, contentPadding = PaddingValues(horizontal = 8.dp)) {
         Text(HealthWords.CHANGE)
     }
@@ -187,7 +187,7 @@ private fun HealthRow(e: Entry, h: LoginHealth, issue: HealthIssue, a: Actions) 
             }
             Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (issue != HealthIssue.NO_TOTP) ChangePasswordButton(e.host, a, Modifier.padding(top = 2.dp))
+        if (issue != HealthIssue.NO_TOTP) ChangePasswordButton(e, a, Modifier.padding(top = 2.dp))
     }
 }
 
@@ -195,7 +195,7 @@ private fun HealthRow(e: Entry, h: LoginHealth, issue: HealthIssue, a: Actions) 
 @Composable
 fun HealthCard(e: Entry, h: LoginHealth?, a: Actions) {
     val lines = h?.let { HealthWords.lines(it) } ?: emptyList()
-    val url = changePasswordUrl(e.host)
+    val url = openSiteUrl(e.host, e.loginUrl)
     if (lines.isEmpty() && url == null) return
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         Column(Modifier.padding(horizontal = HealthGutter, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -209,7 +209,7 @@ fun HealthCard(e: Entry, h: LoginHealth?, a: Actions) {
                 }
             }
             if (url != null) {
-                ChangePasswordButton(e.host, a)
+                ChangePasswordButton(e, a)
                 Text(HealthWords.AFTER_CHANGE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

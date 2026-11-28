@@ -162,6 +162,9 @@ enum PasswordImport {
             let title = row.title.trimmingCharacters(in: .whitespacesAndNewlines)
             let otp = row.otp.trimmingCharacters(in: .whitespacesAndNewlines)
             var site = Sites.clean(row.url)
+            // The row's own URL is its login page; a site read from the
+            // title has none.
+            let page = site.isEmpty ? "" : row.url
             if site.isEmpty, !title.isEmpty, !title.contains(" ") { site = Sites.clean(title) }
 
             var notes = row.notes.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -179,7 +182,7 @@ enum PasswordImport {
 
             guard !site.isEmpty || !row.password.isEmpty || !notes.isEmpty || totp != nil else { plan.unusable += 1; continue }
             let entry = EntryList.new(site: site, username: row.username, password: row.password, notes: notes,
-                                      quick: !site.isEmpty, totp: totp, now: now)
+                                      quick: !site.isEmpty, totp: totp, loginPage: page, now: now)
             guard seen.insert(key(entry.host, entry.username, entry.password)).inserted else {
                 plan.duplicates += 1
                 continue

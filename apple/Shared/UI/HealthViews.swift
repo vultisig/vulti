@@ -78,14 +78,15 @@ enum HealthIssue: CaseIterable, Identifiable {
     }
 }
 
-/// "Change password on site": the site in the browser, https://<host>/.
+/// "Change password on site": the login's login page in the browser, or
+/// https://<host>/ without one.
 struct ChangePasswordButton: View {
-    let host: String
+    let entry: Entry
     var small = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        if let s = changePasswordUrl(host: host), let url = URL(string: s) {
+        if let s = openSiteUrl(host: entry.host, loginUrl: entry.loginUrl), let url = URL(string: s) {
             Button {
                 openURL(url)
             } label: {
@@ -172,7 +173,7 @@ struct HealthPage: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if issue != .noTotp { ChangePasswordButton(host: e.host, small: true) }
+            if issue != .noTotp { ChangePasswordButton(entry: e, small: true) }
         }
     }
 
@@ -193,16 +194,17 @@ struct HealthSection: View {
 
     var body: some View {
         let lines = health.health(of: entry.id).map(HealthWords.lines) ?? []
-        if !lines.isEmpty || changePasswordUrl(host: entry.host) != nil, !entry.password.isEmpty {
+        let opens = openSiteUrl(host: entry.host, loginUrl: entry.loginUrl) != nil
+        if !lines.isEmpty || opens, !entry.password.isEmpty {
             Section {
                 ForEach(lines, id: \.text) { l in
                     Label(l.text, systemImage: l.icon)
                         .font(.callout)
                         .foregroundStyle(l.serious ? Palette.error : Palette.onSurfaceVariant)
                 }
-                ChangePasswordButton(host: entry.host)
+                ChangePasswordButton(entry: entry)
             } footer: {
-                if changePasswordUrl(host: entry.host) != nil { Text(HealthWords.afterChange) }
+                if opens { Text(HealthWords.afterChange) }
             }
         }
     }

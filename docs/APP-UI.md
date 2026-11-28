@@ -224,6 +224,14 @@ without one the screen is just the Unlock part.
   Password, Notes. New entries have
   `quick = true` and `createdAt = now`. Edit keeps `id` and `createdAt`.
   The form has a "Quick access" switch (default on) for `quick`.
+- **Login page** (Mac, iPhone, Android): an optional field under Site, in
+  Add (locked or unlocked) and in Edit, for the sign-in address when it is
+  not simply the site. What is kept is the address through
+  `normalizeLoginUrl` (scheme, host and path; SPEC 6.20); when that is
+  nothing, the form says "Not kept: it needs an address with a page, such
+  as https://accounts.example.com/signin." A locked Edit does not show it.
+  The detail shows **Login page** when there is one, and **Open site**,
+  which opens it, or `https://<site>/` without one, in the browser.
 - **Generate password** (Add, Edit and the locked Change password): a wand
   beside the password (Apple) or a "Generate password" button under it
   (Android) fills in `generatePassword(style)` and shows it. The default is
@@ -289,7 +297,8 @@ never see it). The decoy vault shows the same on what it holds.
   over a year", "No one-time code". Then, on any login with a site, **Change
   password on site**, and "After changing it on the site, Edit this login to
   save the new password."
-- **Change password on site** opens `https://<the login's site>/` in the
+- **Change password on site** opens the login's login page if it has one,
+  otherwise `https://<the login's site>/`, in the
   browser (the default one: Safari unless changed on Mac and iPhone; the
   default browser on Android). The phones lock when the browser comes up,
   as whenever Vulti leaves the screen; after changing it the user unlocks
@@ -633,4 +642,25 @@ answers "No vault".
   "None found".
 - **Save** = the Add flow prefilled with site, username and password. If
   the device is unlocked it is saved as a normal (authenticated) entry;
-  if locked, as a locked save.
+  if locked, as a locked save. Where the full address of the page is given
+  (the browser extension's captured login on the Mac, iOS AutoFill Save for
+  a URL), the form's Login page field is prefilled with it.
+
+## Share sheet (iPhone and Android)
+
+Sharing a web address to Vulti (Safari's share button, a browser's Share)
+shows the page's site and two choices. Not on the Mac.
+
+- **Get**: the user check, then the login saved for that site, with
+  **Copy** for the username, the password and the current one-time code.
+  Nothing is filled. A copy leaves the clipboard after a minute and stays
+  on the device. No login: "None found" (the iPhone lists logins saved for
+  similar sites, as AutoFill does, with the same warning). Too many tries:
+  the Get limit's line.
+- **New login**: the Add form with Site and Login page filled in from the
+  shared address; the user types or generates the password. iPhone: saved
+  from the share sheet as a locked save, then shown once with Copy
+  ("Saved. Joins the vault at next unlock."). Android: the app opens on
+  its Add form, as for a browser's Save.
+- Without a vault on the phone: "No vault on this phone". Shared text with
+  no web address: "Vulti works with a web page's address."
