@@ -53,6 +53,7 @@ import com.vulti.engine.getQuery
 import uniffi.vulti_ffi.Credential
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.FoundLogin
+import uniffi.vulti_ffi.PasskeyIdentity
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.SessionPurpose
@@ -227,6 +228,19 @@ class Controller private constructor(context: Context) {
     fun hasOwnVault(): Boolean = try { vaults.hasMain() } catch (e: Exception) { false }
 
     val isUnlocked get() = vault != null
+
+    /** The main vault's passkeys as the system lists them (no key needed). */
+    fun passkeyList(): List<PasskeyIdentity> = try { vaults.passkeys() } catch (e: Exception) { emptyList() }
+
+    /**
+     * Where a new passkey goes besides the quick store: straight into the main
+     * vault while it is the one unlocked here, otherwise (null) its inbox.
+     */
+    fun passkeyTarget(): ((Entry) -> Unit)? {
+        val v = vault ?: return null
+        if (!v.ready || v.isDecoy || !vaults.isMain(v.vaultBytes)) return null
+        return { v.addAll(listOf(it)) }
+    }
 
     /** There is no "No vault" screen: the phone cannot know, so it always starts on the locked home. */
     private fun base(): Screen = if (vault != null) Screen.VaultList else Screen.Home()

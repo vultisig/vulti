@@ -161,6 +161,25 @@ fn a_passkey_made_while_locked_is_added_at_unlock_and_cannot_carry_a_password() 
 }
 
 #[test]
+fn a_locked_password_save_next_to_a_passkey_is_a_new_login_not_a_change_to_it() {
+    let (vault, unlocked) = setup();
+    let mut log = VaultLog::default();
+    let pk = new_key("login.example.com", "jo");
+    log.add(&unlocked.seal_entry(&vault, &passkey_entry("p", pk.clone()), &mut OsRng).unwrap());
+    // Locked: a password for the same site and username, and an edit naming it.
+    log.add(&vault.seal_entry(&login("n", "example.com", "jo", "pw"), &mut OsRng).unwrap());
+    log.add(&vault.seal_entry(&Entry { edit_of: Some("jo".into()), updated_at: 20, ..login("e", "login.example.com", "jo", "pw2") }, &mut OsRng).unwrap());
+
+    let got = unlocked.reconcile(&vault, &mut log, 1000, &mut OsRng).unwrap();
+    assert!(got.pending.is_empty(), "nothing waits for a choice: the passkey is not a login");
+    let logins: Vec<_> = got.entries.iter().filter(|e| e.passkey.is_none()).collect();
+    assert_eq!(logins.len(), 1, "the two saves are one new login");
+    assert_eq!(logins[0].password, "pw2");
+    let kept = got.entries.iter().find(|e| e.passkey.is_some()).unwrap();
+    assert!(kept.password.is_empty() && kept.passkey.as_ref() == Some(&pk), "the passkey is untouched");
+}
+
+#[test]
 fn only_quick_live_passkeys_are_listed_with_the_system_and_never_their_keys() {
     let a = new_key("b.example", "zed");
     let b = new_key("a.example", "amy");

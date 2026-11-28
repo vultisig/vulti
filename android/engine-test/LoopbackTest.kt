@@ -749,7 +749,12 @@ class Proxy(private val target: InetSocketAddress) {
 fun login(host: String, user: String, pw: String, quick: Boolean = true, at: Long = nowSeconds()) =
     Entry(newEntryId(), host, user, pw, "", quick, at.toULong(), at.toULong(), false)
 
-fun same(a: List<Entry>, b: List<Entry>) = a.sortedBy { it.id } == b.sortedBy { it.id }
+fun same(a: List<Entry>, b: List<Entry>) = a.sortedBy { it.id }.map(::comparable) == b.sortedBy { it.id }.map(::comparable)
+
+/** Entries compared by value: a data class compares its ByteArrays (a passkey's) by reference. */
+fun comparable(e: Entry): Any = e.copy(passkey = null) to e.passkey?.let {
+    listOf(it.rpId, hex(it.credentialId), hex(it.userHandle), it.userName, it.userDisplayName, hex(it.privateKey), it.createdAt)
+}
 
 /** Host on [host], guest [guest]; returns both outcomes. */
 fun hostAndJoin(host: Device, guest: Device, vaultName: String = "main"): Pair<Outcome, Outcome> {
@@ -1044,10 +1049,8 @@ fun runAll() {
         "all three locked saves are in the inbox; the vault's blob is untouched while locked")
 
     // ---- passkeys while locked (phone A) ----
+    a.quick.locked() // the stored() check above left an approval unused
     check(a.vaults.passkeys().isEmpty(), "no passkeys listed with the system yet")
-    println("DEBUG lookup refused=" + throws<NotApprovedException> { a.quick.lookup("shop.example") })
-    try { a.quick.createPasskey("login.shop.example", "bob", byteArrayOf(1, 2, 3), emptyList()); println("DEBUG created") } catch (e: Throwable) { println("DEBUG " + e) }
-    println("DEBUG list=" + a.vaults.passkeys().size + " inbox=" + a.store.inboxCount + " file=" + a.store.passkeys?.toString(Charsets.UTF_8))
     check(throws<NotApprovedException> { a.quick.createPasskey("login.shop.example", "bob", byteArrayOf(1, 2, 3), emptyList()) },
         "saving a passkey needs an approval")
     a.biometrics()
@@ -1078,6 +1081,47 @@ fun runAll() {
         "fill on the same site gets the password only, never the passkey as an empty login")
     val assertion = passkeyAssert(signIn[0], ByteArray(32))
     check(assertion.userHandle.contentEquals(byteArrayOf(1, 2, 3)) && assertion.signature.isNotEmpty(), "the found passkey signs")
+
+    // ---- what a browser sends through Credential Manager (WebAuthn.kt) ----
+    check(WebAuthn.rpMatchesOrigin("shop.example", "https://login.shop.example") &&
+        WebAuthn.rpMatchesOrigin("login.shop.example", "https://login.shop.example:443") &&
+        !WebAuthn.rpMatchesOrigin("login.shop.example", "https://shop.example") &&
+        !WebAuthn.rpMatchesOrigin("shop.example", "https://evilshop.example") &&
+        !WebAuthn.rpMatchesOrigin("shop.example", "http://shop.example") &&
+        !WebAuthn.rpMatchesOrigin("co.uk", "https://bank.co.uk") &&
+        !WebAuthn.rpMatchesOrigin("other.example", "https://shop.example"),
+        "a site's passkey only for its own https origin or a subdomain, never a public suffix")
+    val createJson = """{"rp":{"id":"Shop.Example","name":"Shop"},"user":{"id":"${WebAuthn.b64url(byteArrayOf(7, 8))}","name":"bob@shop","displayName":"Bob"},
+        "challenge":"${WebAuthn.b64url(byteArrayOf(1, 2, 3, 4))}","pubKeyCredParams":[{"type":"public-key","alg":-8},{"type":"public-key","alg":-7}],
+        "excludeCredentials":[{"type":"public-key","id":"${WebAuthn.b64url(pk.credentialId)}"}]}"""
+    val cr = WebAuthn.parseCreate(createJson, "https://shop.example")
+    check(cr.rpId == "shop.example" && cr.userHandle.contentEquals(byteArrayOf(7, 8)) && cr.userName == "bob@shop" && cr.es256 &&
+        cr.challenge.contentEquals(byteArrayOf(1, 2, 3, 4)) && cr.excluded.single().contentEquals(pk.credentialId),
+        "create(): rpId, user, challenge, ES256 and the excluded ids are read")
+    check(!WebAuthn.parseCreate(createJson.replace("\"alg\":-7", "\"alg\":-257"), "https://shop.example").es256 &&
+        WebAuthn.parseCreate(createJson.replace("\"rp\":{\"id\":\"Shop.Example\",", "\"rp\":{"), "https://www.shop.example").rpId == "www.shop.example",
+        "create(): a site without ES256 is refused; no rp id means the origin's host")
+    val getJson = """{"rpId":"login.shop.example","challenge":"${WebAuthn.b64url(byteArrayOf(5))}","allowCredentials":[{"type":"public-key","id":"${WebAuthn.b64url(pk.credentialId)}"}]}"""
+    val gr = WebAuthn.parseGet(getJson, "https://login.shop.example")
+    check(gr.rpId == "login.shop.example" && gr.allow.single().contentEquals(pk.credentialId) && WebAuthn.rpIdOf(getJson) == "login.shop.example" &&
+        WebAuthn.allowOf(getJson).size == 1 && WebAuthn.rpIdOf("not json") == null, "get(): rpId, challenge and allowed ids are read")
+    val (cdj, hash) = WebAuthn.clientData("webauthn.get", gr.challenge, "https://login.shop.example", null)
+    val cd = Json.parseObject(cdj.toString(Charsets.UTF_8))
+    check(cd["type"] == "webauthn.get" && cd["origin"] == "https://login.shop.example" && cd["challenge"] == WebAuthn.b64url(byteArrayOf(5)) &&
+        hash.contentEquals(java.security.MessageDigest.getInstance("SHA-256").digest(cdj)) &&
+        WebAuthn.clientData("webauthn.get", gr.challenge, "https://x.example", ByteArray(32) { 3 }).second.contentEquals(ByteArray(32) { 3 }),
+        "clientDataJSON for the origin; the browser's own hash is signed when it sends one")
+    val aj = Json.parseObject(WebAuthn.assertionJson(passkeyAssert(signIn[0], hash), cdj))
+    val ar = aj["response"] as Map<*, *>
+    check(aj["id"] == WebAuthn.b64url(pk.credentialId) && aj["type"] == "public-key" &&
+        WebAuthn.unb64url(ar["userHandle"] as String).contentEquals(byteArrayOf(1, 2, 3)) &&
+        WebAuthn.unb64url(ar["authenticatorData"] as String).size == 37,
+        "get() answer: the credential id, user handle and authenticator data, base64url")
+    val rj = Json.parseObject(WebAuthn.registrationJson(passkeyRegister(signIn[0], hash), cdj))
+    val rr = rj["response"] as Map<*, *>
+    check((rr["publicKeyAlgorithm"] as Number).toInt() == -7 && WebAuthn.unb64url(rr["publicKey"] as String).size == 91 &&
+        (rr["attestationObject"] as String).isNotEmpty() && !(rr["publicKey"] as String).contains('='),
+        "create() answer: an ES256 public key (SPKI) and the attestation object")
 
     // ---- engine as host (A) with engine as guest (B) ----
     val (hA, gB) = hostAndJoin(a, b) // a phone host asks for biometrics before showing the QR
@@ -1431,7 +1475,7 @@ fun decoyTest(net: LocalNet, hub: TestHub, a: Device, b: Device, bankId: String)
     val shown = a.vault!!.add("news.example", "reader", "n3ws", "harmless")
     check(eventually { b.entry(shown.id) != null } && decoyShows(hub, a)!!.isEmpty(), "decoy: a new login is not in the decoy until it is chosen")
     val listBefore = a.entries()
-    check(a.vault!!.setInDecoy(a.entry(shown.id)!!, true) && a.vault!!.decoyIds() == setOf(shown.id) && a.entries() == listBefore,
+    check(a.vault!!.setInDecoy(a.entry(shown.id)!!, true) && a.vault!!.decoyIds() == setOf(shown.id) && a.entries().map(::comparable) == listBefore.map(::comparable),
         "decoy: Add to decoy marks the entry; the list itself is unchanged")
     val copyA = decoyShows(hub, a)!!.singleOrNull()
     check(copyA != null && copyA.id == shown.id && copyA.host == "news.example" && copyA.username == "reader" && copyA.password == "n3ws" &&

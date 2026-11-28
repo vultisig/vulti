@@ -1388,6 +1388,9 @@ private fun FileIcon() {
 @Composable
 private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (Boolean) -> Unit,
                      shared: Boolean? = null, shareAll: Boolean = false, onShare: (Boolean) -> Unit = {}, onClick: () -> Unit) {
+    // A passkey is never shared: it stays on this vault's devices.
+    @Suppress("NAME_SHADOWING") val shared = if (e.passkey != null) null else shared
+    val line = loginLine(e)
     val f = e.file
     if (f != null) {
         // The label, and under it the type and size: "PDF · 1.2 MB".
@@ -1402,7 +1405,7 @@ private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (
     if (inDecoy == null) {
         ListItem(
             headlineContent = { Text(e.host.ifEmpty { dash }) },
-            supportingContent = if (e.username.isEmpty()) null else ({ Text(e.username) }),
+            supportingContent = line?.let { { Text(it) } },
             leadingContent = { Monogram(e.host) },
             modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 4.dp),
         )
@@ -1413,7 +1416,7 @@ private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (
     Box {
         ListItem(
             headlineContent = { Text(e.host.ifEmpty { dash }) },
-            supportingContent = if (e.username.isEmpty()) null else ({ Text(e.username) }),
+            supportingContent = line?.let { { Text(it) } },
             leadingContent = { Monogram(e.host) },
             trailingContent = if (inDecoy || shared == true) ({
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1433,6 +1436,13 @@ private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (
             }
         }
     }
+}
+
+/** Under a site in the list: its username, and "Passkey" for a passkey's own entry. */
+private fun loginLine(e: Entry): String? = when {
+    e.passkey != null -> listOf(e.username, "Passkey").filter { it.isNotEmpty() }.joinToString(" · ")
+    e.username.isEmpty() -> null
+    else -> e.username
 }
 
 @Composable
@@ -1475,13 +1485,16 @@ private fun LinkStatus(linkedTo: String?, syncedAtMs: Long) {
 private fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: Actions,
                         shared: Boolean? = null, shareAll: Boolean = false) {
     var confirm by remember { mutableStateOf(confirmOpen) }
+    // A passkey is not edited (its key is the site's) and never shared.
+    val passkey = e?.passkey
+    @Suppress("NAME_SHADOWING") val shared = if (passkey != null) null else shared
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {},
                 navigationIcon = { BackArrow(a) },
                 actions = {
-                    if (e != null) TextButton(onClick = { a.openEdit(e.id) }, modifier = Modifier.padding(end = 4.dp)) {
+                    if (e != null && passkey == null) TextButton(onClick = { a.openEdit(e.id) }, modifier = Modifier.padding(end = 4.dp)) {
                         Text("Edit", style = MaterialTheme.typography.titleSmall)
                     }
                 },
@@ -1502,7 +1515,13 @@ private fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: A
                 Spacer(Modifier.width(16.dp))
                 Text(e.host.ifEmpty { dash }, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             }
-            if (!(e.username.isEmpty() && e.password.isEmpty())) {
+            if (passkey != null) {
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    ValueRow("Username", e.username, secret = false, a)
+                    HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
+                    InfoRow("Passkey", "Sign in to ${passkey.rpId} with Vulti")
+                }
+            } else if (!(e.username.isEmpty() && e.password.isEmpty())) {
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                     ValueRow("Username", e.username, secret = false, a)
                     HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
