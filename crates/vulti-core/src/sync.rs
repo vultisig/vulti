@@ -383,13 +383,15 @@ impl UnlockedVault {
                 group.sort_by(|a, b| a.rank().cmp(&b.rank()));
                 let chosen = group.last().expect("group is never empty");
                 // An edit whose login is gone is kept as a new login.
-                // A locked device cannot write history.
+                // A locked device cannot write history, and its login
+                // page is kept only when it is on the login's own site.
                 let entry = Entry {
                     id: accepted_id(&chosen.record),
                     created_at: now,
                     updated_at: now,
                     edit_of: None,
                     password_history: Vec::new(),
+                    login_url: crate::login_page::of_proposal(&chosen.entry),
                     ..chosen.entry.clone()
                 };
                 self.write(vault, log, &entry, rng)?;
@@ -465,6 +467,7 @@ impl UnlockedVault {
                     updated_at: now,
                     edit_of: None,
                     password_history: Vec::new(),
+                    login_url: crate::login_page::of_proposal(&proposal.entry),
                     ..proposal.entry.clone()
                 };
                 self.write(vault, log, &entry, rng)?;
@@ -477,8 +480,8 @@ impl UnlockedVault {
                     .filter(|e| !e.deleted)
                     .ok_or(Error::NoSuchRecord)?;
                 // The password changes; for an edit, the username and notes
-                // too. The entry keeps its id, host, code and quick-tier
-                // setting.
+                // too. The entry keeps its id, host, code, login page and
+                // quick-tier setting.
                 let edit = proposal.entry.edit_of.is_some();
                 let mut entry = Entry {
                     password: proposal.entry.password.clone(),

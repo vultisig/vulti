@@ -4784,6 +4784,13 @@ public struct Entry: Equatable, Hashable {
      * the deletion marker set it to `None`.
      */
     public var item: Item?
+    /**
+     * The login page: the true sign-in address, when the user gave one.
+     * Always set it from `normalize_login_url`; open it with
+     * `open_site_url`. Only in the vault: never in the quick store or a
+     * share package. Keep it unchanged on an edit that does not touch it.
+     */
+    public var loginUrl: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -4836,7 +4843,13 @@ public struct Entry: Equatable, Hashable {
          * a secure note or an SSH key (`item_kinds()`). An item entry has an
          * empty host, username and password, `quick = false` and no file. On
          * the deletion marker set it to `None`.
-         */item: Item? = nil) {
+         */item: Item? = nil, 
+        /**
+         * The login page: the true sign-in address, when the user gave one.
+         * Always set it from `normalize_login_url`; open it with
+         * `open_site_url`. Only in the vault: never in the quick store or a
+         * share package. Keep it unchanged on an edit that does not touch it.
+         */loginUrl: String? = nil) {
         self.id = id
         self.host = host
         self.username = username
@@ -4852,6 +4865,7 @@ public struct Entry: Equatable, Hashable {
         self.editOf = editOf
         self.passwordHistory = passwordHistory
         self.item = item
+        self.loginUrl = loginUrl
     }
 
     
@@ -4884,7 +4898,8 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
                 passkey: FfiConverterOptionTypePasskey.read(from: &buf), 
                 editOf: FfiConverterOptionString.read(from: &buf), 
                 passwordHistory: FfiConverterSequenceTypePastPassword.read(from: &buf), 
-                item: FfiConverterOptionTypeItem.read(from: &buf)
+                item: FfiConverterOptionTypeItem.read(from: &buf), 
+                loginUrl: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -4904,6 +4919,7 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.editOf, into: &buf)
         FfiConverterSequenceTypePastPassword.write(value.passwordHistory, into: &buf)
         FfiConverterOptionTypeItem.write(value.item, into: &buf)
+        FfiConverterOptionString.write(value.loginUrl, into: &buf)
     }
 }
 
@@ -8795,6 +8811,22 @@ public func normalizeHost(host: String)throws  -> String  {
 })
 }
 /**
+ * The login page to store for an address the user gave (typed, shared
+ * from a browser, a CSV row's URL), for a login whose site is `site`:
+ * scheme, host and path only; the query, the fragment and credentials
+ * are dropped; only https and http. `None`: store nothing (not an
+ * address, or just `https://<site>/`).
+ */
+public func normalizeLoginUrl(address: String, site: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_normalize_login_url(
+        FfiConverterString.lower(address),
+        FfiConverterString.lower(site),uniffiCallStatus
+    )
+})
+}
+/**
  * A typed vault name as it is hashed and shown: trimmed, lowercase, single
  * spaces, at most 64 characters. Fails for an empty or unusable name.
  */
@@ -8830,6 +8862,19 @@ public func openSharePackage(key: DeviceKeyProvider, ownKey: Data, sealed: Data)
         FfiConverterTypeDeviceKeyProvider_lower(key),
         FfiConverterData.lower(ownKey),
         FfiConverterData.lower(sealed),uniffiCallStatus
+    )
+})
+}
+/**
+ * What "Open site" and "Change password on site" open: the login page if
+ * the login has one, otherwise `https://<host>/`. `None` without either.
+ */
+public func openSiteUrl(host: String, loginUrl: String?) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_open_site_url(
+        FfiConverterString.lower(host),
+        FfiConverterOptionString.lower(loginUrl),uniffiCallStatus
     )
 })
 }
@@ -9307,6 +9352,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_normalize_host() != 3685) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_normalize_login_url() != 5574) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_normalize_vault_name() != 38359) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -9314,6 +9362,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_open_share_package() != 60027) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_open_site_url() != 38639) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_parse_otpauth() != 25113) {

@@ -33,6 +33,7 @@ fn unlock(vault: &VaultPublic, a: &KeyShare, b: &KeyShare) -> UnlockedVault {
 
 fn login(id: &str, host: &str, user: &str, pw: &str, at: u64) -> Entry {
     Entry {
+        login_url: None,
         password_history: Vec::new(),
         passkey: None,
         item: None,

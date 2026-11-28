@@ -845,11 +845,15 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_normalize_host(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_normalize_login_url(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_normalize_vault_name(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_open_file(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_open_share_package(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_open_site_url(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_parse_otpauth(
     ): Int
@@ -1400,11 +1404,15 @@ internal object UniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_fn_func_normalize_host(`host`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_normalize_login_url(`address`: RustBuffer.ByValue,`site`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_normalize_vault_name(`name`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_open_file(`file`: RustBuffer.ByValue,`blob`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_open_share_package(`key`: Long,`ownKey`: RustBuffer.ByValue,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_open_site_url(`host`: RustBuffer.ByValue,`loginUrl`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_parse_otpauth(`uri`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1674,6 +1682,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_normalize_host() and 0xFFFF) != 3685) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_normalize_login_url() and 0xFFFF) != 5574) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_normalize_vault_name() and 0xFFFF) != 38359) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1681,6 +1692,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_open_share_package() and 0xFFFF) != 60027) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_open_site_url() and 0xFFFF) != 38639) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_parse_otpauth() and 0xFFFF) != 25113) {
@@ -8922,6 +8936,14 @@ data class Entry (
      * the deletion marker set it to `None`.
      */
     var `item`: Item? = null 
+    , 
+    /**
+     * The login page: the true sign-in address, when the user gave one.
+     * Always set it from `normalize_login_url`; open it with
+     * `open_site_url`. Only in the vault: never in the quick store or a
+     * share package. Keep it unchanged on an edit that does not touch it.
+     */
+    var `loginUrl`: kotlin.String? = null 
     
 ){
     
@@ -8953,6 +8975,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterOptionalString.read(buf),
             FfiConverterSequenceTypePastPassword.read(buf),
             FfiConverterOptionalTypeItem.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -8971,7 +8994,8 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterOptionalTypePasskey.allocationSize(value.`passkey`) +
             FfiConverterOptionalString.allocationSize(value.`editOf`) +
             FfiConverterSequenceTypePastPassword.allocationSize(value.`passwordHistory`) +
-            FfiConverterOptionalTypeItem.allocationSize(value.`item`)
+            FfiConverterOptionalTypeItem.allocationSize(value.`item`) +
+            FfiConverterOptionalString.allocationSize(value.`loginUrl`)
     )
 
     override fun write(value: Entry, buf: ByteBuffer) {
@@ -8990,6 +9014,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterOptionalString.write(value.`editOf`, buf)
             FfiConverterSequenceTypePastPassword.write(value.`passwordHistory`, buf)
             FfiConverterOptionalTypeItem.write(value.`item`, buf)
+            FfiConverterOptionalString.write(value.`loginUrl`, buf)
     }
 }
 
@@ -12487,6 +12512,25 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * The login page to store for an address the user gave (typed, shared
+         * from a browser, a CSV row's URL), for a login whose site is `site`:
+         * scheme, host and path only; the query, the fragment and credentials
+         * are dropped; only https and http. `None`: store nothing (not an
+         * address, or just `https://<site>/`).
+         */ fun `normalizeLoginUrl`(`address`: kotlin.String, `site`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_normalize_login_url(
+    
+        
+        FfiConverterString.lower(`address`),
+        FfiConverterString.lower(`site`),_status)
+}
+    )
+    }
+    
+
+        /**
          * A typed vault name as it is hashed and shown: trimmed, lowercase, single
          * spaces, at most 64 characters. Fails for an empty or unusable name.
          */
@@ -12532,6 +12576,22 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterTypeDeviceKeyProvider.lower(`key`),
         FfiConverterByteArray.lower(`ownKey`),
         FfiConverterByteArray.lower(`sealed`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * What "Open site" and "Change password on site" open: the login page if
+         * the login has one, otherwise `https://<host>/`. `None` without either.
+         */ fun `openSiteUrl`(`host`: kotlin.String, `loginUrl`: kotlin.String?): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_open_site_url(
+    
+        
+        FfiConverterString.lower(`host`),
+        FfiConverterOptionalString.lower(`loginUrl`),_status)
 }
     )
     }

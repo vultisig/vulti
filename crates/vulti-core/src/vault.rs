@@ -103,6 +103,13 @@ pub struct Entry {
     /// syncing it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<crate::item::Item>,
+    /// The login page: the true sign-in address, when the user gave one
+    /// (see [`crate::login_page`]). Scheme, host and path only. Opened by
+    /// "Open site" in place of `https://<host>/`. Kept only in the vault:
+    /// never copied into the quick tier or a sharing package. Absent on
+    /// older records, which open unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_url: Option<String>,
 }
 
 /// How many earlier passwords a login keeps.
@@ -318,10 +325,10 @@ impl UnlockedVault {
         entry: &Entry,
         rng: &mut impl CryptoRngCore,
     ) -> Result<Vec<u8>> {
-        if entry.deleted && !entry.password_history.is_empty() {
+        if entry.deleted && (!entry.password_history.is_empty() || entry.login_url.is_some()) {
             // A deletion marker stays in the log for ever: it carries no
-            // earlier passwords.
-            let marker = Entry { password_history: Vec::new(), ..entry.clone() };
+            // earlier passwords and no login page.
+            let marker = Entry { password_history: Vec::new(), login_url: None, ..entry.clone() };
             return seal_record(&vault.entry_public, &marker, Some(&self.author), rng);
         }
         seal_record(&vault.entry_public, entry, Some(&self.author), rng)

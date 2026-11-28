@@ -52,6 +52,7 @@ fn export(devices: &[KeyShare]) -> (Vec<KeyShare>, KeyShare) {
 
 fn entry() -> Entry {
     Entry {
+        login_url: None,
         password_history: Vec::new(),
         passkey: None,
         item: None,
