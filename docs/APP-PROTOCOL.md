@@ -18,6 +18,16 @@ messages): files. See "Files" and the `blob_*` messages of the link.
 Added to v3 (compatible): sharing chosen logins with other people. See
 "Sharing". It adds the session purpose `share`.
 
+Added to v3 (compatible: no new message; an older app reads the records
+and ignores the new field): **password history**. Every unlocked edit of a
+login is `withPasswordHistory(previous: <the version shown>, edited:
+<the edit>, now)` before `sealEntry`, on every platform, so the entry
+carries its earlier passwords (`passwordHistory`, newest first, at most
+10) and they sync with it (docs/SPEC.md 6.13). Never write
+`passwordHistory` any other way. A delete marker carries none. And
+**photos**: file entries made from the camera or the photo library, see
+"Files".
+
 **The Mac** in this document is the role, not the brand: a Windows or Linux
 computer running the desktop app (`desktop/`, docs/SPEC.md 8.6) takes it on
 the wire exactly as the Mac does: device id `1`, setup host, always the host
@@ -97,7 +107,8 @@ answer once a device has a vault.
   3. `openDecoy(...).mirror(decoyVault, decoyLog, wanted, now)` with
      `wanted` = the real entries whose ids are in `contents.decoy.ids`. If it
      returns true, save the decoy slot.
-  Files are never in the decoy (`mirror` skips them). A device that is not
+  Files are never in the decoy (`mirror` skips them), and no password
+  history: every decoy copy has an empty `passwordHistory`. A device that is not
   part of an unlock catches up at its next real unlock; two devices that
   open the decoy together sync it over the link like any vault.
 - **The decoy vault looks like any vault.** No screen may differ between
@@ -252,6 +263,14 @@ like any other and syncs with it. The blob is not in the log.
   before reading it into memory where the platform gives its size.
 - **Editing** changes `file.label` and `notes` only. The blob, name, size
   and key never change.
+- **Photos** are files. Before `sealFile`, every photo (camera, photo
+  library, Continuity Camera) is re-encoded as a JPEG without metadata:
+  turned upright, at most 4096 px on its longest side, quality 0.85, then
+  every APP1 to APP15 segment (EXIF, GPS, XMP, IPTC, MPF) and comment
+  removed, keeping APP0 and an ICC profile (SPEC.md 6.10). Saved as
+  `name` "Photo <yyyy-MM-dd HHmmss>.jpg" (later ones of one pick
+  "…-2.jpg", "…-3.jpg"), `mime` "image/jpeg". Photos are read and
+  re-encoded in memory; nothing is written outside the blob store.
 - **Deleting** saves the entry again with `deleted = true` and `file` left
   in place.
 - **After every reconcile** (`VaultContents`): delete from the blob store
@@ -310,7 +329,9 @@ create it (`createdAt = now`) on the first change.
 What a member receives is `sealSharePackage(member.key, SharePackage(vault:
 Vault.toBytes(), roster: <the vault's three identity keys>, from: <owner's
 device or account name>, member: member.id, seq: <now, Unix seconds; above the `seq` its `share_hello` gave (at most an hour ahead), so a package made in the same second still counts>,
-logins: sharedLogins(...)))`. Only the member's device opens it:
+logins: sharedLogins(...)))`. A login's password history is never in it
+(`sharedLogins` clears it; the package carries the current password only).
+Only the member's device opens it:
 `openSharePackage(deviceKey, ownPublicKey, sealed)`, one device-key
 operation, so under a user approval.
 

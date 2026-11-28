@@ -106,6 +106,10 @@ interface Actions {
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?, error: (String) -> Unit)
     /** "+", File: the system file picker; then the Add form (or "Too large. 16 MB at most"). */
     fun pickFile()
+    /** "+", Take Photo: the camera inside Vulti; then the file form for the photo. */
+    fun takePhoto()
+    /** "+", Choose from Photos: the system photo picker (several). One photo opens the file form; several are each saved. */
+    fun pickPhotos()
     /** Save from the file form: id == null adds the picked file; otherwise Edit (label and notes only). */
     fun saveFile(id: String?, label: String, notes: String, error: (String) -> Unit)
     fun openFile(id: String)

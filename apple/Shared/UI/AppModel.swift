@@ -854,6 +854,41 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Photos from the camera, the photo library or Continuity Camera, as
+    /// the picker gave them (in memory). Each is re-encoded without its
+    /// metadata (`Photos.clean`). One photo opens the file form, like a
+    /// picked file; several are each saved at once as their own file entry.
+    func addPhotos(_ photos: [Data]) async {
+        guard let device, !photos.isEmpty else { return }
+        let when = Date()
+        let cleaned: [(Int, Result<Data, Error>)] = await Task.detached {
+            photos.enumerated().map { i, d in (i, Result { try Photos.clean(d) }) }
+        }.value
+        let good = cleaned.compactMap { i, r in (try? r.get()).map { (i, $0) } }
+        let failed = cleaned.count - good.count
+        if photos.count == 1, let (_, data) = good.first {
+            fileDraft = FileDraft(name: Photos.name(at: when), mime: Photos.mime, data: data)
+            return
+        }
+        var added = 0
+        for (i, data) in good {
+            do {
+                _ = try await device.addFile(data, name: Photos.name(at: when, index: i), mime: Photos.mime, label: "", notes: "")
+                added += 1
+            } catch {
+                self.error = FailureText.describe(error)
+            }
+        }
+        if added > 0 { notice = added == 1 ? "1 photo added" : "\(added) photos added" }
+        if failed > 0 { error = failed == 1 ? "1 photo could not be read" : "\(failed) photos could not be read" }
+    }
+
+    /// The decrypted image of a photo entry, for its detail. In memory only.
+    func imageData(_ e: Entry) async -> Data? {
+        guard let device, let f = e.file, Photos.isImage(f), isHere(e) else { return nil }
+        return try? await device.fileData(e)
+    }
+
     /// "On this device" (true) or "Not on this device yet".
     func isHere(_ e: Entry) -> Bool { e.file.map { !missingBlobs.contains($0.blob) } ?? true }
 

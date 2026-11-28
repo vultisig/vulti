@@ -40,6 +40,7 @@ fn entry(host: &str) -> Entry {
         totp: None,
         edit_of: None,
         passkey: None,
+        password_history: Vec::new(),
     }
 }
 

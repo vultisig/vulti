@@ -138,6 +138,7 @@ impl State {
                     totp: None,
                     passkey: None,
                     edit_of: None,
+                    password_history: Vec::new(),
                 };
                 // Full tier: sealed to the vault key and added to the vault
                 // log. It syncs as ciphertext and is merged at the next

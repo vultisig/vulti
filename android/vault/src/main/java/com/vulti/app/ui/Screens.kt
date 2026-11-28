@@ -151,6 +151,8 @@ import com.vulti.engine.visibleEntries
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.LoginHealth
 import uniffi.vulti_ffi.PendingSave
+import uniffi.vulti_ffi.PastPassword
+import androidx.compose.ui.draw.rotate
 import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.SharedMember
 import uniffi.vulti_ffi.Totp
@@ -174,6 +176,8 @@ fun VultiApp(
     state: UiState,
     a: Actions,
     scanTotp: @Composable ((Totp?) -> Unit) -> Unit = {},
+    /** "+, Take Photo": the in-app camera (MainActivity's PhotoCamera). */
+    takePhoto: @Composable () -> Unit = {},
     camera: @Composable (Modifier) -> Unit,
 ) {
     VultiTheme {
@@ -220,6 +224,7 @@ fun VultiApp(
                 }
                 is Screen.AddFile -> FileForm(s, null, s.name, s.size, s.tooLarge, a)
                 is Screen.Preview -> PreviewScreen(state.entries.firstOrNull { it.id == s.id }, state.preview, a)
+                Screen.Camera -> CameraScreen(a, takePhoto)
                 Screen.Pending -> PendingList(state.pending, state.entries, a)
                 is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a)
                 Screen.SettingsPage -> SettingsScreen(state, a)
@@ -1304,6 +1309,10 @@ private fun AddMenu(openAtStart: Boolean, a: Actions, button: @Composable (open:
                 onClick = { open = false; a.openEdit(null) })
             DropdownMenuItem(text = { Text("File") }, leadingIcon = { Icon(Icons.File, contentDescription = null) },
                 onClick = { open = false; a.pickFile() })
+            DropdownMenuItem(text = { Text("Take Photo") }, leadingIcon = { Icon(Icons.File, contentDescription = null) },
+                onClick = { open = false; a.takePhoto() })
+            DropdownMenuItem(text = { Text("Choose from Photos") }, leadingIcon = { Icon(Icons.File, contentDescription = null) },
+                onClick = { open = false; a.pickPhotos() })
         }
     }
 }
@@ -1575,6 +1584,7 @@ private fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: A
                     }
                 }
             }
+            if (e.passwordHistory.isNotEmpty()) PasswordHistoryCard(e.passwordHistory, a)
             if (inDecoy != null) {
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                     ListItem(
@@ -1624,6 +1634,49 @@ private fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: A
             },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/**
+ * "Password history (N)": the login's earlier passwords, folded away until
+ * tapped; each masked until revealed, with Copy, and the date it was replaced.
+ */
+@Composable
+private fun PasswordHistoryCard(history: List<PastPassword>, a: Actions) {
+    var open by remember { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        ListItem(
+            headlineContent = { Text("Password history (${history.size})") },
+            supportingContent = { Text("Earlier passwords. Only the current one is filled, shared or shown in the decoy.") },
+            trailingContent = {
+                Icon(Icons.Chevron, contentDescription = if (open) "Hide" else "Show",
+                    Modifier.rotate(if (open) 90f else 0f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            modifier = Modifier.clickable { open = !open },
+        )
+        if (open) {
+            history.forEach { p ->
+                HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
+                val date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(p.replacedAt.toLong() * 1000))
+                ValueRow("Replaced $date", p.password, secret = true, a)
+            }
+        }
+    }
+}
+
+/** The "+, Take Photo" screen: the camera inside Vulti, and Close. */
+@Composable
+private fun CameraScreen(a: Actions, camera: @Composable () -> Unit) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Take Photo") },
+                navigationIcon = { IconButton(onClick = { a.back() }) { Icon(Icons.Close, contentDescription = "Close") } },
+            )
+        },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) { camera() }
     }
 }
 

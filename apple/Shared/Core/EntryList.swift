@@ -93,9 +93,10 @@ enum EntryList {
               password: password, notes: notes, quick: quick, createdAt: now, updatedAt: now, deleted: false, totp: totp)
     }
 
-    /// An edit keeps `id` and `createdAt`.
+    /// An edit keeps `id` and `createdAt`. A changed password goes into
+    /// the login's password history (`withPasswordHistory`).
     static func edited(_ e: Entry, site: String, username: String, password: String, notes: String, quick: Bool,
-                       totp: Totp? = nil) -> Entry {
+                       totp: Totp? = nil, now: UInt64 = VaultOps.now()) -> Entry {
         var x = e
         x.host = Sites.clean(site)
         x.username = username.trimmingCharacters(in: .whitespaces)
@@ -103,7 +104,12 @@ enum EntryList {
         x.notes = notes
         x.quick = quick
         x.totp = totp
-        return x
+        return withPasswordHistory(previous: e, edited: x, now: now)
+    }
+
+    /// "Replaced 3 Mar 2026": when an earlier password stopped being used.
+    static func replacedLine(_ p: PastPassword) -> String {
+        "Replaced \(Date(timeIntervalSince1970: TimeInterval(p.replacedAt)).formatted(date: .abbreviated, time: .omitted))"
     }
 
     /// "N saved logins to review"

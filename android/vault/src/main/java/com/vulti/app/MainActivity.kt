@@ -20,7 +20,9 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.vulti.engine.PhotoClean
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -62,6 +64,12 @@ class MainActivity : FragmentActivity(), Ui {
     // "+", File: the system picker, one file of any type.
     private val openDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> controller.filePicked(uri) }
 
+    // "+", Choose from Photos: the system photo picker, several images. It needs no
+    // permission and gives only what the user picks.
+    private val pickMedia = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PhotoClean.PICK_LIMIT)) { uris ->
+        controller.photosPicked(uris)
+    }
+
     // Export: the system "save as" dialog with the file's own name and type.
     private var exportMime = "application/octet-stream"
     private val createDocument = registerForActivityResult(object : ActivityResultContracts.CreateDocument("application/octet-stream") {
@@ -75,7 +83,8 @@ class MainActivity : FragmentActivity(), Ui {
         controller.onWifi = ::onWifi
         state = snapshot()
         setContent {
-            VultiApp(state, actions, scanTotp = { onResult -> TotpCameraHost(onResult) }) { modifier ->
+            VultiApp(state, actions, scanTotp = { onResult -> TotpCameraHost(onResult) },
+                takePhoto = { PhotoCamera(this@MainActivity, controller::photoTaken, controller::cameraDenied) }) { modifier ->
                 AndroidView(
                     factory = { ctx ->
                         PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
@@ -160,6 +169,10 @@ class MainActivity : FragmentActivity(), Ui {
 
     override fun pickFile(): Boolean = try { openDocument.launch(arrayOf("*/*")); true } catch (e: ActivityNotFoundException) { false }
 
+    override fun pickPhotos(): Boolean = try {
+        pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)); true
+    } catch (e: ActivityNotFoundException) { false }
+
     override fun exportFile(name: String, mime: String): Boolean {
         exportMime = mime
         return try { createDocument.launch(name); true } catch (e: ActivityNotFoundException) { false }
@@ -218,7 +231,7 @@ class MainActivity : FragmentActivity(), Ui {
         // The share QR and "Share with <name>?" name no vault and hold no login, so they are not secret
         // (the lists of logins, in the vault and in Settings, are).
         val secret = s is Screen.Home || s is Screen.AddLocked || s is Screen.Detail || s is Screen.Edit ||
-            s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview ||
+            s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview || s == Screen.Camera ||
             s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.Health || (s is Screen.Busy && s.hint != null)
         if (secret && !BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -309,6 +322,8 @@ class MainActivity : FragmentActivity(), Ui {
         override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?, error: (String) -> Unit) =
             c.saveEntry(id, site, username, password, notes, quick, totp, error)
         override fun pickFile() = c.pickFile()
+        override fun takePhoto() = c.takePhoto()
+        override fun pickPhotos() = c.pickPhotos()
         override fun saveFile(id: String?, label: String, notes: String, error: (String) -> Unit) = c.saveFile(id, label, notes, error)
         override fun openFile(id: String) = c.openFile(id)
         override fun exportFile(id: String) = c.exportFile(id)

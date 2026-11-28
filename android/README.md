@@ -38,7 +38,13 @@ the `UiState` / `Actions` the screens use, `Theme.kt`, `Icons.kt`),
 `NsdHubFinder` / `NsdAdvertiser` (`_vulti._tcp`), `QrScanner` (CameraX +
 ZXing), `Biometrics`, `Autofill` + `FillActivity`, `VultiApp` (background
 lock, clipboard clear, save hand-off), `Preview` (Open: images, text and PDF
-shown from memory).
+shown from memory), `PhotoCamera` (+ Take Photo: CameraX capture into
+memory), `PhotoPrep` (a photo decoded, turned upright, scaled to 4096 px at
+most and re-encoded as a JPEG, then `engine/PhotoClean.strip`: no EXIF, GPS,
+XMP or comment is sealed). + Choose from Photos is the system photo picker
+(`PickMultipleVisualMedia`, up to 20, no permission). A login's detail shows
+its **Password history** (folded, masked, Copy); every edit goes through
+`withPasswordHistory` in `VaultSession.edit`.
 
 ## Build
 
@@ -155,8 +161,10 @@ or a text from memory and gives a PDF to `PdfRenderer` through an anonymous
 memory file (`memfd`), all dropped when the preview closes and at lock, so
 there is no preview copy to remove at app start. Export writes the decrypted
 file only where the user picks in the system "save as" dialog. While the
-system picker or "save as" dialog is in front, going to the background does
-not lock (the idle auto-lock still does).
+system picker, photo picker or "save as" dialog is in front, going to the
+background does not lock (the idle auto-lock still does). A photo, picked or
+taken, is read into memory, re-encoded and sealed there; no copy of it is
+written anywhere but the blob store.
 
 No file, preference, log line or Intent holds a vault's name or tag. A name is
 in memory only on the screens that show it and, with the `VaultSlot`, while

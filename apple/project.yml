@@ -45,7 +45,9 @@ targets:
         CFBundleDisplayName: Vulti
         LSApplicationCategoryType: public.app-category.utilities
         NSLocalNetworkUsageDescription: Vulti talks to your phones on this network.
-        # Scan: another device's code (unlock, Add device).
+        # Scan: another device's code (unlock, Add device). Photos come
+        # from the system photo picker or Continuity Camera (the iPhone's
+        # camera), which need no permission of the Mac's.
         NSCameraUsageDescription: Vulti scans the code on your other device.
         NSBonjourServices: [_vulti._tcp]
         NSHumanReadableCopyright: ""
@@ -95,7 +97,10 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSLocalNetworkUsageDescription: Vulti talks to your other devices on this network.
         NSBonjourServices: [_vulti._tcp]
-        NSCameraUsageDescription: Vulti scans the code on your other device.
+        # Scan: another device's code; + Take Photo: a photo into the vault.
+        # No photo-library key: the system photo picker needs none, and
+        # Vulti never saves to the library.
+        NSCameraUsageDescription: Vulti scans the code on your other device, and takes photos you add to the vault.
         NSFaceIDUsageDescription: Vulti checks it is you before unlocking or showing a login.
         NSUserActivityTypes: [ASCredentialExchangeActivity]
         # otpauth:// setup links: lists Vulti under "Set Up Codes In"

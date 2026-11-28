@@ -43,6 +43,11 @@ startup with a UniFFI checksum error.
 - `Mac/VultiMacApp.swift` also locks the vault when the screen locks, the Mac sleeps or another account is switched to.
 - `Mac/`, `Phone/`: app entry points and platform glue, each with its `QRScanner` (the Mac's uses its camera with Vision). `NativeHost/`: the helper. `AutoFill/`: the extension.
 - `Harness/`: loopback test (`main.swift`), password health (`HealthTest.swift`, the breach check with a fake fetch), sharing (`ShareTest.swift`: phones over the loopback, Mac accounts through a temp shared folder with simulated file owners) and the browser-relay test.
+  - `Photos.swift`: a photo made ready to seal, in memory: turned upright, at most 4096 px, JPEG 0.85 through ImageIO, then `Photos.strip` drops every metadata segment (EXIF, GPS, XMP, IPTC, comments).
+- `Shared/UI/`: the app's model and every view, shared by Mac and iPhone. `FileViews.swift`: the file form and detail (Quick Look, Export). `PhotoViews.swift`: + Take Photo (iPhone camera sheet), + Choose from Photos (`PhotosPicker`, up to 20, no photo-library permission), the Mac's Continuity Camera import (File > Import from iPhone or iPad), and a photo's picture in its detail. `VaultViews.swift` `PasswordHistorySection`: a login's earlier passwords; edits go through `withPasswordHistory` (`EntryList.edited`). `SharingModel.swift`: sharing in the model (owner's Settings, Sharing and the share QR; a member's locked home).
+- `Mac/VultiMacApp.swift` also locks the vault when the screen locks, the Mac sleeps or another account is switched to.
+- `Mac/`, `Phone/`: app entry points and platform glue, each with its `QRScanner` (the Mac's uses its camera with Vision). `NativeHost/`: the helper. `AutoFill/`: the extension.
+- `Harness/`: loopback test (`main.swift`), password history across two devices and photo metadata stripping (`HistoryPhotoTest.swift`), sharing (`ShareTest.swift`: phones over the loopback, Mac accounts through a temp shared folder with simulated file owners) and the browser-relay test.
 
 ## Build
 

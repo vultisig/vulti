@@ -209,11 +209,12 @@ class VaultSession(
         mutate { entries.forEach { log.add(unlocked.sealEntry(vault, it)) } }
     }
 
-    /** Edit keeps id and createdAt. */
+    /** Edit keeps id and createdAt. A changed password goes into the login's password history. */
     fun edit(old: Entry, host: String, username: String, password: String, notes: String, quick: Boolean,
              totp: Totp? = null): Entry {
-        val e = old.copy(host = host, username = username, password = password, notes = notes, quick = quick,
-            totp = totp, updatedAt = maxOf(now(), old.updatedAt + 1u), deleted = false)
+        val t = now()
+        val e = withPasswordHistory(old, old.copy(host = host, username = username, password = password, notes = notes, quick = quick,
+            totp = totp, updatedAt = maxOf(t, old.updatedAt + 1u), deleted = false), t)
         mutate { log.add(unlocked.sealEntry(vault, e)) }
         return e
     }
