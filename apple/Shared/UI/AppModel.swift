@@ -444,6 +444,8 @@ final class AppModel: ObservableObject {
         if !stored.isDecoy, !store.isMain(stored.vault) { try? store.setMain(stored.vault) }
         let isMain = store.isMain(stored.vault)
         hasMain = store.hasMain
+        // Every unlock, real or decoy, leaves the same trace in the files.
+        await Task.detached { store.level() }.value
         let quick = isMain ? self.quick : nil
         if isMain {
             await Task.detached {

@@ -385,6 +385,8 @@ class Controller private constructor(context: Context) {
         vault = u.vault
         link = u.link
         decoyOnly = false
+        // Every unlock, real or decoy, leaves the same trace in the files.
+        io.execute { try { vaults.level() } catch (e: Exception) { Log.w(TAG, "level: ${e::class.java.simpleName}") } }
         // A phone has one real vault, and it is the one Get and Add use.
         // Done here, before the first contents arrive, so the quick store is built from it.
         if (!u.vault.isDecoy) try { vaults.setMain(u.vault.vaultBytes) } catch (e: Exception) { Log.w(TAG, "main: ${e::class.java.simpleName}") }

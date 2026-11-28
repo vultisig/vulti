@@ -69,6 +69,8 @@ interface DeviceStore {
     fun deleteSlot(tag: String)
     /** Remove the slots directory and every file in it; [hasSlots] is false afterwards. */
     fun deleteAllSlots()
+    /** Give every slot file and the quick store one age (see FileStore.level). Called at every unlock. */
+    fun level() {}
 
     /** The main vault's public `Vault.toBytes()`, or null when this device has no main vault. */
     fun loadMain(): ByteArray?
@@ -194,6 +196,9 @@ class BlobStore(private val files: DeviceStore) {
 }
 
 class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider) {
+    /** Every unlock, real or decoy, leaves the same trace in the files. */
+    fun level() = files.level()
+
     /** The blobs of every vault on this device. */
     val blobs = BlobStore(files)
 
