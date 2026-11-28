@@ -649,29 +649,28 @@ struct SettingsView: View {
                     Text("5 minutes").tag(5)
                     Text("15 minutes").tag(15)
                 }
-                Section {
+                Section("AutoFill") {
                     HStack {
-                        Label("Fill in Safari and apps", systemImage: "key.viewfinder")
+                        Label {
+                            SettingText(title: "Safari and apps",
+                                        detail: "Turn on Vulti in \(HelpTopic.autofillSettings).")
+                        } icon: { Image(systemName: "key.viewfinder") }
                         Spacer()
                         HelpButton(topic: .autofill)
                     }
-                } header: {
-                    Text("AutoFill")
-                } footer: {
-                    Text("Turn on Vulti in \(HelpTopic.autofillSettings).")
-                }
-                if model.isMac {
-                    Section {
+                    if model.isMac {
                         HStack {
-                            Label("Fill and save in Chrome", systemImage: "puzzlepiece.extension")
+                            Label {
+                                SettingText(title: "Chrome and Brave",
+                                            detail: "Add the Vulti extension. Each fill asks for \(Bio.name).")
+                            } icon: { Image(systemName: "puzzlepiece.extension") }
                             Spacer()
+                            // Opens the browser's extensions page, for each one installed.
+                            ForEach(ExtensionBrowser.installed) { b in
+                                Button(b.name) { b.openExtensions() }.vultiLink()
+                            }
                             HelpButton(topic: .chrome)
                         }
-                        Button("Open Chrome extensions") { ChromeLink.openExtensions() }.vultiLink()
-                    } header: {
-                        Text("Chrome")
-                    } footer: {
-                        Text("Add the Vulti extension in Chrome. Each fill asks for \(Bio.name), for that site only.")
                     }
                 }
                 Section("This vault") {
@@ -770,14 +769,44 @@ struct RenameVaultView: View {
     }
 }
 
-/// Chrome's extensions page (Mac). Chrome opens chrome:// links only when
-/// handed one directly, so it is opened with Chrome, not as a web link.
-enum ChromeLink {
-    static func openExtensions() {
+/// A Settings row's title with a one-line explanation under it.
+struct SettingText: View {
+    let title: String
+    let detail: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(detail).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// A browser that runs the Vulti extension (Mac). Its extensions page opens
+/// only when handed to that browser, not as a web link.
+struct ExtensionBrowser: Identifiable {
+    let name: String
+    let bundleId: String
+    let page: String
+    var id: String { bundleId }
+
+    static let all = [
+        ExtensionBrowser(name: "Chrome", bundleId: "com.google.Chrome", page: "chrome://extensions"),
+        ExtensionBrowser(name: "Brave", bundleId: "com.brave.Browser", page: "brave://extensions"),
+    ]
+
+    static var installed: [ExtensionBrowser] {
         #if os(macOS)
-        guard let chrome = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome"),
-              let url = URL(string: "chrome://extensions") else { return }
-        NSWorkspace.shared.open([url], withApplicationAt: chrome, configuration: NSWorkspace.OpenConfiguration())
+        all.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleId) != nil }
+        #else
+        []
+        #endif
+    }
+
+    func openExtensions() {
+        #if os(macOS)
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId),
+              let url = URL(string: page) else { return }
+        NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
         #endif
     }
 }

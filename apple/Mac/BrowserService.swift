@@ -1,5 +1,5 @@
-// Open in app (Mac + Chrome): installs Chrome's native-messaging manifest
-// for the Vulti extension and serves the bundled helper's socket.
+// Open in app (Mac + Chrome or Brave): installs the browsers' native-messaging
+// manifest for the Vulti extension and serves the bundled helper's socket.
 import AppKit
 import Foundation
 
@@ -41,10 +41,18 @@ final class BrowserService {
         bridge = nil
     }
 
-    /// ~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.vulti.host.json
+    /// <browser support dir>/NativeMessagingHosts/com.vulti.host.json, for
+    /// Chrome always and for Brave when it is set up on this Mac.
     private func installChromeManifest() {
-        let dir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Google/Chrome/NativeMessagingHosts", isDirectory: true)
+        let support = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
+        installManifest(in: support.appendingPathComponent("Google/Chrome/NativeMessagingHosts", isDirectory: true))
+        let brave = support.appendingPathComponent("BraveSoftware/Brave-Browser", isDirectory: true)
+        if FileManager.default.fileExists(atPath: brave.path) {
+            installManifest(in: brave.appendingPathComponent("NativeMessagingHosts", isDirectory: true))
+        }
+    }
+
+    private func installManifest(in dir: URL) {
         let manifest: [String: Any] = [
             "name": Self.hostName,
             "description": "Vulti",
@@ -58,7 +66,7 @@ final class BrowserService {
             let url = dir.appendingPathComponent("\(Self.hostName).json")
             if (try? Data(contentsOf: url)) != data { try data.write(to: url, options: .atomic) }
         } catch {
-            Log.net("browser: could not install the Chrome manifest: \(error.localizedDescription)")
+            Log.net("browser: could not install the manifest in \(dir.path): \(error.localizedDescription)")
         }
     }
 }
