@@ -2527,8 +2527,10 @@ public protocol UnlockedVaultProtocol: AnyObject, Sendable {
      * vault and its log: makes the decoy hold exactly `wanted` (the real
      * vault's entries chosen for it), adding, updating and deleting as
      * needed. Files, and the quick flag, are never copied; the decoy vault's
-     * own decoy record is kept. Returns true if
-     * the log changed; persist it then.
+     * own decoy record is kept. Pass the real vault's device records too
+     * (`device_entry` of each `VaultContents.devices`), so the decoy shows
+     * the same devices and sync times. Returns true if the log changed;
+     * persist it then.
      */
     func mirror(vault: Vault, log: VaultLog, wanted: [Entry], now: UInt64) throws  -> Bool
     
@@ -2639,8 +2641,10 @@ open func createDecoy(share: KeyShare)throws  -> Vault  {
      * vault and its log: makes the decoy hold exactly `wanted` (the real
      * vault's entries chosen for it), adding, updating and deleting as
      * needed. Files, and the quick flag, are never copied; the decoy vault's
-     * own decoy record is kept. Returns true if
-     * the log changed; persist it then.
+     * own decoy record is kept. Pass the real vault's device records too
+     * (`device_entry` of each `VaultContents.devices`), so the decoy shows
+     * the same devices and sync times. Returns true if the log changed;
+     * persist it then.
      */
 open func mirror(vault: Vault, log: VaultLog, wanted: [Entry], now: UInt64)throws  -> Bool  {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
@@ -6075,7 +6079,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy() != 12240) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() != 10159) {
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() != 35701) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_open_decoy() != 1299) {

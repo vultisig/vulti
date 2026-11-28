@@ -1491,7 +1491,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy() and 0xFFFF) != 12240) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() and 0xFFFF) != 10159) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() and 0xFFFF) != 35701) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_open_decoy() and 0xFFFF) != 1299) {
@@ -5300,8 +5300,10 @@ public interface UnlockedVaultInterface {
      * vault and its log: makes the decoy hold exactly `wanted` (the real
      * vault's entries chosen for it), adding, updating and deleting as
      * needed. Files, and the quick flag, are never copied; the decoy vault's
-     * own decoy record is kept. Returns true if
-     * the log changed; persist it then.
+     * own decoy record is kept. Pass the real vault's device records too
+     * (`device_entry` of each `VaultContents.devices`), so the decoy shows
+     * the same devices and sync times. Returns true if the log changed;
+     * persist it then.
      */
     fun `mirror`(`vault`: Vault, `log`: VaultLog, `wanted`: List<Entry>, `now`: kotlin.ULong): kotlin.Boolean
     
@@ -5473,8 +5475,10 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
      * vault and its log: makes the decoy hold exactly `wanted` (the real
      * vault's entries chosen for it), adding, updating and deleting as
      * needed. Files, and the quick flag, are never copied; the decoy vault's
-     * own decoy record is kept. Returns true if
-     * the log changed; persist it then.
+     * own decoy record is kept. Pass the real vault's device records too
+     * (`device_entry` of each `VaultContents.devices`), so the decoy shows
+     * the same devices and sync times. Returns true if the log changed;
+     * persist it then.
      */
     @Throws(VultiException::class)override fun `mirror`(`vault`: Vault, `log`: VaultLog, `wanted`: List<Entry>, `now`: kotlin.ULong): kotlin.Boolean {
             return FfiConverterBoolean.lift(

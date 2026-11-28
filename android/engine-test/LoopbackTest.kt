@@ -1193,6 +1193,8 @@ fun decoyTest(net: LocalNet, hub: TestHub, a: Device, b: Device, bankId: String)
     check(a.link!!.peerName == "Pixel B" && b.link!!.peerName == "Pixel A" && b.unlockingWith == "Pixel A", "decoy: linked and named like any unlock")
     check(eventually { a.vault!!.ready && b.vault!!.ready } && a.entries().isEmpty() && b.entries().isEmpty() &&
         a.vault!!.contents.pending.isEmpty(), "decoy: it starts empty")
+    check(a.vault!!.contents.devices.any { it.id.toInt() == 1 && it.name == "Pixel A" },
+        "decoy: Settings shows the same devices and sync times as the real vault")
     check(eventually { a.vault!!.contents.decoy != null && b.vault!!.contents.decoy != null } &&
         a.vault!!.contents.decoy!!.let { it.vault.isEmpty() && it.ids.isEmpty() } && b.vault!!.contents.decoy!!.vault.isEmpty(),
         "decoy: like a real vault it has a decoy state, one that names no vault and has no ids")
