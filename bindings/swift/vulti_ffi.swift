@@ -3387,12 +3387,22 @@ public func FfiConverterTypeVaultSlot_lift(_ handle: UInt64) throws -> VaultSlot
 public struct Credential: Equatable, Hashable {
     public var username: String
     public var password: String
+    /**
+     * A one-time code, carried into the quick tier so a locked device can
+     * show the live code next to the login.
+     */
+    public var totp: Totp?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(username: String, password: String) {
+    public init(username: String, password: String, 
+        /**
+         * A one-time code, carried into the quick tier so a locked device can
+         * show the live code next to the login.
+         */totp: Totp? = nil) {
         self.username = username
         self.password = password
+        self.totp = totp
     }
 
     
@@ -3412,13 +3422,15 @@ public struct FfiConverterTypeCredential: FfiConverterRustBuffer {
         return
             try Credential(
                 username: FfiConverterString.read(from: &buf), 
-                password: FfiConverterString.read(from: &buf)
+                password: FfiConverterString.read(from: &buf), 
+                totp: FfiConverterOptionTypeTotp.read(from: &buf)
         )
     }
 
     public static func write(_ value: Credential, into buf: inout [UInt8]) {
         FfiConverterString.write(value.username, into: &buf)
         FfiConverterString.write(value.password, into: &buf)
+        FfiConverterOptionTypeTotp.write(value.totp, into: &buf)
     }
 }
 
@@ -3611,6 +3623,11 @@ public struct Entry: Equatable, Hashable {
      * the deletion marker when deleting.
      */
     public var file: FileRef?
+    /**
+     * A one-time code attached to this entry: shown under a login's password,
+     * or on its own as a standalone code entry (empty password).
+     */
+    public var totp: Totp?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3639,7 +3656,11 @@ public struct Entry: Equatable, Hashable {
          * Set when the entry is a file (see `seal_file`). A file entry has an
          * empty host, username and password and `quick = false`. Keep it on
          * the deletion marker when deleting.
-         */file: FileRef? = nil) {
+         */file: FileRef? = nil, 
+        /**
+         * A one-time code attached to this entry: shown under a login's password,
+         * or on its own as a standalone code entry (empty password).
+         */totp: Totp? = nil) {
         self.id = id
         self.host = host
         self.username = username
@@ -3650,6 +3671,7 @@ public struct Entry: Equatable, Hashable {
         self.updatedAt = updatedAt
         self.deleted = deleted
         self.file = file
+        self.totp = totp
     }
 
     
@@ -3677,7 +3699,8 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
                 createdAt: FfiConverterUInt64.read(from: &buf), 
                 updatedAt: FfiConverterUInt64.read(from: &buf), 
                 deleted: FfiConverterBool.read(from: &buf), 
-                file: FfiConverterOptionTypeFileRef.read(from: &buf)
+                file: FfiConverterOptionTypeFileRef.read(from: &buf), 
+                totp: FfiConverterOptionTypeTotp.read(from: &buf)
         )
     }
 
@@ -3692,6 +3715,7 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.updatedAt, into: &buf)
         FfiConverterBool.write(value.deleted, into: &buf)
         FfiConverterOptionTypeFileRef.write(value.file, into: &buf)
+        FfiConverterOptionTypeTotp.write(value.totp, into: &buf)
     }
 }
 
@@ -3829,13 +3853,15 @@ public struct FoundLogin: Equatable, Hashable {
     public var site: String
     public var username: String
     public var password: String
+    public var totp: Totp?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(site: String, username: String, password: String) {
+    public init(site: String, username: String, password: String, totp: Totp? = nil) {
         self.site = site
         self.username = username
         self.password = password
+        self.totp = totp
     }
 
     
@@ -3856,7 +3882,8 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
             try FoundLogin(
                 site: FfiConverterString.read(from: &buf), 
                 username: FfiConverterString.read(from: &buf), 
-                password: FfiConverterString.read(from: &buf)
+                password: FfiConverterString.read(from: &buf), 
+                totp: FfiConverterOptionTypeTotp.read(from: &buf)
         )
     }
 
@@ -3864,6 +3891,7 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
         FfiConverterString.write(value.site, into: &buf)
         FfiConverterString.write(value.username, into: &buf)
         FfiConverterString.write(value.password, into: &buf)
+        FfiConverterOptionTypeTotp.write(value.totp, into: &buf)
     }
 }
 
@@ -4371,6 +4399,191 @@ public func FfiConverterTypeSyncResult_lift(_ buf: RustBuffer) throws -> SyncRes
 
 
 /**
+ * A time-based one-time code attached to an entry: the secret and its
+ * parameters. Build one from a scanned QR with `parse_otpauth` or from a
+ * typed setup key with `totp_from_secret`, then read live codes with
+ * `totp_code`.
+ */
+public struct Totp: Equatable, Hashable {
+    /**
+     * The shared secret, base32.
+     */
+    public var secret: String
+    /**
+     * Who the code is for, e.g. "Westpac". May be empty.
+     */
+    public var issuer: String
+    /**
+     * The specific account, e.g. an email or username. May be empty.
+     */
+    public var account: String
+    /**
+     * Digits in the code, 6 to 8.
+     */
+    public var digits: UInt8
+    /**
+     * Seconds per step.
+     */
+    public var period: UInt32
+    public var algorithm: TotpAlgorithm
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The shared secret, base32.
+         */secret: String, 
+        /**
+         * Who the code is for, e.g. "Westpac". May be empty.
+         */issuer: String, 
+        /**
+         * The specific account, e.g. an email or username. May be empty.
+         */account: String, 
+        /**
+         * Digits in the code, 6 to 8.
+         */digits: UInt8, 
+        /**
+         * Seconds per step.
+         */period: UInt32, algorithm: TotpAlgorithm) {
+        self.secret = secret
+        self.issuer = issuer
+        self.account = account
+        self.digits = digits
+        self.period = period
+        self.algorithm = algorithm
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension Totp: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTotp: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Totp {
+        return
+            try Totp(
+                secret: FfiConverterString.read(from: &buf), 
+                issuer: FfiConverterString.read(from: &buf), 
+                account: FfiConverterString.read(from: &buf), 
+                digits: FfiConverterUInt8.read(from: &buf), 
+                period: FfiConverterUInt32.read(from: &buf), 
+                algorithm: FfiConverterTypeTotpAlgorithm.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Totp, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.secret, into: &buf)
+        FfiConverterString.write(value.issuer, into: &buf)
+        FfiConverterString.write(value.account, into: &buf)
+        FfiConverterUInt8.write(value.digits, into: &buf)
+        FfiConverterUInt32.write(value.period, into: &buf)
+        FfiConverterTypeTotpAlgorithm.write(value.algorithm, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTotp_lift(_ buf: RustBuffer) throws -> Totp {
+    return try FfiConverterTypeTotp.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeTotp_lower(_ value: Totp) -> RustBuffer {
+    return FfiConverterTypeTotp.lower(value)
+}
+
+
+/**
+ * The live code and its countdown, from `totp_code`.
+ */
+public struct TotpCode: Equatable, Hashable {
+    /**
+     * The current code, zero-padded to the entry's digit count.
+     */
+    public var code: String
+    /**
+     * Seconds per step, for drawing the countdown.
+     */
+    public var period: UInt32
+    /**
+     * Whole seconds until the code rolls over (1..=period).
+     */
+    public var secondsRemaining: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The current code, zero-padded to the entry's digit count.
+         */code: String, 
+        /**
+         * Seconds per step, for drawing the countdown.
+         */period: UInt32, 
+        /**
+         * Whole seconds until the code rolls over (1..=period).
+         */secondsRemaining: UInt32) {
+        self.code = code
+        self.period = period
+        self.secondsRemaining = secondsRemaining
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TotpCode: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTotpCode: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TotpCode {
+        return
+            try TotpCode(
+                code: FfiConverterString.read(from: &buf), 
+                period: FfiConverterUInt32.read(from: &buf), 
+                secondsRemaining: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TotpCode, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.code, into: &buf)
+        FfiConverterUInt32.write(value.period, into: &buf)
+        FfiConverterUInt32.write(value.secondsRemaining, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTotpCode_lift(_ buf: RustBuffer) throws -> TotpCode {
+    return try FfiConverterTypeTotpCode.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeTotpCode_lower(_ value: TotpCode) -> RustBuffer {
+    return FfiConverterTypeTotpCode.lower(value)
+}
+
+
+/**
  * Result of `UnlockedVault.reconcile`.
  */
 public struct VaultContents: Equatable, Hashable {
@@ -4663,6 +4876,82 @@ public func FfiConverterTypeSessionPurpose_lift(_ buf: RustBuffer) throws -> Ses
 
 
 
+/**
+ * The HMAC hash a one-time code uses. SHA-1 is near-universal.
+ */
+
+public enum TotpAlgorithm: Equatable, Hashable {
+    
+    case sha1
+    case sha256
+    case sha512
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension TotpAlgorithm: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTotpAlgorithm: FfiConverterRustBuffer {
+    typealias SwiftType = TotpAlgorithm
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TotpAlgorithm {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .sha1
+        
+        case 2: return .sha256
+        
+        case 3: return .sha512
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: TotpAlgorithm, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .sha1:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .sha256:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .sha512:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTotpAlgorithm_lift(_ buf: RustBuffer) throws -> TotpAlgorithm {
+    return try FfiConverterTypeTotpAlgorithm.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeTotpAlgorithm_lower(_ value: TotpAlgorithm) -> RustBuffer {
+    return FfiConverterTypeTotpAlgorithm.lower(value)
+}
+
+
+
 public 
 enum VultiError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
@@ -4866,6 +5155,30 @@ fileprivate struct FfiConverterOptionTypeFileRef: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeFileRef.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeTotp: FfiConverterRustBuffer {
+    typealias SwiftType = Totp?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeTotp.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeTotp.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -5199,6 +5512,18 @@ public func openFile(file: FileRef, blob: Data)throws  -> Data  {
 })
 }
 /**
+ * Parse a scanned `otpauth://totp/...` QR into a code generator. Rejects
+ * HOTP URIs and anything without a valid base32 secret.
+ */
+public func parseOtpauth(uri: String)throws  -> Totp  {
+    return try  FfiConverterTypeTotp_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_parse_otpauth(
+        FfiConverterString.lower(uri),uniffiCallStatus
+    )
+})
+}
+/**
  * What to show as a QR: `SessionInitiator.qr()` plus the vault's name.
  */
 public func qrWithVault(qr: String, vaultName: String)throws  -> String  {
@@ -5273,6 +5598,33 @@ public func splitQr(text: String)throws  -> ScannedQr  {
     )
 })
 }
+/**
+ * The code for `totp` at `unix_seconds`. Call it each second to drive a live
+ * display with a countdown.
+ */
+public func totpCode(totp: Totp, unixSeconds: UInt64)throws  -> TotpCode  {
+    return try  FfiConverterTypeTotpCode_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_totp_code(
+        FfiConverterTypeTotp_lower(totp),
+        FfiConverterUInt64.lower(unixSeconds),uniffiCallStatus
+    )
+})
+}
+/**
+ * Build a generator from a hand-typed base32 setup key (spaces, lowercase
+ * and padding are tolerated), with the usual 6-digit / 30-second defaults.
+ */
+public func totpFromSecret(secret: String, issuer: String, account: String)throws  -> Totp  {
+    return try  FfiConverterTypeTotp_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_totp_from_secret(
+        FfiConverterString.lower(secret),
+        FfiConverterString.lower(issuer),
+        FfiConverterString.lower(account),uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -5322,6 +5674,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_open_file() != 21268) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_parse_otpauth() != 25113) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_qr_with_vault() != 32355) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5338,6 +5693,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_split_qr() != 64726) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_totp_code() != 36551) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_totp_from_secret() != 29866) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh() != 11916) {

@@ -805,6 +805,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_open_file(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_parse_otpauth(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_qr_with_vault(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_read_offer(
@@ -816,6 +818,10 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_func_seal_file(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_split_qr(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_totp_code(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_totp_from_secret(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh(
     ): Int
@@ -1174,6 +1180,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_open_file(`file`: RustBuffer.ByValue,`blob`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_parse_otpauth(`uri`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_qr_with_vault(`qr`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_read_offer(`qr`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1185,6 +1193,10 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_func_seal_file(`plaintext`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_split_qr(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_totp_code(`totp`: RustBuffer.ByValue,`unixSeconds`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_totp_from_secret(`secret`: RustBuffer.ByValue,`issuer`: RustBuffer.ByValue,`account`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun ffi_vulti_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1338,6 +1350,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_open_file() and 0xFFFF) != 21268) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_parse_otpauth() and 0xFFFF) != 25113) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_qr_with_vault() and 0xFFFF) != 32355) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1354,6 +1369,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_split_qr() and 0xFFFF) != 64726) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_totp_code() and 0xFFFF) != 36551) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_totp_from_secret() and 0xFFFF) != 29866) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh() and 0xFFFF) != 11916) {
@@ -6684,6 +6705,12 @@ data class Credential (
     var `username`: kotlin.String
     , 
     var `password`: kotlin.String
+    , 
+    /**
+     * A one-time code, carried into the quick tier so a locked device can
+     * show the live code next to the login.
+     */
+    var `totp`: Totp? = null 
     
 ){
     
@@ -6702,17 +6729,20 @@ public object FfiConverterTypeCredential: FfiConverterRustBuffer<Credential> {
         return Credential(
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterOptionalTypeTotp.read(buf),
         )
     }
 
     override fun allocationSize(value: Credential) = (
             FfiConverterString.allocationSize(value.`username`) +
-            FfiConverterString.allocationSize(value.`password`)
+            FfiConverterString.allocationSize(value.`password`) +
+            FfiConverterOptionalTypeTotp.allocationSize(value.`totp`)
     )
 
     override fun write(value: Credential, buf: ByteBuffer) {
             FfiConverterString.write(value.`username`, buf)
             FfiConverterString.write(value.`password`, buf)
+            FfiConverterOptionalTypeTotp.write(value.`totp`, buf)
     }
 }
 
@@ -6864,6 +6894,12 @@ data class Entry (
      * the deletion marker when deleting.
      */
     var `file`: FileRef? = null 
+    , 
+    /**
+     * A one-time code attached to this entry: shown under a login's password,
+     * or on its own as a standalone code entry (empty password).
+     */
+    var `totp`: Totp? = null 
     
 ){
     
@@ -6890,6 +6926,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterULong.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalTypeFileRef.read(buf),
+            FfiConverterOptionalTypeTotp.read(buf),
         )
     }
 
@@ -6903,7 +6940,8 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterULong.allocationSize(value.`createdAt`) +
             FfiConverterULong.allocationSize(value.`updatedAt`) +
             FfiConverterBoolean.allocationSize(value.`deleted`) +
-            FfiConverterOptionalTypeFileRef.allocationSize(value.`file`)
+            FfiConverterOptionalTypeFileRef.allocationSize(value.`file`) +
+            FfiConverterOptionalTypeTotp.allocationSize(value.`totp`)
     )
 
     override fun write(value: Entry, buf: ByteBuffer) {
@@ -6917,6 +6955,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterULong.write(value.`updatedAt`, buf)
             FfiConverterBoolean.write(value.`deleted`, buf)
             FfiConverterOptionalTypeFileRef.write(value.`file`, buf)
+            FfiConverterOptionalTypeTotp.write(value.`totp`, buf)
     }
 }
 
@@ -7011,6 +7050,8 @@ data class FoundLogin (
     var `username`: kotlin.String
     , 
     var `password`: kotlin.String
+    , 
+    var `totp`: Totp? = null 
     
 ){
     
@@ -7030,19 +7071,22 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterOptionalTypeTotp.read(buf),
         )
     }
 
     override fun allocationSize(value: FoundLogin) = (
             FfiConverterString.allocationSize(value.`site`) +
             FfiConverterString.allocationSize(value.`username`) +
-            FfiConverterString.allocationSize(value.`password`)
+            FfiConverterString.allocationSize(value.`password`) +
+            FfiConverterOptionalTypeTotp.allocationSize(value.`totp`)
     )
 
     override fun write(value: FoundLogin, buf: ByteBuffer) {
             FfiConverterString.write(value.`site`, buf)
             FfiConverterString.write(value.`username`, buf)
             FfiConverterString.write(value.`password`, buf)
+            FfiConverterOptionalTypeTotp.write(value.`totp`, buf)
     }
 }
 
@@ -7417,6 +7461,140 @@ public object FfiConverterTypeSyncResult: FfiConverterRustBuffer<SyncResult> {
 
 
 /**
+ * A time-based one-time code attached to an entry: the secret and its
+ * parameters. Build one from a scanned QR with `parse_otpauth` or from a
+ * typed setup key with `totp_from_secret`, then read live codes with
+ * `totp_code`.
+ */
+data class Totp (
+    /**
+     * The shared secret, base32.
+     */
+    var `secret`: kotlin.String
+    , 
+    /**
+     * Who the code is for, e.g. "Westpac". May be empty.
+     */
+    var `issuer`: kotlin.String
+    , 
+    /**
+     * The specific account, e.g. an email or username. May be empty.
+     */
+    var `account`: kotlin.String
+    , 
+    /**
+     * Digits in the code, 6 to 8.
+     */
+    var `digits`: kotlin.UByte
+    , 
+    /**
+     * Seconds per step.
+     */
+    var `period`: kotlin.UInt
+    , 
+    var `algorithm`: TotpAlgorithm
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTotp: FfiConverterRustBuffer<Totp> {
+    override fun read(buf: ByteBuffer): Totp {
+        return Totp(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUByte.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterTypeTotpAlgorithm.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Totp) = (
+            FfiConverterString.allocationSize(value.`secret`) +
+            FfiConverterString.allocationSize(value.`issuer`) +
+            FfiConverterString.allocationSize(value.`account`) +
+            FfiConverterUByte.allocationSize(value.`digits`) +
+            FfiConverterUInt.allocationSize(value.`period`) +
+            FfiConverterTypeTotpAlgorithm.allocationSize(value.`algorithm`)
+    )
+
+    override fun write(value: Totp, buf: ByteBuffer) {
+            FfiConverterString.write(value.`secret`, buf)
+            FfiConverterString.write(value.`issuer`, buf)
+            FfiConverterString.write(value.`account`, buf)
+            FfiConverterUByte.write(value.`digits`, buf)
+            FfiConverterUInt.write(value.`period`, buf)
+            FfiConverterTypeTotpAlgorithm.write(value.`algorithm`, buf)
+    }
+}
+
+
+
+/**
+ * The live code and its countdown, from `totp_code`.
+ */
+data class TotpCode (
+    /**
+     * The current code, zero-padded to the entry's digit count.
+     */
+    var `code`: kotlin.String
+    , 
+    /**
+     * Seconds per step, for drawing the countdown.
+     */
+    var `period`: kotlin.UInt
+    , 
+    /**
+     * Whole seconds until the code rolls over (1..=period).
+     */
+    var `secondsRemaining`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTotpCode: FfiConverterRustBuffer<TotpCode> {
+    override fun read(buf: ByteBuffer): TotpCode {
+        return TotpCode(
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TotpCode) = (
+            FfiConverterString.allocationSize(value.`code`) +
+            FfiConverterUInt.allocationSize(value.`period`) +
+            FfiConverterUInt.allocationSize(value.`secondsRemaining`)
+    )
+
+    override fun write(value: TotpCode, buf: ByteBuffer) {
+            FfiConverterString.write(value.`code`, buf)
+            FfiConverterUInt.write(value.`period`, buf)
+            FfiConverterUInt.write(value.`secondsRemaining`, buf)
+    }
+}
+
+
+
+/**
  * Result of `UnlockedVault.reconcile`.
  */
 data class VaultContents (
@@ -7639,6 +7817,44 @@ public object FfiConverterTypeSessionPurpose: FfiConverterRustBuffer<SessionPurp
     override fun allocationSize(value: SessionPurpose) = 4UL
 
     override fun write(value: SessionPurpose, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * The HMAC hash a one-time code uses. SHA-1 is near-universal.
+ */
+
+enum class TotpAlgorithm {
+    
+    SHA1,
+    SHA256,
+    SHA512;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTotpAlgorithm: FfiConverterRustBuffer<TotpAlgorithm> {
+    override fun read(buf: ByteBuffer) = try {
+        TotpAlgorithm.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: TotpAlgorithm) = 4UL
+
+    override fun write(value: TotpAlgorithm, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -7934,6 +8150,38 @@ public object FfiConverterOptionalTypeFileRef: FfiConverterRustBuffer<FileRef?> 
         } else {
             buf.put(1)
             FfiConverterTypeFileRef.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeTotp: FfiConverterRustBuffer<Totp?> {
+    override fun read(buf: ByteBuffer): Totp? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeTotp.read(buf)
+    }
+
+    override fun allocationSize(value: Totp?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeTotp.allocationSize(value)
+        }
+    }
+
+    override fun write(value: Totp?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeTotp.write(value, buf)
         }
     }
 }
@@ -8343,6 +8591,22 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
 
         /**
+         * Parse a scanned `otpauth://totp/...` QR into a code generator. Rejects
+         * HOTP URIs and anything without a valid base32 secret.
+         */
+    @Throws(VultiException::class) fun `parseOtpauth`(`uri`: kotlin.String): Totp {
+            return FfiConverterTypeTotp.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_parse_otpauth(
+    
+        
+        FfiConverterString.lower(`uri`),_status)
+}
+    )
+    }
+    
+
+        /**
          * What to show as a QR: `SessionInitiator.qr()` plus the vault's name.
          */
     @Throws(VultiException::class) fun `qrWithVault`(`qr`: kotlin.String, `vaultName`: kotlin.String): kotlin.String {
@@ -8436,6 +8700,41 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
         
         FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The code for `totp` at `unix_seconds`. Call it each second to drive a live
+         * display with a countdown.
+         */
+    @Throws(VultiException::class) fun `totpCode`(`totp`: Totp, `unixSeconds`: kotlin.ULong): TotpCode {
+            return FfiConverterTypeTotpCode.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_totp_code(
+    
+        
+        FfiConverterTypeTotp.lower(`totp`),
+        FfiConverterULong.lower(`unixSeconds`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Build a generator from a hand-typed base32 setup key (spaces, lowercase
+         * and padding are tolerated), with the usual 6-digit / 30-second defaults.
+         */
+    @Throws(VultiException::class) fun `totpFromSecret`(`secret`: kotlin.String, `issuer`: kotlin.String, `account`: kotlin.String): Totp {
+            return FfiConverterTypeTotp.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_totp_from_secret(
+    
+        
+        FfiConverterString.lower(`secret`),
+        FfiConverterString.lower(`issuer`),
+        FfiConverterString.lower(`account`),_status)
 }
     )
     }

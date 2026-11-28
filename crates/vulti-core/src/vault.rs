@@ -31,6 +31,10 @@ const ENTRY_AAD: &[u8] = b"vulti/entry/v1";
 pub struct Credential {
     pub username: String,
     pub password: String,
+    /// A one-time code carried into the quick tier, so a locked device can
+    /// show the live code. Absent on older slots, which decode unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub totp: Option<crate::totp::Totp>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,6 +63,11 @@ pub struct Entry {
     /// the deletion marker too, so every device learns which blob to drop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<FileRef>,
+    /// A time-based one-time code attached to this entry. Present both on a
+    /// login (shown under its password) and on a standalone code entry (which
+    /// has an empty password). Absent on older records, which open unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub totp: Option<crate::totp::Totp>,
 }
 
 /// What is actually sealed: the entry as JSON, plus an optional tag.

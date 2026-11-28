@@ -43,6 +43,7 @@ fn entry(id: &str, host: &str, user: &str, pw: &str, at: u64) -> Entry {
         updated_at: at,
         deleted: false,
         file: None,
+        totp: None,
     }
 }
 
@@ -308,7 +309,7 @@ fn quick_store_is_rebuilt_from_the_unlocked_vault() {
     assert_eq!(store.find(&device, "tax").unwrap(), vec![]);
     let bank = store.get(&device, "bank.com").unwrap().unwrap();
     assert_eq!(bank.len(), 2);
-    assert!(bank.contains(&Credential { username: "bob".into(), password: "pw-b".into() }));
+    assert!(bank.contains(&Credential { username: "bob".into(), password: "pw-b".into(), totp: None }));
     assert_eq!(store.get(&device, "tax.example").unwrap(), None);
 
     save(&vault, &unlocked, &mut log, &gone("a", 20));

@@ -1,4 +1,5 @@
 // Every screen of docs/APP-UI.md, the same code on Mac and iPhone.
+import Combine
 import SwiftUI
 
 struct RootView: View {
@@ -132,27 +133,38 @@ struct VaultNameView: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(spacing: 20) {
-            Guide(title: create ? "Add vault" : "Unlock",
-                  hint: wifiHint ?? (create ? "Have 2 phones ready, on this Wi-Fi" : nil))
-            TextField("Vault name", text: $name)
-                .textFieldStyle(.roundedBorder)
-                .plainEntry()
-                .focused($focused)
-                .onSubmit(submit)
-                .frame(maxWidth: 320)
-            if create {
-                Text("Do not forget this name. It is the only way into the vault and cannot be shown or recovered.")
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(Palette.review)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 320)
+        VStack(spacing: 28) {
+            VStack(spacing: 14) {
+                Badge(systemImage: create ? "plus" : "lock.fill")
+                Guide(title: create ? "Add vault" : "Unlock vault",
+                      hint: wifiHint ?? (create ? "Have 2 phones ready, on this Wi-Fi" : "Enter your vault name"))
             }
-            Primary(create ? "Create" : "Unlock", action: submit)
-                .disabled(!valid)
-            Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
+            VStack(spacing: 14) {
+                CapsuleField(icon: "key", prompt: "Vault name", text: $name, focused: $focused)
+                    .onSubmit(submit)
+                if create {
+                    Label("Do not forget this name. It is the only way in and cannot be recovered.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(Palette.review)
+                        .padding(.horizontal, 16).padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Palette.review.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+                }
+            }
+            .frame(maxWidth: 400)
+            VStack(spacing: 8) {
+                Primary(create ? "Create" : "Unlock", action: submit)
+                    .disabled(!valid)
+                Button("Cancel", role: .cancel) { model.done() }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Palette.primary)
+                    .frame(width: PageButton.width, height: 44)
+                    .contentShape(Rectangle())
+            }
         }
-        .padding()
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { focused = true }
     }
 
@@ -183,32 +195,7 @@ struct LockedHome: View {
             VStack(spacing: 12) {
                 // Get is what the home screen is for: the biggest field and the filled button.
                 HStack(spacing: 10) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.title3)
-                            .foregroundStyle(Palette.onSurfaceVariant)
-                        TextField("Site, e.g. bank", text: $site)
-                            .textFieldStyle(.plain)
-                            .font(.title3)
-                            .plainEntry()
-                            .focused($searching)
-                        if !site.isEmpty {
-                            Button { site = "" } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.title3)
-                                    .foregroundStyle(Palette.onSurfaceVariant)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Clear")
-                        }
-                    }
-                    .padding(.horizontal, 18)
-                    .frame(height: 60)
-                    .background(Palette.surfaceContainerHigh, in: Capsule())
-                    .overlay(Capsule().strokeBorder(searching ? Palette.primary : Palette.outlineVariant,
-                                                    lineWidth: searching ? 2 : 1))
-                    .contentShape(Capsule())
-                    .onTapGesture { searching = true }
+                    CapsuleField(icon: "magnifyingglass", prompt: "Site, e.g. bank", text: $site, focused: $searching)
                         #if os(iOS)
                         .keyboardType(.URL)
                         .submitLabel(.search)
@@ -312,15 +299,23 @@ struct LoginCard: View {
                 .font(.headline)
                 .foregroundStyle(Palette.primary)
                 .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 2)
-            row("Username", login.username) {
-                copy(login.username, secret: false, label: "Copy username")
+            // A standalone code has no username/password; show only the code.
+            let standalone = login.username.isEmpty && login.password.isEmpty && login.totp != nil
+            if !standalone {
+                row("Username", login.username) {
+                    copy(login.username, secret: false, label: "Copy username")
+                }
+                Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18)
+                row("Password", reveal ? login.password : String(repeating: "•", count: 10), mono: !reveal) {
+                    Button { reveal.toggle() } label: { icon(reveal ? "eye.slash" : "eye") }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(reveal ? "Hide" : "Reveal")
+                    copy(login.password, secret: true, label: "Copy password")
+                }
             }
-            Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18)
-            row("Password", reveal ? login.password : String(repeating: "•", count: 10), mono: !reveal) {
-                Button { reveal.toggle() } label: { icon(reveal ? "eye.slash" : "eye") }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(reveal ? "Hide" : "Reveal")
-                copy(login.password, secret: true, label: "Copy password")
+            if let totp = login.totp {
+                if !standalone { Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18) }
+                TotpCardRow(totp: totp)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -361,5 +356,63 @@ struct LoginCard: View {
             .buttonStyle(.plain)
             .disabled(value.isEmpty)
             .accessibilityLabel(label)
+    }
+}
+
+/// The live one-time code inside a locked-home Get result: grouped digits, a
+/// countdown ring and a copy button, styled to match `LoginCard`'s rows.
+private struct TotpCardRow: View {
+    let totp: Totp
+    @State private var code = ""
+    @State private var remaining: UInt32 = 0
+    @State private var period: UInt32 = 30
+    @State private var failed = false
+    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        HStack(spacing: 18) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("One-time code").font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                if failed {
+                    Text("Invalid code").font(.body).foregroundStyle(Palette.error)
+                } else {
+                    Text(grouped(code))
+                        .font(.title3.monospaced().weight(.medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.onSurface)
+                        .textSelection(.enabled)
+                }
+            }
+            Spacer(minLength: 0)
+            if !failed {
+                CountdownRing(remaining: remaining, period: period)
+                Button { Clipboard.copy(code, secret: true) } label: {
+                    Image(systemName: "doc.on.doc")
+                        .font(.title3).foregroundStyle(Palette.onSurfaceVariant)
+                        .frame(width: 32, height: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(code.isEmpty)
+                .accessibilityLabel("Copy code")
+            }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 12)
+        .onAppear(perform: refresh)
+        .onReceive(tick) { _ in refresh() }
+    }
+
+    private func refresh() {
+        do {
+            let c = try totpCode(totp: totp, unixSeconds: UInt64(Date().timeIntervalSince1970))
+            code = c.code; remaining = c.secondsRemaining; period = c.period; failed = false
+        } catch {
+            failed = true
+        }
+    }
+
+    private func grouped(_ s: String) -> String {
+        guard s.count == 6 || s.count == 8 else { return s }
+        let mid = s.index(s.startIndex, offsetBy: s.count / 2)
+        return "\(s[s.startIndex..<mid]) \(s[mid...])"
     }
 }

@@ -71,19 +71,21 @@ enum EntryList {
 
     /// A new entry from the + form (or a locked Add): new id, added now.
     static func new(site: String, username: String, password: String, notes: String = "",
-                    quick: Bool = true, now: UInt64 = VaultOps.now()) -> Entry {
+                    quick: Bool = true, totp: Totp? = nil, now: UInt64 = VaultOps.now()) -> Entry {
         Entry(id: VaultOps.newId(), host: Sites.clean(site), username: username.trimmingCharacters(in: .whitespaces),
-              password: password, notes: notes, quick: quick, createdAt: now, updatedAt: now, deleted: false)
+              password: password, notes: notes, quick: quick, createdAt: now, updatedAt: now, deleted: false, totp: totp)
     }
 
     /// An edit keeps `id` and `createdAt`.
-    static func edited(_ e: Entry, site: String, username: String, password: String, notes: String, quick: Bool) -> Entry {
+    static func edited(_ e: Entry, site: String, username: String, password: String, notes: String, quick: Bool,
+                       totp: Totp? = nil) -> Entry {
         var x = e
         x.host = Sites.clean(site)
         x.username = username.trimmingCharacters(in: .whitespaces)
         x.password = password
         x.notes = notes
         x.quick = quick
+        x.totp = totp
         return x
     }
 

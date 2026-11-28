@@ -12,6 +12,7 @@ import com.vulti.engine.Sort
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
+import uniffi.vulti_ffi.Totp
 
 @Immutable
 data class UiState(
@@ -70,7 +71,7 @@ interface Actions {
     fun openEdit(id: String?)
     fun openPending()
     fun openSettings()
-    fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, error: (String) -> Unit)
+    fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?, error: (String) -> Unit)
     /** "+", File: the system file picker; then the Add form (or "Too large. 16 MB at most"). */
     fun pickFile()
     /** Save from the file form: id == null adds the picked file; otherwise Edit (label and notes only). */

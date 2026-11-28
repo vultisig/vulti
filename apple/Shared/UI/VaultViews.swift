@@ -1,5 +1,6 @@
 // The unlocked vault list, identical on all devices: search, sort, detail,
 // edit, delete, add, pending saves, link status, lock, settings.
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -137,7 +138,10 @@ struct VaultList: View {
             }
             .toolbar {
                 ToolbarItem(placement: .navigation) {
-                    Button("Lock") { model.lock() }.vultiAction()
+                    Button { model.lock() } label: {
+                        Label("Lock", systemImage: "lock").labelStyle(.titleAndIcon).padding(.horizontal, 8)
+                    }
+                    .vultiAction()
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
                     Menu {
@@ -217,9 +221,14 @@ struct EntryDetail: View {
 
     var body: some View {
         Form { Group {
-            Section {
-                CopyRow(label: "Username", value: entry.username)
-                CopyRow(label: "Password", value: entry.password, secret: true)
+            if !(entry.username.isEmpty && entry.password.isEmpty) {
+                Section {
+                    CopyRow(label: "Username", value: entry.username)
+                    CopyRow(label: "Password", value: entry.password, secret: true)
+                }
+            }
+            if let totp = entry.totp {
+                Section { TotpRow(totp: totp) }
             }
             if !entry.notes.isEmpty {
                 Section { Text(entry.notes).textSelection(.enabled) }
@@ -271,6 +280,12 @@ struct EntryForm: View {
     @State private var reveal = false
     @State private var saving = false
     @State private var answered = false
+    @State private var totp: Totp?
+    @State private var addingCode = false
+    @State private var codeError: String?
+    #if os(iOS)
+    @State private var scanning = false
+    #endif
 
     var body: some View {
         NavigationStack {
@@ -295,6 +310,7 @@ struct EntryForm: View {
                 if !locked {
                     TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...6)
                     Toggle("Quick access", isOn: $quick)
+                    Section("One-time code") { oneTimeCodeSection }
                 }
             }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
             .formStyle(.grouped)
@@ -310,6 +326,43 @@ struct EntryForm: View {
         #endif
         .onAppear(perform: fill)
         .onDisappear { if !answered && draft != nil { model.finishDraft(saved: false) } }
+        .sheet(isPresented: $addingCode) {
+            TotpManualSheet(issuer: site, account: username) { setCode($0) }.vultiTheme()
+        }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $scanning) {
+            TotpScanSheet { text in
+                scanning = false
+                if let t = TotpInput.parse(text, issuer: site, account: username) { setCode(t) }
+                else { codeError = "That QR isn't a one-time-code setup code." }
+            }
+        }
+        #endif
+    }
+
+    /// The "One-time code" rows: a live preview with Remove once set, or the
+    /// ways to add one (scan a QR on iPhone, or enter a setup key).
+    @ViewBuilder private var oneTimeCodeSection: some View {
+        if let totp {
+            TotpRow(totp: totp)
+            Button("Remove code", role: .destructive) { self.totp = nil }
+        } else {
+            #if os(iOS)
+            Button { codeError = nil; scanning = true } label: { Label("Scan QR code", systemImage: "qrcode.viewfinder") }
+            #endif
+            Button { codeError = nil; addingCode = true } label: { Label("Enter setup key", systemImage: "key") }
+            if let codeError {
+                Text(codeError).font(.caption).foregroundStyle(Palette.error)
+            }
+        }
+    }
+
+    private func setCode(_ t: Totp) {
+        totp = t
+        codeError = nil
+        // Help the standalone case: fill empty site/username from the code.
+        if site.trimmingCharacters(in: .whitespaces).isEmpty, !t.issuer.isEmpty { site = t.issuer }
+        if username.trimmingCharacters(in: .whitespaces).isEmpty, !t.account.isEmpty { username = t.account }
     }
 
     private var canSave: Bool {
@@ -319,7 +372,7 @@ struct EntryForm: View {
 
     private func fill() {
         if let e = editing {
-            site = e.host; username = e.username; password = e.password; notes = e.notes; quick = e.quick
+            site = e.host; username = e.username; password = e.password; notes = e.notes; quick = e.quick; totp = e.totp
         } else if let d = draft {
             site = d.site; username = d.username; password = d.password
         }
@@ -327,14 +380,16 @@ struct EntryForm: View {
 
     private func save() {
         if let e = editing {
-            model.save(EntryList.edited(e, site: site, username: username, password: password, notes: notes, quick: quick))
+            model.save(EntryList.edited(e, site: site, username: username, password: password, notes: notes,
+                                        quick: quick, totp: totp))
             close(saved: true)
             return
         }
         saving = true
         Task {
             let ok = await model.add(site: site, username: username, password: password,
-                                     notes: locked ? "" : notes, quick: locked ? true : quick)
+                                     notes: locked ? "" : notes, quick: locked ? true : quick,
+                                     totp: locked ? nil : totp)
             saving = false
             if ok { close(saved: true) }
         }
@@ -376,6 +431,150 @@ struct PendingList: View {
         }
     }
 }
+
+// MARK: one-time codes
+
+/// Turns scanned or pasted text into a `Totp`: a full `otpauth://` link, or a
+/// bare base32 setup key (issuer/account fall back to the entry's own).
+enum TotpInput {
+    static func parse(_ text: String, issuer: String, account: String) -> Totp? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.lowercased().hasPrefix("otpauth://") {
+            return try? parseOtpauth(uri: t)
+        }
+        return try? totpFromSecret(secret: t, issuer: issuer.trimmingCharacters(in: .whitespaces),
+                                   account: account.trimmingCharacters(in: .whitespaces))
+    }
+}
+
+/// A live one-time code: grouped digits, a copy button and a countdown ring
+/// that rolls the code over each period. Shows an error if the secret is bad.
+struct TotpRow: View {
+    let totp: Totp
+    @State private var code = ""
+    @State private var remaining: UInt32 = 0
+    @State private var period: UInt32 = 30
+    @State private var failed = false
+    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        LabeledContent("One-time code") {
+            if failed {
+                Text("Invalid code").foregroundStyle(Palette.error)
+            } else {
+                HStack(spacing: 12) {
+                    Text(grouped(code))
+                        .font(.title3.monospaced().weight(.medium))
+                        .monospacedDigit()
+                        .textSelection(.enabled)
+                    CountdownRing(remaining: remaining, period: period)
+                    Button { Clipboard.copy(code, secret: true) } label: { Image(systemName: "doc.on.doc") }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(Palette.primary)
+                        .accessibilityLabel("Copy code")
+                }
+            }
+        }
+        .onAppear(perform: refresh)
+        .onReceive(tick) { _ in refresh() }
+    }
+
+    private func refresh() {
+        do {
+            let c = try totpCode(totp: totp, unixSeconds: UInt64(Date().timeIntervalSince1970))
+            code = c.code; remaining = c.secondsRemaining; period = c.period; failed = false
+        } catch {
+            failed = true
+        }
+    }
+
+    /// "123 456" / "1234 5678"; left as-is for other lengths.
+    private func grouped(_ s: String) -> String {
+        guard s.count == 6 || s.count == 8 else { return s }
+        let mid = s.index(s.startIndex, offsetBy: s.count / 2)
+        return "\(s[s.startIndex..<mid]) \(s[mid...])"
+    }
+}
+
+/// A shrinking ring with the seconds left, red in the last five seconds.
+struct CountdownRing: View {
+    let remaining: UInt32
+    let period: UInt32
+    var body: some View {
+        let frac = period == 0 ? 0 : Double(remaining) / Double(period)
+        ZStack {
+            Circle().stroke(Palette.outlineVariant, lineWidth: 3)
+            Circle().trim(from: 0, to: frac)
+                .stroke(remaining <= 5 ? Palette.error : Palette.primary,
+                        style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            Text("\(remaining)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+        }
+        .frame(width: 30, height: 30)
+        .animation(.linear(duration: 0.25), value: remaining)
+        .accessibilityLabel("\(remaining) seconds left")
+    }
+}
+
+/// Enter a setup key by hand (or paste an `otpauth://` link). Issuer and
+/// account default to the entry being edited.
+struct TotpManualSheet: View {
+    let issuer: String
+    let account: String
+    let onAdd: (Totp) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var key = ""
+    @State private var error = false
+
+    var body: some View {
+        NavigationStack {
+            Form { Group {
+                TextField("Setup key or otpauth:// link", text: $key, axis: .vertical).plainEntry().lineLimit(1...4)
+                if error {
+                    Text("That isn't a valid setup key.").font(.caption).foregroundStyle(Palette.error)
+                }
+            }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
+            .formStyle(.grouped)
+            .navigationTitle("One-time code")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.vultiAction() }
+                ToolbarItem(placement: .confirmationAction) { Button("Add", action: add).disabled(key.isEmpty).vultiAction() }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 380, minHeight: 200)
+        #endif
+    }
+
+    private func add() {
+        if let t = TotpInput.parse(key, issuer: issuer, account: account) {
+            onAdd(t)
+            dismiss()
+        } else {
+            error = true
+        }
+    }
+}
+
+#if os(iOS)
+/// Full-screen QR scan for adding a one-time code, with a Cancel button.
+struct TotpScanSheet: View {
+    let onCode: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            QRScanner(onCode: onCode).ignoresSafeArea()
+            Button("Cancel") { dismiss() }
+                .buttonStyle(SecondaryStyle(filled: true))
+                .fixedSize()
+                .padding()
+        }
+    }
+}
+#endif
 
 struct SettingsView: View {
     @ObservedObject var model: AppModel

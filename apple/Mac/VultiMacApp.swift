@@ -67,8 +67,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 enum MacPlatform {
     static var info: PlatformInfo {
-        PlatformInfo(isMac: true,
-                     deviceName: Host.current().localizedName ?? "Mac",
-                     store: VaultStore(dir: VaultStore.appSupport(), secrets: KeychainStore(service: "com.vulti.mac")))
+        let dir = VaultStore.appSupport()
+        let secrets = KeychainStore(service: "com.vulti.mac")
+        // As on the iPhone, the main vault's files and the quick key go
+        // where the AutoFill extension can read them (MacShared.swift).
+        var shared: SharedContainer?
+        var quickSecrets: SecretStore = secrets
+        if let container = MacShared.container(), let groupSecrets = MacShared.quickSecrets() {
+            shared = container
+            if MacShared.migrate(appDir: dir, to: container, oldSecrets: secrets, newSecrets: groupSecrets) {
+                quickSecrets = groupSecrets
+            }
+        }
+        return PlatformInfo(isMac: true,
+                            deviceName: Host.current().localizedName ?? "Mac",
+                            store: VaultStore(dir: dir, secrets: secrets, shared: shared, quickSecrets: quickSecrets))
     }
 }

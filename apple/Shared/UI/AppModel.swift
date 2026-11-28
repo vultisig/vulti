@@ -524,8 +524,9 @@ final class AppModel: ObservableObject {
     }
 
     /// Locked Add, or a normal save when unlocked. Returns true when saved.
-    func add(site: String, username: String, password: String, notes: String = "", quick isQuick: Bool = true) async -> Bool {
-        let entry = EntryList.new(site: site, username: username, password: password, notes: notes, quick: isQuick)
+    func add(site: String, username: String, password: String, notes: String = "", quick isQuick: Bool = true,
+             totp: Totp? = nil) async -> Bool {
+        let entry = EntryList.new(site: site, username: username, password: password, notes: notes, quick: isQuick, totp: totp)
         if let device {
             do { try await device.save(entry); return true } catch {
                 self.error = FailureText.describe(error)

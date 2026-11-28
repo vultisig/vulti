@@ -51,6 +51,7 @@ import uniffi.vulti_ffi.FoundLogin
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.SessionPurpose
+import uniffi.vulti_ffi.Totp
 import uniffi.vulti_ffi.VaultContents
 import uniffi.vulti_ffi.VultiException
 import uniffi.vulti_ffi.maxFileSize
@@ -416,7 +417,7 @@ class Controller private constructor(context: Context) {
     fun openSettings() = push(Screen.SettingsPage)
 
     /** Save from the entry form ("+" or Edit). */
-    fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quickAccess: Boolean, error: (String) -> Unit) {
+    fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quickAccess: Boolean, totp: Totp?, error: (String) -> Unit) {
         val v = vault ?: return
         val host = siteToHost(site) ?: return error("Not a site")
         val alsoForMain = id == null && saveToMain
@@ -425,8 +426,8 @@ class Controller private constructor(context: Context) {
                 // Save never uses the decoy vault: the login also waits for the main vault (no key needed).
                 if (alsoForMain) try { quick.saveForMain(host, username, password) } catch (e: Exception) {}
                 val old = id?.let { v.entry(it) }
-                val saved = if (old != null) v.edit(old, host, username, password, notes, quickAccess)
-                else v.add(host, username, password, notes, quickAccess)
+                val saved = if (old != null) v.edit(old, host, username, password, notes, quickAccess, totp)
+                else v.add(host, username, password, notes, quickAccess, totp)
                 onMain { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id)) }
             } catch (e: Exception) {
                 onMain { error(e.message ?: "Not saved") }

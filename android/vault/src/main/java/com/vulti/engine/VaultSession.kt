@@ -190,17 +190,19 @@ class VaultSession(
     }
 
     /** "+": new entry with quick = true by default and createdAt = now. */
-    fun add(host: String, username: String, password: String, notes: String, quick: Boolean = true): Entry {
+    fun add(host: String, username: String, password: String, notes: String, quick: Boolean = true,
+            totp: Totp? = null): Entry {
         val t = now()
-        val e = Entry(newEntryId(), host, username, password, notes, quick, t, t, false)
+        val e = Entry(newEntryId(), host, username, password, notes, quick, t, t, false, totp = totp)
         mutate { log.add(unlocked.sealEntry(vault, e)) }
         return e
     }
 
     /** Edit keeps id and createdAt. */
-    fun edit(old: Entry, host: String, username: String, password: String, notes: String, quick: Boolean): Entry {
+    fun edit(old: Entry, host: String, username: String, password: String, notes: String, quick: Boolean,
+             totp: Totp? = null): Entry {
         val e = old.copy(host = host, username = username, password = password, notes = notes, quick = quick,
-            updatedAt = maxOf(now(), old.updatedAt + 1u), deleted = false)
+            totp = totp, updatedAt = maxOf(now(), old.updatedAt + 1u), deleted = false)
         mutate { log.add(unlocked.sealEntry(vault, e)) }
         return e
     }

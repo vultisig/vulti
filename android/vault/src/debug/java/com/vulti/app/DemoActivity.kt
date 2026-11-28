@@ -44,6 +44,7 @@ import uniffi.vulti_ffi.FileRef
 import uniffi.vulti_ffi.FoundLogin
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
+import uniffi.vulti_ffi.Totp
 
 class DemoActivity : ComponentActivity(), Detached {
     private var state by mutableStateOf(UiState(Screen.Home()))
@@ -136,7 +137,7 @@ class DemoActivity : ComponentActivity(), Detached {
         override fun openEdit(id: String?) = push(Screen.Edit(id))
         override fun openPending() = push(Screen.Pending)
         override fun openSettings() = push(Screen.SettingsPage)
-        override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, error: (String) -> Unit) {
+        override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?, error: (String) -> Unit) {
             if (!site.contains('.')) return error("Not a site")
             val now = System.currentTimeMillis().toULong() / 1000u
             val old = state.entries.firstOrNull { it.id == id }

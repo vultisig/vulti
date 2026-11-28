@@ -40,6 +40,8 @@ pub enum Error {
     FileTooLarge,
     #[error("invalid vault name")]
     BadVaultName,
+    #[error("invalid one-time-code secret or otpauth URI")]
+    BadOtpauth,
     #[error("device key operation failed: {0}")]
     DeviceKey(String),
 }

@@ -49,6 +49,9 @@ targets:
         NSHumanReadableCopyright: ""
         # Passwords > Export to app launches the app with this activity.
         NSUserActivityTypes: [ASCredentialExchangeActivity]
+        # Shared with the AutoFill extension (Shared/Core/MacShared.swift).
+        VultiAppGroup: $(AppIdentifierPrefix)com.vulti.shared
+        VultiSharedKeychainGroup: $(AppIdentifierPrefix)com.vulti.shared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.vulti.mac
@@ -138,24 +141,31 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: NO
 
-  # Mac AutoFill Credential Provider. Its job is credential exchange: with it
+  # Mac AutoFill Credential Provider: Fill in Safari and apps (the Get flow:
+  # Touch ID, one quick-store lookup), and credential exchange (with it
   # enabled, Passwords > Export to app lists Vulti and launches the app,
-  # which does the import. It does not fill yet (the Mac's vault and quick
-  # store are outside its sandbox); a fill request says so and closes.
+  # which does the import). macOS has no Save for third-party providers.
   VultiMacAutoFill:
     type: app-extension
     platform: macOS
     sources:
+      - Shared/Core
       - path: MacAutoFill
         excludes: ["*.entitlements"]
+      - path: ../bindings/swift/vulti_ffi.swift
+        group: Bindings
       # The app's icon, so System Settings shows it beside the provider.
       - path: Mac/Assets.xcassets
     dependencies:
+      - framework: ../bindings/ios/VultiFFI.xcframework
+        embed: false
       - sdk: AuthenticationServices.framework
     info:
       path: MacAutoFill/Info.plist
       properties:
         CFBundleDisplayName: Vulti
+        VultiAppGroup: $(AppIdentifierPrefix)com.vulti.shared
+        VultiSharedKeychainGroup: $(AppIdentifierPrefix)com.vulti.shared
         NSExtension:
           NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).CredentialProviderViewController

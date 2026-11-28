@@ -15,6 +15,7 @@
 
 use crate::error::{Error, Result};
 use crate::group::pk;
+use crate::totp::Totp;
 use crate::vault::{Credential, Entry};
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
@@ -132,6 +133,8 @@ struct NamedCred {
     host: String,
     username: String,
     password: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    totp: Option<Totp>,
 }
 
 impl Drop for NamedCred {
@@ -146,6 +149,7 @@ pub struct Found {
     pub site: String,
     pub username: String,
     pub password: String,
+    pub totp: Option<Totp>,
 }
 
 /// One hardware operation (one user approval) per call.
@@ -251,14 +255,19 @@ impl QuickStore {
             let found = self.get(device, &q)?.unwrap_or_default();
             return Ok(found
                 .into_iter()
-                .map(|c| Found { site: site.clone(), username: c.username, password: c.password })
+                .map(|c| Found { site: site.clone(), username: c.username, password: c.password, totp: c.totp })
                 .collect());
         }
         let name = normalize_host(&q)?;
         let found: Vec<NamedCred> = self.read(&derive_name(device, &name)?)?.unwrap_or_default();
         Ok(found
             .iter()
-            .map(|c| Found { site: c.host.clone(), username: c.username.clone(), password: c.password.clone() })
+            .map(|c| Found {
+                site: c.host.clone(),
+                username: c.username.clone(),
+                password: c.password.clone(),
+                totp: c.totp.clone(),
+            })
             .collect())
     }
 
@@ -287,7 +296,10 @@ impl QuickStore {
         let slot = derive(device, host)?;
         let mut creds: Vec<Credential> = self.read(&slot)?.unwrap_or_default();
         match creds.iter_mut().find(|c| c.username == cred.username) {
-            Some(existing) => existing.password = cred.password.clone(),
+            Some(existing) => {
+                existing.password = cred.password.clone();
+                existing.totp = cred.totp.clone();
+            }
             None => creds.push(cred.clone()),
         }
         self.write(&slot, &creds, rng)?;
@@ -296,8 +308,16 @@ impl QuickStore {
         let slot = derive_name(device, &name)?;
         let mut named: Vec<NamedCred> = self.read(&slot)?.unwrap_or_default();
         match named.iter_mut().find(|c| c.host == host && c.username == cred.username) {
-            Some(existing) => existing.password = cred.password.clone(),
-            None => named.push(NamedCred { host, username: cred.username.clone(), password: cred.password.clone() }),
+            Some(existing) => {
+                existing.password = cred.password.clone();
+                existing.totp = cred.totp.clone();
+            }
+            None => named.push(NamedCred {
+                host,
+                username: cred.username.clone(),
+                password: cred.password.clone(),
+                totp: cred.totp.clone(),
+            }),
         }
         self.write(&slot, &named, rng)
     }
@@ -317,12 +337,15 @@ impl QuickStore {
         rng: &mut impl CryptoRngCore,
     ) -> Result<Self> {
         let mut by_host: BTreeMap<String, Vec<Credential>> = BTreeMap::new();
-        for e in entries.iter().filter(|e| e.quick && !e.deleted && !e.password.is_empty()) {
+        // A standalone code has an empty password, so keep entries that have a
+        // one-time code even without one.
+        for e in entries.iter().filter(|e| e.quick && !e.deleted && (!e.password.is_empty() || e.totp.is_some())) {
             if let Ok(host) = normalize_host(&e.host) {
-                by_host
-                    .entry(host)
-                    .or_default()
-                    .push(Credential { username: e.username.clone(), password: e.password.clone() });
+                by_host.entry(host).or_default().push(Credential {
+                    username: e.username.clone(),
+                    password: e.password.clone(),
+                    totp: e.totp.clone(),
+                });
             }
         }
         let mut store = Self::default();
@@ -334,6 +357,7 @@ impl QuickStore {
                     host: host.clone(),
                     username: c.username.clone(),
                     password: c.password.clone(),
+                    totp: c.totp.clone(),
                 }));
             }
         }

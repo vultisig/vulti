@@ -34,6 +34,7 @@ import com.vulti.engine.Kind
 import com.vulti.engine.Sort
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
+import uniffi.vulti_ffi.Totp
 import java.util.concurrent.Executors
 
 const val EXTRA_SAVE_TOKEN = "com.vulti.app.SAVE_TOKEN"
@@ -234,8 +235,8 @@ class MainActivity : FragmentActivity(), Ui {
         override fun openEdit(id: String?) = c.openEdit(id)
         override fun openPending() = c.openPending()
         override fun openSettings() = c.openSettings()
-        override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, error: (String) -> Unit) =
-            c.saveEntry(id, site, username, password, notes, quick, error)
+        override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?, error: (String) -> Unit) =
+            c.saveEntry(id, site, username, password, notes, quick, totp, error)
         override fun pickFile() = c.pickFile()
         override fun saveFile(id: String?, label: String, notes: String, error: (String) -> Unit) = c.saveFile(id, label, notes, error)
         override fun openFile(id: String) = c.openFile(id)
