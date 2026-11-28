@@ -8,8 +8,10 @@ actor VaultSession {
     nonisolated let unlocked: UnlockedVault
     private let store: VaultStore?
     private(set) var contents: VaultContents
-    /// New contents after any change (UI refresh, quick-store rebuild).
-    private var onContents: (@Sendable (VaultContents) -> Void)?
+    /// Blob ids of live files whose blob is not on this device.
+    private(set) var missing: Set<String> = []
+    /// New contents, or a blob arrived (UI refresh, quick-store rebuild).
+    private var onContents: (@Sendable (VaultContents, Set<String>) -> Void)?
     /// The log's summary changed because of a local operation or a
     /// reconcile (the link sends `changed`).
     private var onLogChanged: (@Sendable () -> Void)?
@@ -21,6 +23,18 @@ actor VaultSession {
         self.unlocked = unlocked
         self.store = store
         self.contents = contents
+        self.missing = Self.missing(contents, store)
+    }
+
+    private static func missing(_ c: VaultContents, _ store: VaultStore?) -> Set<String> {
+        guard let blobs = store?.blobs else { return [] }
+        return Set(blobs.missing(c.blobs))
+    }
+
+    /// New contents: work out what is missing, then tell the device.
+    private func publish() {
+        missing = Self.missing(contents, store)
+        onContents?(contents, missing)
     }
 
     /// False until the first reconcile. With a link, that is after the
@@ -42,16 +56,20 @@ actor VaultSession {
         guard !reconciled else { return }
         contents = try VaultOps.reconcile(unlocked, stored, store: store)
         reconciled = true
-        onContents?(contents)
+        publish()
     }
 
-    func setOnContents(_ f: (@Sendable (VaultContents) -> Void)?) { onContents = f }
+    func setOnContents(_ f: (@Sendable (VaultContents, Set<String>) -> Void)?) { onContents = f }
     func setOnLogChanged(_ f: (@Sendable () -> Void)?) { onLogChanged = f }
 
     // MARK: local operations
 
     @discardableResult func save(_ entry: Entry) throws -> VaultContents {
         try mutate { try VaultOps.save(entry, $0, $1, store: $2) }
+    }
+
+    @discardableResult func saveAll(_ entries: [Entry]) throws -> VaultContents {
+        try mutate { try VaultOps.saveAll(entries, $0, $1, store: $2) }
     }
 
     @discardableResult func delete(_ entry: Entry) throws -> VaultContents {
@@ -62,12 +80,40 @@ actor VaultSession {
         try mutate { try VaultOps.resolve(p, r, $0, $1, store: $2) }
     }
 
+    // MARK: files
+
+    /// Adds a file: the blob goes into the blob store, then its entry into
+    /// the log. Returns the new entry.
+    @discardableResult func addFile(_ data: Data, name: String, mime: String, label: String, notes: String) throws -> Entry {
+        guard let blobs = store?.blobs else { throw StorageError(message: "No blob store") }
+        let entry = try VaultFiles.seal(data, name: name, mime: mime, label: label, notes: notes, into: blobs)
+        try save(entry)
+        return entry
+    }
+
+    /// The decrypted file of `entry`.
+    func fileData(_ entry: Entry) throws -> Data {
+        guard let blobs = store?.blobs else { throw FileError.notHere }
+        return try VaultFiles.open(entry, from: blobs)
+    }
+
+    /// A blob for the link to send, if this device holds it.
+    nonisolated func blob(_ id: String) -> Data? { store?.blobs.read(id) }
+
+    /// A blob the link received and checked against its id. Kept only if
+    /// a live file still uses it.
+    func store(blob: Data, id: String) throws {
+        guard let blobs = store?.blobs, missing.contains(id) else { return }
+        try blobs.write(id, blob)
+        publish()
+    }
+
     private func mutate(_ op: (UnlockedVault, StoredVault, VaultStore?) throws -> VaultContents) throws -> VaultContents {
         let before = try stored.log.summary()
         contents = try op(unlocked, stored, store)
         reconciled = true
         let changed = try stored.log.summary() != before
-        onContents?(contents)
+        publish()
         if changed { onLogChanged?() }
         return contents
     }
@@ -87,7 +133,7 @@ actor VaultSession {
         contents = try VaultOps.reconcile(unlocked, stored, store: store)
         reconciled = true
         let changed = try stored.log.summary() != before
-        onContents?(contents)
+        publish()
         if changed { onLogChanged?() }
         return result
     }

@@ -36,6 +36,7 @@ fn entry(host: &str) -> Entry {
         created_at: 1_800_000_000,
         updated_at: 1_800_000_000,
         deleted: false,
+        file: None,
     }
 }
 

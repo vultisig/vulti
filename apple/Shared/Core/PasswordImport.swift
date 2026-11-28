@@ -1,0 +1,139 @@
+// Importing logins from a password-manager CSV export: Apple Passwords
+// (Title, URL, Username, Password, Notes, OTPAuth), Safari, Chrome and
+// most others that name their columns the same way. Parsing and planning
+// are pure; the plan's entries are saved in one batch.
+import Foundation
+
+enum ImportError: Error, LocalizedError {
+    case notText
+    case noColumns
+    case empty
+    case tooLarge
+
+    var errorDescription: String? {
+        switch self {
+        case .notText: return "That file is not a text CSV."
+        case .noColumns: return "That CSV has no URL, Username or Password column."
+        case .empty: return "That CSV has no logins in it."
+        case .tooLarge: return "That file is too large for a password export."
+        }
+    }
+}
+
+/// What the import sheet shows before anything is saved.
+struct ImportPlan: Sendable {
+    /// New entries, ready to save.
+    var entries: [Entry]
+    /// Rows already in the vault (same site, username and password), or
+    /// repeated in the file.
+    var duplicates: Int
+    /// Rows with no site, password or notes.
+    var unusable: Int
+}
+
+enum PasswordImport {
+    /// RFC 4180 CSV: quoted fields may hold commas, quotes ("") and line
+    /// breaks; CRLF or LF line ends; a leading BOM is ignored.
+    static func parseCSV(_ text: String) -> [[String]] {
+        var rows: [[String]] = []
+        var row: [String] = []
+        var field = ""
+        var quoted = false
+        var chars = Array(text.unicodeScalars)
+        if chars.first == "\u{FEFF}" { chars.removeFirst() }
+        var i = 0
+        func endField() { row.append(field); field = "" }
+        func endRow() {
+            endField()
+            if !(row.count == 1 && row[0].isEmpty) { rows.append(row) }
+            row = []
+        }
+        while i < chars.count {
+            let c = chars[i]
+            if quoted {
+                if c == "\"" {
+                    if i + 1 < chars.count && chars[i + 1] == "\"" { field.unicodeScalars.append("\""); i += 1 } else { quoted = false }
+                } else {
+                    field.unicodeScalars.append(c)
+                }
+            } else {
+                switch c {
+                case "\"": quoted = true
+                case ",": endField()
+                case "\r":
+                    endRow()
+                    if i + 1 < chars.count && chars[i + 1] == "\n" { i += 1 }
+                case "\n": endRow()
+                default: field.unicodeScalars.append(c)
+                }
+            }
+            i += 1
+        }
+        if !field.isEmpty || !row.isEmpty { endRow() }
+        return rows
+    }
+
+    /// Column positions found in the header row.
+    struct Columns {
+        var title, url, username, password, notes, otp: Int?
+
+        init(_ header: [String]) {
+            let clean = header.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            /// The first name in `names` that is a column (names in priority order).
+            func find(_ names: [String]) -> Int? {
+                names.lazy.compactMap { clean.firstIndex(of: $0) }.first
+            }
+            title = find(["title", "name"])
+            url = find(["url", "website", "login_uri", "web site", "login url"])
+            username = find(["username", "user name", "login", "login_username", "email"])
+            password = find(["password", "login_password"])
+            notes = find(["notes", "note", "comments", "extra"])
+            otp = find(["otpauth", "otp", "totp", "login_totp"])
+        }
+
+        var usable: Bool { url != nil || username != nil || password != nil }
+    }
+
+    /// The CSV file's rows as new entries, minus duplicates of `existing`
+    /// and of each other. `now` is every entry's date added.
+    static func plan(_ data: Data, existing: [Entry], now: UInt64 = VaultOps.now()) throws -> ImportPlan {
+        guard let text = String(data: data, encoding: .utf8) else { throw ImportError.notText }
+        let rows = parseCSV(text)
+        guard let header = rows.first else { throw ImportError.empty }
+        let cols = Columns(header)
+        guard cols.usable else { throw ImportError.noColumns }
+
+        func key(_ host: String, _ user: String, _ pass: String) -> String { "\(host)\u{0}\(user.lowercased())\u{0}\(pass)" }
+        var seen = Set(existing.filter { $0.file == nil && !$0.deleted }.map { key($0.host, $0.username, $0.password) })
+        var plan = ImportPlan(entries: [], duplicates: 0, unusable: 0)
+
+        for row in rows.dropFirst() {
+            func cell(_ i: Int?) -> String {
+                guard let i, i < row.count else { return "" }
+                return row[i].trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            let title = cell(cols.title), url = cell(cols.url), otp = cell(cols.otp)
+            let username = cell(cols.username)
+            // Passwords keep their spaces; only line ends from the export go.
+            let password = cols.password.flatMap { $0 < row.count ? row[$0] : nil }?
+                .trimmingCharacters(in: .newlines) ?? ""
+            var site = Sites.clean(url)
+            if site.isEmpty, !title.isEmpty, !title.contains(" ") { site = Sites.clean(title) }
+
+            var notes = cell(cols.notes)
+            if site.isEmpty && !title.isEmpty { notes = notes.isEmpty ? title : "\(title)\n\(notes)" }
+            if !otp.isEmpty { notes = notes.isEmpty ? otp : "\(notes)\n\(otp)" }
+
+            guard !site.isEmpty || !password.isEmpty || !notes.isEmpty else { plan.unusable += 1; continue }
+            let entry = EntryList.new(site: site, username: username, password: password, notes: notes,
+                                      quick: !site.isEmpty, now: now)
+            guard seen.insert(key(entry.host, entry.username, entry.password)).inserted else {
+                plan.duplicates += 1
+                continue
+            }
+            plan.entries.append(entry)
+        }
+        guard !plan.entries.isEmpty || plan.duplicates > 0 else { throw ImportError.empty }
+        return plan
+    }
+}

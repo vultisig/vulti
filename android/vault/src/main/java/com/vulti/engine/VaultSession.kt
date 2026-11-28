@@ -21,6 +21,8 @@ class VaultSession(
     private val unlocked: UnlockedVault,
     /** This vault's slot: where the log is saved, and its name while unlocked. */
     val slot: Slot,
+    /** The device's blob store: where this vault's files are (APP-PROTOCOL.md "Files"). */
+    private val blobs: BlobStore,
     private val clock: () -> Long = ::nowSeconds,
 ) {
     interface Listener {
@@ -28,6 +30,8 @@ class VaultSession(
         fun onContents(contents: VaultContents) {}
         /** This device's log changed (summary differs from before the operation): tell the link. */
         fun onLogChanged() {}
+        /** A missing blob arrived: its file is on this device now. */
+        fun onBlobStored(id: String) {}
     }
 
     private val lock = Any()
@@ -56,6 +60,8 @@ class VaultSession(
             body()
             val c = unlocked.reconcile(vault, log, now())
             slot.saveLog(log.toBytes())
+            // Files deleted on any device: their blobs go from this one.
+            c.goneBlobs.forEach { blobs.delete(it) }
             contents = c
             ready = true
             !before.contentEquals(log.summary()) to c
@@ -87,9 +93,74 @@ class VaultSession(
         return e
     }
 
+    /** The deletion marker keeps `file`, so every device learns which blob to drop. */
     fun delete(old: Entry) {
-        val e = Entry(old.id, "", "", "", "", false, old.createdAt, maxOf(now(), old.updatedAt + 1u), true)
+        val e = old.copy(host = "", username = "", password = "", notes = "", quick = false,
+            updatedAt = maxOf(now(), old.updatedAt + 1u), deleted = true)
         mutate { log.add(unlocked.sealEntry(vault, e)) }
+    }
+
+    // ------------------------------------------------------------- files
+
+    /**
+     * "+", File: the blob is in the blob store before the entry is in the log,
+     * so a linked device that asks for it can have it. Throws [VultiException]
+     * for a file over `maxFileSize()`.
+     */
+    fun addFile(label: String, name: String, mime: String, bytes: ByteArray, notes: String): Entry {
+        if (isLocked) throw LockedException()
+        val sealed = sealFile(bytes)
+        if (!blobs.write(sealed.blobId, sealed.blob)) throw ProtocolException("blob not stored")
+        val t = now()
+        val file = FileRef(label.trim().ifEmpty { defaultLabel(name) }, name, mime, bytes.size.toULong(), sealed.blobId, sealed.key)
+        val e = Entry(newEntryId(), "", "", "", notes, false, t, t, false, file)
+        try {
+            mutate { log.add(unlocked.sealEntry(vault, e)) }
+        } catch (t: Throwable) {
+            blobs.delete(sealed.blobId) // no entry names it: nothing would ever remove it
+            throw t
+        }
+        return e
+    }
+
+    /** Edit of a file: the label and the notes only. The blob, name, size and key never change. */
+    fun editFile(old: Entry, label: String, notes: String): Entry {
+        val file = old.file ?: throw ProtocolException("not a file")
+        val e = old.copy(notes = notes, file = file.copy(label = label.trim().ifEmpty { file.label }),
+            updatedAt = maxOf(now(), old.updatedAt + 1u), deleted = false)
+        mutate { log.add(unlocked.sealEntry(vault, e)) }
+        return e
+    }
+
+    /** True when the entry's blob is on this device ("On this device"). */
+    fun hasFile(e: Entry): Boolean = e.file?.let { blobs.has(it.blob) } == true
+
+    /** The decrypted file, or null when its blob is not on this device yet. */
+    fun readFile(e: Entry): ByteArray? {
+        if (isLocked) throw LockedException()
+        val file = e.file ?: return null
+        return openFile(file, blobs.read(file.blob) ?: return null)
+    }
+
+    /** Blob ids of live entries whose blob is not on this device: what to ask a linked device for. */
+    fun missingBlobs(): List<String> = contents.blobs.filter { !blobs.has(it) }
+
+    /** Blob ids of live entries that are on this device (the detail's "On this device"). */
+    fun heldBlobs(): Set<String> = contents.blobs.filter { blobs.has(it) }.toSet()
+
+    /** The blob to send to a linked device that asked for [id], or null: not held. */
+    fun blobFor(id: String): ByteArray? = blobs.read(id)
+
+    /**
+     * A blob received over the link. Kept only if a live entry still names it
+     * and it is that blob (`fileBlobId`). Returns true when it was stored.
+     */
+    fun storeBlob(id: String, blob: ByteArray): Boolean {
+        val stored = synchronized(lock) {
+            !isLocked && id in contents.blobs && blobs.write(id, blob)
+        }
+        if (stored) listeners.forEach { it.onBlobStored(id) }
+        return stored
     }
 
     fun resolve(pending: PendingSave, resolution: SaveResolution) {
@@ -116,6 +187,8 @@ class VaultSession(
             val before = log.summary()
             val c = unlocked.reconcile(vault, log, now())
             slot.saveLog(log.toBytes())
+            // Files deleted on any device: their blobs go from this one.
+            c.goneBlobs.forEach { blobs.delete(it) }
             contents = c
             ready = true
             !before.contentEquals(log.summary()) to c

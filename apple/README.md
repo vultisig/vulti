@@ -24,7 +24,7 @@ startup with a UniFFI checksum error.
   - `HostLocator.swift`: NWBrowser and the "try every host" connect loop.
   - `Setup.swift`: setup, Mac host (`SetupHost`) and phone guest (`SetupGuest`).
   - `Unlock.swift`: `UnlockHost` / `UnlockGuest` (partials both ways), device names, failure lines.
-  - `Link.swift`: the open link: `summary`/`delta`/`changed`, `ping` (20 s), lost (50 s), `bye`.
+  - `Link.swift`: the open link: `summary`/`delta`/`changed`, `ping` (20 s), lost (50 s), `bye`; files with `blob_want`/`blob`/`blob_none` (pieces of 262144 bytes, sent by their own task so the link keeps reading).
   - `VaultSession.swift`: actor that serialises every log operation of an unlocked device.
   - `UnlockedDevice.swift`: session + link + quick-store rebuilds; what the apps mirror.
   - `QuickTier.swift`, `DeviceKeys.swift`: Get, locked Add, rebuild; Secure Enclave key-agreement key and `LAContext` grants.
@@ -32,7 +32,8 @@ startup with a UniFFI checksum error.
   - `SharedContainer.swift`: the main vault's files (public vault, quick store, inbox of locked saves); on the iPhone in the App Group, shared with AutoFill.
   - `BrowserBridge.swift`: Mac socket server for the native-messaging helper, with the peer check.
   - `Storage.swift`, `VaultOps.swift`: identity key, the blind vault slots (`VaultStore`), the main vault; entry operations.
-- `Shared/UI/`: the app's model and every view, shared by Mac and iPhone.
+  - `BlobStore.swift`: the `blobs` directory (app's own directory, never the App Group), one file per blob id; `VaultFiles` (seal, edit, open a file entry).
+- `Shared/UI/`: the app's model and every view, shared by Mac and iPhone. `FileViews.swift`: the file form and detail (Quick Look, Export).
 - `Mac/`, `Phone/`: app entry points and platform glue. `NativeHost/`: the helper. `AutoFill/`: the extension.
 - `Harness/`: loopback test (`main.swift`) and the browser-relay test.
 
@@ -44,6 +45,8 @@ xcodegen generate     # from project.yml (team VZ8YL6UYJY is set there)
 xcodebuild -project Vulti.xcodeproj -scheme Vulti -configuration Debug -derivedDataPath build -allowProvisioningUpdates build
 xcodebuild -project Vulti.xcodeproj -scheme VultiHarness -configuration Debug -derivedDataPath build -allowProvisioningUpdates build
 xcodebuild -project Vulti.xcodeproj -scheme VultiPhone -destination 'id=<iPhone udid>' -configuration Debug -derivedDataPath build -allowProvisioningUpdates build
+# no iPhone attached: compile for the Simulator (the xcframework's simulator slice is arm64 only)
+xcodebuild -project Vulti.xcodeproj -scheme VultiPhone -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build
 
 build/Build/Products/Debug/VultiHarness                       # -v for a frame log
 build/Build/Products/Debug/VultiHarness --helper "$PWD/build/Build/Products/Debug/Vulti.app/Contents/MacOS/vulti-native-host"
@@ -74,6 +77,7 @@ app; the key share stays in the app's own keychain group.
 | Identity key | Secure Enclave P-256 signing key, handle in the Keychain; software fallback ("software key"). |
 | Quick device key | Secure Enclave P-256 key-agreement key, access control `privateKeyUsage + userPresence`; handle in the Keychain (iPhone: shared group). Software fallback. |
 | Vaults | `slots/` under `~/Library/Application Support/Vulti/` (iOS: the app container): one encrypted file per vault, named by a tag that only the quick device key and the vault's name give, among decoy files. Each holds the key share, roster, vault, log and device names. No list of vaults or names exists anywhere. |
+| File blobs | `blobs/` next to `slots/` (iOS: the app container, not the App Group): one file per blob id, shared by all vaults on the device. Decrypted copies for Quick Look only under the app's temporary directory (`vulti-preview/`), removed on preview close, lock and app start. |
 | Main vault (the one Get and Add use) | Mac: `vault.bin`, `quick.bin`, `inbox/` next to `slots/`. iPhone: the same in the App Group container, for AutoFill. |
 
 A vault stored by the earlier single-vault version (key share in the

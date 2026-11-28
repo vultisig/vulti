@@ -76,6 +76,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,19 +104,27 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.vulti.app.Screen
 import com.vulti.app.qrBitmap
+import com.vulti.engine.Kind
 import com.vulti.engine.Sort
+import com.vulti.engine.defaultLabel
+import com.vulti.engine.fileLine
+import com.vulti.engine.fileSize
 import com.vulti.engine.fullSite
+import com.vulti.engine.hasFiles
 import com.vulti.engine.isBareName
 import com.vulti.engine.updateTarget
 import com.vulti.engine.visibleEntries
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
@@ -138,11 +147,19 @@ fun VultiApp(state: UiState, a: Actions, camera: @Composable (Modifier) -> Unit)
                 is Screen.Home -> LockedHome(s, state.hasMain, state.onWifi, a)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a)
                 Screen.VaultList -> VaultList(state, a)
-                is Screen.Detail -> EntryDetail(state.entries.firstOrNull { it.id == s.id }, state.openDialog == "delete", a)
+                is Screen.Detail -> {
+                    val e = state.entries.firstOrNull { it.id == s.id }
+                    if (e?.file != null) FileDetail(e, e.file!!.blob in state.held, s.note, state.openDialog == "delete", a)
+                    else EntryDetail(e, state.openDialog == "delete", a)
+                }
                 is Screen.Edit -> {
                     val old = s.id?.let { id -> state.entries.firstOrNull { it.id == id } }
-                    EntryForm(s, old, locked = false, s.site, s.username, s.password, a)
+                    val f = old?.file
+                    if (f != null) FileForm(s, old, f.name, f.size.toLong(), tooLarge = false, a)
+                    else EntryForm(s, old, locked = false, s.site, s.username, s.password, a)
                 }
+                is Screen.AddFile -> FileForm(s, null, s.name, s.size, s.tooLarge, a)
+                is Screen.Preview -> PreviewScreen(state.entries.firstOrNull { it.id == s.id }, state.preview, a)
                 Screen.Pending -> PendingList(state.pending, a)
                 Screen.SettingsPage -> SettingsScreen(state, a)
             }
@@ -548,7 +565,10 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
 @Composable
 private fun VaultList(state: UiState, a: Actions) {
     val all = state.entries
-    val visible = remember(all, state.query, state.sort) { visibleEntries(all, state.query, state.sort) }
+    // The filter is there only while the vault holds a file; without one it is All.
+    val withFiles = remember(all) { hasFiles(all) }
+    val kind = if (withFiles) state.kind else Kind.ALL
+    val visible = remember(all, state.query, state.sort, kind) { visibleEntries(all, state.query, state.sort, kind) }
     val empty = state.ready && all.isEmpty()
     Scaffold(
         topBar = {
@@ -562,6 +582,7 @@ private fun VaultList(state: UiState, a: Actions) {
                     }
                 },
                 actions = {
+                    if (withFiles) KindMenu(kind, state.openDialog == "filter", a)
                     SortMenu(state.sort, state.openDialog == "sort", a)
                     IconButton(onClick = { a.openSettings() }) { Icon(Icons.Settings, contentDescription = "Settings") }
                 },
@@ -569,7 +590,7 @@ private fun VaultList(state: UiState, a: Actions) {
         },
         floatingActionButton = {
             if (state.ready && !empty) {
-                FloatingActionButton(onClick = { a.openEdit(null) }) { Icon(Icons.Add, contentDescription = "Add") }
+                AddMenu(state.openDialog == "add", a) { open -> FloatingActionButton(onClick = open) { Icon(Icons.Add, contentDescription = "Add") } }
             }
         },
         bottomBar = { LinkStatus(state.linkedTo, state.syncedAtMs) },
@@ -578,7 +599,7 @@ private fun VaultList(state: UiState, a: Actions) {
             if (!empty) SearchField(state.query, a)
             when {
                 !state.ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                empty -> EmptyVault(a)
+                empty -> EmptyVault(state.openDialog == "add", a)
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                     if (state.pending.isNotEmpty()) item(key = "pending") { PendingBanner(state.pending.size, a) }
                     items(visible, key = { it.id }) { e -> EntryRow(e) { a.openDetail(e.id) } }
@@ -587,6 +608,41 @@ private fun VaultList(state: UiState, a: Actions) {
                             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+            }
+        }
+    }
+}
+
+/** "+": Login or File. [button] opens the menu. */
+@Composable
+private fun AddMenu(openAtStart: Boolean, a: Actions, button: @Composable (open: () -> Unit) -> Unit) {
+    var open by remember { mutableStateOf(openAtStart) }
+    Box {
+        button { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Login") }, leadingIcon = { Icon(Icons.Key, contentDescription = null) },
+                onClick = { open = false; a.openEdit(null) })
+            DropdownMenuItem(text = { Text("File") }, leadingIcon = { Icon(Icons.File, contentDescription = null) },
+                onClick = { open = false; a.pickFile() })
+        }
+    }
+}
+
+/** All / Logins / Files, beside the sort menu. Its button names the current choice. */
+@Composable
+private fun KindMenu(kind: Kind, openAtStart: Boolean, a: Actions) {
+    var open by remember { mutableStateOf(openAtStart) }
+    Box {
+        TextButton(onClick = { open = true }, modifier = Modifier.semantics { contentDescription = "Show ${kind.label}" }) {
+            Text(kind.label, style = MaterialTheme.typography.titleSmall)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Kind.entries.forEach { k ->
+                DropdownMenuItem(
+                    text = { Text(k.label) },
+                    onClick = { a.setKind(k); open = false },
+                    trailingIcon = { if (k == kind) Icon(Icons.Check, contentDescription = "Selected") },
+                )
             }
         }
     }
@@ -665,8 +721,27 @@ private fun Monogram(host: String) {
     }
 }
 
+/** A file's icon: a document instead of the login's monogram. */
+@Composable
+private fun FileIcon() {
+    Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+        Icon(Icons.File, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(22.dp))
+    }
+}
+
 @Composable
 private fun EntryRow(e: Entry, onClick: () -> Unit) {
+    val f = e.file
+    if (f != null) {
+        // The label, and under it the type and size: "PDF · 1.2 MB".
+        ListItem(
+            headlineContent = { Text(f.label.ifEmpty { dash }) },
+            supportingContent = { Text(fileLine(f)) },
+            leadingContent = { FileIcon() },
+            modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 4.dp),
+        )
+        return
+    }
     ListItem(
         headlineContent = { Text(e.host.ifEmpty { dash }) },
         supportingContent = if (e.username.isEmpty()) null else ({ Text(e.username) }),
@@ -676,11 +751,13 @@ private fun EntryRow(e: Entry, onClick: () -> Unit) {
 }
 
 @Composable
-private fun EmptyVault(a: Actions) {
+private fun EmptyVault(menuOpen: Boolean, a: Actions) {
     Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text("No logins yet", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Nothing here yet", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(24.dp))
-        LargeFloatingActionButton(onClick = { a.openEdit(null) }) { Icon(Icons.Add, contentDescription = "Add", Modifier.size(36.dp)) }
+        AddMenu(menuOpen, a) { open ->
+            LargeFloatingActionButton(onClick = open) { Icon(Icons.Add, contentDescription = "Add", Modifier.size(36.dp)) }
+        }
     }
 }
 
@@ -780,6 +857,218 @@ private fun EntryDetail(e: Entry?, confirmOpen: Boolean, a: Actions) {
             },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
         )
+    }
+}
+
+// ------------------------------------------------------------------- files
+
+/** A labelled value that is not edited or copied (a file's name and size). */
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(2.dp))
+        Text(value.ifEmpty { dash }, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/**
+ * Add a picked file (Label prefilled with the file's name without its
+ * extension; the name and size shown, not editable; Notes) or Edit one (Label
+ * and Notes only). Over 16 MB the form is not shown, only the line saying so.
+ */
+@Composable
+private fun FileForm(key: Screen, old: Entry?, name: String, size: Long, tooLarge: Boolean, a: Actions) {
+    var label by rememberSaveable(key) { mutableStateOf(old?.file?.label ?: defaultLabel(name)) }
+    var notes by rememberSaveable(key) { mutableStateOf(old?.notes ?: "") }
+    var error by remember(key) { mutableStateOf<String?>(null) }
+    var saving by remember(key) { mutableStateOf(false) }
+    val canSave = !tooLarge && label.isNotBlank() && !saving
+    val save = {
+        if (canSave) {
+            error = null
+            saving = true
+            a.saveFile(old?.id, label, notes) { error = it; saving = false }
+        }
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (old != null) "Edit" else "Add") },
+                navigationIcon = { IconButton(onClick = { a.back() }) { Icon(Icons.Close, contentDescription = "Cancel") } },
+                actions = {
+                    if (!tooLarge) TextButton(onClick = save, enabled = canSave, modifier = Modifier.padding(end = 4.dp)) {
+                        Text("Save", style = MaterialTheme.typography.titleSmall)
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        if (tooLarge) {
+            Box(Modifier.fillMaxSize().padding(padding).padding(24.dp), contentAlignment = Alignment.Center) {
+                Guide(TOO_LARGE, name)
+            }
+            return@Scaffold
+        }
+        Column(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
+                .verticalScroll(rememberScrollState()).padding(horizontal = Gutter, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedTextField(
+                value = label, onValueChange = { label = it; error = null },
+                label = { Text("Label") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                isError = error != null, supportingText = error?.let { { Text(it) } },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+            )
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                InfoRow("File", name)
+                HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
+                InfoRow("Size", fileSize(size))
+            }
+            OutlinedTextField(
+                value = notes, onValueChange = { notes = it },
+                label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            )
+        }
+    }
+}
+
+/**
+ * Label, file name, size, notes, "Added <date>", and one status line: "On this
+ * device", or "Not on this device yet" with its hint and Open / Export
+ * disabled. The line follows [here], which changes when the blob arrives.
+ */
+@Composable
+private fun FileDetail(e: Entry, here: Boolean, note: String?, confirmOpen: Boolean, a: Actions) {
+    val f = e.file!!
+    var confirm by remember { mutableStateOf(confirmOpen) }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {},
+                navigationIcon = { BackArrow(a) },
+                actions = {
+                    TextButton(onClick = { a.openEdit(e.id) }, modifier = Modifier.padding(end = 4.dp)) {
+                        Text("Edit", style = MaterialTheme.typography.titleSmall)
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState())
+                .padding(horizontal = Gutter).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)) {
+                FileIcon()
+                Spacer(Modifier.width(16.dp))
+                Text(f.label.ifEmpty { dash }, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            }
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                InfoRow("File", f.name)
+                HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
+                InfoRow("Size", fileSize(f.size.toLong()))
+            }
+            if (e.notes.isNotEmpty()) {
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
+                        Text("Notes", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(4.dp))
+                        SelectionContainer { Text(e.notes, style = MaterialTheme.typography.bodyLarge) }
+                    }
+                }
+            }
+            if (e.createdAt > 0u) {
+                val date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(e.createdAt.toLong() * 1000))
+                Text("Added $date", Modifier.padding(horizontal = Gutter), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // The status line.
+            Column(Modifier.padding(horizontal = Gutter).semantics(mergeDescendants = true) {}) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (here) linkedGreen else MaterialTheme.colorScheme.outline))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (here) "On this device" else "Not on this device yet", style = MaterialTheme.typography.bodyLarge)
+                }
+                if (!here) Text("Unlock with a device that has it", Modifier.padding(start = 16.dp, top = 2.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Primary("Open", { a.openFile(e.id) }, enabled = here)
+                OutlinedButton(onClick = { a.exportFile(e.id) }, enabled = here,
+                    modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 200.dp)) { Text("Export") }
+                note?.let { Hint(it) }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { confirm = true },
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp).widthIn(min = 160.dp),
+            ) {
+                Icon(Icons.Delete, contentDescription = null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Delete")
+            }
+        }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Delete ${f.label}?") },
+            text = { Text("Deletes it from all three devices") },
+            confirmButton = {
+                TextButton(onClick = { confirm = false; a.delete(e.id) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** Open: an image, a text or a PDF inside Vulti. Back closes it, and the decrypted copy with it. */
+@Composable
+private fun PreviewScreen(e: Entry?, preview: FilePreview?, a: Actions) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(e?.file?.label ?: "", maxLines = 1) },
+                navigationIcon = { IconButton(onClick = { a.back() }) { Icon(Icons.Close, contentDescription = "Close") } },
+            )
+        },
+    ) { padding ->
+        val body = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+        when (preview) {
+            null -> Box(body, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            is FilePreview.Image -> Image(preview.bitmap, contentDescription = e?.file?.label, modifier = body.padding(8.dp),
+                contentScale = ContentScale.Fit)
+            is FilePreview.Text -> SelectionContainer(body) {
+                Text(preview.text, Modifier.verticalScroll(rememberScrollState()).padding(Gutter),
+                    style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+            }
+            is FilePreview.Pdf -> BoxWithConstraints(body.background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+                val widthPx = with(LocalDensity.current) { (maxWidth - 16.dp).roundToPx() }
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(preview.pageCount) { i -> PdfPage(preview, i, widthPx) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfPage(pdf: FilePreview.Pdf, page: Int, widthPx: Int) {
+    val bitmap by produceState<Bitmap?>(null, pdf, page, widthPx) {
+        value = withContext(Dispatchers.Default) { try { pdf.render(page, widthPx) } catch (e: Exception) { null } }
+    }
+    val b = bitmap
+    if (b == null) {
+        Box(Modifier.fillMaxWidth().height(400.dp).background(Color.White), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+    } else {
+        Image(b.asImageBitmap(), contentDescription = "Page ${page + 1}", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
     }
 }
 

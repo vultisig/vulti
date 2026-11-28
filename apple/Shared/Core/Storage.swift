@@ -224,10 +224,14 @@ final class VaultStore: @unchecked Sendable {
     /// the AutoFill extension.
     let main: SharedContainer
     var quickURL: URL { main.quickURL }
+    /// The encrypted files of every vault on this device, by blob id.
+    /// Always in the app's own directory, never the shared container.
+    let blobs: BlobStore
 
     init(dir: URL, secrets: SecretStore, shared: SharedContainer? = nil, quickSecrets: SecretStore? = nil) {
         self.dir = dir
         self.secrets = secrets
+        self.blobs = BlobStore(dir: dir.appendingPathComponent("blobs", isDirectory: true))
         self.main = shared ?? SharedContainer(dir: dir)
         self.quickSecrets = quickSecrets ?? secrets
     }
@@ -304,8 +308,10 @@ final class VaultStore: @unchecked Sendable {
     /// Delete vault: removes this vault from this device (and the main
     /// vault's files if it is the main vault). A decoy takes its place, so
     /// the number of slots stays the same. The device's keys stay: other
-    /// vaults use them.
-    func delete(_ v: StoredVault) {
+    /// vaults use them. `blobs`: the vault's last `VaultContents.blobs`;
+    /// its files go with it.
+    func delete(_ v: StoredVault, blobs ids: [String] = []) {
+        ids.forEach { blobs.delete($0) }
         if isMain(v.vault) { clearMain() }
         try? FileManager.default.removeItem(at: url(v.slot))
         try? writeDecoy(in: slotsURL)

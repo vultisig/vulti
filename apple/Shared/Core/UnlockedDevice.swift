@@ -7,6 +7,8 @@ import Foundation
 final class UnlockedDevice: @unchecked Sendable {
     struct State: Sendable {
         var contents: VaultContents
+        /// Blob ids of files that are not on this device yet.
+        var missingBlobs: Set<String> = []
         /// Name of the linked device, nil when not linked.
         var linkedTo: String?
         var lastSync: Date?
@@ -32,11 +34,12 @@ final class UnlockedDevice: @unchecked Sendable {
     /// Contents have been reported at least once (the first reconcile).
     private var firstContents = false
 
-    private init(session: VaultSession, contents: VaultContents, quick: QuickTier?, grant: SessionGrant) {
+    private init(session: VaultSession, contents: VaultContents, missing: Set<String>, quick: QuickTier?,
+                 grant: SessionGrant) {
         self.session = session
         _quick = quick
         self.grant = grant
-        _state = State(contents: contents)
+        _state = State(contents: contents, missingBlobs: missing)
     }
 
     var state: State { lock.withLock { _state } }
@@ -50,11 +53,11 @@ final class UnlockedDevice: @unchecked Sendable {
                       onState: @escaping @Sendable (State) -> Void) async throws -> UnlockedDevice {
         let session = try VaultSession.open(stored: stored, unlocked: unlocked, store: store,
                                             reconcileNow: outcome == nil)
-        let device = UnlockedDevice(session: session, contents: await session.contents, quick: quick,
-                                    grant: SessionGrant(grant))
+        let device = UnlockedDevice(session: session, contents: await session.contents,
+                                    missing: await session.missing, quick: quick, grant: SessionGrant(grant))
         device.onState = onState
         device.firstContents = outcome == nil
-        await session.setOnContents { [weak device] c in device?.contentsChanged(c) }
+        await session.setOnContents { [weak device] c, missing in device?.contentsChanged(c, missing) }
         if let outcome {
             store?.saveName(outcome.peerName, for: outcome.peerId, in: stored)
             let link = Link(channel: outcome.channel, session: session, peerId: outcome.peerId,
@@ -98,8 +101,19 @@ final class UnlockedDevice: @unchecked Sendable {
     // MARK: edits
 
     func save(_ e: Entry) async throws { try await session.save(e) }
+    func saveAll(_ entries: [Entry]) async throws { try await session.saveAll(entries) }
     func delete(_ e: Entry) async throws { try await session.delete(e) }
     func resolve(_ p: PendingSave, _ r: SaveResolution) async throws { try await session.resolve(p, r) }
+
+    // MARK: files
+
+    @discardableResult
+    func addFile(_ data: Data, name: String, mime: String, label: String, notes: String) async throws -> Entry {
+        try await session.addFile(data, name: name, mime: mime, label: label, notes: notes)
+    }
+
+    /// The decrypted file; throws `FileError.notHere` while its blob is missing.
+    func fileData(_ e: Entry) async throws -> Data { try await session.fileData(e) }
 
     /// Lock: `bye` to the linked device, forget the session's user check.
     func lock(sendBye: Bool = true) {
@@ -114,11 +128,12 @@ final class UnlockedDevice: @unchecked Sendable {
 
     // MARK: internals
 
-    private func contentsChanged(_ c: VaultContents) {
+    private func contentsChanged(_ c: VaultContents, _ missing: Set<String>) {
         let entriesChanged = lock.withLock { () -> Bool in
             let changed = _state.contents.entries != c.entries || !firstContents
             firstContents = true
             _state.contents = c
+            _state.missingBlobs = missing
             return changed
         }
         emit()

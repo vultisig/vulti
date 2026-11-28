@@ -12,6 +12,9 @@ Changes from v2: a device can hold several vaults and keeps no list of
 them (see "Vaults on a device"); every QR carries the vault's name; the
 scanning device asks for its approval once, right after the scan.
 
+Added to v3 (compatible: a device that does not know them ignores the new
+messages): files. See "Files" and the `blob_*` messages of the link.
+
 ## Vaults on a device
 
 A device stores each vault as one encrypted blob, found only by the vault's
@@ -45,6 +48,36 @@ name. Nothing on the device lists the vaults or their names.
   one. The first vault set up on a device becomes its main vault; the user
   can change that in Settings while unlocked. This marker shows that a vault
   exists, not its name and not how many others there are.
+
+## Files
+
+A file in the vault is an entry with `file` set (a `FileRef`) plus a
+**blob**: the file encrypted under its own key, named by its **blob id**
+(`fileBlobId`, the hex SHA-256 of the blob). The entry is in the vault log
+like any other and syncs with it. The blob is not in the log.
+
+- **Blob store.** One `blobs` directory per device, outside the slots; each
+  blob is a file named by its blob id. The directory is shared by all vaults
+  on the device and a blob does not say which vault it belongs to. Phones
+  keep it in the app's own container, not the shared one. Before using a
+  blob id from another device as a file name, check `isFileBlobId`.
+- **Adding a file** (unlocked only). `sealFile(bytes)`; write the blob to
+  the blob store; only then save the entry: `host`, `username` and
+  `password` empty, `quick = false`, `file = FileRef(label, name, mime,
+  size, blob: blobId, key)`. Refuse a file over `maxFileSize()` (16 MiB)
+  before reading it into memory where the platform gives its size.
+- **Editing** changes `file.label` and `notes` only. The blob, name, size
+  and key never change.
+- **Deleting** saves the entry again with `deleted = true` and `file` left
+  in place.
+- **After every reconcile** (`VaultContents`): delete from the blob store
+  every id in `goneBlobs`; the ids in `blobs` that are not in the blob
+  store are *missing* and are asked for over the link (below). An entry
+  whose blob is missing is shown as not on this device yet.
+- **Opening**: `openFile(entry.file, blob)`. It fails unless the blob is
+  exactly the one the entry names.
+- **Delete vault** also deletes the blobs in that vault's last `blobs`
+  list.
 
 ## Roles and transport
 
@@ -184,5 +217,34 @@ as linked and keep their lists identical:
   a phone), it sends `{"t":"bye"}` and closes. The other device stays
   unlocked until its own lock, and shows that it is no longer linked.
 
+**Blobs over the link.** These are ordinary inner messages of the link.
+
+- After a reconcile that leaves blobs missing, a device sends
+  `{"t":"blob_want","ids":["<blob id>",...]}` with the missing ids it has
+  not yet asked this link for (at most 64 ids per message; send several
+  messages for more). It asks for each id at most once per link.
+- The other side answers each id, in the order asked. For a blob it holds:
+  the blob cut into pieces of at most 262144 bytes, each sent as
+  `{"t":"blob","id":"<blob id>","seq":<0,1,2,...>,"last":<bool>,"data":"<b64 piece>"}`;
+  an empty blob cannot exist, so there is always at least one piece. For a
+  blob it does not hold, or an id that fails `isFileBlobId`:
+  `{"t":"blob_none","id":"<blob id>"}`.
+- The pieces of one blob are sent in `seq` order and the pieces of two
+  blobs are never mixed, but other messages (`ping`, `changed`, `summary`,
+  `delta`, `blob_want`, `bye`) may come between pieces. A device that is
+  sending blobs MUST go on reading and answering: send one piece, then
+  handle whatever has arrived, then the next piece. Sending counts as
+  traffic for the 20 s ping rule.
+- The receiver keeps a blob only if it asked for that id on this link, the
+  pieces arrived with `seq` 0, 1, 2, ... without a gap, the total is at
+  most `maxBlobSize()`, and `fileBlobId(all pieces) == id`. Anything else
+  is dropped without ending the link: a `blob` for an id not asked for, a
+  gap, an oversize or a wrong hash (and the rest of that blob's pieces).
+  After storing a blob the device refreshes its list.
+- Both devices may be asking and sending at the same time.
+- When the link ends, partly received blobs are thrown away. They are
+  asked for again on the next link.
+
 The third device, which was not part of this unlock, receives the changes
-the next time it takes part in an unlock.
+the next time it takes part in an unlock, and the blobs it is missing from
+whichever device it links with, if that device holds them.

@@ -157,5 +157,21 @@ fun main() {
     val rebuilt = QuickStore.rebuild(key, contents.entries, 2u)
     check(rebuilt.count() == 6uL && rebuilt.get(key, "bank.com")[0].password == "new-pw", "quick store rebuilt from the vault")
     check(normalizeHost("A.B.Bank.co.uk") == "bank.co.uk", "host normalisation matches the core")
+
+    // A file: sealed into a blob, its entry saved by the unlocked session.
+    val fileData = "%PDF-1.7 passport".toByteArray()
+    val sealedFile = sealFile(fileData)
+    val fileRef = FileRef("passport", "passport.pdf", "application/pdf", fileData.size.toULong(), sealedFile.blobId, sealedFile.key)
+    val fileEntry = Entry("file1", "", "", "", "", false, now, now, false, fileRef)
+    macLog.add(unlocked.sealEntry(vault, fileEntry))
+    val withFile = unlocked.reconcile(vault, macLog, now)
+    check(withFile.blobs == listOf(sealedFile.blobId) && withFile.goneBlobs.isEmpty(), "reconcile lists the blob of a file entry")
+    check(fileBlobId(sealedFile.blob) == sealedFile.blobId && isFileBlobId(sealedFile.blobId) && !isFileBlobId("../x"), "a blob is named by its hash")
+    val stored = withFile.entries.first { it.id == "file1" }.file!!
+    check(openFile(stored, sealedFile.blob).contentEquals(fileData), "the entry opens its blob")
+    check(throws<VultiException> { openFile(stored, sealedFile.blob.copyOf(sealedFile.blob.size - 1)) }, "a changed blob does not open")
+    macLog.add(unlocked.sealEntry(vault, fileEntry.copy(deleted = true, updatedAt = now + 1uL)))
+    check(unlocked.reconcile(vault, macLog, now).goneBlobs == listOf(sealedFile.blobId), "a deleted file names its blob")
+    check(maxFileSize() == 16uL * 1024uL * 1024uL && maxBlobSize() == maxFileSize() + 40uL, "size limits")
     println("all checks passed")
 }

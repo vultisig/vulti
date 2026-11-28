@@ -2,9 +2,12 @@
 // from Controller; the debug-only demo fills them from made-up data.
 package com.vulti.app.ui
 
+import android.graphics.Bitmap
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.ImageBitmap
 import com.vulti.app.Controller
 import com.vulti.app.Screen
+import com.vulti.engine.Kind
 import com.vulti.engine.Sort
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.PendingSave
@@ -23,6 +26,12 @@ data class UiState(
     val onWifi: Boolean = true,
     val query: String = "",
     val sort: Sort = Sort.NAME,
+    /** All / Logins / Files; offered when the vault holds a file. */
+    val kind: Kind = Kind.ALL,
+    /** Blob ids that are on this device: a file shows "On this device" and can be opened. */
+    val held: Set<String> = emptySet(),
+    /** What Open shows on the preview screen; in memory only. */
+    val preview: FilePreview? = null,
     val autoLockMinutes: Int = 5,
     /** This phone has a main vault: the locked home offers Get and Add. */
     val hasMain: Boolean = false,
@@ -33,7 +42,7 @@ data class UiState(
     val deviceId: Int? = null,
     /** "StrongBox" / "TEE" / "Software"; null until known. */
     val keyStorage: String? = null,
-    /** A dialog or menu to show open from the start ("delete", "delete-vault", "sort"); demo screens only. */
+    /** A dialog or menu to show open from the start ("delete", "delete-vault", "sort", "filter", "add"); demo screens only. */
     val openDialog: String? = null,
 )
 
@@ -58,12 +67,20 @@ interface Actions {
     fun openPending()
     fun openSettings()
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, error: (String) -> Unit)
+    /** "+", File: the system file picker; then the Add form (or "Too large. 16 MB at most"). */
+    fun pickFile()
+    /** Save from the file form: id == null adds the picked file; otherwise Edit (label and notes only). */
+    fun saveFile(id: String?, label: String, notes: String, error: (String) -> Unit)
+    fun openFile(id: String)
+    /** The system "save as" dialog, prefilled with the file's name. */
+    fun exportFile(id: String)
     fun delete(id: String)
     fun resolve(p: PendingSave, r: SaveResolution)
     fun lock()
 
     fun setQuery(q: String)
     fun setSort(s: Sort)
+    fun setKind(k: Kind)
     fun setAutoLock(minutes: Int)
     fun setMain(on: Boolean)
     fun deleteVault()
@@ -74,3 +91,18 @@ const val NO_WIFI = Controller.NO_WIFI
 
 /** The pending-saves banner and page title (the same words as the iPhone). */
 fun pendingTitle(n: Int): String = if (n == 1) "1 saved login to review" else "$n saved logins to review"
+
+/** A file opened inside Vulti. [close] frees it (and a PDF's memory file). */
+sealed class FilePreview {
+    open fun close() {}
+    class Image(val bitmap: ImageBitmap) : FilePreview()
+    class Text(val text: String) : FilePreview()
+    /** Pages are rendered when they are shown. */
+    abstract class Pdf(val pageCount: Int) : FilePreview() {
+        abstract fun render(page: Int, widthPx: Int): Bitmap?
+    }
+}
+
+/** Shown under a file that is too large, instead of the form. */
+const val TOO_LARGE = "Too large. 16 MB at most"
+const val NO_PREVIEW = "No preview. Use Export"

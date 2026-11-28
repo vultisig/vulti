@@ -8,7 +8,9 @@
 //    silent connections, denied, unknown devices;
 //  - vaults on a device: slots found by name only, decoys, a second vault,
 //    delete, the main vault with its inbox of locked saves, legacy migration;
-//  - quick tier (Get, locked Add, rebuild), pending saves, list sort/search.
+//  - quick tier (Get, locked Add, rebuild), pending saves, list sort/search;
+//  - files: blobs asked for and sent in pieces over the link in both
+//    directions, bad blobs dropped, delete, delete vault, list rules.
 // Software P-256 keys stand in for AndroidKeyStore.
 //
 // Run with android/engine-test/run.sh [rounds].
@@ -106,6 +108,13 @@ class MemoryStore : DeviceStore {
     override fun legacyVault() = legacy?.vault
     override fun loadLegacy() = legacy
     override fun deleteLegacy() { legacy = null }
+
+    /** The blobs directory. */
+    val blobs = ConcurrentHashMap<String, ByteArray>()
+    override fun hasBlob(id: String) = blobs.containsKey(id)
+    override fun readBlob(id: String) = blobs[id]
+    override fun writeBlob(id: String, blob: ByteArray) { blobs[id] = blob }
+    override fun deleteBlob(id: String) { blobs.remove(id) }
 }
 
 var failures = 0
@@ -306,6 +315,14 @@ class TestHub(val name: String = "Test Mac") {
     lateinit var roster: Map<Int, ByteArray>
     val log = VaultLog()
     val logLock = Any()
+    /** The Mac's blob store. */
+    val blobs = ConcurrentHashMap<String, ByteArray>()
+    /** How the Mac answers `blob_want`: ok, none, wronghash, gap, slow (piece 0, then wait for [HubLink.resume]). */
+    @Volatile var blobMode = "ok"
+
+    /** Reconcile and do what follows it for files: drop gone blobs. Call with logLock held. */
+    fun reconcile(): VaultContents =
+        unlocked.reconcile(vault, log, nowSeconds().toULong()).also { c -> c.goneBlobs.forEach { blobs.remove(it) } }
 
     fun pairOne(id: Int, setupId: ByteArray): HubPeer {
         val p = opened.next()
@@ -365,12 +382,91 @@ class TestHub(val name: String = "Test Mac") {
 
     fun others() = listOf(roster.getValue(2), roster.getValue(3))
 
-    fun entries(): List<Entry> = synchronized(logLock) { unlocked.reconcile(vault, log, nowSeconds().toULong()).entries }
+    fun entries(): List<Entry> = synchronized(logLock) { reconcile().entries }
 
     /** The Mac's side of an open link, written from the document. */
     inner class HubLink(val p: HubPeer) {
         @Volatile var ended: String? = null
         @Volatile var deltas = 0
+        /** Every id the phone asked for, in order (an id twice = asked twice). */
+        val wanted = java.util.concurrent.CopyOnWriteArrayList<String>()
+        /** Ids the Mac has finished answering. */
+        val answered = java.util.concurrent.CopyOnWriteArrayList<String>()
+        /** Pieces received from the phone, by blob id. */
+        val piecesIn = ConcurrentHashMap<String, Int>()
+        private val asked = HashSet<String>()
+        private val incoming = HashMap<String, java.io.ByteArrayOutputStream>()
+        /** The blob whose pieces are coming in; a piece of another one before its last piece = mixed. */
+        private var inProgress: String? = null
+        @Volatile var mixed = false
+        /** On the first piece of a blob from the phone, send `changed`, and note whether its `summary` came before the last piece. */
+        @Volatile var changedOnFirstPiece = false
+        private var awaitingSummary = false
+        @Volatile var summaryDuringBlob: Boolean? = null
+        /** Slow mode: piece 0 has gone out; the rest waits for [resume]. */
+        @Volatile var slowStarted = false
+        val resume = java.util.concurrent.CountDownLatch(1)
+        /** Blobs go out on their own thread, in the order asked, so the Mac keeps reading meanwhile. */
+        private val sender = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "hub-blobs").apply { isDaemon = true } }
+
+        /** A whole blob in pieces of at most 262144 bytes. */
+        fun sendBlob(id: String, blob: ByteArray, seqs: (Int) -> Int = { it }) {
+            val pieces = blob.toList().chunked(262_144).map { it.toByteArray() }
+            pieces.forEachIndexed { i, piece ->
+                p.send(mapOf("t" to "blob", "id" to id, "seq" to seqs(i), "last" to (i == pieces.size - 1), "data" to B64.encode(piece)))
+            }
+        }
+
+        private fun answer(id: String) {
+            val blob = blobs[id]
+            try {
+                when {
+                    blob == null || blobMode == "none" -> p.send(mapOf("t" to "blob_none", "id" to id))
+                    blobMode == "wronghash" -> sendBlob(id, blob.copyOf().also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() })
+                    blobMode == "slow" -> {
+                        p.send(mapOf("t" to "blob", "id" to id, "seq" to 0, "last" to false, "data" to B64.encode(blob.copyOfRange(0, 262_144))))
+                        slowStarted = true
+                        resume.await(30, TimeUnit.SECONDS)
+                        sendBlob(id, blob.copyOfRange(262_144, blob.size)) { it + 1 }
+                    }
+                    blobMode == "gap" -> {
+                        val half = blob.size / 2
+                        p.send(mapOf("t" to "blob", "id" to id, "seq" to 0, "last" to false, "data" to B64.encode(blob.copyOfRange(0, half))))
+                        p.send(mapOf("t" to "blob", "id" to id, "seq" to 2, "last" to true, "data" to B64.encode(blob.copyOfRange(half, blob.size))))
+                    }
+                    else -> sendBlob(id, blob)
+                }
+            } catch (_: Exception) {}
+            answered.add(id)
+        }
+
+        private fun askForMissing(c: VaultContents) {
+            val ids = c.blobs.filter { !blobs.containsKey(it) && asked.add(it) }
+            ids.chunked(64).forEach { p.send(mapOf("t" to "blob_want", "ids" to it)) }
+        }
+
+        private fun receive(m: JsonObject) {
+            val id = m.str("id")
+            if (id !in asked) return
+            val p0 = inProgress
+            if (p0 != null && p0 != id) mixed = true
+            inProgress = id
+            val buf = incoming.getOrPut(id) { java.io.ByteArrayOutputStream() }
+            val n = piecesIn.merge(id, 1, Int::plus)!!
+            if ((m["seq"] as Number).toInt() != n - 1) { piecesIn[id] = -1000; return }
+            if (n == 1 && m["last"] != true && changedOnFirstPiece) {
+                changedOnFirstPiece = false
+                awaitingSummary = true
+                p.send(mapOf("t" to "changed"))
+            }
+            buf.write(m.bytes("data"))
+            if (m["last"] == true) {
+                inProgress = null
+                val blob = incoming.remove(id)!!.toByteArray()
+                if (fileBlobId(blob) == id) blobs[id] = blob
+            }
+        }
+
         init {
             // The Mac's side of "every 20 s of silence send ping" (300 ms in this test).
             thread(isDaemon = true, name = "hub-ping") {
@@ -382,17 +478,23 @@ class TestHub(val name: String = "Test Mac") {
                     val (from, m) = inbox.poll(100, TimeUnit.MILLISECONDS) ?: continue
                     if (from !== p) continue
                     when (m.type) {
-                        "summary" -> p.send(mapOf("t" to "delta", "delta" to B64.encode(synchronized(logLock) { log.deltaFor(m.bytes("summary")) })))
+                        "summary" -> {
+                            if (awaitingSummary) { awaitingSummary = false; summaryDuringBlob = inProgress != null }
+                            p.send(mapOf("t" to "delta", "delta" to B64.encode(synchronized(logLock) { log.deltaFor(m.bytes("summary")) })))
+                        }
                         "delta" -> {
-                            val changed = synchronized(logLock) {
+                            val (changed, c) = synchronized(logLock) {
                                 log.apply(vault, m.bytes("delta"))
                                 val before = log.summary()
-                                unlocked.reconcile(vault, log, nowSeconds().toULong())
-                                !before.contentEquals(log.summary())
+                                val c = reconcile()
+                                !before.contentEquals(log.summary()) to c
                             }
                             deltas++
                             if (changed) p.send(mapOf("t" to "changed"))
+                            askForMissing(c)
                         }
+                        "blob_want" -> (m["ids"] as List<*>).forEach { id -> wanted.add(id as String); sender.execute { answer(id) } }
+                        "blob" -> receive(m)
                         "changed" -> p.send(mapOf("t" to "summary", "summary" to B64.encode(synchronized(logLock) { log.summary() })))
                         "bye" -> ended = "bye"
                         "_closed" -> ended = "closed"
@@ -406,10 +508,21 @@ class TestHub(val name: String = "Test Mac") {
             val changed = synchronized(logLock) {
                 val before = log.summary()
                 log.add(unlocked.sealEntry(vault, e))
-                unlocked.reconcile(vault, log, nowSeconds().toULong())
+                reconcile()
                 !before.contentEquals(log.summary())
             }
             if (changed) p.send(mapOf("t" to "changed"))
+        }
+
+        /** The Mac adds a file: the blob into its store first, then the entry. */
+        fun addFile(label: String, bytes: ByteArray): Entry {
+            val sealed = sealFile(bytes)
+            blobs[sealed.blobId] = sealed.blob
+            val t = nowSeconds().toULong()
+            val e = Entry(newEntryId(), "", "", "", "", false, t, t, false,
+                FileRef(label, "$label.pdf", "application/pdf", bytes.size.toULong(), sealed.blobId, sealed.key))
+            save(e)
+            return e
         }
 
         fun bye() { p.send(mapOf("t" to "bye")); ended = "bye sent"; p.conn.close() }
@@ -491,6 +604,21 @@ fun setupVault(hub: TestHub, a: Device, b: Device, vaultName: String): Pair<Outc
     return outA.next() to outB.next()
 }
 
+fun randomBytes(n: Int) = ByteArray(n).also { SecureRandom().nextBytes(it) }
+
+/** [d] scans the Mac's unlock code; both end unlocked and linked. */
+fun unlockWithHub(hub: TestHub, d: Device): TestHub.HubLink {
+    val out = d.scan(hub.offer(SessionPurpose.UNLOCK, hub.others()))
+    val p = hub.opened.next()
+    val challenge = hub.vault.unlockChallenge()
+    p.send(mapOf("t" to "unlock_request", "challenge" to B64.encode(challenge), "name" to hub.name))
+    hub.expect(p, "partial")
+    p.send(mapOf("t" to "partial", "partial" to B64.encode(hub.share.partialUnlock(challenge))))
+    val o = out.next()
+    if (!d.adopt(o)) error("unlock with the Mac failed: $o")
+    return hub.HubLink(p)
+}
+
 // ------------------------------------------------------------------ main
 
 fun main(args: Array<String>) {
@@ -533,6 +661,34 @@ fun listTests() {
         "autofill: http only for localhost")
     check(AutofillPolicy.site("com.android.chrome", emptyList(), emptyList()) == null, "autofill: no web domain (native app view) -> nothing")
     check(pendingBanner(0) == null && pendingBanner(2) == "2 saved logins to review", "pending banner text")
+
+    // Files in the list.
+    fun file(id: String, label: String, name: String, size: ULong, created: ULong, updated: ULong, mime: String = "") =
+        Entry(id, "", "", "", "", false, created, updated, false, FileRef(label, name, mime, size, "0".repeat(64), "k"))
+    val pass = file("f1", "Passport", "scan-2031.PDF", 1_234_567u, 25u, 55u)
+    val tax = file("f2", "amazon invoice", "tax.txt", 512u, 5u, 70u)
+    val m = e + pass + tax
+    check(visibleEntries(m, "", Sort.NAME).map { it.id } == listOf("2", "f2", "4", "1", "3", "f1"),
+        "Name sort with files: a file sorts by its label among the sites")
+    check(visibleEntries(m, "", Sort.NEWEST).map { it.id } == listOf("4", "1", "f1", "2", "3", "f2") &&
+        visibleEntries(m, "", Sort.RECENT).first().id == "f2", "Newest and Recently changed sort files with logins")
+    check(visibleEntries(m, "", Sort.NAME, Kind.FILES).map { it.id } == listOf("f2", "f1") &&
+        visibleEntries(m, "", Sort.NAME, Kind.LOGINS).map { it.id } == listOf("2", "4", "1", "3") &&
+        visibleEntries(m, "", Sort.NAME, Kind.ALL).size == 6, "filter: All, Logins, Files")
+    check(visibleEntries(m, "scan", Sort.NAME).map { it.id } == listOf("f1") && visibleEntries(m, "PASS", Sort.NAME).map { it.id } == listOf("f1") &&
+        visibleEntries(m, "a.com", Sort.NAME).map { it.id } == listOf("2") && visibleEntries(m, "tax", Sort.NAME, Kind.LOGINS).isEmpty(),
+        "search matches a file's label or file name, a login's site or username")
+    check(hasFiles(m) && !hasFiles(e), "the filter is offered only when the vault holds a file")
+    check(fileLine(pass.file!!) == "PDF · 1.2 MB" && fileLine(tax.file!!) == "TXT · 512 B" &&
+        fileType("README") == "FILE" && fileType(".bashrc") == "FILE" && fileSize(340_400) == "340 KB" && fileSize(999) == "999 B" && fileSize(16_777_216) == "16.8 MB",
+        "row: type from the extension in capitals (FILE without one) and the size")
+    check(defaultLabel("passport.pdf") == "passport" && defaultLabel("archive.tar.gz") == "archive.tar" && defaultLabel("README") == "README",
+        "Add form: the label starts as the file name without its extension")
+    check(previewOf(pass.file!!) == Preview.PDF && previewOf(tax.file!!) == Preview.TEXT &&
+        previewOf(file("f3", "x", "photo.JPG", 1u, 1u, 1u).file!!) == Preview.IMAGE &&
+        previewOf(file("f4", "x", "book.docx", 1u, 1u, 1u).file!!) == Preview.NONE &&
+        previewOf(file("f5", "x", "picture", 1u, 1u, 1u, "image/png").file!!) == Preview.IMAGE,
+        "Open: images, text and PDF have a preview; anything else has none")
 }
 
 fun runAll() {
@@ -769,7 +925,149 @@ fun runAll() {
     check(eventually { hubLink2.ended == "bye" }, "phone lock sends bye to the Mac")
     a.lock()
 
+    filesTest(hub, a, b)
     vaultsTest(net, a, b, bank.id)
+}
+
+/** Files: the entry syncs with the log, the blob is asked for and sent in pieces over the link. */
+fun filesTest(hub: TestHub, a: Device, b: Device) {
+    // ---- with the Mac (written from the document) ----
+    var link = unlockWithHub(hub, b)
+    check(eventually { same(b.entries(), hub.entries()) }, "files: phone linked to the Mac")
+    val deedBytes = "%PDF-1.7 the deed".toByteArray()
+    val deed = link.addFile("deed", deedBytes)
+    val deedBlob = deed.file!!.blob
+    check(eventually { b.entry(deed.id)?.let { b.vault!!.hasFile(it) } == true } &&
+        b.vault!!.readFile(b.entry(deed.id)!!)!!.contentEquals(deedBytes),
+        "files: a file added on the Mac arrives on the phone and opens to the same bytes")
+    check(b.entry(deed.id)!!.file == deed.file && link.wanted.toList() == listOf(deedBlob), "files: the phone asked for exactly the blob it was missing")
+
+    val bigBytes = randomBytes(700_000)
+    val passport = b.vault!!.addFile(" Passport ", "passport.pdf", "application/pdf", bigBytes, "expires 2031")
+    val pf = passport.file!!
+    check(passport.host == "" && passport.username == "" && passport.password == "" && !passport.quick && pf.label == "Passport" &&
+        pf.size == 700_000uL && b.store.blobs.containsKey(pf.blob), "files: a file entry has no site, no quick access, and its blob is stored first")
+    check(eventually { hub.blobs.containsKey(pf.blob) } && openFile(pf, hub.blobs.getValue(pf.blob)).contentEquals(bigBytes) &&
+        link.piecesIn[pf.blob] == 3, "files: a 700 KB file goes to the Mac in 3 pieces of at most 262144 bytes, in order (${link.piecesIn[pf.blob]})")
+    check(throws<VultiException> { b.vault!!.addFile("huge", "huge.bin", "", ByteArray(maxFileSize().toInt() + 1), "") } &&
+        b.entries().none { it.file?.label == "huge" }, "files: a file over 16 MiB is refused")
+
+    // Blobs the phone must not keep; the link stays up.
+    hub.blobMode = "wronghash"
+    val bad1 = link.addFile("wrong hash", randomBytes(4_000))
+    check(eventually { bad1.file!!.blob in link.answered }, "files: the Mac answered with a blob that has the wrong hash")
+    hub.blobMode = "gap"
+    val bad2 = link.addFile("gap", randomBytes(4_000))
+    check(eventually { bad2.file!!.blob in link.answered }, "files: the Mac answered with a gap in seq")
+    hub.blobMode = "none"
+    val bad3 = link.addFile("not held", randomBytes(4_000))
+    check(eventually { bad3.file!!.blob in link.answered }, "files: the Mac answered blob_none")
+    val stray = sealFile(randomBytes(4_000))
+    link.sendBlob(stray.blobId, stray.blob)
+    link.sendBlob(deedBlob, hub.blobs.getValue(deedBlob)) // already here: not asked for any more
+    link.p.send(mapOf("t" to "blob", "id" to "../../x", "seq" to 0, "last" to true, "data" to "AAAA"))
+    link.p.send(mapOf("t" to "blob_want", "ids" to listOf("../../x", stray.blobId)))
+    // Messages are handled in order: once this edit is on the phone, everything above was handled.
+    val marker = login("marker.example", "m", "1")
+    link.save(marker)
+    check(eventually { b.entry(marker.id) != null } && b.link!!.linked && eventually { link.piecesIn.isNotEmpty() && b.link!!.linked },
+        "files: after a wrong hash, a gap, blob_none and blobs nobody asked for, the link is still up")
+    val missing = listOf(bad1, bad2, bad3).map { it.file!!.blob }.toSet()
+    check(b.vault!!.missingBlobs().toSet() == missing && missing.none { b.store.blobs.containsKey(it) } &&
+        !b.store.blobs.containsKey(stray.blobId) && b.store.blobs.keys.all { isFileBlobId(it) },
+        "files: none of them was kept; the three entries are shown as not on this device yet")
+    check(!b.vault!!.hasFile(b.entry(bad1.id)!!) && b.vault!!.readFile(b.entry(bad1.id)!!) == null, "files: a missing file cannot be opened")
+    check(link.wanted.count { it in missing } == 3 && link.wanted.toSet().size == link.wanted.size,
+        "files: each id is asked for at most once per link, also after later deltas")
+    b.lock()
+    check(eventually { link.ended == "bye" }, "files: phone locks")
+
+    // The next link with a device that has them brings them.
+    hub.blobMode = "ok"
+    link = unlockWithHub(hub, b)
+    check(eventually { listOf(bad1, bad2, bad3).all { e -> b.entry(e.id)?.let { b.vault!!.hasFile(it) } == true } } && b.vault!!.missingBlobs().isEmpty() &&
+        link.wanted.toSet() == missing, "files: blobs missing after one link arrive on the next link with a device that holds them")
+
+    // Delete, on either side, removes the blob on both.
+    link.save(deed.copy(deleted = true, updatedAt = deed.updatedAt + 10u))
+    check(eventually { b.entry(deed.id) == null && !b.store.blobs.containsKey(deedBlob) } && !hub.blobs.containsKey(deedBlob),
+        "files: a delete on the Mac removes the blob from the phone")
+    b.vault!!.delete(b.entry(passport.id)!!)
+    check(!b.store.blobs.containsKey(pf.blob) && eventually { !hub.blobs.containsKey(pf.blob) },
+        "files: a delete on the phone removes the blob there and (the marker keeps the file) on the Mac")
+
+    // Mac to phone: piece 0 of a 700 KB blob, then logins both ways and a wait past the lost-after time, then the rest.
+    hub.blobMode = "slow"
+    val slowBytes = randomBytes(700_000)
+    val slow = link.addFile("slow", slowBytes)
+    check(eventually { link.slowStarted }, "files: the Mac sent the first piece of a 700 KB blob and holds back the rest")
+    val midPhone = b.vault!!.add("mid.example", "p", "1", "")
+    val midMac = login("macmid.example", "m", "2")
+    link.save(midMac)
+    check(eventually { hub.entries().any { it.id == midPhone.id } && b.entry(midMac.id) != null },
+        "files: logins saved on both sides in the middle of an incoming blob still sync")
+    Thread.sleep(fast.deadMs + 300)
+    check(b.link!!.linked && link.ended == null && !b.store.blobs.containsKey(slow.file!!.blob),
+        "files: the link stays up past the lost-after time (1.2 s here) with a blob half received")
+    link.resume.countDown()
+    check(eventually { b.entry(slow.id)?.let { b.vault!!.hasFile(it) } == true } &&
+        b.vault!!.readFile(b.entry(slow.id)!!)!!.contentEquals(slowBytes) && b.link!!.linked,
+        "files: the rest of the pieces arrive after the other messages and the blob is intact")
+    hub.blobMode = "ok"
+
+    // Phone to Mac: an 8 MB blob; the phone must answer the Mac's `changed` between its pieces.
+    val outBytes = randomBytes(8_000_000)
+    link.changedOnFirstPiece = true
+    val out = b.vault!!.addFile("big", "big.bin", "", outBytes, "")
+    val outPieces = (8_000_000 + 40 + 262_143) / 262_144
+    check(eventually(30_000) { hub.blobs.containsKey(out.file!!.blob) } && openFile(out.file!!, hub.blobs.getValue(out.file!!.blob)).contentEquals(outBytes) &&
+        link.piecesIn[out.file!!.blob] == outPieces, "files: an 8 MB file goes to the Mac intact in $outPieces pieces (${link.piecesIn[out.file!!.blob]})")
+    check(link.summaryDuringBlob == true, "files: the sending phone answered `changed` with a summary before its last piece (${link.summaryDuringBlob})")
+    check(!link.mixed && b.link!!.linked && link.ended == null, "files: pieces of two blobs were never mixed; the link is up")
+    b.vault!!.delete(b.entry(out.id)!!)
+    check(eventually { !hub.blobs.containsKey(out.file!!.blob) }, "files: and its delete reaches the Mac")
+
+    // The Mac leaves; the phone stays unlocked and adds a file while not linked.
+    link.bye()
+    check(eventually { b.link?.linked == false } && b.vault != null, "files: the Mac sent bye; the phone stays unlocked, not linked")
+    val offlineBytes = "written while not linked".toByteArray()
+    val offline = b.vault!!.addFile("offline", "offline.txt", "text/plain", offlineBytes, "")
+    val offlineBlob = offline.file!!.blob
+    check(b.vault!!.hasFile(offline) && !a.store.blobs.containsKey(offlineBlob) && !hub.blobs.containsKey(offlineBlob),
+        "files: a file added while not linked is only on that phone")
+    b.lock()
+
+    // ---- phone with phone ----
+    val (hA, gB) = hostAndJoin(a, b)
+    check(a.adopt(hA) && b.adopt(gB), "files: two phones linked ($hA / $gB)")
+    val expectBlobs = missing + slow.file!!.blob + offlineBlob
+    check(eventually { same(a.entries(), b.entries()) && a.vault!!.contents.blobs.toSet() == expectBlobs && a.vault!!.missingBlobs().isEmpty() } &&
+        a.vault!!.readFile(a.entry(offline.id)!!)!!.contentEquals(offlineBytes),
+        "files: a device that was not there gets the blobs (also the one added while not linked) from the device that holds them")
+    val big = (1..3).map { randomBytes(700_000 + it) }
+    val bigEntries = big.mapIndexed { i, bytes -> a.vault!!.addFile("scan $i", "scan$i.png", "image/png", bytes, "") }
+    val during1 = b.vault!!.add("during.example", "b", "1", "")
+    val during2 = a.vault!!.add("meanwhile.example", "a", "2", "")
+    check(eventually { a.entry(during1.id) != null && b.entry(during2.id) != null }, "files: logins saved on both sides while blobs transfer still sync")
+    check(eventually { bigEntries.all { e -> b.entry(e.id)?.let { b.vault!!.hasFile(it) } == true } } &&
+        bigEntries.indices.all { b.vault!!.readFile(b.entry(bigEntries[it].id)!!)!!.contentEquals(big[it]) },
+        "files: three blobs larger than one piece arrive intact")
+    check(a.link!!.linked && b.link!!.linked, "files: the link did not time out while blobs went over it (lost-after 1.2 s)")
+    val renamed = b.vault!!.editFile(b.entry(bigEntries[0].id)!!, "Front door", "spare key under the mat")
+    check(eventually { a.entry(renamed.id)?.file?.label == "Front door" && a.entry(renamed.id)?.notes == "spare key under the mat" } &&
+        a.entry(renamed.id)!!.file!!.copy(label = "scan 0") == bigEntries[0].file && a.vault!!.hasFile(a.entry(renamed.id)!!) &&
+        a.entry(renamed.id)!!.createdAt == bigEntries[0].createdAt,
+        "files: Edit changes the label and notes only; the blob stays")
+    val goneBlob = bigEntries[1].file!!.blob
+    a.vault!!.delete(a.entry(bigEntries[1].id)!!)
+    check(!a.store.blobs.containsKey(goneBlob) && eventually { b.entry(bigEntries[1].id) == null && !b.store.blobs.containsKey(goneBlob) },
+        "files: a delete on one phone removes the blob on both")
+    check(a.store.blobs.keys == b.store.blobs.keys && a.store.blobs.keys == a.vault!!.contents.blobs.toSet(),
+        "files: both phones hold exactly the blobs of the live files (${a.store.blobs.size})")
+    a.biometrics(); a.quick.noteEntries(a.vault!!.vaultBytes, a.entries()); a.quick.rebuildIfApproved()
+    a.biometrics()
+    check(a.quick.find("front door").isEmpty() && a.quick.find("scan").isEmpty(), "files: nothing about a file is in the quick store")
+    a.lock(); b.lock()
 }
 
 /** A second vault on the same phones, the main vault's privileges, delete, and a vault from before slots. */
@@ -805,6 +1103,10 @@ fun vaultsTest(net: LocalNet, a: Device, b: Device, bankId: String) {
     check(eventually { b.entry(memo.id)?.password == "w0rk" } && same(a.entries(), b.entries()) && a.entries().none { it.id == bankId },
         "second vault: syncs its own entries and has none of the main vault's")
     check(b.store.inboxCount == 1 && b.entries().none { it.host == "locked.example" }, "the main vault's locked save stays in the inbox while another vault is unlocked")
+    val mainBlobsB = b.store.blobs.keys.toSet()
+    val contract = a.vault!!.addFile("contract", "contract.pdf", "application/pdf", randomBytes(9_000), "")
+    check(eventually { b.entry(contract.id)?.let { b.vault!!.hasFile(it) } == true }, "second vault: its file reaches the other phone")
+    val workBlobsB = b.vault!!.contents.blobs
     a.biometrics(); a.quick.rebuildIfApproved()
     check(!a.quick.isDirty && a.quick.rebuilds == rebuildsA && a.store.quickWrites == writesA && a.store.quick === quickA &&
         b.store.quickWrites == writesB, "a vault that is not main never touches the quick store")
@@ -838,8 +1140,10 @@ fun vaultsTest(net: LocalNet, a: Device, b: Device, bankId: String) {
 
     // ---- delete vault ----
     b.biometrics()
-    b.vaults.delete(b.vaults.slot("work"))
+    b.vaults.delete(b.vaults.slot("work"), workBlobsB)
     check(b.store.slotCount == slotsB + 1, "delete: a decoy takes the deleted vault's place, the slot count stays")
+    check(workBlobsB == listOf(contract.file!!.blob) && b.store.blobs.keys == mainBlobsB && mainBlobsB.isNotEmpty() &&
+        a.store.blobs.containsKey(contract.file!!.blob), "delete: that vault's blobs go, another vault's blobs and the other phone's stay")
     check(b.stored("work") == null && b.stored("main") != null && b.vaults.isMain(mainBytes) && b.store.quick != null,
         "delete: only that vault is gone; the main vault and its quick store stay")
     b.biometrics()

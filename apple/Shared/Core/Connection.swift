@@ -46,6 +46,18 @@ final class FramedConnection: @unchecked Sendable {
         })
     }
 
+    /// Queues a frame like `send`; the result resolves once the frame has
+    /// been handed to the network (so a long run of frames can be paced
+    /// and does not pile up in memory).
+    func sendTracked(_ object: JSON) throws -> OneShot<Void> {
+        let frame = try Wire.frame(object)
+        let done = OneShot<Void>()
+        connection.send(content: frame, completion: .contentProcessed { [weak self] error in
+            if let error { Log.net("send failed: \(error)"); self?.close(); done.fail(error) } else { done.resolve(()) }
+        })
+        return done
+    }
+
     /// Sends, then closes once the bytes have been handed to the network.
     func sendAndClose(_ object: JSON) {
         guard let frame = try? Wire.frame(object) else { close(); return }
@@ -141,6 +153,19 @@ final class SecureChannel: @unchecked Sendable {
         try conn.send(["t": "s", "c": Wire.b64(c)])
         clock.markSent()
         Log.net("-> \(inner.t)")
+    }
+
+    /// Like `send`, but returns only once the frame has left for the
+    /// network. Other sends may go out meanwhile.
+    func sendFlushed(_ inner: JSON) async throws {
+        let done: OneShot<Void> = try sendLock.withLock {
+            let c = try session.seal(plaintext: try Wire.json(inner))
+            let d = try conn.sendTracked(["t": "s", "c": Wire.b64(c)])
+            clock.markSent()
+            return d
+        }
+        Log.net("-> \(inner.t)")
+        try await done.wait()
     }
 
     func next(_ type: String) async throws -> JSON { try await mailbox.next(type) }

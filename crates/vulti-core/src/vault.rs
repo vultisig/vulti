@@ -9,6 +9,7 @@
 //! Because entries are sealed to a *public* key, any single locked device can
 //! add an entry. Reading entries requires `e`, which requires two devices.
 
+use crate::blob::FileRef;
 use crate::error::{Error, Result};
 use crate::group::{hash_to_scalar, pk};
 use crate::seal;
@@ -53,6 +54,11 @@ pub struct Entry {
     /// arriving later from a device that was offline.
     #[serde(default)]
     pub deleted: bool,
+    /// Set when the entry is a file: where its blob is and the key to it.
+    /// A file entry has an empty host, username and password. Keep this on
+    /// the deletion marker too, so every device learns which blob to drop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<FileRef>,
 }
 
 /// What is actually sealed: the entry as JSON, plus an optional tag.

@@ -1,0 +1,99 @@
+//! Files in the vault.
+//!
+//! A file is encrypted once, under its own random key, into a **blob**. The
+//! blob is named by the hash of its ciphertext (the **blob id**), stored
+//! outside the vault log, and copied between devices by id. The vault entry
+//! for the file carries a [`FileRef`]: the blob id and the key. So:
+//!
+//! * a blob is opaque to anything that cannot read the entry, which takes an
+//!   unlocked (two-device) session;
+//! * any device can check a blob it was sent against the id it asked for,
+//!   without being able to read it;
+//! * a blob file says nothing about which vault it belongs to.
+//!
+//! Leakage, by design: the number of blobs and their sizes (a blob is the
+//! file's length plus 40 bytes; nothing is padded).
+
+use crate::error::{Error, Result};
+use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+use rand_core::CryptoRngCore;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use zeroize::Zeroize;
+
+const FILE_AAD: &[u8] = b"vulti/file/v1";
+const NONCE_LEN: usize = 24;
+const AEAD_TAG: usize = 16;
+/// Largest file the vault takes, in bytes. A file is encrypted and held in
+/// memory in one piece.
+pub const MAX_FILE: usize = 16 * 1024 * 1024;
+/// Largest blob: the largest file plus the nonce and the tag.
+pub const MAX_BLOB: usize = MAX_FILE + NONCE_LEN + AEAD_TAG;
+
+/// What a vault entry says about its file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileRef {
+    /// What the user calls it. Shown in the list.
+    pub label: String,
+    /// The file's own name, with its extension.
+    pub name: String,
+    /// Media type as the platform reported it; may be empty.
+    pub mime: String,
+    /// Length of the file in bytes.
+    pub size: u64,
+    /// Blob id: lowercase hex SHA-256 of the blob.
+    pub blob: String,
+    /// The blob's key, 32 bytes as hex.
+    pub key: String,
+}
+
+/// The id a blob is stored and asked for under.
+pub fn blob_id(blob: &[u8]) -> String {
+    hex::encode(Sha256::digest(blob))
+}
+
+/// True for a well-formed blob id. Check ids that come from another device
+/// before using one as a file name.
+pub fn is_blob_id(id: &str) -> bool {
+    id.len() == 64 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Encrypt a file. Returns the blob to store and the blob id and key to put
+/// in the entry's [`FileRef`].
+pub fn seal_file(plaintext: &[u8], rng: &mut impl CryptoRngCore) -> Result<(Vec<u8>, String, String)> {
+    if plaintext.len() > MAX_FILE {
+        return Err(Error::FileTooLarge);
+    }
+    let mut key = [0u8; 32];
+    let mut nonce = [0u8; NONCE_LEN];
+    rng.fill_bytes(&mut key);
+    rng.fill_bytes(&mut nonce);
+    let sealed = XChaCha20Poly1305::new((&key).into())
+        .encrypt(XNonce::from_slice(&nonce), Payload { msg: plaintext, aad: FILE_AAD });
+    let key_hex = hex::encode(key);
+    key.zeroize();
+    let mut blob = nonce.to_vec();
+    blob.extend(sealed.map_err(|_| Error::Malformed)?);
+    let id = blob_id(&blob);
+    Ok((blob, id, key_hex))
+}
+
+/// Decrypt the blob an entry points at. Fails if the blob is not the one the
+/// entry names, was changed, or does not have the length the entry states.
+pub fn open_file(file: &FileRef, blob: &[u8]) -> Result<Vec<u8>> {
+    if blob.len() < NONCE_LEN + AEAD_TAG || blob.len() > MAX_BLOB || blob_id(blob) != file.blob {
+        return Err(Error::Decrypt);
+    }
+    let mut key = [0u8; 32];
+    hex::decode_to_slice(&file.key, &mut key).map_err(|_| Error::Malformed)?;
+    let (nonce, body) = blob.split_at(NONCE_LEN);
+    let opened = XChaCha20Poly1305::new((&key).into())
+        .decrypt(XNonce::from_slice(nonce), Payload { msg: body, aad: FILE_AAD });
+    key.zeroize();
+    let plain = opened.map_err(|_| Error::Decrypt)?;
+    if plain.len() as u64 != file.size {
+        return Err(Error::Decrypt);
+    }
+    Ok(plain)
+}

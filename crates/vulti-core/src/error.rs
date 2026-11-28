@@ -36,6 +36,8 @@ pub enum Error {
     NoSuchRecord,
     #[error("invalid host name")]
     BadHost,
+    #[error("file is larger than 16 MB")]
+    FileTooLarge,
     #[error("invalid vault name")]
     BadVaultName,
     #[error("device key operation failed: {0}")]

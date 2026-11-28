@@ -545,7 +545,7 @@ class Engine(
             val log = VaultLog.fromBytes(slot.state!!.log)
             // Locked saves join the log before the first reconcile, which waits for the peer's delta.
             vaults.importInbox(slot, log)
-            val session = VaultSession(vault, log, unlocked, slot)
+            val session = VaultSession(vault, log, unlocked, slot, vaults.blobs)
             val link = Link(ch, events, peerName, session, config.pingMs, config.deadMs, onEnd)
             return Outcome.Unlocked(session, link)
         }

@@ -5,6 +5,7 @@
 //   main.vault    the main vault's public Vault.toBytes() (absent: no main vault)
 //   quick.bin     the main vault's quick store (opaque ciphertext)
 //   inbox/<id>    locked saves for the main vault, until its next unlock
+//   blobs/<id>    encrypted files of every vault, by blob id (APP-PROTOCOL.md "Files")
 //
 // No file lists the vaults and no name or tag is written anywhere else. What
 // the bytes mean is decided in engine/Store.kt (Vaults); this only moves them.
@@ -19,6 +20,7 @@ import com.vulti.engine.hex
 import com.vulti.engine.obj
 import java.io.File
 import java.io.IOException
+import uniffi.vulti_ffi.isFileBlobId
 import java.security.SecureRandom
 
 class FileStore(context: Context) : DeviceStore {
@@ -31,6 +33,7 @@ class FileStore(context: Context) : DeviceStore {
     private val mainFile = File(dir, "main.vault")
     private val quickFile = File(dir, "quick.bin")
     private val inboxDir = File(dir, "inbox")
+    private val blobsDir = File(dir, "blobs")
 
     // The single vault of earlier versions; state.json was its commit marker.
     private val oldState = File(dir, "state.json")
@@ -96,6 +99,26 @@ class FileStore(context: Context) : DeviceStore {
 
     @Synchronized
     override fun removeInbox(id: String) { File(inboxDir, id).delete() }
+
+    /** Blob ids come from other devices: one that is not 64 hex characters never becomes a path. */
+    private fun blobFile(id: String): File {
+        require(isFileBlobId(id)) { "not a blob id" }
+        return File(blobsDir, id)
+    }
+
+    // Blobs are not under the store's lock: each is written whole (tmp, then
+    // rename), and a 16 MiB write must not hold up the slots and the quick store.
+    override fun hasBlob(id: String): Boolean = blobFile(id).isFile
+
+    override fun readBlob(id: String): ByteArray? = blobFile(id).takeIf { it.isFile }?.readBytes()
+
+    override fun writeBlob(id: String, blob: ByteArray) {
+        val file = blobFile(id)
+        blobsDir.mkdirs()
+        write(file, blob)
+    }
+
+    override fun deleteBlob(id: String) { blobFile(id).delete() }
 
     @Synchronized
     override fun legacyVault(): ByteArray? = if (oldState.exists()) oldVault.readBytes() else null

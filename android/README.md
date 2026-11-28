@@ -6,8 +6,9 @@ Two modules:
   with Scan and Unlock, plus Get and Add for the main vault / unlocked vault
   list, settings) and `docs/APP-PROTOCOL.md` v3: several vaults found only by
   name, setup as guest of the Mac (device 2 or 3), unlock as guest (Scan) or
-  host (Unlock, then the vault name), and the live-sync link. Also an Android
-  autofill service ("Open in app").
+  host (Unlock, then the vault name), and the live-sync link, with files in
+  the vault (their blobs sent over the link). Also an Android autofill service
+  ("Open in app").
 - `:app` (`com.vulti.devicetest`): the on-device test of the core and the
   hardware keystore.
 
@@ -20,12 +21,12 @@ imports, tested on the desktop JVM:
 |---|---|
 | `Wire.kt`, `Json.kt` | frames, base64, `Channel` (sealed send + reader thread), `HubFinder` / `Advertiser` interfaces |
 | `Engine.kt` | `readScan` (QR to offer, vault name, purpose), setup (guest), unlock as guest (`join`) and host (`host`); both end unlocked |
-| `Link.kt` | the open link: `summary` / `delta` / `changed`, `ping`, 50 s loss, `bye` |
-| `VaultSession.kt` | the unlocked vault: add / edit / delete / resolve, reconcile, `changed` detection |
+| `Link.kt` | the open link: `summary` / `delta` / `changed`, `ping`, 50 s loss, `bye`; `blob_want` / `blob` / `blob_none` (one 262144-byte piece per loop turn) |
+| `VaultSession.kt` | the unlocked vault: add / edit / delete / resolve, files (add, edit, open, missing blobs, `goneBlobs` deleted after every reconcile), reconcile, `changed` detection |
 | `Quick.kt` | quick tier of the main vault: Get, locked Add (into the inbox), rebuild policy; site-field parsing |
-| `ListModel.kt` | list search and sort, pending-save banner |
+| `ListModel.kt` | list search, sort and the All / Logins / Files filter, a file's row text ("PDF · 1.2 MB"), which files Open can show, pending-save banner |
 | `AutofillPolicy.kt` | which site an autofill request is for |
-| `Store.kt` | what is persisted: `Slot` (one vault's sealed blob, found by name), `Vaults` (decoys, main vault, inbox, delete, migration), `DeviceStore` (the files) |
+| `Store.kt` | what is persisted: `Slot` (one vault's sealed blob, found by name), `Vaults` (decoys, main vault, inbox, delete, migration), `BlobStore` (files by blob id, checked with `isFileBlobId`), `DeviceStore` (the files) |
 
 `vault/src/main/java/com/vulti/app/` is the Android side: `ui/` (every
 screen in Jetpack Compose with Material 3: `Screens.kt`, plus `Model.kt` for
@@ -35,7 +36,8 @@ the `UiState` / `Actions` the screens use, `Theme.kt`, `Icons.kt`),
 (AndroidKeyStore: identity, quick key), `FileStore`,
 `NsdHubFinder` / `NsdAdvertiser` (`_vulti._tcp`), `QrScanner` (CameraX +
 ZXing), `Biometrics`, `Autofill` + `FillActivity`, `VultiApp` (background
-lock, clipboard clear, save hand-off).
+lock, clipboard clear, save hand-off), `Preview` (Open: images, text and PDF
+shown from memory).
 
 ## Build
 
@@ -59,8 +61,20 @@ as guest of that Mac, unlock between two engine instances (one hosting),
 live sync both ways, ping / bye / dropped and silent connections, denied,
 unknown devices, the quick tier with a software key that only works inside
 an approval window, pending saves, list sorting and the autofill site rules.
+For files it checks, against the test Mac and between two phones: a file added
+on one device arrives on the linked one and opens to identical bytes; blobs
+larger than one piece (700 KB, 8 MB) arrive intact in pieces of at most
+262144 bytes, never mixed, while logins saved on both sides in mid-transfer
+still sync, the sender answers `changed` between its pieces, and the link
+does not time out; each id is asked for at most once per link; a wrong hash,
+a gap in `seq`, `blob_none` and blobs nobody asked for are dropped with the
+link still up and are fetched on the next link; a file added while not linked
+reaches the other phone when they link; Edit changes only the label and notes;
+delete removes the blob on both devices; over 16 MiB is refused; nothing of a
+file reaches the quick store; and the list filter, search, sort and row text.
 For vaults on a device it checks: the decoys, two vaults with different names
-in one store, a wrong name finding nothing, delete keeping the slot count, a
+in one store, a wrong name finding nothing, delete keeping the slot count and
+removing that vault's blobs (and no other vault's), a
 locked save going to the inbox and joining the main vault at its unlock, a
 vault that is not main never touching the quick store, and the migration of
 a vault stored before slots existed.
@@ -76,6 +90,15 @@ Everything is under `noBackupFilesDir/vulti` (`FileStore`), laid out as
 | `main.vault` | the main vault's public `Vault.toBytes()`; absent when the phone has no main vault |
 | `quick.bin` | the main vault's quick store |
 | `inbox/<random>` | locked saves: 8 bytes of SHA-256(`Vault.toBytes()`), then the sealed entry |
+| `blobs/<blob id>` | the encrypted files of every vault on the phone (`sealFile`), named by blob id; a name that fails `isFileBlobId` is never used as a path. Deleted when a reconcile lists the id in `goneBlobs`, and with Delete vault (that vault's last `blobs` list) |
+
+A decrypted file is never written to storage by Vulti: Open decodes an image
+or a text from memory and gives a PDF to `PdfRenderer` through an anonymous
+memory file (`memfd`), all dropped when the preview closes and at lock, so
+there is no preview copy to remove at app start. Export writes the decrypted
+file only where the user picks in the system "save as" dialog. While the
+system picker or "save as" dialog is in front, going to the background does
+not lock (the idle auto-lock still does).
 
 No file, preference, log line or Intent holds a vault's name or tag. A name is
 in memory only on the screens that show it and, with the `VaultSlot`, while
@@ -130,14 +153,16 @@ Screens (`--es demo <name>`):
 | Locked home | `home-novault` and `home-novault-nowifi` (no main vault: Scan and Unlock only), `home`, `home-nowifi`, `home-found`, `home-found2`, `home-none`, `home-saved`, `add-locked`, `add-locked-prefilled` |
 | Vault list | `list` (one pending save), `list-pending`, `list-clean`, `list-notlinked`, `list-neversynced`, `list-empty`, `list-loading`, `list-sort`, `list-search`, `list-nomatch` |
 | Entry | `detail`, `detail-long`, `detail-note`, `detail-delete`, `detail-gone`, `add`, `edit`, `save-from-browser` |
+| Files | `list-files` (logins and files, filter shown), `list-filter` (filter menu open), `list-only-files`, `list-search-file`, `add-menu` (+ offers Login and File), `list-empty-menu`, `add-file`, `add-file-toolarge`, `file` (On this device), `file-missing` (Not on this device yet), `file-nopreview`, `file-delete`, `edit-file`, `preview-image`, `preview-text`, `preview-pdf` |
 | Other | `pending`, `pending-one`, `settings`, `settings-notmain`, `delete-vault`, `fill-none` (the autofill "None found") |
 
 Buttons work inside the demo on the made-up data (open a login, sort, search,
-add, lock, ...). BiometricPrompt is not shown in the demo.
+add, lock, open a file, ...); + File skips the system picker and offers a
+made-up PDF, and Export does nothing. BiometricPrompt is not shown in the demo.
 
 In debug builds `FLAG_SECURE` is off so screens can be captured; release builds
 keep it on every screen that shows a password, the unlock code or a vault's
-name.
+name, and on the file screens (Add, detail, preview).
 
 ## Biometrics and the quick tier
 

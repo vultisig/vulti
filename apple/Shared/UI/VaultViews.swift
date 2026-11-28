@@ -6,11 +6,29 @@ struct VaultList: View {
     @ObservedObject var model: AppModel
     @State private var query = ""
     @State private var sort: EntrySort = .name
+    @State private var filter: EntryFilter = .all
     @State private var path: [String] = []
     @State private var adding = false
+    @State private var picking = false
+    @State private var importing = false
     @State private var settings = false
 
-    private var visible: [Entry] { EntryList.visible(model.contents.entries, query: query, sort: sort) }
+    /// The filter is only offered while the vault holds a file.
+    private var hasFiles: Bool { model.contents.entries.contains { $0.file != nil } }
+    private var visible: [Entry] {
+        EntryList.visible(model.contents.entries, query: query, sort: sort, filter: hasFiles ? filter : .all)
+    }
+
+    /// "+": Login or File.
+    private func addMenu<L: View>(@ViewBuilder label: () -> L) -> some View {
+        Menu {
+            Button("Login") { adding = true }
+            Button("File") { picking = true }
+            Divider()
+            Button("Import Passwords…") { importing = true }
+        } label: { label() }
+        .accessibilityLabel("Add")
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -25,9 +43,19 @@ struct VaultList: View {
                 }
                 ForEach(visible, id: \.id) { e in
                     NavigationLink(value: e.id) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(e.host.isEmpty ? "—" : e.host)
-                            Text(e.username).font(.caption).foregroundStyle(.secondary)
+                        if let f = e.file {
+                            HStack(spacing: 10) {
+                                Image(systemName: "doc").foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(f.label)
+                                    Text(EntryList.fileSummary(f)).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        } else {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(e.host.isEmpty ? "—" : e.host)
+                                Text(e.username).font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
@@ -35,14 +63,16 @@ struct VaultList: View {
             .overlay {
                 if model.contents.entries.isEmpty {
                     VStack(spacing: 16) {
-                        Text("No logins yet").foregroundStyle(.secondary)
-                        Button { adding = true } label: {
-                            Image(systemName: "plus").font(.title.weight(.semibold)).padding(8)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityLabel("Add")
+                        Text("Nothing here yet").foregroundStyle(.secondary)
+                        addMenu { Image(systemName: "plus").font(.title.weight(.semibold)).padding(8) }
+                            .buttonStyle(.borderedProminent)
+                            .fixedSize()
                     }
                 }
+            }
+            // Its own view: two file importers on one view do not both work.
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText, .plainText]) {
+                model.pickedImport($0)
             }
             .searchable(text: $query)
             .navigationTitle("Vulti")
@@ -53,7 +83,11 @@ struct VaultList: View {
                 if id == "pending" {
                     PendingList(model: model)
                 } else if let e = model.contents.entries.first(where: { $0.id == id }) {
-                    EntryDetail(model: model, entry: e, path: $path)
+                    if let f = e.file {
+                        FileDetail(model: model, entry: e, file: f, path: $path)
+                    } else {
+                        EntryDetail(model: model, entry: e, path: $path)
+                    }
                 } else {
                     Text("Deleted").foregroundStyle(.secondary)
                 }
@@ -70,10 +104,18 @@ struct VaultList: View {
                         .pickerStyle(.inline)
                     } label: { Image(systemName: "arrow.up.arrow.down") }
                     .accessibilityLabel("Sort")
+                    if hasFiles {
+                        Menu {
+                            Picker("Show", selection: $filter) {
+                                ForEach(EntryFilter.allCases) { Text($0.rawValue).tag($0) }
+                            }
+                            .pickerStyle(.inline)
+                        } label: { Image(systemName: "line.3.horizontal.decrease.circle") }
+                        .accessibilityLabel("Show")
+                    }
                     Button { settings = true } label: { Image(systemName: "gearshape") }
                         .accessibilityLabel("Settings")
-                    Button { adding = true } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("Add")
+                    addMenu { Image(systemName: "plus") }
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -89,6 +131,12 @@ struct VaultList: View {
             EntryForm(model: model, editing: nil, draft: d, locked: false)
         }
         .sheet(isPresented: $settings) { SettingsView(model: model) }
+        .sheet(item: $model.importDraft) { d in ImportSheet(model: model, draft: d) }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.item]) { model.pickedFile($0) }
+        .sheet(item: $model.fileDraft) { d in
+            // After Save the list shows the file and opens its detail.
+            FileForm(model: model, draft: d, editing: nil) { id in path = [id] }
+        }
     }
 }
 

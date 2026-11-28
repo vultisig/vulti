@@ -4,6 +4,7 @@
 import Combine
 import Foundation
 import Network
+import UniformTypeIdentifiers
 
 /// What the app knows about the platform it runs on.
 struct PlatformInfo {
@@ -22,6 +23,21 @@ struct AddDraft: Identifiable, Equatable {
     var password = ""
     /// The browser is waiting for the answer.
     var fromBrowser = false
+}
+
+/// A picked file waiting in the add form (docs/APP-UI.md "Files").
+/// A password CSV read and planned, waiting for Import on the sheet.
+struct ImportDraft: Identifiable {
+    let id = UUID()
+    let file: URL
+    let plan: ImportPlan
+}
+
+struct FileDraft: Identifiable {
+    let id = UUID()
+    let name: String
+    let mime: String
+    let data: Data
 }
 
 enum GetOutcome: Equatable {
@@ -56,6 +72,12 @@ final class AppModel: ObservableObject {
 
     @Published private(set) var screen: Screen = .loading
     @Published private(set) var contents = VaultContents(entries: [], pending: [], accepted: 0, dropped: 0)
+    /// Blob ids of files that have not reached this device yet.
+    @Published private(set) var missingBlobs: Set<String> = []
+    /// A file to show the add form for.
+    @Published var fileDraft: FileDraft?
+    /// A password CSV to show the import sheet for.
+    @Published var importDraft: ImportDraft?
     @Published private(set) var linkedTo: String?
     @Published private(set) var lastSync: Date?
     @Published private(set) var keyStorage: KeyStorage = .secureEnclave
@@ -112,6 +134,8 @@ final class AppModel: ObservableObject {
         }
         pathMonitor.start(queue: .global(qos: .utility))
         #endif
+        // Nothing decrypted outlives the run that made it.
+        Self.clearPreviews()
         idleTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.checkIdle() }
         }
@@ -419,6 +443,7 @@ final class AppModel: ObservableObject {
     private func refresh() {
         guard let s = device?.state else { return }
         contents = s.contents
+        missingBlobs = s.missingBlobs
         linkedTo = s.linkedTo
         lastSync = s.lastSync
         if s.linkedTo == nil { stopLinkServer() }
@@ -435,6 +460,10 @@ final class AppModel: ObservableObject {
         deviceId = 0
         stopLinkServer()
         contents = VaultContents(entries: [], pending: [], accepted: 0, dropped: 0)
+        missingBlobs = []
+        fileDraft = nil
+        importDraft = nil
+        Self.clearPreviews()
         linkedTo = nil
         lastSync = nil
         cancelDraft()
@@ -531,6 +560,138 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: files
+
+    /// The file picker's answer: read the file and show the add form, or
+    /// say that it is too large.
+    func pickedFile(_ result: Result<URL, Error>) {
+        guard device != nil, case .success(let url) = result else { return }
+        Task {
+            do {
+                let draft = try await Task.detached { () -> FileDraft in
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    // Refused by its size before it is read into memory.
+                    if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, UInt64(size) > maxFileSize() {
+                        throw FileError.tooLarge
+                    }
+                    let data = try Data(contentsOf: url)
+                    guard UInt64(data.count) <= maxFileSize() else { throw FileError.tooLarge }
+                    let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? ""
+                    return FileDraft(name: url.lastPathComponent, mime: mime, data: data)
+                }.value
+                if self.device != nil { self.fileDraft = draft }
+            } catch {
+                self.error = FailureText.describe(error)
+            }
+        }
+    }
+
+    // MARK: password import
+
+    /// The CSV picker's answer: read and plan the import, then show it.
+    func pickedImport(_ result: Result<URL, Error>) {
+        guard device != nil, case .success(let url) = result else { return }
+        let existing = contents.entries
+        Task {
+            do {
+                let plan = try await Task.detached { () -> ImportPlan in
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 32 << 20 {
+                        throw ImportError.tooLarge
+                    }
+                    return try PasswordImport.plan(try Data(contentsOf: url), existing: existing)
+                }.value
+                if self.device != nil { self.importDraft = ImportDraft(file: url, plan: plan) }
+            } catch {
+                self.error = FailureText.describe(error)
+            }
+        }
+    }
+
+    /// Import on the sheet: every new entry in one save. True when saved.
+    func importEntries(_ d: ImportDraft) async -> Bool {
+        guard let device else { return false }
+        do { try await device.saveAll(d.plan.entries); return true } catch {
+            self.error = FailureText.describe(error)
+            return false
+        }
+    }
+
+    /// After an import: the plain-text CSV goes to the Trash (or, where
+    /// there is none, is deleted). True when it is gone.
+    func discardImportFile(_ url: URL) -> Bool {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            #if os(macOS)
+            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            #else
+            try FileManager.default.removeItem(at: url)
+            #endif
+            return true
+        } catch {
+            self.error = FailureText.describe(error)
+            return false
+        }
+    }
+
+    /// Save on the file form. Returns the new entry's id.
+    func addFile(_ d: FileDraft, label: String, notes: String) async -> String? {
+        guard let device else { return nil }
+        do {
+            return try await device.addFile(d.data, name: d.name, mime: d.mime, label: label, notes: notes).id
+        } catch {
+            self.error = FailureText.describe(error)
+            return nil
+        }
+    }
+
+    /// "On this device" (true) or "Not on this device yet".
+    func isHere(_ e: Entry) -> Bool { e.file.map { !missingBlobs.contains($0.blob) } ?? true }
+
+    /// The decrypted file, for Export.
+    func fileData(_ e: Entry) async -> Data? {
+        guard let device else { return nil }
+        do { return try await device.fileData(e) } catch {
+            self.error = FailureText.describe(error)
+            return nil
+        }
+    }
+
+    private static var previewDir: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("vulti-preview", isDirectory: true)
+    }
+
+    /// Removes every decrypted copy made for a preview: when a preview
+    /// closes, when the vault locks and at app start.
+    nonisolated static func clearPreviews() {
+        try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory
+            .appendingPathComponent("vulti-preview", isDirectory: true))
+    }
+
+    func closePreviews() { Self.clearPreviews() }
+
+    /// Open: a decrypted copy in the app's temporary directory, for Quick Look.
+    func preview(_ e: Entry) async -> URL? {
+        guard let file = e.file, let data = await fileData(e) else { return nil }
+        let folder = Self.previewDir.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = folder.appendingPathComponent(VaultFiles.safeName(file.name))
+        do {
+            try await Task.detached {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try data.write(to: url, options: [.atomic, .completeFileProtection])
+            }.value
+            // Locked meanwhile: nothing decrypted stays behind.
+            guard device != nil else { Self.clearPreviews(); return nil }
+            return url
+        } catch {
+            self.error = FailureText.describe(error)
+            return nil
+        }
+    }
+
     // MARK: Add form requests (None found, browser Save)
 
     /// Shows the Add form; the answer says whether it was saved.
@@ -573,11 +734,12 @@ final class AppModel: ObservableObject {
     /// Delete vault: removes the unlocked vault from this device only.
     func deleteVault() {
         guard let stored else { return }
+        let blobs = contents.blobs // its files go with it
         lock()
         let store = self.store
         screen = .loading
         Task {
-            await Task.detached { store.delete(stored) }.value
+            await Task.detached { store.delete(stored, blobs: blobs) }.value
             self.hasMain = store.hasMain
             self.screen = self.resting
         }

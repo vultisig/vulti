@@ -5,12 +5,18 @@
 //   adb shell am start -n com.vulti.app/.DemoActivity --es demo list
 //
 // See android/README.md for the screen names. Buttons work within the demo
-// (open a login, sort, add, lock, ...) on the made-up data only.
+// (open a login, sort, add, lock, open a file, ...) on the made-up data only.
 package com.vulti.app
 
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.graphics.pdf.PdfDocument
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -23,12 +29,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.vulti.app.ui.Actions
+import com.vulti.app.ui.FilePreview
+import com.vulti.app.ui.NO_PREVIEW
 import com.vulti.app.ui.NoneFoundDialog
 import com.vulti.app.ui.UiState
 import com.vulti.app.ui.VultiApp
+import com.vulti.engine.Kind
+import com.vulti.engine.Preview
 import com.vulti.engine.Sort
+import com.vulti.engine.previewOf
 import uniffi.vulti_ffi.Credential
 import uniffi.vulti_ffi.Entry
+import uniffi.vulti_ffi.FileRef
 import uniffi.vulti_ffi.FoundLogin
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
@@ -80,14 +92,19 @@ class DemoActivity : ComponentActivity(), Detached {
         stack.clear()
         state = demoState(name)
         // The screens a demo screen was opened from, for back.
-        when (state.screen) {
-            is Screen.Detail, is Screen.Edit, Screen.Pending, Screen.SettingsPage -> stack.addLast(Screen.VaultList)
+        when (val s = state.screen) {
+            is Screen.Preview -> { stack.addLast(Screen.VaultList); stack.addLast(Screen.Detail(s.id)) }
+            is Screen.Detail, is Screen.Edit, is Screen.AddFile, Screen.Pending, Screen.SettingsPage -> stack.addLast(Screen.VaultList)
             is Screen.AddLocked -> stack.addLast(Screen.Home())
             else -> {}
         }
     }
 
-    private fun show(s: Screen) { state = state.copy(screen = s, openDialog = null) }
+    private fun show(s: Screen) {
+        // As in Controller: a preview lives only as long as its screen.
+        if (s !is Screen.Preview) state.preview?.close()
+        state = state.copy(screen = s, openDialog = null, preview = if (s is Screen.Preview) state.preview else null)
+    }
     private fun push(s: Screen) { stack.addLast(state.screen); show(s) }
 
     private val actions = object : Actions {
@@ -95,7 +112,7 @@ class DemoActivity : ComponentActivity(), Detached {
             when (val s = state.screen) {
                 is Screen.Home -> if (s.found != null || s.notFound != null || s.note != null) show(Screen.Home()) else return false
                 Screen.VaultList -> return false
-                else -> show(stack.removeLastOrNull() ?: return false)
+                else -> show((stack.removeLastOrNull() ?: return false).let { if (it is Screen.Detail) it.copy(note = null) else it })
             }
             return true
         }
@@ -131,6 +148,24 @@ class DemoActivity : ComponentActivity(), Detached {
             state = state.copy(entries = state.entries.filter { it.id != e.id } + e)
             stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(e.id))
         }
+        override fun pickFile() = push(Screen.AddFile(PICKED_NAME, PICKED_SIZE))
+        override fun saveFile(id: String?, label: String, notes: String, error: (String) -> Unit) {
+            val now = System.currentTimeMillis().toULong() / 1000u
+            val old = state.entries.firstOrNull { it.id == id }
+            val e = old?.let { it.copy(notes = notes, file = it.file!!.copy(label = label.trim()), updatedAt = now) }
+                ?: Entry("demo-${state.entries.size + 1}", "", "", "", notes, false, now, now, false,
+                    FileRef(label.trim(), PICKED_NAME, "application/pdf", PICKED_SIZE.toULong(), blob(99), "demo"))
+            state = state.copy(entries = state.entries.filter { it.id != e.id } + e, held = state.held + e.file!!.blob)
+            stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(e.id))
+        }
+        override fun openFile(id: String) {
+            val f = state.entries.firstOrNull { it.id == id }?.file ?: return
+            val p = demoPreview(f)
+            if (p == null) { show(Screen.Detail(id, NO_PREVIEW)); return }
+            push(Screen.Preview(id))
+            state = state.copy(preview = p)
+        }
+        override fun exportFile(id: String) {} // no system dialog in the demo
         override fun delete(id: String) { state = state.copy(entries = state.entries.filter { it.id != id }); stack.clear(); show(Screen.VaultList) }
         override fun resolve(p: PendingSave, r: SaveResolution) {
             state = state.copy(pending = state.pending.filter { it.record != p.record })
@@ -139,6 +174,7 @@ class DemoActivity : ComponentActivity(), Detached {
         override fun lock() { stack.clear(); state = demoState("home") }
         override fun setQuery(q: String) { state = state.copy(query = q) }
         override fun setSort(s: Sort) { state = state.copy(sort = s) }
+        override fun setKind(k: Kind) { state = state.copy(kind = k) }
         override fun setAutoLock(minutes: Int) { state = state.copy(autoLockMinutes = minutes) }
         override fun setMain(on: Boolean) { state = state.copy(isMain = on, hasMain = on) }
         override fun deleteVault() { stack.clear(); state = demoState(if (state.isMain) "home-novault" else "home") }
@@ -167,6 +203,55 @@ class DemoActivity : ComponentActivity(), Detached {
             Entry("e12", "zoom.us", "sam.rivera@example.com", "meet-me-at-9", "", true, at(7), at(7), false),
         )
 
+        private const val PICKED_NAME = "Insurance policy 2026.pdf"
+        private const val PICKED_SIZE = 482_133L
+
+        /** A made-up blob id: 64 hex characters. */
+        private fun blob(n: Int) = "%064x".format(n)
+
+        private fun file(id: String, label: String, name: String, mime: String, size: Long, n: Int, notes: String, days: Int) =
+            Entry(id, "", "", "", notes, false, at(days), at(days), false, FileRef(label, name, mime, size.toULong(), blob(n), "demo"))
+
+        fun fakeFiles(): List<Entry> = listOf(
+            file("f1", "Passport", "passport-scan.pdf", "application/pdf", 1_234_567, 1, "Expires June 2031.", 210),
+            file("f2", "Lease", "lease-2026.txt", "text/plain", 18_204, 2, "", 95),
+            file("f3", "House photo", "front-door.jpg", "image/jpeg", 3_402_118, 3, "", 20),
+            file("f4", "Tax return", "tax-return-2025.xlsx", "", 88_431, 4, "", 14),
+            file("f5", "Recovery key", "RECOVERY", "", 512, 5, "Printed copy in the safe.", 2),
+        )
+
+        /** Blobs on this device in the demo: all but the photo, which is "Not on this device yet". */
+        private val heldFiles = setOf(blob(1), blob(2), blob(4), blob(5))
+
+        /** What Open shows for a made-up file: drawn here, then through the app's own preview code. */
+        fun demoPreview(f: FileRef): FilePreview? = when (previewOf(f)) {
+            Preview.IMAGE -> {
+                val b = Bitmap.createBitmap(1200, 900, Bitmap.Config.ARGB_8888)
+                Canvas(b).drawRect(0f, 0f, 1200f, 900f, Paint().apply {
+                    shader = LinearGradient(0f, 0f, 1200f, 900f, 0xFF3F6FD8.toInt(), 0xFFF2B36B.toInt(), Shader.TileMode.CLAMP)
+                })
+                val out = java.io.ByteArrayOutputStream()
+                b.compress(Bitmap.CompressFormat.PNG, 100, out)
+                buildPreview(f, out.toByteArray())
+            }
+            Preview.TEXT -> buildPreview(f, ("RESIDENTIAL LEASE (made up for the demo)\n\n" +
+                (1..40).joinToString("\n") { "$it. The tenant and the landlord agree to clause $it." }).toByteArray())
+            Preview.PDF -> {
+                val doc = PdfDocument()
+                val paint = Paint().apply { textSize = 18f }
+                for (i in 1..3) {
+                    val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, i).create())
+                    page.canvas.drawText("Passport scan (made up), page $i of 3", 60f, 100f, paint)
+                    page.canvas.drawRect(60f, 140f, 535f, 400f, Paint().apply { color = 0xFFDDE3EA.toInt() })
+                    doc.finishPage(page)
+                }
+                val out = java.io.ByteArrayOutputStream()
+                doc.writeTo(out); doc.close()
+                buildPreview(f, out.toByteArray())
+            }
+            Preview.NONE -> null
+        }
+
         fun fakePending(): List<PendingSave> = listOf(
             PendingSave("p1", "github.com", "sam.rivera", "new-github-pass", at(1), listOf("e1")),
             PendingSave("p2", "shop.example.com", "sam.rivera@example.com", "shop-pass-1", at(1), emptyList()),
@@ -180,6 +265,8 @@ class DemoActivity : ComponentActivity(), Detached {
 
         fun demoState(name: String): UiState {
             val u = unlocked()
+            val files = u.copy(entries = fakeEntries() + fakeFiles(), held = heldFiles)
+            fun previewScreen(id: String) = files.copy(screen = Screen.Preview(id), preview = demoPreview(fakeFiles().first { it.id == id }.file!!))
             val home = UiState(Screen.Home(), hasMain = true)
             return when (name) {
                 "home-novault" -> UiState(Screen.Home())
@@ -234,6 +321,22 @@ class DemoActivity : ComponentActivity(), Detached {
                 "settings-notmain" -> u.copy(screen = Screen.SettingsPage, vaultName = "work", isMain = false)
                 "delete-vault" -> u.copy(screen = Screen.SettingsPage, openDialog = "delete-vault")
                 "fill-none" -> home
+                "list-files" -> files
+                "list-filter" -> files.copy(openDialog = "filter")
+                "list-only-files" -> files.copy(kind = Kind.FILES)
+                "list-search-file" -> files.copy(query = "pass")
+                "add-menu" -> files.copy(openDialog = "add")
+                "list-empty-menu" -> u.copy(entries = emptyList(), openDialog = "add")
+                "add-file" -> files.copy(screen = Screen.AddFile(PICKED_NAME, PICKED_SIZE))
+                "add-file-toolarge" -> files.copy(screen = Screen.AddFile("Holiday video.mov", 48_211_945, tooLarge = true))
+                "file" -> files.copy(screen = Screen.Detail("f1"))
+                "file-missing" -> files.copy(screen = Screen.Detail("f3"))
+                "file-nopreview" -> files.copy(screen = Screen.Detail("f4", NO_PREVIEW))
+                "file-delete" -> files.copy(screen = Screen.Detail("f1"), openDialog = "delete")
+                "edit-file" -> files.copy(screen = Screen.Edit("f1"))
+                "preview-image" -> previewScreen("f3").copy(held = heldFiles + blob(3))
+                "preview-text" -> previewScreen("f2")
+                "preview-pdf" -> previewScreen("f1")
                 else -> u
             }
         }

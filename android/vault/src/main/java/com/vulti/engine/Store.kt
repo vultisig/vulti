@@ -77,6 +77,14 @@ interface DeviceStore {
     fun addInbox(item: ByteArray)
     fun removeInbox(id: String)
 
+    // Blobs (APP-PROTOCOL.md "Files"): one directory per device, outside the
+    // slots, shared by every vault; a blob is named by its blob id. Callers go
+    // through [BlobStore], which checks the id before it is used as a file name.
+    fun hasBlob(id: String): Boolean
+    fun readBlob(id: String): ByteArray?
+    fun writeBlob(id: String, blob: ByteArray)
+    fun deleteBlob(id: String)
+
     /** The old single vault's public `Vault.toBytes()`, or null when there is none. */
     fun legacyVault(): ByteArray? = null
     fun loadLegacy(): LegacyVault? = null
@@ -128,7 +136,30 @@ class Slot internal constructor(
     }
 }
 
+/**
+ * The device's encrypted files, by blob id. A blob says nothing about which
+ * vault it belongs to. Every id is checked with `isFileBlobId` before it
+ * reaches the files: ids come from other devices.
+ */
+class BlobStore(private val files: DeviceStore) {
+    fun has(id: String): Boolean = isFileBlobId(id) && files.hasBlob(id)
+
+    fun read(id: String): ByteArray? = if (isFileBlobId(id)) files.readBlob(id) else null
+
+    /** Keeps [blob] only if it is the blob [id] names. */
+    fun write(id: String, blob: ByteArray): Boolean {
+        if (!isFileBlobId(id) || blob.size.toULong() > maxBlobSize() || fileBlobId(blob) != id) return false
+        files.writeBlob(id, blob)
+        return true
+    }
+
+    fun delete(id: String) { if (isFileBlobId(id)) files.deleteBlob(id) }
+}
+
 class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider) {
+    /** The blobs of every vault on this device. */
+    val blobs = BlobStore(files)
+
     /**
      * The slots directory starts with 5 to 11 decoys, so the number of files
      * never gives the number of vaults (also not "none"). Call at app start.
@@ -151,10 +182,15 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         return Slot(normal, VaultSlot.derive(key, normal), files)
     }
 
-    /** Delete vault: this device only. One new decoy keeps the number of slots the same. */
-    fun delete(slot: Slot) {
+    /**
+     * Delete vault: this device only. One new decoy keeps the number of slots
+     * the same. [blobIds] is the vault's last `VaultContents.blobs` (known only
+     * while it is unlocked): its files go with it.
+     */
+    fun delete(slot: Slot, blobIds: List<String> = emptyList()) {
         val vault = slot.state?.vault ?: return
         slot.close()
+        blobIds.forEach { blobs.delete(it) }
         synchronized(files) {
             files.deleteSlot(slot.tag)
             decoyVaultSlot().let { files.writeSlot(it.tag, it.blob) }

@@ -1,4 +1,5 @@
 use rand_core::OsRng;
+use vulti_core::blob::{blob_id, is_blob_id, open_file, seal_file, FileRef, MAX_FILE};
 use std::collections::BTreeMap;
 use vulti_core::quick::{QuickStore, SoftwareDeviceKey};
 use vulti_core::sharing::{dkg_deal, dkg_finalize, KeyShare};
@@ -41,6 +42,7 @@ fn entry(id: &str, host: &str, user: &str, pw: &str, at: u64) -> Entry {
         created_at: at,
         updated_at: at,
         deleted: false,
+        file: None,
     }
 }
 
@@ -333,4 +335,119 @@ fn the_creating_device_can_open_the_vault_straight_after_setup() {
     let got = later.reconcile(&vault, &mut log, NOW, &mut OsRng).unwrap();
     assert_eq!(got.entries[0].password, "pw");
     assert_eq!(got.dropped, 0);
+}
+
+/// Encrypts `data` and returns the blob and the entry that points at it.
+fn file_entry(id: &str, label: &str, data: &[u8], at: u64) -> (Vec<u8>, Entry) {
+    let (blob, blob_id, key) = seal_file(data, &mut OsRng).unwrap();
+    let file = FileRef {
+        label: label.into(),
+        name: format!("{label}.pdf"),
+        mime: "application/pdf".into(),
+        size: data.len() as u64,
+        blob: blob_id,
+        key,
+    };
+    (blob, Entry { quick: false, file: Some(file), ..entry(id, "", "", "", at) })
+}
+
+#[test]
+fn a_file_is_sealed_into_a_blob_that_only_its_entry_opens() {
+    let data = b"%PDF-1.7 passport scan".to_vec();
+    let (blob, e) = file_entry("f1", "passport", &data, 10);
+    let file = e.file.clone().unwrap();
+    assert_eq!(blob.len(), data.len() + 40);
+    assert_eq!(blob_id(&blob), file.blob);
+    assert!(is_blob_id(&file.blob));
+    assert!(!is_blob_id("../../etc/passwd") && !is_blob_id(&file.blob.to_uppercase()));
+    assert!(!blob.windows(8).any(|w| w == b"%PDF-1.7"), "the blob is ciphertext");
+    assert_eq!(open_file(&file, &blob).unwrap(), data);
+
+    // A changed blob, another file's blob, a wrong key and a wrong length all fail.
+    let mut bad = blob.clone();
+    *bad.last_mut().unwrap() ^= 1;
+    assert_eq!(open_file(&file, &bad), Err(Error::Decrypt));
+    let (other_blob, other) = file_entry("f2", "tax", b"other", 10);
+    assert_eq!(open_file(&file, &other_blob), Err(Error::Decrypt));
+    let wrong_key = FileRef { key: other.file.clone().unwrap().key, ..file.clone() };
+    assert_eq!(open_file(&wrong_key, &blob), Err(Error::Decrypt));
+    let wrong_size = FileRef { size: file.size + 1, ..file.clone() };
+    assert_eq!(open_file(&wrong_size, &blob), Err(Error::Decrypt));
+
+    // The same file sealed twice gives unrelated blobs.
+    let (again, _) = file_entry("f1", "passport", &data, 10);
+    assert_ne!(again, blob);
+    assert_eq!(seal_file(&vec![0u8; MAX_FILE + 1], &mut OsRng).map(|_| ()), Err(Error::FileTooLarge));
+    assert!(seal_file(&[], &mut OsRng).is_ok());
+}
+
+#[test]
+fn file_entries_sync_and_a_delete_names_the_blob_to_drop() {
+    let (vault, u) = setup();
+    let (mut mac, mut phone) = (VaultLog::default(), VaultLog::default());
+    let (_, passport) = file_entry("f1", "passport", b"scan", 10);
+    let blob = passport.file.clone().unwrap().blob;
+    save(&vault, &u, &mut mac, &passport);
+    save(&vault, &u, &mut mac, &entry("a", "bank.com", "alice", "pw", 10));
+
+    let got = u.reconcile(&vault, &mut mac, NOW, &mut OsRng).unwrap();
+    assert_eq!(got.entries.len(), 2);
+    assert_eq!(got.blobs, vec![blob.clone()]);
+    assert!(got.gone_blobs.is_empty());
+    // A file never reaches the quick tier.
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    assert_eq!(QuickStore::rebuild(&device, &got.entries, 0, &mut OsRng).unwrap().len(), 2);
+
+    // The other device gets the entry (label, name, key) with the log.
+    phone.merge_from(&vault, &mac).unwrap();
+    let there = u.reconcile(&vault, &mut phone, NOW, &mut OsRng).unwrap();
+    assert_eq!(there.entries.iter().find(|e| e.id == "f1").unwrap().file, passport.file);
+    assert_eq!(there.blobs, vec![blob.clone()]);
+
+    // Renaming keeps the blob.
+    let renamed = Entry {
+        updated_at: 20,
+        file: Some(FileRef { label: "passport 2031".into(), ..passport.file.clone().unwrap() }),
+        ..passport.clone()
+    };
+    save(&vault, &u, &mut phone, &renamed);
+    let after = u.reconcile(&vault, &mut phone, NOW, &mut OsRng).unwrap();
+    assert_eq!(after.blobs, vec![blob.clone()]);
+    assert!(after.gone_blobs.is_empty());
+
+    // Deleting on the phone tells the Mac, at its next reconcile, to drop the blob.
+    save(&vault, &u, &mut phone, &Entry { deleted: true, updated_at: 30, ..renamed.clone() });
+    mac.merge_from(&vault, &phone).unwrap();
+    let gone = u.reconcile(&vault, &mut mac, NOW, &mut OsRng).unwrap();
+    assert_eq!(gone.entries.len(), 1);
+    assert!(gone.blobs.is_empty());
+    assert_eq!(gone.gone_blobs, vec![blob.clone()]);
+
+    // A blob still used by a live entry is never reported as gone.
+    let copy = Entry { id: "f2".into(), updated_at: 40, ..passport.clone() };
+    save(&vault, &u, &mut mac, &copy);
+    let kept = u.reconcile(&vault, &mut mac, NOW, &mut OsRng).unwrap();
+    assert_eq!(kept.blobs, vec![blob]);
+    assert!(kept.gone_blobs.is_empty());
+}
+
+#[test]
+fn a_file_saved_while_locked_becomes_a_new_entry() {
+    let (vault, u) = setup();
+    let mut log = VaultLog::default();
+    save(&vault, &u, &mut log, &entry("a", "bank.com", "alice", "pw", 10));
+    let (_, f) = file_entry("chosen-by-the-locked-device", "tax", b"return", 10);
+    locked_save(&vault, &mut log, &f);
+    // A locked device still cannot write an empty record.
+    locked_save(&vault, &mut log, &entry("x", "", "", "", 10));
+
+    let got = u.reconcile(&vault, &mut log, NOW, &mut OsRng).unwrap();
+    assert_eq!((got.accepted, got.dropped, got.pending.len()), (1, 1, 0));
+    let stored = got.entries.iter().find(|e| e.file.is_some()).unwrap();
+    assert_ne!(stored.id, "chosen-by-the-locked-device");
+    assert_eq!(stored.file, f.file);
+    assert_eq!(got.blobs, vec![f.file.unwrap().blob]);
+    // Idempotent.
+    let again = u.reconcile(&vault, &mut log, NOW, &mut OsRng).unwrap();
+    assert_eq!((again.accepted, again.entries.len()), (0, 2));
 }

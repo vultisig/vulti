@@ -118,6 +118,11 @@ pub struct Reconciled {
     /// Records dropped: undecryptable, forged, or locked saves that are not
     /// a valid login (for example an attempted delete).
     pub dropped: usize,
+    /// Blob ids of the files of live entries: what this device should hold.
+    pub blobs: Vec<String>,
+    /// Blob ids of deleted files that no live entry uses: safe to remove
+    /// from this device.
+    pub gone_blobs: Vec<String>,
 }
 
 impl VaultLog {
@@ -254,9 +259,10 @@ impl UnlockedVault {
             let opened = hex::decode(blob).map_err(|_| Error::Malformed).and_then(|b| self.open_record(&b));
             let v = match opened {
                 Ok((entry, true)) => Version { record: record.clone(), entry },
-                // A locked device may only propose a login. Anything else it
-                // writes (a delete marker, an empty password) is dropped.
-                Ok((entry, false)) if !entry.deleted && !entry.password.is_empty() => {
+                // A locked device may only propose a login or a file.
+                // Anything else it writes (a delete marker, an empty
+                // password with no file) is dropped.
+                Ok((entry, false)) if !entry.deleted && (!entry.password.is_empty() || entry.file.is_some()) => {
                     scan.proposals.push(Version { record: record.clone(), entry });
                     continue;
                 }
@@ -297,6 +303,8 @@ impl UnlockedVault {
     ///   beats an older edit arriving later from a device that was offline.
     /// * Locked saves for a site and username not yet in the vault become
     ///   new entries, stamped with `now`.
+    /// * A file saved while locked always becomes a new entry: it has no
+    ///   site, so it cannot match an existing one.
     /// * Locked saves that match an existing entry are returned as
     ///   [`PendingSave`]s and left in the log, unless the entry already has
     ///   that password, in which case they are dropped.
@@ -315,7 +323,8 @@ impl UnlockedVault {
     ) -> Result<Reconciled> {
         let Scan { winners, proposals, mut drop, invalid } = self.scan(log);
         let mut out = Reconciled { dropped: invalid, ..Default::default() };
-        let mut live: Vec<Entry> = winners.into_values().map(|v| v.entry).filter(|e| !e.deleted).collect();
+        let (dead, mut live): (Vec<Entry>, Vec<Entry>) =
+            winners.into_values().map(|v| v.entry).partition(|e| e.deleted);
 
         // Group proposals by the login they are for. Proposals that are not
         // for a website can't match anything and each stand alone.
@@ -366,6 +375,16 @@ impl UnlockedVault {
         live.sort_by(|a, b| (&a.host, &a.username, &a.id).cmp(&(&b.host, &b.username, &b.id)));
         out.pending.sort_by(|a, b| (&a.host, &a.username, a.saved_at, &a.record)
             .cmp(&(&b.host, &b.username, b.saved_at, &b.record)));
+        let blobs: BTreeSet<String> = live.iter().filter_map(|e| e.file.as_ref()).map(|f| f.blob.clone()).collect();
+        out.gone_blobs = dead
+            .iter()
+            .filter_map(|e| e.file.as_ref())
+            .map(|f| f.blob.clone())
+            .filter(|b| !blobs.contains(b))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        out.blobs = blobs.into_iter().collect();
         out.entries = live;
         Ok(out)
     }

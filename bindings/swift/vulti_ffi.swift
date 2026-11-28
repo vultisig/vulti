@@ -3441,6 +3441,12 @@ public struct Entry: Equatable, Hashable {
      * a new `updated_at`.
      */
     public var deleted: Bool
+    /**
+     * Set when the entry is a file (see `seal_file`). A file entry has an
+     * empty host, username and password and `quick = false`. Keep it on
+     * the deletion marker when deleting.
+     */
+    public var file: FileRef?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3464,7 +3470,12 @@ public struct Entry: Equatable, Hashable {
         /**
          * Deletion marker. To delete an entry, save it again with this set and
          * a new `updated_at`.
-         */deleted: Bool) {
+         */deleted: Bool, 
+        /**
+         * Set when the entry is a file (see `seal_file`). A file entry has an
+         * empty host, username and password and `quick = false`. Keep it on
+         * the deletion marker when deleting.
+         */file: FileRef? = nil) {
         self.id = id
         self.host = host
         self.username = username
@@ -3474,6 +3485,7 @@ public struct Entry: Equatable, Hashable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.deleted = deleted
+        self.file = file
     }
 
     
@@ -3500,7 +3512,8 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
                 quick: FfiConverterBool.read(from: &buf), 
                 createdAt: FfiConverterUInt64.read(from: &buf), 
                 updatedAt: FfiConverterUInt64.read(from: &buf), 
-                deleted: FfiConverterBool.read(from: &buf)
+                deleted: FfiConverterBool.read(from: &buf), 
+                file: FfiConverterOptionTypeFileRef.read(from: &buf)
         )
     }
 
@@ -3514,6 +3527,7 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.createdAt, into: &buf)
         FfiConverterUInt64.write(value.updatedAt, into: &buf)
         FfiConverterBool.write(value.deleted, into: &buf)
+        FfiConverterOptionTypeFileRef.write(value.file, into: &buf)
     }
 }
 
@@ -3530,6 +3544,117 @@ public func FfiConverterTypeEntry_lift(_ buf: RustBuffer) throws -> Entry {
 #endif
 @Sendable public func FfiConverterTypeEntry_lower(_ value: Entry) -> RustBuffer {
     return FfiConverterTypeEntry.lower(value)
+}
+
+
+/**
+ * What a file entry says about its file.
+ */
+public struct FileRef: Equatable, Hashable {
+    /**
+     * What the user calls it. Shown in the list.
+     */
+    public var label: String
+    /**
+     * The file's own name, with its extension.
+     */
+    public var name: String
+    /**
+     * Media type as the platform reported it; may be empty.
+     */
+    public var mime: String
+    /**
+     * Length of the file in bytes.
+     */
+    public var size: UInt64
+    /**
+     * Blob id: where the encrypted file is stored and what it is asked
+     * for by. 64 lowercase hex characters.
+     */
+    public var blob: String
+    /**
+     * The blob's key. Never store or send it outside a sealed entry.
+     */
+    public var key: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * What the user calls it. Shown in the list.
+         */label: String, 
+        /**
+         * The file's own name, with its extension.
+         */name: String, 
+        /**
+         * Media type as the platform reported it; may be empty.
+         */mime: String, 
+        /**
+         * Length of the file in bytes.
+         */size: UInt64, 
+        /**
+         * Blob id: where the encrypted file is stored and what it is asked
+         * for by. 64 lowercase hex characters.
+         */blob: String, 
+        /**
+         * The blob's key. Never store or send it outside a sealed entry.
+         */key: String) {
+        self.label = label
+        self.name = name
+        self.mime = mime
+        self.size = size
+        self.blob = blob
+        self.key = key
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension FileRef: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFileRef: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileRef {
+        return
+            try FileRef(
+                label: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                mime: FfiConverterString.read(from: &buf), 
+                size: FfiConverterUInt64.read(from: &buf), 
+                blob: FfiConverterString.read(from: &buf), 
+                key: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FileRef, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.mime, into: &buf)
+        FfiConverterUInt64.write(value.size, into: &buf)
+        FfiConverterString.write(value.blob, into: &buf)
+        FfiConverterString.write(value.key, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFileRef_lift(_ buf: RustBuffer) throws -> FileRef {
+    return try FfiConverterTypeFileRef.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeFileRef_lower(_ value: FileRef) -> RustBuffer {
+    return FfiConverterTypeFileRef.lower(value)
 }
 
 
@@ -3944,6 +4069,87 @@ public func FfiConverterTypeScannedQr_lift(_ buf: RustBuffer) throws -> ScannedQ
 
 
 /**
+ * Result of `seal_file`.
+ */
+public struct SealedFile: Equatable, Hashable {
+    /**
+     * The encrypted file. Store it under `blob_id` before adding the entry
+     * to the log, so a linked device that asks for it can have it.
+     */
+    public var blob: Data
+    /**
+     * Goes into `FileRef.blob`.
+     */
+    public var blobId: String
+    /**
+     * Goes into `FileRef.key`.
+     */
+    public var key: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The encrypted file. Store it under `blob_id` before adding the entry
+         * to the log, so a linked device that asks for it can have it.
+         */blob: Data, 
+        /**
+         * Goes into `FileRef.blob`.
+         */blobId: String, 
+        /**
+         * Goes into `FileRef.key`.
+         */key: String) {
+        self.blob = blob
+        self.blobId = blobId
+        self.key = key
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SealedFile: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSealedFile: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SealedFile {
+        return
+            try SealedFile(
+                blob: FfiConverterData.read(from: &buf), 
+                blobId: FfiConverterString.read(from: &buf), 
+                key: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SealedFile, into buf: inout [UInt8]) {
+        FfiConverterData.write(value.blob, into: &buf)
+        FfiConverterString.write(value.blobId, into: &buf)
+        FfiConverterString.write(value.key, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSealedFile_lift(_ buf: RustBuffer) throws -> SealedFile {
+    return try FfiConverterTypeSealedFile.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSealedFile_lower(_ value: SealedFile) -> RustBuffer {
+    return FfiConverterTypeSealedFile.lower(value)
+}
+
+
+/**
  * Result of `VaultLog.apply`.
  */
 public struct SyncResult: Equatable, Hashable {
@@ -4020,6 +4226,16 @@ public struct VaultContents: Equatable, Hashable {
      * Records dropped as unreadable, forged or not allowed.
      */
     public var dropped: UInt32
+    /**
+     * Blob ids of the files of live entries: what this device should hold.
+     * Ask a linked device for the ones that are missing.
+     */
+    public var blobs: [String]
+    /**
+     * Blob ids of deleted files that no live entry uses: remove them from
+     * this device.
+     */
+    public var goneBlobs: [String]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -4035,11 +4251,21 @@ public struct VaultContents: Equatable, Hashable {
          */accepted: UInt32, 
         /**
          * Records dropped as unreadable, forged or not allowed.
-         */dropped: UInt32) {
+         */dropped: UInt32, 
+        /**
+         * Blob ids of the files of live entries: what this device should hold.
+         * Ask a linked device for the ones that are missing.
+         */blobs: [String] = [], 
+        /**
+         * Blob ids of deleted files that no live entry uses: remove them from
+         * this device.
+         */goneBlobs: [String] = []) {
         self.entries = entries
         self.pending = pending
         self.accepted = accepted
         self.dropped = dropped
+        self.blobs = blobs
+        self.goneBlobs = goneBlobs
     }
 
     
@@ -4061,7 +4287,9 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
                 entries: FfiConverterSequenceTypeEntry.read(from: &buf), 
                 pending: FfiConverterSequenceTypePendingSave.read(from: &buf), 
                 accepted: FfiConverterUInt32.read(from: &buf), 
-                dropped: FfiConverterUInt32.read(from: &buf)
+                dropped: FfiConverterUInt32.read(from: &buf), 
+                blobs: FfiConverterSequenceString.read(from: &buf), 
+                goneBlobs: FfiConverterSequenceString.read(from: &buf)
         )
     }
 
@@ -4070,6 +4298,8 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
         FfiConverterSequenceTypePendingSave.write(value.pending, into: &buf)
         FfiConverterUInt32.write(value.accepted, into: &buf)
         FfiConverterUInt32.write(value.dropped, into: &buf)
+        FfiConverterSequenceString.write(value.blobs, into: &buf)
+        FfiConverterSequenceString.write(value.goneBlobs, into: &buf)
     }
 }
 
@@ -4420,6 +4650,30 @@ public func FfiConverterTypeVultiError_lift(_ buf: RustBuffer) throws -> VultiEr
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeFileRef: FfiConverterRustBuffer {
+    typealias SwiftType = FileRef?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeFileRef.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeFileRef.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionSequenceData: FfiConverterRustBuffer {
     typealias SwiftType = [Data]?
 
@@ -4651,6 +4905,50 @@ public func defaultVaultName() -> String  {
 })
 }
 /**
+ * The id of a blob. A blob received from another device is kept only if
+ * this equals the id that was asked for.
+ */
+public func fileBlobId(blob: Data) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_file_blob_id(
+        FfiConverterData.lower(blob),uniffiCallStatus
+    )
+})
+}
+/**
+ * True for a well-formed blob id. Check every id that comes from another
+ * device before using it as a file name.
+ */
+public func isFileBlobId(id: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_is_file_blob_id(
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
+}
+/**
+ * Largest blob a device accepts from another, in bytes.
+ */
+public func maxBlobSize() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_max_blob_size(uniffiCallStatus
+    )
+})
+}
+/**
+ * Largest file the vault takes, in bytes.
+ */
+public func maxFileSize() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_max_file_size(uniffiCallStatus
+    )
+})
+}
+/**
  * The string that is hashed for a quick-tier lookup: lowercase registrable
  * domain. Use it wherever hosts are compared so every platform agrees.
  */
@@ -4671,6 +4969,18 @@ public func normalizeVaultName(name: String)throws  -> String  {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_normalize_vault_name(
         FfiConverterString.lower(name),uniffiCallStatus
+    )
+})
+}
+/**
+ * Decrypt the blob a file entry points at. Fails if it is not that blob.
+ */
+public func openFile(file: FileRef, blob: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_open_file(
+        FfiConverterTypeFileRef_lower(file),
+        FfiConverterData.lower(blob),uniffiCallStatus
     )
 })
 }
@@ -4729,6 +5039,18 @@ public func rosterFingerprint(devices: [UInt8: Data], vaultPublicKey: Data)throw
     )
 })
 }
+/**
+ * Encrypt a file for the vault under a fresh random key. Refuses files
+ * over `max_file_size()`.
+ */
+public func sealFile(plaintext: Data)throws  -> SealedFile  {
+    return try  FfiConverterTypeSealedFile_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_seal_file(
+        FfiConverterData.lower(plaintext),uniffiCallStatus
+    )
+})
+}
 public func splitQr(text: String)throws  -> ScannedQr  {
     return try  FfiConverterTypeScannedQr_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
         uniffiCallStatus in
@@ -4762,10 +5084,25 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_default_vault_name() != 45239) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_file_blob_id() != 50096) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_is_file_blob_id() != 55516) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_max_blob_size() != 36224) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_max_file_size() != 47553) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_normalize_host() != 3685) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_normalize_vault_name() != 38359) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_open_file() != 21268) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_qr_with_vault() != 32355) {
@@ -4778,6 +5115,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_roster_fingerprint() != 13249) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_seal_file() != 50727) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_split_qr() != 64726) {

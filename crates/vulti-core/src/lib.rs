@@ -6,11 +6,13 @@
 //! * [`quick`] — quick tier: single-device blind lookups, one site per approval.
 //! * [`sync`] — the vault log: add-only sync while locked, merge on unlock.
 //! * [`pairing`] — device identities, QR handshake, encrypted sessions.
+//! * [`blob`] — files: encrypted blobs named by their hash.
 //! * [`vaults`] — blind vault slots: several vaults on one device, none listed.
 //! * [`seal`] — the public-key sealing primitive the tiers build on.
 //!
 //! This code has NOT been independently audited.
 
+pub mod blob;
 pub mod error;
 mod group;
 pub mod pairing;

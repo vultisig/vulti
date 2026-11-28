@@ -789,9 +789,19 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_default_vault_name(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_file_blob_id(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_is_file_blob_id(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_max_blob_size(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_max_file_size(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_normalize_host(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_normalize_vault_name(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_open_file(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_qr_with_vault(
     ): Int
@@ -800,6 +810,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_func_reshare_finalize(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_roster_fingerprint(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_seal_file(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_split_qr(
     ): Int
@@ -1128,9 +1140,19 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_default_vault_name(uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_file_blob_id(`blob`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_is_file_blob_id(`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_vulti_ffi_fn_func_max_blob_size(uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_func_max_file_size(uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_vulti_ffi_fn_func_normalize_host(`host`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_normalize_vault_name(`name`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_open_file(`file`: RustBuffer.ByValue,`blob`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_qr_with_vault(`qr`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1139,6 +1161,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_func_reshare_finalize(`deviceId`: Byte,`oldPublicShares`: RustBuffer.ByValue,`participants`: RustBuffer.ByValue,`dealings`: RustBuffer.ByValue,`sharesForMe`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_func_roster_fingerprint(`devices`: RustBuffer.ByValue,`vaultPublicKey`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_seal_file(`plaintext`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_split_qr(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1270,10 +1294,25 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_default_vault_name() and 0xFFFF) != 45239) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_file_blob_id() and 0xFFFF) != 50096) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_is_file_blob_id() and 0xFFFF) != 55516) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_max_blob_size() and 0xFFFF) != 36224) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_max_file_size() and 0xFFFF) != 47553) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_normalize_host() and 0xFFFF) != 3685) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_normalize_vault_name() and 0xFFFF) != 38359) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_open_file() and 0xFFFF) != 21268) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_qr_with_vault() and 0xFFFF) != 32355) {
@@ -1286,6 +1325,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_roster_fingerprint() and 0xFFFF) != 13249) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_seal_file() and 0xFFFF) != 50727) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_split_qr() and 0xFFFF) != 64726) {
@@ -6617,6 +6659,13 @@ data class Entry (
      * a new `updated_at`.
      */
     var `deleted`: kotlin.Boolean
+    , 
+    /**
+     * Set when the entry is a file (see `seal_file`). A file entry has an
+     * empty host, username and password and `quick = false`. Keep it on
+     * the deletion marker when deleting.
+     */
+    var `file`: FileRef? = null 
     
 ){
     
@@ -6642,6 +6691,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalTypeFileRef.read(buf),
         )
     }
 
@@ -6654,7 +6704,8 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterBoolean.allocationSize(value.`quick`) +
             FfiConverterULong.allocationSize(value.`createdAt`) +
             FfiConverterULong.allocationSize(value.`updatedAt`) +
-            FfiConverterBoolean.allocationSize(value.`deleted`)
+            FfiConverterBoolean.allocationSize(value.`deleted`) +
+            FfiConverterOptionalTypeFileRef.allocationSize(value.`file`)
     )
 
     override fun write(value: Entry, buf: ByteBuffer) {
@@ -6667,6 +6718,87 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterULong.write(value.`createdAt`, buf)
             FfiConverterULong.write(value.`updatedAt`, buf)
             FfiConverterBoolean.write(value.`deleted`, buf)
+            FfiConverterOptionalTypeFileRef.write(value.`file`, buf)
+    }
+}
+
+
+
+/**
+ * What a file entry says about its file.
+ */
+data class FileRef (
+    /**
+     * What the user calls it. Shown in the list.
+     */
+    var `label`: kotlin.String
+    , 
+    /**
+     * The file's own name, with its extension.
+     */
+    var `name`: kotlin.String
+    , 
+    /**
+     * Media type as the platform reported it; may be empty.
+     */
+    var `mime`: kotlin.String
+    , 
+    /**
+     * Length of the file in bytes.
+     */
+    var `size`: kotlin.ULong
+    , 
+    /**
+     * Blob id: where the encrypted file is stored and what it is asked
+     * for by. 64 lowercase hex characters.
+     */
+    var `blob`: kotlin.String
+    , 
+    /**
+     * The blob's key. Never store or send it outside a sealed entry.
+     */
+    var `key`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFileRef: FfiConverterRustBuffer<FileRef> {
+    override fun read(buf: ByteBuffer): FileRef {
+        return FileRef(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FileRef) = (
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`mime`) +
+            FfiConverterULong.allocationSize(value.`size`) +
+            FfiConverterString.allocationSize(value.`blob`) +
+            FfiConverterString.allocationSize(value.`key`)
+    )
+
+    override fun write(value: FileRef, buf: ByteBuffer) {
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`mime`, buf)
+            FfiConverterULong.write(value.`size`, buf)
+            FfiConverterString.write(value.`blob`, buf)
+            FfiConverterString.write(value.`key`, buf)
     }
 }
 
@@ -6990,6 +7122,62 @@ public object FfiConverterTypeScannedQr: FfiConverterRustBuffer<ScannedQr> {
 
 
 /**
+ * Result of `seal_file`.
+ */
+data class SealedFile (
+    /**
+     * The encrypted file. Store it under `blob_id` before adding the entry
+     * to the log, so a linked device that asks for it can have it.
+     */
+    var `blob`: kotlin.ByteArray
+    , 
+    /**
+     * Goes into `FileRef.blob`.
+     */
+    var `blobId`: kotlin.String
+    , 
+    /**
+     * Goes into `FileRef.key`.
+     */
+    var `key`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSealedFile: FfiConverterRustBuffer<SealedFile> {
+    override fun read(buf: ByteBuffer): SealedFile {
+        return SealedFile(
+            FfiConverterByteArray.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SealedFile) = (
+            FfiConverterByteArray.allocationSize(value.`blob`) +
+            FfiConverterString.allocationSize(value.`blobId`) +
+            FfiConverterString.allocationSize(value.`key`)
+    )
+
+    override fun write(value: SealedFile, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`blob`, buf)
+            FfiConverterString.write(value.`blobId`, buf)
+            FfiConverterString.write(value.`key`, buf)
+    }
+}
+
+
+
+/**
  * Result of `VaultLog.apply`.
  */
 data class SyncResult (
@@ -7053,6 +7241,18 @@ data class VaultContents (
      * Records dropped as unreadable, forged or not allowed.
      */
     var `dropped`: kotlin.UInt
+    , 
+    /**
+     * Blob ids of the files of live entries: what this device should hold.
+     * Ask a linked device for the ones that are missing.
+     */
+    var `blobs`: List<kotlin.String> = listOf() 
+    , 
+    /**
+     * Blob ids of deleted files that no live entry uses: remove them from
+     * this device.
+     */
+    var `goneBlobs`: List<kotlin.String> = listOf() 
     
 ){
     
@@ -7073,6 +7273,8 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterSequenceTypePendingSave.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
         )
     }
 
@@ -7080,7 +7282,9 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterSequenceTypeEntry.allocationSize(value.`entries`) +
             FfiConverterSequenceTypePendingSave.allocationSize(value.`pending`) +
             FfiConverterUInt.allocationSize(value.`accepted`) +
-            FfiConverterUInt.allocationSize(value.`dropped`)
+            FfiConverterUInt.allocationSize(value.`dropped`) +
+            FfiConverterSequenceString.allocationSize(value.`blobs`) +
+            FfiConverterSequenceString.allocationSize(value.`goneBlobs`)
     )
 
     override fun write(value: VaultContents, buf: ByteBuffer) {
@@ -7088,6 +7292,8 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterSequenceTypePendingSave.write(value.`pending`, buf)
             FfiConverterUInt.write(value.`accepted`, buf)
             FfiConverterUInt.write(value.`dropped`, buf)
+            FfiConverterSequenceString.write(value.`blobs`, buf)
+            FfiConverterSequenceString.write(value.`goneBlobs`, buf)
     }
 }
 
@@ -7467,6 +7673,38 @@ public object FfiConverterTypeVultiError : FfiConverterRustBuffer<VultiException
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeFileRef: FfiConverterRustBuffer<FileRef?> {
+    override fun read(buf: ByteBuffer): FileRef? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFileRef.read(buf)
+    }
+
+    override fun allocationSize(value: FileRef?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFileRef.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FileRef?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFileRef.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalSequenceByteArray: FfiConverterRustBuffer<List<kotlin.ByteArray>?> {
     override fun read(buf: ByteBuffer): List<kotlin.ByteArray>? {
         if (buf.get().toInt() == 0) {
@@ -7744,6 +7982,62 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
 
         /**
+         * The id of a blob. A blob received from another device is kept only if
+         * this equals the id that was asked for.
+         */ fun `fileBlobId`(`blob`: kotlin.ByteArray): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_file_blob_id(
+    
+        
+        FfiConverterByteArray.lower(`blob`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * True for a well-formed blob id. Check every id that comes from another
+         * device before using it as a file name.
+         */ fun `isFileBlobId`(`id`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_is_file_blob_id(
+    
+        
+        FfiConverterString.lower(`id`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Largest blob a device accepts from another, in bytes.
+         */ fun `maxBlobSize`(): kotlin.ULong {
+            return FfiConverterULong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_max_blob_size(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * Largest file the vault takes, in bytes.
+         */ fun `maxFileSize`(): kotlin.ULong {
+            return FfiConverterULong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_max_file_size(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
          * The string that is hashed for a quick-tier lookup: lowercase registrable
          * domain. Use it wherever hosts are compared so every platform agrees.
          */
@@ -7770,6 +8064,22 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
         
         FfiConverterString.lower(`name`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Decrypt the blob a file entry points at. Fails if it is not that blob.
+         */
+    @Throws(VultiException::class) fun `openFile`(`file`: FileRef, `blob`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_open_file(
+    
+        
+        FfiConverterTypeFileRef.lower(`file`),
+        FfiConverterByteArray.lower(`blob`),_status)
 }
     )
     }
@@ -7841,6 +8151,22 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
         
         FfiConverterMapUByteByteArray.lower(`devices`),
         FfiConverterByteArray.lower(`vaultPublicKey`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Encrypt a file for the vault under a fresh random key. Refuses files
+         * over `max_file_size()`.
+         */
+    @Throws(VultiException::class) fun `sealFile`(`plaintext`: kotlin.ByteArray): SealedFile {
+            return FfiConverterTypeSealedFile.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_seal_file(
+    
+        
+        FfiConverterByteArray.lower(`plaintext`),_status)
 }
     )
     }

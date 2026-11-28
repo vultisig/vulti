@@ -5,6 +5,8 @@
 package com.vulti.app
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -28,6 +30,7 @@ import androidx.fragment.app.FragmentActivity
 import com.vulti.app.ui.Actions
 import com.vulti.app.ui.UiState
 import com.vulti.app.ui.VultiApp
+import com.vulti.engine.Kind
 import com.vulti.engine.Sort
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
@@ -46,6 +49,15 @@ class MainActivity : FragmentActivity(), Ui {
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startScanner() else controller.cancel()
     }
+
+    // "+", File: the system picker, one file of any type.
+    private val openDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> controller.filePicked(uri) }
+
+    // Export: the system "save as" dialog with the file's own name and type.
+    private var exportMime = "application/octet-stream"
+    private val createDocument = registerForActivityResult(object : ActivityResultContracts.CreateDocument("application/octet-stream") {
+        override fun createIntent(context: Context, input: String): Intent = super.createIntent(context, input).setType(exportMime)
+    }) { uri -> controller.exported(uri) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -126,6 +138,13 @@ class MainActivity : FragmentActivity(), Ui {
 
     override fun authenticate(title: String, done: (Boolean) -> Unit) = Biometrics.prompt(this, title, done)
 
+    override fun pickFile(): Boolean = try { openDocument.launch(arrayOf("*/*")); true } catch (e: ActivityNotFoundException) { false }
+
+    override fun exportFile(name: String, mime: String): Boolean {
+        exportMime = mime
+        return try { createDocument.launch(name); true } catch (e: ActivityNotFoundException) { false }
+    }
+
     // ------------------------------------------------------------- state
 
     private fun snapshot(): UiState {
@@ -141,6 +160,9 @@ class MainActivity : FragmentActivity(), Ui {
             onWifi = onWifi(),
             query = controller.query,
             sort = controller.sort,
+            kind = controller.kind,
+            held = controller.held,
+            preview = controller.preview,
             autoLockMinutes = controller.autoLockMinutes,
             hasMain = controller.hasMain(),
             vaultName = controller.vaultName,
@@ -159,7 +181,7 @@ class MainActivity : FragmentActivity(), Ui {
         // Screens that show passwords, a QR secret or a vault's name are kept out of
         // screenshots and recents. Debug builds may be captured, to check the UI on a device.
         val secret = s is Screen.Home || s is Screen.AddLocked || s is Screen.Detail || s is Screen.Edit ||
-            s is Screen.Pending || s is Screen.ShowCode || s == Screen.VaultList ||
+            s is Screen.Pending || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview ||
             s == Screen.VaultName || s is Screen.NoSuchVault || s is Screen.Result || s == Screen.SettingsPage
         if (secret && !BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -212,11 +234,16 @@ class MainActivity : FragmentActivity(), Ui {
         override fun openSettings() = c.openSettings()
         override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, error: (String) -> Unit) =
             c.saveEntry(id, site, username, password, notes, quick, error)
+        override fun pickFile() = c.pickFile()
+        override fun saveFile(id: String?, label: String, notes: String, error: (String) -> Unit) = c.saveFile(id, label, notes, error)
+        override fun openFile(id: String) = c.openFile(id)
+        override fun exportFile(id: String) = c.exportFile(id)
         override fun delete(id: String) = c.delete(id)
         override fun resolve(p: PendingSave, r: SaveResolution) = c.resolve(p, r)
         override fun lock() = c.lockPressed()
         override fun setQuery(q: String) { c.query = q; render() }
         override fun setSort(s: Sort) { c.sort = s; render() }
+        override fun setKind(k: Kind) { c.kind = k; render() }
         override fun setAutoLock(minutes: Int) { c.autoLockMinutes = minutes; render() }
         override fun setMain(on: Boolean) = c.setMain(on)
         override fun deleteVault() = c.deleteVault()

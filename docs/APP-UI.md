@@ -6,7 +6,7 @@ guessing what to do next (one short line of guidance where needed). System
 fonts and colours, light and dark.
 
 Words used the same way on every platform: **Unlock**, **Lock**, **Scan**,
-**Get**, **Add**, **Save**, **Copy**, **Linked**.
+**Get**, **Add**, **Save**, **Copy**, **Linked**, **Open**, **Export**.
 
 ## States
 
@@ -85,9 +85,14 @@ without one the screen is just the Unlock part.
 - Row: site, username. Tap/click: detail with username, password (masked,
   reveal), Copy buttons, notes, "Added <date>", **Edit**, **Delete**
   (confirm).
-- **+** adds an entry: Site, Username, Password, Notes. New entries have
+- **+** offers **Login**, **File** and **Import Passwords…** (see
+  "Importing passwords" below). Login adds an entry: Site, Username,
+  Password, Notes. New entries have
   `quick = true` and `createdAt = now`. Edit keeps `id` and `createdAt`.
   The form has a "Quick access" switch (default on) for `quick`.
+- Files are in the same list (see "Files" below). When the vault holds at
+  least one file, a filter sits beside the sort menu: **All** (default),
+  **Logins**, **Files**.
 - **Link status**, always visible, small: a green dot and "Linked to
   <device name>", or a grey dot and "Not linked". Under it or on tap:
   "Synced <time>".
@@ -97,7 +102,56 @@ without one the screen is just the Unlock part.
   `addAsNew` / `reject`).
 - **Lock** button. Auto-lock after the idle time in Settings; phones also
   lock when the app goes to the background.
-- An empty vault shows "No logins yet" and a prominent **+**.
+- An empty vault shows "Nothing here yet" and a prominent **+**.
+
+## Files (unlocked only)
+
+A file is stored in the vault like a login and reaches the other devices
+the same way. Nothing about files is available while locked.
+
+- **Add**: **+**, **File**, then the system file picker (one file). Then a
+  form: **Label** (prefilled with the file's name without its extension),
+  the file's name and size (not editable), Notes, "Save". Over 16 MB: the
+  form is not shown; a line says "Too large. 16 MB at most".
+- **After Save** the list shows the file at once and opens its detail.
+- **Row**: the label, and under it the type and size: "PDF · 1.2 MB". The
+  type is the file name's extension in capitals ("FILE" if it has none). A
+  document icon instead of the login's icon. Search matches the label and
+  the file name. Sort by Name uses the label.
+- **Detail**: label, file name, size, notes, "Added <date>", and one status
+  line:
+  - "On this device" when the blob is here;
+  - "Not on this device yet" otherwise, with the hint "Unlock with a device
+    that has it". Open and Export are then disabled. The line changes by
+    itself when the blob arrives over the link.
+- **Open**: shows the file inside Vulti where the platform can (Apple:
+  Quick Look; Android: images, text and PDF). Anything else: "No preview.
+  Use Export".
+- **Export**: the system "save as" dialog, prefilled with the file's name.
+  This writes a decrypted copy outside Vulti; it is the only way a file
+  leaves the app.
+- **Edit**: Label and Notes only. **Delete** (confirm): "Deletes it from
+  all three devices".
+- A decrypted copy made for a preview lives only in the app's own
+  temporary directory and is removed when the preview closes, when the
+  vault locks and at app start.
+
+## Importing passwords (unlocked only; Apple apps so far)
+
+- **+**, **Import Passwords…**, then the system file picker for a CSV
+  export: Apple Passwords (**File → Export All Passwords to File…**),
+  Safari, Chrome, or any CSV with URL / Username / Password columns
+  (matched by name, case-insensitive; also Title, Notes, OTPAuth).
+- A sheet shows how many logins are **New**, **Already in Vulti** (same
+  site, username and password, or repeated in the file) and **Empty rows
+  skipped**, then lists the new ones. Nothing is saved before **Import**.
+- Each row becomes a login: Site from the URL (or the title if it is a
+  bare host), the password unchanged (spaces kept), Notes from Notes plus
+  the OTPAuth URI, and the title when there is no site. A row without a site
+  gets `quick = false`. All are saved in one batch (one reconcile, one
+  quick-store rebuild) and sync like any other edit.
+- After Import, the sheet offers **Move CSV to Trash** (iPhone: **Delete
+  CSV**) and says the file holds every password in plain text.
 
 ## Settings (from the list; a gear)
 

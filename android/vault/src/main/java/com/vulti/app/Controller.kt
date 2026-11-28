@@ -10,12 +10,18 @@
 package com.vulti.app
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import com.vulti.app.ui.FilePreview
+import com.vulti.app.ui.NO_PREVIEW
 import com.vulti.engine.Engine
+import com.vulti.engine.Kind
+import com.vulti.engine.Preview
 import com.vulti.engine.EngineListener
 import com.vulti.engine.Link
 import com.vulti.engine.LinkListener
@@ -27,6 +33,7 @@ import com.vulti.engine.Sort
 import com.vulti.engine.Stage
 import com.vulti.engine.VaultSession
 import com.vulti.engine.Vaults
+import com.vulti.engine.previewOf
 import com.vulti.engine.readScan
 import com.vulti.engine.siteToHost
 import uniffi.vulti_ffi.Credential
@@ -37,6 +44,7 @@ import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.SessionPurpose
 import uniffi.vulti_ffi.VaultContents
 import uniffi.vulti_ffi.VultiException
+import uniffi.vulti_ffi.maxFileSize
 import uniffi.vulti_ffi.normalizeVaultName
 import java.util.concurrent.Executors
 
@@ -59,9 +67,14 @@ sealed class Screen {
     data class AddLocked(val site: String = "", val username: String = "", val password: String = "") : Screen()
     // Unlocked
     object VaultList : Screen()
-    data class Detail(val id: String) : Screen()
+    /** [note]: one line under a file's buttons ("No preview. Use Export"). */
+    data class Detail(val id: String, val note: String? = null) : Screen()
     /** id == null: "+" (new entry), with optional prefill. */
     data class Edit(val id: String?, val site: String = "", val username: String = "", val password: String = "") : Screen()
+    /** "+", File, after the picker: the form for the picked file, or only "Too large. 16 MB at most". */
+    data class AddFile(val name: String, val size: Long, val tooLarge: Boolean = false) : Screen()
+    /** Open: the file shown inside Vulti (Controller.preview). */
+    data class Preview(val id: String) : Screen()
     object Pending : Screen()
     object SettingsPage : Screen()
 }
@@ -73,6 +86,10 @@ data class Found(val site: String, val logins: List<FoundLogin>)
 interface Ui {
     /** BiometricPrompt (strong biometric or device credential). done(true) only on success. */
     fun authenticate(title: String, done: (Boolean) -> Unit)
+    /** The system file picker (one file); the answer comes back in [Controller.filePicked]. False: none could open. */
+    fun pickFile(): Boolean
+    /** The system "save as" dialog; the answer comes back in [Controller.exported]. */
+    fun exportFile(name: String, mime: String): Boolean
 }
 
 class Controller private constructor(context: Context) {
@@ -105,6 +122,26 @@ class Controller private constructor(context: Context) {
     // List state kept across navigation.
     var query = ""
     var sort = Sort.NAME
+    var kind = Kind.ALL
+
+    // Files. All of it is dropped when the screen it belongs to goes, and at lock.
+    /** The picked file, read for the Add form. Plaintext: in memory only, while the form is up. */
+    private class Picked(val name: String, val mime: String, val bytes: ByteArray)
+    private var picked: Picked? = null
+    /** What the preview screen shows. */
+    var preview: FilePreview? = null
+        private set
+    /** Blob ids on this device (computed off the main thread after each change). */
+    @Volatile var held: Set<String> = emptySet()
+        private set
+    /** The file being exported while the "save as" dialog is up. */
+    private var exportId: String? = null
+    /**
+     * The system picker or "save as" dialog is in front of Vulti: that is not
+     * the app going to the background, so the vault stays unlocked (the idle
+     * auto-lock still runs).
+     */
+    @Volatile private var inSystemDialog = false
 
     init {
         // On every phone, with or without a vault: the decoy slots, and the quick
@@ -126,8 +163,16 @@ class Controller private constructor(context: Context) {
     }
 
     private fun show(s: Screen) = onMain {
+        // A decrypted preview and a picked file live only as long as their screen.
+        if (s !is Screen.Preview) dropPreview()
+        if (s !is Screen.AddFile) picked = null
         screen = s
         onChange?.invoke(true)
+    }
+
+    private fun dropPreview() {
+        preview?.close()
+        preview = null
     }
 
     private fun data() = onMain { onChange?.invoke(false) }
@@ -154,7 +199,8 @@ class Controller private constructor(context: Context) {
             Screen.VaultName, is Screen.NoSuchVault, is Screen.Result -> home()
             else -> {
                 val prev = stack.removeLastOrNull()
-                if (prev == null || (prev is Screen.Detail && vault?.entry(prev.id) == null)) home() else show(prev)
+                if (prev == null || (prev is Screen.Detail && vault?.entry(prev.id) == null)) home()
+                else show(if (prev is Screen.Detail) prev.copy(note = null) else prev)
             }
         }
         return true
@@ -309,10 +355,19 @@ class Controller private constructor(context: Context) {
         link = u.link
         isMain = false
         io.execute { mainChanged(u.vault) }
+        held = emptySet()
         u.vault.listeners.add(object : VaultSession.Listener {
+            // Both run on the thread that made the change (io or the link), never on main.
             override fun onContents(contents: VaultContents) {
                 if (vault !== u.vault) return
                 refreshQuick(contents)
+                held = u.vault.heldBlobs()
+                data()
+            }
+            /** A file arrived over the link: its row and detail say "On this device" now. */
+            override fun onBlobStored(id: String) {
+                if (vault !== u.vault) return
+                held = u.vault.heldBlobs()
                 data()
             }
         })
@@ -358,6 +413,137 @@ class Controller private constructor(context: Context) {
         }
     }
 
+    // ------------------------------------------------------------- files
+
+    /** "+", File. */
+    fun pickFile() {
+        val u = ui ?: return
+        if (vault == null) return
+        inSystemDialog = true
+        if (!u.pickFile()) inSystemDialog = false
+    }
+
+    /** The picker's answer (null: cancelled). Over 16 MB is refused before reading where the provider gives the size. */
+    fun filePicked(uri: Uri?) {
+        inSystemDialog = false
+        val v = vault ?: return
+        if (uri == null) return
+        io.execute {
+            val r = app.contentResolver
+            val (name, size) = try {
+                r.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                    if (!c.moveToFirst()) null
+                    else {
+                        val n = c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 && !c.isNull(it) }?.let { c.getString(it) }
+                        val sz = c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !c.isNull(it) }?.let { c.getLong(it) }
+                        n to sz
+                    }
+                } ?: (null to null)
+            } catch (e: Exception) { null to null }
+            val fileName = name?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "file"
+            val max = maxFileSize().toLong()
+            if (size != null && size > max) {
+                onMain { if (vault === v) push(Screen.AddFile(fileName, size, tooLarge = true)) }
+                return@execute
+            }
+            // No size from the provider: read at most one byte more than allowed.
+            val bytes = try {
+                r.openInputStream(uri)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream(size?.toInt()?.coerceAtLeast(0) ?: 64 * 1024)
+                    val buf = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (total <= max) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        total += n
+                    }
+                    out.toByteArray()
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "pick: ${e::class.java.simpleName}")
+                null
+            }
+            onMain {
+                if (vault !== v) return@onMain
+                when {
+                    bytes == null -> {} // unreadable: the list stays
+                    bytes.size > max -> push(Screen.AddFile(fileName, bytes.size.toLong(), tooLarge = true))
+                    else -> {
+                        picked = Picked(fileName, r.getType(uri) ?: "", bytes)
+                        push(Screen.AddFile(fileName, bytes.size.toLong()))
+                    }
+                }
+            }
+        }
+    }
+
+    /** Save from the file form: add the picked file, or Edit (label and notes only). */
+    fun saveFile(id: String?, label: String, notes: String, error: (String) -> Unit) {
+        val v = vault ?: return
+        val p = picked
+        if (id == null && p == null) return error("Not saved")
+        io.execute {
+            try {
+                val saved = if (id != null) v.editFile(v.entry(id) ?: throw IllegalStateException("gone"), label, notes)
+                else v.addFile(label, p!!.name, p.mime, p.bytes, notes)
+                // The list has it at once (onContents); its detail opens.
+                onMain { if (vault === v) { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id)) } }
+            } catch (e: Exception) {
+                Log.w(TAG, "save file: ${e::class.java.simpleName}")
+                onMain { error("Not saved") }
+            }
+        }
+    }
+
+    /** Open: images, text and PDF inside Vulti; anything else "No preview. Use Export". */
+    fun openFile(id: String) {
+        val v = vault ?: return
+        val e = v.entry(id) ?: return
+        val f = e.file ?: return
+        if (previewOf(f) == Preview.NONE) { show(Screen.Detail(id, NO_PREVIEW)); return }
+        io.execute {
+            val p = try { v.readFile(e)?.let { buildPreview(f, it) } } catch (t: Exception) { null }
+            onMain {
+                val s = screen
+                when {
+                    vault !== v || s !is Screen.Detail || s.id != id -> p?.close() // locked or moved on meanwhile
+                    p == null -> show(Screen.Detail(id, NO_PREVIEW))
+                    else -> { preview = p; push(Screen.Preview(id)) }
+                }
+            }
+        }
+    }
+
+    /** Export: the system "save as" dialog, prefilled with the file's name. */
+    fun exportFile(id: String) {
+        val u = ui ?: return
+        val f = vault?.entry(id)?.file ?: return
+        exportId = id
+        inSystemDialog = true
+        if (!u.exportFile(f.name, f.mime.ifEmpty { "application/octet-stream" })) { inSystemDialog = false; exportId = null }
+    }
+
+    /** Where to write the decrypted copy (null: cancelled). This is the only way a file leaves the app. */
+    fun exported(uri: Uri?) {
+        inSystemDialog = false
+        val id = exportId ?: return
+        exportId = null
+        val v = vault ?: return
+        if (uri == null) return
+        io.execute {
+            val ok = try {
+                val bytes = v.entry(id)?.let { v.readFile(it) } ?: throw IllegalStateException("not here")
+                app.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: throw IllegalStateException("no stream")
+                true
+            } catch (e: Exception) {
+                Log.w(TAG, "export: ${e::class.java.simpleName}")
+                false
+            }
+            if (!ok) onMain { val s = screen; if (vault === v && s is Screen.Detail && s.id == id) show(Screen.Detail(id, "Not exported")) }
+        }
+    }
+
     fun delete(id: String) {
         val v = vault ?: return
         io.execute {
@@ -397,6 +583,11 @@ class Controller private constructor(context: Context) {
         vault = null
         link = null
         isMain = false
+        held = emptySet()
+        exportId = null
+        inSystemDialog = false
+        dropPreview()
+        picked = null
         main.removeCallbacks(autoLock)
         home()
     }
@@ -417,7 +608,7 @@ class Controller private constructor(context: Context) {
 
     /** The app went to the background: phones lock, unlock attempts stop, Get results clear. */
     fun onBackground() {
-        if (vault != null) { lock(); return }
+        if (vault != null) { if (!inSystemDialog) lock(); return }
         when (screen) {
             Screen.Scan, is Screen.ShowCode -> cancel()
             is Screen.Busy -> if (!runningSetup) cancel() // setup keeps running: the Mac waits for the other phone
@@ -545,9 +736,11 @@ class Controller private constructor(context: Context) {
      */
     fun deleteVault() {
         val slot = vault?.slot ?: return
+        // The vault's last list of blobs: its files go with it. Known only while it is unlocked.
+        val blobs = vault?.contents?.blobs ?: emptyList()
         lock()
         io.execute {
-            try { vaults.delete(slot) } catch (e: Exception) { Log.w(TAG, "delete: ${e::class.java.simpleName}") }
+            try { vaults.delete(slot, blobs) } catch (e: Exception) { Log.w(TAG, "delete: ${e::class.java.simpleName}") }
             hasMainCache = null
             onMain { home() }
         }

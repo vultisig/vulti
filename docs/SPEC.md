@@ -32,6 +32,10 @@ name (6.9, issue 20). The app protocol is v3. Where sections 5 to 8 still say
 the key share is in the keychain or that a locked save goes into the vault
 log, 6.9 and `docs/APP-PROTOCOL.md` are right.
 
+**Revised 2026-11-28, third time.** The vault can hold files (6.10, issues
+21 to 24, decisions 15 to 17). Files are full tier only: nothing about them
+is in the quick tier.
+
 ---
 
 ## 1. Purpose and scope
@@ -130,6 +134,12 @@ These words are used with one meaning throughout.
 - **Site name**: the first label of a registrable domain (`github.com` →
   `github`, `bank.co.uk` → `bank`, `localhost` → `localhost`). IP addresses
   have none. Computed by `site_name`.
+- **File entry**: an entry whose `file` field is set. It has no host,
+  username or password.
+- **Blob**: one file, encrypted under its own random key. Stored and sent
+  outside the vault log.
+- **Blob id**: the hex SHA-256 of a blob. Its file name on a device and
+  what a device asks another for.
 - **Host** / **guest**: in the app protocol, the device showing a QR and the
   device scanning it.
 - **Link**: the session two devices keep open after an unlock, over which
@@ -150,6 +160,8 @@ These words are used with one meaning throughout.
 | Look up logins for one registrable domain | No | Yes, one domain per approval (see 10.1) | Yes |
 | Look up logins by bare site name | No | Yes, one name per approval, typed on the device only | Yes |
 | Add an entry | Yes (seal to `E`) | n/a | Yes |
+| Read, list or open a file | No | No | Yes |
+| Add a file | The core allows it as a proposal; no app offers it (6.10) | n/a | Yes |
 | Sync records with another device | Yes | n/a | Yes |
 | Remove a record from the log (sign a retirement) | No | No | Yes |
 | Change or delete an entry's content | No; it can only propose a save (6.6) | No | Yes |
@@ -766,6 +778,91 @@ not show names, and no name can be tested without the device key and an
 approval. Someone who can pass the device's approval can test names one at a
 time (issue 20).
 
+### 6.10 Files
+
+Sources: `crates/vulti-core/src/blob.rs`, `vault.rs` (`Entry.file`),
+`sync.rs` (`Reconciled.blobs`, `gone_blobs`); `docs/APP-PROTOCOL.md`
+"Files". Tests: `tests/sync.rs` (`a_file_is_sealed_into_a_blob_that_only_its_entry_opens`,
+`file_entries_sync_and_a_delete_names_the_blob_to_drop`,
+`a_file_saved_while_locked_becomes_a_new_entry`), both smoke tests.
+
+A file is two things: a **blob** and a **file entry**.
+
+**Blob.** `seal_file(bytes)` picks a random 32-byte key and a random 24-byte
+nonce and returns `nonce || XChaCha20-Poly1305(key, nonce, bytes, AAD
+"vulti/file/v1")`, the blob id (hex SHA-256 of that), and the key. The file
+is encrypted in one piece, in memory. The limit is 16 MiB (`MAX_FILE`);
+larger input is refused (`FileTooLarge`). Nothing is padded: a blob is the
+file's length plus 40 bytes.
+
+**File entry.** An ordinary entry with `file` set to a `FileRef`: label,
+file name, media type, size, blob id and key (hex). The label is what the
+user calls the file and is the only part an edit changes, with the notes.
+Host, username and password are empty and `quick` is false. The entry is
+sealed, authenticated, synced and reconciled exactly like a login, so the
+key to a file is readable only by an unlocked session. A record without the
+field reads as a login, so records written before files existed are
+unaffected.
+
+**Opening.** `open_file(file, blob)` first checks that the blob's hash is
+the entry's blob id, then decrypts, then checks the length against
+`file.size`. A blob that was swapped, changed or cut short fails.
+
+**Where blobs live.** Not in the vault log: the log is read and decrypted
+whole on every reconcile, and protocol frames are limited to 1 MiB. Each
+device keeps blobs as files named by blob id in one directory shared by all
+its vaults (`docs/APP-PROTOCOL.md`). A blob does not say which vault it
+belongs to, which keeps section 6.9's property that nothing lists a
+device's vaults. What it does show is in issue 21.
+
+**Reconcile.** `Reconciled` gains two lists. `blobs`: the blob ids of live
+file entries, which is what the device should hold. `gone_blobs`: the blob
+ids of deleted file entries that no live entry still uses, which the device
+removes. For that to work a delete must keep `file` on the deletion marker;
+the marker stays in the log for ever (10.4), so every device learns of the
+deletion whenever it next reconciles. A blob id that both a live and a
+deleted entry name is never reported as gone.
+
+**Sync.** The entry travels with the log. The blob travels over the link
+after an unlock: a device asks for the blob ids it is missing
+(`blob_want`), and the other sends each in pieces of at most 256 KiB
+(`blob`) or says it does not have it (`blob_none`). The receiver keeps a
+blob only if it asked for that id and the hash of what arrived equals the
+id, so a linked device cannot plant or substitute a blob; it can only
+withhold one. A device can therefore hold a file's entry without its blob.
+The entry is then shown as not on this device yet, until the device links
+with one that has it. If the only device holding a blob is lost before it
+links with another, the file is lost (issue 23).
+
+**Locked devices.** In the core a file sealed with `VaultPublic::seal_entry`
+is a proposal. It has no site, so it never matches an existing entry, and
+the next reconcile accepts it as a new entry with a derived id, like a
+login for a new site. A locked device still cannot write an entry with
+neither a password nor a file. No app offers adding a file while locked,
+and the quick tier never holds files: `QuickStore::rebuild` skips entries
+without a password.
+
+**In the apps.** Files are in the unlocked list with logins
+(`docs/APP-UI.md` "Files"). Apple: `apple/Shared/Core/BlobStore.swift`,
+`Link.swift`, `Shared/UI/FileViews.swift`; a preview is a decrypted copy in
+the app's temporary directory, removed when the preview closes, on lock and
+at app start. Android: `engine/Link.kt`, `engine/VaultSession.kt`,
+`app/Preview.kt`; a preview is decoded in memory and nothing decrypted is
+written to storage. On Android the app does not lock when it goes to the
+background because the system file picker or "save as" dialog is in front;
+otherwise picking a file would lock the vault. The idle auto-lock still
+runs. Export writes a decrypted copy wherever the user chooses, on both.
+
+**Tested.** The Apple harness and the Android engine test each drive their
+own engine over a loopback link: transfer of a blob in several pieces with
+other messages between them, a file added while not linked, delete, delete
+vault, and dropping a blob that was not asked for, does not match its id or
+has a gap. The two engines have not been run against each other, and no
+screen (picker, preview, export) has been run on a device. **[unverified]**
+
+**Deleting.** Deleting removes the entry everywhere and, at each device's
+next reconcile, its blob. It is not secure erasure: see issue 22.
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.
@@ -777,7 +874,8 @@ All serialised objects are JSON via serde unless stated.
 | `Vault` (`VaultPublic`) | `E`, wrapped `e`, retire public key | No | Any; created once, copied to all devices | Yes |
 | `VaultLog` | record id → sealed record (hex); record id → retirement signature (hex, 64-byte r‖s) | No (ciphertext only) | Plain file | Yes, via summary/delta |
 | Sealed record | `R (33) || ChaCha20-Poly1305 ciphertext` of the entry JSON | No | In the vault log | Yes |
-| Entry JSON (inside a record) | id, host, username, password, notes, quick, created_at, updated_at, deleted | Yes | Only inside a sealed record, or in memory while unlocked | Only as ciphertext |
+| Entry JSON (inside a record) | id, host, username, password, notes, quick, created_at, updated_at, deleted, and for a file `file` = {label, name, mime, size, blob, key} | Yes | Only inside a sealed record, or in memory while unlocked | Only as ciphertext |
+| Blob | `nonce (24) || XChaCha20-Poly1305 ciphertext` of one file | No without its entry | One file per blob, named by blob id, in a directory shared by the device's vaults | Yes, by blob id over the link |
 | `QuickStore` | tag (hex) → nonce‖ciphertext (hex), for host slots, name slots and decoys alike | No without the device key | Plain file on one device (iPhone: in the App Group container shared with AutoFill) | No |
 | Offer / QR | see 6.2 | The QR secret is meant to be seen only by the scanning device | Screen | n/a |
 | Dealing | dealer id, commitments, optional proof | No | Transient | Broadcast |
@@ -825,7 +923,9 @@ Objects: `KeyShare`, `SetupSession`, `ReshareSession`, `Vault`,
 `UnlockedVault`, `VaultLog`, `QuickStore`, `SessionInitiator`,
 `SessionResponder`, `SecureSession`. Functions: `normalize_host`,
 `reshare_finalize`, `create_vault_unlocked`, `read_offer`,
-`roster_fingerprint`. Records: `Entry`, `Credential`, `NewVault`,
+`roster_fingerprint`, and for files `seal_file`, `open_file`,
+`file_blob_id`, `is_file_blob_id`, `max_file_size`, `max_blob_size`.
+Records: `Entry`, `FileRef`, `SealedFile`, `Credential`, `NewVault`,
 `PendingSave`, `VaultContents`, `SyncResult`, `OfferInfo`, `InitiatorResult`.
 Enums: `SaveResolution`, `SessionPurpose`. Callback interfaces:
 `DeviceKeyProvider`, `IdentityKeyProvider`.
@@ -1032,11 +1132,14 @@ independently audited.
   Chrome on macOS.
 - Fill and save for native Android apps (8.5).
 - Showing the pairing code or the roster fingerprint (issue 19).
+- Files in the quick tier, and adding a file while locked (6.10).
+- Files over 16 MiB, and replacing a stored file's contents (an edit
+  changes the label and notes only).
 
 ## 11. Build and test status
 
-- **Rust core.** 31 integration tests: 14 in `tests/flow.rs`, 9 in
-  `tests/pairing.rs`, 8 in `tests/sync.rs`. All pass. There are no unit tests
+- **Rust core.** 39 integration tests: 14 in `tests/flow.rs`, 9 in
+  `tests/pairing.rs`, 11 in `tests/sync.rs`, 5 in `tests/vaults.rs`. All pass. There are no unit tests
   inside `src/`.
 - **Swift and Kotlin.** `scripts/build-bindings.sh` regenerates the bindings
   and runs both smoke tests on the Mac (Kotlin on the desktop JVM against the
@@ -1110,6 +1213,16 @@ local network during setup; a name slot left stale by `put`.
     show the site, or ask the user to pick a site first?
 14. **Lost device.** The apps have no reshare flow (10.6). Build it before
     the vault holds anything that matters?
+15. **File size limit.** 16 MiB, because a file is encrypted and held in
+    memory in one piece. Enough, or build chunked encryption for larger
+    files?
+16. **Files saved by a locked device** would be accepted as new entries
+    without asking, as logins for new sites are (decision 3). No app can do
+    it yet. Keep that rule for when one can, or make files always wait for
+    confirmation?
+17. **Files in the quick tier.** Not built. If wanted: per file, off by
+    default, found by exact label (never by type or extension, which would
+    let one approval return every file of a kind).
 
 ## 13. Issues found while writing
 
@@ -1259,3 +1372,36 @@ judgement. Issues 17 to 19 were added on 2026-11-28.
     biometrics or passcode can try vault names, one approval each. The QR for
     an unlock or a setup carries the vault name in the clear (hex), so a
     camera that sees the screen learns that name.
+21. **Blobs show how many files there are and how big each is.**
+    (`blob.rs`; `docs/APP-PROTOCOL.md` "Files".) Blobs are not padded and
+    there are no decoy blobs. Whoever holds a device's storage sees the
+    number of files across all its vaults and each one's exact size, and
+    with two copies from different times, when files were added or deleted.
+    A device with any blob has, visibly, at least one vault holding a file.
+    It does not show which vault, the names, the types or the contents.
+    Whoever watches the Wi-Fi during a link sees the size of what moves.
+    **[inferred]**
+22. **Deleting a file is not erasure.** (`sync.rs`, `blob.rs`.) The
+    deletion marker keeps the file's key so that every device can find the
+    blob to drop, and the marker is never pruned. A device that was not in
+    the unlock keeps the blob until its own next unlock. Anyone who has an
+    old copy of a blob (a backup, a lost device's storage) and later
+    obtains `e` can still decrypt it. Copies made with Export are outside
+    the vault and are not touched. A delete also removes the file from all
+    three devices for good; there is no trash.
+23. **A file exists on one device until that device links again.**
+    (`docs/APP-PROTOCOL.md` "Blobs over the link".) A file added during an
+    unlock reaches the linked device at once and the third device only at
+    its next unlock with a device that holds the blob. If the link drops
+    before the blob has crossed, or the file was added with no link (the
+    Mac straight after setup), only one device has it, while the entry is
+    already on others. Losing that device loses the file. The list shows
+    "Not on this device yet" on the devices without it; nothing warns on
+    the device that has the only copy.
+24. **A linked device can make another hold data, up to a limit.**
+    (`docs/APP-PROTOCOL.md`.) A device keeps only blobs it asked for and
+    whose hash matches, each at most 16 MiB plus 40 bytes. But what it asks
+    for comes from the entries in the log, and an unlocked peer (or, once
+    an app allows it, a locked device through a proposal, decision 16) can
+    write many file entries. There is no limit on the number of files or
+    on a vault's total size. **[inferred]**

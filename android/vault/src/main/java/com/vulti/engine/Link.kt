@@ -3,11 +3,25 @@
 // silence, lost after 50 s with nothing received, `bye` on lock. Both roles
 // run the same code. Plain Kotlin.
 //
+// Files ("Blobs over the link"): after every reconcile (a delta, or a change
+// made on this device) the blobs it leaves missing and not yet asked for on
+// this link go out in `blob_want`; the other side answers each id with the
+// blob in pieces (`blob`) or with `blob_none`. One piece is sent per turn of
+// the loop (a SendPiece event behind whatever has already arrived), so the
+// link goes on reading and answering while a blob goes out. A received blob is
+// kept only if it was asked for, came without a gap, fits maxBlobSize() and
+// hashes to its id; anything else is dropped and the link stays up.
+//
 // One thread (vulti-link) owns all protocol logic; the reader thread and the
 // rest of the app only put events on its queue, so there are no races between
 // sends.
 package com.vulti.engine
 
+import uniffi.vulti_ffi.fileBlobId
+import uniffi.vulti_ffi.isFileBlobId
+import uniffi.vulti_ffi.maxBlobSize
+import uniffi.vulti_ffi.VaultContents
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -31,6 +45,28 @@ class Link internal constructor(
     private object LocalChanged
     private object Bye
     private object Tick
+    /** There is a blob piece (or a `blob_none`) to send. */
+    private object SendPiece
+    /** A reconcile happened (on any thread): ask for the blobs it left missing. */
+    private object AskMissing
+
+    // ---- blobs; all of it is touched by the link thread only ----
+    /** Ids asked for on this link, ever: each at most once. */
+    private val asked = HashSet<String>()
+    /** Asked for and not answered yet (no last piece, no `blob_none`, not dropped). */
+    private val awaiting = HashSet<String>()
+    /** The blob being received. */
+    private var inId: String? = null
+    private var inSeq = 0L
+    private var inBytes = ByteArrayOutputStream()
+    /** Ids the other side asked for, in the order asked. */
+    private val toAnswer = ArrayDeque<String>()
+    /** The blob being sent. */
+    private var outId: String? = null
+    private var outBytes = ByteArray(0)
+    private var outOffset = 0
+    private var outSeq = 0L
+    private var pieceQueued = false
 
     val listeners = java.util.concurrent.CopyOnWriteArrayList<LinkListener>()
 
@@ -44,6 +80,7 @@ class Link internal constructor(
 
     private val vaultListener = object : VaultSession.Listener {
         override fun onLogChanged() { if (linked) events.put(LocalChanged) }
+        override fun onContents(contents: VaultContents) { if (linked) events.put(AskMissing) }
     }
 
     private var lastReceived = System.currentTimeMillis()
@@ -80,6 +117,8 @@ class Link internal constructor(
                     }
                     is Channel.Closed -> { end(if (isEof(ev.error)) "closed" else "error: ${ev.error.message}"); return }
                     LocalChanged -> send(mapOf("t" to "changed"))
+                    SendPiece -> { pieceQueued = false; sendPiece() }
+                    AskMissing -> askForMissing()
                     Bye -> {
                         try { send(mapOf("t" to "bye")) } catch (_: Exception) {}
                         end("bye sent"); return
@@ -109,11 +148,94 @@ class Link internal constructor(
                 syncedAtMs = System.currentTimeMillis()
                 notifyState()
                 if (reconcileChanged) send(mapOf("t" to "changed"))
+                askForMissing()
             }
+            "blob_want" -> {
+                (m["ids"] as? List<*>).orEmpty().filterIsInstance<String>().forEach { toAnswer.addLast(it) }
+                queuePiece()
+            }
+            "blob" -> receivePiece(m)
+            "blob_none" -> (m["id"] as? String)?.let { dropIncoming(it) }
             "changed" -> send(mapOf("t" to "summary", "summary" to B64.encode(vault.summary())))
             "bye" -> end("bye received")
             else -> {} // ping and unknown t: nothing to do
         }
+    }
+
+    // ------------------------------------------------------------- blobs
+
+    /** `blob_want` for the missing blobs not yet asked for on this link, at most 64 ids a message. */
+    private fun askForMissing() {
+        val ids = vault.missingBlobs().filter { asked.add(it) }
+        awaiting.addAll(ids)
+        ids.chunked(MAX_WANT).forEach { send(mapOf("t" to "blob_want", "ids" to it)) }
+    }
+
+    private fun queuePiece() {
+        if (!pieceQueued && (outId != null || toAnswer.isNotEmpty())) { pieceQueued = true; events.put(SendPiece) }
+    }
+
+    /** One piece of the blob going out, or the start of the next answer. Never two blobs mixed. */
+    private fun sendPiece() {
+        if (outId == null) {
+            val id = toAnswer.removeFirstOrNull() ?: return
+            val blob = if (isFileBlobId(id)) vault.blobFor(id) else null
+            if (blob == null || blob.isEmpty()) {
+                send(mapOf("t" to "blob_none", "id" to id))
+                queuePiece()
+                return
+            }
+            outId = id; outBytes = blob; outOffset = 0; outSeq = 0
+        }
+        val end = minOf(outOffset + PIECE, outBytes.size)
+        val last = end == outBytes.size
+        send(mapOf("t" to "blob", "id" to outId, "seq" to outSeq, "last" to last,
+            "data" to B64.encode(outBytes.copyOfRange(outOffset, end))))
+        outOffset = end
+        outSeq++
+        if (last) { outId = null; outBytes = ByteArray(0) }
+        queuePiece()
+    }
+
+    /** Stop expecting [id]: what was received of it is thrown away and later pieces are ignored. */
+    private fun dropIncoming(id: String) {
+        awaiting.remove(id)
+        if (inId == id) { inId = null; inBytes = ByteArrayOutputStream() }
+    }
+
+    /**
+     * A blob is kept only if it was asked for on this link, its pieces came
+     * with seq 0, 1, 2, ... without a gap, the total is at most `maxBlobSize()`
+     * and its hash is its id. Anything else is dropped; the link stays up.
+     */
+    private fun receivePiece(m: JsonObject) {
+        val id = m["id"] as? String ?: return
+        if (id !in awaiting) return // not asked for, already answered, or dropped
+        val seq = (m["seq"] as? Number)?.takeIf { it !is Double }?.toLong()
+        val data = try { (m["data"] as? String)?.let { B64.decode(it) } } catch (_: ProtocolException) { null }
+        if (seq == null || data == null) return dropIncoming(id)
+        if (inId != id) {
+            // Another blob started before this one's last piece: the unfinished one is lost.
+            inId?.let { dropIncoming(it) }
+            if (seq != 0L) return dropIncoming(id)
+            inId = id; inSeq = 0; inBytes = ByteArrayOutputStream()
+        }
+        if (seq != inSeq || (inBytes.size() + data.size).toULong() > maxBlobSize()) return dropIncoming(id)
+        inBytes.write(data)
+        inSeq++
+        if (m["last"] == true) {
+            val blob = inBytes.toByteArray()
+            dropIncoming(id)
+            // storeBlob checks the hash again; listeners (the list) are told when it is kept.
+            if (fileBlobId(blob) == id) vault.storeBlob(id, blob)
+        }
+    }
+
+    companion object {
+        /** Largest piece of a blob in one `blob` message, in bytes. */
+        const val PIECE = 262_144
+        /** Most ids in one `blob_want`. */
+        const val MAX_WANT = 64
     }
 
     @Synchronized
@@ -122,6 +244,8 @@ class Link internal constructor(
         linked = false
         endReason = reason
         vault.listeners.remove(vaultListener)
+        // Partly received blobs are thrown away; they are asked for again on the next link.
+        inId = null; inBytes = ByteArrayOutputStream(); outId = null; outBytes = ByteArray(0)
         channel.close()
         try { vault.ensureReady() } catch (_: Exception) {}
         try { onEnd() } catch (_: Exception) {}

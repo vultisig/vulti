@@ -742,6 +742,28 @@ RustBuffer uniffi_vulti_ffi_fn_func_default_vault_name(RustCallStatus *_Nonnull 
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_BLOB_ID
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_BLOB_ID
+RustBuffer uniffi_vulti_ffi_fn_func_file_blob_id(RustBuffer blob, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IS_FILE_BLOB_ID
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IS_FILE_BLOB_ID
+int8_t uniffi_vulti_ffi_fn_func_is_file_blob_id(RustBuffer id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MAX_BLOB_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MAX_BLOB_SIZE
+uint64_t uniffi_vulti_ffi_fn_func_max_blob_size(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MAX_FILE_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MAX_FILE_SIZE
+uint64_t uniffi_vulti_ffi_fn_func_max_file_size(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_HOST
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_HOST
 RustBuffer uniffi_vulti_ffi_fn_func_normalize_host(RustBuffer host, RustCallStatus *_Nonnull out_status
@@ -750,6 +772,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_normalize_host(RustBuffer host, RustCallStat
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_VAULT_NAME
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_VAULT_NAME
 RustBuffer uniffi_vulti_ffi_fn_func_normalize_vault_name(RustBuffer name, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_FILE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_FILE
+RustBuffer uniffi_vulti_ffi_fn_func_open_file(RustBuffer file, RustBuffer blob, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_QR_WITH_VAULT
@@ -770,6 +797,11 @@ uint64_t uniffi_vulti_ffi_fn_func_reshare_finalize(uint8_t device_id, RustBuffer
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ROSTER_FINGERPRINT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ROSTER_FINGERPRINT
 RustBuffer uniffi_vulti_ffi_fn_func_roster_fingerprint(RustBuffer devices, RustBuffer vault_public_key, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_FILE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_FILE
+RustBuffer uniffi_vulti_ffi_fn_func_seal_file(RustBuffer plaintext, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SPLIT_QR
@@ -1055,6 +1087,30 @@ uint16_t uniffi_vulti_ffi_checksum_func_default_vault_name(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
+uint16_t uniffi_vulti_ffi_checksum_func_file_blob_id(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_IS_FILE_BLOB_ID
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_IS_FILE_BLOB_ID
+uint16_t uniffi_vulti_ffi_checksum_func_is_file_blob_id(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MAX_BLOB_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MAX_BLOB_SIZE
+uint16_t uniffi_vulti_ffi_checksum_func_max_blob_size(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MAX_FILE_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MAX_FILE_SIZE
+uint16_t uniffi_vulti_ffi_checksum_func_max_file_size(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_HOST
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_HOST
 uint16_t uniffi_vulti_ffi_checksum_func_normalize_host(void
@@ -1064,6 +1120,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_normalize_host(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_VAULT_NAME
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_VAULT_NAME
 uint16_t uniffi_vulti_ffi_checksum_func_normalize_vault_name(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_FILE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_FILE
+uint16_t uniffi_vulti_ffi_checksum_func_open_file(void
     
 );
 #endif
@@ -1088,6 +1150,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_reshare_finalize(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ROSTER_FINGERPRINT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ROSTER_FINGERPRINT
 uint16_t uniffi_vulti_ffi_checksum_func_roster_fingerprint(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_FILE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_FILE
+uint16_t uniffi_vulti_ffi_checksum_func_seal_file(void
     
 );
 #endif

@@ -9,16 +9,52 @@ enum EntrySort: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
 }
 
+/// Shown beside the sort menu once the vault holds a file.
+enum EntryFilter: String, CaseIterable, Identifiable, Sendable {
+    case all = "All"
+    case logins = "Logins"
+    case files = "Files"
+    var id: String { rawValue }
+}
+
 enum EntryList {
-    /// Entries matching `query` (site, username or notes, case-insensitive),
-    /// in `sort` order. Ties fall back to name order.
-    static func visible(_ entries: [Entry], query: String, sort: EntrySort) -> [Entry] {
+    /// What a row is called: a file's label, a login's site.
+    static func title(_ e: Entry) -> String { e.file?.label ?? e.host }
+
+    /// "PDF · 1.2 MB": the file name's extension in capitals ("FILE" if it
+    /// has none) and the size.
+    static func fileSummary(_ f: FileRef) -> String { "\(fileKind(f.name)) · \(fileSize(f.size))" }
+
+    static func fileKind(_ name: String) -> String {
+        let ext = (name as NSString).pathExtension
+        return ext.isEmpty ? "FILE" : ext.uppercased()
+    }
+
+    static func fileSize(_ bytes: UInt64) -> String {
+        let f = ByteCountFormatter()
+        f.countStyle = .file
+        f.allowedUnits = [.useBytes, .useKB, .useMB]
+        return f.string(fromByteCount: Int64(bytes))
+    }
+
+    /// Entries of the chosen kind matching `query` (site, username or
+    /// notes; for a file its label and file name; case-insensitive), in
+    /// `sort` order. Ties fall back to name order; a file's name is its label.
+    static func visible(_ entries: [Entry], query: String, sort: EntrySort, filter: EntryFilter = .all) -> [Entry] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let matching = q.isEmpty ? entries : entries.filter {
+        let kind = entries.filter {
+            switch filter {
+            case .all: return true
+            case .logins: return $0.file == nil
+            case .files: return $0.file != nil
+            }
+        }
+        let matching = q.isEmpty ? kind : kind.filter {
             $0.host.lowercased().contains(q) || $0.username.lowercased().contains(q) || $0.notes.lowercased().contains(q)
+                || ($0.file.map { $0.label.lowercased().contains(q) || $0.name.lowercased().contains(q) } ?? false)
         }
         let byName: (Entry, Entry) -> Bool = { a, b in
-            let x = a.host.lowercased(), y = b.host.lowercased()
+            let x = title(a).lowercased(), y = title(b).lowercased()
             if x != y { return x < y }
             let u = a.username.lowercased(), v = b.username.lowercased()
             if u != v { return u < v }

@@ -2,6 +2,12 @@
 // unlock both devices keep the session open and keep their logs identical
 // with `summary` / `delta` / `changed`, `ping` every 20 s of silence, lost
 // after 50 s without anything received, and `bye` on lock.
+//
+// Files ("Blobs over the link"): after a reconcile this side asks for the
+// blobs it is missing with `blob_want`, once per id and link. The other
+// side answers each id with the blob in pieces (`blob`) or `blob_none`. A
+// separate task sends the pieces, one at a time, so reading and answering
+// never wait for a blob.
 import Foundation
 
 final class Link: @unchecked Sendable {
@@ -12,6 +18,9 @@ final class Link: @unchecked Sendable {
         var lost: TimeInterval = 50
         /// How often the timers are checked.
         var tick: TimeInterval = 1
+        /// A pause after each blob piece sent (tests only: makes a transfer
+        /// last long enough to do something during it).
+        var pieceGap: TimeInterval = 0
     }
 
     enum End: Equatable, Sendable {
@@ -35,6 +44,15 @@ final class Link: @unchecked Sendable {
     private var tasks: [Task<Void, Never>] = []
     private var onSynced: (@Sendable (Date) -> Void)?
     private var onEnd: (@Sendable (End) -> Void)?
+    /// Blob ids asked for on this link (each at most once).
+    private var asked: Set<String> = []
+    /// Asked for and not yet answered in full.
+    private var awaited: Set<String> = []
+    /// The blob being received: its id, the next `seq`, the bytes so far.
+    private var incoming: (id: String, next: Int, data: Data)?
+    /// Ids the other side asked for, in the order to answer them.
+    private var toSend: [String] = []
+    private var sending = false
 
     /// Set before `start()`. `paused` stops this side's pings (tests only).
     var pausePings = false
@@ -48,6 +66,9 @@ final class Link: @unchecked Sendable {
     }
 
     var isOpen: Bool { lock.lock(); defer { lock.unlock() }; return !ended }
+
+    /// The blob being received, if one is part way (tests).
+    var receivingBlob: String? { lock.withLock { incoming?.id } }
 
     /// Starts the initial sync, the reader and the timers. `synced` is called
     /// after every applied delta; `end` exactly once.
@@ -67,7 +88,10 @@ final class Link: @unchecked Sendable {
         lock.lock(); tasks = [reader, timers]; lock.unlock()
         Task.detached { [weak self] in
             guard let self else { return }
-            await self.session.setOnLogChanged { [weak self] in self?.changed() }
+            await self.session.setOnLogChanged { [weak self] in
+                self?.changed()
+                Task.detached { [weak self] in await self?.wantMissing() }
+            }
             // Step 6: each side sends its summary straight away.
             do { try self.channel.send(["t": "summary", "summary": Wire.b64(try await self.session.summary())]) } catch {
                 self.finish(.lost)
@@ -109,6 +133,18 @@ final class Link: @unchecked Sendable {
                     try await session.receive(delta: try m.bytes("delta"))
                     let cb = lock.withLock { onSynced }
                     cb?(Date())
+                    await wantMissing()
+                case "blob_want":
+                    wanted(m)
+                case "blob":
+                    await received(m)
+                case "blob_none":
+                    if let id = m["id"] as? String {
+                        lock.withLock {
+                            awaited.remove(id)
+                            if incoming?.id == id { incoming = nil }
+                        }
+                    }
                 case "changed":
                     try channel.send(["t": "summary", "summary": Wire.b64(try await session.summary())])
                 case "bye":
@@ -124,6 +160,119 @@ final class Link: @unchecked Sendable {
                 return
             }
         }
+    }
+
+    // MARK: blobs
+
+    /// Asks for the blobs this device is missing and has not asked this
+    /// link for yet.
+    private func wantMissing() async {
+        guard isOpen else { return }
+        let missing = await session.missing
+        let ids: [String] = lock.withLock {
+            let new = missing.subtracting(asked).sorted()
+            asked.formUnion(new)
+            awaited.formUnion(new)
+            return new
+        }
+        var rest = ids[...]
+        while !rest.isEmpty {
+            let batch = Array(rest.prefix(VaultFiles.wantLimit))
+            rest = rest.dropFirst(batch.count)
+            do { try channel.send(["t": "blob_want", "ids": batch]) } catch { finish(.lost); return }
+        }
+    }
+
+    /// `blob_want`: queue the ids; one task answers them in order.
+    private func wanted(_ m: JSON) {
+        guard let ids = m["ids"] as? [Any] else { return }
+        let start: Bool = lock.withLock {
+            // Each id is answered, in the order asked; one that is not a
+            // string gets `blob_none` with an empty id.
+            toSend.append(contentsOf: ids.map { $0 as? String ?? "" })
+            if sending || ended { return false }
+            sending = true
+            return true
+        }
+        guard start else { return }
+        let sender = Task.detached { [weak self] in
+            guard let self else { return }
+            await self.sendLoop()
+        }
+        lock.withLock { tasks.append(sender) }
+    }
+
+    private func sendLoop() async {
+        while true {
+            let next: String? = lock.withLock {
+                if ended || toSend.isEmpty { sending = false; return nil }
+                return toSend.removeFirst()
+            }
+            guard let id = next else { return }
+            do {
+                guard isFileBlobId(id: id), let blob = session.blob(id), !blob.isEmpty else {
+                    try channel.send(["t": "blob_none", "id": id])
+                    continue
+                }
+                var offset = 0, seq = 0
+                while offset < blob.count {
+                    guard isOpen, !Task.isCancelled else { return }
+                    let end = min(offset + VaultFiles.pieceSize, blob.count)
+                    // One piece at a time: this returns when the piece has
+                    // left, and the reader and the timers run meanwhile.
+                    try await channel.sendFlushed(["t": "blob", "id": id, "seq": seq, "last": end == blob.count,
+                                                   "data": Wire.b64(blob.subdata(in: offset..<end))])
+                    offset = end
+                    seq += 1
+                    if timing.pieceGap > 0 { try await Task.sleep(nanoseconds: UInt64(timing.pieceGap * 1_000_000_000)) }
+                }
+            } catch {
+                lock.withLock { sending = false }
+                if isOpen { finish(.lost) }
+                return
+            }
+        }
+    }
+
+    /// One piece of a blob. Kept only for an id asked for on this link,
+    /// with `seq` 0, 1, 2, ... without a gap, at most `maxBlobSize()` in
+    /// all and matching its id. Anything else is dropped (and the rest of
+    /// that blob's pieces with it); the link stays up.
+    private func received(_ m: JSON) async {
+        guard let id = m["id"] as? String else { return }
+        let done: Data? = lock.withLock {
+            // Not asked for on this link, or already answered or dropped.
+            guard awaited.contains(id) else { return nil }
+            if let cur = incoming, cur.id != id {
+                // Pieces of two blobs mixed: the one cut short goes.
+                incoming = nil
+                awaited.remove(cur.id)
+            }
+            guard let seq = try? m.int("seq"), let last = m["last"] as? Bool, let piece = try? m.bytes("data") else {
+                incoming = nil
+                awaited.remove(id)
+                return nil
+            }
+            var cur = incoming ?? (id, 0, Data())
+            guard cur.next == seq, UInt64(cur.data.count) + UInt64(piece.count) <= maxBlobSize() else {
+                // A gap, a repeat or too much: the whole blob goes.
+                incoming = nil
+                awaited.remove(id)
+                return nil
+            }
+            incoming = nil // drop our reference before growing the copy
+            cur.data.append(piece)
+            cur.next += 1
+            if !last { incoming = cur; return nil }
+            awaited.remove(id)
+            return cur.data
+        }
+        guard let blob = done else { return }
+        guard fileBlobId(blob: blob) == id else {
+            Log.net("link: blob \(id.prefix(8)) does not match its id")
+            return
+        }
+        do { try await session.store(blob: blob, id: id) } catch { Log.net("link: could not store a blob: \(error)") }
     }
 
     private func timerLoop() async {
@@ -150,6 +299,11 @@ final class Link: @unchecked Sendable {
         let all = tasks
         onEnd = nil
         onSynced = nil
+        // A partly received blob is thrown away; it is asked for again on
+        // the next link.
+        incoming = nil
+        awaited = []
+        toSend = []
         lock.unlock()
         Task.detached { [session] in await session.setOnLogChanged(nil) }
         if why == .closed || why == .bye {

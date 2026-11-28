@@ -137,6 +137,93 @@ pub struct Entry {
     /// Deletion marker. To delete an entry, save it again with this set and
     /// a new `updated_at`.
     pub deleted: bool,
+    /// Set when the entry is a file (see `seal_file`). A file entry has an
+    /// empty host, username and password and `quick = false`. Keep it on
+    /// the deletion marker when deleting.
+    #[uniffi(default = None)]
+    pub file: Option<FileRef>,
+}
+
+/// What a file entry says about its file.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct FileRef {
+    /// What the user calls it. Shown in the list.
+    pub label: String,
+    /// The file's own name, with its extension.
+    pub name: String,
+    /// Media type as the platform reported it; may be empty.
+    pub mime: String,
+    /// Length of the file in bytes.
+    pub size: u64,
+    /// Blob id: where the encrypted file is stored and what it is asked
+    /// for by. 64 lowercase hex characters.
+    pub blob: String,
+    /// The blob's key. Never store or send it outside a sealed entry.
+    pub key: String,
+}
+
+impl From<FileRef> for vulti_core::blob::FileRef {
+    fn from(f: FileRef) -> Self {
+        Self { label: f.label, name: f.name, mime: f.mime, size: f.size, blob: f.blob, key: f.key }
+    }
+}
+
+impl From<vulti_core::blob::FileRef> for FileRef {
+    fn from(f: vulti_core::blob::FileRef) -> Self {
+        Self { label: f.label, name: f.name, mime: f.mime, size: f.size, blob: f.blob, key: f.key }
+    }
+}
+
+/// Result of `seal_file`.
+#[derive(uniffi::Record)]
+pub struct SealedFile {
+    /// The encrypted file. Store it under `blob_id` before adding the entry
+    /// to the log, so a linked device that asks for it can have it.
+    pub blob: Vec<u8>,
+    /// Goes into `FileRef.blob`.
+    pub blob_id: String,
+    /// Goes into `FileRef.key`.
+    pub key: String,
+}
+
+/// Encrypt a file for the vault under a fresh random key. Refuses files
+/// over `max_file_size()`.
+#[uniffi::export]
+pub fn seal_file(plaintext: Vec<u8>) -> Result<SealedFile> {
+    let (blob, blob_id, key) = vulti_core::blob::seal_file(&plaintext, &mut OsRng)?;
+    Ok(SealedFile { blob, blob_id, key })
+}
+
+/// Decrypt the blob a file entry points at. Fails if it is not that blob.
+#[uniffi::export]
+pub fn open_file(file: FileRef, blob: Vec<u8>) -> Result<Vec<u8>> {
+    Ok(vulti_core::blob::open_file(&file.into(), &blob)?)
+}
+
+/// The id of a blob. A blob received from another device is kept only if
+/// this equals the id that was asked for.
+#[uniffi::export]
+pub fn file_blob_id(blob: Vec<u8>) -> String {
+    vulti_core::blob::blob_id(&blob)
+}
+
+/// True for a well-formed blob id. Check every id that comes from another
+/// device before using it as a file name.
+#[uniffi::export]
+pub fn is_file_blob_id(id: String) -> bool {
+    vulti_core::blob::is_blob_id(&id)
+}
+
+/// Largest file the vault takes, in bytes.
+#[uniffi::export]
+pub fn max_file_size() -> u64 {
+    vulti_core::blob::MAX_FILE as u64
+}
+
+/// Largest blob a device accepts from another, in bytes.
+#[uniffi::export]
+pub fn max_blob_size() -> u64 {
+    vulti_core::blob::MAX_BLOB as u64
 }
 
 impl From<Entry> for vault::Entry {
@@ -151,6 +238,7 @@ impl From<Entry> for vault::Entry {
             created_at: e.created_at,
             updated_at: e.updated_at,
             deleted: e.deleted,
+            file: e.file.map(Into::into),
         }
     }
 }
@@ -167,6 +255,7 @@ impl From<vault::Entry> for Entry {
             created_at: e.created_at,
             updated_at: e.updated_at,
             deleted: e.deleted,
+            file: e.file.map(Into::into),
         }
     }
 }
@@ -439,6 +528,8 @@ impl UnlockedVault {
                 .collect(),
             accepted: got.accepted as u32,
             dropped: got.dropped as u32,
+            blobs: got.blobs,
+            gone_blobs: got.gone_blobs,
         })
     }
 
@@ -498,6 +589,14 @@ pub struct VaultContents {
     pub accepted: u32,
     /// Records dropped as unreadable, forged or not allowed.
     pub dropped: u32,
+    /// Blob ids of the files of live entries: what this device should hold.
+    /// Ask a linked device for the ones that are missing.
+    #[uniffi(default = [])]
+    pub blobs: Vec<String>,
+    /// Blob ids of deleted files that no live entry uses: remove them from
+    /// this device.
+    #[uniffi(default = [])]
+    pub gone_blobs: Vec<String>,
 }
 
 /// Result of `VaultLog.apply`.

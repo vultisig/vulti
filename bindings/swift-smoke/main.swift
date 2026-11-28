@@ -242,4 +242,26 @@ check(rebuilt.count() == 4 && rebuiltKey.uses == 2, "quick store rebuilt: site +
 check(try rebuilt.get(key: rebuiltKey, host: "bank.com") == [Credential(username: "alice", password: "new-pw")],
       "rebuilt quick store serves the merged login")
 check(try rebuilt.get(key: rebuiltKey, host: "mail.example").isEmpty, "deleted site is gone from the quick store")
+
+// A file: sealed into a blob, its entry saved by the unlocked session.
+let fileData = Data("%PDF-1.7 passport".utf8)
+let sealedFile = try sealFile(plaintext: fileData)
+let fileRef = FileRef(label: "passport", name: "passport.pdf", mime: "application/pdf", size: UInt64(fileData.count),
+                      blob: sealedFile.blobId, key: sealedFile.key)
+let fileEntry = Entry(id: "file1", host: "", username: "", password: "", notes: "", quick: false,
+                      createdAt: now, updatedAt: now, deleted: false, file: fileRef)
+macLog.add(sealed: try viaSession.sealEntry(vault: vault, entry: fileEntry))
+let withFile = try viaSession.reconcile(vault: vault, log: macLog, now: now)
+check(withFile.blobs == [sealedFile.blobId] && withFile.goneBlobs.isEmpty, "reconcile lists the blob of a file entry")
+check(fileBlobId(blob: sealedFile.blob) == sealedFile.blobId && isFileBlobId(id: sealedFile.blobId) && !isFileBlobId(id: "../x"),
+      "a blob is named by its hash")
+let stored = withFile.entries.first { $0.id == "file1" }!.file!
+check(try openFile(file: stored, blob: sealedFile.blob) == fileData, "the entry opens its blob")
+check((try? openFile(file: stored, blob: sealedFile.blob.dropLast() + [0])) == nil, "a changed blob does not open")
+var goneEntry = fileEntry
+goneEntry.deleted = true
+goneEntry.updatedAt = now + 1
+macLog.add(sealed: try viaSession.sealEntry(vault: vault, entry: goneEntry))
+check(try viaSession.reconcile(vault: vault, log: macLog, now: now).goneBlobs == [sealedFile.blobId], "a deleted file names its blob")
+check(maxFileSize() == 16 * 1024 * 1024 && maxBlobSize() == maxFileSize() + 40, "size limits")
 print("all checks passed")
