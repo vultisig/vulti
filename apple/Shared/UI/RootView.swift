@@ -201,9 +201,9 @@ struct LockedHome: View {
 
     var body: some View {
         VStack(spacing: 20) {
+            // What Vulti is, near the top while nothing else is showing.
+            if result == nil { Brand().padding(.top, 28) }
             Spacer(minLength: 0)
-            // What Vulti is, while nothing else is showing.
-            if result == nil { Brand() }
             if model.hasMain {
             VStack(spacing: 12) {
                 // Get is what the home screen is for: the biggest field and the filled button.
@@ -271,8 +271,7 @@ struct LockedHome: View {
             }
         }
         .padding()
-        // How Vulti works: opens by itself the first time, then from here.
-        .overlay(alignment: .topTrailing) { HelpButton(topic: .howItWorks).padding(12) }
+        // How Vulti works: opens by itself the first time, then from the (?) by the description.
         .helpOnce(.howItWorks)
         // A tap on empty space ends the search and brings the buttons back.
         .background(Color.clear.contentShape(Rectangle()).onTapGesture {

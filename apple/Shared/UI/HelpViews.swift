@@ -678,16 +678,18 @@ struct VultiMark: View {
     }
 }
 
-/// The home screen's centre: the logo, the name and what Vulti is for.
+/// The top of the home screen: the logo, the name and what Vulti is for,
+/// with How Vulti works beside it.
 struct Brand: View {
     var body: some View {
         VStack(spacing: 10) {
-            VultiMark().frame(width: 64, height: 64)
+            VultiMark().frame(width: 64, height: 64).accessibilityHidden(true)
             Text("VULTI").font(.largeTitle.weight(.bold)).tracking(4).foregroundStyle(Palette.onSurface)
-            Text("A private vault for passwords, files and 2FA codes")
-                .font(.subheadline).foregroundStyle(Palette.onSurfaceVariant).multilineTextAlignment(.center)
+            HStack(spacing: 2) {
+                Text("A private vault for passwords, files and 2FA codes")
+                    .font(.subheadline).foregroundStyle(Palette.onSurfaceVariant).multilineTextAlignment(.center)
+                HelpButton(topic: .howItWorks)
+            }
         }
-        .padding(.bottom, 12)
-        .accessibilityElement(children: .combine)
     }
 }

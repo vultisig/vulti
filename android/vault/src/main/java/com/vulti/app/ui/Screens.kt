@@ -441,20 +441,23 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Act
     HelpOnce(HelpTopic.HowItWorks)
     Box(Modifier.fillMaxSize()) {
         LockedHomeContent(s, hasMain, onWifi, a)
-        HelpButton(HelpTopic.HowItWorks, Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(4.dp))
     }
 }
 
-/** The home screen's centre: the logo, the name and what Vulti is for. */
+/** The top of the home screen: the logo, the name and what Vulti is for, with How Vulti works beside it. */
 @Composable
-private fun Brand() {
+private fun Brand(modifier: Modifier = Modifier) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.padding(bottom = 12.dp).semantics(mergeDescendants = true) {}) {
+        modifier = modifier) {
         VultiMark(Modifier.size(64.dp))
         Text("VULTI", style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = 4.sp),
             color = MaterialTheme.colorScheme.onSurface)
-        Text("A private vault for passwords, files and 2FA codes", style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("A private vault for passwords, files and 2FA codes", style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f, fill = false))
+            HelpButton(HelpTopic.HowItWorks)
+        }
     }
 }
 
@@ -513,12 +516,12 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             Column(
                 Modifier.widthIn(max = 480.dp).verticalScroll(rememberScrollState())
-                    .padding(top = if (showingResult) 72.dp else 120.dp, bottom = 16.dp),
+                    .padding(top = if (showingResult) 72.dp else 28.dp, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 // What Vulti is, while nothing else is showing.
-                if (!showingResult) Brand()
+                if (!showingResult) Brand(Modifier.padding(bottom = 56.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = site,
