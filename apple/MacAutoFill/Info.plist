@@ -41,5 +41,9 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).CredentialProviderViewController</string>
 	</dict>
+	<key>VultiAppGroup</key>
+	<string>$(AppIdentifierPrefix)com.vulti.shared</string>
+	<key>VultiSharedKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)com.vulti.shared</string>
 </dict>
 </plist>

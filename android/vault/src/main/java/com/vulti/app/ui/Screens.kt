@@ -38,6 +38,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -128,6 +132,10 @@ import com.vulti.engine.visibleEntries
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
+import uniffi.vulti_ffi.Totp
+import uniffi.vulti_ffi.parseOtpauth
+import uniffi.vulti_ffi.totpCode
+import uniffi.vulti_ffi.totpFromSecret
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
@@ -276,21 +284,50 @@ private fun VaultNameScreen(a: Actions) = CenteredPage {
     var name by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val go = { if (name.isNotBlank()) a.unlock(name) { error = it } }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Badge(Icons.Lock)
+        Guide("Unlock vault", "Enter your vault name")
+    }
     OutlinedTextField(
         value = name,
         onValueChange = { name = it; error = null },
-        label = { Text("Vault name") },
+        modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth().heightIn(min = 64.dp),
+        textStyle = MaterialTheme.typography.titleMedium,
+        placeholder = { Text("Vault name", style = MaterialTheme.typography.titleMedium) },
+        leadingIcon = { Icon(Icons.Key, contentDescription = null, Modifier.size(24.dp)) },
+        trailingIcon = if (name.isEmpty()) null else {
+            { IconButton(onClick = { name = ""; error = null }) { Icon(Icons.Close, contentDescription = "Clear") } }
+        },
+        colors = OutlinedTextFieldDefaults.colors(
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            errorContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+        ),
+        shape = RoundedCornerShape(32.dp),
         singleLine = true,
         isError = error != null,
         supportingText = error?.let { { Text(it) } },
-        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
             keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
         keyboardActions = KeyboardActions(onGo = { go() }),
     )
-    Primary("Unlock", go, enabled = name.isNotBlank())
-    CancelButton { a.back() }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Primary("Unlock", go, enabled = name.isNotBlank())
+        TextButton(onClick = { a.back() }, modifier = Modifier.width(ButtonWidth).heightIn(min = 48.dp)) {
+            Text("Cancel", style = MaterialTheme.typography.titleSmall)
+        }
+    }
+}
+
+/** A round gold mark at the top of a screen: what the screen is about at a glance. */
+@Composable
+private fun Badge(icon: ImageVector) {
+    Box(Modifier.size(84.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+        contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, Modifier.size(38.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+    }
 }
 
 /** Only on a phone that has no vault at all: with one, every name opens something. */
@@ -541,12 +578,15 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
     var quick by rememberSaveable(key) { mutableStateOf(old?.quick ?: true) }
     var reveal by rememberSaveable(key) { mutableStateOf(false) }
     var error by remember(key) { mutableStateOf<String?>(null) }
+    // The one-time code, if any. Held as its parsed form across recomposition.
+    var totp by remember(key) { mutableStateOf(old?.totp) }
+    var addingCode by remember(key) { mutableStateOf(false) }
     val canSave = site.isNotBlank() && (!locked || password.isNotEmpty())
     val save = {
         if (canSave) {
             error = null
             if (locked) a.saveLocked(site, username, password) { error = it }
-            else a.saveEntry((key as? Screen.Edit)?.id, site, username, password, notes, quick) { error = it }
+            else a.saveEntry((key as? Screen.Edit)?.id, site, username, password, notes, quick, totp) { error = it }
         }
     }
     Scaffold(
@@ -605,10 +645,140 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
                     modifier = Modifier.clip(RoundedCornerShape(12.dp))
                         .selectable(selected = quick, role = Role.Switch) { quick = !quick },
                 )
+                Text("One-time code", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                val code = totp
+                if (code != null) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                        TotpRow(code)
+                    }
+                    TextButton(onClick = { totp = null }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                        Text("Remove code")
+                    }
+                } else {
+                    OutlinedButton(onClick = { addingCode = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Enter setup key")
+                    }
+                }
+            }
+        }
+    }
+    if (addingCode) {
+        TotpKeyDialog(issuer = site, account = username, onDismiss = { addingCode = false }) { t ->
+            totp = t
+            addingCode = false
+            if (site.isBlank() && t.issuer.isNotBlank()) site = t.issuer
+            if (username.isBlank() && t.account.isNotBlank()) username = t.account
+        }
+    }
+}
+
+/**
+ * Enter a one-time-code setup key by hand, or paste an otpauth:// link (what
+ * a site shows under "can't scan?"). Issuer and account default to the entry.
+ */
+@Composable
+private fun TotpKeyDialog(issuer: String, account: String, onDismiss: () -> Unit, onAdd: (Totp) -> Unit) {
+    var key by remember { mutableStateOf("") }
+    var bad by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("One-time code") },
+        text = {
+            OutlinedTextField(
+                value = key, onValueChange = { key = it; bad = false },
+                label = { Text("Setup key or otpauth:// link") },
+                isError = bad, supportingText = if (bad) ({ Text("That isn't a valid setup key.") }) else null,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val t = parseTotp(key, issuer, account)
+                if (t != null) onAdd(t) else bad = true
+            }, enabled = key.isNotBlank()) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** A full otpauth:// link, or a bare base32 setup key (issuer/account fall back to the entry's). */
+private fun parseTotp(text: String, issuer: String, account: String): Totp? {
+    val t = text.trim()
+    return try {
+        if (t.startsWith("otpauth://", ignoreCase = true)) parseOtpauth(t)
+        else totpFromSecret(t, issuer.trim(), account.trim())
+    } catch (e: Exception) {
+        null
+    }
+}
+
+/**
+ * A live one-time code: grouped digits, a countdown ring that rolls the code
+ * over each period, and a copy button. Shows an error if the secret is bad.
+ */
+@Composable
+private fun TotpRow(totp: Totp, a: Actions? = null) {
+    var code by remember(totp) { mutableStateOf("") }
+    var remaining by remember(totp) { mutableStateOf(0u) }
+    var period by remember(totp) { mutableStateOf(30u) }
+    var failed by remember(totp) { mutableStateOf(false) }
+    LaunchedEffect(totp) {
+        while (true) {
+            try {
+                val c = totpCode(totp, System.currentTimeMillis().toULong() / 1000u)
+                code = c.code; remaining = c.secondsRemaining.toUInt(); period = c.period; failed = false
+            } catch (e: Exception) {
+                failed = true
+            }
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("One-time code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(2.dp))
+            if (failed) {
+                Text("Invalid code", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
+            } else {
+                SelectionContainer {
+                    Text(grouped(code), style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace)
+                }
+            }
+        }
+        if (!failed) {
+            CountdownRing(remaining, period)
+            if (a != null) {
+                Spacer(Modifier.width(4.dp))
+                IconButton(onClick = { a.copy(code, true) }, enabled = code.isNotEmpty()) {
+                    Icon(Icons.Copy, contentDescription = "Copy code")
+                }
             }
         }
     }
 }
+
+/** A shrinking ring with the seconds left, red in the last five seconds. */
+@Composable
+private fun CountdownRing(remaining: UInt, period: UInt) {
+    val frac = if (period == 0u) 0f else remaining.toFloat() / period.toFloat()
+    val color = if (remaining <= 5u) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    val track = MaterialTheme.colorScheme.outlineVariant
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(32.dp)) {
+        Canvas(Modifier.size(28.dp)) {
+            val stroke = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+            drawArc(track, -90f, 360f, false, style = stroke)
+            drawArc(color, -90f, 360f * frac, false, style = stroke)
+        }
+        Text("$remaining", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** "123 456" / "1234 5678"; left as-is for other lengths. */
+private fun grouped(s: String): String =
+    if (s.length == 6 || s.length == 8) "${s.substring(0, s.length / 2)} ${s.substring(s.length / 2)}" else s
 
 // ------------------------------------------------------------- vault list
 
@@ -938,10 +1108,17 @@ private fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: A
                 Spacer(Modifier.width(16.dp))
                 Text(e.host.ifEmpty { dash }, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             }
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                ValueRow("Username", e.username, secret = false, a)
-                HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
-                ValueRow("Password", e.password, secret = true, a)
+            if (!(e.username.isEmpty() && e.password.isEmpty())) {
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    ValueRow("Username", e.username, secret = false, a)
+                    HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
+                    ValueRow("Password", e.password, secret = true, a)
+                }
+            }
+            e.totp?.let { code ->
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    TotpRow(code, a)
+                }
             }
             if (e.notes.isNotEmpty()) {
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {

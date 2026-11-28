@@ -40,6 +40,19 @@ struct Guide: View {
     }
 }
 
+/// A round gold mark at the top of a screen: what the screen is about at a glance.
+struct Badge: View {
+    let systemImage: String
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 34, weight: .semibold))
+            .foregroundStyle(Palette.onPrimaryContainer)
+            .frame(width: 84, height: 84)
+            .background(Palette.primaryContainer, in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
 struct Hint: View {
     let text: String
     init(_ text: String) { self.text = text }
@@ -292,5 +305,42 @@ struct SecondaryStyle: ButtonStyle {
             .overlay(Capsule().strokeBorder(Palette.outline, lineWidth: filled ? 0 : 1))
             .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
             .contentShape(Capsule())
+    }
+}
+
+/// The big rounded entry field: Get's site search and the vault name.
+struct CapsuleField: View {
+    let icon: String
+    let prompt: String
+    @Binding var text: String
+    var focused: FocusState<Bool>.Binding
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.title3)
+                .foregroundStyle(Palette.onSurfaceVariant)
+            TextField(prompt, text: $text)
+                .textFieldStyle(.plain)
+                .font(.title3)
+                .plainEntry()
+                .focused(focused)
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(Palette.onSurfaceVariant)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear")
+            }
+        }
+        .padding(.horizontal, 18)
+        .frame(height: 60)
+        .background(Palette.surfaceContainerHigh, in: Capsule())
+        .overlay(Capsule().strokeBorder(focused.wrappedValue ? Palette.primary : Palette.outlineVariant,
+                                        lineWidth: focused.wrappedValue ? 2 : 1))
+        .contentShape(Capsule())
+        .onTapGesture { focused.wrappedValue = true }
     }
 }

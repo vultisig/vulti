@@ -135,6 +135,7 @@ impl State {
                     updated_at: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
                     deleted: false,
                     file: None,
+                    totp: None,
                 };
                 // Full tier: sealed to the vault key and added to the vault
                 // log. It syncs as ciphertext and is merged at the next

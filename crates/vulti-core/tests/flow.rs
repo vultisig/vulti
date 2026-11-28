@@ -37,6 +37,7 @@ fn entry(host: &str) -> Entry {
         updated_at: 1_800_000_000,
         deleted: false,
         file: None,
+        totp: None,
     }
 }
 
@@ -199,11 +200,11 @@ fn key_share_round_trips_through_storage() {
 }
 
 fn found(site: &str, u: &str, p: &str) -> vulti_core::quick::Found {
-    vulti_core::quick::Found { site: site.into(), username: u.into(), password: p.into() }
+    vulti_core::quick::Found { site: site.into(), username: u.into(), password: p.into(), totp: None }
 }
 
 fn cred(u: &str, p: &str) -> Credential {
-    Credential { username: u.into(), password: p.into() }
+    Credential { username: u.into(), password: p.into(), totp: None }
 }
 
 #[test]
@@ -218,6 +219,33 @@ fn quick_lookup_returns_only_the_asked_site() {
     // Subdomains resolve to the registrable domain; lookalikes do not.
     assert_eq!(store.get(&device, "Login.Bank.com.").unwrap(), Some(vec![cred("alice", "pw1")]));
     assert_eq!(store.get(&device, "bank.com.evil.net").unwrap(), None);
+}
+
+#[test]
+fn quick_tier_carries_one_time_codes_including_standalone() {
+    use vulti_core::totp::Totp;
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let totp = Totp::from_secret("GEZDGNBVGY3TQOJQ", "Westpac", "jo").unwrap();
+    // A login that also has a code, and a standalone code (empty password).
+    let login = Entry { totp: Some(totp.clone()), ..entry("westpac.com.au") };
+    let standalone = Entry {
+        id: "s1".into(),
+        username: String::new(),
+        password: String::new(),
+        totp: Some(totp.clone()),
+        ..entry("standalone.example")
+    };
+    let store = QuickStore::rebuild(&device, &[login, standalone], 0, &mut OsRng).unwrap();
+
+    // The login carries its code into the locked tier.
+    let got = store.get(&device, "westpac.com.au").unwrap().unwrap();
+    assert_eq!(got[0].totp, Some(totp.clone()));
+    // The standalone code survives rebuild despite its empty password.
+    let solo = store.get(&device, "standalone.example").unwrap().unwrap();
+    assert!(solo[0].password.is_empty());
+    assert_eq!(solo[0].totp, Some(totp.clone()));
+    // A bare-name lookup carries it too.
+    assert_eq!(store.find(&device, "westpac").unwrap()[0].totp, Some(totp));
 }
 
 #[test]

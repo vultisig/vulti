@@ -5,6 +5,7 @@
 //! * [`vault`] — full tier: vault key hierarchy and sealed entries.
 //! * [`quick`] — quick tier: single-device blind lookups, one site per approval.
 //! * [`sync`] — the vault log: add-only sync while locked, merge on unlock.
+//! * [`totp`] — time-based one-time codes carried as an entry field.
 //! * [`pairing`] — device identities, QR handshake, encrypted sessions.
 //! * [`blob`] — files: encrypted blobs named by their hash.
 //! * [`vaults`] — blind vault slots: several vaults on one device, none listed.
@@ -20,6 +21,7 @@ pub mod quick;
 pub mod seal;
 pub mod sharing;
 pub mod sync;
+pub mod totp;
 pub mod unlock;
 pub mod vault;
 pub mod vaults;

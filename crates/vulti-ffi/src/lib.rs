@@ -60,7 +60,7 @@ impl From<vulti_core::Error> for VultiError {
         use vulti_core::Error as E;
         let reason = e.to_string();
         match e {
-            E::Malformed | E::BadPoint => Self::Malformed { reason },
+            E::Malformed | E::BadPoint | E::BadOtpauth => Self::Malformed { reason },
             E::NotEnoughDevices { .. } => Self::NotEnoughDevices,
             E::BadDealing(device) | E::BadShare(device) | E::BadPartial(device) | E::Missing(device) => {
                 Self::BadPeer { device, reason }
@@ -108,6 +108,118 @@ fn parse_shares(shares: HashMap<u8, Vec<u8>>) -> Result<BTreeMap<u8, Scalar>> {
 pub struct Credential {
     pub username: String,
     pub password: String,
+    /// A one-time code, carried into the quick tier so a locked device can
+    /// show the live code next to the login.
+    #[uniffi(default = None)]
+    pub totp: Option<Totp>,
+}
+
+/// The HMAC hash a one-time code uses. SHA-1 is near-universal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum TotpAlgorithm {
+    Sha1,
+    Sha256,
+    Sha512,
+}
+
+impl From<TotpAlgorithm> for vulti_core::totp::Algorithm {
+    fn from(a: TotpAlgorithm) -> Self {
+        match a {
+            TotpAlgorithm::Sha1 => Self::Sha1,
+            TotpAlgorithm::Sha256 => Self::Sha256,
+            TotpAlgorithm::Sha512 => Self::Sha512,
+        }
+    }
+}
+
+impl From<vulti_core::totp::Algorithm> for TotpAlgorithm {
+    fn from(a: vulti_core::totp::Algorithm) -> Self {
+        match a {
+            vulti_core::totp::Algorithm::Sha1 => Self::Sha1,
+            vulti_core::totp::Algorithm::Sha256 => Self::Sha256,
+            vulti_core::totp::Algorithm::Sha512 => Self::Sha512,
+        }
+    }
+}
+
+/// A time-based one-time code attached to an entry: the secret and its
+/// parameters. Build one from a scanned QR with `parse_otpauth` or from a
+/// typed setup key with `totp_from_secret`, then read live codes with
+/// `totp_code`.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Totp {
+    /// The shared secret, base32.
+    pub secret: String,
+    /// Who the code is for, e.g. "Westpac". May be empty.
+    pub issuer: String,
+    /// The specific account, e.g. an email or username. May be empty.
+    pub account: String,
+    /// Digits in the code, 6 to 8.
+    pub digits: u8,
+    /// Seconds per step.
+    pub period: u32,
+    pub algorithm: TotpAlgorithm,
+}
+
+impl From<Totp> for vulti_core::totp::Totp {
+    fn from(t: Totp) -> Self {
+        Self {
+            secret: t.secret,
+            issuer: t.issuer,
+            account: t.account,
+            digits: t.digits,
+            period: t.period,
+            algorithm: t.algorithm.into(),
+        }
+    }
+}
+
+impl From<vulti_core::totp::Totp> for Totp {
+    fn from(t: vulti_core::totp::Totp) -> Self {
+        Self {
+            secret: t.secret,
+            issuer: t.issuer,
+            account: t.account,
+            digits: t.digits,
+            period: t.period,
+            algorithm: t.algorithm.into(),
+        }
+    }
+}
+
+/// The live code and its countdown, from `totp_code`.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct TotpCode {
+    /// The current code, zero-padded to the entry's digit count.
+    pub code: String,
+    /// Seconds per step, for drawing the countdown.
+    pub period: u32,
+    /// Whole seconds until the code rolls over (1..=period).
+    pub seconds_remaining: u32,
+}
+
+/// Parse a scanned `otpauth://totp/...` QR into a code generator. Rejects
+/// HOTP URIs and anything without a valid base32 secret.
+#[uniffi::export]
+pub fn parse_otpauth(uri: String) -> Result<Totp> {
+    Ok(vulti_core::totp::parse_otpauth(&uri)?.into())
+}
+
+/// Build a generator from a hand-typed base32 setup key (spaces, lowercase
+/// and padding are tolerated), with the usual 6-digit / 30-second defaults.
+#[uniffi::export]
+pub fn totp_from_secret(secret: String, issuer: String, account: String) -> Result<Totp> {
+    Ok(vulti_core::totp::Totp::from_secret(&secret, &issuer, &account)?.into())
+}
+
+/// The code for `totp` at `unix_seconds`. Call it each second to drive a live
+/// display with a countdown.
+#[uniffi::export]
+pub fn totp_code(totp: Totp, unix_seconds: u64) -> Result<TotpCode> {
+    let core: vulti_core::totp::Totp = totp.into();
+    let (code, seconds_remaining) = core.code_at(unix_seconds)?;
+    let period = if core.period == 0 { 30 } else { core.period };
+    Ok(TotpCode { code, period, seconds_remaining })
 }
 
 /// One result of `QuickStore.find`: a login and the site it is for.
@@ -116,6 +228,8 @@ pub struct FoundLogin {
     pub site: String,
     pub username: String,
     pub password: String,
+    #[uniffi(default = None)]
+    pub totp: Option<Totp>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -142,6 +256,10 @@ pub struct Entry {
     /// the deletion marker when deleting.
     #[uniffi(default = None)]
     pub file: Option<FileRef>,
+    /// A one-time code attached to this entry: shown under a login's password,
+    /// or on its own as a standalone code entry (empty password).
+    #[uniffi(default = None)]
+    pub totp: Option<Totp>,
 }
 
 /// What a file entry says about its file.
@@ -239,6 +357,7 @@ impl From<Entry> for vault::Entry {
             updated_at: e.updated_at,
             deleted: e.deleted,
             file: e.file.map(Into::into),
+            totp: e.totp.map(Into::into),
         }
     }
 }
@@ -256,6 +375,7 @@ impl From<vault::Entry> for Entry {
             updated_at: e.updated_at,
             deleted: e.deleted,
             file: e.file.map(Into::into),
+            totp: e.totp.map(Into::into),
         }
     }
 }
@@ -540,6 +660,7 @@ impl UnlockedVault {
                         updated_at: now.max(old.map_or(0, |e| e.updated_at + 1)),
                         deleted: false,
                         file: None,
+                        totp: w.totp.clone().map(Into::into),
                     });
                 }
             }
@@ -555,6 +676,7 @@ impl UnlockedVault {
                     updated_at: now.max(e.updated_at + 1),
                     deleted: true,
                     file: e.file.clone(),
+                    totp: None,
                 });
             }
             if writes.is_empty() {
@@ -729,6 +851,7 @@ pub fn decoy_entry(state: DecoyState) -> Result<Entry> {
         updated_at: state.updated_at,
         deleted: false,
         file: None,
+        totp: None,
     })
 }
 
@@ -854,7 +977,10 @@ impl DeviceKey for Adapter<'_> {
 }
 
 fn creds_in(creds: Vec<Credential>) -> Vec<vault::Credential> {
-    creds.into_iter().map(|c| vault::Credential { username: c.username, password: c.password }).collect()
+    creds
+        .into_iter()
+        .map(|c| vault::Credential { username: c.username, password: c.password, totp: c.totp.map(Into::into) })
+        .collect()
 }
 
 /// This device's quick store. Never synced: it only works with this
@@ -913,7 +1039,10 @@ impl QuickStore {
         // biometric prompt.
         let snapshot = self.lock().clone();
         let found = snapshot.get(&Adapter(key.as_ref()), &host)?.unwrap_or_default();
-        Ok(found.into_iter().map(|c| Credential { username: c.username, password: c.password }).collect())
+        Ok(found
+            .into_iter()
+            .map(|c| Credential { username: c.username, password: c.password, totp: c.totp.map(Into::into) })
+            .collect())
     }
 
     /// For what a person types on the locked home screen: a host
@@ -925,7 +1054,7 @@ impl QuickStore {
         let found = snapshot.find(&Adapter(key.as_ref()), &query)?;
         Ok(found
             .into_iter()
-            .map(|c| FoundLogin { site: c.site, username: c.username, password: c.password })
+            .map(|c| FoundLogin { site: c.site, username: c.username, password: c.password, totp: c.totp.map(Into::into) })
             .collect())
     }
 
@@ -937,7 +1066,11 @@ impl QuickStore {
     /// Add a login, or update the password if the username exists. Two key
     /// operations (host slot and name slot) under one approval.
     pub fn upsert(&self, key: Arc<dyn DeviceKeyProvider>, host: String, credential: Credential) -> Result<()> {
-        let cred = vault::Credential { username: credential.username, password: credential.password };
+        let cred = vault::Credential {
+            username: credential.username,
+            password: credential.password,
+            totp: credential.totp.map(Into::into),
+        };
         Ok(self.lock().upsert(&Adapter(key.as_ref()), &host, cred, &mut OsRng)?)
     }
 

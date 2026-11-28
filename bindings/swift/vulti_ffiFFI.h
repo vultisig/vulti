@@ -804,6 +804,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_normalize_vault_name(RustBuffer name, RustCa
 RustBuffer uniffi_vulti_ffi_fn_func_open_file(RustBuffer file, RustBuffer blob, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PARSE_OTPAUTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PARSE_OTPAUTH
+RustBuffer uniffi_vulti_ffi_fn_func_parse_otpauth(RustBuffer uri, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_QR_WITH_VAULT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_QR_WITH_VAULT
 RustBuffer uniffi_vulti_ffi_fn_func_qr_with_vault(RustBuffer qr, RustBuffer vault_name, RustCallStatus *_Nonnull out_status
@@ -832,6 +837,16 @@ RustBuffer uniffi_vulti_ffi_fn_func_seal_file(RustBuffer plaintext, RustCallStat
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SPLIT_QR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SPLIT_QR
 RustBuffer uniffi_vulti_ffi_fn_func_split_qr(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TOTP_CODE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TOTP_CODE
+RustBuffer uniffi_vulti_ffi_fn_func_totp_code(RustBuffer totp, uint64_t unix_seconds, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TOTP_FROM_SECRET
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TOTP_FROM_SECRET
+RustBuffer uniffi_vulti_ffi_fn_func_totp_from_secret(RustBuffer secret, RustBuffer issuer, RustBuffer account, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_VULTI_FFI_RUSTBUFFER_ALLOC
@@ -1160,6 +1175,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_open_file(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PARSE_OTPAUTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PARSE_OTPAUTH
+uint16_t uniffi_vulti_ffi_checksum_func_parse_otpauth(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_QR_WITH_VAULT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_QR_WITH_VAULT
 uint16_t uniffi_vulti_ffi_checksum_func_qr_with_vault(void
@@ -1193,6 +1214,18 @@ uint16_t uniffi_vulti_ffi_checksum_func_seal_file(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SPLIT_QR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SPLIT_QR
 uint16_t uniffi_vulti_ffi_checksum_func_split_qr(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_CODE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_CODE
+uint16_t uniffi_vulti_ffi_checksum_func_totp_code(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_FROM_SECRET
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_FROM_SECRET
+uint16_t uniffi_vulti_ffi_checksum_func_totp_from_secret(void
     
 );
 #endif

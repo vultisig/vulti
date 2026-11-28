@@ -68,7 +68,7 @@ actor QuickTier {
         try propose(entry)
         let s = load()
         try s.upsert(key: key.provider(grant), host: host,
-                     credential: Credential(username: entry.username, password: entry.password))
+                     credential: Credential(username: entry.username, password: entry.password, totp: entry.totp))
         try save(s)
     }
 
