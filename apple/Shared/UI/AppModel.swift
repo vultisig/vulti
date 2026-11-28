@@ -143,12 +143,15 @@ final class AppModel: ObservableObject {
         let grant = try await auth.authenticate(reason: reason)
         let store = self.store
         do {
-            return try await Task.detached {
+            let found = try await Task.detached {
                 let provider = key.provider(grant)
                 store.migrateLegacy(key: provider)
                 let slot = try store.slot(name: name, key: provider)
                 return (grant, slot, try store.load(slot, name: name))
             }.value
+            // Moving an earlier vault into its slot makes it the main vault.
+            hasMain = store.hasMain
+            return found
         } catch {
             grant.invalidate()
             throw error
