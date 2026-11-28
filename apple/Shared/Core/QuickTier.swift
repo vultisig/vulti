@@ -28,8 +28,16 @@ actor QuickTier {
     }
 
     /// Every store a lookup searches: this device's own, then the shared one.
-    private func loadAll() -> [QuickStore] {
-        [load()] + (sharedURL.flatMap { FileManager.default.fileExists(atPath: $0.path) ? [load($0)] : nil } ?? [])
+    private func loadAll() -> [QuickStore] { loadTagged().map(\.store) }
+
+    /// The same, each with whether it is the shared one.
+    private func loadTagged() -> [(store: QuickStore, shared: Bool)] {
+        [(load(), false)] + (sharedURL.flatMap { FileManager.default.fileExists(atPath: $0.path) ? [(load($0), true)] : nil } ?? [])
+    }
+
+    /// Results from the shared store say so: a locked Edit of one goes to the owner.
+    private func tagged(_ find: (QuickStore) throws -> [FoundLogin]) rethrows -> [FoundLogin] {
+        try loadTagged().flatMap { s in try find(s.store).map { var f = $0; f.shared = s.shared; return f } }
     }
 
     private func save(_ s: QuickStore, to at: URL? = nil) throws {
@@ -71,7 +79,7 @@ actor QuickTier {
         let grant = try await auth.authenticate(reason: "Get \(host)")
         defer { grant.invalidate() }
         let k = key.provider(grant)
-        let found = try loadAll().flatMap { try $0.find(key: k, query: host) }
+        let found = try tagged { try $0.find(key: k, query: host) }
         throttle?.record(found: !found.isEmpty)
         return found
     }
@@ -102,7 +110,7 @@ actor QuickTier {
             }
         }
         let k = key.provider(grant)
-        let found = try loadAll().flatMap { try $0.findWithFiles(key: k, query: query) }
+        let found = try tagged { try $0.findWithFiles(key: k, query: query) }
         throttle?.record(found: !found.isEmpty)
         return found
     }
@@ -139,10 +147,12 @@ actor QuickTier {
     /// The locked Add flow: one user check, then the login goes into this
     /// device's quick store (so Get finds it here at once) and into the main
     /// vault's inbox as a proposal. The same in the app and in the AutoFill
-    /// extension. A device with no vault of its own but shared logins adds
-    /// to those: the owner gets it.
-    func lockedAdd(_ entry: Entry, main: SharedContainer) async throws {
-        if main.vault() == nil, main.member.vault() != nil {
+    /// extension. `toShared`: into the logins someone shared with this
+    /// device (the owner gets it) instead of its own vault; nil: its own
+    /// vault when it has one, otherwise the shared logins. Add's "Save to"
+    /// sets it, and a locked Edit of a shared login passes true.
+    func lockedAdd(_ entry: Entry, main: SharedContainer, toShared: Bool? = nil) async throws {
+        if toShared ?? (main.vault() == nil), main.member.vault() != nil {
             let member = main.member
             try await lockedAdd(entry, shared: true) { try member.addProposal($0) }
         } else {

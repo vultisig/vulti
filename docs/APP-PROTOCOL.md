@@ -269,8 +269,9 @@ The vault's **owner** (the person with the three devices) marks logins as
 shared and names **members**: other people's phones, or other accounts on
 the owner's Mac. A member's device gets the shared logins, builds its own
 quick store from them under its own device key, and can then Get them (and
-Fill) and Add new ones. A member never has a key share: it cannot unlock,
-list, edit or delete, and it never sees a login that is not shared.
+Fill), propose changes to them and Add new ones. A member never has a key
+share: it cannot unlock, list or delete, and it never sees a login that is
+not shared.
 
 ### State
 
@@ -335,11 +336,19 @@ A device is a member exactly when it has a membership. Then:
 
 - **Get and Fill** search the device's own quick store and the shared one,
   under the same one approval.
-- **Add** goes to the device's own main vault when it has one. A member
-  with no vault of its own adds for the owner: `Vault.sealEntry` with the
-  shared vault, queued in the inbox (marked with the shared vault), and
-  upserted into the shared quick store. Those saves are delivered to the
-  owner as described below and removed from the inbox once delivered.
+- A Get result from the shared quick store has `FoundLogin.shared` set (the
+  app sets it; the core returns false).
+- A **save for the owner** is `Vault.sealEntry` with the shared vault,
+  queued in the inbox (marked with the shared vault), and upserted into the
+  shared quick store. Those saves are delivered to the owner as described
+  below and removed from the inbox once delivered. A save goes to the owner
+  when it is:
+  - a locked **Edit** of a shared result (`editOf` set, as on any locked
+    device);
+  - an **Add** with "Save to" set to the shared logins, on a device with a
+    vault of its own;
+  - any Add on a member with no vault of its own.
+  Otherwise Add and Edit go to the device's own main vault as usual.
 - A device with a vault of its own can become a member, and a member can
   set up or join a vault, keeping what is shared. One of the shared vault's
   own devices (its identity is in the vault's roster) is refused by the
@@ -350,10 +359,15 @@ A device is a member exactly when it has a membership. Then:
 ### The owner taking in a member's saves
 
 For each delivered save (the bytes of `Vault.sealEntry`, at most 65536
-bytes): `VaultLog.add` it and, unless `state.all`, add
-`acceptedEntryId(save)` to `state.ids` and save the state; then reconcile.
-A save for a new login becomes an entry and is shared at once. A save that
-would change an existing login is a pending save like any other.
+bytes), first `UnlockedVault.memberSaveAllowed(save, contents.entries,
+state)`: false drops it. That is a save that does not open, or one whose
+login (site and `editOf`, or else username) is an existing login that is
+not shared (always true while `state.all`). A member never sees such a
+login, so only a forged save names one. For each save that is kept:
+`VaultLog.add` it and, unless `state.all`, add `acceptedEntryId(save)` to
+`state.ids` and save the state; then reconcile. A save for a new login
+becomes an entry and is shared at once. A save that would change a shared
+login is a pending save like any other.
 
 ### Phones: the `share` session
 

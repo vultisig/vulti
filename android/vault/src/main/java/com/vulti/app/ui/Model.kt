@@ -91,7 +91,8 @@ interface Actions {
     fun openAddLocked(site: String)
     /** Locked Edit of a Get result: username, password and notes, held for approval at the next unlock. */
     fun editLocked(login: FoundLogin)
-    fun saveLocked(site: String, username: String, password: String, notes: String, error: (String) -> Unit)
+    /** [toShared]: Add's "Save to" choice; null where there is none. */
+    fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?, error: (String) -> Unit)
 
     fun openDetail(id: String)
     fun openEdit(id: String?)

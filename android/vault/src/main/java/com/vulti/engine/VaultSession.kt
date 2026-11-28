@@ -390,15 +390,19 @@ class VaultSession(
     /**
      * "The owner taking in a member's saves": each one into the log and,
      * unless `all`, its accepted id into `ids`; then one reconcile. A new
-     * login becomes an entry that is shared at once; a change to an existing
-     * one is a pending save. A save the log refuses, or one over
-     * [MAX_SHARE_SAVE] bytes, is not taken.
+     * login becomes an entry that is shared at once; a change to a shared
+     * login is a pending save. A save the log refuses, one over
+     * [MAX_SHARE_SAVE] bytes, or one that would change a login that is not
+     * shared ([UnlockedVault.memberSaveAllowed]) is not taken.
      */
     fun takeIn(saves: List<ByteArray>): Boolean {
         if (saves.isEmpty()) return false
         return mutate {
+            val now = contents
+            val state = sharedState()
             val added = saves.take(MAX_SHARE_SAVES).filter { s ->
-                s.size <= MAX_SHARE_SAVE && try { log.add(s); true } catch (e: VultiException) { false }
+                s.size <= MAX_SHARE_SAVE && unlocked.memberSaveAllowed(s, now.entries, state) &&
+                    try { log.add(s); true } catch (e: VultiException) { false }
             }
             if (added.isNotEmpty()) saveShared { s ->
                 if (s.all) null else (s.ids + added.map { acceptedEntryId(it) }).distinct().let { ids -> if (ids == s.ids) null else s.copy(ids = ids) }

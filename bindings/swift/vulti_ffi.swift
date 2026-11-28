@@ -2551,6 +2551,15 @@ public protocol UnlockedVaultProtocol: AnyObject, Sendable {
     func createDecoy(share: KeyShare) throws  -> Vault
     
     /**
+     * Whether the owner takes in one of a member's saves (APP-PROTOCOL.md
+     * "The owner taking in a member's saves"): a new login, or a change to
+     * a login that is shared. A save that would change a login that is not
+     * shared, or one that does not open, is dropped. `entries`: the vault's
+     * entries now (`VaultContents.entries`).
+     */
+    func memberSaveAllowed(sealed: Data, entries: [Entry], shared: SharedState)  -> Bool
+    
+    /**
      * Call on the DECOY vault's session (from `open_decoy`), with the decoy
      * vault and its log: makes the decoy hold exactly `wanted` (the real
      * vault's entries chosen for it), adding, updating and deleting as
@@ -2660,6 +2669,25 @@ open func createDecoy(share: KeyShare)throws  -> Vault  {
     uniffi_vulti_ffi_fn_method_unlockedvault_create_decoy(
             self.uniffiCloneHandle(),
         FfiConverterTypeKeyShare_lower(share),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Whether the owner takes in one of a member's saves (APP-PROTOCOL.md
+     * "The owner taking in a member's saves"): a new login, or a change to
+     * a login that is shared. A save that would change a login that is not
+     * shared, or one that does not open, is dropped. `entries`: the vault's
+     * entries now (`VaultContents.entries`).
+     */
+open func memberSaveAllowed(sealed: Data, entries: [Entry], shared: SharedState) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_unlockedvault_member_save_allowed(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(sealed),
+        FfiConverterSequenceTypeEntry.lower(entries),
+        FfiConverterTypeSharedState_lower(shared),uniffiCallStatus
     )
 })
 }
@@ -4072,6 +4100,12 @@ public struct FoundLogin: Equatable, Hashable {
      * The login's notes.
      */
     public var notes: String
+    /**
+     * From the logins someone shared with this device, not its own vault:
+     * set by the app, which knows which store it searched. A locked Edit of
+     * a shared login goes to the owner.
+     */
+    public var shared: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -4083,13 +4117,19 @@ public struct FoundLogin: Equatable, Hashable {
          */file: String? = nil, 
         /**
          * The login's notes.
-         */notes: String = "") {
+         */notes: String = "", 
+        /**
+         * From the logins someone shared with this device, not its own vault:
+         * set by the app, which knows which store it searched. A locked Edit of
+         * a shared login goes to the owner.
+         */shared: Bool = false) {
         self.site = site
         self.username = username
         self.password = password
         self.totp = totp
         self.file = file
         self.notes = notes
+        self.shared = shared
     }
 
     
@@ -4113,7 +4153,8 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
                 password: FfiConverterString.read(from: &buf), 
                 totp: FfiConverterOptionTypeTotp.read(from: &buf), 
                 file: FfiConverterOptionString.read(from: &buf), 
-                notes: FfiConverterString.read(from: &buf)
+                notes: FfiConverterString.read(from: &buf), 
+                shared: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -4124,6 +4165,7 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
         FfiConverterOptionTypeTotp.write(value.totp, into: &buf)
         FfiConverterOptionString.write(value.file, into: &buf)
         FfiConverterString.write(value.notes, into: &buf)
+        FfiConverterBool.write(value.shared, into: &buf)
     }
 }
 
@@ -7287,6 +7329,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy() != 12240) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_member_save_allowed() != 49446) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() != 35701) {

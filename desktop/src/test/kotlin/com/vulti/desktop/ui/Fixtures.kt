@@ -191,7 +191,7 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun get(site: String) = note("get:$site")
     override fun openAddLocked(site: String) = note("openAddLocked:$site")
     override fun editLocked(login: FoundLogin) = note("editLocked")
-    override fun saveLocked(site: String, username: String, password: String, notes: String) = note("saveLocked:$site")
+    override fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?) = note("saveLocked:$site")
     override fun useOffer(offer: SharedFolder.Offer) = note("useOffer")
     override fun putOffOffer(offer: SharedFolder.Offer) = note("putOffOffer")
     override fun leaveSharing() = note("leaveSharing")
