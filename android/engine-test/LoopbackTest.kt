@@ -216,7 +216,7 @@ class LocalNet {
     }
 }
 
-val fast = EngineConfig(helloTimeoutMs = 5_000, pingMs = 300, deadMs = 1_200, bindAddress = InetAddress.getLoopbackAddress(), autoYieldMs = 300)
+val fast = EngineConfig(helloTimeoutMs = 5_000, pingMs = 300, deadMs = 1_200, bindAddress = InetAddress.getLoopbackAddress(), autoYieldMs = 300, autoRetryMs = 500)
 
 /** One phone: identity, store, engine, a scripted user, quick tier. */
 class Device(val name: String, net: LocalNet, windowMs: Long = 2_000) {
@@ -2562,6 +2562,8 @@ fun autoSyncTest(net: LocalNet) {
     check(c.quick.lookup("locked.example").map { it.password } == listOf("l0cked") && run { c.biometrics(); c.quick.lookup("kept.example").size == 1 },
         "auto: and finds everything the vault holds, its own locked save included")
     // An older package (seq not above the last used) is deleted unopened.
+    // C stops syncing meanwhile, so a real new package cannot replace the planted one.
+    c.auto.stop()
     val stale = sealDevicePackage(c.key.publicKey, DevicePackage(vaultMark(c.store.main!!), 5u, emptyList()))
     c.store.devicePackage = stale
     c.biometrics()
@@ -2570,6 +2572,7 @@ fun autoSyncTest(net: LocalNet) {
     c.store.devicePackage = alien
     c.biometrics()
     check(c.quick.lookup("kept.example").size == 1 && c.store.devicePackage == null, "auto: a package for another vault's mark is dropped, the store kept")
+    c.auto.start()
 
     // ---- two unlocked devices auto-link (the lower id connects) ----
     a.link!!.bye()
@@ -2607,6 +2610,18 @@ fun autoSyncTest(net: LocalNet) {
     check(eventually { a.entries().any { it.host == "member.example" } && m.store.inboxCount == 0 },
         "auto: M's locked save reaches the owner with no scan, and leaves M's inbox")
     check(m.approvals == 3, "auto: M was never asked for anything by automatic sync (${m.approvals} approvals, all its own Gets and Adds)")
+
+    // ---- a guest the host turns away during a QR session tries again ----
+    m.biometrics()
+    m.quick.saveLocked("retry.example", "r", "r3try")
+    // A hosts a QR session; so, for the test, do the other hosts: automatic guests are closed before the offer.
+    listOf(a, b, c).forEach { it.auto.paused = true }
+    m.auto.stop(); m.auto.start()
+    Thread.sleep(800)
+    check(m.store.inboxCount == 1, "auto: while A shows a QR, M is turned away and keeps its save")
+    listOf(a, b, c).forEach { it.auto.paused = false }
+    check(eventually { a.entries().any { it.host == "retry.example" } && m.store.inboxCount == 0 },
+        "auto: M tries again once A's QR session ends, with no new appearance, and its save arrives")
 
     // ---- a stranger (unpinned) is refused ----
     val s = Device("Stranger", net)

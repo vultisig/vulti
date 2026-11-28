@@ -171,6 +171,17 @@ class AutoSync(
 
     private fun lost(name: String) { synchronized(lock) { seen.remove(name) } }
 
+    /** Sees [inst] again after `config.autoRetryMs`, unless it went away or the role changed meanwhile. */
+    private fun retryLater(inst: SyncInstance, gen: Int) {
+        thread(name = "vulti-auto-retry", isDaemon = true) {
+            Thread.sleep(config.autoRetryMs)
+            synchronized(lock) {
+                if (!running || gen != generation || !seen.remove(inst.name)) return@thread
+            }
+            found(inst)
+        }
+    }
+
     private fun claim(id: Int, token: Any): Boolean = linked.putIfAbsent(id, token) == null
 
     private fun peerName(state: VaultState?, id: Int): String = state?.names?.get(id)?.takeIf { it.isNotBlank() } ?: roleName(id)
@@ -526,7 +537,15 @@ class AutoSync(
             if (gen != generation) return
             c.setReadTimeout(config.helloTimeoutMs)
             var offer: JsonObject
-            do { offer = c.receive() } while (offer.type != "offer" && offer.type != "error")
+            try {
+                do { offer = c.receive() } while (offer.type != "offer" && offer.type != "error")
+            } catch (e: Exception) {
+                // Closed before any offer: the host is busy with a QR session
+                // (it refuses automatic guests meanwhile). Try again shortly,
+                // while the instance is still there.
+                retryLater(inst, gen)
+                return
+            }
             val qr = offer["qr"] as? String ?: return
             val info = try { readOffer(qr) } catch (_: VultiException) { return }
             if (info.purpose != SessionPurpose.SYNC) return

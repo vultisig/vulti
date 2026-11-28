@@ -134,6 +134,12 @@ class EngineConfig(
      * connects itself.
      */
     val autoYieldMs: Long = 3_000,
+    /**
+     * Automatic sync: a guest whose host closed before sending its offer
+     * (busy with a QR session) tries that host again after this long, for
+     * as long as the host stays visible.
+     */
+    val autoRetryMs: Long = 5_000,
 )
 
 /** A scanned QR: the offer part, the vault it is for, and whether it starts a setup or an unlock. */
