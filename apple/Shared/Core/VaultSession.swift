@@ -3,6 +3,13 @@
 // so they never interleave and "did my log change?" is well defined.
 import Foundation
 
+/// Mac: where an unlocked vault's packages for other accounts go.
+struct ShareContext: Sendable {
+    let folder: SharedFolder
+    /// "Shared by": this account's name.
+    let from: String
+}
+
 actor VaultSession {
     nonisolated let stored: StoredVault
     nonisolated let unlocked: UnlockedVault
@@ -82,6 +89,132 @@ actor VaultSession {
     /// "Show in decoy" for one entry.
     func setDecoy(_ id: String, _ on: Bool) throws {
         if let record = try DecoyOps.toggled(contents, id: id, on: on) { try save(record) }
+    }
+
+    // MARK: sharing (docs/APP-PROTOCOL.md "Sharing")
+
+    /// Mac: the shared folder for "mac" members, and the account name the
+    /// packages there show. nil elsewhere.
+    private var sharing: ShareContext?
+    /// What was last written for each Mac member this session (so each is
+    /// written once per unlock, then only when it changed).
+    private var macWritten: [String: [String]] = [:]
+    private var folderTakenIn = false
+    /// The last package `seq`: every package is newer than the one before.
+    private var lastSeq: UInt64 = 0
+
+    func setSharing(_ c: ShareContext?) { sharing = c }
+
+    /// Saves the state after `change`; a vault that never shared gets one.
+    private func changeShared(_ change: (inout SharedState) -> Void) throws {
+        var s = ShareOps.state(contents)
+        change(&s)
+        try save(ShareOps.record(s))
+    }
+
+    /// Share / Stop sharing for one entry.
+    func setShared(_ id: String, _ on: Bool) throws {
+        try changeShared { $0 = ShareOps.marked($0, id: id, on: on) }
+    }
+
+    /// Share all logins.
+    func setShareAll(_ on: Bool) throws {
+        guard ShareOps.state(contents).all != on else { return }
+        try changeShared { $0.all = on }
+    }
+
+    /// Adds a member (a phone with the same identity, or the same Mac
+    /// account, is replaced) and returns it as saved.
+    @discardableResult func addMember(_ m: SharedMember) throws -> SharedMember {
+        try changeShared { $0 = ShareOps.adding($0, m) }
+        keepShares()
+        return m
+    }
+
+    /// Remove: a Mac account's package goes and its `.removed` file says so.
+    func removeMember(_ id: String) throws {
+        guard let m = ShareOps.state(contents).members.first(where: { $0.id == id }) else { return }
+        try changeShared { $0.members.removeAll { $0.id == id } }
+        macWritten[id] = nil
+        if m.kind == "mac", let folder = sharing?.folder {
+            folder.removeMember(m.uid, mark: ShareOps.mark(try stored.vault.toBytes()))
+        }
+    }
+
+    /// A member's saves (docs/APP-PROTOCOL.md "The owner taking in a
+    /// member's saves"): each joins the log and, unless everything is
+    /// shared, its accepted id is marked as shared; then one reconcile.
+    func takeIn(_ saves: [Data]) throws {
+        let saves = saves.filter { !$0.isEmpty && $0.count <= ShareOps.maxSave }
+        guard !saves.isEmpty else { return }
+        var state = ShareOps.state(contents)
+        try mutate { unlocked, stored, store in
+            saves.forEach { stored.log.add(sealed: $0) }
+            guard !state.all else { return try VaultOps.reconcile(unlocked, stored, store: store) }
+            for save in saves {
+                let id = acceptedEntryId(sealed: save)
+                if !state.ids.contains(id) { state.ids.append(id) }
+            }
+            return try VaultOps.save(try ShareOps.record(state), unlocked, stored, store: store)
+        }
+    }
+
+    /// The sealed package for `member` from what this vault holds now.
+    /// `after`: the `seq` the member says it holds; the package is newer
+    /// than that too, so an unlock within the same second still counts.
+    func sharePackage(for member: SharedMember, from: String, after: UInt64 = 0) throws -> Data {
+        let seq = max(VaultOps.now(), lastSeq + 1, after + 1)
+        lastSeq = seq
+        return try ShareOps.package(contents, vault: stored.vault, roster: stored.roster, member: member,
+                                    from: from, seq: seq)
+    }
+
+    /// Mac: after every change, and once at unlock, each Mac member's
+    /// package is written if its logins or the member list changed (always
+    /// once per unlock), and any `.removed` for it goes; an account that
+    /// is no longer a member (removed on another device too) gets its
+    /// `.removed`. The first run also takes in the shared inbox.
+    func keepShares() {
+        guard reconciled, let ctx = sharing else { return }
+        do {
+            if !folderTakenIn {
+                folderTakenIn = true
+                try takeInFolder()
+            }
+            let mark = ShareOps.mark(try stored.vault.toBytes())
+            let state = ShareOps.state(contents)
+            let macs = state.members.filter { $0.kind == "mac" }
+            let logins = ShareOps.logins(contents)
+            let what = logins.map { "\($0.id) \($0.host) \($0.username) \($0.password) \(String(describing: $0.totp))" }
+                + state.members.map { "member \($0.id)" }
+            for m in macs {
+                if macWritten[m.id] != what + [Wire.b64(m.key)] {
+                    try ctx.folder.writePackage(try sharePackage(for: m, from: ctx.from), member: m.uid, mark: mark)
+                    macWritten[m.id] = what + [Wire.b64(m.key)]
+                } else {
+                    ctx.folder.clearRemoved(member: m.uid, mark: mark)
+                }
+            }
+            for uid in ctx.folder.packaged(mark: mark) where !macs.contains(where: { $0.uid == uid }) {
+                ctx.folder.removeMember(uid, mark: mark)
+            }
+        } catch {
+            Log.net("share: \(error)")
+        }
+    }
+
+    /// Mac, at unlock and when the app comes to the front: every save in
+    /// `inbox/<mark>/` owned by a current Mac member is taken in, then
+    /// deleted. Returns how many.
+    @discardableResult func takeInFolder() throws -> Int {
+        guard reconciled, let ctx = sharing else { return 0 }
+        let uids = Set(ShareOps.state(contents).members.filter { $0.kind == "mac" }.map(\.uid))
+        guard !uids.isEmpty else { return 0 }
+        let files = ctx.folder.inbox(mark: ShareOps.mark(try stored.vault.toBytes()), from: uids)
+        guard !files.isEmpty else { return 0 }
+        try takeIn(files.map(\.save))
+        files.forEach { ctx.folder.remove($0.url) }
+        return files.count
     }
 
     @discardableResult func save(_ entry: Entry) throws -> VaultContents {

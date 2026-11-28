@@ -650,7 +650,7 @@ impl UnlockedVault {
             // The decoy vault's own decoy record (what makes it look like any
             // vault) is not a copy of anything and is left alone.
             let mut have = self.0.reconcile(&vault.0, &mut log, now, &mut OsRng)?.entries;
-            have.retain(|e| e.id != DECOY_ENTRY_ID);
+            have.retain(|e| e.id != DECOY_ENTRY_ID && e.id != SHARED_ENTRY_ID);
             let mut writes: Vec<vault::Entry> = Vec::new();
             for w in wanted.iter().filter(|w| !w.deleted && w.file.is_none()) {
                 let old = have.iter().find(|e| e.id == w.id);
@@ -734,8 +734,21 @@ impl UnlockedVault {
                 updated_at: e.updated_at,
             })
         });
+        // So is the sharing record.
+        let shared = got.entries.iter().position(|e| e.id == SHARED_ENTRY_ID).map(|i| got.entries.remove(i));
+        let shared = shared.and_then(|e| {
+            let note: SharedNote = serde_json::from_str(&e.notes).ok()?;
+            Some(SharedState {
+                all: note.all,
+                ids: note.ids,
+                members: note.members.into_iter().map(SharedMember::from).collect(),
+                created_at: e.created_at,
+                updated_at: e.updated_at,
+            })
+        });
         Ok(VaultContents {
             decoy,
+            shared,
             entries: got.entries.into_iter().map(Entry::from).collect(),
             pending: got
                 .pending
@@ -864,6 +877,326 @@ pub fn decoy_entry(state: DecoyState) -> Result<Entry> {
     })
 }
 
+// ------------------------------------------------------------------ sharing
+
+const SHARED_ENTRY_ID: &str = "vulti-shared";
+/// Largest share package before sealing. Keeps a package inside one
+/// protocol frame after it has been sealed and base64-encoded twice.
+const MAX_SHARE_PACKAGE: usize = 384 * 1024;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SharedNote {
+    #[serde(default)]
+    all: bool,
+    #[serde(default)]
+    ids: Vec<String>,
+    #[serde(default)]
+    members: Vec<MemberNote>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct MemberNote {
+    id: String,
+    name: String,
+    kind: String,
+    #[serde(with = "hex_bytes")]
+    key: Vec<u8>,
+    #[serde(with = "hex_bytes", default)]
+    identity: Vec<u8>,
+    #[serde(default)]
+    uid: u32,
+    #[serde(default)]
+    added_at: u64,
+    #[serde(default)]
+    last_seen: u64,
+    #[serde(default)]
+    synced: String,
+    #[serde(default)]
+    sent: String,
+    #[serde(default)]
+    sent_seq: u64,
+}
+
+/// Someone the vault's logins are shared with: one device (a phone) or one
+/// account on the owner's Mac.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SharedMember {
+    /// Random, 32 hex characters. Chosen when the member is added.
+    pub id: String,
+    /// What to show: the phone's device name, or the Mac account's name.
+    pub name: String,
+    /// "phone" or "mac".
+    pub kind: String,
+    /// The member's device key, public half (X9.63): packages are sealed to it.
+    pub key: Vec<u8>,
+    /// A phone's identity key (X9.63), pinned for later sessions. Empty for
+    /// a Mac account.
+    pub identity: Vec<u8>,
+    /// A Mac account's numeric user id. 0 for a phone.
+    pub uid: u32,
+    pub added_at: u64,
+    /// Unix seconds when this member's device last took a package from one
+    /// of the owner's devices. 0 = never.
+    #[uniffi(default = 0)]
+    pub last_seen: u64,
+    /// `shared_digest` of the logins the member's device is known to hold.
+    /// Empty = it has nothing yet. The member is up to date exactly when
+    /// this equals the current `shared_digest`.
+    #[uniffi(default = "")]
+    pub synced: String,
+    /// Mac accounts only: `shared_digest` of the package last written for
+    /// this member, and that package's `seq`.
+    #[uniffi(default = "")]
+    pub sent: String,
+    #[uniffi(default = 0)]
+    pub sent_seq: u64,
+}
+
+impl From<MemberNote> for SharedMember {
+    fn from(m: MemberNote) -> Self {
+        Self {
+            id: m.id,
+            name: m.name,
+            kind: m.kind,
+            key: m.key,
+            identity: m.identity,
+            uid: m.uid,
+            added_at: m.added_at,
+            last_seen: m.last_seen,
+            synced: m.synced,
+            sent: m.sent,
+            sent_seq: m.sent_seq,
+        }
+    }
+}
+
+impl From<SharedMember> for MemberNote {
+    fn from(m: SharedMember) -> Self {
+        Self {
+            id: m.id,
+            name: m.name,
+            kind: m.kind,
+            key: m.key,
+            identity: m.identity,
+            uid: m.uid,
+            added_at: m.added_at,
+            last_seen: m.last_seen,
+            synced: m.synced,
+            sent: m.sent,
+            sent_seq: m.sent_seq,
+        }
+    }
+}
+
+/// What a vault shares and with whom. Kept inside the vault (as a record
+/// the apps never see as an entry), so it syncs between the owner's devices.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SharedState {
+    /// Share every login, now and later, whatever `ids` says.
+    pub all: bool,
+    /// Ids of the entries marked as shared. May name entries that do not
+    /// exist (deleted, or a member's save that has not been accepted yet).
+    pub ids: Vec<String>,
+    pub members: Vec<SharedMember>,
+    pub created_at: u64,
+    pub updated_at: u64,
+}
+
+/// The record that stores `state` in the vault. Save it like any edited
+/// entry (seal with a newer `updated_at`, add, reconcile).
+#[uniffi::export]
+pub fn shared_entry(state: SharedState) -> Result<Entry> {
+    let notes = serde_json::to_string(&SharedNote {
+        all: state.all,
+        ids: state.ids,
+        members: state.members.into_iter().map(MemberNote::from).collect(),
+    })
+    .map_err(|e| VultiError::Malformed { reason: e.to_string() })?;
+    Ok(Entry {
+        id: SHARED_ENTRY_ID.to_owned(),
+        host: String::new(),
+        username: String::new(),
+        password: String::new(),
+        notes,
+        quick: false,
+        created_at: state.created_at,
+        updated_at: state.updated_at,
+        deleted: false,
+        file: None,
+        totp: None,
+    })
+}
+
+/// The logins that go to members: every login when `state.all`, otherwise
+/// those in `state.ids`. Never a file, and never an entry with neither a
+/// password nor a one-time code. Sorted by id. Every platform must use this.
+#[uniffi::export]
+pub fn shared_logins(state: SharedState, entries: Vec<Entry>) -> Vec<Entry> {
+    let ids: std::collections::BTreeSet<&str> = state.ids.iter().map(String::as_str).collect();
+    let mut out: Vec<Entry> = entries
+        .into_iter()
+        .filter(|e| !e.deleted && e.file.is_none() && (!e.password.is_empty() || e.totp.is_some()))
+        .filter(|e| state.all || ids.contains(e.id.as_str()))
+        .collect();
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out
+}
+
+/// A fingerprint of exactly what members are given: it changes when a
+/// shared login is added, removed or changed, and at no other time. Compare
+/// it with `SharedMember.synced` to say whether a member is up to date.
+/// 64 lowercase hex characters.
+#[uniffi::export]
+pub fn shared_digest(state: SharedState, entries: Vec<Entry>) -> String {
+    let mut parts: Vec<Vec<u8>> = Vec::new();
+    for e in shared_logins(state, entries) {
+        parts.push(e.id.into_bytes());
+        parts.push(e.host.into_bytes());
+        parts.push(e.username.into_bytes());
+        parts.push(e.password.into_bytes());
+        let totp = e.totp.map(|t| serde_json::to_vec(&vulti_core::totp::Totp::from(t)).unwrap_or_default());
+        parts.push(totp.unwrap_or_default());
+    }
+    vulti_core::share::digest(&parts)
+}
+
+/// The id an entry will have if `sealed` (a login a member or a locked
+/// device saved with `Vault.seal_entry`) is accepted as a new entry. Add it
+/// to `SharedState.ids` when taking in a member's save, so the login is
+/// shared as soon as it exists.
+#[uniffi::export]
+pub fn accepted_entry_id(sealed: Vec<u8>) -> String {
+    vulti_core::sync::accepted_entry_id(&sealed)
+}
+
+/// What a member receives: enough to look the shared logins up and to save
+/// new ones, and nothing that can unlock.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SharePackage {
+    /// `Vault.to_bytes()` of the owner's vault: public. The member seals
+    /// its own saves with it.
+    pub vault: Vec<u8>,
+    /// Identity keys (X9.63) of the owner's three devices, by device id. A
+    /// phone member pins them for later `share` sessions.
+    pub roster: HashMap<u8, Vec<u8>>,
+    /// What to show as "Shared by": the owner's device or account name.
+    pub from: String,
+    /// The receiving member's id.
+    pub member: String,
+    /// Unix seconds when the package was made. A member ignores a package
+    /// that is not newer than the one it has.
+    pub seq: u64,
+    /// The shared logins: `id`, `host`, `username`, `password` and `totp`
+    /// are carried; everything else is blank, `quick` is true.
+    pub logins: Vec<Entry>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct PackageNote {
+    v: u8,
+    #[serde(with = "hex_bytes")]
+    vault: Vec<u8>,
+    roster: BTreeMap<u8, String>,
+    from: String,
+    member: String,
+    seq: u64,
+    logins: Vec<LoginNote>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct LoginNote {
+    id: String,
+    host: String,
+    username: String,
+    password: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    totp: Option<vulti_core::totp::Totp>,
+}
+
+fn hex_of(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn unhex(text: &str) -> Result<Vec<u8>> {
+    let bad = || VultiError::Malformed { reason: "bad hex".into() };
+    if text.len() % 2 != 0 || !text.is_ascii() {
+        return Err(bad());
+    }
+    (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).map_err(|_| bad())).collect()
+}
+
+/// Seal a package to a member's device key (`SharedMember.key`). Fails if
+/// the package is too large to send in one piece.
+#[uniffi::export]
+pub fn seal_share_package(member_key: Vec<u8>, package: SharePackage) -> Result<Vec<u8>> {
+    let recipient = PublicKey::from_sec1_bytes(&member_key)
+        .map_err(|_| VultiError::Malformed { reason: "bad member key".into() })?;
+    let note = PackageNote {
+        v: 1,
+        vault: package.vault,
+        roster: package.roster.iter().map(|(id, key)| (*id, hex_of(key))).collect(),
+        from: package.from,
+        member: package.member,
+        seq: package.seq,
+        logins: package
+            .logins
+            .into_iter()
+            .map(|e| LoginNote {
+                id: e.id,
+                host: e.host,
+                username: e.username,
+                password: e.password,
+                totp: e.totp.map(Into::into),
+            })
+            .collect(),
+    };
+    let plain = to_blob(&note)?;
+    if plain.len() > MAX_SHARE_PACKAGE {
+        return Err(VultiError::Other { reason: "too many shared logins".into() });
+    }
+    Ok(vulti_core::share::seal_to_device(&recipient, &plain, &mut OsRng)?)
+}
+
+/// Open a package sealed to this device's key. One device-key operation,
+/// so call it under a user check. `own_key` is that key's public half, as
+/// the member gave it when it joined.
+#[uniffi::export]
+pub fn open_share_package(key: Arc<dyn DeviceKeyProvider>, own_key: Vec<u8>, sealed: Vec<u8>) -> Result<SharePackage> {
+    let own = PublicKey::from_sec1_bytes(&own_key)
+        .map_err(|_| VultiError::Malformed { reason: "bad member key".into() })?;
+    let plain = vulti_core::share::open_with_device(&Adapter(key.as_ref()), &own, &sealed)?;
+    let note: PackageNote = from_blob(&plain)?;
+    if note.v != 1 {
+        return Err(VultiError::Malformed { reason: "unknown share package".into() });
+    }
+    // The vault must parse: the member seals its saves with it.
+    let _: vault::VaultPublic = from_blob(&note.vault)?;
+    Ok(SharePackage {
+        vault: note.vault,
+        roster: note.roster.iter().map(|(id, key)| Ok((*id, unhex(key)?))).collect::<Result<_>>()?,
+        from: note.from,
+        member: note.member,
+        seq: note.seq,
+        logins: note
+            .logins
+            .into_iter()
+            .map(|l| Entry {
+                id: l.id,
+                host: l.host,
+                username: l.username,
+                password: l.password,
+                notes: String::new(),
+                quick: true,
+                created_at: note.seq,
+                updated_at: note.seq,
+                deleted: false,
+                file: None,
+                totp: l.totp.map(Into::into),
+            })
+            .collect(),
+    })
+}
+
 /// Result of `UnlockedVault.reconcile`.
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct VaultContents {
@@ -879,6 +1212,10 @@ pub struct VaultContents {
     /// vault that has no decoy yet, and always in the decoy vault itself.
     #[uniffi(default = None)]
     pub decoy: Option<DecoyState>,
+    /// What this vault shares and with whom. `None` until something is
+    /// shared for the first time.
+    #[uniffi(default = None)]
+    pub shared: Option<SharedState>,
     /// Blob ids of the files of live entries: what this device should hold.
     /// Ask a linked device for the ones that are missing.
     #[uniffi(default = [])]
@@ -1145,6 +1482,8 @@ pub enum SessionPurpose {
     Unlock,
     /// Replace a lost device.
     Reshare,
+    /// Hand shared logins to someone else's device, or refresh them.
+    Share,
 }
 
 impl From<SessionPurpose> for pairing::Purpose {
@@ -1153,6 +1492,7 @@ impl From<SessionPurpose> for pairing::Purpose {
             SessionPurpose::Pair => Self::Pair,
             SessionPurpose::Unlock => Self::Unlock,
             SessionPurpose::Reshare => Self::Reshare,
+            SessionPurpose::Share => Self::Share,
         }
     }
 }
@@ -1163,6 +1503,7 @@ impl From<pairing::Purpose> for SessionPurpose {
             pairing::Purpose::Pair => Self::Pair,
             pairing::Purpose::Unlock => Self::Unlock,
             pairing::Purpose::Reshare => Self::Reshare,
+            pairing::Purpose::Share => Self::Share,
         }
     }
 }

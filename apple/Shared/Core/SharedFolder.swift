@@ -1,0 +1,366 @@
+// Other accounts on the owner's Mac (docs/APP-PROTOCOL.md "Mac accounts:
+// the shared folder"): everything goes through /Users/Shared/Vulti, which
+// any account can write. So who owns a file is the only thing trusted
+// about it: a file is used only if it is a regular file (not a link), at
+// most 1 MiB, and owned by the account it must come from.
+//
+//   people/<uid>.json             card, owned by <uid>
+//   shares/<uid>/<mark>.bin       package for account <uid>, owned by the owner
+//   shares/<uid>/<mark>.removed   empty: <uid> was removed, owned by the owner
+//   inbox/<mark>/<random>.bin     one save, owned by a member account
+import CryptoKit
+import Darwin
+import Foundation
+
+/// Who owns a file. The system's answer (`lstat`/`fstat`) in the apps; a
+/// test stands in other accounts, since everything it writes is its own.
+protocol FileOwners: Sendable {
+    /// The owner of `url`, given what the system reports for it.
+    func owner(of url: URL, reported: UInt32) -> UInt32
+    /// This account (`uid`) just created or replaced `url`.
+    func created(_ url: URL, by uid: UInt32)
+}
+
+struct SystemOwners: FileOwners {
+    func owner(of url: URL, reported: UInt32) -> UInt32 { reported }
+    func created(_ url: URL, by uid: UInt32) {}
+}
+
+struct SharedFolder: Sendable {
+    static let maxFile = 1 << 20
+    static let defaultRoot = URL(fileURLWithPath: "/Users/Shared/Vulti", isDirectory: true)
+
+    let root: URL
+    /// This account's user id.
+    let uid: UInt32
+    let owners: FileOwners
+    /// An account's full name, from the system (never from a file).
+    let accountName: @Sendable (UInt32) -> String?
+
+    init(root: URL = SharedFolder.defaultRoot, uid: UInt32 = getuid(), owners: FileOwners = SystemOwners(),
+         accountName: @escaping @Sendable (UInt32) -> String? = SharedFolder.systemName) {
+        self.root = root
+        self.uid = uid
+        self.owners = owners
+        self.accountName = accountName
+    }
+
+    /// The account's full name, or its short name.
+    static func systemName(_ uid: UInt32) -> String? {
+        guard let pw = getpwuid(uid) else { return nil }
+        if let g = pw.pointee.pw_gecos, let full = String(validatingUTF8: g)?.split(separator: ",").first,
+           !full.trimmingCharacters(in: .whitespaces).isEmpty {
+            return String(full)
+        }
+        return pw.pointee.pw_name.flatMap { String(validatingUTF8: $0) }
+    }
+
+    var people: URL { root.appendingPathComponent("people", isDirectory: true) }
+    func shares(_ uid: UInt32) -> URL { root.appendingPathComponent("shares/\(uid)", isDirectory: true) }
+    func inbox(_ mark: String) -> URL { root.appendingPathComponent("inbox/\(mark)", isDirectory: true) }
+    func card(_ uid: UInt32) -> URL { people.appendingPathComponent("\(uid).json") }
+    func package(_ uid: UInt32, _ mark: String) -> URL { shares(uid).appendingPathComponent("\(mark).bin") }
+    func removedFile(_ uid: UInt32, _ mark: String) -> URL { shares(uid).appendingPathComponent("\(mark).removed") }
+
+    static func isMark(_ s: String) -> Bool { s.count == 16 && s.allSatisfy { "0123456789abcdef".contains($0) } }
+
+    // MARK: reading
+
+    /// A file's owner and bytes, if it is a regular file (not a link) of at
+    /// most 1 MiB. The checks are made on the opened file, so it cannot be
+    /// swapped in between.
+    func readAny(_ url: URL) -> (owner: UInt32, data: Data)? {
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var st = stat()
+        guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG,
+              st.st_size >= 0, st.st_size <= Self.maxFile else { return nil }
+        var data = Data()
+        var buf = [UInt8](repeating: 0, count: 65536)
+        while true {
+            let n = Darwin.read(fd, &buf, buf.count)
+            if n < 0 { return nil }
+            if n == 0 { break }
+            data.append(buf, count: n)
+            if data.count > Self.maxFile { return nil }
+        }
+        return (owners.owner(of: url, reported: st.st_uid), data)
+    }
+
+    /// The bytes of `url` if it may be used as coming from account `from`.
+    func read(_ url: URL, from: UInt32) -> Data? {
+        guard let r = readAny(url), r.owner == from else { return nil }
+        return r.data
+    }
+
+    private func names(_ dir: URL) -> [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+    }
+
+    // MARK: writing
+
+    /// Creates the folders down to `dir` (each 0777, set after creating it).
+    /// Refuses anything on the way that is not a real folder, a link to one
+    /// included.
+    private func makeDirs(_ dir: URL) throws {
+        let rel = dir.standardizedFileURL.path.dropFirst(root.standardizedFileURL.path.count)
+        var paths = [root]
+        var at = root
+        for part in rel.split(separator: "/") {
+            at = at.appendingPathComponent(String(part), isDirectory: true)
+            paths.append(at)
+        }
+        let parent = root.deletingLastPathComponent()
+        if !FileManager.default.fileExists(atPath: parent.path) {
+            try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        }
+        for p in paths {
+            var st = stat()
+            if lstat(p.path, &st) == 0 {
+                guard (st.st_mode & S_IFMT) == S_IFDIR else { throw StorageError(message: "Not a folder: \(p.path)") }
+                continue
+            }
+            let made = mkdir(p.path, 0o777) == 0
+            if !made && errno != EEXIST { throw StorageError(message: "Cannot create \(p.path)") }
+            if lstat(p.path, &st) != 0 || (st.st_mode & S_IFMT) != S_IFDIR { throw StorageError(message: "Not a folder: \(p.path)") }
+            // Ours if our mkdir made it (the umask took bits off); one another
+            // account made in the meantime is left as it is.
+            if made { chmod(p.path, 0o777); owners.created(p, by: uid) }
+        }
+    }
+
+    /// Writes `data` as `url` (mode 0644, no data protection): a new file
+    /// next to it, then renamed over it.
+    func write(_ data: Data, to url: URL) throws {
+        let dir = url.deletingLastPathComponent()
+        try makeDirs(dir)
+        let tmp = dir.appendingPathComponent(".\(url.lastPathComponent).\(Wire.hex(Wire.random(8))).tmp")
+        let fd = open(tmp.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)
+        guard fd >= 0 else { throw StorageError(message: "Cannot write \(url.lastPathComponent)") }
+        let ok = data.withUnsafeBytes { raw -> Bool in
+            var off = 0
+            while off < raw.count {
+                let n = Darwin.write(fd, raw.baseAddress! + off, raw.count - off)
+                if n <= 0 { return false }
+                off += n
+            }
+            return true
+        }
+        fchmod(fd, 0o644)
+        close(fd)
+        guard ok, rename(tmp.path, url.path) == 0 else {
+            unlink(tmp.path)
+            throw StorageError(message: "Cannot write \(url.lastPathComponent)")
+        }
+        owners.created(url, by: uid)
+    }
+
+    func remove(_ url: URL) { unlink(url.path) }
+
+    // MARK: cards
+
+    struct Card: Equatable, Sendable, Identifiable {
+        let uid: UInt32
+        let name: String
+        /// The account's device key, public half (X9.63).
+        let key: Data
+        var id: UInt32 { uid }
+    }
+
+    /// This account's card, written at launch while it has no vault of its
+    /// own (rewritten only when it changed).
+    func writeCard(name: String, key: Data) throws {
+        let j: JSON = ["v": 1, "uid": uid, "name": name, "key": Wire.b64(key)]
+        if let have = read(card(uid), from: uid), let old = try? Wire.parse(have),
+           old["name"] as? String == name, old["key"] as? String == Wire.b64(key),
+           (old["uid"] as? NSNumber)?.uint32Value == uid { return }
+        try write(try Wire.json(j), to: card(uid))
+    }
+
+    func removeCard() {
+        if read(card(uid), from: uid) != nil { remove(card(uid)) }
+    }
+
+    /// Every other account's valid card.
+    func cards() -> [Card] {
+        names(people).compactMap { file -> Card? in
+            guard file.hasSuffix(".json"), let id = UInt32(file.dropLast(5)), String(id) + ".json" == file,
+                  id != uid, let d = read(card(id), from: id), let j = try? Wire.parse(d),
+                  (j["v"] as? NSNumber)?.intValue == 1, (j["uid"] as? NSNumber)?.uint32Value == id,
+                  let name = (j["name"] as? String).flatMap(DeviceNames.clean),
+                  let key = try? j.bytes("key"), ShareOps.isDeviceKey(key) else { return nil }
+            return Card(uid: id, name: name, key: key)
+        }
+        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    // MARK: owner
+
+    /// The package for account `member`; any `.removed` there goes.
+    func writePackage(_ sealed: Data, member: UInt32, mark: String) throws {
+        try write(sealed, to: package(member, mark))
+        clearRemoved(member: member, mark: mark)
+    }
+
+    func clearRemoved(member: UInt32, mark: String) {
+        let r = removedFile(member, mark)
+        if read(r, from: uid) != nil { remove(r) }
+    }
+
+    /// `member` was removed: its package goes and the `.removed` file says so.
+    func removeMember(_ member: UInt32, mark: String) {
+        let p = package(member, mark)
+        if read(p, from: uid) != nil { remove(p) }
+        do { try write(Data(), to: removedFile(member, mark)) } catch { Log.net("share: \(error)") }
+    }
+
+    /// Accounts this account has a package of `mark` for.
+    func packaged(mark: String) -> [UInt32] {
+        names(root.appendingPathComponent("shares", isDirectory: true)).compactMap { name -> UInt32? in
+            guard let id = UInt32(name), String(id) == name, read(package(id, mark), from: uid) != nil else { return nil }
+            return id
+        }
+    }
+
+    /// The saves in `inbox/<mark>/` owned by one of `members`.
+    func inbox(mark: String, from members: Set<UInt32>) -> [(url: URL, save: Data)] {
+        let dir = inbox(mark)
+        return names(dir).filter { $0.hasSuffix(".bin") && !$0.hasPrefix(".") }.sorted().compactMap { name in
+            let url = dir.appendingPathComponent(name)
+            guard let r = readAny(url), members.contains(r.owner), !r.data.isEmpty,
+                  r.data.count <= ShareOps.maxSave else { return nil }
+            return (url, r.data)
+        }
+    }
+
+    // MARK: member account
+
+    /// A package in `shares/<own uid>/` from another account.
+    struct Offer: Equatable, Sendable, Identifiable {
+        /// The account that owns the file.
+        let owner: UInt32
+        /// That account's name, from the system.
+        let ownerName: String
+        let mark: String
+        var id: String { "\(owner)/\(mark)" }
+    }
+
+    func offers() -> [Offer] {
+        names(shares(uid)).compactMap { name -> Offer? in
+            guard name.hasSuffix(".bin") else { return nil }
+            let mark = String(name.dropLast(4))
+            guard Self.isMark(mark), let r = readAny(package(uid, mark)), r.owner != uid, !r.data.isEmpty
+            else { return nil }
+            return Offer(owner: r.owner, ownerName: accountName(r.owner) ?? "Another account", mark: mark)
+        }
+    }
+
+    /// The package from `owner`, if there is one that counts.
+    func package(mark: String, owner: UInt32) -> Data? { read(package(uid, mark), from: owner) }
+
+    /// The owner removed this account.
+    func isRemoved(mark: String, owner: UInt32) -> Bool { read(removedFile(uid, mark), from: owner) != nil }
+
+    /// One save for the owner, in `inbox/<mark>/`.
+    func deliver(_ save: Data, mark: String) throws {
+        guard Self.isMark(mark) else { throw StorageError(message: "Bad vault mark") }
+        try write(save, to: inbox(mark).appendingPathComponent("\(Wire.hex(Wire.random(16))).bin"))
+    }
+}
+
+/// A Mac account that is a member (or may become one): the folder side of
+/// docs/APP-PROTOCOL.md "Member account (Mac)".
+final class MacMember: @unchecked Sendable {
+    let folder: SharedFolder
+    let main: SharedContainer
+    private let lock = NSLock()
+    /// SHA-256 of the package last opened, so the next Get opens it again
+    /// only when it changed.
+    private var seen: Data?
+
+    init(folder: SharedFolder, main: SharedContainer) {
+        self.folder = folder
+        self.main = main
+    }
+
+    /// At launch and when the app comes to the front: the card is written
+    /// while the account has no vault of its own, and removed once it has.
+    func publishCard(name: String, key: Data) {
+        if main.vault() != nil && main.membership() == nil { folder.removeCard(); return }
+        do { try folder.writeCard(name: name, key: key) } catch { Log.net("share: card: \(error)") }
+    }
+
+    /// What may be offered: only while not a member and with no vault of
+    /// its own.
+    func offers() -> [SharedFolder.Offer] {
+        guard main.membership() == nil, main.vault() == nil else { return [] }
+        return folder.offers()
+    }
+
+    /// Use: under one approval, open the package and accept it, pinning the
+    /// file's owner.
+    func use(_ offer: SharedFolder.Offer, key: DeviceKeyProvider, ownKey: Data, quick: QuickTier,
+             grant: AuthGrant) async throws -> Membership {
+        guard main.membership() == nil, main.vault() == nil else { throw ShareError.ownVault }
+        guard let sealed = folder.package(mark: offer.mark, owner: offer.owner) else { throw ShareError.removed }
+        let p = try openSharePackage(key: key, ownKey: ownKey, sealed: sealed)
+        guard ShareOps.mark(p.vault) == offer.mark,
+              let a = try MemberOps.check(p, current: nil, ownKey: ownKey, owner: offer.owner) else {
+            throw ProtocolError.mismatch("share package")
+        }
+        try await MemberOps.accept(a, main: main, quick: quick, grant: grant)
+        lock.withLock { seen = Data(SHA256.hash(data: sealed)) }
+        return a.membership
+    }
+
+    /// A `.removed` file from the owner: the account leaves. True if it did.
+    func leaveIfRemoved() -> Bool {
+        guard let m = main.membership(), let owner = m.owner, folder.isRemoved(mark: m.mark, owner: owner) else { return false }
+        leave()
+        return true
+    }
+
+    func leave() {
+        main.leave()
+        lock.withLock { seen = nil }
+    }
+
+    /// For a Get: the owner's package, if it changed since it was last
+    /// opened, is opened under the Get's check (`key`) and replaces the
+    /// quick store before the lookup. A missing package changes nothing.
+    func refresh(key: DeviceKeyProvider) throws -> QuickRefresh? {
+        guard let m = main.membership(), let owner = m.owner,
+              let sealed = folder.package(mark: m.mark, owner: owner) else { return nil }
+        let hash = Data(SHA256.hash(data: sealed))
+        if lock.withLock({ seen == hash }) { return nil }
+        let p = try openSharePackage(key: key, ownKey: m.key, sealed: sealed)
+        guard ShareOps.mark(p.vault) == m.mark, let a = try MemberOps.check(p, current: m, ownKey: m.key, owner: owner) else {
+            lock.withLock { seen = hash }
+            return nil
+        }
+        let main = self.main
+        return QuickRefresh(entries: a.entries) { [weak self] in
+            try MemberOps.commit(a, main: main)
+            self?.lock.withLock { self?.seen = hash }
+        }
+    }
+
+    /// Every Add also goes to `inbox/<mark>/`; once there it has been
+    /// delivered and leaves this account's own inbox. Returns how many.
+    @discardableResult func deliver() -> Int {
+        guard let m = main.membership(), m.owner != nil else { return 0 }
+        var sent: [URL] = []
+        for item in main.queuedSaves(limit: Int.max) {
+            do {
+                try folder.deliver(item.save, mark: m.mark)
+                sent.append(item.url)
+            } catch {
+                Log.net("share: deliver: \(error)")
+                break
+            }
+        }
+        main.removeItems(sent)
+        return sent.count
+    }
+}

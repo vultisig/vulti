@@ -1,0 +1,163 @@
+// The `share` session (docs/APP-PROTOCOL.md "Phones: the `share` session"):
+// the owner's unlocked device hosts a QR that is exactly
+// `SessionInitiator(.share).qr()`; another person's phone scans it to join,
+// to get the current shared logins, and to deliver its saves.
+import Foundation
+
+enum ShareHost {
+    struct Shared: Sendable {
+        /// The phone's name, as "Shared with <name>".
+        let name: String
+        /// A new member (the owner was asked), not an update.
+        let joined: Bool
+    }
+
+    /// Shows the QR, waits for one phone and serves it. `ask` is asked
+    /// "Share with <name>?" for a phone that is not a member yet. `from` is
+    /// what the package shows as "Shared by".
+    static func run(server: HostServer, identity: IdentityKeyProvider, device: UnlockedDevice, from: String,
+                    showQR: (String) -> Void, accepted: () -> Void = {},
+                    ask: @escaping @Sendable (_ name: String) async throws -> Bool) async throws -> Shared {
+        // Anyone may scan: who it is comes from `share_hello`.
+        let offer = try server.offer(.share, identity: identity, allowedPeers: nil)
+        showQR(offer.qr)
+        let ch: SecureChannel
+        do { ch = try await offer.accept() } catch { server.withdraw(offer); throw error }
+        accepted()
+        do {
+            let hello = try await ch.next("share_hello")
+            let name = DeviceNames.clean(hello["name"] as? String) ?? DeviceNames.fallback(2)
+            let key = try hello.bytes("key")
+            let memberId = hello["member"] as? String ?? ""
+            let peer = ch.session.peerIdentity()
+            // A member of another vault (this device's decoy vault or its
+            // real one) is denied, and nothing is taken in: a host in its
+            // decoy vault never removes a real member.
+            let ownMark = ShareOps.mark(try device.session.stored.vault.toBytes())
+            if !memberId.isEmpty, hello["mark"] as? String != ownMark {
+                try? ch.send(["t": "share_denied"])
+                ch.closeSoon()
+                throw ShareError.otherVault
+            }
+            let state = ShareOps.state(await device.session.contents)
+            let member: SharedMember
+            if memberId.isEmpty {
+                guard ShareOps.isDeviceKey(key) else { throw ProtocolError.malformed("bad key in share_hello") }
+                let ok = try await withThrowingTaskGroup(of: Bool.self) { g in
+                    g.addTask { try await ask(name) }
+                    // A phone that drops while the owner decides ends it.
+                    g.addTask { _ = try await ch.next("never"); return false }
+                    defer { g.cancelAll() }
+                    return try await g.next() ?? false
+                }
+                guard ok else {
+                    try? ch.send(["t": "share_denied"])
+                    ch.closeSoon()
+                    throw ShareError.denied
+                }
+                // Any saves of a phone that is not a member are ignored.
+                member = try await device.addMember(ShareOps.newMember(name: name, kind: "phone", key: key,
+                                                                       identity: peer, uid: 0))
+            } else if let m = state.members.first(where: { $0.id == memberId }), !m.identity.isEmpty,
+                      m.identity == peer, m.key == key {
+                let saves = ((hello["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves)
+                    .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
+                try await device.takeIn(saves)
+                member = m
+            } else {
+                try? ch.send(["t": "share_removed"])
+                ch.closeSoon()
+                throw ShareError.removed
+            }
+            // The seq it holds, no further ahead than an hour.
+            let held = memberId.isEmpty ? 0 : min((hello["seq"] as? NSNumber)?.uint64Value ?? 0, VaultOps.now() + 3600)
+            let package = try await device.session.sharePackage(for: member, from: from, after: held)
+            try ch.send(["t": "share_package", "package": Wire.b64(package)])
+            // A guest may ask its user only now (Android).
+            _ = try await withTimeout(120) { try await ch.next("share_done") }
+            ch.closeSoon()
+            return Shared(name: member.name, joined: memberId.isEmpty)
+        } catch {
+            if let e = error as? ShareError, e == .denied || e == .removed || e == .otherVault { throw error }
+            ch.fail((error as? LocalizedError)?.errorDescription ?? "\(error)")
+            throw error
+        }
+    }
+}
+
+enum ShareGuest {
+    enum Outcome: Equatable, Sendable {
+        /// Joined: "Shared by <name>".
+        case shared(from: String)
+        /// A member's scan: "Updated".
+        case updated(from: String)
+    }
+
+    /// Answers a scanned share QR (the whole text). `key` is the quick
+    /// device key under the scan's one approval (`grant`), which also covers
+    /// the quick-store rebuild. Throws `ShareError.ownVault` on a device
+    /// with a vault of its own, `.denied` when the owner chose Don't, and
+    /// `.removed` (after leaving) when the owner no longer shares with it.
+    static func run(qr: String, identity: IdentityKeyProvider, name: String, locator: HostLocator,
+                    main: SharedContainer, quick: QuickTier, key: DeviceKeyProvider, ownKey: Data,
+                    grant: AuthGrant,
+                    reapprove: (@Sendable () async throws -> (DeviceKeyProvider, AuthGrant))? = nil) async throws -> Outcome {
+        let info = try readOffer(qr: qr)
+        guard info.purpose == .share else { throw ProtocolError.unexpected("not a share QR") }
+        let membership = main.membership()
+        guard membership != nil || main.vault() == nil else { throw ShareError.ownVault }
+        // A member reaches only its own owner's devices.
+        let pinned = membership.map { m in m.roster.sorted { $0.key < $1.key }.map(\.value) }
+        if let pinned, !pinned.contains(info.identity) { throw VultiError.UnknownDevice }
+        let responder = try SessionResponder(qr: qr, identity: identity, allowedPeers: pinned)
+        let ch = try await HostConnector.connect(locator: locator, sid: info.sessionId,
+                                                 response: responder.response(),
+                                                 complete: { try responder.complete(finishMessage: $0) })
+        do {
+            guard ch.session.peerIdentity() == info.identity else { throw ProtocolError.mismatch("host identity") }
+            let queued = membership == nil ? [] : main.queuedSaves()
+            try ch.send(["t": "share_hello", "name": name, "key": Wire.b64(ownKey),
+                         "member": membership?.member ?? "", "mark": membership?.mark ?? "",
+                         "seq": membership?.seq ?? 0,
+                         "saves": queued.map { Wire.b64($0.save) }])
+            let reply = try await ch.next { ["share_package", "share_denied", "share_removed"].contains($0.t) }
+            switch reply.t {
+            case "share_denied":
+                ch.close()
+                throw ShareError.denied
+            case "share_removed":
+                ch.close()
+                if membership != nil {
+                    main.leave()
+                    await quick.erase()
+                }
+                throw ShareError.removed
+            default: break
+            }
+            let sealed = try reply.bytes("package")
+            // The package is opened under an approval that is still valid:
+            // the scan's, or (if that one no longer works) a new one.
+            var useKey = key, useGrant = grant
+            let package: SharePackage
+            do {
+                package = try openSharePackage(key: useKey, ownKey: ownKey, sealed: sealed)
+            } catch VultiError.DeviceKey(let why) {
+                guard let reapprove else { throw VultiError.DeviceKey(reason: why) }
+                (useKey, useGrant) = try await reapprove()
+                package = try openSharePackage(key: useKey, ownKey: ownKey, sealed: sealed)
+            }
+            if let a = try MemberOps.check(package, current: membership, ownKey: ownKey, owner: nil) {
+                try await MemberOps.accept(a, main: main, quick: quick, grant: useGrant)
+            }
+            // The host took them in before it sent the package.
+            main.removeItems(queued.map(\.url))
+            try ch.send(["t": "share_done"])
+            ch.closeSoon()
+            return membership == nil ? .shared(from: package.from) : .updated(from: package.from)
+        } catch {
+            if let e = error as? ShareError, e == .denied || e == .removed { throw error }
+            ch.fail((error as? LocalizedError)?.errorDescription ?? "\(error)")
+            throw error
+        }
+    }
+}

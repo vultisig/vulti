@@ -71,6 +71,10 @@ impl SoftwareDeviceKey {
         use p256::elliptic_curve::PrimeField;
         self.0.to_repr().into()
     }
+    /// The public half: what others seal to (see [`crate::share`]).
+    pub fn public_key(&self) -> Result<PublicKey> {
+        pk(p256::ProjectivePoint::GENERATOR * self.0)
+    }
 }
 
 impl DeviceKey for SoftwareDeviceKey {

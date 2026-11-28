@@ -40,6 +40,7 @@ import com.vulti.engine.LinkListener
 import com.vulti.engine.NotApprovedException
 import com.vulti.engine.Outcome
 import com.vulti.engine.QuickTier
+import com.vulti.engine.Scanned
 import com.vulti.engine.Sort
 import com.vulti.engine.Stage
 import com.vulti.engine.VaultSession
@@ -54,6 +55,7 @@ import uniffi.vulti_ffi.FoundLogin
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.SessionPurpose
+import uniffi.vulti_ffi.SharedMember
 import uniffi.vulti_ffi.Totp
 import uniffi.vulti_ffi.VaultContents
 import uniffi.vulti_ffi.VultiException
@@ -74,6 +76,10 @@ sealed class Screen {
     data class Busy(val title: String? = null, val hint: String? = null, val done: Boolean = false) : Screen()
     /** Host: the unlock QR. */
     data class ShowCode(val qr: String, val title: String = "Scan with your other device") : Screen()
+    /** Owner, unlocked: the share QR ("Scan with their phone"). Not a secret: it names no vault. */
+    data class ShareCode(val qr: String) : Screen()
+    /** Owner: a new phone scanned the share QR: "Share with <name>?", Share / Don't. */
+    data class ShareAsk(val name: String) : Screen()
     /** Denied or failed: a cross with one line, and "Done". */
     data class Result(val ok: Boolean, val line: String, val hint: String? = null) : Screen()
     /** Locked home: Scan and Unlock; Get and Add when this phone has a main vault. */
@@ -129,6 +135,9 @@ class Controller private constructor(context: Context) {
 
     @Volatile private var engine: Engine? = null
     @Volatile private var hasMainCache: Boolean? = null
+    private class Cached(val from: String?)
+    /** The owner's name while this phone is a member (its membership's `from`); read once per change. */
+    @Volatile private var sharedByCache: Cached? = null
 
     var vault: VaultSession? = null
         private set
@@ -220,7 +229,7 @@ class Controller private constructor(context: Context) {
         when (val s = screen) {
             Screen.VaultList -> return false
             is Screen.Home -> if (s.found != null || s.notFound != null || s.note != null) show(Screen.Home()) else return false
-            Screen.Scan, is Screen.Busy, is Screen.ShowCode -> cancel()
+            Screen.Scan, is Screen.Busy, is Screen.ShowCode, is Screen.ShareCode, is Screen.ShareAsk -> cancel()
             Screen.VaultName, Screen.NoVault, is Screen.Result -> home()
             else -> {
                 val prev = stack.removeLastOrNull()
@@ -259,9 +268,21 @@ class Controller private constructor(context: Context) {
         override fun onAddWorking() = show(Screen.Busy("Adding the new device"))
         override fun onQr(qr: String) = show(Screen.ShowCode(qr))
         override fun onGuestConnected() = show(Screen.Busy("Unlocking"))
+        /** Share guest: the package is here; its one approval ("Get shared logins?"), asked now so the owner's answer can take its time. */
+        override fun onShareApproval() = onMain {
+            val e = engine
+            val u = ui
+            if (e == null || u == null) { e?.approveShare(false); return@onMain }
+            u.authenticate("Get shared logins?") { ok ->
+                if (ok) quick.approved()
+                e.approveShare(ok)
+            }
+        }
     }
 
-    private fun newEngine() = Engine(KeystoreIdentity.getOrCreate(), vaults, NsdHubFinder(app), NsdAdvertiser(app), deviceName, listener)
+    private fun newEngine(l: EngineListener = listener) =
+        Engine(KeystoreIdentity.getOrCreate(), vaults, NsdHubFinder(app), NsdAdvertiser(app), deviceName, l,
+            quick = quick, deviceKey = QuickKey::publicKey)
 
     /**
      * A scanned code carries the vault's name. One approval ("Unlock <vault>?",
@@ -273,6 +294,7 @@ class Controller private constructor(context: Context) {
     fun scanned(text: String) {
         val scan = try { readScan(text) } catch (e: Exception) { null }
         val setup = scan?.purpose == SessionPurpose.PAIR
+        if (scan?.purpose == SessionPurpose.SHARE) { joinShare(scan); return }
         val joining = scan?.purpose == SessionPurpose.RESHARE
         if (scan == null || (!setup && !joining && scan.purpose != SessionPurpose.UNLOCK)) {
             show(Screen.Result(false, "Not a Vulti code")); return
@@ -384,6 +406,7 @@ class Controller private constructor(context: Context) {
                 running = false
                 runningSetup = false
                 hasMainCache = null
+            sharedByCache = null
             }
             if (outcome != null) Log.i(TAG, "outcome: $outcome")
             onMain {
@@ -402,6 +425,8 @@ class Controller private constructor(context: Context) {
                     is Outcome.Denied -> show(Screen.Result(false, "Denied"))
                     is Outcome.Cancelled -> home()
                     is Outcome.Failed -> show(Screen.Result(false, failureLine(outcome.reason, setup)))
+                    // Only from the share runs below.
+                    is Outcome.SharedWith, is Outcome.SharedBy, Outcome.NotShared, Outcome.NoLongerShared -> home()
                 }
             }
         }
@@ -418,6 +443,11 @@ class Controller private constructor(context: Context) {
         "hub did not answer" -> "No answer"
         "connection closed" -> "Connection lost"
         "not a Vulti code", "not an unlock code", "wrong code type" -> "Not a Vulti code"
+        // Sharing (APP-UI.md "Sharing").
+        "member" -> "Already set up"
+        "own vault" -> "This phone has its own vault"
+        "not a member" -> "Not shared"
+        "not approved" -> "Not approved"
         else -> reason.replaceFirstChar { it.uppercase() }
     }
 
@@ -436,12 +466,14 @@ class Controller private constructor(context: Context) {
         vault = u.vault
         link = u.link
         decoyOnly = false
+        sharedOnly = false
         // Every unlock, real or decoy, leaves the same trace in the files.
         io.execute { try { vaults.level() } catch (e: Exception) { Log.w(TAG, "level: ${e::class.java.simpleName}") } }
         // A phone has one real vault, and it is the one Get and Add use.
         // Done here, before the first contents arrive, so the quick store is built from it.
         if (!u.vault.isDecoy) try { vaults.setMain(u.vault.vaultBytes) } catch (e: Exception) { Log.w(TAG, "main: ${e::class.java.simpleName}") }
         hasMainCache = null
+            sharedByCache = null
         held = emptySet()
         u.vault.listeners.add(object : VaultSession.Listener {
             // Both run on the thread that made the change (io or the link), never on main.
@@ -559,6 +591,161 @@ class Controller private constructor(context: Context) {
                 Log.w(TAG, "entry: ${e::class.java.simpleName}")
             }
             data()
+        }
+    }
+
+    // ----------------------------------------------------------- sharing
+    // APP-UI.md "Sharing"; APP-PROTOCOL.md "Sharing". The owner's side works on
+    // the unlocked vault, real or decoy, each with its own state.
+
+    /** The list's filter pill is on its "shared" segment. Never together with [decoyOnly]. Back to everything at lock. */
+    var sharedOnly = false
+
+    /** Ids of the logins other people get (the row label, the switch and the filter). */
+    fun sharedIds(): Set<String> = try { vault?.sharedIds() ?: emptySet() } catch (e: Exception) { emptySet() }
+
+    /** "Share all logins" is on. */
+    fun shareAll(): Boolean = vault?.sharedState()?.all == true
+
+    /** "Shared with": phones and Mac accounts. */
+    fun members(): List<SharedMember> = vault?.sharedState()?.members ?: emptyList()
+
+    /** Share / Stop sharing on a row, the "Shared" switch on the detail. No confirmation. Never for a file. */
+    fun setShared(id: String, on: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try {
+                val e = v.entry(id) ?: return@execute
+                if (e.file == null) v.setShared(e, on)
+            } catch (e: Exception) {
+                Log.w(TAG, "share: ${e::class.java.simpleName}")
+            }
+            data()
+        }
+    }
+
+    fun setShareAll(on: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try { v.setShareAll(on) } catch (e: Exception) { Log.w(TAG, "share all: ${e::class.java.simpleName}") }
+            data()
+        }
+    }
+
+    /** Remove, after "Stop sharing with <name>?". */
+    fun removeMember(id: String) {
+        val v = vault ?: return
+        io.execute {
+            try { v.removeMember(id) } catch (e: Exception) { Log.w(TAG, "remove member: ${e::class.java.simpleName}") }
+            data()
+        }
+    }
+
+    /**
+     * Settings, "Share with a phone": the share QR, then "Share with <name>?"
+     * for a new phone, then "Shared with <name>". A phone that is already a
+     * member gets its update with no question. Needs no approval: the vault is
+     * unlocked, and the package is sealed with the member's public key.
+     */
+    fun startShareHost() {
+        val v = vault ?: return
+        if (running) return
+        running = true
+        runningSetup = false
+        cancelRequested = false
+        push(Screen.Busy())
+        val l = object : EngineListener {
+            override fun onQr(qr: String) = onMain { if (vault === v) show(Screen.ShareCode(qr)) }
+            override fun onShareAsk(name: String) = onMain { if (vault === v) show(Screen.ShareAsk(name)) }
+        }
+        worker.execute {
+            val outcome = try {
+                val e = newEngine(l)
+                engine = e
+                if (cancelRequested) Outcome.Cancelled else e.hostShare(v)
+            } catch (t: Throwable) {
+                Log.e(TAG, "share host: ${t::class.java.simpleName}")
+                Outcome.Failed("failed")
+            } finally {
+                engine = null
+                running = false
+            }
+            Log.i(TAG, "outcome: $outcome")
+            onMain {
+                if (vault !== v) return@onMain
+                when (outcome) {
+                    is Outcome.SharedWith -> show(Screen.Result(true, "Shared with ${outcome.name}"))
+                    is Outcome.Failed -> show(Screen.Result(false, failureLine(outcome.reason, false)))
+                    // Cancel, or Don't: back to Settings.
+                    else -> { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.SettingsPage) }
+                }
+            }
+        }
+    }
+
+    /** The owner's answer to "Share with <name>?". */
+    fun answerShare(share: Boolean) {
+        val e = engine ?: return
+        show(Screen.Busy())
+        e.answerShare(share)
+    }
+
+    /** The owner's name while this phone is a member: the locked home's "Shared by <name>". */
+    fun sharedBy(): String? = (sharedByCache ?: Cached(try { vaults.membership()?.from } catch (e: Exception) { null })
+        .also { sharedByCache = it }).from
+
+    /**
+     * A scanned share QR, on a locked phone. The one approval ("Get shared
+     * logins?") comes when the package arrives (listener.onShareApproval) and
+     * covers opening it and rebuilding the quick store. A phone with a vault
+     * of its own is refused before anything starts.
+     */
+    private fun joinShare(scan: Scanned) {
+        if (try { vaults.hasOwnVault() } catch (e: Exception) { false }) {
+            show(Screen.Result(false, "This phone has its own vault")); return
+        }
+        if (ui == null) return home()
+        show(Screen.Busy())
+        kotlin.run {
+            running = true
+            runningSetup = false
+            cancelRequested = false
+            worker.execute {
+                val outcome = try {
+                    val e = newEngine()
+                    engine = e
+                    if (cancelRequested) Outcome.Cancelled else e.joinShare(scan.qr)
+                } catch (t: Throwable) {
+                    Log.e(TAG, "share: ${t::class.java.simpleName}")
+                    Outcome.Failed(if (t is VultiException.DeviceKey) "not approved" else "failed")
+                } finally {
+                    engine = null
+                    running = false
+                    hasMainCache = null
+                    sharedByCache = null
+                }
+                Log.i(TAG, "outcome: $outcome")
+                onMain {
+                    stack.clear()
+                    when (outcome) {
+                        is Outcome.SharedBy -> show(Screen.Result(true, if (outcome.updated) "Updated" else "Shared by ${outcome.from}"))
+                        Outcome.NotShared -> show(Screen.Result(false, "Not shared"))
+                        Outcome.NoLongerShared -> show(Screen.Result(false, "No longer shared"))
+                        is Outcome.Failed -> show(Screen.Result(false, failureLine(outcome.reason, false)))
+                        else -> home()
+                    }
+                }
+            }
+        }
+    }
+
+    /** Leave, after "Remove the shared logins from this device?": the membership, the published vault, the quick store and the inbox. */
+    fun leave() {
+        io.execute {
+            try { vaults.leave() } catch (e: Exception) { Log.w(TAG, "leave: ${e::class.java.simpleName}") }
+            hasMainCache = null
+            sharedByCache = null
+            onMain { stack.clear(); show(Screen.Home()) }
         }
     }
 
@@ -732,6 +919,7 @@ class Controller private constructor(context: Context) {
         vault = null
         link = null
         decoyOnly = false
+        sharedOnly = false
         saveToMain = false
         held = emptySet()
         exportId = null
@@ -760,7 +948,7 @@ class Controller private constructor(context: Context) {
     fun onBackground() {
         if (vault != null) { if (!inSystemDialog) lock(); return }
         when (screen) {
-            Screen.Scan, is Screen.ShowCode -> cancel()
+            Screen.Scan, is Screen.ShowCode, is Screen.ShareCode, is Screen.ShareAsk -> cancel()
             is Screen.Busy -> if (!runningSetup) cancel() // setup keeps running: the Mac waits for the other phone
             Screen.VaultName, Screen.NoVault, is Screen.Result -> home() // nothing with a vault name stays up
             is Screen.Home -> show(Screen.Home())
@@ -811,6 +999,7 @@ class Controller private constructor(context: Context) {
         if (password.isEmpty()) return error("Password needed")
         val form = screen as? Screen.AddLocked
         val edit = form?.edit == true
+        val owner = sharedBy()
         val u = ui ?: return
         u.authenticate("Save $host") { ok ->
             if (!ok) return@authenticate
@@ -818,7 +1007,9 @@ class Controller private constructor(context: Context) {
             io.execute {
                 try {
                     quick.saveLocked(host, username, password, if (edit) form?.totp else null)
-                    val note = if (edit) "Saved. Approve it at next unlock." else "Saved. Joins the vault at next unlock."
+                    // A member's saves reach the owner with its next scan of the owner's code.
+                    val note = if (owner != null) "Saved. Scan $owner's code to send it."
+                        else if (edit) "Saved. Approve it at next unlock." else "Saved. Joins the vault at next unlock."
                     onMain { stack.clear(); show(Screen.Home(note = note)) }
                 } catch (e: Exception) {
                     Log.w(TAG, "locked save: ${e::class.java.simpleName}")
@@ -874,6 +1065,7 @@ class Controller private constructor(context: Context) {
         io.execute {
             try { if (wipe) vaults.wipe(slot) else vaults.delete(slot, blobs, decoySlot) } catch (e: Exception) { Log.w(TAG, "delete: ${e::class.java.simpleName}") }
             hasMainCache = null
+            sharedByCache = null
             onMain { home() }
         }
     }

@@ -9,8 +9,8 @@ struct VaultList: View {
     @State private var query = ""
     @State private var sort: EntrySort = .name
     @State private var filter: EntryFilter = .all
-    /// The pill: everything, or only what is in the decoy vault.
-    @State private var decoyOnly = false
+    /// The pill: everything, what other people get, or what is in the decoy vault.
+    @State private var pill: ListPill = .all
     @State private var path: [String] = []
     @State private var adding = false
     /// What the one file picker is open for. SwiftUI honours only one
@@ -24,9 +24,15 @@ struct VaultList: View {
     private var hasFiles: Bool { model.contents.entries.contains { $0.file != nil } }
     private var visible: [Entry] {
         let all = EntryList.visible(model.contents.entries, query: query, sort: sort, filter: hasFiles ? filter : .all)
-        guard decoyOnly else { return all }
-        let ids = model.decoyIds
-        return all.filter { ids.contains($0.id) }
+        switch pill {
+        case .all: return all
+        case .shared:
+            let ids = model.sharedIds
+            return all.filter { ids.contains($0.id) }
+        case .decoy:
+            let ids = model.decoyIds
+            return all.filter { ids.contains($0.id) }
+        }
     }
 
     /// "+": Login or File.
@@ -49,13 +55,24 @@ struct VaultList: View {
         }
     }
 
+    /// Share / Stop sharing, for a login. Disabled while every login is shared.
+    @ViewBuilder private func shareButton(_ e: Entry) -> some View {
+        if e.file == nil {
+            let on = model.isMarkedShared(e)
+            Button(on ? "Stop sharing" : "Share") { model.setShared(e, !on) }
+                .disabled(model.sharedState.all)
+        }
+    }
+
     /// What both platforms' lists hold: the pill, pending saves, the rows.
     @ViewBuilder private var rows: some View {
-        // "<vault> | decoy": the whole vault, or what a wrong name would show.
+        // "<vault> | shared | decoy": the whole vault, what other people
+        // get, or what a wrong name would show.
         HStack(spacing: 6) {
-            Picker("Show", selection: $decoyOnly) {
-                Text(model.vaultName).tag(false)
-                Text("decoy").tag(true)
+            Picker("Show", selection: $pill) {
+                Text(model.vaultName).tag(ListPill.all)
+                Text("shared").tag(ListPill.shared)
+                Text("decoy").tag(ListPill.decoy)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -88,12 +105,19 @@ struct VaultList: View {
                                 Text(e.username).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 8)
+                            if model.sharedIds.contains(e.id) { DecoyLabel(text: "shared", spoken: "Shared") }
                             if model.decoyIds.contains(e.id) { DecoyLabel() }
                         }
                     }
                 }
-                .swipeActions(edge: .trailing) { decoyButton(e).tint(Palette.review) }
-                .contextMenu { decoyButton(e) }
+                .swipeActions(edge: .trailing) {
+                    decoyButton(e).tint(Palette.review)
+                    shareButton(e).tint(Palette.primary)
+                }
+                .contextMenu {
+                    shareButton(e)
+                    decoyButton(e)
+                }
             }
         }
     }
@@ -204,16 +228,24 @@ struct VaultList: View {
     }
 }
 
-/// Marks a row that also shows in the decoy vault.
+/// Marks a row that also shows in the decoy vault (or, with "shared",
+/// one that other people get).
 struct DecoyLabel: View {
+    var text = "decoy"
+    var spoken = "In decoy"
     var body: some View {
-        Text("decoy")
+        Text(text)
             .font(.caption2.weight(.semibold))
             .padding(.horizontal, 7).padding(.vertical, 2)
             .foregroundStyle(Palette.review)
             .background(Palette.review.opacity(0.15), in: Capsule())
-            .accessibilityLabel("In decoy")
+            .accessibilityLabel(spoken)
     }
+}
+
+/// The list's filter pill.
+enum ListPill: Hashable {
+    case all, shared, decoy
 }
 
 private enum PickTarget {
@@ -241,6 +273,11 @@ struct EntryDetail: View {
             }
             if !entry.notes.isEmpty {
                 Section { Text(entry.notes).textSelection(.enabled) }
+            }
+            Section {
+                Toggle("Shared", isOn: Binding(get: { model.isMarkedShared(entry) },
+                                               set: { model.setShared(entry, $0) }))
+                    .disabled(model.sharedState.all)
             }
             Section {
                 Toggle("Show in decoy", isOn: Binding(get: { model.decoyIds.contains(entry.id) },
@@ -626,6 +663,10 @@ struct SettingsView: View {
                 } footer: {
                     Text("Turn on Vulti in \(HelpTopic.autofillSettings).")
                 }
+                SharingSection(model: model) {
+                    dismiss()
+                    model.shareWithPhone()
+                }
                 Section("This vault") {
                     LabeledContent("Name") {
                         HStack(spacing: 10) {
@@ -739,5 +780,64 @@ struct RenameVaultView: View {
     private func submit() {
         guard valid else { return }
         rename(name)
+    }
+}
+
+/// Settings, Sharing (docs/APP-UI.md "Sharing"): Share all logins, who it
+/// is shared with (Remove), Share with a phone, and on a Mac the other
+/// accounts. The same in the decoy vault, on what it holds.
+struct SharingSection: View {
+    @ObservedObject var model: AppModel
+    let sharePhone: () -> Void
+    @State private var removing: SharedMember?
+
+    var body: some View {
+        Section {
+            Toggle("Share all logins", isOn: Binding(get: { model.sharedState.all }, set: { model.setShareAll($0) }))
+            Button("Share with a phone", action: sharePhone)
+        } header: {
+            Text("Sharing")
+        }
+        if !model.sharedState.members.isEmpty {
+            Section("Shared with") {
+                ForEach(model.sharedState.members, id: \.id) { m in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(m.name)
+                            Text(m.kind == "mac" ? "Mac account" : "Phone").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Remove", role: .destructive) { removing = m }.vultiDestructive()
+                    }
+                }
+            }
+        }
+        #if os(macOS)
+        Section("Share with a Mac account") {
+            if model.shareAccounts.isEmpty {
+                Text("No other account on this Mac has opened Vulti").foregroundStyle(.secondary)
+            }
+            ForEach(model.shareAccounts) { card in
+                HStack {
+                    Text(card.name)
+                    Spacer()
+                    Button("Share") { model.shareWithAccount(card) }.vultiLink()
+                }
+            }
+        }
+        #endif
+        Section {
+            EmptyView()
+        } footer: {
+            Text("They can look up and add. They can't unlock or see anything else.")
+        }
+        .onAppear { model.refreshShareAccounts() }
+        .confirmationDialog(removing.map { "Stop sharing with \($0.name)?" } ?? "",
+                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible, presenting: removing) { m in
+            Button("Remove", role: .destructive) { model.removeMember(m) }
+        } message: { _ in
+            Text("They keep what they already have. Change those passwords if it matters.")
+        }
     }
 }

@@ -38,6 +38,11 @@ is in the quick tier.
 
 ---
 
+**Revised 2026-11-28, sharing.** The owner can share chosen logins with
+other people: phones, and other accounts on the owner's Mac (6.11, issues
+25 to 30, decisions 18 to 20). The people shared with never hold a key
+share.
+
 ## 1. Purpose and scope
 
 Vulti is a password manager. Its vault is protected by a key that is split
@@ -920,6 +925,75 @@ two. The key
 share is now also readable from the decoy slot without the name; one share
 alone still unlocks nothing.
 
+### 6.11 Sharing chosen logins with other people
+
+Sources: `crates/vulti-core/src/share.rs`, `seal.rs` (`open_with_x`),
+`sync.rs` (`accepted_entry_id`), `pairing.rs` (`Purpose::Share`);
+`crates/vulti-ffi/src/lib.rs` (`SharedState`, `SharedMember`,
+`SharePackage`, `shared_entry`, `shared_logins`, `seal_share_package`,
+`open_share_package`); `docs/APP-PROTOCOL.md` "Sharing". Tests:
+`tests/share.rs`, both smoke tests.
+
+**Who is who.** The **owner** is the person with the three devices. A
+**member** is someone the owner shares with: another person's phone, or
+another account on the owner's Mac. A member device has its own hardware
+device key (the quick-tier kind) and nothing else of the vault's.
+
+**What the owner keeps.** One record in the vault log, stored and synced
+like the decoy record and never shown as an entry: whether everything is
+shared, the ids of the entries marked as shared, and the members (name,
+kind, device key public half; for a phone its identity key; for a Mac
+account its user id). Only an unlocked session can write it, so only two of
+the owner's devices together can change what is shared or with whom.
+
+**What a member gets.** A package: the vault's public material, the
+identity keys of the owner's devices, the owner's name, a sequence number,
+and the shared logins (site, username, password, one-time code; no notes,
+no files). It is sealed to the member's device key with the same ECIES
+construction as everything else (AAD `vulti/share/v1`). A hardware
+key-agreement key returns only the x-coordinate of the shared point, so
+opening tries both points with that x; the wrong one fails authentication.
+Opening is one device-key operation, so one approval.
+
+**What a member can do.** It rebuilds its own quick store from the package
+under its own device key, so it can Get one site at a time and Fill, like
+any locked device with a main vault. It can Add: it seals a login to the
+vault's entry key like any locked device. It has no key share, so it cannot
+unlock, list, read notes or files, or sign a retirement. It cannot edit or
+delete: its saves are proposals (6.6), so a new login becomes an entry and
+a change to an existing one waits for the owner.
+
+**A member's saves.** The owner's device adds the proposal to the log and,
+unless everything is shared, adds the id the entry will have
+(`accepted_entry_id`, the same derivation reconcile uses) to the shared
+ids, so the login is shared from the moment it exists.
+
+**Reaching a phone.** A session with the new purpose `share`: the owner's
+unlocked device shows a QR (it carries no vault name), the phone scans. A
+new phone is added only after the owner answers "Share with <name>?". A
+phone that is already a member is recognised by its pinned identity key and
+device key, hands over its saves and gets a fresh package with no question.
+A member pins the owner's three identity keys from the package and refuses
+any other host. Updates travel only when the member scans again.
+
+**Reaching another Mac account.** Through `/Users/Shared/Vulti`, where
+every account can write. Each account without a vault publishes a card with
+its device key. The owner's Mac writes each member account's package there
+and takes that account's saves from an inbox there. Nothing in the folder
+is trusted for what it says: a file counts only if the operating system
+says it is owned by the account it must come from, is a regular file, and
+is small. A member account pins the owner by that file ownership when it
+first accepts.
+
+**Removing a member** stops packages and, on its next contact, makes the
+member's device drop what it holds. It cannot take back what the member
+already saw (issue 25).
+
+**The decoy vault** has the same controls and its own record, so the two
+still look alike.
+
+**In the apps.** See section 11 for what is built and tested.
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.
@@ -1186,14 +1260,18 @@ independently audited.
 - Fill and save for native Android apps (8.5).
 - Showing the pairing code or the roster fingerprint (issue 19).
 - Files in the quick tier, and adding a file while locked (6.10).
+- Sharing: a device that is both an owner's device and a member of someone
+  else's vault; a member of two vaults; sharing files or notes; updates to
+  a phone member without scanning again; a member editing or deleting
+  (6.11).
 - Files over 16 MiB, and replacing a stored file's contents (an edit
   changes the label and notes only).
 
 ## 11. Build and test status
 
-- **Rust core.** 39 integration tests: 14 in `tests/flow.rs`, 9 in
-  `tests/pairing.rs`, 11 in `tests/sync.rs`, 5 in `tests/vaults.rs`. All pass. There are no unit tests
-  inside `src/`.
+- **Rust core.** 46 integration tests: 16 in `tests/flow.rs`, 9 in
+  `tests/pairing.rs`, 3 in `tests/share.rs`, 12 in `tests/sync.rs`, 6 in
+  `tests/vaults.rs`, and 8 unit tests inside `src/`. All pass.
 - **Swift and Kotlin.** `scripts/build-bindings.sh` regenerates the bindings
   and runs both smoke tests on the Mac (Kotlin on the desktop JVM against the
   macOS library), using software keys. Both pass.
@@ -1277,6 +1355,16 @@ local network during setup; a name slot left stale by `put`.
 17. **Files in the quick tier.** Not built. If wanted: per file, off by
     default, found by exact label (never by type or extension, which would
     let one approval return every file of a kind).
+
+18. **Members add without asking.** A member's new login becomes an entry
+    and is shared at once (issue 28). Keep, or make every member save wait
+    for the owner?
+19. **Phone members update only by scanning.** Simple and needs no standing
+    connection, but shared changes do not reach a phone until its owner
+    scans again. Enough, or build a refresh over the local network without
+    a QR?
+20. **One role per device.** A device is an owner's device or a member, not
+    both, and a member of one vault only (10.6). Enough for now?
 
 ## 13. Issues found while writing
 
@@ -1467,3 +1555,40 @@ judgement. Issues 17 to 19 were added on 2026-11-28.
     slot directory holds two slots that change. The decoy hides which name is
     right and what the real vault holds, not that a real vault exists.
     Delete vault pressed in the decoy removes every vault from that device.
+25. **Shared means given.** (Section 6.11.) A member's device receives the
+    shared logins in full to build its quick store, so the person can keep
+    them whatever the app does. Removing a member stops updates and asks
+    their device to drop what it holds the next time it is in contact; a
+    phone that never scans again, or a modified app, keeps everything.
+    Passwords that were shared with someone who is removed should be
+    changed. One site per approval protects a member's device if it is
+    stolen; it is not a limit on the member.
+26. **A member's device key is the quick-tier key.** (`DeviceKeys.swift`,
+    `Keys.kt`.) It is used for key agreement both on points hashed from
+    host names and on the ephemeral point of a package. The two uses are
+    separated only by what is derived afterwards (different HKDF labels,
+    and ECIES binds the recipient key). No attack is known to the author;
+    a separate key per use would be cleaner. **[inferred]**
+27. **The shared folder on a Mac leans on file ownership.**
+    (`docs/APP-PROTOCOL.md` "Mac accounts".) Every account can write to
+    `/Users/Shared/Vulti`, so the apps trust only who owns a file. Any
+    account can still see who has opened Vulti (cards), that sharing is in
+    use, between which accounts, and roughly how many logins (package
+    size), and can delete files there to get in the way. An administrator
+    can change file ownership and so pose as any account to another. Not
+    run with two real accounts. **[unverified]**
+28. **A member can plant logins.** (Sections 6.6, 6.11.) A member's save
+    for a site and username the vault does not have becomes an entry
+    without a question and is shared with every member. That is the Add the
+    owner asked for, but it lets one member put a login for a site in front
+    of the others. A change to an existing login still waits for the
+    owner.
+29. **The sharing record is last-writer-wins.** (`shared_entry`.) Two of
+    the owner's devices that change it separately before syncing leave only
+    the later change: a member added on one can vanish, or one removed can
+    come back. The decoy record has the same property.
+30. **A share QR can be scanned by whoever sees it.** (`docs/APP-PROTOCOL.md`
+    "Phones".) First contact is unpinned, as in setup. The control is the
+    owner's answer to "Share with <name>?", and the name shown is whatever
+    the scanning phone says it is.
+

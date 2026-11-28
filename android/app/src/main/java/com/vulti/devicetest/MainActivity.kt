@@ -82,6 +82,8 @@ class KeystoreDeviceKey(alias: String) : DeviceKeyProvider {
     private val made = keystoreKey(alias, KeyProperties.PURPOSE_AGREE_KEY)
     val level = made.second
     var uses = 0
+    /** X9.63, from the keystore: what a share package is sealed to. */
+    fun publicKey() = toX963(made.first.public as ECPublicKey)
     override fun ecdh(peerPublicKey: ByteArray): ByteArray {
         uses++
         return KeyAgreement.getInstance("ECDH", KEYSTORE).run {
@@ -223,6 +225,17 @@ class MainActivity : Activity() {
         check(phoneLog.toBytes().contentEquals(macLog.toBytes()), "logs converge")
         val rebuilt = QuickStore.rebuild(key, contents.entries, 2u)
         check(rebuilt.get(key, "bank.com").single().password == "new-pw", "quick store rebuilt with the hardware key")
+
+        // --- sharing: a package sealed to the hardware quick key (APP-PROTOCOL.md "The package") ---
+        val shared = sharedLogins(SharedState(true, emptyList(), emptyList(), now, now), contents.entries)
+        val pkg = SharePackage(vault.toBytes(), mapOf<UByte, ByteArray>(1u.toUByte() to macId.publicKey(), 2u.toUByte() to phoneId.publicKey(),
+            3u.toUByte() to stranger.publicKey()), "Owner", "0123456789abcdef0123456789abcdef", 1_800_000_000uL, shared)
+        val box = sealSharePackage(key.publicKey(), pkg)
+        val usesBefore = key.uses
+        val opened = openSharePackage(key, key.publicKey(), box)
+        check(opened.logins == shared && opened.member == pkg.member && key.uses == usesBefore + 1,
+            "a share package opens with the hardware key in one operation")
+        check(throws<VultiException> { openSharePackage(other, other.publicKey(), box) }, "and not with another hardware key")
 
         KeyStore.getInstance(KEYSTORE).apply {
             load(null)

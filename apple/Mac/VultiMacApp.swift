@@ -31,6 +31,7 @@ struct VultiMacApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var activityMonitor: Any?
+    private var lockObservers: [(NotificationCenter, NSObjectProtocol)] = []
     private var browser: BrowserService?
     private weak var model: AppModel?
     /// An exchange token delivered before the window (and model) appeared.
@@ -71,6 +72,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let b = BrowserService(model: model)
         b.start()
         browser = b
+        watchForLock(model)
+    }
+
+    /// Locks the vault (as the Lock button does) when the screen locks, the
+    /// Mac sleeps, or another account is switched to; and looks at the
+    /// shared folder again whenever the app comes to the front.
+    private func watchForLock(_ model: AppModel) {
+        let ws = NSWorkspace.shared.notificationCenter
+        let dist = DistributedNotificationCenter.default()
+        let lockOn: [(NotificationCenter, Notification.Name)] = [
+            (ws, NSWorkspace.willSleepNotification),
+            (ws, NSWorkspace.sessionDidResignActiveNotification),
+            (dist, Notification.Name("com.apple.screenIsLocked")),
+        ]
+        for (center, name) in lockOn {
+            let o = center.addObserver(forName: name, object: nil, queue: .main) { [weak model] _ in
+                MainActor.assumeIsolated {
+                    if model?.isUnlocked == true { model?.lock() }
+                }
+            }
+            lockObservers.append((center, o))
+        }
+        let front = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                                           object: nil, queue: .main) { [weak model] _ in
+            MainActor.assumeIsolated { model?.cameToFront() }
+        }
+        lockObservers.append((NotificationCenter.default, front))
     }
 }
 

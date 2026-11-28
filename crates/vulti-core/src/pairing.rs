@@ -94,6 +94,8 @@ pub enum Purpose {
     Unlock = 2,
     /// Replace a lost device.
     Reshare = 3,
+    /// Hand shared logins to someone else's device, or refresh them.
+    Share = 4,
 }
 
 impl Purpose {
@@ -102,6 +104,7 @@ impl Purpose {
             1 => Ok(Self::Pair),
             2 => Ok(Self::Unlock),
             3 => Ok(Self::Reshare),
+            4 => Ok(Self::Share),
             _ => Err(Error::Malformed),
         }
     }

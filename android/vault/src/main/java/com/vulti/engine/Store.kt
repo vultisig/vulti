@@ -64,6 +64,56 @@ class VaultState(
     }
 }
 
+/**
+ * What a member device keeps of the owner it shares with (APP-PROTOCOL.md
+ * "The package", step 3), beside the main vault's files and never in a slot:
+ * `{"v":1,"member":"<id>","from":"<from>","seq":<seq>,"key":"<b64>","roster":{"1":"<b64>",...},"owner":<uid, Mac only>,"mark":"<vault mark>"}`.
+ */
+class Membership(
+    val member: String,
+    /** "Shared by <from>". */
+    val from: String,
+    /** The `seq` of the package it holds: a package must be newer to count. */
+    val seq: Long,
+    /** This device's own public key (X9.63), the one the packages are sealed to. */
+    val key: ByteArray,
+    /** The owner's three identity keys, by device id: pinned for later `share` sessions. */
+    val roster: Map<Int, ByteArray>,
+    /** [vaultMark] of the published vault. */
+    val mark: String,
+    /** The owner's uid: a Mac account only. */
+    val owner: Long? = null,
+) {
+    /** The identity keys a later `share` session may reach, sorted by id. */
+    fun pinned(): List<ByteArray> = roster.toSortedMap().values.toList()
+
+    fun toBytes(): ByteArray = Json.write(LinkedHashMap<String, Any?>().apply {
+        put("v", 1)
+        put("member", member)
+        put("from", from)
+        put("seq", seq)
+        put("key", B64.encode(key))
+        put("roster", roster.toSortedMap().mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) })
+        if (owner != null) put("owner", owner)
+        put("mark", mark)
+    }).toByteArray(Charsets.UTF_8)
+
+    companion object {
+        fun fromBytes(bytes: ByteArray): Membership {
+            val j = try { Json.parseObject(String(bytes, Charsets.UTF_8)) } catch (e: JsonException) { throw ProtocolException("bad membership") }
+            if ((j["v"] as? Number)?.toInt() != 1) throw ProtocolException("unknown membership format")
+            return Membership(
+                j.str("member"), j.str("from"), (j["seq"] as? Number)?.toLong() ?: 0L, j.bytes("key"),
+                j.obj("roster").map { (k, v) -> (k.toIntOrNull() ?: throw ProtocolException("bad roster")) to B64.decode(v as? String ?: "") }.toMap(),
+                j.str("mark"), (j["owner"] as? Number)?.toLong(),
+            )
+        }
+    }
+}
+
+/** The vault mark: the first 8 bytes of SHA-256(`Vault.toBytes()`) as 16 lowercase hex characters. */
+fun vaultMark(vault: ByteArray): String = hex(Vaults.inboxMark(vault))
+
 /** A single-vault install from before slots existed (migrated at the first approval). */
 class LegacyVault(val share: ByteArray, val roster: Map<Int, ByteArray>, val vault: ByteArray, val log: ByteArray)
 
@@ -90,6 +140,9 @@ interface DeviceStore {
     fun inbox(): Map<String, ByteArray>
     fun addInbox(item: ByteArray)
     fun removeInbox(id: String)
+    /** A member's membership ([Membership.toBytes]), beside the main vault's files; null when this device is not a member. */
+    fun loadMembership(): ByteArray?
+    fun saveMembership(bytes: ByteArray?)
 
     // Blobs (APP-PROTOCOL.md "Files"): one directory per device, outside the
     // slots, shared by every vault; a blob is named by its blob id. Callers go
@@ -293,6 +346,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             files.saveQuick(null)
             files.inbox().keys.forEach { files.removeInbox(it) }
             files.deleteLegacy()
+            files.saveMembership(null) // never there with a vault; nothing is left either way
         }
         files.deleteAllBlobs()
         ensureSlots()
@@ -377,6 +431,66 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         mine.keys.forEach { files.removeInbox(it) }
         return added
     }
+
+    // -------------------------------------------------------------- sharing
+
+    /** This device's membership, or null: it is not a member (APP-PROTOCOL.md "Sharing"). */
+    fun membership(): Membership? = files.loadMembership()?.let { try { Membership.fromBytes(it) } catch (e: ProtocolException) { null } }
+
+    /** A device is a member exactly when it has a membership. */
+    fun isMember(): Boolean = files.loadMembership() != null
+
+    /** A vault of its own: a main vault and no membership. Such a device cannot become a member. */
+    fun hasOwnVault(): Boolean = synchronized(files) { hasMain() && !isMember() }
+
+    /**
+     * An accepted package (step 2-3 of "The package"): [quick] is the quick
+     * store already rebuilt from its logins. The membership is written first
+     * and removed last ([leave]), so a cut-short write never leaves a
+     * published vault that looks like the device's own.
+     */
+    fun acceptShare(pkg: SharePackage, quick: ByteArray, ownKey: ByteArray) = synchronized(files) {
+        if (hasOwnVault()) throw ProtocolException("own vault")
+        files.saveMembership(Membership(pkg.member, pkg.from, pkg.seq.toLong(), ownKey,
+            pkg.roster.mapKeys { it.key.toInt() }, vaultMark(pkg.vault)).toBytes())
+        files.saveMain(pkg.vault)
+        files.saveQuick(quick)
+    }
+
+    /** Leaving: the membership, the published vault, the quick store and the inbox go. */
+    fun leave() = synchronized(files) {
+        if (!isMember()) return@synchronized
+        files.saveMain(null)
+        files.saveQuick(null)
+        files.inbox().keys.forEach { files.removeInbox(it) }
+        files.saveMembership(null)
+    }
+
+    /**
+     * A member's inbox as it goes out in `share_hello`: (item id, save) for
+     * the published vault, at most [MAX_SHARE_SAVES], whose base64 fits one
+     * frame with room to spare. The rest wait for the next scan. A save over
+     * [MAX_SHARE_SAVE] bytes can never be taken in, so it is dropped here.
+     */
+    fun sharedSaves(maxEncoded: Int = MAX_FRAME / 2): List<Pair<String, ByteArray>> = synchronized(files) {
+        val main = mainVault() ?: return@synchronized emptyList()
+        val mark = inboxMark(main)
+        val out = ArrayList<Pair<String, ByteArray>>()
+        var size = 0
+        for ((id, item) in files.inbox()) {
+            if (!item.startsWith(mark)) continue
+            val save = item.copyOfRange(mark.size, item.size)
+            if (save.isEmpty() || save.size > MAX_SHARE_SAVE) { files.removeInbox(id); continue }
+            val encoded = (save.size + 2) / 3 * 4 + 3
+            if (out.size >= MAX_SHARE_SAVES || size + encoded > maxEncoded) continue
+            size += encoded
+            out += id to save
+        }
+        out
+    }
+
+    /** Remove inbox items by id (the saves a member delivered). */
+    fun removeInbox(ids: List<String>) = synchronized(files) { ids.forEach { files.removeInbox(it) } }
 
     // ---------------------------------------------------------------- legacy
 

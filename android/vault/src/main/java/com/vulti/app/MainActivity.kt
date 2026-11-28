@@ -186,6 +186,11 @@ class MainActivity : FragmentActivity(), Ui {
             vaultName = controller.vaultName,
             decoyIds = controller.decoyIds(),
             decoyOnly = controller.decoyOnly,
+            sharedIds = controller.sharedIds(),
+            sharedOnly = controller.sharedOnly,
+            shareAll = controller.shareAll(),
+            members = controller.members(),
+            sharedBy = if (v == null) controller.sharedBy() else null,
             deviceId = controller.deviceId,
             keyStorage = keyStorageLabel,
         )
@@ -194,11 +199,13 @@ class MainActivity : FragmentActivity(), Ui {
     private fun render() {
         val s = controller.screen
         if (s != Screen.Scan) stopScanner()
-        val keepOn = s is Screen.Busy || s is Screen.ShowCode || s == Screen.Scan
+        val keepOn = s is Screen.Busy || s is Screen.ShowCode || s is Screen.ShareCode || s is Screen.ShareAsk || s == Screen.Scan
         if (keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Screens that show passwords, a QR secret or a vault's name are kept out of
         // screenshots and recents. Debug builds may be captured, to check the UI on a device.
+        // The share QR and "Share with <name>?" name no vault and hold no login, so they are not secret
+        // (the lists of logins, in the vault and in Settings, are).
         val secret = s is Screen.Home || s is Screen.AddLocked || s is Screen.Detail || s is Screen.Edit ||
             s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview ||
             s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || (s is Screen.Busy && s.hint != null)
@@ -298,7 +305,14 @@ class MainActivity : FragmentActivity(), Ui {
         override fun setQuery(q: String) { c.query = q; render() }
         override fun setSort(s: Sort) { c.sort = s; render() }
         override fun setKind(k: Kind) { c.kind = k; render() }
-        override fun setDecoyOnly(on: Boolean) { c.decoyOnly = on; render() }
+        override fun setDecoyOnly(on: Boolean) { c.decoyOnly = on; if (on) c.sharedOnly = false; render() }
+        override fun setSharedOnly(on: Boolean) { c.sharedOnly = on; if (on) c.decoyOnly = false; render() }
+        override fun setShared(id: String, on: Boolean) = c.setShared(id, on)
+        override fun setShareAll(on: Boolean) = c.setShareAll(on)
+        override fun removeMember(id: String) = c.removeMember(id)
+        override fun startShare() = c.startShareHost()
+        override fun answerShare(share: Boolean) = c.answerShare(share)
+        override fun leave() = c.leave()
         override fun setInDecoy(id: String, on: Boolean) = c.setInDecoy(id, on)
         override fun addCode(id: String, totp: Totp) = c.addCode(id, totp)
         override fun newLoginWithCode(totp: Totp) = c.newLoginWithCode(totp)

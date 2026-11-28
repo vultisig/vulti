@@ -19,6 +19,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /** Where a phone is in setup after it scanned the Mac's QR. */
@@ -57,10 +58,22 @@ interface EngineListener {
     fun onAddQr(step: Int, qr: String) {}
     /** Add device, host: both have scanned ("Adding the new device"). */
     fun onAddWorking() {}
-    /** Host: show this QR (it carries the vault's name) until a guest connects. */
+    /** Host: show this QR (it carries the vault's name; a share QR carries none) until a guest connects. */
     fun onQr(qr: String) {}
     /** Host: a guest connected; waiting for its user. */
     fun onGuestConnected() {}
+    /**
+     * Share host: a phone that is not a member scanned the share QR. Show
+     * "Share with <name>?" with Share and Don't, then call [Engine.answerShare].
+     */
+    fun onShareAsk(name: String) {}
+    /**
+     * Share guest: the package has arrived. Ask for biometrics / device
+     * passcode ("Get shared logins?"); on success tell [QuickTier.approved],
+     * then call [Engine.approveShare] (true; false = declined). Asked again
+     * if the approval is no longer valid when the package is opened.
+     */
+    fun onShareApproval() {}
 }
 
 sealed class Outcome {
@@ -88,6 +101,17 @@ sealed class Outcome {
      * ("Phone added", "Unlock with one of your devices to bring your passwords over").
      */
     data class AddedHere(val deviceId: Int) : Outcome()
+    /** Share host: the package went to the phone ("Shared with <name>"). */
+    class SharedWith(val name: String) : Outcome() { override fun toString() = "SharedWith" }
+    /**
+     * Share guest: this phone holds the owner's shared logins ("Shared by
+     * <from>"); [updated]: it was a member already ("Updated").
+     */
+    class SharedBy(val from: String, val updated: Boolean) : Outcome() { override fun toString() = "SharedBy(updated=$updated)" }
+    /** Share guest: the owner chose Don't ("Not shared"). */
+    object NotShared : Outcome() { override fun toString() = "NotShared" }
+    /** Share guest: the owner removed this phone, which has left ("No longer shared"). */
+    object NoLongerShared : Outcome() { override fun toString() = "NoLongerShared" }
     object Denied : Outcome() { override fun toString() = "Denied" }
     object Cancelled : Outcome() { override fun toString() = "Cancelled" }
     data class Failed(val reason: String) : Outcome()
@@ -98,6 +122,8 @@ class EngineConfig(
     val helloTimeoutMs: Int = 15_000,
     val pingMs: Long = 20_000,
     val deadMs: Long = 50_000,
+    /** Share host: how long to wait for `share_done` after the package (the guest asks for its approval meanwhile). */
+    val shareDoneTimeoutMs: Long = 120_000,
     /** Host: interface to listen on; null = all (the app). Tests use loopback. */
     val bindAddress: InetAddress? = null,
 )
@@ -105,16 +131,34 @@ class EngineConfig(
 /** A scanned QR: the offer part, the vault it is for, and whether it starts a setup or an unlock. */
 class Scanned(val qr: String, val vaultName: String, val purpose: SessionPurpose)
 
-/** Split a scanned code (`splitQr`) and read its purpose, before asking the user anything. */
-fun readScan(text: String): Scanned = try {
-    val parts = splitQr(text)
-    Scanned(parts.qr, normalizeVaultName(parts.vaultName), readOffer(parts.qr).purpose)
-} catch (e: VultiException) {
-    throw ProtocolException("not a Vulti code")
+/**
+ * Split a scanned code (`splitQr`) and read its purpose, before asking the
+ * user anything. A share QR carries no vault name: when `splitQr` fails the
+ * whole text is read as an offer, and only purpose `share` is taken that way
+ * (its [Scanned.vaultName] is empty).
+ */
+fun readScan(text: String): Scanned {
+    val parts = try { splitQr(text) } catch (e: VultiException) { null }
+    if (parts == null) {
+        val offer = try { readOffer(text.trim()) } catch (e: VultiException) { throw ProtocolException("not a Vulti code") }
+        if (offer.purpose != SessionPurpose.SHARE) throw ProtocolException("not a Vulti code")
+        return Scanned(text.trim(), "", SessionPurpose.SHARE)
+    }
+    return try {
+        val purpose = readOffer(parts.qr).purpose
+        if (purpose == SessionPurpose.SHARE) throw ProtocolException("not a Vulti code") // a share QR has no name in it
+        Scanned(parts.qr, normalizeVaultName(parts.vaultName), purpose)
+    } catch (e: VultiException) {
+        throw ProtocolException("not a Vulti code")
+    }
 }
 
 /** Which run the engine's setup state follows: setup, or Add device as the new phone or as the phone that has the vault. */
 private enum class Role { SETUP, NEW_PHONE, SURVIVOR }
+/** Saves a member sends in one `share_hello`. */
+const val MAX_SHARE_SAVES = 256
+/** The largest save an owner takes in (bytes of `Vault.sealEntry`). */
+const val MAX_SHARE_SAVE = 65_536
 
 private class CancelledException : ProtocolException("cancelled")
 private class DeniedException : ProtocolException("denied")
@@ -128,6 +172,10 @@ class Engine(
     private val myName: String,
     private val listener: EngineListener,
     private val config: EngineConfig = EngineConfig(),
+    /** The quick tier: a share guest opens its package and builds its quick store under the scan's approval. */
+    private val quick: QuickTier? = null,
+    /** The public half (X9.63) of the device key [quick] uses: what a share package is sealed to. */
+    private val deviceKey: (() -> ByteArray)? = null,
 ) {
     private object Cancel
     private class Accepted(val conn: FrameConnection, val session: SecureSession)
@@ -139,6 +187,8 @@ class Engine(
     private class Offered(val initiator: SessionInitiator, val sid: String, val allowed: List<ByteArray>?) {
         var taken = false
     }
+    private class ShareAnswer(val share: Boolean)
+    private class ShareApproved(val ok: Boolean)
 
     @Volatile private var run: Run? = null
 
@@ -161,6 +211,8 @@ class Engine(
         SessionPurpose.PAIR -> setup(scan.qr, at)
         SessionPurpose.UNLOCK -> join(scan.qr, at)
         SessionPurpose.RESHARE -> addAsNewPhone(scan.qr, at)
+        // A share code names no vault and goes to joinShare, never here.
+        SessionPurpose.SHARE -> { at.close(); Outcome.Failed("wrong code type") }
     }
 
     /**
@@ -180,8 +232,28 @@ class Engine(
     /** Host: show a QR (via onQr) and wait for a guest. */
     fun host(at: Located): Outcome = exec(at) { it.host(at) }
 
+    /**
+     * Share host ("Phones: the `share` session"): [session] is the unlocked
+     * vault (the real one or the decoy vault, each with its own state). Shows
+     * the share QR via onQr; a new phone is asked about via onShareAsk.
+     */
+    fun hostShare(session: VaultSession): Outcome = exec(null) { it.hostShare(session) }
+
+    /** The owner's answer to "Share with <name>?". */
+    fun answerShare(share: Boolean) { run?.events?.put(ShareAnswer(share)) }
+
+    /** Share guest: the answer to [EngineListener.onShareApproval]. */
+    fun approveShare(ok: Boolean) { run?.events?.put(ShareApproved(ok)) }
+
+    /**
+     * Share guest: [qr] is a scanned share QR (`Scanned.qr`). The one approval
+     * ("Get shared logins?") is asked for when the package arrives, through
+     * [EngineListener.onShareApproval].
+     */
+    fun joinShare(qr: String): Outcome = exec(null) { it.joinShare(qr) }
+
     /** The slots stay open only with the unlocked vault that uses them. */
-    private fun exec(at: Located, body: (Run) -> Outcome): Outcome {
+    private fun exec(at: Located?, body: (Run) -> Outcome): Outcome {
         val r = Run()
         synchronized(this) {
             check(run == null) { "already running" }
@@ -202,7 +274,7 @@ class Engine(
             r.fail(reason)
             Outcome.Failed(reason)
         } finally {
-            if (!keepOpen) { r.closeAll(); at.close() }
+            if (!keepOpen) { r.closeAll(); at?.close() }
             run = null
         }
     }
@@ -341,6 +413,8 @@ class Engine(
             // One vault per device: not when it has a vault under any name, or a decoy vault.
             val decoySlot = at.decoy
             if (!at.isEmpty || decoySlot == null) throw ProtocolException("already set up")
+            // A member cannot set up a vault until it leaves ("Sharing").
+            if (vaults.isMember()) throw ProtocolException("member")
             val slot = at.slot
             val hub = open(qr, SessionPurpose.PAIR, null)
             val hubSession = hub.session
@@ -978,8 +1052,33 @@ class Engine(
         fun host(at: Located): Outcome {
             val slot = at.slot
             val state = slot.state ?: throw ProtocolException("no vault")
-            val others = state.others()
             val initiator = SessionInitiator(SessionPurpose.UNLOCK, identity)
+            val ch = listen(initiator, state.others(), qrWithVault(initiator.qr(), slot.name))
+            val peerId = state.idOf(ch.session.peerIdentity())
+            if (peerId == null || peerId == state.deviceId) throw ProtocolException("unknown device")
+            listener.onGuestConnected()
+
+            val vault = Vault.fromBytes(state.vault)
+            val challenge = vault.unlockChallenge()
+            send(mapOf("t" to "unlock_request", "challenge" to B64.encode(challenge), "name" to myName))
+            var answer: JsonObject
+            do { answer = next() } while (answer.type != "partial" && answer.type != "denied")
+            if (answer.type == "denied") throw DeniedException()
+            val peerName = (answer["name"] as? String)?.takeIf { it.isNotBlank() } ?: roleName(peerId)
+            val share = KeyShare.fromBytes(state.share)
+            val mine = share.partialUnlock(challenge)
+            // Verifies the guest's partial before ours leaves this device.
+            val unlocked = vault.unlock(share.publicShares(), listOf(mine, answer.bytes("partial")))
+            send(mapOf("t" to "partial", "partial" to B64.encode(mine)))
+            return finishUnlock(at, peerId, vault, unlocked, ch, peerName) { stopHosting() }
+        }
+
+        /**
+         * Host: listen, advertise, show [qrText] and take the first guest that
+         * owns this session id and passes [allowedPeers] (null: any device).
+         * Returns its open channel.
+         */
+        private fun listen(initiator: SessionInitiator, allowedPeers: List<ByteArray>?, qrText: String): Channel {
             val sid = hex(readOffer(initiator.qr()).sessionId)
             val srv = ServerSocket(0, 8, config.bindAddress)
             server = srv
@@ -1003,7 +1102,7 @@ class Engine(
                                 return@thread
                             }
                             val result = try {
-                                initiator.finish(hello.bytes("response"), others)
+                                initiator.finish(hello.bytes("response"), allowedPeers)
                             } catch (e: VultiException) {
                                 c.send(mapOf("t" to "error", "reason" to "unknown device")); c.close()
                                 events.put(HostFailed(if (e is VultiException.UnknownDevice) "unknown device" else describe(e)))
@@ -1018,7 +1117,7 @@ class Engine(
                     }
                 }
             }
-            listener.onQr(qrWithVault(initiator.qr(), slot.name))
+            listener.onQr(qrText)
 
             val accepted: Accepted
             while (true) {
@@ -1033,23 +1132,191 @@ class Engine(
             val ch = Channel(accepted.conn, accepted.session, events)
             channel = ch
             ch.startReader()
-            val peerId = state.idOf(accepted.session.peerIdentity())
-            if (peerId == null || peerId == state.deviceId) throw ProtocolException("unknown device")
-            listener.onGuestConnected()
+            return ch
+        }
 
-            val vault = Vault.fromBytes(state.vault)
-            val challenge = vault.unlockChallenge()
-            send(mapOf("t" to "unlock_request", "challenge" to B64.encode(challenge), "name" to myName))
-            var answer: JsonObject
-            do { answer = next() } while (answer.type != "partial" && answer.type != "denied")
-            if (answer.type == "denied") throw DeniedException()
-            val peerName = (answer["name"] as? String)?.takeIf { it.isNotBlank() } ?: roleName(peerId)
-            val share = KeyShare.fromBytes(state.share)
-            val mine = share.partialUnlock(challenge)
-            // Verifies the guest's partial before ours leaves this device.
-            val unlocked = vault.unlock(share.publicShares(), listOf(mine, answer.bytes("partial")))
-            send(mapOf("t" to "partial", "partial" to B64.encode(mine)))
-            return finishUnlock(at, peerId, vault, unlocked, ch, peerName) { stopHosting() }
+        // ------------------------------------------------------------ share: host
+
+        /**
+         * "Phones: the `share` session" as the owner's unlocked device. The QR
+         * is exactly `SessionInitiator(.share).qr()` and any device may open
+         * the session (`allowedPeers = null`): who it is decides step 2.
+         */
+        fun hostShare(session: VaultSession): Outcome {
+            if (session.isLocked) throw ProtocolException("locked")
+            session.ensureReady()
+            val initiator = SessionInitiator(SessionPurpose.SHARE, identity)
+            val ch = listen(initiator, null, initiator.qr())
+            val peer = ch.session.peerIdentity()
+
+            // 1. share_hello
+            var hello: JsonObject
+            do { hello = next() } while (hello.type != "share_hello")
+            val name = (hello["name"] as? String)?.trim()?.take(64)?.takeIf { it.isNotEmpty() } ?: roleName(null)
+            val key = hello.bytes("key")
+            if (key.size != 65 || key[0] != 4.toByte()) throw ProtocolException("bad key")
+            val memberId = hello["member"] as? String ?: ""
+            val mark = hello["mark"] as? String ?: ""
+
+            // 2. Checked first: a member of another vault (or of the real vault while
+            // this is the decoy, or the other way round) is denied and keeps everything.
+            if (memberId.isNotEmpty() && mark != vaultMark(session.vaultBytes)) {
+                send(mapOf("t" to "share_denied"))
+                conn?.close()
+                return Outcome.Failed("not a member")
+            }
+            // Who it is.
+            val known = if (memberId.isEmpty()) null else session.sharedState().members.firstOrNull { it.id == memberId }
+            val member = when {
+                memberId.isEmpty() -> {
+                    listener.onShareAsk(name)
+                    if (!waitForAnswer()) {
+                        send(mapOf("t" to "share_denied"))
+                        conn?.close()
+                        return Outcome.Denied
+                    }
+                    // Any saves are ignored: they were made for no one's vault.
+                    SharedMember(newEntryId(), name, "phone", key, peer, 0u, nowSeconds().toULong()).also { session.addMember(it) }
+                }
+                known != null && known.identity.contentEquals(peer) && known.key.contentEquals(key) -> {
+                    session.takeIn(savesOf(hello))
+                    known
+                }
+                else -> {
+                    send(mapOf("t" to "share_removed"))
+                    conn?.close()
+                    return Outcome.Failed("not a member")
+                }
+            }
+
+            // 3. The package; 4. share_done.
+            send(mapOf("t" to "share_package", "package" to B64.encode(session.sharePackage(member, myName, after = if (memberId.isEmpty()) 0L else heldSeq(hello)))))
+            var done: JsonObject
+            do { done = nextWithin(config.shareDoneTimeoutMs) } while (done.type != "share_done")
+            conn?.close()
+            return Outcome.SharedWith(member.name)
+        }
+
+        /** The owner's Share (true) or Don't (false); the guest may go away meanwhile, or the user cancel. */
+        private fun waitForAnswer(): Boolean {
+            while (true) {
+                when (val e = events.take()) {
+                    is ShareAnswer -> return e.share
+                    is Channel.Frame -> channel!!.unwrap(e.frame) // an error from the guest throws; anything else waits
+                    is Channel.Closed -> closed(e.error)
+                    Cancel -> throw CancelledException()
+                    else -> {}
+                }
+            }
+        }
+
+        /** Like [next], but "no answer" after [ms]. */
+        private fun nextWithin(ms: Long): JsonObject {
+            val end = System.currentTimeMillis() + ms
+            while (true) {
+                val left = end - System.currentTimeMillis()
+                if (left <= 0) throw ProtocolException("hub did not answer")
+                when (val e = events.poll(left, TimeUnit.MILLISECONDS)) {
+                    is Channel.Frame -> channel!!.unwrap(e.frame)?.let { return it }
+                    is Channel.Closed -> closed(e.error)
+                    Cancel -> throw CancelledException()
+                    else -> {}
+                }
+            }
+        }
+
+        /**
+         * Share guest: ask for the approval and wait for it. The host may close
+         * meanwhile: the package is already here. False: the user declined.
+         */
+        private fun waitForApproval(): Boolean {
+            listener.onShareApproval()
+            while (true) {
+                when (val e = events.take()) {
+                    is ShareApproved -> return e.ok
+                    Cancel -> throw CancelledException()
+                    else -> {} // frames and the host closing do not matter now
+                }
+            }
+        }
+
+        /** Runs [body] under an approval that is still valid: asks, and asks again while it has lapsed. */
+        private fun <T> approved(body: () -> T): T {
+            repeat(3) {
+                if (!waitForApproval()) throw CancelledException()
+                try { return body() } catch (e: NotApprovedException) {} catch (e: VultiException.DeviceKey) {}
+            }
+            throw ProtocolException("not approved")
+        }
+
+        /** The saves in a `share_hello`: the first [MAX_SHARE_SAVES], each at most [MAX_SHARE_SAVE] bytes; others are not taken. */
+        /** The `seq` a member says it holds, no further ahead than an hour. */
+        private fun heldSeq(hello: JsonObject): Long =
+            ((hello["seq"] as? Number)?.takeIf { it !is Double }?.toLong() ?: 0L).coerceIn(0L, nowSeconds() + 3600)
+
+        private fun savesOf(hello: JsonObject): List<ByteArray> =
+            (hello["saves"] as? List<*>).orEmpty().take(MAX_SHARE_SAVES).mapNotNull { s ->
+                (s as? String)?.let { try { B64.decode(it) } catch (e: ProtocolException) { null } }?.takeIf { it.isNotEmpty() && it.size <= MAX_SHARE_SAVE }
+            }
+
+        // ----------------------------------------------------------- share: guest
+
+        /**
+         * "Phones: the `share` session" as the other person's phone. The user
+         * approves when the package arrives (not after the scan: the owner may
+         * take a while to answer); opening the package and building the quick
+         * store run under that approval ([quick]), asked again if it lapsed.
+         */
+        fun joinShare(qr: String): Outcome {
+            val q = quick ?: throw ProtocolException("no quick tier")
+            val own = (deviceKey ?: throw ProtocolException("no device key"))()
+            // A phone with a vault of its own cannot become a member.
+            if (vaults.hasOwnVault()) return Outcome.Failed("own vault")
+            val offer = try { readOffer(qr) } catch (e: VultiException) { throw ProtocolException("not a Vulti code") }
+            if (offer.purpose != SessionPurpose.SHARE) throw ProtocolException("wrong code type")
+            val m = vaults.membership()
+            // Nothing names a host before it answers; a member knows its owner's name.
+            listener.onFinding(m?.from?.takeIf { it.isNotBlank() } ?: "device")
+            // Pinning: a member only reaches its own owner's devices.
+            val ch = open(qr, SessionPurpose.SHARE, m?.pinned())
+
+            // 1. share_hello, with the inbox when a member.
+            val sending = if (m != null) vaults.sharedSaves() else emptyList()
+            send(mapOf(
+                "t" to "share_hello", "name" to myName, "key" to B64.encode(own),
+                "member" to (m?.member ?: ""), "mark" to (m?.mark ?: ""), "seq" to (m?.seq ?: 0L),
+                "saves" to sending.map { B64.encode(it.second) },
+            ))
+            var reply: JsonObject
+            do { reply = next() } while (reply.type != "share_package" && reply.type != "share_denied" && reply.type != "share_removed")
+            when (reply.type) {
+                "share_denied" -> { conn?.close(); return Outcome.NotShared }
+                "share_removed" -> { conn?.close(); vaults.leave(); return Outcome.NoLongerShared }
+            }
+
+            // 3. The owner took the saves in before it sent the package.
+            vaults.removeInbox(sending.map { it.first })
+            val sealed = reply.bytes("package")
+            val pkg = try {
+                approved { q.openShare(own, sealed) }
+            } catch (e: VultiException) {
+                throw ProtocolException("bad package")
+            }
+            val roster = pkg.roster.mapKeys { it.key.toInt() }
+            if (roster.keys != setOf(1, 2, 3) || roster.values.any { it.size != 65 || it[0] != 4.toByte() } ||
+                roster.values.none { it.contentEquals(ch.session.peerIdentity()) }) throw ProtocolException("bad package")
+            Vault.fromBytes(pkg.vault).unlockChallenge() // parses and is usable
+            // 4. Accept: its own member id, and newer than what it has; otherwise keep what it has.
+            val accept = m == null || (pkg.member == m.member && pkg.seq.toLong() > m.seq)
+            if (accept) {
+                // Under the same approval; asked again only if it has lapsed meanwhile.
+                val store = try { q.buildShared(pkg.logins) } catch (e: NotApprovedException) { approved { q.buildShared(pkg.logins) } }
+                vaults.acceptShare(pkg, store, own)
+            }
+            // The host may have given up waiting: what was accepted stays.
+            try { send(mapOf("t" to "share_done")) } catch (_: Exception) {}
+            conn?.close()
+            return Outcome.SharedBy(if (accept || m == null) pkg.from else m.from, updated = m != null)
         }
 
         private fun finishUnlock(

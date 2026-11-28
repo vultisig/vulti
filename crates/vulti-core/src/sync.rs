@@ -242,6 +242,13 @@ fn accepted_id(record: &str) -> String {
     hex::encode(&d[..16])
 }
 
+/// The id the entry will have if this locked save (a sealed proposal) is
+/// accepted as a new entry by [`UnlockedVault::reconcile`] or kept with
+/// [`Resolution::AddAsNew`].
+pub fn accepted_entry_id(sealed: &[u8]) -> String {
+    accepted_id(&record_id(sealed))
+}
+
 struct Scan {
     /// Newest authenticated version of each entry id.
     winners: BTreeMap<String, Version>,

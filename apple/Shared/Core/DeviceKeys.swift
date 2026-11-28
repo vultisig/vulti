@@ -52,6 +52,9 @@ struct DeviceOwnerAuthenticator: Authenticator {
 
 protocol QuickKey: Sendable {
     var storage: KeyStorage { get }
+    /// The public half (X9.63). Reading it is not a key operation and
+    /// needs no user check. Members give it to the owner (sharing).
+    func publicKey() throws -> Data
     /// The `DeviceKeyProvider` for operations covered by `grant`.
     func provider(_ grant: AuthGrant) -> DeviceKeyProvider
 }
@@ -62,6 +65,12 @@ final class EnclaveQuickKey: QuickKey, @unchecked Sendable {
     let blob: Data
     init(blob: Data) { self.blob = blob }
     var storage: KeyStorage { .secureEnclave }
+
+    func publicKey() throws -> Data {
+        do { return try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob).publicKey.x963Representation } catch {
+            throw VultiError.DeviceKey(reason: "\(error)")
+        }
+    }
 
     func provider(_ grant: AuthGrant) -> DeviceKeyProvider { Provider(blob: blob, context: grant.context) }
 
@@ -91,6 +100,7 @@ final class SoftwareQuickKey: QuickKey, @unchecked Sendable {
     private var _uses = 0
     init(_ key: P256.KeyAgreement.PrivateKey = P256.KeyAgreement.PrivateKey()) { self.key = key }
     var storage: KeyStorage { .software }
+    func publicKey() throws -> Data { key.publicKey.x963Representation }
     /// Key operations so far (tests).
     var uses: Int { lock.lock(); defer { lock.unlock() }; return _uses }
 

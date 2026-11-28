@@ -51,7 +51,7 @@ final class UnlockedDevice: @unchecked Sendable {
     /// the unlock approval, if this device asked for one.
     static func start(stored: StoredVault, unlocked: UnlockedVault, store: VaultStore?,
                       outcome: UnlockOutcome?, quick: QuickTier?, grant: AuthGrant?,
-                      linkTiming: Link.Timing = Link.Timing(),
+                      linkTiming: Link.Timing = Link.Timing(), sharing: ShareContext? = nil,
                       onState: @escaping @Sendable (State) -> Void) async throws -> UnlockedDevice {
         let session = try VaultSession.open(stored: stored, unlocked: unlocked, store: store,
                                             reconcileNow: outcome == nil)
@@ -59,6 +59,8 @@ final class UnlockedDevice: @unchecked Sendable {
                                     missing: await session.missing, quick: quick, grant: SessionGrant(grant))
         device.onState = onState
         device.store = store
+        // Mac: packages for other accounts follow every change.
+        await session.setSharing(sharing)
         device.firstContents = outcome == nil
         await session.setOnContents { [weak device] c, missing in device?.contentsChanged(c, missing) }
         if let outcome {
@@ -151,10 +153,23 @@ final class UnlockedDevice: @unchecked Sendable {
     /// one at a time.
     private func keepDecoy() {
         let session = self.session
-        Task.detached { await session.keepDecoy() }
+        Task.detached {
+            await session.keepDecoy()
+            await session.keepShares()
+        }
     }
 
     func setDecoy(_ id: String, _ on: Bool) async throws { try await session.setDecoy(id, on) }
+
+    // MARK: sharing
+
+    func setShared(_ id: String, _ on: Bool) async throws { try await session.setShared(id, on) }
+    func setShareAll(_ on: Bool) async throws { try await session.setShareAll(on) }
+    @discardableResult func addMember(_ m: SharedMember) async throws -> SharedMember { try await session.addMember(m) }
+    func removeMember(_ id: String) async throws { try await session.removeMember(id) }
+    func takeIn(_ saves: [Data]) async throws { try await session.takeIn(saves) }
+    /// Mac: the shared inbox, when the app comes to the front.
+    @discardableResult func takeInFolder() async throws -> Int { try await session.takeInFolder() }
 
     private func update(_ f: (inout State) -> Void) {
         lock.withLock { f(&_state) }

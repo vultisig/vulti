@@ -1,0 +1,208 @@
+// Sharing chosen logins with other people (docs/APP-PROTOCOL.md "Sharing"):
+// the owner's state and packages, and a member device's membership.
+// The `share` session is in ShareSession.swift, the Mac's shared folder in
+// SharedFolder.swift.
+import CryptoKit
+import Foundation
+
+enum ShareOps {
+    /// A delivered save (`Vault.sealEntry`) is at most this long.
+    static let maxSave = 65536
+    /// A member sends at most this many saves in one `share_hello`.
+    static let maxSaves = 256
+
+    /// The vault's state; a vault that has never shared has none, which
+    /// means nothing shared and nobody to share with.
+    static func state(_ c: VaultContents) -> SharedState {
+        c.shared ?? SharedState(all: false, ids: [], members: [], createdAt: 0, updatedAt: 0)
+    }
+
+    /// The record that stores `state`. One that was never saved is created
+    /// now. `VaultOps.save` then makes `updatedAt` newer than the old one.
+    static func record(_ state: SharedState) throws -> Entry {
+        var s = state
+        if s.createdAt == 0 {
+            s.createdAt = VaultOps.now()
+            s.updatedAt = s.createdAt
+        }
+        return try sharedEntry(state: s)
+    }
+
+    /// What members get: always `sharedLogins`.
+    static func logins(_ c: VaultContents) -> [Entry] { sharedLogins(state: state(c), entries: c.entries) }
+
+    /// Marks entry `id` as shared, or unmarks it. Ids are never pruned.
+    static func marked(_ state: SharedState, id: String, on: Bool) -> SharedState {
+        var s = state
+        s.ids.removeAll { $0 == id }
+        if on { s.ids.append(id) }
+        return s
+    }
+
+    /// Adds `m`. A phone with the same identity key, or a Mac account with
+    /// the same user id, is replaced.
+    static func adding(_ state: SharedState, _ m: SharedMember) -> SharedState {
+        var s = state
+        s.members.removeAll { old in
+            old.kind == m.kind && (m.kind == "mac" ? old.uid == m.uid : old.identity == m.identity)
+        }
+        s.members.append(m)
+        return s
+    }
+
+    static func newMember(name: String, kind: String, key: Data, identity: Data, uid: UInt32) -> SharedMember {
+        SharedMember(id: VaultOps.newId(), name: name, kind: kind, key: key, identity: identity, uid: uid,
+                     addedAt: VaultOps.now())
+    }
+
+    /// The vault mark: the first 8 bytes of SHA-256(`Vault.toBytes()`), as
+    /// 16 lowercase hex characters. Inbox items start with the same bytes.
+    static func mark(_ vaultBytes: Data) -> String { Wire.hex(Data(SHA256.hash(data: vaultBytes).prefix(8))) }
+
+    /// A P256 public key in X9.63 form, as a member's device key must be.
+    static func isDeviceKey(_ key: Data) -> Bool {
+        (try? P256.KeyAgreement.PublicKey(x963Representation: key)) != nil
+    }
+
+    /// The sealed package for `member`.
+    static func package(_ c: VaultContents, vault: Vault, roster: [UInt8: Data], member: SharedMember,
+                        from: String, seq: UInt64) throws -> Data {
+        try sealSharePackage(memberKey: member.key, package: SharePackage(
+            vault: try vault.toBytes(), roster: roster, from: from, member: member.id, seq: seq,
+            logins: logins(c)))
+    }
+}
+
+enum ShareError: Error, LocalizedError, Equatable {
+    /// A device with a vault of its own cannot become a member.
+    case ownVault
+    /// A member cannot set up a vault until it leaves.
+    case member
+    /// The owner chose Don't.
+    case denied
+    /// The owner no longer shares with this device.
+    case removed
+    /// Host: a member of another vault scanned (it was sent `share_denied`).
+    case otherVault
+
+    var errorDescription: String? {
+        switch self {
+        case .ownVault: return "This phone has its own vault"
+        case .member: return "Leave the shared logins first"
+        case .denied: return "Not shared"
+        case .removed: return "No longer shared"
+        case .otherVault: return "Not shared"
+        }
+    }
+}
+
+/// What a member device keeps about the vault shared with it, beside the
+/// main vault's files (never in a slot).
+struct Membership: Equatable, Sendable {
+    var member: String
+    var from: String
+    var seq: UInt64
+    /// This device's own public key, as given to the owner.
+    var key: Data
+    /// The owner's three identity keys: a phone member reaches only them.
+    var roster: [UInt8: Data]
+    /// Mac: the owner's account (the package file's owner).
+    var owner: UInt32?
+    var mark: String
+
+    func json() throws -> Data {
+        var j: JSON = ["v": 1, "member": member, "from": from, "seq": seq, "key": Wire.b64(key),
+                       "roster": Wire.idMap(roster), "mark": mark]
+        if let owner { j["owner"] = owner }
+        return try Wire.json(j)
+    }
+
+    static func parse(_ data: Data) -> Membership? {
+        guard let j = try? Wire.parse(data), (j["v"] as? NSNumber)?.intValue == 1,
+              let member = j["member"] as? String, let from = j["from"] as? String,
+              let seq = (j["seq"] as? NSNumber)?.uint64Value, let key = try? j.bytes("key"),
+              let roster = try? Wire.parseIdMap(j["roster"], field: "roster"), let mark = j["mark"] as? String
+        else { return nil }
+        return Membership(member: member, from: from, seq: seq, key: key, roster: roster,
+                          owner: (j["owner"] as? NSNumber)?.uint32Value, mark: mark)
+    }
+}
+
+extension SharedContainer {
+    var membershipURL: URL { dir.appendingPathComponent("membership.json") }
+
+    /// This device is a member exactly when it has a membership.
+    func membership() -> Membership? { (try? Data(contentsOf: membershipURL)).flatMap(Membership.parse) }
+
+    func saveMembership(_ m: Membership) throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try m.json().write(to: membershipURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+    }
+
+    /// The locked saves queued for the published vault, oldest first, each
+    /// without its 8-byte vault prefix: what a member delivers.
+    func queuedSaves(limit: Int = ShareOps.maxSaves) -> [(url: URL, save: Data)] {
+        guard let bytes = vaultBytes() else { return [] }
+        let prefix = Data(SHA256.hash(data: bytes).prefix(8))
+        let files = ((try? FileManager.default.contentsOfDirectory(
+            at: inboxURL, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+            .filter { $0.pathExtension == "bin" }
+            .sorted {
+                let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                return a < b
+            }
+        var out: [(url: URL, save: Data)] = []
+        for f in files {
+            guard out.count < limit, let d = try? Data(contentsOf: f), d.count > prefix.count,
+                  d.prefix(prefix.count) == prefix else { continue }
+            let save = Data(d.dropFirst(prefix.count))
+            if save.count <= ShareOps.maxSave { out.append((f, save)) }
+        }
+        return out
+    }
+
+    func removeItems(_ urls: [URL]) { urls.forEach { try? FileManager.default.removeItem(at: $0) } }
+
+    /// Leaving: the membership, the published vault, the quick store and
+    /// the inbox go. The device is back to having no vault.
+    func leave() {
+        wipe()
+        try? FileManager.default.removeItem(at: membershipURL)
+    }
+}
+
+/// A member device taking a package (docs/APP-PROTOCOL.md "The package").
+enum MemberOps {
+    struct Accepted: @unchecked Sendable {
+        let entries: [Entry]
+        let membership: Membership
+        let vault: Vault
+    }
+
+    /// Step 1: nil when the device keeps what it has (a package for
+    /// another member id, or not newer than the stored one).
+    static func check(_ p: SharePackage, current: Membership?, ownKey: Data, owner: UInt32?) throws -> Accepted? {
+        if let current {
+            guard p.member == current.member, p.seq > current.seq else { return nil }
+        }
+        let vault = try Vault.fromBytes(bytes: p.vault)
+        let m = Membership(member: p.member, from: p.from, seq: p.seq, key: ownKey, roster: p.roster,
+                           owner: owner ?? current?.owner, mark: ShareOps.mark(p.vault))
+        return Accepted(entries: p.logins, membership: m, vault: vault)
+    }
+
+    /// Step 3, after the quick store was rebuilt from `entries` under the
+    /// same approval: publish the vault (Add seals with it) and store the
+    /// membership.
+    static func commit(_ a: Accepted, main: SharedContainer) throws {
+        try main.publish(a.vault)
+        try main.saveMembership(a.membership)
+    }
+
+    /// The whole of it, for a quick tier the caller holds.
+    static func accept(_ a: Accepted, main: SharedContainer, quick: QuickTier, grant: AuthGrant) async throws {
+        try await quick.rebuild(entries: a.entries, grant: grant)
+        try commit(a, main: main)
+    }
+}

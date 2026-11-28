@@ -1,0 +1,459 @@
+// Sharing (docs/APP-PROTOCOL.md "Sharing"), driven with the real engines:
+// phones over the loopback `share` session, Mac accounts through a temp
+// shared folder whose file owners are simulated (everything in a test runs
+// as one user).
+import CryptoKit
+import Foundation
+import Network
+
+/// Stands in other accounts as the owners of files in the shared folder.
+final class TestOwners: FileOwners, @unchecked Sendable {
+    private let lock = NSLock()
+    private var table: [String: UInt32] = [:]
+    func owner(of url: URL, reported: UInt32) -> UInt32 { lock.withLock { table[url.path] } ?? reported }
+    func created(_ url: URL, by uid: UInt32) { set(url, uid) }
+    func set(_ url: URL, _ uid: UInt32) { lock.withLock { table[url.path] = uid } }
+}
+
+enum ShareTest {
+    struct Scan {
+        let host: Result<ShareHost.Shared, Error>
+        let guest: Result<ShareGuest.Outcome, Error>
+        /// What the owner was asked ("Share with <name>?"), if anything.
+        let asked: String?
+    }
+
+    static func result<T>(_ t: Task<T, Error>) async -> Result<T, Error> {
+        do { return .success(try await t.value) } catch { return .failure(error) }
+    }
+
+    static func shareError<T>(_ r: Result<T, Error>) -> ShareError? {
+        if case .failure(let e) = r { return e as? ShareError }
+        return nil
+    }
+
+    /// The owner shows the share QR; `member` scans it.
+    static func scan(_ owner: UnlockedDevice, identity: IdentityKeyProvider, from: String = "Test Mac",
+                     _ member: Device, answer: Bool = true, qr override: String? = nil) async throws -> Scan {
+        let server = try HostServer(bonjourName: nil, loopbackOnly: true)
+        let p = try await server.start()
+        defer { server.stop() }
+        let shown = OneShot<String>()
+        let asked = Box<String>()
+        let h = Task {
+            try await ShareHost.run(server: server, identity: identity, device: owner, from: from,
+                                    showQR: { shown.resolve($0) }, ask: { asked.value = $0; return answer })
+        }
+        let qr = try await shown.wait()
+        let grant = AuthGrant(context: nil)
+        let key = member.key
+        let g = Task {
+            try await ShareGuest.run(qr: override ?? qr, identity: member.identity, name: member.name,
+                                     locator: FixedHosts(hosts: [("decoy", ep(decoyPort)), ("owner", ep(p))]),
+                                     main: member.store.main, quick: member.quick, key: key.provider(grant),
+                                     ownKey: try key.publicKey(), grant: grant)
+        }
+        let gr = await result(g)
+        // A guest that never connected leaves the QR waiting.
+        // (Awaiting a Task's value ignores cancellation, so cancel the host
+        // task itself rather than wrapping the wait in withTimeout.)
+        var stop: Task<Void, Never>?
+        if case .failure = gr {
+            stop = Task { try? await Task.sleep(nanoseconds: 3_000_000_000); h.cancel() }
+        }
+        let hr = await result(h)
+        stop?.cancel()
+        return Scan(host: hr, guest: gr, asked: asked.value)
+    }
+
+    static func found(_ d: Device, _ site: String) async throws -> [FoundLogin] {
+        try await d.quick.find(site: site) ?? []
+    }
+
+    static func mode(_ url: URL) -> UInt16 {
+        var st = stat()
+        return lstat(url.path, &st) == 0 ? UInt16(st.st_mode) & 0o777 : 0
+    }
+
+    static func run() async throws {
+        print("-- sharing: marking, joining by QR, Get")
+        let pair = try await unlock(host: mac, guest: phone)
+        check(await settled(pair), "owner's Mac and phone unlocked")
+        let owner = pair.host
+        check(await owner.session.contents.shared == nil, "a vault that never shared has no sharing state")
+        try await owner.save(EntryList.new(site: "share-a.example", username: "ann", password: "a-pw"))
+        try await owner.save(EntryList.new(site: "share-b.example", username: "ben", password: "b-pw"))
+        try await owner.save(EntryList.new(site: "share-c.example", username: "cat", password: "", notes: "no password"))
+        let all0 = await owner.session.contents.entries
+        let ea = all0.first { $0.host == "share-a.example" }!, eb = all0.first { $0.host == "share-b.example" }!
+        let ec = all0.first { $0.host == "share-c.example" }!
+        try await owner.setShared(ea.id, true)
+        try await owner.setShared(ec.id, true)
+        check(await settled(pair), "marking syncs to the owner's other device")
+        let st0 = await pair.guest.session.contents.shared
+        check(st0 != nil && st0!.createdAt > 0 && Set(st0!.ids) == [ea.id, ec.id] && !st0!.all && st0!.members.isEmpty,
+              "the first change creates the state, on both devices")
+        check(ShareOps.logins(await owner.session.contents).map(\.id) == [ea.id],
+              "only the marked login with a password is shared (not one without a password)")
+
+        // A device with a vault of its own cannot become a member.
+        let own = try await scan(owner, identity: mac.identity, phone)
+        check(shareError(own.guest) == .ownVault && own.asked == nil && !(phone.store.main.membership() != nil),
+              "a phone with its own vault is refused: \"\(ShareError.ownVault.errorDescription!)\"")
+
+        let m1 = Device("Member One")
+        let no = try await scan(owner, identity: mac.identity, m1, answer: false)
+        check(no.asked == "Member One", "a new phone: the owner is asked \"Share with \(no.asked ?? "-")?\"")
+        check(shareError(no.guest) == .denied && shareError(no.host) == .denied
+              && m1.store.main.membership() == nil && !m1.store.hasMain,
+              "Don't: share_denied, \"\(ShareError.denied.errorDescription!)\", nothing stored")
+        check(ShareOps.state(await owner.session.contents).members.isEmpty, "Don't adds no member")
+
+        let yes = try await scan(owner, identity: mac.identity, m1)
+        guard case .success(.shared(let from)) = yes.guest, case .success(let joined) = yes.host else {
+            check(false, "Share: the phone joins (\(yes.guest), \(yes.host))"); return
+        }
+        check(from == "Test Mac" && joined.name == "Member One" && joined.joined,
+              "Share: the phone shows \"Shared by \(from)\", the owner \"Shared with \(joined.name)\"")
+        let st1 = ShareOps.state(await owner.session.contents)
+        let m1Member = st1.members.first!
+        let m1Ship = m1.store.main.membership()
+        check(try st1.members.count == 1 && m1Member.kind == "phone" && m1Member.uid == 0 && m1Member.name == "Member One"
+              && m1Member.identity == (try m1.identity.publicKey()) && m1Member.key == (try m1.key.publicKey())
+              && m1Member.id.count == 32, "the owner's state has the phone: id, name, kind, key, identity")
+        check(try m1Ship?.member == m1Member.id && m1Ship?.from == "Test Mac" && m1Ship?.roster == mac.stored.roster
+              && m1Ship?.mark == ShareOps.mark(try mac.stored.vault.toBytes()) && m1Ship?.owner == nil
+              && m1.store.main.vaultBytes() == (try mac.stored.vault.toBytes()),
+              "the member stores its membership and the owner's public vault beside the main vault's files")
+        check(m1.slotFiles.isEmpty, "a member has no slot: nothing that can unlock")
+        check(try await found(m1, "share-a.example").map(\.password) == ["a-pw"], "the member's Get finds the shared login")
+        let notB = try await found(m1, "share-b.example"), notC = try await found(m1, "share-c.example")
+        let notBank = try await found(m1, "bank")
+        check(notB.isEmpty && notC.isEmpty && notBank.isEmpty, "and nothing that is not shared")
+        let fileLabels = await owner.session.contents.entries.compactMap { $0.file?.label }
+        if let label = fileLabels.first {
+            check(try await m1.quick.findWithFiles(site: label)?.isEmpty ?? true, "files are never shared")
+        }
+
+        // Changes reach a phone member only on its next scan.
+        try await owner.setShared(eb.id, true)
+        check(try await found(m1, "share-b.example").isEmpty, "a newly shared login is not on the member before it scans")
+        let upd = try await scan(owner, identity: mac.identity, m1)
+        guard case .success(.updated) = upd.guest, case .success(let again) = upd.host else {
+            check(false, "a member's scan updates (\(upd.guest))"); return
+        }
+        check(upd.asked == nil && !again.joined && m1.store.main.membership()!.seq > m1Ship!.seq,
+              "a member's scan: no question, \"Updated\", a newer package")
+        check(try await found(m1, "share-b.example").map(\.username) == ["ben"], "the member now Gets it")
+        try await owner.setShareAll(true)
+        let upd2 = try await scan(owner, identity: mac.identity, m1)
+        if case .success = upd2.guest {} else { check(false, "update after Share all") }
+        let allBank = try await found(m1, "bank"), allC = try await found(m1, "share-c.example")
+        check(allBank.count >= 1 && allC.isEmpty, "Share all logins: every login with a password reaches the member")
+        try await owner.setShareAll(false)
+        _ = try await scan(owner, identity: mac.identity, m1)
+        let offBank = try await found(m1, "bank"), offA = try await found(m1, "share-a.example")
+        check(offBank.isEmpty && offA.count == 1, "Share all off: only the marked logins again")
+
+        // A member's saves.
+        print("-- sharing: a member's saves")
+        try await m1.quick.lockedAdd(EntryList.new(site: "member-new.example", username: "mo", password: "mo-pw"),
+                                     main: m1.store.main)
+        try await m1.quick.lockedAdd(EntryList.new(site: "share-a.example", username: "ann", password: "member-changed"),
+                                     main: m1.store.main)
+        check(m1.store.main.queuedSaves().count == 2, "the member's Adds wait in its inbox")
+        check(try await found(m1, "member-new.example").count == 1, "and Get finds them on the member at once")
+        check(!(await owner.session.contents.entries.contains { $0.host == "member-new.example" }),
+              "the owner has nothing before the member scans")
+        let deliver = try await scan(owner, identity: mac.identity, m1)
+        if case .success = deliver.guest {} else { check(false, "a delivering scan (\(deliver.guest))") }
+        let after = await owner.session.contents
+        let newOne = after.entries.first { $0.host == "member-new.example" }
+        let stAfter = ShareOps.state(after)
+        check(newOne != nil && newOne!.username == "mo" && stAfter.ids.contains(newOne!.id),
+              "a member's new login becomes an entry and is shared at once")
+        check(after.pending.contains { $0.host == "share-a.example" && $0.password == "member-changed" }
+              && after.entries.first { $0.id == ea.id }?.password == "a-pw",
+              "a change to an existing login is a pending save")
+        check(m1.store.main.queuedSaves().isEmpty, "delivered saves leave the member's inbox")
+        check(await settled(pair), "the owner's other device gets them too")
+        check(try await found(m1, "member-new.example").count == 1, "the member still Gets its login, now from the package")
+
+        // Packages: older ones are ignored, and they open only on their member.
+        let ship = m1.store.main.membership()!
+        let old = try sealSharePackage(memberKey: try m1.key.publicKey(), package: SharePackage(
+            vault: try mac.stored.vault.toBytes(), roster: mac.stored.roster, from: "Old", member: ship.member,
+            seq: ship.seq, logins: []))
+        let opened = try openSharePackage(key: m1.key.provider(AuthGrant(context: nil)), ownKey: try m1.key.publicKey(), sealed: old)
+        check(try MemberOps.check(opened, current: ship, ownKey: ship.key, owner: nil) == nil,
+              "a package that is not newer than the stored one is ignored")
+        var other = opened
+        other.member = "0123456789abcdef0123456789abcdef"
+        other.seq = ship.seq + 100
+        check(try MemberOps.check(other, current: ship, ownKey: ship.key, owner: nil) == nil,
+              "a package for another member id is ignored")
+        let m2 = Device("Member Two")
+        let forM1 = try await owner.session.sharePackage(for: m1Member, from: "Test Mac")
+        let wrongOpen = (try? openSharePackage(key: m2.key.provider(AuthGrant(context: nil)), ownKey: try m2.key.publicKey(),
+                                               sealed: forM1)) == nil
+        check(wrongOpen, "a package sealed for one member does not open on another")
+
+        // Pinning: a member reaches only its own owner's devices.
+        let strangerQR = try SessionInitiator(purpose: .share, identity: SoftwareIdentity()).qr()
+        let shipBefore = m1.store.main.membership()
+        do {
+            _ = try await ShareGuest.run(qr: strangerQR, identity: m1.identity, name: m1.name, locator: FixedHosts(hosts: []),
+                                         main: m1.store.main, quick: m1.quick, key: m1.key.provider(AuthGrant(context: nil)),
+                                         ownKey: try m1.key.publicKey(), grant: AuthGrant(context: nil))
+            check(false, "a member must not reach a different owner")
+        } catch {
+            check((error as? VultiError) == .UnknownDevice && m1.store.main.membership() == shipBefore,
+                  "a member cannot reach a different owner's share QR (\(error))")
+        }
+        // A phone posing as a member with someone else's member id.
+        try FileManager.default.createDirectory(at: m2.store.main.dir, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: m1.store.main.membershipURL, to: m2.store.main.membershipURL)
+        try FileManager.default.copyItem(at: m1.store.main.vaultURL, to: m2.store.main.vaultURL)
+        let pose = try await scan(owner, identity: mac.identity, m2)
+        check(shareError(pose.guest) == .removed && shareError(pose.host) == .removed && m2.store.main.membership() == nil,
+              "another phone with a member's id gets share_removed")
+
+        // Removed.
+        try await owner.removeMember(m1Member.id)
+        let pairSettled = await settled(pair)
+        let guestState = ShareOps.state(await pair.guest.session.contents)
+        check(pairSettled && guestState.members.isEmpty,
+              "Remove syncs to the owner's other device")
+        let gone = try await scan(owner, identity: mac.identity, m1)
+        check(shareError(gone.guest) == .removed && shareError(gone.host) == .removed,
+              "a removed phone gets share_removed: \"\(ShareError.removed.errorDescription!)\"")
+        check(m1.store.main.membership() == nil && !m1.store.hasMain
+              && !FileManager.default.fileExists(atPath: m1.store.quickURL.path)
+              && !FileManager.default.fileExists(atPath: m1.store.main.inboxURL.path),
+              "it leaves: membership, published vault, quick store and inbox are gone")
+        let back = try await scan(owner, identity: mac.identity, m1)
+        if case .success(.shared) = back.guest {} else { check(false, "a phone that left can join again (\(back.guest))") }
+        check(back.asked == "Member One", "a phone that left is asked about again, as a new phone")
+        m1.store.main.leave()
+        check(m1.store.main.membership() == nil && !m1.store.hasMain, "Leave removes the shared logins")
+
+        pair.lock()
+        try mac.reload(); try phone.reload()
+
+        let realState = try await macAccounts(unlocked: owner.session.unlocked)
+        try mac.reload()
+        try await decoy(realState: realState)
+    }
+
+    // MARK: Mac accounts
+
+    /// Returns the real vault's sharing state at the end.
+    static func macAccounts(unlocked: UnlockedVault) async throws -> SharedState? {
+        print("-- sharing: Mac accounts through the shared folder")
+        let root = tmp.appendingPathComponent("Users Shared/Vulti", isDirectory: true)
+        let owners = TestOwners()
+        let ownerUid: UInt32 = 7001, memberUid: UInt32 = 7002, strangerUid: UInt32 = 7003
+        let names: @Sendable (UInt32) -> String? = { [7001: "Owner Account", 7002: "Member Account"][$0] }
+        let ownerFolder = SharedFolder(root: root, uid: ownerUid, owners: owners, accountName: names)
+        let memberFolder = SharedFolder(root: root, uid: memberUid, owners: owners, accountName: names)
+        let acct = Device("Member Account")
+        let mm = MacMember(folder: memberFolder, main: acct.store.main)
+        let acctKey = try acct.key.publicKey()
+
+        mm.publishCard(name: "Member Account", key: acctKey)
+        check(ownerFolder.cards() == [SharedFolder.Card(uid: memberUid, name: "Member Account", key: acctKey)]
+              && memberFolder.cards().isEmpty, "a card is published; the owner lists the other account, not itself")
+        check(mode(root) == 0o777 && mode(ownerFolder.people) == 0o777 && mode(ownerFolder.card(memberUid)) == 0o644,
+              "folders are 0777 and files 0644")
+        // Cards that must not count.
+        let fake = ownerFolder.card(strangerUid)
+        try Wire.json(["v": 1, "uid": strangerUid, "name": "Fake", "key": Wire.b64(acctKey)]).write(to: fake)
+        owners.set(fake, memberUid)
+        check(!ownerFolder.cards().contains { $0.uid == strangerUid }, "a card not owned by its account is ignored")
+        try FileManager.default.removeItem(at: fake)
+
+        // The owner's Mac, unlocked, with the shared folder.
+        let ctx = ShareContext(folder: ownerFolder, from: "Owner Account")
+        let ostate = Box<UnlockedDevice.State>()
+        let od = try await UnlockedDevice.start(stored: try mac.load("main")!, unlocked: unlocked, store: mac.store, outcome: nil,
+                                                quick: nil, grant: nil, sharing: ctx, onState: { ostate.value = $0 })
+        let mark = ShareOps.mark(try mac.stored.vault.toBytes())
+        check(mm.offers().isEmpty, "nothing is offered before the owner shares")
+        try await od.save(EntryList.new(site: "share-d.example", username: "dan", password: "d-pw"))
+        let card = ownerFolder.cards().first!
+        let member = try await od.addMember(ShareOps.newMember(name: card.name, kind: "mac", key: card.key,
+                                                               identity: Data(), uid: card.uid))
+        let pkgURL = ownerFolder.package(memberUid, mark)
+        check(await eventually { FileManager.default.fileExists(atPath: pkgURL.path) },
+              "Share with a Mac account: the package is written to shares/<uid>/<mark>.bin")
+        check(mode(ownerFolder.shares(memberUid)) == 0o777 && mode(pkgURL) == 0o644, "with the folder and file modes")
+        let offers = mm.offers()
+        check(offers == [SharedFolder.Offer(owner: ownerUid, ownerName: "Owner Account", mark: mark)],
+              "the account is offered it, named by the system for the file's owner: \"\(offers.first?.ownerName ?? "-") shared logins with you\"")
+        let ship = try await mm.use(offers[0], key: acct.key.provider(AuthGrant(context: nil)), ownKey: acctKey,
+                                    quick: acct.quick, grant: AuthGrant(context: nil))
+        check(ship.owner == ownerUid && ship.member == member.id && acct.store.main.membership() == ship && acct.store.hasMain
+              && mm.offers().isEmpty, "Use: the package is accepted and the file's owner is pinned")
+        func get(_ site: String) async throws -> [FoundLogin] {
+            try await acct.quick.findWithFiles(site: site, refresh: { try mm.refresh(key: $0) }) ?? []
+        }
+        let gotA = try await get("share-a.example"), gotD = try await get("share-d.example")
+        check(gotA.map(\.password) == ["a-pw"] && gotD.isEmpty, "the account's Get finds the shared login and nothing else")
+        check(try mm.refresh(key: acct.key.provider(AuthGrant(context: nil))) == nil,
+              "an unchanged package is not opened again")
+
+        // A change: picked up at the next Get, before the lookup.
+        let before = try Data(contentsOf: pkgURL)
+        let ed = await od.session.contents.entries.first { $0.host == "share-d.example" }!
+        try await od.setShared(ed.id, true)
+        check(await eventually { (try? Data(contentsOf: pkgURL)) != before }, "a change is written as a new package")
+        check(try await found(acct, "share-d.example").isEmpty, "the account does not have it before its next Get")
+        check(try await get("share-d.example").map(\.username) == ["dan"], "the next Get opens the changed package first")
+        check(acct.store.main.membership()!.seq > ship.seq, "and stores the newer seq")
+
+        // Packages that must not count.
+        let saved = try Data(contentsOf: pkgURL)
+        try saved.write(to: pkgURL)
+        owners.set(pkgURL, strangerUid)
+        check(memberFolder.package(mark: mark, owner: ownerUid) == nil, "a package not owned by the owner is ignored")
+        let elsewhere = tmp.appendingPathComponent("elsewhere.bin")
+        try saved.write(to: elsewhere)
+        owners.set(elsewhere, ownerUid)
+        try FileManager.default.removeItem(at: pkgURL)
+        try FileManager.default.createSymbolicLink(at: pkgURL, withDestinationURL: elsewhere)
+        check(memberFolder.package(mark: mark, owner: ownerUid) == nil && memberFolder.readAny(elsewhere) != nil,
+              "a package that is a link is ignored")
+        try FileManager.default.removeItem(at: pkgURL)
+        try Data(count: SharedFolder.maxFile + 1).write(to: pkgURL)
+        owners.set(pkgURL, ownerUid)
+        check(memberFolder.package(mark: mark, owner: ownerUid) == nil, "a package over 1 MiB is ignored")
+        try FileManager.default.removeItem(at: pkgURL)
+        check(try await get("share-a.example").count == 1, "a missing package changes nothing")
+        try saved.write(to: pkgURL)
+        owners.set(pkgURL, ownerUid)
+
+        // The account's Add goes to the shared inbox; the owner takes it in.
+        try await acct.quick.lockedAdd(EntryList.new(site: "acct-new.example", username: "acc", password: "acc-pw"),
+                                       main: acct.store.main)
+        check(mm.deliver() == 1 && acct.store.main.queuedSaves().isEmpty, "every Add is written to inbox/<mark>/")
+        let inboxDir = memberFolder.inbox(mark)
+        let inboxFiles = try FileManager.default.contentsOfDirectory(at: inboxDir, includingPropertiesForKeys: nil)
+        check(inboxFiles.count == 1 && inboxFiles[0].pathExtension == "bin" && mode(inboxFiles[0]) == 0o644
+              && mode(inboxDir) == 0o777, "one save file, 0644, in a 0777 folder")
+        // Saves the owner must not take.
+        let foreign = inboxDir.appendingPathComponent("foreign.bin")
+        try acct.store.main.vault()!.sealEntry(entry: EntryList.new(site: "foreign.example", username: "x", password: "x"))
+            .write(to: foreign)
+        owners.set(foreign, strangerUid)
+        let big = inboxDir.appendingPathComponent("big.bin")
+        try Data(count: ShareOps.maxSave + 1).write(to: big)
+        owners.set(big, memberUid)
+        let link = inboxDir.appendingPathComponent("link.bin")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: inboxFiles[0])
+        let took = try await od.takeInFolder()
+        let oc = await od.session.contents
+        let acctEntry = oc.entries.first { $0.host == "acct-new.example" }
+        check(took == 1 && acctEntry != nil && ShareOps.state(oc).ids.contains(acctEntry!.id)
+              && !oc.entries.contains { $0.host == "foreign.example" },
+              "the owner takes in the member's save (an entry, shared) and nothing else")
+        check(!FileManager.default.fileExists(atPath: inboxFiles[0].path)
+              && FileManager.default.fileExists(atPath: foreign.path),
+              "the taken save is deleted; a file not owned by a member, a link and one too large stay unused")
+
+        // Remove: the package goes, `.removed` says so, the account leaves.
+        let removedURL = ownerFolder.removedFile(memberUid, mark)
+        try await od.removeMember(member.id)
+        check(!FileManager.default.fileExists(atPath: pkgURL.path) && FileManager.default.fileExists(atPath: removedURL.path)
+              && mode(removedURL) == 0o644, "Remove: the package is deleted and the empty .removed written")
+        // A `.removed` from someone else does not count.
+        owners.set(removedURL, strangerUid)
+        check(!mm.leaveIfRemoved() && acct.store.main.membership() != nil, "a .removed not owned by the owner is ignored")
+        owners.set(removedURL, ownerUid)
+        check(mm.leaveIfRemoved() && acct.store.main.membership() == nil && !acct.store.hasMain,
+              "the account leaves (\"No longer shared\")")
+        check(try await found(acct, "share-a.example").isEmpty, "and Gets nothing")
+        // Shared again: the `.removed` goes.
+        _ = try await od.addMember(ShareOps.newMember(name: card.name, kind: "mac", key: card.key, identity: Data(), uid: card.uid))
+        check(await eventually { FileManager.default.fileExists(atPath: pkgURL.path)
+                                 && !FileManager.default.fileExists(atPath: removedURL.path) },
+              "sharing again writes the package and removes the .removed")
+        // A member of another account's vault cannot take up an offer while it has its own vault.
+        let ownDev = Device("Own Vault Account")
+        try ownDev.store.main.publish(mac.stored.vault)
+        let ownVault = MacMember(folder: memberFolder, main: ownDev.store.main)
+        check(ownVault.offers().isEmpty, "an account with a vault of its own is offered nothing")
+        ownVault.publishCard(name: "Member Account", key: try ownDev.key.publicKey())
+        check(!FileManager.default.fileExists(atPath: memberFolder.card(memberUid).path), "and keeps no card")
+        let end = await od.session.contents.shared
+        od.lock()
+        return end
+    }
+
+    // MARK: decoy
+
+    static func decoy(realState: SharedState?) async throws {
+        print("-- sharing in the decoy vault")
+        // A real member, with a save waiting, before the decoy is opened.
+        let r0 = try await unlock(host: mac, guest: phone)
+        _ = await settled(r0)
+        check(await r0.host.session.contents.shared == realState, "the real vault's state is as the Mac left it")
+        let m4 = Device("Real Member")
+        let j4 = try await scan(r0.host, identity: mac.identity, m4)
+        if case .success(.shared) = j4.guest {} else { check(false, "a real member joins (\(j4.guest))") }
+        let realAfterJoin = await r0.host.session.contents.shared
+        r0.lock()
+        try mac.reload(); try phone.reload()
+        try await m4.quick.lockedAdd(EntryList.new(site: "m4-new.example", username: "four", password: "m4-pw"),
+                                     main: m4.store.main)
+        let m4Ship = m4.store.main.membership()
+        let m4Quick = try Data(contentsOf: m4.store.quickURL)
+
+        let dq = try await unlock(host: mac, guest: phone, vault: "a wrong name")
+        check(await settled(dq) && dq.host.session.stored.isDecoy, "the decoy vault is open on both")
+        let host = dq.host
+        check(await host.session.contents.shared == nil, "the decoy vault has its own sharing state, none yet")
+        // The real member scans a host that is in its decoy vault.
+        let wrong = try await scan(host, identity: mac.identity, m4)
+        check(shareError(wrong.guest) == .denied && shareError(wrong.host) == .otherVault && wrong.asked == nil,
+              "a real member scanning a host in its decoy vault gets share_denied (\"Not shared\")")
+        let m4Kept = try Data(contentsOf: m4.store.quickURL)
+        check(m4.store.main.membership() == m4Ship && m4Kept == m4Quick && m4.store.main.queuedSaves().count == 1,
+              "and keeps its membership, quick store and inbox")
+        let dqc = await host.session.contents
+        check(dqc.shared == nil && !dqc.entries.contains { $0.host == "m4-new.example" },
+              "the decoy host took nothing in and added no member")
+        try await host.save(EntryList.new(site: "decoy-share.example", username: "dee", password: "d-pw"))
+        let e = await host.session.contents.entries.first { $0.host == "decoy-share.example" }!
+        try await host.setShared(e.id, true)
+        let dqSettled = await settled(dq)
+        let dqGuest = ShareOps.state(await dq.guest.session.contents)
+        check(dqSettled && dqGuest.ids == [e.id],
+              "Share works in the decoy vault, on what it holds")
+        let m3 = Device("Decoy Member")
+        let r = try await scan(host, identity: mac.identity, m3)
+        if case .success(.shared) = r.guest {} else { check(false, "a phone joins the decoy's sharing (\(r.guest))") }
+        check(try r.asked == "Decoy Member" && m3.store.main.membership()?.mark == ShareOps.mark(try host.session.stored.vault.toBytes())
+              && m3.store.main.membership()?.mark != ShareOps.mark(try mac.stored.vault.toBytes()),
+              "the same question and tick; the member holds the decoy vault")
+        let m3d = try await found(m3, "decoy-share.example"), m3a = try await found(m3, "share-a.example")
+        check(m3d.count == 1 && m3a.isEmpty, "it Gets what the decoy shares and nothing from the real vault")
+        dq.lock()
+        let real = try await unlock(host: mac, guest: phone)
+        check(await settled(real), "the real vault opens again")
+        let realAgain = await real.host.session.contents.shared
+        check(realAgain == realAfterJoin,
+              "the real vault's sharing state is untouched by the decoy's")
+        // The decoy's member is a member of the other vault: denied, kept.
+        let refused = try await scan(real.host, identity: mac.identity, m3)
+        check(shareError(refused.guest) == .denied && m3.store.main.membership() != nil,
+              "the decoy's member scanning the real vault's QR is denied and keeps its membership")
+        // The real member updates normally from the real vault.
+        let ok = try await scan(real.host, identity: mac.identity, m4)
+        if case .success(.updated) = ok.guest {} else { check(false, "the real member updates (\(ok.guest))") }
+        let m4Entry = await real.host.session.contents.entries.first { $0.host == "m4-new.example" }
+        check(m4Entry != nil && m4.store.main.queuedSaves().isEmpty && m4.store.main.membership()!.seq > m4Ship!.seq,
+              "then updates normally from the real vault, delivering its save")
+        real.lock()
+        try mac.reload(); try phone.reload()
+    }
+}

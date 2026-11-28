@@ -161,14 +161,17 @@ fun VultiApp(
                 Screen.NoVault -> NoVaultScreen(wifiHint, a)
                 is Screen.Busy -> BusyScreen(s, wifiHint, a)
                 is Screen.ShowCode -> ShowCodeScreen(s.qr, s.title, wifiHint, a)
+                is Screen.ShareCode -> ShareCodeScreen(s.qr, wifiHint, a)
+                is Screen.ShareAsk -> ShareAskScreen(s.name, a)
                 is Screen.Result -> ResultScreen(s, a)
-                is Screen.Home -> LockedHome(s, state.hasMain, state.onWifi, a)
+                is Screen.Home -> LockedHome(s, state.hasMain, state.onWifi, a, state.sharedBy, state.openDialog == "leave")
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp)
                 Screen.VaultList -> VaultList(state, a)
                 is Screen.Detail -> {
                     val e = state.entries.firstOrNull { it.id == s.id }
                     if (e?.file != null) FileDetail(e, e.file!!.blob in state.held, s.note, state.openDialog == "delete", a)
-                    else EntryDetail(e, e?.let { it.id in state.decoyIds }, state.openDialog == "delete", a)
+                    else EntryDetail(e, e?.let { it.id in state.decoyIds }, state.openDialog == "delete", a,
+                        shared = e?.let { it.id in state.sharedIds }, shareAll = state.shareAll)
                 }
                 is Screen.Edit -> {
                     val old = s.id?.let { id -> state.entries.firstOrNull { it.id == id } }
@@ -275,6 +278,7 @@ private val dash = "—"
 
 /** The second segment of the filter pill and the label on a row. */
 private const val DECOY = "decoy"
+private const val SHARED = "shared"
 
 // -------------------------------------------------------------- vault name
 
@@ -412,6 +416,22 @@ private fun ShowCodeScreen(qr: String, title: String, wifiHint: String?, a: Acti
     CancelButton { a.cancel() }
 }
 
+/** Owner: the share QR (APP-UI.md "Sharing", "Share with a phone"). */
+@Composable
+private fun ShareCodeScreen(qr: String, wifiHint: String?, a: Actions) = CenteredPage {
+    Guide("Scan with their phone", wifiHint ?: "A phone that already shares scans it again to update")
+    QrCard(qr)
+    CancelButton { a.cancel() }
+}
+
+/** Owner: a new phone scanned the share QR. */
+@Composable
+private fun ShareAskScreen(name: String, a: Actions) = CenteredPage {
+    Guide("Share with $name?")
+    Primary("Share", { a.answerShare(true) })
+    Secondary("Don't", { a.answerShare(false) })
+}
+
 /** Large, centred, black on a white rounded card in both themes (a light quiet zone for any camera). */
 @Composable
 private fun QrCard(text: String) {
@@ -439,17 +459,19 @@ private fun ResultScreen(s: Screen.Result, a: Actions) = CenteredPage {
 
 /** Get and Add belong to the main vault; a phone without one shows only Scan and Unlock. */
 @Composable
-private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions) {
+private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions,
+                       sharedBy: String? = null, leaveOpen: Boolean = false) {
     // How Vulti works: opens by itself the first time, then from the (?).
     HelpOnce(HelpTopic.HowItWorks)
     Box(Modifier.fillMaxSize()) {
-        LockedHomeContent(s, hasMain, onWifi, a)
+        LockedHomeContent(s, hasMain, onWifi, a, sharedBy, leaveOpen)
         HelpButton(HelpTopic.HowItWorks, Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(4.dp))
     }
 }
 
 @Composable
-private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions) {
+private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions,
+                              sharedBy: String?, leaveOpen: Boolean) {
     if (!hasMain) {
         CenteredPage { UnlockButtons(null, onWifi, a) }
         return
@@ -512,6 +534,7 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                     }
                     HelpButton(HelpTopic.WhileLocked)
                 }
+                if (sharedBy != null && !showingResult) SharedByLine(sharedBy, leaveOpen, a)
                 val found = s.found
                 if (found != null && current) {
                     found.logins.forEach { c ->
@@ -563,6 +586,27 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                 UnlockButtons(s.note, onWifi, a)
             }
         }
+    }
+}
+
+/** A member's locked home: "Shared by <name>" and a small Leave, confirmed. */
+@Composable
+private fun SharedByLine(from: String, openAtStart: Boolean, a: Actions) {
+    var confirm by remember { mutableStateOf(openAtStart) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Shared by $from", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = { confirm = true }) { Text("Leave", style = MaterialTheme.typography.labelLarge) }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Remove the shared logins from this device?") },
+            confirmButton = {
+                TextButton(onClick = { confirm = false; a.leave() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Leave") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -889,7 +933,11 @@ private fun VaultList(state: UiState, a: Actions) {
     // The filter is there only while the vault holds a file; without one it is All.
     val withFiles = remember(all) { hasFiles(all) }
     val kind = if (withFiles) state.kind else Kind.ALL
-    val only = if (state.decoyOnly) state.decoyIds else null
+    val only = when {
+        state.decoyOnly -> state.decoyIds
+        state.sharedOnly -> state.sharedIds
+        else -> null
+    }
     val visible = remember(all, state.query, state.sort, kind, only) { visibleEntries(all, state.query, state.sort, kind, only) }
     val empty = state.ready && all.isEmpty()
     // Filling in browsers: once, after the first unlock on this device.
@@ -920,7 +968,7 @@ private fun VaultList(state: UiState, a: Actions) {
         bottomBar = { LinkStatus(state.linkedTo, state.syncedAtMs) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
-            if (state.ready && !empty) DecoyPill(state.vaultName ?: "", state.decoyOnly, a)
+            if (state.ready && !empty) DecoyPill(state.vaultName ?: "", state.decoyOnly, state.sharedOnly, a)
             if (!empty) SearchField(state.query, a)
             when {
                 !state.ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -931,7 +979,9 @@ private fun VaultList(state: UiState, a: Actions) {
                         // null: no label and no menu (a file).
                         val inDecoy = if (e.file == null) e.id in state.decoyIds else null
                         EntryRow(e, inDecoy, state.openDialog == "row" && e.id == visible.firstOrNull()?.id,
-                            onToggle = { on -> a.setInDecoy(e.id, on) }) { a.openDetail(e.id) }
+                            onToggle = { on -> a.setInDecoy(e.id, on) },
+                            shared = if (e.file == null) e.id in state.sharedIds else null, shareAll = state.shareAll,
+                            onShare = { on -> a.setShared(e.id, on) }) { a.openDetail(e.id) }
                     }
                     if (visible.isEmpty()) item(key = "none") {
                         Text("None found", Modifier.fillMaxWidth().padding(top = 48.dp), textAlign = TextAlign.Center,
@@ -945,27 +995,35 @@ private fun VaultList(state: UiState, a: Actions) {
 
 /**
  * The filter pill at the top of the list: `<vault name as typed>` shows
- * everything, `decoy` only what is marked for the decoy. Search and sort apply within
- * either.
+ * everything, `shared` only what other people get, `decoy` only what is
+ * marked for the decoy. Search and sort apply within each.
  */
 @Composable
-private fun DecoyPill(vaultName: String, decoyOnly: Boolean, a: Actions) {
+private fun DecoyPill(vaultName: String, decoyOnly: Boolean, sharedOnly: Boolean, a: Actions) {
+    val current = if (decoyOnly) 2 else if (sharedOnly) 1 else 0
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.width(48.dp))
         Surface(shape = CircleShape, color = colors.surfaceContainerHigh) {
             Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                for ((label, value) in listOf(vaultName to false, DECOY to true)) {
-                    val selected = decoyOnly == value
+                for ((label, value) in listOf(vaultName to 0, SHARED to 1, DECOY to 2)) {
+                    val selected = current == value
                     Surface(
                         shape = CircleShape,
                         color = if (selected) colors.secondaryContainer else Color.Transparent,
                         contentColor = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
                         modifier = Modifier.clip(CircleShape)
-                            .selectable(selected = selected, role = Role.Tab) { a.setDecoyOnly(value) },
+                            .selectable(selected = selected, role = Role.Tab) {
+                                when (value) {
+                                    0 -> { a.setDecoyOnly(false); a.setSharedOnly(false) }
+                                    1 -> a.setSharedOnly(true)
+                                    else -> a.setDecoyOnly(true)
+                                }
+                            },
                     ) {
-                        Box(Modifier.heightIn(min = 40.dp).widthIn(min = 96.dp, max = 180.dp).padding(horizontal = 16.dp),
+                        // Three segments fit a narrow phone: the name gives way first.
+                        Box(Modifier.heightIn(min = 40.dp).widthIn(min = 72.dp, max = 140.dp).padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center) {
                             Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -975,6 +1033,14 @@ private fun DecoyPill(vaultName: String, decoyOnly: Boolean, a: Actions) {
             }
         }
         HelpButton(HelpTopic.Decoy)
+    }
+}
+
+/** The small "shared" pill on a row that other people get. */
+@Composable
+private fun SharedLabel() {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
+        Text(SHARED, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
     }
 }
 
@@ -1104,12 +1170,14 @@ private fun FileIcon() {
 
 /**
  * [inDecoy]: whether a login is marked "Show in decoy"; null for a file,
- * which cannot be. A long press on a
- * login opens its one quick action: Add to decoy / Remove from decoy.
+ * which cannot be. [shared]: whether other people get it; null for a file.
+ * A long press on a login opens its quick actions: Add to decoy / Remove
+ * from decoy, and Share / Stop sharing (disabled while [shareAll]).
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (Boolean) -> Unit, onClick: () -> Unit) {
+private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (Boolean) -> Unit,
+                     shared: Boolean? = null, shareAll: Boolean = false, onShare: (Boolean) -> Unit = {}, onClick: () -> Unit) {
     val f = e.file
     if (f != null) {
         // The label, and under it the type and size: "PDF · 1.2 MB".
@@ -1137,13 +1205,22 @@ private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (
             headlineContent = { Text(e.host.ifEmpty { dash }) },
             supportingContent = if (e.username.isEmpty()) null else ({ Text(e.username) }),
             leadingContent = { Monogram(e.host) },
-            trailingContent = if (inDecoy) ({ DecoyLabel() }) else null,
+            trailingContent = if (inDecoy || shared == true) ({
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (shared == true) SharedLabel()
+                    if (inDecoy) DecoyLabel()
+                }
+            }) else null,
             modifier = Modifier
                 .combinedClickable(onClick = onClick, onLongClick = { menu = true }, onLongClickLabel = action)
                 .padding(horizontal = 4.dp),
         )
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text(action) }, onClick = { menu = false; onToggle(!inDecoy) })
+            if (shared != null) {
+                DropdownMenuItem(text = { Text(if (shared) "Stop sharing" else "Share") }, enabled = !shareAll,
+                    onClick = { menu = false; onShare(!shared) })
+            }
         }
     }
 }
@@ -1185,7 +1262,8 @@ private fun LinkStatus(linkedTo: String?, syncedAtMs: Long) {
 
 /** [inDecoy]: the "Show in decoy" switch; null only when the entry is gone. */
 @Composable
-private fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: Actions) {
+private fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: Actions,
+                        shared: Boolean? = null, shareAll: Boolean = false) {
     var confirm by remember { mutableStateOf(confirmOpen) }
     Scaffold(
         topBar = {
@@ -1242,6 +1320,17 @@ private fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: A
                         trailingContent = { Switch(checked = inDecoy, onCheckedChange = null) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.selectable(selected = inDecoy, role = Role.Switch) { a.setInDecoy(e.id, !inDecoy) },
+                    )
+                }
+            }
+            if (shared != null) {
+                // Disabled while "Share all logins" is on.
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    ListItem(
+                        headlineContent = { Text("Shared") },
+                        trailingContent = { Switch(checked = shared, onCheckedChange = null, enabled = !shareAll) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.selectable(selected = shared, enabled = !shareAll, role = Role.Switch) { a.setShared(e.id, !shared) },
                     )
                 }
             }
@@ -1547,6 +1636,7 @@ private fun SettingsScreen(state: UiState, a: Actions) {
                 trailingContent = { HelpButton(HelpTopic.Autofill) },
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
+            SharingSection(state, a)
             SectionHeader("This vault")
             ListItem(
                 headlineContent = { Text("Name") },
@@ -1577,6 +1667,48 @@ private fun SettingsScreen(state: UiState, a: Actions) {
         }
     }
     if (deleting) DeleteVaultDialog(onDismiss = { deleting = false }, onDelete = { deleting = false; a.deleteVault() })
+}
+
+/** Settings, Sharing (APP-UI.md "Sharing"): the same in the decoy vault, on what the decoy holds. */
+@Composable
+private fun SharingSection(state: UiState, a: Actions) {
+    var removing by remember { mutableStateOf(if (state.openDialog == "remove-member") state.members.firstOrNull() else null) }
+    SectionHeader("Sharing")
+    ListItem(
+        headlineContent = { Text("Share all logins") },
+        trailingContent = { Switch(checked = state.shareAll, onCheckedChange = null) },
+        modifier = Modifier.selectable(selected = state.shareAll, role = Role.Switch) { a.setShareAll(!state.shareAll) }.padding(horizontal = 8.dp),
+    )
+    if (state.members.isNotEmpty()) {
+        Text("Shared with", Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp),
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        state.members.forEach { m ->
+            ListItem(
+                headlineContent = { Text(m.name) },
+                supportingContent = { Text(if (m.kind == "mac") "Mac account" else "Phone") },
+                trailingContent = { TextButton(onClick = { removing = m }) { Text("Remove") } },
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+        }
+    }
+    ListItem(
+        headlineContent = { Text("Share with a phone") },
+        leadingContent = { Icon(Icons.QrScan, contentDescription = null) },
+        modifier = Modifier.clickable { a.startShare() }.padding(horizontal = 8.dp),
+    )
+    Hint("They can look up and add. They can't unlock or see anything else.", Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
+    removing?.let { m ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Stop sharing with ${m.name}?") },
+            text = { Text("They keep what they already have. Change those passwords if it matters.") },
+            confirmButton = {
+                TextButton(onClick = { removing = null; a.removeMember(m.id) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        )
+    }
 }
 
 @Composable

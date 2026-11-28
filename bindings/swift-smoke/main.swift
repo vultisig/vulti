@@ -8,7 +8,7 @@ import CryptoKit
 import Foundation
 
 final class SoftwareKey: DeviceKeyProvider, @unchecked Sendable {
-    private let key = P256.KeyAgreement.PrivateKey()
+    let key = P256.KeyAgreement.PrivateKey()
     private(set) var uses = 0
     func ecdh(peerPublicKey: Data) throws -> Data {
         uses += 1
@@ -264,4 +264,48 @@ goneEntry.updatedAt = now + 1
 macLog.add(sealed: try viaSession.sealEntry(vault: vault, entry: goneEntry))
 check(try viaSession.reconcile(vault: vault, log: macLog, now: now).goneBlobs == [sealedFile.blobId], "a deleted file names its blob")
 check(maxFileSize() == 16 * 1024 * 1024 && maxBlobSize() == maxFileSize() + 40, "size limits")
+
+// Sharing: the owner marks a login and seals a package to a member's key.
+let memberKey = SoftwareKey()
+let memberPublic = memberKey.key.publicKey.x963Representation
+let sharedLogin = Entry(id: "s1", host: "shop.example", username: "kim", password: "pw-shop", notes: "private note", quick: true,
+                        createdAt: now, updatedAt: now + 5, deleted: false)
+let notShared = Entry(id: "s2", host: "bank.example", username: "kim", password: "pw-bank", notes: "", quick: true,
+                      createdAt: now, updatedAt: now + 5, deleted: false)
+macLog.add(sealed: try viaSession.sealEntry(vault: vault, entry: sharedLogin))
+macLog.add(sealed: try viaSession.sealEntry(vault: vault, entry: notShared))
+let member = SharedMember(id: "m1", name: "Kim's phone", kind: "phone", key: memberPublic, identity: Data([4, 1]), uid: 0, addedAt: now)
+let sharedState = SharedState(all: false, ids: ["s1", "gone"], members: [member], createdAt: now, updatedAt: now + 5)
+macLog.add(sealed: try viaSession.sealEntry(vault: vault, entry: try sharedEntry(state: sharedState)))
+let withShared = try viaSession.reconcile(vault: vault, log: macLog, now: now)
+check(withShared.shared == sharedState, "the sharing record round-trips through the vault")
+check(!withShared.entries.contains { $0.id == "vulti-shared" }, "the sharing record is never an entry")
+let toSend = sharedLogins(state: withShared.shared!, entries: withShared.entries)
+check(toSend.map(\.id) == ["s1"], "only marked logins are shared")
+var everything = sharedState
+everything.all = true
+check(Set(sharedLogins(state: everything, entries: withShared.entries).map(\.id)).isSuperset(of: ["s1", "s2"]), "share all shares every login")
+let package = SharePackage(vault: try vault.toBytes(), roster: [1: Data([4, 9])], from: "Test Mac", member: "m1", seq: now + 9, logins: toSend)
+let sealedPackage = try sealSharePackage(memberKey: memberPublic, package: package)
+let before = memberKey.uses
+let opened = try openSharePackage(key: memberKey, ownKey: memberPublic, sealed: sealedPackage)
+check(memberKey.uses == before + 1, "opening a package is one key operation")
+let vaultBytes = try vault.toBytes()
+check(opened.from == "Test Mac" && opened.member == "m1" && opened.seq == now + 9 && opened.roster == [1: Data([4, 9])]
+      && opened.vault == vaultBytes, "the package says who shared it and carries the public vault")
+check(opened.logins.count == 1 && opened.logins[0].host == "shop.example" && opened.logins[0].password == "pw-shop"
+      && opened.logins[0].notes.isEmpty && opened.logins[0].quick, "the member gets the login without its notes")
+check((try? openSharePackage(key: SoftwareKey(), ownKey: memberPublic, sealed: sealedPackage)) == nil, "another device cannot open it")
+let memberStore = try QuickStore.rebuild(key: memberKey, entries: opened.logins, decoys: 0)
+let shopFound = try memberStore.get(key: memberKey, host: "shop.example").map(\.password)
+let bankFound = try memberStore.get(key: memberKey, host: "bank.example")
+check(shopFound == ["pw-shop"] && bankFound.isEmpty, "the member looks up shared logins only")
+// The member saves a login; the owner knows its id before accepting it.
+let memberSave = try Vault.fromBytes(bytes: opened.vault).sealEntry(entry: Entry(
+    id: "x", host: "new.example", username: "kim", password: "pw-new", notes: "", quick: true, createdAt: now, updatedAt: now, deleted: false))
+let willBe = acceptedEntryId(sealed: memberSave)
+macLog.add(sealed: memberSave)
+check(try viaSession.reconcile(vault: vault, log: macLog, now: now).entries.contains { $0.id == willBe && $0.host == "new.example" },
+      "a member's save becomes an entry with the id known in advance")
+check((try readOffer(qr: try SessionInitiator(purpose: .share, identity: SoftwareIdentityKey()).qr())).purpose == .share, "a share QR says share")
 print("all checks passed")
