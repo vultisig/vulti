@@ -114,7 +114,7 @@ struct VaultList: View {
                                 Text(e.username).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 8)
-                            if model.sharedIds.contains(e.id) { DecoyLabel(text: "shared", spoken: "Shared") }
+                            if model.sharedIds.contains(e.id) { DecoyLabel(text: "shared", spoken: "Shared", color: Palette.shared) }
                             if model.decoyIds.contains(e.id) { DecoyLabel() }
                         }
                     }
@@ -242,12 +242,13 @@ struct VaultList: View {
 struct DecoyLabel: View {
     var text = "decoy"
     var spoken = "In decoy"
+    var color = Palette.decoy
     var body: some View {
         Text(text)
             .font(.caption2.weight(.semibold))
             .padding(.horizontal, 7).padding(.vertical, 2)
-            .foregroundStyle(Palette.review)
-            .background(Palette.review.opacity(0.15), in: Capsule())
+            .foregroundStyle(color)
+            .background(color.opacity(0.15), in: Capsule())
             .accessibilityLabel(spoken)
     }
 }

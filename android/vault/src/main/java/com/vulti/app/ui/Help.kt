@@ -163,7 +163,7 @@ fun HelpSheet(topic: HelpTopic, onDismiss: () -> Unit) {
 @Composable
 private fun HelpPicture(draw: (Sketch) -> Unit) {
     val c = MaterialTheme.colorScheme
-    val ink = Ink(c.primary, c.primaryContainer, c.outlineVariant, c.onSurface, c.onSurfaceVariant, c.surface, c.error, reviewAmber)
+    val ink = Ink(c.primary, c.primaryContainer, c.outlineVariant, c.onSurface, c.onSurfaceVariant, c.surface, c.error, reviewAmber, decoyRed)
     val measurer = rememberTextMeasurer()
     val icons = SketchIcons(rememberVectorPainter(Icons.Lock), rememberVectorPainter(Icons.Delete),
         rememberVectorPainter(Icons.Search), rememberVectorPainter(Icons.Key))
@@ -178,7 +178,7 @@ private fun HelpPicture(draw: (Sketch) -> Unit) {
 }
 
 class Ink(val gold: Color, val soft: Color, val dim: Color, val ink: Color, val muted: Color, val paper: Color,
-          val error: Color, val review: Color)
+          val error: Color, val review: Color, val decoy: Color)
 
 class SketchIcons(val lock: VectorPainter, val trash: VectorPainter, val search: VectorPainter, val key: VectorPainter)
 
@@ -340,8 +340,8 @@ class Sketch(val d: DrawScope, private val measurer: TextMeasurer, val c: Ink, p
             rect(Rect(r.left, y + 2, r.left + r.width * 0.6f, y + 5), 1.5f, fill = c.dim)
             if (i in tags) {
                 val t = Rect(r.right - 30, y - 6, r.right, y + 6)
-                rect(t, 6f, fill = c.review.copy(alpha = 0.18f))
-                text("decoy", t.center.x, t.center.y, size = 7.5f, color = c.review, bold = true)
+                rect(t, 6f, fill = c.decoy.copy(alpha = 0.18f))
+                text("decoy", t.center.x, t.center.y, size = 7.5f, color = c.decoy, bold = true)
             }
             if (i < count - 1) line(seg(r.left, r.top + (i + 1) * h, r.right, r.top + (i + 1) * h), c.dim, w = 0.75f)
         }

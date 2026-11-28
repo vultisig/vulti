@@ -1178,17 +1178,18 @@ private fun DecoyPill(vaultName: String, decoyOnly: Boolean, sharedOnly: Boolean
 
 /** The small "shared" pill on a row that other people get. */
 @Composable
-private fun SharedLabel() {
-    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
-        Text(SHARED, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
-    }
-}
+private fun SharedLabel() = RowLabel(SHARED, linkedGreen)
 
 /** The small "decoy" pill on a row that is in the decoy. */
 @Composable
-private fun DecoyLabel() {
-    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
-        Text(DECOY, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
+private fun DecoyLabel() = RowLabel(DECOY, decoyRed)
+
+/** A small tinted pill on a row: green "shared", red "decoy" (the same on Apple). */
+@Composable
+private fun RowLabel(text: String, color: Color) {
+    Surface(shape = CircleShape, color = color.copy(alpha = 0.15f), contentColor = color) {
+        Text(text, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold))
     }
 }
 

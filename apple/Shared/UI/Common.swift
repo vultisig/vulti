@@ -197,6 +197,10 @@ enum Palette {
     static let onErrorContainer = Color(light: 0x6E1400, dark: 0xFF9B82)
     /// Pending saves: the amber "needs a look" colour, as on Android.
     static let review = Color(light: 0x9A5B00, dark: 0xFFB951)
+    /// The "shared" row label: green, others get it (as on Android).
+    static let shared = Color(light: 0x1E8E3E, dark: 0x6DD58C)
+    /// The "decoy" row label: a muted red (as on Android).
+    static let decoy = Color(light: 0xB3404A, dark: 0xFF8A95)
 }
 
 extension Color {

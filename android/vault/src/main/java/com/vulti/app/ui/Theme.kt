@@ -99,6 +99,10 @@ fun VultiTheme(content: @Composable () -> Unit) {
 val linkedGreen: Color
     @Composable @ReadOnlyComposable get() = if (isSystemInDarkTheme()) Color(0xFF6DD58C) else Color(0xFF1E8E3E)
 
+/** The "decoy" row label: a muted red (the same on Apple). */
+val decoyRed: Color
+    @Composable @ReadOnlyComposable get() = if (isSystemInDarkTheme()) Color(0xFFFF8A95) else Color(0xFFB3404A)
+
 /** Pending saves: the amber "needs a look" colour (orange on Apple). */
 val reviewAmber: Color
     @Composable @ReadOnlyComposable get() = if (isSystemInDarkTheme()) Color(0xFFFFB951) else Color(0xFF9A5B00)
