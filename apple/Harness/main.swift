@@ -1395,6 +1395,9 @@ do {
 // Sharing with other people's phones and other Mac accounts (ShareTest.swift).
 try await ShareTest.run()
 
+// Password health and the breach check (HealthTest.swift).
+try await HealthTest.run()
+
 // Last, because the Android device is "lost" in it.
 print("-- add device: a new phone takes the lost phone's place")
 /// `host` (the Mac unless named) adds `newPhone` with `survivor`, from the

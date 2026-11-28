@@ -239,6 +239,49 @@ without one the screen is just the Unlock part.
   lock when the app goes to the background, and the Mac when its screen
   locks, it sleeps, or another account is switched to.
 - An empty vault shows "Nothing here yet" and a prominent **+**.
+- **Password health** row above the entries (see "Password health").
+
+## Password health (unlocked only)
+
+Computed from the unlocked vault each time it changes; nothing about it is
+stored or synced, and none of it exists while locked (Get and AutoFill
+never see it). The decoy vault shows the same on what it holds.
+
+- **The list**: a "Password health" row above the entries (in the
+  `<vault name>` segment of the pill), with the number of logins whose
+  password wants changing (breached, reused, weak or old; a missing code
+  alone does not count). Shown once the vault holds a login.
+- **The page**: one line, "N of M logins need a new password." (or "No
+  password needs changing."), and "Turn on the breach check in Settings."
+  while it is off. Then one section per issue, with its count, in this
+  order: **Breached**, **Reused**, **Weak**, **Old**, **No one-time code**.
+  A login can be in several. Each row: site, then username (and for
+  Breached "Seen N times in leaked password lists", for Reused "Also used on
+  N other logins"); tap it for the detail. Every row except under No
+  one-time code has **Change password on site**.
+- **What counts**: reused: the same password on another login; weak:
+  guessing it takes under a year if the site's list leaks and the site
+  stored it properly (the generator's measure: its default passes, three
+  bare words do not); old: the login unchanged for over a year; no
+  one-time code: the login has none; breached: the breach check found it.
+- **The detail** of a login: a small block under the password (and code)
+  with one line per issue, the serious ones (breached, reused, weak) in
+  red: "Seen N times in leaked password lists", "Also used on N other
+  logins", "Weak. If the site's password list leaks, guessing it takes
+  about 2 minutes, even where the site stored it properly.", "Unchanged for
+  over a year", "No one-time code". Then, on any login with a site, **Change
+  password on site**, and "After changing it on the site, Edit this login to
+  save the new password."
+- **Change password on site** opens `https://<the login's site>/` in the
+  browser (the default one: Safari unless changed on Mac and iPhone; the
+  default browser on Android). The phones lock when the browser comes up,
+  as whenever Vulti leaves the screen; after changing it the user unlocks
+  and edits the login as usual.
+- **Settings, Password health**: a switch **Check for breached
+  passwords**, off by default, with the one line "Sends Have I Been Pwned
+  the first 5 characters of each password's SHA-1 hash, never the password,
+  and compares the rest here." A setting of the device, the same in every
+  vault on it. See docs/SPEC.md 6.13 for what it sends.
 
 ## Files (unlocked only)
 
@@ -303,6 +346,7 @@ the same way. Nothing about files is available while locked.
 ## Settings (from the list; a gear)
 
 - Auto-lock: 1 / 5 (default) / 15 minutes.
+- Password health: **Check for breached passwords** (see "Password health").
 - This vault: its name, "Device N of 3", key storage ("Secure Enclave" /
   "StrongBox" / "Software").
 - **Rename vault** (Mac only): a "New name" field, the warning "Do not

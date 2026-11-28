@@ -142,6 +142,7 @@ struct VaultList: View {
                 }
             }
         }
+        if pill == .all { HealthListRow(health: model.health) }
         Section {
             ForEach(visible, id: \.id) { e in
                 NavigationLink(value: e.id) {
@@ -216,6 +217,8 @@ struct VaultList: View {
             .navigationDestination(for: String.self) { id in
                 if id == "pending" {
                     PendingList(model: model)
+                } else if id == HealthPage.route {
+                    HealthPage(model: model, health: model.health, path: $path)
                 } else if let e = model.contents.entries.first(where: { $0.id == id }) {
                     if let f = e.file {
                         FileDetail(model: model, entry: e, file: f, path: $path)
@@ -364,6 +367,7 @@ struct EntryDetail: View {
             if let totp = entry.totp {
                 Section { TotpRow(totp: totp) }
             }
+            HealthSection(health: model.health, entry: entry)
             if !entry.notes.isEmpty {
                 Section("Notes") { Text(entry.notes).textSelection(.enabled) }
             }
@@ -855,6 +859,7 @@ struct SettingsView: View {
                         }
                     }
                 }
+                BreachCheckSection(health: model.health)
                 SharingSection(model: model) {
                     dismiss()
                     model.shareWithPhone()

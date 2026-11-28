@@ -11,6 +11,7 @@ import com.vulti.engine.Kind
 import com.vulti.engine.Sort
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.FoundLogin
+import uniffi.vulti_ffi.PasswordHealth
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.SharedMember
@@ -71,6 +72,10 @@ data class UiState(
     val devices: List<DeviceRow> = emptyList(),
     /** "StrongBox" / "TEE" / "Software"; null until known. */
     val keyStorage: String? = null,
+    /** Password health of the unlocked vault (HealthScreens.kt); null while locked. */
+    val health: PasswordHealth? = null,
+    /** Settings: the breach check is on. */
+    val breachCheck: Boolean = false,
     /** A dialog or menu to show open from the start ("delete", "delete-vault", "sort", "filter", "add", "row": the first row's menu, "remove-member": the first member's, "leave"); demo screens only. */
     val openDialog: String? = null,
 )
@@ -141,6 +146,12 @@ interface Actions {
     /** Settings, Add device: replace a lost device. */
     fun addDevice() {}
     fun copy(text: String, secret: Boolean)
+    /** The list's "Password health". */
+    fun openHealth() {}
+    /** Settings: the breach check on or off. */
+    fun setBreachCheck(on: Boolean) {}
+    /** "Change password on site": [url] (https://<host>/) in the default browser. */
+    fun openSite(url: String) {}
 }
 
 const val NO_WIFI = Controller.NO_WIFI

@@ -25,11 +25,12 @@ imports, tested on the desktop JVM:
 | `VaultSession.kt` | the unlocked vault: add / edit / delete / resolve, files (add, edit, open, missing blobs, `goneBlobs` deleted after every reconcile), reconcile, `changed` detection; in the real vault also the decoy: `keepDecoy` after every reconcile, `setInDecoy`; sharing: the shared state (`setShared`, `setShareAll`, members), taking in a member's saves, the sealed package |
 | `Quick.kt` | quick tier of the main vault: Get, locked Add (into the inbox), rebuild policy; site-field parsing; a member's package opened and its quick store built under the scan's one approval |
 | `ListModel.kt` | list search, sort, the All / Logins / Files filter and the decoy pill's filter, a file's row text ("PDF · 1.2 MB"), which files Open can show, pending-save banner |
+| `Health.kt` | password health of the unlocked vault (the core's report) and the optional Have I Been Pwned range check (`BreachCheck`, fetch injectable); memory only, cleared at lock |
 | `AutofillPolicy.kt` | which site an autofill request is for |
 | `Store.kt` | what is persisted: `Slot` (one vault's sealed blob, found by name), `Located` (what a name finds: the vault, or else the decoy vault), `Vaults` (`locate`, fillers, main vault, inbox, delete, migration, membership: accept, leave, saves to send), `BlobStore` (files by blob id, checked with `isFileBlobId`), `DeviceStore` (the files) |
 
 `vault/src/main/java/com/vulti/app/` is the Android side: `ui/` (every
-screen in Jetpack Compose with Material 3: `Screens.kt`, plus `Model.kt` for
+screen in Jetpack Compose with Material 3: `Screens.kt` and `HealthScreens.kt`, plus `Model.kt` for
 the `UiState` / `Actions` the screens use, `Theme.kt`, `Icons.kt`),
 `MainActivity` (hosts the UI and connects it to `Controller`), `Controller`
 (state machine), `Keys`

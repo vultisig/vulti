@@ -810,6 +810,7 @@ fun main(args: Array<String>) {
     val rounds = args.firstOrNull()?.toIntOrNull() ?: 1
     try {
         listTests()
+        healthTest()
         for (r in 1..rounds) {
             println("---- round $r of $rounds")
             runAll()
@@ -819,6 +820,65 @@ fun main(args: Array<String>) {
     }
     println(if (failures == 0) "all $checks checks passed" else "$failures of $checks check(s) FAILED")
     exitProcess(if (failures == 0) 0 else 1)
+}
+
+/**
+ * Password health (docs/APP-UI.md "Password health"): the core's analysis
+ * through the bindings, and the breach check with an injected fetch (never
+ * the network): only five-hex prefixes asked for, failures quiet, nothing
+ * kept after clear (lock).
+ */
+fun healthTest() {
+    val now = nowSeconds()
+    val day = 86_400L
+    val strong = generatePassword(defaultPasswordStyle())
+    val code = totpFromSecret("JBSWY3DPEHPK3PXP", "code.example", "me")
+    val reusedA = login("a.example", "me", "hT8@qL2!zR5w", at = now)
+    val reusedB = login("b.example", "me", "hT8@qL2!zR5w", at = now - 400 * day)
+    val weak = login("weak.example", "me", "Summer2024!", at = now - 10 * day)
+    val fine = login("fine.example", "me", strong, at = now).copy(totp = code)
+    val note = login("", "", "", at = now).copy(notes = "a note")
+    val codeAlone = login("otp.example", "me", "", at = now).copy(totp = code)
+    val entries = listOf(reusedA, reusedB, weak, fine, note, codeAlone)
+
+    val r = passwordHealth(entries, now.toULong(), emptyMap())
+    check(r.checked == 4u, "health: logins only, not a note or a code saved alone")
+    check(r.logins.map { it.id }.toSet() == setOf(reusedA.id, reusedB.id, weak.id), "health: a generated password with a code has nothing wrong")
+    check(r.reused == 2u && r.logins.first { it.id == reusedA.id }.reused == 2u, "health: reused, the same password on two logins")
+    val w = r.logins.first { it.id == weak.id }.weak
+    check(r.weak == 1u && w?.contains("guessing it takes") == true, "health: Summer2024! is weak ($w)")
+    check(r.old == 1u && r.logins.first { it.id == reusedB.id }.old, "health: old after ${healthOldAfterDays()} days unchanged")
+    check(r.noTotp == 3u && r.atRisk == 3u, "health: no one-time code on 3; a missing code alone is not at risk")
+    check(changePasswordUrl("login.bank.com") == "https://login.bank.com/" && changePasswordUrl("") == null &&
+        changePasswordUrl("evil.com/x") == null, "health: Change password on site opens https://<host>/ only")
+
+    val prefixes = breachPrefixes(entries)
+    check(prefixes.size == 3 && prefixes.all(BreachCheck::isPrefix), "breach check: one five-hex prefix per distinct password")
+    val sha = java.security.MessageDigest.getInstance("SHA-1").digest(weak.password.toByteArray()).joinToString("") { "%02X".format(it) }
+    val weakPrefix = sha.take(5)
+    val strongPrefix = breachPrefixes(listOf(fine)).single()
+    val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
+    var failing = setOf(strongPrefix)
+    val fetch: (String) -> String = { p ->
+        asked += p
+        if (p in failing) throw java.io.IOException("offline")
+        if (p == weakPrefix) "0018A45C4D1DEF81644B54AB7F969B88D65:0\r\n${sha.drop(5)}:1234\r\n" else "0000000000000000000000000000000000A:0\r\n"
+    }
+    val got = BreachCheck.ranges(prefixes + listOf("NOTHEX", "5BAA61"), fetch = fetch)
+    check(asked.toSet() == prefixes.toSet() && asked.size == 3, "breach check: only the five-character prefixes are asked for, each once")
+    check(strongPrefix !in got && got.size == 2, "breach check: a failed fetch is left out quietly")
+
+    asked.clear()
+    val h = Health(fetch = fetch, now = { now })
+    check(h.report(entries).breached == 0u && asked.isEmpty(), "breach check: nothing is sent until it runs")
+    check(h.check(entries) && h.report(entries).logins.first { it.id == weak.id }.breaches == 1234uL,
+        "breach check: Summer2024! seen 1234 times, matched here by its suffix")
+    asked.clear(); failing = emptySet()
+    check(h.check(entries + login("new.example", "me", "x7#Kp9!vQ2\$m", at = now)) && asked.size == 2,
+        "breach check: a change asks only for what is new, and again for what failed")
+    check(!h.check(entries) , "breach check: nothing more to ask for")
+    h.clear()
+    check(h.held == 0 && h.report(entries).breached == 0u, "breach check: at lock the replies are gone")
 }
 
 fun listTests() {
@@ -1480,6 +1540,9 @@ fun decoyTest(net: LocalNet, hub: TestHub, a: Device, b: Device, bankId: String)
     val copyA = decoyShows(hub, a)!!.singleOrNull()
     check(copyA != null && copyA.id == shown.id && copyA.host == "news.example" && copyA.username == "reader" && copyA.password == "n3ws" &&
         copyA.notes == "harmless" && !copyA.quick && copyA.file == null, "decoy: the chosen login is in this phone's decoy vault at once")
+    val decoyHealth = Health(fetch = { error("no network in tests") }).report(decoyShows(hub, a)!!)
+    check(decoyHealth.checked == 1u && decoyHealth.weak == 1u && decoyHealth.logins.single().id == shown.id,
+        "decoy: password health works the same on what the decoy holds (n3ws is weak)")
     check(eventually { b.vault!!.decoyIds() == setOf(shown.id) && decoyShows(hub, b)?.singleOrNull()?.password == "n3ws" },
         "decoy: after sync the linked phone marks it too and has it in its own decoy slot")
     check(!a.vault!!.setInDecoy(a.entry(shown.id)!!, true) && a.vault!!.decoyIds() == setOf(shown.id), "decoy: adding it twice changes nothing")

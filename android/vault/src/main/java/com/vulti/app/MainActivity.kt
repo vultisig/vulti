@@ -202,6 +202,8 @@ class MainActivity : FragmentActivity(), Ui {
             deviceId = controller.deviceId,
             devices = controller.devices(),
             keyStorage = keyStorageLabel,
+            health = if (v != null) controller.healthReport else null,
+            breachCheck = controller.breachCheck,
         )
     }
 
@@ -217,7 +219,7 @@ class MainActivity : FragmentActivity(), Ui {
         // (the lists of logins, in the vault and in Settings, are).
         val secret = s is Screen.Home || s is Screen.AddLocked || s is Screen.Detail || s is Screen.Edit ||
             s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview ||
-            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || (s is Screen.Busy && s.hint != null)
+            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.Health || (s is Screen.Busy && s.hint != null)
         if (secret && !BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (s == Screen.SettingsPage && keyStorageLabel == null) {
@@ -336,5 +338,12 @@ class MainActivity : FragmentActivity(), Ui {
         override fun deleteVault() = c.deleteVault()
         override fun addDevice() = c.addDevice()
         override fun copy(text: String, secret: Boolean) = Clip.copy(this@MainActivity, text, secret)
+        override fun openHealth() = c.openHealth()
+        override fun setBreachCheck(on: Boolean) { c.breachCheck = on; render() }
+        override fun openSite(url: String) {
+            // The default browser. Leaving Vulti locks it, as always on a phone.
+            try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            catch (_: android.content.ActivityNotFoundException) {}
+        }
     }
 }

@@ -31,6 +31,7 @@ import com.vulti.app.ui.FilePreview
 import com.vulti.app.ui.NO_PREVIEW
 import com.vulti.engine.Engine
 import com.vulti.engine.GetThrottle
+import com.vulti.engine.Health
 import com.vulti.engine.tooManyTries
 import com.vulti.engine.Kind
 import com.vulti.engine.Preview
@@ -54,6 +55,7 @@ import uniffi.vulti_ffi.Credential
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.FoundLogin
 import uniffi.vulti_ffi.PasskeyIdentity
+import uniffi.vulti_ffi.PasswordHealth
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.SessionPurpose
@@ -109,6 +111,8 @@ sealed class Screen {
     data class Preview(val id: String) : Screen()
     object Pending : Screen()
     object SettingsPage : Screen()
+    /** Password health: flagged logins grouped by issue (unlocked only). */
+    object Health : Screen()
 }
 
 /** What Get was asked for and what it found, each login with its own site. */
@@ -514,6 +518,7 @@ class Controller private constructor(context: Context) {
                 if (vault !== u.vault) return
                 refreshQuick(contents)
                 held = u.vault.heldBlobs()
+                refreshHealth(u.vault, contents.entries)
                 data()
             }
             /** A file arrived over the link: its row and detail say "On this device" now. */
@@ -556,6 +561,37 @@ class Controller private constructor(context: Context) {
     fun openEdit(id: String?) = push(Screen.Edit(id))
     fun openPending() = push(Screen.Pending)
     fun openSettings() = push(Screen.SettingsPage)
+    fun openHealth() = push(Screen.Health)
+
+    // ------------------------------------------------------------- health
+
+    /** Password health of the unlocked vault. Memory only; cleared at lock. */
+    private val health = Health()
+    private val healthIo = Executors.newSingleThreadExecutor() // the breach check's fetches
+    /** The list's "Password health" and the detail's flags; null while locked. */
+    @Volatile var healthReport: PasswordHealth? = null
+        private set
+
+    /** Settings: the breach check. Off by default; a setting of this phone. */
+    var breachCheck: Boolean
+        get() = prefs.getBoolean("breach_check", false)
+        set(on) {
+            prefs.edit().putBoolean("breach_check", on).apply()
+            if (!on) health.clear()
+            vault?.let { v -> io.execute { refreshHealth(v, v.contents.entries); data() } }
+        }
+
+    /** After every change of contents (io or link thread). Never while locked. */
+    private fun refreshHealth(v: VaultSession, entries: List<Entry>) {
+        if (vault !== v) return
+        healthReport = health.report(entries)
+        if (!breachCheck) return
+        healthIo.execute {
+            // Network failures are quiet: the report stays as it is.
+            if (vault !== v || !breachCheck) return@execute
+            if (health.check(entries) && vault === v) { healthReport = health.report(entries); data() }
+        }
+    }
 
     /** Save from the entry form ("+" or Edit). */
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quickAccess: Boolean, totp: Totp?, error: (String) -> Unit) {
@@ -990,6 +1026,8 @@ class Controller private constructor(context: Context) {
         vault?.lock()
         quick.locked()
         vault = null
+        health.clear()
+        healthReport = null
         link = null
         decoyOnly = false
         sharedOnly = false

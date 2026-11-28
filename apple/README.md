@@ -36,11 +36,13 @@ startup with a UniFFI checksum error.
   - `Sharing.swift`: sharing chosen logins (`ShareOps`: the vault's `SharedState`, packages, vault mark); a member's `Membership` (`member/membership.json`, beside the main vault's files) and `MemberOps` (accept a package, list its sites, leave).
   - `ShareSession.swift`: the `share` session: `ShareHost` (owner, unlocked: Share / Don't, update, `share_removed`, taking in saves) and `ShareGuest` (another person's phone).
   - `SharedFolder.swift`: Mac accounts through `/Users/Shared/Vulti` (cards, packages, `.removed`, the shared inbox; only regular files, not links, at most 1 MiB, owned by the right account); `MacMember` (offer, Use, refresh at Get, deliver, leave). Root and file-owner check are injectable for the harness.
+  - `HealthModel.swift`, `BreachCheck.swift`: password health of the unlocked vault (the core's report, memory only) and the optional Have I Been Pwned range check (fetch injectable; never used by Get or AutoFill).
   - `BlobStore.swift`: the `blobs` directory (app's own directory, never the App Group), one file per blob id; `VaultFiles` (seal, edit, open a file entry).
 - `Shared/UI/`: the app's model and every view, shared by Mac and iPhone. `FileViews.swift`: the file form and detail (Quick Look, Export). `SharingModel.swift`: sharing in the model (owner's Settings, Sharing and the share QR; a member's "with me" list and Leave).
+- `Shared/UI/`: the app's model and every view, shared by Mac and iPhone. `FileViews.swift`: the file form and detail (Quick Look, Export). `HealthViews.swift`: the Password health row and page, the detail's flags, Change password on site, the breach switch. `SharingModel.swift`: sharing in the model (owner's Settings, Sharing and the share QR; a member's locked home).
 - `Mac/VultiMacApp.swift` also locks the vault when the screen locks, the Mac sleeps or another account is switched to.
 - `Mac/`, `Phone/`: app entry points and platform glue, each with its `QRScanner` (the Mac's uses its camera with Vision). `NativeHost/`: the helper. `AutoFill/`: the extension.
-- `Harness/`: loopback test (`main.swift`), sharing (`ShareTest.swift`: phones over the loopback, Mac accounts through a temp shared folder with simulated file owners) and the browser-relay test.
+- `Harness/`: loopback test (`main.swift`), password health (`HealthTest.swift`, the breach check with a fake fetch), sharing (`ShareTest.swift`: phones over the loopback, Mac accounts through a temp shared folder with simulated file owners) and the browser-relay test.
 
 ## Build
 

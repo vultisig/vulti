@@ -22,6 +22,9 @@ use vulti_core::{vault, PublicKey, Scalar};
 
 uniffi::setup_scaffolding!();
 
+mod health;
+pub use health::*;
+
 const THRESHOLD: u8 = 2;
 const MEMBERS: [u8; 3] = [1, 2, 3];
 
