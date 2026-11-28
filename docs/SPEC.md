@@ -1107,6 +1107,9 @@ Limits:
   with the same message as a revoked key (issue 21).
 - Apple and Android have each been tested against their own engines only;
   no export or recovery has run between an Apple and an Android device.
+- The Windows and Linux app (8.6) takes part in an export as one of the
+  two other devices, through the Android engine, but does not offer Export
+  emergency key or opening with the key itself. Not tested there.
 
 ## 7. Data formats and storage
 

@@ -707,6 +707,7 @@ class DesktopModel(
         override fun onRenaming(newName: String) = show(Screen.Busy("Renaming vault", "New name: $newName"), id)
         override fun onAdding(hostName: String) = show(Screen.Busy("Adding a device", "Now scan $hostName with the new device"), id)
         override fun onAddingThisPhone() = show(Screen.Busy("Adding this computer"), id)
+        override fun onMakingKey(hostName: String) = show(Screen.Busy("Making an emergency key"), id)
         override fun onAddQr(step: Int, qr: String) =
             show(Screen.ShowCode(if (step == 1) "Scan with your other device" else "Now scan with the new device", qr), id)
         override fun onAddWorking() = show(Screen.Busy("Adding the new device"), id)
@@ -781,6 +782,11 @@ class DesktopModel(
                     is Outcome.AddedHere -> show(Screen.Result(true, "Computer added", "Unlock with one of your devices to bring your passwords over"))
                     // Don't, on the share host: back to the vault.
                     is Outcome.Denied -> if (back != null && vault != null) { stack.addLast(Screen.VaultList); show(back) } else show(Screen.Result(false, "Denied"))
+                    // Export emergency key from another device: this computer was one of the three.
+                    Outcome.EmergencyMade -> show(Screen.Result(true, "Emergency key made"))
+                    // Exporting and opening with the key are not offered on this computer yet.
+                    is Outcome.EmergencyKeyMade -> show(resting())
+                    is Outcome.Recovered -> { outcome.vault.lock(); show(resting()) }
                     is Outcome.Cancelled -> show(resting())
                     is Outcome.Failed -> show(Screen.Result(false, failureLine(outcome.reason)))
                 }
