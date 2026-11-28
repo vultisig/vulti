@@ -321,13 +321,15 @@ Rules:
 
 ## The emergency key
 
-A fourth key share, id `4`, kept offline as a QR code under a passphrase
-the user picks (SPEC 6.18). With it, any one of the three devices opens
-the vault and can then add new devices; on its own it opens nothing.
+A fourth key share, id `4`, kept offline either as a QR code under a
+passphrase the user picks, or as a picture with no passphrase (SPEC 6.18,
+"The picture"). With it, any one of the three devices opens the vault and
+can then add new devices; on its own it opens nothing.
 
 ### Exporting (all three devices)
 
 The host (any device, unlocked, id `h`; Settings, Export emergency key)
+asks which form: **Picture** (no passphrase) or **QR code**, for which it
 asks for the passphrase twice. `sealEmergencyKey` refuses one shorter than
 `minPassphraseLength()` (8) or equal to the vault's name (after
 `normalizeVaultName`); the app checks the same before it starts. Then the
@@ -369,7 +371,9 @@ When both guests are ready (ids `a` and `b`; all three deal, participants
 5. The host saves its new share the same way, then H→both
    `{"t":"done"}`. Connections close. The host locks (its share changed)
    and shows `sealEmergencyKey(emergency share, passphrase, vault name)` as
-   a QR. Each guest shows "Emergency key made".
+   a QR, or for a picture `EmergencyPicture.fromShare(emergency share)`
+   drawn with `render(emergencyPictureSize())` (2048). Each guest shows
+   "Emergency key made"; the guests cannot tell which form was asked for.
 
 The host holds the emergency share and its own new share, and sees the
 guests' new shares on the way through: it holds two shares of the new set
@@ -392,18 +396,44 @@ Rules:
   save but still answer `saved`; the host saves nothing, computes no
   emergency share, and shows `decoyEmergencyKey(epoch + 1, passphrase,
   name)`: the same kind of text under the same passphrase, holding a share
-  of nothing. The real vault's emergency key, if there is one, is
-  untouched.
+  of nothing; or for a picture `EmergencyPicture.decoy(epoch + 1)`, a
+  picture in a random style of a random share. The real vault's emergency
+  key, if there is one, is untouched.
 - Nothing on any screen says whether a vault has an emergency key.
+
+### The picture
+
+- `EmergencyPicture.render(size)` returns opaque RGBA, `size` x `size`,
+  drawn anew each call: a new style, palette and decoration of the same key
+  (**Another**). The app turns it into a PNG with the platform's encoder
+  and keeps only the image and colour chunks (`IHDR`, `PLTE`, `IDAT`,
+  `IEND`, `sRGB`, `iCCP`, `gAMA`, `cHRM`): ImageIO on Apple adds an
+  `eXIf` chunk on its own, which is dropped. No text, time, location or
+  software tag; the file name offered is a plain `Picture.png` /
+  `picture.png`.
+- Save image hands the PNG to the share sheet (Save Image, Save to Files,
+  Print, ...). Apple shares it from memory; Android writes it to the app's
+  cache for the share sheet and deletes it when the screen goes, as for
+  the QR.
+- Reading: the app decodes any image file (PNG, JPEG, HEIC, a screenshot)
+  with the platform's decoder, upright, to sRGB, drawn over white, at most
+  4096 pixels on the long side, and passes the RGBA to
+  `EmergencyKey.fromPicture(rgba, width, height)`. In memory; no copy of
+  the picked file is kept.
 
 ### Recovering (one device and the key)
 
 On the locked home, **Scan** reads the key: text for which
-`isEmergencyKey` is true. The device asks for the passphrase and the vault
-name on one screen, then:
+`isEmergencyKey` is true. **Choose image** (Apple: Photos or Files;
+Android: the system photo picker) reads a picture:
+`EmergencyKey.fromPicture`, before anything else; an image that holds no
+key, or is not an image, is "This picture doesn't open a vault" and
+nothing more happens. For a QR the device asks for the passphrase and the
+vault name on one screen, for a picture only the vault name, then:
 
 1. `EmergencyKey.open(text, passphrase)`; a failure is "Wrong passphrase"
-   (before any approval: no device key is used).
+   (before any approval: no device key is used). A picture was already
+   read; there is no passphrase.
 2. One approval; find the vault for the name (the real vault, or the decoy
    for any other name, see "The decoy vault"). A device with neither says
    "No vault on this device".

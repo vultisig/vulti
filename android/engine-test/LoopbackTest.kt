@@ -3095,7 +3095,7 @@ fun backupTest(net: LocalNet) {
  * Settings, Export emergency key on [host]: [g1] scans the first code, [g2]
  * the second. Returns the three outcomes.
  */
-fun phoneExport(host: Device, g1: Device, g2: Device, vaultName: String, passphrase: String): Triple<Outcome, Outcome, Outcome> {
+fun phoneExport(host: Device, g1: Device, g2: Device, vaultName: String, passphrase: String?): Triple<Outcome, Outcome, Outcome> {
     host.emergencyQrs.clear()
     val outH = host.async { host.biometrics(); it.exportEmergencyKey(host.vaults.locate(vaultName), passphrase) }
     val (step1, qr1) = host.emergencyQrs.next()
@@ -3113,6 +3113,69 @@ fun recoverOn(d: Device, qr: String, passphrase: String, vaultName: String = "ma
     d.biometrics()
     val at = d.vaults.locate(vaultName)
     return try { Emergency.recover(d.vaults, at, key) } catch (e: Throwable) { at.close(); throw e }
+}
+
+/** "Choose image" on [d]: the picture file decoded to RGBA (javax.imageio here; the app uses android.graphics), no passphrase. */
+fun recoverFromPicture(d: Device, file: ByteArray, vaultName: String = "main"): Outcome.Recovered {
+    val img = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(file)) ?: throw NoKeyInPictureException()
+    val (w, h) = img.width to img.height
+    val rgba = ByteArray(w * h * 4)
+    for (y in 0 until h) for (x in 0 until w) {
+        val p = img.getRGB(x, y)
+        val i = (y * w + x) * 4
+        rgba[i] = (p shr 16).toByte(); rgba[i + 1] = (p shr 8).toByte(); rgba[i + 2] = p.toByte(); rgba[i + 3] = -1
+    }
+    val key = Emergency.openPicture(rgba, w, h)
+    d.biometrics()
+    val at = d.vaults.locate(vaultName)
+    return try { Emergency.recover(d.vaults, at, key) } catch (e: Throwable) { at.close(); throw e }
+}
+
+/** RGBA from the core as an image of [w] x [h], scaled by [scale]. */
+fun pictureImage(rgba: ByteArray, size: Int, scale: Double = 1.0): java.awt.image.BufferedImage {
+    val img = java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_RGB)
+    for (y in 0 until size) for (x in 0 until size) {
+        val i = (y * size + x) * 4
+        img.setRGB(x, y, (rgba[i].toInt() and 255 shl 16) or (rgba[i + 1].toInt() and 255 shl 8) or (rgba[i + 2].toInt() and 255))
+    }
+    if (scale == 1.0) return img
+    val n = (size * scale).toInt()
+    val out = java.awt.image.BufferedImage(n, n, java.awt.image.BufferedImage.TYPE_INT_RGB)
+    val g = out.createGraphics()
+    g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+    g.drawImage(img, 0, 0, n, n, null)
+    g.dispose()
+    return out
+}
+
+fun pngOf(img: java.awt.image.BufferedImage): ByteArray =
+    java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(img, "png", it) }.toByteArray()
+
+fun jpegOf(img: java.awt.image.BufferedImage, quality: Float): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val writer = javax.imageio.ImageIO.getImageWritersByFormatName("jpeg").next()
+    val param = writer.defaultWriteParam.apply {
+        compressionMode = javax.imageio.ImageWriteParam.MODE_EXPLICIT
+        compressionQuality = quality
+    }
+    javax.imageio.ImageIO.createImageOutputStream(out).use { ios ->
+        writer.output = ios
+        writer.write(null, javax.imageio.IIOImage(img, null, null), param)
+    }
+    writer.dispose()
+    return out.toByteArray()
+}
+
+/** The chunk types of a PNG file. */
+fun pngChunks(png: ByteArray): List<String> {
+    val out = mutableListOf<String>()
+    var i = 8
+    while (i + 8 <= png.size) {
+        val len = ((png[i].toInt() and 255) shl 24) or ((png[i + 1].toInt() and 255) shl 16) or ((png[i + 2].toInt() and 255) shl 8) or (png[i + 3].toInt() and 255)
+        out += String(png, i + 4, 4, Charsets.US_ASCII)
+        i += 12 + len
+    }
+    return out
 }
 
 /** Every share this device holds for "main", in the vault's slot and its decoy slot. */
@@ -3189,12 +3252,53 @@ fun emergencyTest(net: LocalNet) {
         "decoy export: its key opens with the passphrase but opens no vault")
     check(recoverOn(a, qr1, pass).also { it.vault.lock() }.emergency.epoch() == epoch0 + 1u, "decoy export: the real key still opens the vault")
 
+    // ---- the key as a picture: no passphrase ----
+    val (pH, p1, p2) = phoneExport(a, b, c, "main", null)
+    val picture = (pH as? Outcome.EmergencyPictureMade)?.picture ?: error("picture export failed: $pH / $p1 / $p2")
+    check(p1 == Outcome.EmergencyMade && p2 == Outcome.EmergencyMade && listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 2u, epoch0 + 2u) },
+        "picture export: the same three-device export, every share moves on ($pH / $p1 / $p2)")
+    check(listOf(a, b, c).all { d -> throws<StaleKeyException> { recoverOn(d, qr1, pass) } }, "picture export: it replaces the QR key")
+    val size = Emergency.pictureSize
+    val rgba = picture.render(size.toUInt())
+    val image = pictureImage(rgba, size)
+    val png = pngOf(image)
+    check(pngChunks(png).toSet().all { it in setOf("IHDR", "IDAT", "IEND", "sRGB", "iCCP", "gAMA", "cHRM") },
+        "picture export: the PNG holds pixels and colour only (${pngChunks(png).toSet()})")
+    for (d in listOf(a, c)) {
+        val r = recoverFromPicture(d, png)
+        check(r.vault.entry(kept.id)?.password == "s3cret" && !r.vault.isDecoy, "picture: the saved PNG and ${d.name} open the vault, with no passphrase")
+        r.vault.lock()
+    }
+    run {
+        val r = recoverFromPicture(b, jpegOf(image, 0.7f))
+        check(r.vault.entry(kept.id)?.password == "s3cret", "picture: a JPEG copy at quality 0.7 opens it too")
+        r.vault.lock()
+        val s = recoverFromPicture(c, jpegOf(pictureImage(rgba, size, 0.45), 0.6f))
+        check(s.vault.entry(kept.id) != null, "picture: and a JPEG copy at 45% size")
+        s.vault.lock()
+    }
+    check(picture.render(size.toUInt()).let { other -> !other.contentEquals(rgba) && recoverFromPicture(b, pngOf(pictureImage(other, size))).let { r -> (r.vault.entry(kept.id) != null).also { r.vault.lock() } } },
+        "picture: Another draws a different picture of the same key")
+    val gradient = java.awt.image.BufferedImage(700, 500, java.awt.image.BufferedImage.TYPE_INT_RGB).also { g ->
+        for (y in 0 until 500) for (x in 0 until 700) g.setRGB(x, y, (x * 255 / 700 shl 16) or (y * 255 / 500 shl 8) or 90)
+    }
+    check(throws<NoKeyInPictureException> { recoverFromPicture(a, pngOf(gradient)) } &&
+        throws<NoKeyInPictureException> { recoverFromPicture(a, "not an image".toByteArray()) } &&
+        NoKeyInPictureException().message == "This picture doesn't open a vault",
+        "picture: an image with no key says \"This picture doesn't open a vault\"")
+    val (qH, q1, q2) = phoneExport(b, a, c, "not the name", null)
+    val decoyPicture = (qH as? Outcome.EmergencyPictureMade)?.picture ?: error("decoy picture export failed: $qH")
+    check(q1 == Outcome.EmergencyMade && q2 == Outcome.EmergencyMade && listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 2u, epoch0 + 2u) },
+        "decoy picture export: the same screens, nothing saved")
+    check(throws<StaleKeyException> { recoverFromPicture(a, pngOf(pictureImage(decoyPicture.render(size.toUInt()), size))) },
+        "decoy picture export: its picture reads as a key and opens no vault")
+
     // ---- a second export replaces the first ----
     val pass2 = "another long passphrase"
     val (fH, _, _) = phoneExport(b, c, a, "main", pass2)
     val qr2 = (fH as? Outcome.EmergencyKeyMade)?.qr ?: error("second export failed: $fH")
-    check(listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 2u, epoch0 + 2u) }, "second export: the shares move on")
-    check(listOf(a, b, c).all { d -> throws<StaleKeyException> { recoverOn(d, qr1, pass) } }, "second export: the first key no longer opens the vault on any device")
+    check(listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 3u, epoch0 + 3u) }, "second export: the shares move on")
+    check(listOf(a, b, c).all { d -> throws<StaleKeyException> { recoverFromPicture(d, png) } }, "second export: the picture no longer opens the vault on any device")
 
     // ---- Add device with the emergency key: only b is left ----
     val r = recoverOn(b, qr2, pass2)
@@ -3212,7 +3316,7 @@ fun emergencyTest(net: LocalNet) {
     val sN = n.stored("main")!!
     val sB2 = b.stored("main")!!
     check(sameRoster(sN.roster, sB2.roster) && sN.roster.getValue(1).contentEquals(n.identity.publicKey()) &&
-        listOf(sN, sB2).map { KeyShare.fromBytes(it.share) }.all { it.epoch() == epoch0 + 3u && it.vaultPublicKey().contentEquals(key) },
+        listOf(sN, sB2).map { KeyShare.fromBytes(it.share) }.all { it.epoch() == epoch0 + 4u && it.vaultPublicKey().contentEquals(key) },
         "add device with the key: both hold the new roster and shares of the same vault key")
     val (uH, uG) = hostAndJoin(n, b)
     check(n.adopt(uH) && b.adopt(uG) && eventually { n.entry(kept.id)?.password == "s3cret" },

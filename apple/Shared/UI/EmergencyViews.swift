@@ -2,7 +2,9 @@
 // "Opening with the emergency key"), laid out like Rename vault and Unlock.
 import CoreImage
 import CoreImage.CIFilterBuiltins
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Settings: Export emergency key, with its line.
 struct EmergencySettingsSection: View {
@@ -16,11 +18,12 @@ struct EmergencySettingsSection: View {
     }
 }
 
-/// The passphrase, twice, then Export.
+/// Picture or QR code; for the QR, the passphrase twice. Then Export.
 struct ExportEmergencyView: View {
     @ObservedObject var model: AppModel
     let cancel: () -> Void
-    let export: (String) -> Void
+    let export: (EmergencyForm) -> Void
+    @State private var asPicture = true
     @State private var passphrase = ""
     @State private var again = ""
     @FocusState private var focused: Bool
@@ -33,18 +36,22 @@ struct ExportEmergencyView: View {
                 Guide(title: "Export emergency key", hint: "Needs all three devices, on this Wi-Fi")
             }
             VStack(spacing: 14) {
-                CapsuleField(icon: "key", prompt: "Passphrase", text: $passphrase, focused: $focused, secure: true)
-                    .onSubmit { focusedAgain = true }
-                CapsuleField(icon: "key", prompt: "Repeat passphrase", text: $again, focused: $focusedAgain, secure: true)
-                    .onSubmit(submit)
-                if let why = problem { Hint(why) }
-                Label("You need this passphrase to use the key. It cannot be shown or recovered. Do not use the vault's name.",
-                      systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(Palette.review)
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Palette.review.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+                Picker("Form", selection: $asPicture) {
+                    Text("Picture").tag(true)
+                    Text("QR code").tag(false)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                if asPicture {
+                    Warning(EmergencyCopy.pictureWarning)
+                } else {
+                    CapsuleField(icon: "key", prompt: "Passphrase", text: $passphrase, focused: $focused, secure: true)
+                        .onSubmit { focusedAgain = true }
+                    CapsuleField(icon: "key", prompt: "Repeat passphrase", text: $again, focused: $focusedAgain, secure: true)
+                        .onSubmit(submit)
+                    if let why = problem { Hint(why) }
+                    Warning("You need this passphrase to use the key. It cannot be shown or recovered. Do not use the vault's name.")
+                }
             }
             .frame(maxWidth: 400)
             VStack(spacing: 8) {
@@ -58,7 +65,7 @@ struct ExportEmergencyView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { focused = true }
+        .onChange(of: asPicture) { picture in if !picture { focused = true } }
     }
 
     /// What to say under the fields, once there is something to say.
@@ -69,11 +76,112 @@ struct ExportEmergencyView: View {
         return nil
     }
 
-    private var valid: Bool { EmergencyKeys.problem(passphrase, name: model.vaultName) == nil && again == passphrase }
+    private var valid: Bool {
+        asPicture || (EmergencyKeys.problem(passphrase, name: model.vaultName) == nil && again == passphrase)
+    }
 
     private func submit() {
         guard valid else { return }
-        export(passphrase)
+        export(asPicture ? .picture : .qr(passphrase: passphrase))
+    }
+}
+
+enum EmergencyCopy {
+    static let pictureWarning =
+        "Anyone who has this picture and one of your devices can open the vault. Keep it off your devices."
+}
+
+/// A line that must be read: a warning sign and the text, tinted.
+struct Warning: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+            .font(.callout.weight(.medium))
+            .foregroundStyle(Palette.review)
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.review.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+/// The picture as a PNG file for the share sheet (Save Image, Save to
+/// Files, Print): the bytes as made, no metadata.
+struct PicturePNG: Transferable {
+    let data: Data
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .png) { $0.data }
+            .suggestedFileName("Picture.png")
+    }
+}
+
+/// The key just made, as a picture: Another, Save image, Done.
+struct EmergencyPictureScreen: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                Guide(title: "Emergency key",
+                      hint: "This picture is the key. With any one of your devices it opens the vault, with no passphrase.")
+                if let picture = model.keyPicture {
+                    Image(decorative: picture.image, scale: 1)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(1, contentMode: .fit)
+                        .frame(maxWidth: 420)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    Warning(EmergencyCopy.pictureWarning)
+                    Hint("Exporting again or adding a device replaces this key.")
+                    HStack(spacing: 12) {
+                        Button { model.redrawKeyPicture() } label: { Label("Another", systemImage: "shuffle") }
+                            .buttonStyle(SecondaryStyle())
+                        ShareLink(item: PicturePNG(data: picture.png),
+                                  preview: SharePreview("Picture", image: Image(decorative: picture.image, scale: 1))) {
+                            Label("Save image", systemImage: "square.and.arrow.down")
+                        }
+                        .buttonStyle(SecondaryStyle())
+                    }
+                }
+                Primary("Done") { model.done() }
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// Choose image, on the locked home: a picture of the emergency key from
+/// Photos or Files.
+struct ChoosePictureButton: View {
+    @ObservedObject var model: AppModel
+    @State private var photos = false
+    @State private var files = false
+    @State private var item: PhotosPickerItem?
+
+    var body: some View {
+        Menu {
+            Button { photos = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
+            Button { files = true } label: { Label("Files", systemImage: "folder") }
+        } label: {
+            Label("Choose image", systemImage: "photo")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .photosPicker(isPresented: $photos, selection: $item, matching: .images, preferredItemEncoding: .current)
+        .onChange(of: item) { picked in
+            guard let picked else { return }
+            item = nil
+            Task {
+                if let data = try? await picked.loadTransferable(type: Data.self) { model.choosePicture(data) }
+            }
+        }
+        .fileImporter(isPresented: $files, allowedContentTypes: [.image]) { result in
+            guard case .success(let url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            if let data = try? Data(contentsOf: url) { model.choosePicture(data) }
+        }
     }
 }
 
@@ -120,10 +228,11 @@ enum EmergencyImage {
     }
 }
 
-/// A scanned key: its passphrase and the vault's name, then Open.
+/// A scanned key: its passphrase and the vault's name, then Open. From a
+/// picture (`text` nil): the vault's name only.
 struct EmergencyOpenView: View {
     @ObservedObject var model: AppModel
-    let text: String
+    let text: String?
     @State private var passphrase = ""
     @State private var name = ""
     @FocusState private var focused: Bool
@@ -133,11 +242,13 @@ struct EmergencyOpenView: View {
         VStack(spacing: 28) {
             VStack(spacing: 14) {
                 Badge(systemImage: "key.fill")
-                Guide(title: "Emergency key", hint: "Its passphrase, and your vault name")
+                Guide(title: "Emergency key", hint: text == nil ? "Your vault name" : "Its passphrase, and your vault name")
             }
             VStack(spacing: 14) {
-                CapsuleField(icon: "key", prompt: "Passphrase", text: $passphrase, focused: $focused, secure: true)
-                    .onSubmit { focusedName = true }
+                if text != nil {
+                    CapsuleField(icon: "key", prompt: "Passphrase", text: $passphrase, focused: $focused, secure: true)
+                        .onSubmit { focusedName = true }
+                }
                 CapsuleField(icon: "lock", prompt: "Vault name", text: $name, focused: $focusedName, secure: true)
                     .onSubmit(submit)
             }
@@ -153,10 +264,12 @@ struct EmergencyOpenView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { focused = true }
+        .onAppear { if text == nil { focusedName = true } else { focused = true } }
     }
 
-    private var valid: Bool { !passphrase.trimmingCharacters(in: .whitespaces).isEmpty && VaultNames.valid(name) }
+    private var valid: Bool {
+        (text == nil || !passphrase.trimmingCharacters(in: .whitespaces).isEmpty) && VaultNames.valid(name)
+    }
 
     private func submit() {
         guard valid else { return }

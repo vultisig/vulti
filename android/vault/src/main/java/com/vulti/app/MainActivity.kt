@@ -63,6 +63,14 @@ class MainActivity : FragmentActivity(), Ui {
 
     // "+", File: the system picker, one file of any type.
     private val openDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> controller.filePicked(uri) }
+    /** Choose image: the system photo picker; the image is read into memory, no copy is kept. */
+    private val pickVisual = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        io.execute {
+            val bytes = try { contentResolver.openInputStream(uri)?.use { it.readBytes() } } catch (e: Exception) { null }
+            runOnUiThread { controller.picturePicked(bytes) }
+        }
+    }
 
     // "+", Choose from Photos: the system photo picker, several images. It needs no
     // permission and gives only what the user picks.
@@ -173,10 +181,14 @@ class MainActivity : FragmentActivity(), Ui {
         pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)); true
     } catch (e: ActivityNotFoundException) { false }
 
+    override fun pickPicture(): Boolean = try {
+        pickVisual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)); true
+    } catch (e: ActivityNotFoundException) { false }
+
     /** The emergency key's Save image: a PNG in the cache, offered through the share sheet (deleted when its screen goes). */
-    override fun shareImage(png: ByteArray): Boolean = try {
-        val dir = java.io.File(cacheDir, "share").apply { mkdirs() }
-        val f = java.io.File(dir, "emergency-key.png").apply { writeBytes(png) }
+    override fun shareImage(png: ByteArray, name: String): Boolean = try {
+        val dir = java.io.File(cacheDir, "share").apply { deleteRecursively(); mkdirs() }
+        val f = java.io.File(dir, name).apply { writeBytes(png) }
         val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.share", f)
         val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -251,7 +263,7 @@ class MainActivity : FragmentActivity(), Ui {
         val secret = s is Screen.Home || s is Screen.AddLocked || s is Screen.Detail || s is Screen.Edit ||
             s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview || s == Screen.Camera ||
             s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.Health || s == Screen.ActivityPage || (s is Screen.Busy && s.hint != null) ||
-            s == Screen.ExportKey || s is Screen.EmergencyKeyCode || s is Screen.OpenKey
+            s == Screen.ExportKey || s is Screen.EmergencyKeyCode || s is Screen.OpenKey || s is Screen.KeyPicture || s is Screen.OpenPicture
         if (secret && !BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (s == Screen.SettingsPage && keyStorageLabel == null) {
@@ -384,6 +396,10 @@ class MainActivity : FragmentActivity(), Ui {
         override fun openWithKey(text: String, passphrase: String, vaultName: String, error: (String) -> Unit) =
             c.openWithKey(text, passphrase, vaultName, error)
         override fun saveKeyImage() = c.saveKeyImage()
+        override fun exportPicture() = c.exportPicture()
+        override fun anotherPicture() = c.anotherPicture()
+        override fun choosePicture() = c.choosePicture()
+        override fun openWithPicture(vaultName: String, error: (String) -> Unit) = c.openWithPicture(vaultName, error)
         override fun copy(text: String, secret: Boolean) = Clip.copy(this@MainActivity, text, secret)
         override fun openHealth() = c.openHealth()
         override fun setBreachCheck(on: Boolean) { c.breachCheck = on; render() }

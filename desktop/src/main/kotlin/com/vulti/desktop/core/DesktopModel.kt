@@ -793,7 +793,7 @@ class DesktopModel(
                     // Export emergency key from another device: this computer was one of the three.
                     Outcome.EmergencyMade -> show(Screen.Result(true, "Emergency key made"))
                     // Exporting and opening with the key are not offered on this computer yet.
-                    is Outcome.EmergencyKeyMade -> show(resting())
+                    is Outcome.EmergencyKeyMade, is Outcome.EmergencyPictureMade -> show(resting())
                     is Outcome.Recovered -> { outcome.vault.lock(); show(resting()) }
                     is Outcome.Cancelled -> show(resting())
                     is Outcome.Failed -> show(Screen.Result(false, failureLine(outcome.reason)))

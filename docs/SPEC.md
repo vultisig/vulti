@@ -1414,17 +1414,20 @@ files needs that much memory; Android holds one blob at a time.
 
 ### 6.18 The emergency key
 
-Sources: `crates/vulti-core/src/emergency.rs`; `vulti-ffi/src/lib.rs`
-(`emergency_finalize`, `seal_emergency_key`, `decoy_emergency_key`,
-`EmergencyKey`). App rules: `docs/APP-PROTOCOL.md` "The emergency key";
+Sources: `crates/vulti-core/src/emergency.rs`, `crates/vulti-core/src/picture/`
+(the picture form); `vulti-ffi/src/lib.rs` (`emergency_finalize`,
+`seal_emergency_key`, `decoy_emergency_key`, `EmergencyKey`,
+`EmergencyPicture`). App rules: `docs/APP-PROTOCOL.md` "The emergency key";
 screens: `docs/APP-UI.md` "Export emergency key", "Opening with the
 emergency key". Tests: `tests/emergency.rs`, the emergency sections of both
 smoke tests, `apple/Harness/EmergencyTest.swift` and `emergencyTest` in
-`android/engine-test/LoopbackTest.kt`.
+`android/engine-test/LoopbackTest.kt`; for the picture, `picture/tests.rs`
+and `picture/rs.rs` (unit tests) as well.
 
 The emergency key is for when two devices are lost (decision 14). It is a
 fourth Shamir share, id 4, of the same 2-of-n polynomial, kept offline as a
-QR code under a passphrase. The threshold stays 2: the key and any one
+QR code under a passphrase, or as a picture with no passphrase (below,
+"The picture"). The threshold stays 2: the key and any one
 device open the vault; the key alone is one share and opens nothing; two
 devices open it as before.
 
@@ -1492,8 +1495,113 @@ whether a key exists, in either vault. So someone who makes the owner open
 the decoy and export a key learns neither whether a real key exists nor
 the real one.
 
+**The picture (no passphrase).** The owner's choice, as the other form of
+the same export: Export asks Picture or QR code. The picture is the share
+itself, with no passphrase: **the picture and any one device (with its
+normal user check) open the vault.** Its only protection is that nobody
+else knows the picture is a key. So it must not be kept on any of the
+vault's devices, nor in a photo library or cloud backup they sync with: a
+device that holds the picture is the vault on its own to whoever has that
+device and its passcode, which is what 2-of-3 is there to stop. The export
+screen says so in one line ("Anyone who has this picture and one of your
+devices can open the vault. Keep it off your devices.").
+
+- **Payload.** `epoch u32 BE (4) || share scalar (32)`, then a 4-byte
+  check, the first bytes of SHA-256(`"vulti/emergency/picture/v1"` ||
+  those 36), then Reed-Solomon over GF(2^8) (polynomial 0x11d) with 40
+  parity bytes: an 80-byte word that corrects 20 wrong bytes, or 40 known
+  erasures, or any mix with 2·errors + erasures ≤ 40. The word is XORed
+  with a fixed public stream (SHA-256 of `"vulti/emergency/picture/whiten"`
+  and a counter) so the marks look evenly random. 640 bits; each byte is
+  8 neighbouring marks, so a damaged patch spoils few bytes. No vault id
+  or name, as for the QR.
+- **Drawing.** `PictureKey::render(seed, size)`: the seed (fresh from the
+  OS for every call) picks the style, the palette and every decoration, so
+  two exports, or two drawings of one key (**Another**), do not look
+  alike. A square of `size` pixels (the apps use 2048): a plain mat, a thin
+  frame line at 4% in from each edge (0.8% thick), and the art inside
+  9%-91%. Bits are only in the shape or position of marks, never in
+  colour. Palettes: a random hue family (analogous, complementary,
+  triadic, one hue, split), a light or dark ground, 1 to 3 mark colours,
+  every mark colour on the same side of the ground and at least 0.42 apart
+  in luminance (`MIN_CONTRAST`). Decoration that carries no data varies
+  freely: the ground's slow tilt and grain, per-mark colours, a painter's
+  scribble in the bottom margin, the sun or moon and birds over the ridges,
+  a clef, bar lines and stems, specks, chips' shapes, spine bands. No text,
+  logo or marker; nothing says Vulti.
+- **Styles** (9; each holds the 640 bits at 2048 px, the spare marks are
+  random):
+
+  | Style | Layout | Bits per mark | What carries them |
+  |---|---|---|---|
+  | Arcs (Truchet) | 26 x 26 tiles | 1 | which pair of corners the quarter arcs (or filled quarter discs) join |
+  | Maze (10 PRINT) | 26 x 26 | 1 | / or \ |
+  | Rain | 20 columns x 33, alternate columns half a row down | 1 | which way a stroke leans |
+  | Night sky | 18 x 18 cells | 2 | which quarter of its cell a star is in |
+  | Terrazzo | 18 x 18 | 2 | which quarter a chip is in |
+  | Quilt | 18 x 18 | 2 | which corner the half-square triangle fills |
+  | Sheet music | 10 staves x 32 notes | 2 | which of the four spaces the note sits in |
+  | Ridges | 12 ridgelines x 54 peaks | 1 | peak high or low |
+  | Bookshelf | 10 shelves x 64 books | 1 | book tall or short |
+
+  Dropped: the night skyline (windows lit or dark): that is brightness,
+  i.e. colour, not shape. A field of flowers (petal count) and knit
+  stitches were not tried.
+- **Reading.** `open_picture(rgba, w, h)` takes any image's pixels (the
+  apps decode PNG, JPEG, HEIC with the platform, upright, sRGB, over
+  white, at most 4096 px; the core works on luminance at most 1600 px on
+  the long side). It finds the frame: for each of the three main peaks of
+  the luminance histogram taken as the ground, the connected shapes of
+  "ink" (more than 38/255 from it) that are hollow, roughly square
+  (aspect 0.8 to 1.25), at least 64 px and touch their bounding box on all
+  four sides; the largest first. The frame's box maps the art's own
+  coordinates (x and y scaled separately, so stretched copies read). The
+  ground is taken again from the mat inside the frame and the ink scale
+  from the frame line. Then every style's reader measures, for each mark,
+  the ink where each choice would have put it; the margin between the best
+  and the next is that mark's confidence. Bytes whose confidence is far
+  below the median are tried as erasures; Reed-Solomon then the check
+  decide. The reader does not know the style; a wrong reader gives a word
+  the code does not correct. All of it in memory; nothing is kept.
+- **What it survives** (tested, every style): saving and reopening as PNG;
+  JPEG at quality 70 (and the apps' JPEG at 0.7 and at 45% size); any
+  resize down to about 340 px across the art, up-scaling, and resizes that
+  stretch one axis more than the other; a screenshot with bars and status
+  text around it, also after halving and JPEG; a 3x3 blur, also after
+  shrinking to 60%; some 20 cell-sized patches painted over (3% of the
+  marks). **What breaks it**: cropping into the frame, rotation beyond
+  about a third of a degree, perspective, so a photo of a print (not
+  supported: the reader looks for an upright square; reading through the
+  camera would need corner finding and lighting correction, and was not
+  built), recolouring that brings the marks within about 0.15 of the
+  ground, heavy blur, and drawing over many marks.
+- **A found picture.** To someone who does not know Vulti draws these, it
+  is a pleasant pattern with a signature scribble. Someone who knows Vulti
+  (the reader is open source) can run the reader on any picture: if it is
+  a key, it reads, and they then hold share 4 of some vault. That share
+  alone opens nothing; with one of the owner's devices and that device's
+  user check it opens the vault. It does not say which vault, whose, or
+  that the share is current (a revoked or decoy picture reads the same
+  way). There is no offline test of the vault name in it. Styles are few
+  and recognisable, so an adversary who knows them can guess that a
+  picture is a Vulti drawing even without reading it; varying palettes and
+  decoration make each picture unique, not unrecognisable.
+- **Decoy.** In the decoy vault the same screens draw
+  `PictureKey::decoy(epoch + 1)`: a random scalar, a random style. It
+  reads as a key and opens nothing (`EpochMismatch`, "This key no longer
+  opens the vault"), like the decoy QR.
+- **Recovery.** Choose image on the locked home. An image that holds no
+  key, or is not an image, says "This picture doesn't open a vault"; there
+  is nothing else to tell apart. Then only the vault name, the approval,
+  and the same steps as for the QR (`share_for`, unlock, Add device).
+  Revocation is unchanged: a later export of either form, or Add device,
+  replaces the share, so an old picture opens nothing.
+
 Limits:
 
+- **The picture has no passphrase**: it and one device are the vault
+  (above). Keep it where a thief of a device would not also find it,
+  never on a vault device. If in doubt, use the QR with a passphrase.
 - **The passphrase is the only thing between the QR and a device.** With
   the QR and one stolen device that its approval can be passed on, PBKDF2
   at 2^20 is all that stands in the way. Each guess costs about a second
@@ -1599,6 +1707,7 @@ All serialised objects are JSON via serde unless stated.
 |---|---|---|---|---|
 | `KeyShare` | id, share scalar, public shares | Yes | Apple: keychain, device-only. Android: file encrypted with a keystore key, excluded from backup (5.1) | No |
 | Emergency key (QR) | `VULTIK1:` + hex of version, iterations, salt, nonce, sealed (epoch, share 4 scalar), tag (6.18) | Yes, under its passphrase | Offline: a printout or a picture, never on a device by design | No |
+| Emergency key (picture) | A PNG drawing whose marks carry epoch, share 4 scalar, a check and Reed-Solomon parity (6.18) | Yes, and in the clear to anyone who reads it | Offline, never on a vault device | No |
 | `PublicShares` | epoch, threshold, `P`, verification shares | No | Any | Yes |
 | `Vault` (`VaultPublic`) | `E`, wrapped `e`, retire public key | No | Any; created once, copied to all devices | Yes |
 | `VaultLog` | record id → sealed record (hex); record id → retirement signature (hex, 64-byte r‖s) | No (ciphertext only) | Plain file | Yes, via summary/delta |
@@ -2016,9 +2125,10 @@ local network during setup; a name slot left stale by `put`.
 14. **Resolved: lost devices.** Add device replaces any one lost device,
     the Mac included, from either device that remains (6.8). For two lost
     devices there is now the emergency key (6.18): a fourth share kept
-    offline under a required passphrase. Open: whether 8 characters and
-    PBKDF2 at 2^20 are enough, or a stronger KDF (Argon2) and a strength
-    check should be required.
+    offline under a required passphrase, or as a picture with no
+    passphrase (the owner's choice: the picture and one device open the
+    vault). Open: whether 8 characters and PBKDF2 at 2^20 are enough, or a
+    stronger KDF (Argon2) and a strength check should be required.
 15. **File size limit.** 16 MiB, because a file is encrypted and held in
     memory in one piece. Enough, or build chunked encryption for larger
     files?

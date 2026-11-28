@@ -15,6 +15,9 @@ internal val EXPORT_IDS = listOf(1, 2, 3, EMERGENCY_ID)
 /** "Wrong passphrase": the key did not open with it (checked before any approval). */
 class WrongPassphraseException : ProtocolException("Wrong passphrase")
 
+/** "This picture doesn't open a vault": the chosen image holds no key (or is not an image). */
+class NoKeyInPictureException : ProtocolException("This picture doesn't open a vault")
+
 /** "This key no longer opens the vault": replaced by a later export or Add device, or another vault's. */
 class StaleKeyException : ProtocolException("This key no longer opens the vault")
 
@@ -33,6 +36,20 @@ object Emergency {
         EmergencyKey.open(text.trim(), passphrase)
     } catch (e: VultiException.Other) {
         throw WrongPassphraseException()
+    }
+
+    /** The side of the picture as saved (`emergencyPictureSize()`). */
+    val pictureSize: Int get() = emergencyPictureSize().toInt()
+
+    /**
+     * The key in a chosen picture, as opaque RGBA (the app decodes the
+     * file); no passphrase. [NoKeyInPictureException] for any image that
+     * holds none.
+     */
+    fun openPicture(rgba: ByteArray, width: Int, height: Int): EmergencyKey = try {
+        EmergencyKey.fromPicture(rgba, width.toUInt(), height.toUInt())
+    } catch (e: VultiException) {
+        throw NoKeyInPictureException()
     }
 
     /**

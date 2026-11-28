@@ -29,6 +29,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -242,6 +246,8 @@ fun VultiApp(
                 is Screen.EmergencyKeyCode -> EmergencyKeyScreen(s.qr, a)
                 is Screen.OpenKey -> OpenKeyScreen(s.text, a)
                 Screen.ActivityPage -> ActivityScreen(state, a)
+                is Screen.KeyPicture -> KeyPictureScreen(s.image, a)
+                is Screen.OpenPicture -> OpenPictureScreen(a)
             }
             }
         }
@@ -814,7 +820,10 @@ private fun UnlockButtons(note: String?, onWifi: Boolean, a: Actions) {
         note?.let { Hint(it, Modifier.padding(bottom = 24.dp)) }
         // Get above is the lead; unlocking is the way to the full list.
         // Plain gold words, no outline: they sit quietly under the search field.
-        Word("Scan", { a.startScan() }, icon = Icons.QrScan)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Word("Scan", { a.startScan() }, icon = Icons.QrScan)
+            Word("Choose image", { a.choosePicture() })
+        }
         Word("Unlock", { a.startUnlock() }, Modifier.padding(top = 4.dp))
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Hint(if (onWifi) "Scan a Vulti code, or Unlock to show one" else NO_WIFI)
@@ -2648,20 +2657,32 @@ private fun SecretField(value: String, onChange: (String) -> Unit, placeholder: 
     )
 }
 
-/** Settings, Export emergency key: the passphrase twice, then Export (APP-UI.md "Export emergency key"). */
+/** What the export form and the picture screen say about the picture. */
+const val PICTURE_WARNING = "Anyone who has this picture and one of your devices can open the vault. Keep it off your devices."
+
+/**
+ * Settings, Export emergency key (APP-UI.md "Export emergency key"):
+ * Picture (no passphrase) or QR code (the passphrase twice), then Export.
+ */
 @Composable
 private fun ExportKeyScreen(minPassphrase: Int, a: Actions) = CenteredPage {
+    var picture by remember { mutableStateOf(true) }
     var pass by remember { mutableStateOf("") }
     var repeat by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    val ready = pass == repeat && pass.trim().let { it.codePointCount(0, it.length) } >= minPassphrase
-    val go = { if (ready) a.exportKey(pass, repeat) { error = it } }
+    val ready = picture || (pass == repeat && pass.trim().let { it.codePointCount(0, it.length) } >= minPassphrase)
+    val go = { if (ready) { if (picture) a.exportPicture() else a.exportKey(pass, repeat) { error = it } } }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Badge(Icons.Key)
         Guide("Export emergency key",
-            "You need this passphrase to use the key. It cannot be shown or recovered. Do not use the vault's name.")
+            if (picture) PICTURE_WARNING
+            else "You need this passphrase to use the key. It cannot be shown or recovered. Do not use the vault's name.")
     }
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SingleChoiceSegmentedButtonRow {
+        SegmentedButton(selected = picture, onClick = { picture = true }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Picture") }
+        SegmentedButton(selected = !picture, onClick = { picture = false }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("QR code") }
+    }
+    if (!picture) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SecretField(pass, { pass = it; error = null }, "Passphrase", error)
         SecretField(repeat, { repeat = it; error = null }, "Repeat passphrase", last = true, onGo = go)
     }
@@ -2681,6 +2702,43 @@ private fun EmergencyKeyScreen(qr: String, a: Actions) = CenteredPage {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Primary("Done", { a.home() })
         Secondary("Save image", { a.saveKeyImage() })
+    }
+}
+
+/** The emergency key as a picture: shown once, after the device locked. */
+@Composable
+private fun KeyPictureScreen(image: android.graphics.Bitmap, a: Actions) = CenteredPage {
+    Guide("Emergency key", "This picture is the key. With any one of your devices it opens the vault, with no passphrase.")
+    androidx.compose.foundation.Image(
+        bitmap = image.asImageBitmap(), contentDescription = null,
+        modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)),
+    )
+    Hint(PICTURE_WARNING)
+    Hint("Exporting again or adding a device replaces this key.")
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Primary("Done", { a.home() })
+        Row {
+            Secondary("Another", { a.anotherPicture() })
+            Secondary("Save image", { a.saveKeyImage() })
+        }
+    }
+}
+
+/** A chosen picture that holds a key: only the vault name. */
+@Composable
+private fun OpenPictureScreen(a: Actions) = CenteredPage {
+    var name by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val ready = name.isNotBlank()
+    val go = { if (ready) a.openWithPicture(name) { error = it } }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Badge(Icons.Key)
+        Guide("Emergency key", "Your vault name")
+    }
+    SecretField(name, { name = it; error = null }, "Vault name", error, last = true, onGo = go)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Primary("Open", go, enabled = ready)
+        CancelButton { a.home() }
     }
 }
 

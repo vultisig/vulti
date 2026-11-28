@@ -1,5 +1,6 @@
 // The emergency key (docs/APP-PROTOCOL.md "The emergency key"): a fourth
-// key share, id 4, kept offline as a QR under a passphrase. Export needs
+// key share, id 4, kept offline as a QR under a passphrase or as a
+// picture with no passphrase (PictureCodec.swift). Export needs
 // all three devices: they reshare to ids 1, 2, 3 and 4, so the previous
 // key (if any) stops working everywhere. With the key, one device opens the
 // vault on its own and can add new devices. UI-free, like setup.
@@ -13,6 +14,8 @@ enum EmergencyError: Error, LocalizedError, Equatable {
     case sameDevice
     /// The passphrase is the vault's name, or too short.
     case passphrase(String)
+    /// The chosen image holds no key (or is not an image).
+    case noKeyInPicture
 
     var errorDescription: String? {
         switch self {
@@ -20,8 +23,21 @@ enum EmergencyError: Error, LocalizedError, Equatable {
         case .replaced: return "This key no longer opens the vault"
         case .sameDevice: return "Scan with your third device"
         case .passphrase(let why): return why
+        case .noKeyInPicture: return "This picture doesn't open a vault"
         }
     }
+}
+
+/// What Export emergency key makes: a QR under a passphrase, or a picture.
+enum EmergencyForm: Equatable, Sendable {
+    case qr(passphrase: String)
+    case picture
+}
+
+/// The key just exported, in the form asked for.
+enum EmergencyExport {
+    case qr(String)
+    case picture(EmergencyPicture)
 }
 
 enum EmergencyKeys {
@@ -44,6 +60,21 @@ enum EmergencyKeys {
         if let why = problem(passphrase, name: name) { throw EmergencyError.passphrase(why) }
         if let share { return try sealEmergencyKey(share: share, passphrase: passphrase, vaultName: name) }
         return try decoyEmergencyKey(epoch: decoyEpoch, passphrase: passphrase, vaultName: name)
+    }
+
+    /// The picture a real export draws, or in the decoy vault a picture of
+    /// a share of nothing.
+    static func picture(_ share: KeyShare?, decoyEpoch: UInt32) throws -> EmergencyPicture {
+        if let share { return try EmergencyPicture.fromShare(share: share) }
+        return EmergencyPicture.decoy(epoch: decoyEpoch)
+    }
+
+    /// The key in a picture the user chose (any image file), with no
+    /// passphrase. One message for every image that holds no key.
+    static func open(picture data: Data) throws -> EmergencyKey {
+        guard let px = PictureCodec.rgba(from: data) else { throw EmergencyError.noKeyInPicture }
+        do { return try EmergencyKey.fromPicture(rgba: px.rgba, width: UInt32(px.width), height: UInt32(px.height)) }
+        catch { throw EmergencyError.noKeyInPicture }
     }
 
     /// Step 1 of recovering: the passphrase opens the key, before any
@@ -75,14 +106,16 @@ private let everyone = Data([1, 2, 3])
 enum EmergencyHost {
     /// Export, on the unlocked device `stored` (any device): the other two
     /// scan in turn (`showQR` step 1 and 2), then all three reshare. Saves
-    /// this device's new share and returns the key's QR text. In the decoy
-    /// vault the same messages run, nothing is saved anywhere, and the text
-    /// holds a share of nothing.
+    /// this device's new share and returns the key: its QR text, or its
+    /// picture. In the decoy vault the same messages run, nothing is saved
+    /// anywhere, and the key holds a share of nothing.
     static func run(server: HostServer, identity: IdentityKeyProvider, stored: StoredVault, store: VaultStore,
-                    passphrase: String, name: String,
+                    form: EmergencyForm, name: String,
                     showQR: (_ step: UInt8, _ qr: String) -> Void,
-                    working: @escaping @Sendable () -> Void = {}) async throws -> String {
-        if let why = EmergencyKeys.problem(passphrase, name: stored.name) { throw EmergencyError.passphrase(why) }
+                    working: @escaping @Sendable () -> Void = {}) async throws -> EmergencyExport {
+        if case .qr(let passphrase) = form, let why = EmergencyKeys.problem(passphrase, name: stored.name) {
+            throw EmergencyError.passphrase(why)
+        }
         var guests: [(id: UInt8, ch: SecureChannel)] = []
         var offer: HostServer.Offer?
         let abort = Abort(server: server)
@@ -151,9 +184,15 @@ enum EmergencyHost {
                 key = try finalize(emergencyDeviceId())
                 guard mine?.vaultPublicKey() == stored.vaultPublicKey else { throw ProtocolError.mismatch("vault key") }
             }
-            // Sealed before anything is saved, so nothing can fail after.
-            let text = try EmergencyKeys.seal(key, decoyEpoch: stored.share.epoch() + 1, passphrase: passphrase,
-                                              name: stored.name)
+            // Sealed (or drawn) before anything is saved, so nothing can fail after.
+            let made: EmergencyExport
+            switch form {
+            case .qr(let passphrase):
+                made = .qr(try EmergencyKeys.seal(key, decoyEpoch: stored.share.epoch() + 1, passphrase: passphrase,
+                                                  name: stored.name))
+            case .picture:
+                made = .picture(try EmergencyKeys.picture(key, decoyEpoch: stored.share.epoch() + 1))
+            }
 
             // 4-5. The guests save, then this device.
             for g in guests { try g.ch.send(["t": "emergency_commit"]) }
@@ -161,7 +200,7 @@ enum EmergencyHost {
             if let mine { try store.reshared(stored, share: mine, roster: stored.roster) }
             for g in guests { try g.ch.send(["t": "done"]) }
             guests.forEach { $0.ch.closeSoon() }
-            return text
+            return made
         } catch {
             if let offer { server.withdraw(offer) }
             let reason = (error as? LocalizedError)?.errorDescription ?? "\(error)"

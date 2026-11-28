@@ -427,3 +427,46 @@ fn write_samples() {
     }
     ppm("sheet".into(), &sheet);
 }
+
+/// How small a picture still reads, and whether a slight rotation does
+/// (VULTI_PROBE=1, prints a table; nothing is asserted).
+#[test]
+fn probe_limits() {
+    if std::env::var("VULTI_PROBE").is_err() {
+        return;
+    }
+    for style in 0..STYLES.len() {
+        let mut row = format!("{:12}", STYLES[style].name);
+        for target in [700usize, 560, 480, 400, 340] {
+            let mut ok = 0;
+            for _ in 0..3 {
+                let b = body();
+                let img = pic(&b, style, OsRng.next_u64(), 1400);
+                if reads(&resize(&img, target, target)) == Some(b) {
+                    ok += 1;
+                }
+            }
+            row += &format!(" {target}:{ok}/3");
+        }
+        let b = body();
+        let img = pic(&b, style, OsRng.next_u64(), 1024);
+        for deg in [0.3f32, 0.6, 1.0] {
+            let mut r = Img { w: img.w, h: img.h, px: img.px.clone() };
+            let a = deg.to_radians();
+            for y in 0..img.h {
+                for x in 0..img.w {
+                    let (cx, cy) = (x as f32 - 512.0, y as f32 - 512.0);
+                    let sx = (cx * a.cos() - cy * a.sin() + 512.0).round() as isize;
+                    let sy = (cx * a.sin() + cy * a.cos() + 512.0).round() as isize;
+                    let i = (y * img.w + x) * 4;
+                    if sx >= 0 && sy >= 0 && (sx as usize) < img.w && (sy as usize) < img.h {
+                        let j = (sy as usize * img.w + sx as usize) * 4;
+                        r.px[i..i + 4].copy_from_slice(&img.px[j..j + 4]);
+                    }
+                }
+            }
+            row += &format!(" rot{deg}:{}", reads(&r) == Some(b));
+        }
+        println!("{row}");
+    }
+}

@@ -185,6 +185,14 @@ interface Actions {
     fun openWithKey(text: String, passphrase: String, vaultName: String, error: (String) -> Unit) {}
     /** Save image on the emergency key screen: the share sheet. */
     fun saveKeyImage() {}
+    /** The export form's Export with Picture chosen: no passphrase. */
+    fun exportPicture() {}
+    /** Another, on the picture screen: the same key drawn anew. */
+    fun anotherPicture() {}
+    /** Choose image, on the home screen: the photo picker. */
+    fun choosePicture() {}
+    /** Open on the picture's "Emergency key" screen: the vault name only. */
+    fun openWithPicture(vaultName: String, error: (String) -> Unit) {}
     fun copy(text: String, secret: Boolean)
     /** The list's "Password health". */
     fun openHealth() {}

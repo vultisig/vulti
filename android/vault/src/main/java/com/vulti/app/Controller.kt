@@ -31,6 +31,7 @@ import com.vulti.app.ui.DeviceRow
 import com.vulti.app.ui.FilePreview
 import com.vulti.app.ui.NO_PREVIEW
 import com.vulti.engine.Emergency
+import com.vulti.engine.NoKeyInPictureException
 import com.vulti.engine.Engine
 import com.vulti.engine.StaleKeyException
 import com.vulti.engine.WrongPassphraseException
@@ -137,6 +138,15 @@ sealed class Screen {
     class OpenKey(val text: String) : Screen() { override fun toString() = "OpenKey" }
     /** Settings, Activity (APP-UI.md "Activity"). */
     object ActivityPage : Screen()
+    /**
+     * The emergency key just made, as a picture: Another, Save image, Done.
+     * [image] is one drawing of [picture]; Another draws it anew.
+     */
+    class KeyPicture(val picture: uniffi.vulti_ffi.EmergencyPicture, val image: android.graphics.Bitmap) : Screen() {
+        override fun toString() = "KeyPicture"
+    }
+    /** A chosen picture that holds a key: Vault name, Open (no passphrase). */
+    class OpenPicture(val key: uniffi.vulti_ffi.EmergencyKey) : Screen() { override fun toString() = "OpenPicture" }
 }
 
 /** What Get was asked for and what it found, each login with its own site. */
@@ -152,8 +162,10 @@ interface Ui {
     fun pickPhotos(): Boolean
     /** The system "save as" dialog; the answer comes back in [Controller.exported]. */
     fun exportFile(name: String, mime: String): Boolean
-    /** The share sheet with one PNG (the emergency key's Save image). False: it could not open. */
-    fun shareImage(png: ByteArray): Boolean = false
+    /** The share sheet with one PNG named [name] (the emergency key's Save image). False: it could not open. */
+    fun shareImage(png: ByteArray, name: String): Boolean = false
+    /** The system photo picker (one image); the answer comes back in [Controller.picturePicked]. */
+    fun pickPicture(): Boolean = false
 }
 
 class Controller private constructor(context: Context) {
@@ -241,7 +253,10 @@ class Controller private constructor(context: Context) {
         if (s !is Screen.Preview) dropPreview()
         if (s !is Screen.AddFile) picked = null
         if (s !is Screen.Edit) saveToMain = false
-        if (screen is Screen.EmergencyKeyCode && s !is Screen.EmergencyKeyCode) { dropKeyImage(); inSystemDialog = false }
+        if ((screen is Screen.EmergencyKeyCode || screen is Screen.KeyPicture) && s !is Screen.EmergencyKeyCode && s !is Screen.KeyPicture) {
+            dropKeyImage(); inSystemDialog = false
+        }
+        (screen as? Screen.OpenPicture)?.let { if (s !is Screen.OpenPicture && s !is Screen.Busy) it.key.destroy() }
         screen = s
         // The join picture lasts to the end of its run's screens.
         if (s is Screen.Home || s == Screen.VaultList || (s is Screen.Result && !s.ok)) join = null
@@ -291,7 +306,8 @@ class Controller private constructor(context: Context) {
             Screen.VaultList -> return false
             is Screen.Home -> if (s.found != null || s.notFound != null || s.note != null) show(Screen.Home()) else return false
             Screen.Scan, is Screen.Busy, is Screen.ShowCode, is Screen.ShareCode, is Screen.ShareAsk -> cancel()
-            Screen.VaultName, Screen.NoVault, is Screen.Result, is Screen.OpenKey, is Screen.EmergencyKeyCode -> home()
+            Screen.VaultName, Screen.NoVault, is Screen.Result, is Screen.OpenKey, is Screen.EmergencyKeyCode,
+            is Screen.KeyPicture, is Screen.OpenPicture -> home()
             else -> {
                 val prev = stack.removeLastOrNull()
                 if (prev == null || (prev is Screen.Detail && vault?.entry(prev.id) == null)) home()
@@ -498,6 +514,91 @@ class Controller private constructor(context: Context) {
         }
     }
 
+    /** The same export, as a picture: no passphrase. */
+    fun exportPicture() {
+        val v = vault ?: return
+        val name = v.slot.name
+        val u = ui ?: return
+        u.authenticate("Export emergency key") { ok ->
+            if (!ok) return@authenticate
+            quick.approved()
+            lock()
+            show(Screen.Busy())
+            run(true, name) { e, at ->
+                if (!at.hasVault) refuse(at, Screen.NoVault) else e.exportEmergencyKey(at, null)
+            }
+        }
+    }
+
+    /** Draws [picture] (a new style and palette each time) and shows it. */
+    private fun drawPicture(picture: uniffi.vulti_ffi.EmergencyPicture) {
+        io.execute {
+            val image = try {
+                val size = Emergency.pictureSize
+                com.vulti.app.PictureCodec.bitmap(picture.render(size.toUInt()), size)
+            } catch (e: Exception) { null }
+            onMain {
+                when {
+                    image == null -> show(Screen.Result(false, "Could not draw the picture"))
+                    screen is Screen.KeyPicture || screen is Screen.Busy -> { stack.clear(); show(Screen.KeyPicture(picture, image)) }
+                }
+            }
+        }
+    }
+
+    /** Another, on the picture screen: the same key, drawn anew. */
+    fun anotherPicture() {
+        val s = screen as? Screen.KeyPicture ?: return
+        drawPicture(s.picture)
+    }
+
+    /** Choose image, on the home screen: the system photo picker. */
+    fun choosePicture() {
+        if (vault != null) return
+        ui?.pickPicture()
+    }
+
+    /**
+     * The picked image: read here, before anything else. Holds a key: only
+     * the vault name is asked. Holds none (or is not an image): one message.
+     */
+    fun picturePicked(bytes: ByteArray?) {
+        if (bytes == null || vault != null) return
+        show(Screen.Busy())
+        io.execute {
+            val key = try {
+                val px = com.vulti.app.PictureCodec.rgba(bytes) ?: throw NoKeyInPictureException()
+                Emergency.openPicture(px.rgba, px.width, px.height)
+            } catch (e: Exception) { null }
+            onMain {
+                stack.clear()
+                if (key == null) show(Screen.Result(false, NoKeyInPictureException().message ?: ""))
+                else show(Screen.OpenPicture(key))
+            }
+        }
+    }
+
+    /** Open on the picture's "Emergency key" screen: "Open <vault>?", then the vault opens here alone. */
+    fun openWithPicture(typed: String, error: (String) -> Unit) {
+        val s = screen as? Screen.OpenPicture ?: return
+        val name = try { normalizeVaultName(typed) } catch (e: Exception) { return error("Not a vault name") }
+        val u = ui ?: return
+        val key = s.key
+        u.authenticate("Open $name?") { ok ->
+            if (!ok) { key.destroy(); home(); return@authenticate }
+            quick.approved()
+            show(Screen.Busy())
+            run(false, name) { _, at ->
+                try {
+                    if (!at.hasVault) refuse(at, Screen.NoVault)
+                    else try { Emergency.recover(vaults, at, key) } catch (e: StaleKeyException) {
+                        at.close(); Outcome.Failed(STALE_KEY)
+                    } catch (e: Throwable) { at.close(); throw e }
+                } finally { key.destroy() }
+            }
+        }
+    }
+
     /**
      * Open on the "Emergency key" screen: the passphrase is checked first
      * ("Wrong passphrase", before biometrics), then "Open <vault>?", then the
@@ -527,19 +628,24 @@ class Controller private constructor(context: Context) {
         }
     }
 
-    /** Save image on the emergency key screen: the share sheet. The picture is deleted when the screen goes. */
+    /**
+     * Save image on the emergency key screen (the QR, or the picture): the
+     * share sheet. The file is deleted when the screen goes. The picture's
+     * file has a plain name and no metadata.
+     */
     fun saveKeyImage() {
-        val s = screen as? Screen.EmergencyKeyCode ?: return
+        val s = screen
+        if (s !is Screen.EmergencyKeyCode && s !is Screen.KeyPicture) return
         val u = ui ?: return
         io.execute {
             val png = try {
-                val bmp = com.vulti.app.qrBitmap(s.qr, 1024)
-                java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+                val bmp = if (s is Screen.KeyPicture) s.image else com.vulti.app.qrBitmap((s as Screen.EmergencyKeyCode).qr, 1024)
+                com.vulti.app.PictureCodec.png(bmp)
             } catch (e: Exception) { null }
             onMain {
                 if (png == null || screen !== s) return@onMain
                 inSystemDialog = true
-                if (!u.shareImage(png)) inSystemDialog = false
+                if (!u.shareImage(png, if (s is Screen.KeyPicture) "picture.png" else "emergency-key.png")) inSystemDialog = false
             }
         }
     }
@@ -615,6 +721,7 @@ class Controller private constructor(context: Context) {
                     is Outcome.AddedHere -> { stack.clear(); show(Screen.Result(true, "Phone added", "Unlock with one of your devices to bring your passwords over")) }
                     // Export emergency key: the host is locked; the key is on this screen only, until Done.
                     is Outcome.EmergencyKeyMade -> { stack.clear(); if (foreground) show(Screen.EmergencyKeyCode(outcome.qr)) else home() }
+                    is Outcome.EmergencyPictureMade -> { stack.clear(); if (foreground) { show(Screen.Busy()); drawPicture(outcome.picture) } else home() }
                     is Outcome.EmergencyMade -> { stack.clear(); show(Screen.Result(true, "Emergency key made")) }
                     is Outcome.Recovered -> {
                         emergency = outcome.emergency
@@ -1437,9 +1544,9 @@ class Controller private constructor(context: Context) {
         when (screen) {
             Screen.Scan, is Screen.ShowCode, is Screen.ShareCode, is Screen.ShareAsk -> cancel()
             is Screen.Busy -> if (!runningSetup) cancel() // setup keeps running: the Mac waits for the other phone
-            Screen.VaultName, Screen.NoVault, is Screen.Result, is Screen.OpenKey -> home() // nothing with a vault name or a key stays up
+            Screen.VaultName, Screen.NoVault, is Screen.Result, is Screen.OpenKey, is Screen.OpenPicture -> home() // nothing with a vault name or a key stays up
             // The key goes with the screen, except while Save image's share sheet is in front.
-            is Screen.EmergencyKeyCode -> if (inSystemDialog) inSystemDialog = false else home()
+            is Screen.EmergencyKeyCode, is Screen.KeyPicture -> if (inSystemDialog) inSystemDialog = false else home()
             is Screen.Home -> show(Screen.Home())
             else -> {}
         }

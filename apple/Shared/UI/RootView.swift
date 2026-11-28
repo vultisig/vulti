@@ -168,6 +168,8 @@ struct RootView: View {
             .padding()
         case .emergencyKey(let qr):
             EmergencyKeyScreen(qr: qr) { model.done() }
+        case .emergencyPicture:
+            EmergencyPictureScreen(model: model)
         case .emergencyOpen(let text):
             EmergencyOpenView(model: model, text: text)
         case .locked:
@@ -233,6 +235,7 @@ extension AppModel.Screen {
         case .sharing: "sharing"
         case .shareAsk: "shareask"
         case .emergencyKey: "emergencykey"
+        case .emergencyPicture: "emergencypicture"
         case .emergencyOpen: "emergencyopen"
         case .locked: "locked"
         case .unlocked: "unlocked"
@@ -463,14 +466,18 @@ struct LockedHome: View {
                             .buttonStyle(WordStyle())
                         Button { model.scan() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
                             .buttonStyle(WordStyle())
+                        ChoosePictureButton(model: model)
                     }
                     HStack(spacing: 4) {
                         Hint("Needs one of your other devices")
                         HelpButton(topic: .unlocking)
                     }
                 } else {
-                    Button { model.scan() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
-                        .buttonStyle(WordStyle())
+                    HStack(spacing: 12) {
+                        Button { model.scan() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
+                            .buttonStyle(WordStyle())
+                        ChoosePictureButton(model: model)
+                    }
                     Button("Unlock") { model.askUnlock() }
                         .buttonStyle(WordStyle())
                     HStack(spacing: 4) {

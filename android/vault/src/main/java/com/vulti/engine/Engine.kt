@@ -117,6 +117,11 @@ sealed class Outcome {
      * locked (its key share changed). Not a data class: the text is secret.
      */
     class EmergencyKeyMade(val qr: String) : Outcome() { override fun toString() = "EmergencyKeyMade" }
+    /**
+     * Export emergency key as a picture, host: the key, drawn anew by each
+     * `render` (Another). The host is left as for [EmergencyKeyMade].
+     */
+    class EmergencyPictureMade(val picture: EmergencyPicture) : Outcome() { override fun toString() = "EmergencyPictureMade" }
     /** Export emergency key, guest ("Emergency key made"). The phone stays locked. */
     object EmergencyMade : Outcome() { override fun toString() = "EmergencyMade" }
     /**
@@ -265,7 +270,7 @@ class Engine(
      * scan in turn. [passphrase] must pass the rules of `sealEmergencyKey`
      * (checked by the caller first).
      */
-    fun exportEmergencyKey(at: Located, passphrase: String): Outcome = exec(at) { it.hostEmergency(at, passphrase) }
+    fun exportEmergencyKey(at: Located, passphrase: String?): Outcome = exec(at) { it.hostEmergency(at, passphrase) }
 
     /** Host: show a QR (via onQr) and wait for a guest. */
     fun host(at: Located): Outcome = exec(at) { it.host(at) }
@@ -1212,7 +1217,7 @@ class Engine(
          * "Exporting (all three devices)", host. In the decoy vault the same
          * messages run, nothing is saved and the key is a share of nothing.
          */
-        fun hostEmergency(at: Located, passphrase: String): Outcome {
+        fun hostEmergency(at: Located, passphrase: String?): Outcome {
             val state = at.slot.state ?: throw ProtocolException("no vault")
             val h = state.deviceId
             val name = at.slot.name
@@ -1259,16 +1264,20 @@ class Engine(
             }
             fun finalize(id: Int) = emergencyFinalize(id.toUByte(), oldPublic, all, dealings.values.toList(),
                 sharesFrom.mapKeys { it.key.toUByte() }.mapValues { it.value.getValue(id) })
-            // The key, before anything is saved anywhere.
+            // The key, before anything is saved anywhere: a QR under the
+            // passphrase, or with none ([passphrase] null) a picture.
             val newShare: KeyShare?
-            val qr: String
+            val made: Outcome
             if (at.isDecoy) {
                 newShare = null
-                qr = decoyEmergencyKey(current.epoch() + 1u, passphrase, name)
+                made = if (passphrase != null) Outcome.EmergencyKeyMade(decoyEmergencyKey(current.epoch() + 1u, passphrase, name))
+                       else Outcome.EmergencyPictureMade(EmergencyPicture.decoy(current.epoch() + 1u))
             } else {
                 newShare = finalize(h)
                 if (!newShare.vaultPublicKey().contentEquals(key)) throw ProtocolException("vault key mismatch")
-                qr = sealEmergencyKey(finalize(EMERGENCY_ID), passphrase, name)
+                val emergency = finalize(EMERGENCY_ID)
+                made = if (passphrase != null) Outcome.EmergencyKeyMade(sealEmergencyKey(emergency, passphrase, name))
+                       else Outcome.EmergencyPictureMade(EmergencyPicture.fromShare(emergency))
             }
 
             // 4-5. The guests save, then this device.
@@ -1277,7 +1286,7 @@ class Engine(
             if (newShare != null) vaults.reshared(at, newShare.toBytes(), state.roster)
             for (g in byId.values) { try { g.send(mapOf("t" to "done")) } catch (_: Exception) {} }
             Thread.sleep(200)
-            return Outcome.EmergencyKeyMade(qr)
+            return made
         }
 
         /** "Exporting", on one of the two other devices, after `emergency_request` from [h]. */

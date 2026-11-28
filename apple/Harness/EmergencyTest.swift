@@ -1,9 +1,14 @@
 // The emergency key (docs/APP-PROTOCOL.md "The emergency key"), with the
 // real engines over the loopback: export by all three devices, recovery
 // with the key and one device, the key alone, a second export, the decoy
-// vault, and Add device from a device opened with the key. Its own three
-// devices and vault, so it can run anywhere in main.swift.
+// vault, and Add device from a device opened with the key; then the key as
+// a picture: PNG with no metadata, a JPEG copy, a smaller copy, the decoy,
+// and revocation. Its own three devices and vault, so it can run anywhere in
+// main.swift.
+import CoreGraphics
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 enum EmergencyTest {
     static let pass = "copper kettle 1931"
@@ -46,6 +51,20 @@ enum EmergencyTest {
     /// `host` exports from the vault opened as `typed`; `guests` scan in
     /// turn. Returns the key's text.
     static func export(host: Device, typed: String, guests: [Device], passphrase: String = pass) async throws -> String {
+        guard case .qr(let text) = try await export(host: host, typed: typed, guests: guests, form: .qr(passphrase: passphrase))
+        else { throw ProtocolError.unexpected("not a QR") }
+        return text
+    }
+
+    /// The same, as a picture: its PNG, as Save image hands it on.
+    static func exportPicture(host: Device, typed: String, guests: [Device]) async throws -> Data {
+        guard case .picture(let key) = try await export(host: host, typed: typed, guests: guests, form: .picture),
+              let png = PictureCodec.png(rgba: key.render(size: emergencyPictureSize()), size: Int(emergencyPictureSize()))
+        else { throw ProtocolError.unexpected("not a picture") }
+        return png
+    }
+
+    static func export(host: Device, typed: String, guests: [Device], form: EmergencyForm) async throws -> EmergencyExport {
         let server = try HostServer(bonjourName: nil, loopbackOnly: true)
         let port = try await server.start()
         defer { server.stop() }
@@ -54,7 +73,7 @@ enum EmergencyTest {
         let qrs = [UInt8(1): OneShot<String>(), 2: OneShot<String>()]
         let h = Task {
             try await EmergencyHost.run(server: server, identity: host.identity, stored: stored, store: host.store,
-                                        passphrase: passphrase, name: host.name,
+                                        form: form, name: host.name,
                                         showQR: { n, q in qrs[n]!.resolve(q) })
         }
         let scans = guests.enumerated().map { i, g in
@@ -87,6 +106,59 @@ enum EmergencyTest {
         let (unlocked, share) = try EmergencyKeys.unlock(stored, with: key)
         let contents = try unlocked.reconcile(vault: stored.vault, log: stored.log, now: UInt64(Date().timeIntervalSince1970))
         return (stored, unlocked, share, contents.entries.map(\.host))
+    }
+
+    /// Recovering from a chosen picture (any image file): no passphrase.
+    static func recover(_ d: Device, picture: Data, typed: String) throws -> [String] {
+        let key = try EmergencyKeys.open(picture: picture)
+        guard let stored = try d.find(typed).vault else { throw VaultNameError.missing }
+        let (unlocked, _) = try EmergencyKeys.unlock(stored, with: key)
+        return try unlocked.reconcile(vault: stored.vault, log: stored.log, now: UInt64(Date().timeIntervalSince1970))
+            .entries.map(\.host)
+    }
+
+    /// The chunk types of a PNG file, in order.
+    static func pngChunks(_ data: Data) -> [String] {
+        let b = [UInt8](data)
+        var out: [String] = []
+        var i = 8
+        while i + 8 <= b.count {
+            let len = Int(b[i]) << 24 | Int(b[i + 1]) << 16 | Int(b[i + 2]) << 8 | Int(b[i + 3])
+            out.append(String(bytes: b[i + 4 ..< i + 8], encoding: .ascii) ?? "?")
+            i += 12 + len
+        }
+        return out
+    }
+
+    /// `png` re-encoded as JPEG at `quality`, scaled by `scale`, with a
+    /// location and camera in its metadata (as a photo would have).
+    static func jpeg(_ png: Data, quality: Double, scale: Double = 1) -> Data {
+        let src = CGImageSourceCreateWithData(png as CFData, nil)!
+        var image = CGImageSourceCreateImageAtIndex(src, 0, nil)!
+        if scale != 1 {
+            let (w, h) = (Int(Double(image.width) * scale), Int(Double(image.height) * scale))
+            let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            ctx.interpolationQuality = .high
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            image = ctx.makeImage()!
+        }
+        let out = NSMutableData()
+        let dest = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil)!
+        let props: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: quality,
+                                      kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 51.5,
+                                                                      kCGImagePropertyGPSLatitudeRef: "N"],
+                                      kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Test Camera"]]
+        CGImageDestinationAddImage(dest, image, props as CFDictionary)
+        CGImageDestinationFinalize(dest)
+        return out as Data
+    }
+
+    static func noKey(_ f: () throws -> Any) -> Bool {
+        do { _ = try f(); return false } catch {
+            return (error as? EmergencyError) == .noKeyInPicture && FailureText.describe(error) == "This picture doesn't open a vault"
+        }
     }
 
     static func epochs(_ ds: [Device], _ typed: String = "family vault") throws -> [UInt32] {
@@ -197,6 +269,56 @@ enum EmergencyTest {
         let thirdSettled = await settled(third)
         check(id3 == 3 && thirdSettled, "Add device with the two brings in the third, which unlocks")
         third.lock()
+
+        try await pictures(p, n1, n3, epoch: try p.load("family vault")!.share.epoch())
+    }
+
+    /// The key as a picture, on the vault's three devices `a`, `b`, `c`.
+    static func pictures(_ a: Device, _ b: Device, _ c: Device, epoch: UInt32) async throws {
+        print("-- emergency key as a picture")
+        let png = try await exportPicture(host: a, typed: "family vault", guests: [b, c])
+        check(try epochs([a, b, c]) == [epoch + 1, epoch + 1, epoch + 1], "a picture export moves every share on, like the QR")
+        let chunks = pngChunks(png)
+        check(chunks.first == "IHDR" && chunks.last == "IEND"
+              && Set(chunks).isSubset(of: PictureCodec.keptChunks),
+              "the PNG holds pixels and colour only, no metadata: \(Set(chunks).sorted())")
+        let decoded = PictureCodec.rgba(from: png)
+        check(decoded?.width == Int(emergencyPictureSize()) && decoded?.height == Int(emergencyPictureSize()),
+              "it decodes at \(emergencyPictureSize()) pixels square")
+        for d in [a, b, c] {
+            check(try recover(d, picture: png, typed: "family vault") == ["bank.example", "mail.example"],
+                  "the picture and \(d.name) alone open the vault, with no passphrase")
+        }
+        let jpg = jpeg(png, quality: 0.7)
+        check(try recover(b, picture: jpg, typed: "family vault").count == 2, "a JPEG copy at quality 0.7 opens it too")
+        let small = jpeg(png, quality: 0.6, scale: 0.45)
+        check(try recover(c, picture: small, typed: "family vault").count == 2, "and a JPEG copy at 45% size")
+        let exif = CGImageSourceCopyPropertiesAtIndex(CGImageSourceCreateWithData(jpg as CFData, nil)!, 0, nil) as? [CFString: Any]
+        check(exif?[kCGImagePropertyGPSDictionary] != nil, "(that JPEG carries a location, like a photo)")
+        check(try recover(a, picture: png, typed: "not the name").isEmpty, "with a wrong name it opens the empty decoy vault, as the QR does")
+
+        // An image with no key in it, and something that is not an image.
+        var gradient = [UInt8](repeating: 255, count: 600 * 600 * 4)
+        for i in 0 ..< 600 * 600 {
+            let (x, y) = (i % 600, i / 600)
+            gradient[i * 4] = UInt8(x * 255 / 600)
+            gradient[i * 4 + 1] = UInt8(y * 255 / 600)
+            gradient[i * 4 + 2] = 90
+        }
+        let plain = PictureCodec.png(rgba: Data(gradient), size: 600)!
+        check(noKey { try recover(a, picture: plain, typed: "family vault") }, "an image with no key says \"This picture doesn't open a vault\"")
+        check(noKey { try recover(a, picture: Data("not an image".utf8), typed: "family vault") }, "so does a file that is not an image")
+
+        // The decoy vault: the same screens, a picture that opens nothing.
+        let fake = try await exportPicture(host: b, typed: "not the name", guests: [a, c])
+        check(try epochs([a, b, c]) == [epoch + 1, epoch + 1, epoch + 1], "a picture from the decoy vault saves nothing")
+        check(replaced { try recover(a, picture: fake, typed: "family vault") } && replaced { try recover(c, picture: fake, typed: "not the name") },
+              "its picture reads as a key and opens no vault")
+
+        // A second export (as a QR) revokes the picture.
+        _ = try await export(host: c, typed: "family vault", guests: [a, b])
+        check([a, b, c].allSatisfy { d in replaced { try recover(d, picture: png, typed: "family vault") } },
+              "a second export revokes the picture")
     }
 
     /// Add device on `d`, opened with the key (`r`); `newDevice` scans.

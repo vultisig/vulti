@@ -96,8 +96,11 @@ final class AppModel: ObservableObject {
         case shareAsk(name: String)
         /// The emergency key just made (EmergencyModel.swift).
         case emergencyKey(qr: String)
-        /// A scanned emergency key: its passphrase and the vault name.
-        case emergencyOpen(text: String)
+        /// The emergency key just made, as a picture (`keyPicture`).
+        case emergencyPicture
+        /// A scanned emergency key: its passphrase and the vault name. Nil:
+        /// a chosen picture (`pictureKey`), only the vault name.
+        case emergencyOpen(text: String?)
         case locked
         case unlocked
     }
@@ -160,6 +163,10 @@ final class AppModel: ObservableObject {
     /// Opened with the emergency key: its share, in memory until lock
     /// (EmergencyModel.swift).
     var emergencyShare: KeyShare?
+    /// Export emergency key as a picture: the key and the picture shown.
+    @Published var keyPicture: KeyPicture?
+    /// A chosen picture that holds a key, waiting for the vault name.
+    var pictureKey: EmergencyKey?
     @Published var openedWithEmergency = false
     @Published var autoLockMinutes: Int {
         didSet { UserDefaults.standard.set(autoLockMinutes, forKey: "autoLockMinutes") }
@@ -268,6 +275,8 @@ final class AppModel: ObservableObject {
     func stopFlow() {
         flow += 1
         join = nil
+        keyPicture = nil
+        pictureKey = nil
         shareAnswer?.fail(ProtocolError.cancelled)
         shareAnswer = nil
         task?.cancel()

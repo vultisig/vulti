@@ -987,9 +987,9 @@ struct SettingsView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.vultiAction() }
             }
             .navigationDestination(isPresented: $exporting) {
-                ExportEmergencyView(model: model, cancel: { exporting = false }) { passphrase in
+                ExportEmergencyView(model: model, cancel: { exporting = false }) { form in
                     dismiss()
-                    model.exportEmergencyKey(passphrase)
+                    model.exportEmergencyKey(form)
                 }
                 .navigationBarBackButtonHidden()
                 .vultiTheme()

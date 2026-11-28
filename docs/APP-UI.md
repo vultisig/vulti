@@ -509,10 +509,13 @@ never show them, and they are never in the quick store.
     the other app has imported it." with **Move CSV to Trash** (Mac),
     **Delete CSV** (iPhone, Android) or Keep, as after a CSV import.
 - **Export emergency key** (every device), with the line "For when two of your devices are lost. Needs all three
-  devices, on this Wi-Fi." A form: **Passphrase** and **Repeat
-  passphrase** (typed like a vault name: dots, with an eye), the warning
-  "You need this passphrase to use the key. It cannot be shown or
-  recovered. Do not use the vault's name.", and the button **Export**
+  devices, on this Wi-Fi." A form with a two-way choice, **Picture**
+  (first, chosen) and **QR code**. Picture: the warning "Anyone who has
+  this picture and one of your devices can open the vault. Keep it off
+  your devices." and **Export**, always enabled. QR code: **Passphrase**
+  and **Repeat passphrase** (typed like a vault name: dots, with an eye),
+  the warning "You need this passphrase to use the key. It cannot be shown
+  or recovered. Do not use the vault's name.", and the button **Export**
   (enabled at 8 characters, both fields the same; the vault's name is
   refused with "Use something other than the vault's name"). Then
   biometrics / device passcode, the QR with "Scan with your other device",
@@ -522,14 +525,21 @@ never show them, and they are never in the quick store.
   somewhere safe. The key, its passphrase and any one of your devices open
   the vault.", the hint "Exporting again or adding a device replaces this
   key.", **Save image** (Apple: the share sheet, with Save Image and Print;
-  Android: the share sheet) and **Done**. The device locks as the export
+  Android: the share sheet) and **Done**. For a picture, the **emergency
+  key picture screen** instead: "Emergency key", the line "This picture is
+  the key. With any one of your devices it opens the vault, with no
+  passphrase.", the picture, the same warning as on the form, the hint
+  "Exporting again or adding a device replaces this key.", **Another**
+  (the same key drawn again in another style and colours), **Save image**
+  (the share sheet with a PNG named Picture.png: Save Image, Save to
+  Files) and **Done**. The device locks as the export
   starts (its key share is about to change; Apple before biometrics,
   Android right after them); Done returns to the locked home. Each
   other device, after its scan and approval: "Making an emergency key" with
   a spinner, then a tick "Emergency key made". Cancelling before the commit
   changes nothing anywhere. Nothing in Settings says whether a key exists,
   and the decoy vault shows the same item and the same screens, ending with
-  a key of the same look.
+  a key of the same look (a QR, or a picture in a random style).
 - **Delete vault** (red, confirm by typing DELETE): removes this
   vault from this device only (its slot; and, if it is the main vault, the
   quick store), together with its decoy vault, and returns to the locked home. The device's identity key
@@ -538,9 +548,12 @@ never show them, and they are never in the quick store.
 ## Opening with the emergency key
 
 When two devices are lost. On the locked home of the one that is left,
-**Scan** the emergency key (a printout, or the picture shown on another
-screen). Then one screen, "Emergency key": **Passphrase**, **Vault name**
-(both typed like a vault name), the button **Open**, Cancel. Then
+**Scan** the emergency key's QR (a printout, or the picture shown on another
+screen), or **Choose image** beside Scan for the picture (Apple: a menu,
+Photos or Files; Android: the system photo picker). A picture that holds
+no key: a cross, "This picture doesn't open a vault". Then one screen,
+"Emergency key": **Passphrase** (QR only), **Vault name** (both typed like
+a vault name), the button **Open**, Cancel. Then
 biometrics / device passcode ("Open <vault>?"), then the vault list,
 unlocked, with no link and one line at the top: "Opened with your
 emergency key" and the button **Add device**.
