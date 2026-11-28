@@ -145,7 +145,8 @@ class VaultSession(
             val dlog = decoyLog ?: VaultLog.fromBytes(held.log).also { decoyLog = it }
             // 3. It shows exactly the entries chosen for it. Files are never in the decoy.
             val ids = state.ids.toSet()
-            val wanted = c.entries.filter { it.id in ids && it.file == null }
+            // The same devices and sync times as here: the decoy looks like any vault.
+            val wanted = c.entries.filter { it.id in ids && it.file == null } + c.devices.map { deviceEntry(it) }
             if (decoyKey!!.mirror(decoyVault!!, dlog, wanted, now())) d.saveLog(dlog.toBytes())
         } catch (e: VultiException) {
         } catch (e: ProtocolException) {

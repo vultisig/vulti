@@ -294,7 +294,8 @@ private fun CancelButton(onClick: () -> Unit) {
 @Composable
 private fun Secondary(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
                       icon: ImageVector? = null) {
-    OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.then(PageButton)) {
+    // A plain word, no outline: an outline would echo the rounded fields and clash with them.
+    TextButton(onClick = onClick, enabled = enabled, modifier = modifier.then(PageButton)) {
         if (icon != null) {
             Icon(icon, contentDescription = null, Modifier.size(22.dp))
             Spacer(Modifier.width(10.dp))
@@ -695,12 +696,13 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                     enter = fadeIn(tween(320, delayMillis = 80)) + slideInVertically(tween(320, delayMillis = 80)) { it / 4 },
                     exit = fadeOut(tween(180))) {
                     val none = lastNone ?: ""
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("None found", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // Room under the field, two quiet lines, then Add as a word (like Unlock).
+                    Column(Modifier.padding(top = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("None found", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                         if (isBareName(none)) {
                             Hint("Try the full site, e.g. ${fullSite(none)}", Modifier.padding(top = 4.dp))
                         }
-                        Secondary("Add", { a.openAddLocked(fullSite(none)) }, Modifier.padding(top = 12.dp))
+                        Word("Add", { a.openAddLocked(fullSite(none)) }, Modifier.padding(top = 12.dp), icon = Icons.Add)
                     }
                 }
             }
@@ -938,8 +940,8 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
                     TextButton(onClick = { scanning = false }) { Text("Cancel scan") }
                 } else {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { scanning = true }, modifier = Modifier.weight(1f)) { Text("Scan QR") }
-                        OutlinedButton(onClick = { addingCode = true }, modifier = Modifier.weight(1f)) { Text("Enter key") }
+                        TextButton(onClick = { scanning = true }, modifier = Modifier.weight(1f)) { Text("Scan QR") }
+                        TextButton(onClick = { addingCode = true }, modifier = Modifier.weight(1f)) { Text("Enter key") }
                     }
                 }
             }

@@ -353,11 +353,15 @@ struct LockedHome: View {
                         .frame(maxWidth: 480)
                         .transition(.opacity.combined(with: .offset(y: 24)).combined(with: .scale(scale: 0.97, anchor: .top)))
                     case .none:
-                        VStack(spacing: 8) {
-                            Text("None found").foregroundStyle(.secondary)
+                        // Room under the field, two quiet lines, then Add as a word (like Unlock).
+                        VStack(spacing: 4) {
+                            Text("None found").font(.headline).foregroundStyle(Palette.onSurface)
                             if Sites.isBareName(asked) { Hint("Try the full site, e.g. \(Sites.fullSite(asked))") }
-                            Button("Add") { openAdd(site: Sites.fullSite(asked)) }.buttonStyle(SecondaryStyle())
+                            Button { openAdd(site: Sites.fullSite(asked)) } label: { Label("Add", systemImage: "plus") }
+                                .buttonStyle(WordStyle())
+                                .padding(.top, 12)
                         }
+                        .padding(.top, 20)
                         .transition(.opacity.combined(with: .offset(y: 16)))
                     }
                 }

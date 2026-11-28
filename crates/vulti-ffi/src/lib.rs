@@ -699,8 +699,10 @@ impl UnlockedVault {
     /// vault and its log: makes the decoy hold exactly `wanted` (the real
     /// vault's entries chosen for it), adding, updating and deleting as
     /// needed. Files, and the quick flag, are never copied; the decoy vault's
-    /// own decoy record is kept. Returns true if
-    /// the log changed; persist it then.
+    /// own decoy record is kept. Pass the real vault's device records too
+    /// (`device_entry` of each `VaultContents.devices`), so the decoy shows
+    /// the same devices and sync times. Returns true if the log changed;
+    /// persist it then.
     pub fn mirror(&self, vault: &Vault, log: &VaultLog, wanted: Vec<Entry>, now: u64) -> Result<bool> {
         let mut log = log.lock();
         let mut changed = false;
@@ -711,9 +713,20 @@ impl UnlockedVault {
             // The decoy vault's own decoy record (what makes it look like any
             // vault) is not a copy of anything and is left alone.
             let mut have = self.0.reconcile(&vault.0, &mut log, now, &mut OsRng)?.entries;
-            have.retain(|e| e.id != DECOY_ENTRY_ID && e.id != SHARED_ENTRY_ID && device_of(&e.id).is_none());
+            have.retain(|e| e.id != DECOY_ENTRY_ID && e.id != SHARED_ENTRY_ID);
             let mut writes: Vec<vault::Entry> = Vec::new();
-            for w in wanted.iter().filter(|w| !w.deleted && w.file.is_none()) {
+            // Device records (from `device_entry`): the decoy shows the same
+            // devices and sync times as the real vault. Only ever moved
+            // forward, and never deleted here.
+            for w in wanted.iter().filter(|w| device_of(&w.id).is_some()) {
+                let old = have.iter().find(|e| e.id == w.id);
+                if old.is_none_or(|e| e.updated_at < w.updated_at || e.username != w.username) {
+                    let mut e: vault::Entry = w.clone().into();
+                    e.updated_at = w.updated_at.max(old.map_or(0, |o| o.updated_at + 1));
+                    writes.push(e);
+                }
+            }
+            for w in wanted.iter().filter(|w| !w.deleted && w.file.is_none() && device_of(&w.id).is_none()) {
                 let old = have.iter().find(|e| e.id == w.id);
                 let same = old.is_some_and(|e| {
                     e.host == w.host && e.username == w.username && e.password == w.password && e.notes == w.notes
@@ -735,7 +748,11 @@ impl UnlockedVault {
                     });
                 }
             }
-            for e in have.iter().filter(|e| !wanted.iter().any(|w| w.id == e.id && !w.deleted && w.file.is_none())) {
+            for e in have
+                .iter()
+                .filter(|e| device_of(&e.id).is_none())
+                .filter(|e| !wanted.iter().any(|w| w.id == e.id && !w.deleted && w.file.is_none()))
+            {
                 writes.push(vault::Entry {
                     id: e.id.clone(),
                     host: String::new(),
