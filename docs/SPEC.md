@@ -1157,7 +1157,7 @@ independently audited.
 ### 10.6 Not built
 
 - **Replacing a lost Mac.** Add device replaces a lost phone only (6.8);
-  the Mac hosts it. Android has no Add device flow yet.
+  the Mac hosts it.
 - Any transport other than the local network: no relay server, no Bluetooth.
   Two devices that are not on the same Wi-Fi cannot unlock or sync.
 - Sync between locked devices. Records move only over the link that follows
@@ -1247,7 +1247,7 @@ local network during setup; a name slot left stale by `put`.
     result does not say which site each login is for (issue 18). Keep as is,
     show the site, or ask the user to pick a site first?
 14. **Lost device.** Add device replaces a lost phone (6.8); a lost Mac
-    cannot be replaced yet, and Android has no Add device flow (10.6).
+    cannot be replaced yet (10.6).
     Build those before the vault holds anything that matters?
 15. **File size limit.** 16 MiB, because a file is encrypted and held in
     memory in one piece. Enough, or build chunked encryption for larger
@@ -1320,8 +1320,7 @@ judgement. Issues 17 to 19 were added on 2026-11-28.
 7. **A reshare does not retire old shares or rotate the entry key.**
    (`sharing.rs`, `vault.rs`.) `P`, `e` and the wrapped `e` are unchanged, and
    old-epoch shares still combine with each other under the old public shares.
-   Add device overwrites each survivor's slot with the new share (the Apple
-   apps; not Android yet). If any old share survives anywhere
+   Add device overwrites each survivor's slot with the new share. If any old share survives anywhere
    (an un-deleted keychain item, a backup, a synced keychain), it combines with
    the lost device's share. Anyone who ever obtained `e` keeps access, and
    there is no operation to change `e`.

@@ -376,13 +376,17 @@ final class VaultStore: @unchecked Sendable {
     /// overwritten, so it is gone from this device.
     func reshared(_ v: StoredVault, share: KeyShare, roster: [UInt8: Data]) throws {
         guard !v.isDecoy else { return }
+        // The replaced device's name goes with its key.
+        let names = NameBook(v.names.all.filter { roster[$0.key] == v.roster[$0.key] })
         var real = v
         real.share = share
         real.roster = roster
+        real.names = names
         try save(real)
         if let slot = v.decoySlot, var decoy = try? load(slot, name: v.name) {
             decoy.share = share
             decoy.roster = roster
+            decoy.names = names
             try save(decoy)
         }
     }
