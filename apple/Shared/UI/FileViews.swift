@@ -117,8 +117,8 @@ struct FileDetail: View {
                 }
             }
             Section {
-                Button("Open", action: open).vultiAction()
-                Button("Export", action: export).vultiAction()
+                Button("Open", action: open).vultiLink()
+                Button("Export", action: export).vultiLink()
                 if noPreview { Text("No preview. Use Export").foregroundStyle(.secondary) }
             }
             .disabled(!here || busy)
