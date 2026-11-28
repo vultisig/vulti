@@ -1881,24 +1881,26 @@ private fun SharingSection(state: UiState, a: Actions) {
         trailingContent = { Switch(checked = state.shareAll, onCheckedChange = null) },
         modifier = Modifier.selectable(selected = state.shareAll, role = Role.Switch) { a.setShareAll(!state.shareAll) }.padding(horizontal = 8.dp),
     )
-    if (state.members.isNotEmpty()) {
-        Text("Shared with", Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp),
-            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        state.members.forEach { m ->
-            ListItem(
-                headlineContent = { Text(m.name) },
-                supportingContent = { Text(if (m.kind == "mac") "Mac account" else "Phone") },
-                trailingContent = { TextButton(onClick = { removing = m }) { Text("Remove") } },
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
-        }
+    // One list: what is shared, who gets it, and how to add someone.
+    state.members.forEach { m ->
+        ListItem(
+            headlineContent = { Text(m.name) },
+            supportingContent = { Text(if (m.kind == "mac") "Mac account" else "Phone") },
+            trailingContent = {
+                TextButton(onClick = { removing = m },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove") }
+            },
+            modifier = Modifier.padding(horizontal = 8.dp),
+        )
     }
     ListItem(
         headlineContent = { Text("Share with a phone") },
         leadingContent = { Icon(Icons.QrScan, contentDescription = null) },
         modifier = Modifier.clickable { a.startShare() }.padding(horizontal = 8.dp),
     )
-    Hint("They can look up and add. They can't unlock or see anything else.", Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
+    Text("They can look up and add. They can't unlock or see anything else.",
+        Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     removing?.let { m ->
         AlertDialog(
             onDismissRequest = { removing = null },

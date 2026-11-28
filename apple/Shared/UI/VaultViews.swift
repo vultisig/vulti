@@ -929,42 +929,29 @@ struct SharingSection: View {
     @State private var removing: SharedMember?
 
     var body: some View {
+        // One section: what is shared, who gets it, and how to add someone.
         Section {
             Toggle("Share all logins", isOn: Binding(get: { model.sharedState.all }, set: { model.setShareAll($0) }))
-            Button("Share with a phone", action: sharePhone)
-        } header: {
-            Text("Sharing")
-        }
-        if !model.sharedState.members.isEmpty {
-            Section("Shared with") {
-                ForEach(model.sharedState.members, id: \.id) { m in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(m.name)
-                            Text(m.kind == "mac" ? "Mac account" : "Phone").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("Remove", role: .destructive) { removing = m }.vultiDestructive()
-                    }
+            ForEach(model.sharedState.members, id: \.id) { m in
+                HStack {
+                    SettingText(title: m.name, detail: m.kind == "mac" ? "Mac account" : "Phone")
+                    Spacer()
+                    Button("Remove", role: .destructive) { removing = m }.vultiDestructive()
                 }
             }
-        }
-        #if os(macOS)
-        Section("Share with a Mac account") {
-            if model.shareAccounts.isEmpty {
-                Text("No other account on this Mac has opened Vulti").foregroundStyle(.secondary)
-            }
-            ForEach(model.shareAccounts) { card in
+            #if os(macOS)
+            // Other accounts on this Mac that have opened Vulti and do not get it yet.
+            ForEach(model.shareAccounts.filter { c in !model.sharedState.members.contains { $0.name == c.name && $0.kind == "mac" } }) { card in
                 HStack {
-                    Text(card.name)
+                    SettingText(title: card.name, detail: "Mac account")
                     Spacer()
                     Button("Share") { model.shareWithAccount(card) }.vultiLink()
                 }
             }
-        }
-        #endif
-        Section {
-            EmptyView()
+            #endif
+            Button("Share with a phone", action: sharePhone)
+        } header: {
+            Text("Sharing")
         } footer: {
             Text("They can look up and add. They can't unlock or see anything else.")
         }
