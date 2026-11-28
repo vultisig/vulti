@@ -13,12 +13,16 @@
 // limitation; full SIDs in the protocol would lift it.
 //
 // Rights (SDDL, pure in WinSddl and tested):
-//   folder: SYSTEM, Administrators and the creator: full control.
-//           BUILTIN\Users: list, traverse, read attributes, create files,
-//           create folders, on the folder itself; NOT delete-child, so no
-//           account can delete or rename another account's files (stronger
-//           than Linux's 0777 folders). Inherited by new children:
-//           CREATOR OWNER full, Users read.
+//   folder: SYSTEM, Administrators: full control. BUILTIN\Users: list,
+//           traverse, read attributes, create files, create folders, on the
+//           folder itself; NOT delete-child, so another account cannot
+//           delete or rename files it does not own. The creating account:
+//           full control (so delete-child) on folders two levels down,
+//           inbox/<mark>/ and shares/<uid>/, whose contents it manages (it
+//           deletes members' saves and .seen files); on the root, people/,
+//           shares/ and inbox/ it gets Users' rights plus DELETE and
+//           WRITE_DAC, so nobody deletes another account's card or folder.
+//           Inherited by new children: CREATOR OWNER full, Users read.
 //   file:   SYSTEM, Administrators, the owner: full; Users: read.
 // The owner of a file is whoever created it (non-elevated: the user's own
 // SID). Changing a file's owner to someone else needs SeRestorePrivilege,
@@ -62,15 +66,44 @@ object WinSddl {
     // SYNCHRONIZE 0x100000. No FILE_DELETE_CHILD (0x40), no DELETE.
     const val USERS_FOLDER_RIGHTS = 0x1200AF
 
-    fun folder(ownerSid: String): String {
+    // The creating account on a folder whose entries others own (the root,
+    // people/, shares/, inbox/): what Users have, plus DELETE (of the folder
+    // itself), FILE_WRITE_ATTRIBUTES 0x100 and WRITE_DAC 0x40000. No
+    // FILE_DELETE_CHILD: it cannot delete other accounts' cards or folders.
+    const val CREATOR_KEEP_RIGHTS = USERS_FOLDER_RIGHTS or 0x10000 or 0x100 or 0x40000
+
+    /**
+     * [creatorDeletesChildren]: the creating account may delete any entry in
+     * the folder (FA, which includes FILE_DELETE_CHILD 0x40). True for the
+     * folders whose contents the creator manages: inbox/<mark>/ (the owner
+     * takes members' saves in and deletes them) and shares/<uid>/ (the owner
+     * deletes the member's .seen and the folder on Remove). Other accounts
+     * never get delete-child, anywhere.
+     */
+    fun folder(ownerSid: String, creatorDeletesChildren: Boolean = true): String {
         require(WinSid.valid(ownerSid)) { "bad SID" }
+        val creator = if (creatorDeletesChildren) "FA" else "0x%x".format(CREATOR_KEEP_RIGHTS)
         return "D:P" +
             "(A;OICI;FA;;;SY)" +
             "(A;OICI;FA;;;BA)" +
-            "(A;;FA;;;$ownerSid)" +
+            "(A;;$creator;;;$ownerSid)" +
             "(A;OICIIO;FA;;;CO)" +
             "(A;;0x%x;;;BU)".format(USERS_FOLDER_RIGHTS) +
             "(A;OICIIO;FR;;;BU)"
+    }
+
+    /**
+     * Which shared folders give their creator delete-child: those two or more
+     * levels below the shared root (inbox/<mark>/, shares/<uid>/), not the
+     * root or its top-level folders (people/, shares/, inbox/), where each
+     * entry belongs to the account that made it. Outside the root: true.
+     */
+    fun creatorDeletesChildren(root: java.nio.file.Path?, dir: java.nio.file.Path): Boolean {
+        if (root == null) return true
+        val r = root.toAbsolutePath().normalize()
+        val d = dir.toAbsolutePath().normalize()
+        if (!d.startsWith(r)) return true
+        return r.relativize(d).nameCount >= 2 && d != r
     }
 
     fun file(ownerSid: String): String {
@@ -79,7 +112,7 @@ object WinSddl {
     }
 }
 
-internal class WindowsAccounts : Accounts {
+internal class WindowsAccounts(private val sharedRoot: Path? = null) : Accounts {
     /** This user's SID string, from the process token. */
     private val currentSid: String by lazy {
         val token = WinNT.HANDLEByReference()
@@ -179,7 +212,9 @@ internal class WindowsAccounts : Accounts {
         }
         // Only the folder's owner can (and should) set its rights; another
         // account's folder is used as it is.
-        if (ownerSid(path) == currentSid) setDacl(path, WinSddl.folder(currentSid))
+        if (ownerSid(path) == currentSid) {
+            setDacl(path, WinSddl.folder(currentSid, WinSddl.creatorDeletesChildren(sharedRoot, path)))
+        }
     }
 
     override fun makeSharedFile(path: Path, data: ByteArray) {

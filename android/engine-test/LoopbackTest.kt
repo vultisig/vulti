@@ -2125,6 +2125,11 @@ fun shareTest(net: LocalNet) {
         phoneMember.key.contentEquals(m.key.publicKey) && phoneMember.uid == 0u && phoneMember.id == ms!!.member && phoneMember.id.length == 32 &&
         a.vault!!.sharedState().members.any { it.id == macMember.id }, "share: the new member is in the state: name, phone, its device key and identity; the Mac account stays")
     check(eventually { b.vault!!.sharedState().members.size == 2 }, "share: and on the other phone")
+    check(phoneMember!!.lastSeen > 0u && phoneMember.synced == sharedDigest(a.vault!!.sharedState(), a.entries()) &&
+        phoneMember.sent.isEmpty() && phoneMember.sentSeq == 0uL,
+        "share: on share_done the host sets lastSeen and synced (the digest the package was built from)")
+    check(eventually { b.vault!!.sharedState().members.firstOrNull { it.id == phoneMember.id }?.synced == phoneMember.synced },
+        "share: and the tracking syncs to the other phone")
 
     // ---- what a member can Get ----
     m.biometrics()

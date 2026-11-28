@@ -20,6 +20,7 @@ class Prefs(private val file: Path) {
     @Synchronized fun string(key: String): String? = values[key] as? String
     @Synchronized fun int(key: String, default: Int): Int = (values[key] as? Number)?.toInt() ?: default
     @Synchronized fun bool(key: String): Boolean = values[key] == true
+    @Synchronized fun bool(key: String, default: Boolean): Boolean = values[key] as? Boolean ?: default
 
     @Synchronized fun set(key: String, value: Any?) {
         if (values[key] == value) return

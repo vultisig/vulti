@@ -188,6 +188,8 @@ class DevPlatform(
     override val sharedDir: Path? = null,
     /** Development: the name other devices show. */
     private val devName: String? = null,
+    /** Tests stand in other accounts here (who owns what in [sharedDir]). */
+    override val accounts: Accounts = PosixAccounts(),
 ) : Platform {
     override val name: String get() = "macOS (development)".takeIf { isMac } ?: "Development"
 
@@ -204,7 +206,6 @@ class DevPlatform(
     }
 
     override val userCheck = DevUserCheck()
-    override val accounts: Accounts = PosixAccounts()
 
     private val lockListeners = CopyOnWriteArrayList<() -> Unit>()
 

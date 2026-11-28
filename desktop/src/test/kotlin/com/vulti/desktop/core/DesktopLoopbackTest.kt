@@ -387,4 +387,323 @@ class DesktopLoopbackTest {
         d.screen<Screen.NoVault>("no vault after delete")
         assertNotNull(d.state)
     }
+
+    // ------------------------------------------------------------- sharing
+
+    /** Show share code; [m] scans it. The desktop is left where the run ends. */
+    private fun showCode(d: Desk): String {
+        d.model.showShareCode()
+        val code = d.screen<Screen.ShowCode>("share code") { it.title == "Scan with their phone" }
+        assertEquals("A phone that already shares scans it again to update", code.hint)
+        return code.qr
+    }
+
+    private fun row(d: Desk, name: String) = row(d.state, name)
+    private fun row(s: UiState, name: String) = s.members.firstOrNull { it.name == name }
+
+    @Test fun sharingWithAPhone() {
+        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
+        val m = phone("Member One")
+        setup(d, a, b)
+        d.model.saveEntry(null, "share-a.example", "ann", "a-pw", "", true, null)
+        d.screen<Screen.Detail>("a")
+        d.model.saveEntry(null, "share-b.example", "ben", "b-pw", "", true, null)
+        d.await("b") { login(it.entries, "share-b.example") != null }
+        val ea = login(d.state.entries, "share-a.example")!!
+        val eb = login(d.state.entries, "share-b.example")!!
+        d.model.setShared(ea.id, true)
+        d.await("marked") { ea.id in it.sharedIds }
+        d.model.setPill(Pill.SHARED)
+        assertEquals(listOf(ea.id), d.await("shared segment") { it.visible.size == 1 }.visible.map { it.id })
+        assertTrue(d.state.members.isEmpty())
+        d.model.back()
+
+        // A phone with its own vault is refused before it reaches the owner.
+        d.model.openSettings()
+        val ownQr = showCode(d)
+        assertEquals("own vault", (a.joinShare(ownQr).next() as Outcome.Failed).reason)
+        d.model.done()
+
+        // Don't: nothing is shared, nobody is added.
+        d.model.openSettings()
+        d.screen<Screen.Settings>("settings")
+        val q0 = m.joinShare(showCode(d))
+        assertEquals("Member One", d.screen<Screen.ShareAsk>("asked").name)
+        d.model.answerShare(false)
+        assertTrue(q0.next() is Outcome.NotShared, "Don't: Not shared")
+        d.screen<Screen.Settings>("back to settings after Don't")
+        assertTrue(d.state.members.isEmpty() && !m.vaults.isMember())
+
+        // Share: the phone joins, and is tracked once it said share_done.
+        val q1 = m.joinShare(showCode(d))
+        d.screen<Screen.ShareAsk>("asked again")
+        d.model.answerShare(true)
+        val joined = q1.next() as Outcome.SharedBy
+        assertEquals("Test PC", joined.from)
+        assertFalse(joined.updated)
+        assertEquals("Shared with Member One", d.screen<Screen.Result>("shared with") { it.ok }.title)
+        val r1 = d.await("tracked") { row(it, "Member One")?.status == ShareStatus.UP_TO_DATE }.let { row(it, "Member One")!! }
+        assertEquals("Phone", r1.kind)
+        assertTrue(r1.lastSeenMs > 0)
+        assertEquals("Phone · Up to date · Last connected now", r1.line { "now" })
+        assertEquals(1, m.shareApprovals, "one approval on the phone")
+        assertEquals(listOf("a-pw"), m.get("share-a").map { it.password })
+        assertTrue(m.get("share-b").isEmpty(), "nothing that is not shared")
+        d.model.done()
+
+        // A newly shared login: the member holds an older set until it scans.
+        d.model.setShared(eb.id, true)
+        d.await("update waiting") { row(it, "Member One")?.status == ShareStatus.UPDATE_WAITING }
+        m.addLocked("member-new.example", "mo", "m-pw")
+        assertEquals(1, m.vaults.sharedSaves().size)
+        // The update: no question, its save taken in and shared at once.
+        val q2 = m.joinShare(showCode(d))
+        assertTrue((q2.next() as Outcome.SharedBy).updated, "Updated")
+        d.screen<Screen.Result>("updated") { it.ok && it.title == "Shared with Member One" }
+        val taken = d.await("save taken in") { login(it.entries, "member-new.example") != null }
+        assertTrue(login(taken.entries, "member-new.example")!!.id in taken.sharedIds, "and shared")
+        d.await("up to date again") { row(it, "Member One")?.status == ShareStatus.UP_TO_DATE }
+        assertTrue(m.vaults.sharedSaves().isEmpty(), "delivered saves leave the phone")
+        assertEquals(listOf("ben"), m.get("share-b").map { it.username })
+        d.model.done()
+        // Every device of the owner shows the same.
+        unlockHostedAgain(d, a)
+        assertTrue(eventually { a.vault?.sharedState()?.members?.singleOrNull()?.synced?.isNotEmpty() == true }, "tracking syncs")
+        lockBoth(d, a)
+
+        // The decoy vault: the member is denied by the mark and keeps everything.
+        unlockHosted(d, a, name = "not my vault")
+        val before = m.vaults.membership()!!.seq
+        val q3 = m.joinShare(showCode(d))
+        assertTrue(q3.next() is Outcome.NotShared, "decoy: Not shared")
+        assertEquals("Not shared", d.screen<Screen.Result>("decoy denied") { !it.ok }.title)
+        assertEquals(before, m.vaults.membership()!!.seq)
+        assertEquals(listOf("a-pw"), m.get("share-a").map { it.password })
+        assertTrue(d.state.members.isEmpty(), "the decoy has its own state")
+        d.model.done()
+        lockBoth(d, a)
+
+        // Removed: the next scan says so, and the phone leaves.
+        unlockHosted(d, a)
+        d.model.removeMember(row(d, "Member One")!!.id)
+        d.await("removed") { it.members.isEmpty() }
+        val q4 = m.joinShare(showCode(d))
+        assertTrue(q4.next() is Outcome.NoLongerShared)
+        assertFalse(m.vaults.isMember() || m.vaults.hasMain(), "the phone has no vault now")
+        d.model.done()
+        lockBoth(d, a)
+    }
+
+    /** As [unlockHosted], from a screen other than the list: lock first. */
+    private fun unlockHostedAgain(d: Desk, p: Phone) {
+        d.model.lock()
+        d.screen<Screen.Home>("locked")
+        unlockHosted(d, p)
+    }
+
+    @Test fun sharingWithAnotherAccount() {
+        val root = Files.createTempDirectory("vshared").resolve("Vulti")
+        val owners = TestOwners()
+        val names = mapOf(7001L to "Owner Account", 7002L to "Member Account")
+        val d = Desk(net, "Test PC", sharedDir = root, accounts = owners.account(7001, names)).also { desks += it }
+        val acct = Desk(net, "Test PC", sharedDir = root, accounts = owners.account(7002, names)).also { desks += it }
+        val folder = SharedFolder(root, owners.account(7002, names))
+        val a = phone("Phone A"); val b = phone("Phone B")
+
+        // The account with no vault publishes its card; the owner sees it.
+        assertTrue(eventually { Files.exists(folder.card(7002)) }, "card written")
+        fun mode(p: java.nio.file.Path) = java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(p))
+        assertEquals("rwxrwxrwx", mode(root))
+        assertEquals("rwxrwxrwx", mode(folder.people))
+        assertEquals("rw-r--r--", mode(folder.card(7002)))
+        // A card not owned by its account does not count.
+        val fake = folder.card(7003)
+        Files.write(fake, Files.readAllBytes(folder.card(7002)).toString(Charsets.UTF_8).replace("7002", "7003").toByteArray())
+        owners.set(fake, 7002)
+        setup(d, a, b)
+        d.model.saveEntry(null, "share-a.example", "ann", "a-pw", "", true, null)
+        d.screen<Screen.Detail>("a")
+        d.model.saveEntry(null, "share-d.example", "dan", "d-pw", "", true, null)
+        d.await("d") { login(it.entries, "share-d.example") != null }
+        d.model.setShared(login(d.state.entries, "share-a.example")!!.id, true)
+        d.model.cameToFront()
+        assertEquals(listOf(AccountRow(7002, "Member Account")), d.await("accounts") { it.shareAccounts.isNotEmpty() }.shareAccounts)
+        assertTrue(d.state.accountSharing)
+        assertTrue(acct.state.offers.isEmpty(), "nothing offered before the owner shares")
+
+        // Share with the account: its package is written, and it is a member that has nothing yet.
+        val mark = com.vulti.engine.vaultMark(d.model.vaults.mainVault()!!)
+        d.model.shareWithAccount(7002)
+        assertTrue(eventually { Files.exists(folder.packageFile(7002, mark)) }, "package written")
+        assertEquals("rw-r--r--", mode(folder.packageFile(7002, mark)))
+        assertEquals("rwxrwxrwx", mode(folder.shares(7002)))
+        val r0 = d.await("member row") { row(it, "Member Account") != null }.let { row(it, "Member Account")!! }
+        assertEquals(d.state.accountLabel, r0.kind)
+        assertEquals(ShareStatus.NOTHING_YET, r0.status)
+        assertEquals("${r0.kind} · Nothing received yet · Never connected", r0.line { "" })
+        assertTrue(d.state.shareAccounts.isEmpty(), "a member is no longer offered")
+
+        // The account: "Owner Account shared logins with you", Use.
+        acct.model.cameToFront()
+        val offer = acct.await("offer") { it.offers.isNotEmpty() }.offers.single()
+        assertEquals(SharedFolder.Offer(7001, "Owner Account", mark), offer)
+        acct.model.useOffer(offer)
+        assertEquals("Owner Account", acct.await("member") { it.sharedBy != null }.sharedBy)
+        assertEquals(7001L, acct.model.vaults.membership()!!.owner)
+        assertTrue(acct.state.offers.isEmpty())
+        acct.model.get("share-a")
+        assertEquals(listOf("a-pw"), acct.screen<Screen.Home>("found") { it.found != null }.found!!.logins.map { it.password })
+        acct.model.get("share-d.example")
+        acct.screen<Screen.Home>("not shared") { it.notFound == "share-d.example" }
+        assertNotNull(folder.seen(7002, mark), ".seen written")
+
+        // The owner reads .seen: up to date.
+        d.model.cameToFront()
+        val r1 = d.await("up to date") { row(it, "Member Account")?.status == ShareStatus.UP_TO_DATE }.let { row(it, "Member Account")!! }
+        assertTrue(r1.lastSeenMs > 0)
+
+        // A change is written as a new package; the next Get opens it first.
+        val pkgBefore = Files.readAllBytes(folder.packageFile(7002, mark))
+        val seqBefore = acct.model.vaults.membership()!!.seq
+        d.model.setShared(login(d.state.entries, "share-d.example")!!.id, true)
+        assertTrue(eventually { !Files.readAllBytes(folder.packageFile(7002, mark)).contentEquals(pkgBefore) }, "new package")
+        d.await("update waiting") { row(it, "Member Account")?.status == ShareStatus.UPDATE_WAITING }
+        acct.model.get("share-d")
+        assertEquals(listOf("dan"), acct.screen<Screen.Home>("refreshed") { it.found != null }.found!!.logins.map { it.username })
+        assertTrue(acct.model.vaults.membership()!!.seq > seqBefore, "and stores the newer seq")
+        d.model.cameToFront()
+        d.await("up to date again") { row(it, "Member Account")?.status == ShareStatus.UP_TO_DATE }
+
+        // Files that must not count: a package not owned by the owner, a link.
+        val pkg = folder.packageFile(7002, mark)
+        owners.set(pkg, 7002)
+        assertNull(folder.packageFrom(mark, 7001), "a package not owned by the owner is ignored")
+        owners.set(pkg, 7001)
+        val elsewhere = Files.createTempFile("vd", ".bin").also { Files.write(it, pkgBefore) }
+        val link = folder.shares(7002).resolve("${"0".repeat(16)}.bin")
+        Files.createSymbolicLink(link, elsewhere)
+        owners.set(link, 7001)
+        assertNull(folder.packageFrom("0".repeat(16), 7001), "a link is ignored")
+        Files.delete(link)
+        assertNotNull(folder.packageFrom(mark, 7001))
+
+        // The account's Add goes to the owner's inbox, and is taken in when the owner comes to the front.
+        acct.model.get("acct-new.example")
+        acct.screen<Screen.Home>("none") { it.notFound == "acct-new.example" }
+        acct.model.openAddLocked("acct-new.example")
+        acct.screen<Screen.AddLocked>("add")
+        acct.model.saveLocked("acct-new.example", "ac", "ac-pw")
+        acct.screen<Screen.Home>("saved") { it.note == "Saved. Owner Account gets it at their next unlock." }
+        val inbox = folder.inbox(mark, setOf(7002))
+        assertEquals(1, inbox.size)
+        assertEquals("rw-r--r--", mode(inbox.single().first))
+        assertTrue(acct.model.vaults.sharedSaves().isEmpty(), "and leaves the account's own inbox")
+        d.model.cameToFront()
+        val took = d.await("taken in") { login(it.entries, "acct-new.example") != null }
+        assertTrue(login(took.entries, "acct-new.example")!!.id in took.sharedIds)
+        assertTrue(eventually { !Files.exists(inbox.single().first) }, "the inbox file is deleted")
+
+        // A .removed not owned by the owner is ignored; the owner's makes the account leave.
+        Files.write(folder.removedFile(7002, mark), ByteArray(0))
+        owners.set(folder.removedFile(7002, mark), 7002)
+        acct.model.cameToFront()
+        Thread.sleep(300)
+        assertEquals("Owner Account", acct.state.sharedBy)
+        Files.delete(folder.removedFile(7002, mark))
+        d.model.removeMember(row(d, "Member Account")!!.id)
+        assertTrue(eventually { !Files.exists(pkg) && Files.exists(folder.removedFile(7002, mark)) }, "package gone, .removed written")
+        assertEquals(7001L, owners.of(folder.removedFile(7002, mark)))
+        d.await("offered again") { it.shareAccounts.isNotEmpty() }
+        acct.model.cameToFront()
+        acct.screen<Screen.Home>("no longer shared") { it.note == "No longer shared" }
+        assertNull(acct.state.sharedBy)
+        assertFalse(acct.state.hasMain)
+    }
+
+    @Test fun generatePasswordAndLockedEdit() {
+        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
+        setup(d, a, b)
+        assertEquals(GenStyle(4, true, true), d.state.genStyle)
+        val pw = d.model.generatePassword()
+        assertTrue(Regex("^([A-Z][a-z]+){4}[0-9]{3}[!@#$%&*?]$").matches(pw), pw)
+        d.model.setGenStyle(GenStyle(6, digits = false, special = false))
+        assertTrue(Regex("^([A-Z][a-z]+){6}$").matches(d.model.generatePassword()))
+        assertTrue(d.await("style") { it.genStyle.words == 6 }.genStyle.strengthLine.startsWith("Strength: about 66 bits."))
+        d.model.saveEntry(null, "site.com", "old", "p0", "old notes", true, null)
+        d.screen<Screen.Detail>("saved")
+        d.model.lock()
+        d.screen<Screen.Home>("locked")
+
+        // Locked Edit: username, password and notes, approved at the next unlock.
+        d.model.get("site.com")
+        val found = d.screen<Screen.Home>("found") { it.found != null }.found!!.logins.single()
+        d.model.editLocked(found)
+        val form = d.screen<Screen.AddLocked>("edit") { it.edit }
+        assertEquals(Triple("old", "p0", "old notes"), Triple(form.username, form.password, form.notes))
+        d.model.saveLocked("site.com", "old", "p0", "old notes")
+        assertEquals("Nothing changed", d.await("unchanged") { it.formError != null }.formError)
+        d.model.saveLocked("site.com", "new", "p1", "new notes")
+        d.screen<Screen.Home>("saved edit") { it.note == "Saved. Approve it at next unlock." }
+        d.model.get("site.com")
+        assertEquals(listOf("new" to "p1"), d.screen<Screen.Home>("found edit") { it.found != null }.found!!.logins.map { it.username to it.password })
+
+        unlockHosted(d, a)
+        val pending = d.await("pending") { it.pending.isNotEmpty() }
+        assertEquals(listOf("old → new", "New password", "Notes: new notes"), pendingChanges(pending.pending.single(), pending.entries))
+        lockBoth(d, a)
+
+        // The options were kept.
+        val again = Desk(net, "Again", dir = d.dir).also { desks += it }
+        assertEquals(GenStyle(6, false, false), again.state.genStyle)
+    }
+
+    @Test fun desktopJoinsByScanningAPhonesShareCode() {
+        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
+        setup(d, a, b)
+        d.model.saveEntry(null, "shared.example", "sue", "s-pw", "", true, null)
+        d.await("saved") { login(it.entries, "shared.example") != null }
+        d.model.setShared(login(d.state.entries, "shared.example")!!.id, true)
+        d.await("marked") { it.sharedIds.isNotEmpty() }
+        lockBoth(d, a)
+        unlockHosted(d, a)
+
+        // Another computer with no vault scans the owner phone's share code.
+        val other = desk("Other PC")
+        a.qrs.clear()
+        val host = a.hostShare()
+        other.model.startScan()
+        other.screen<Screen.Scan>("scan")
+        other.model.scanned(a.qrs.next())
+        assertEquals("Other PC", a.shareAsks.next())
+        a.engine.answerShare(true)
+        assertTrue(host.next() is Outcome.SharedWith)
+        assertEquals("Shared by Phone A", other.screen<Screen.Result>("shared by") { it.ok }.title)
+        assertTrue(other.platform.userCheck.asked.contains("Get shared logins?"), "one check when the package arrived")
+        other.model.done()
+        assertEquals("Phone A", other.await("member home") { it.sharedBy != null }.sharedBy)
+        assertTrue(other.state.hasMain)
+        other.model.get("shared")
+        assertEquals(listOf("s-pw"), other.screen<Screen.Home>("found") { it.found != null }.found!!.logins.map { it.password })
+        other.model.openAddLocked("other-new.example")
+        other.screen<Screen.AddLocked>("add")
+        other.model.saveLocked("other-new.example", "o", "o-pw")
+        other.screen<Screen.Home>("saved") { it.note == "Saved. Scan Phone A's code to send it." }
+
+        // A computer with its own vault is refused before anything starts.
+        a.qrs.clear()
+        val again = a.hostShare()
+        d.model.lock()
+        d.screen<Screen.Home>("owner computer locked")
+        d.model.startScan()
+        d.screen<Screen.Scan>("scan")
+        d.model.scanned(a.qrs.next())
+        assertEquals(OWN_VAULT, d.screen<Screen.Result>("own vault") { !it.ok }.title)
+        a.engine.cancel()
+        again.next()
+
+        // Leave: the shared logins go.
+        other.model.leaveSharing()
+        other.await("left") { it.sharedBy == null && !it.hasMain }
+        assertFalse(other.model.vaults.isMember())
+    }
 }

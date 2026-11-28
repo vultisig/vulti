@@ -98,8 +98,15 @@ On an account with only a password (Settings > Accounts > Sign-in options: no PI
 4. As B: `type C:\Users\Public\Vulti\check-<ridA>\card.json` works; `del` it, `ren` it, `echo x > card.json` (overwrite), and replacing it with `move /y` all fail with "Access is denied".
 5. As B: `PlatformCheck --shared` succeeds (B can create its own folder in the root).
 6. As B: `mklink C:\Users\Public\Vulti\link.json C:\Users\Public\Vulti\check-<ridA>\card.json` (needs Developer Mode) then, in the app or a debugger, `ownerOf(link.json)` is B's RID, not A's (the link itself, not its target).
-7. `account name=` shows the account's full name if one is set (Computer Management > Users), else the account name.
-8. Domain-joined PC only: a domain account and a local account see each other's files as untrusted (`ownerOf` null). This is the documented limitation.
+7. Delete rights follow the protocol (A = the vault owner, B = a member). Create the folders as the app does (or with `PlatformCheck --shared` plus the app's sharing flow):
+   - As A: create `inbox\<mark>` and `shares\<ridB>` (A is their creator). As B: write `inbox\<mark>\save1.bin` and `shares\<ridB>\<mark>.seen`.
+   - As A: `del inbox\<mark>\save1.bin` and `del shares\<ridB>\<mark>.seen` succeed; then `rmdir shares\<ridB>` (after removing A's own package) succeeds.
+   - As B: deleting A's package `shares\<ridB>\<mark>.bin` fails (Access is denied); B can delete its own `save1.bin` / `.seen`.
+   - `people\`: whichever account created it (say A) **cannot** `del people\<ridB>.json` (B's card); B can delete its own card. Same for B's folders directly in the root, `shares\` and `inbox\`: A cannot remove them.
+   - `icacls inbox\<mark>` shows A with (F); `icacls people` shows its creator with special rights (no (DC), no (F)).
+   - Known limit: if a second owner account C shares with B, `shares\<ridB>\` was created by A, so C cannot delete B's `.seen` for C's vault (C still deletes its own package and writes `.removed`).
+8. `account name=` shows the account's full name if one is set (Computer Management > Users), else the account name.
+9. Domain-joined PC only: a domain account and a local account see each other's files as untrusted (`ownerOf` null). This is the documented limitation.
 
 ### W6. Browser registration
 

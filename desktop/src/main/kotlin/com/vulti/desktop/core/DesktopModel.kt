@@ -1,8 +1,10 @@
 // The desktop app's state machine between the screens and the engine, in
 // the Mac's role (docs/APP-UI.md; apple/Shared/UI/AppModel.swift): device 1,
 // the setup host, always the host of an unlock, Rename vault, Add device in
-// every role, files, locked Get and Add, password import and the browser
-// extension's host.
+// every role, files, locked Get and Add, password import, the browser
+// extension's host, and Sharing: the owner (phones by the share code, other
+// accounts here through the shared folder) and a member through the folder
+// or by a scanned share code (apple/Shared/UI/SharingModel.swift).
 //
 // Threads: every state change happens on one model thread ("vulti-model"),
 // like a UI main thread. User checks and the key operations right after them
@@ -34,6 +36,7 @@ import com.vulti.engine.Kind
 import com.vulti.engine.Link
 import com.vulti.engine.LinkListener
 import com.vulti.engine.Located
+import com.vulti.engine.Membership
 import com.vulti.engine.NotApprovedException
 import com.vulti.engine.Outcome
 import com.vulti.engine.Preview
@@ -58,6 +61,8 @@ import uniffi.vulti_ffi.FoundLogin
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.SessionPurpose
+import uniffi.vulti_ffi.SharedMember
+import uniffi.vulti_ffi.sharedDigest
 import uniffi.vulti_ffi.Totp
 import uniffi.vulti_ffi.VaultContents
 import uniffi.vulti_ffi.VultiException
@@ -152,7 +157,7 @@ class DesktopModel(
     private var query = ""
     private var sort = Sort.NAME
     private var kind = Kind.ALL
-    private var decoyOnly = false
+    private var pill = Pill.ALL
     @Volatile private var held: Set<String> = emptySet()
     private var preview: FilePreview? = null
     private var help: Help? = null
@@ -165,6 +170,28 @@ class DesktopModel(
     private var keyProblem: String? = null
     /** The reason of the user check now open (polkit cannot show it, so the window does). */
     private var asking: String? = null
+    /** Read by generatePassword from the UI's thread. */
+    @Volatile private var genStyle = GenStyle()
+
+    // ---- sharing
+    /** The folder shared between this computer's accounts; null where the system has none. */
+    private val folder: SharedFolder? = platform.sharedDir?.let { SharedFolder(it, platform.accounts) }
+    /** This account as a member through the folder (or one that may become one). */
+    private val folderMember: FolderMember? = folder?.let { FolderMember(it, vaults, quick) }
+    /** The unlocked vault's side of the folder; one per unlock. */
+    @Volatile private var folderOwner: FolderOwner? = null
+    /** This computer's membership while it is a member (model thread). */
+    @Volatile private var membership: Membership? = null
+    private var offers: List<SharedFolder.Offer> = emptyList()
+    /** Offers put off with Not now, until the app starts again. */
+    private val putOff = mutableSetOf<String>()
+    private var shareAccounts: List<AccountRow> = emptyList()
+    /** The engine of the running flow: Share / Don't and the guest's approval go to it. */
+    @Volatile private var engine: Engine? = null
+    /** "Shared by" on packages for other accounts, and this account's card: the account's full name. */
+    private val accountName: String by lazy {
+        (try { platform.accounts.name(platform.accounts.currentUid) } catch (e: Exception) { null })?.takeIf { it.isNotBlank() } ?: platform.deviceName
+    }
 
     /** The name typed on Unlock when it found no vault at all: Create vault uses it. Memory only, gone with [Screen.NoVault]. */
     @Volatile private var noVaultName: String? = null
@@ -206,10 +233,13 @@ class DesktopModel(
             } catch (e: Exception) {
                 null to "This computer cannot keep a device key"
             }
+            val style = GenStyle(prefs.int("generator.words", 4).coerceIn(3, 8),
+                prefs.bool("generator.digits", true), prefs.bool("generator.special", true))
             onMain {
                 hasMain = main
                 keyStorage = storage
                 keyProblem = problem
+                genStyle = style
                 if (!prefs.bool("help.intro")) { prefs.set("help.intro", true); help = Help.INTRO }
                 show(Screen.Home())
             }
@@ -217,6 +247,7 @@ class DesktopModel(
         sessionLock = platform.onSessionLock { onMain { sessionLocked() } }
         idleTimer = timers.scheduleWithFixedDelay({ onMain { checkIdle() } }, config.idleCheckMs, config.idleCheckMs, TimeUnit.MILLISECONDS)
         if (config.browserBridge) io.execute { startBrowser() }
+        io.execute { refreshSharing() }
     }
 
     private fun startBrowser() {
@@ -258,6 +289,7 @@ class DesktopModel(
     fun raise(args: List<String> = emptyList()) = onMain {
         raise++
         publish()
+        cameToFront()
         args.firstOrNull { it.lowercase().startsWith("otpauth://") }?.let { receiveOtpauth(it) }
     }
 
@@ -280,13 +312,17 @@ class DesktopModel(
         val contents = v?.contents ?: VaultContents(emptyList(), emptyList(), 0u, 0u)
         val decoyIds = v?.decoyIds() ?: emptySet()
         val entries = contents.entries
+        val shared = v?.let { try { it.sharedState() } catch (e: Exception) { null } }
+        val sharedIds = if (v != null && shared != null) uniffi.vulti_ffi.sharedLogins(shared, entries).map { it.id }.toSet() else emptySet()
+        val only = when (pill) { Pill.ALL -> null; Pill.SHARED -> sharedIds; Pill.DECOY -> decoyIds }
+        val inPill = if (only == null) entries else entries.filter { it.id in only }
         val l = link
         _state.value = UiState(
             screen = screen,
             hasMain = hasMain,
             unlocked = v != null,
             entries = entries,
-            visible = visibleEntries(entries, query, sort, kind, if (decoyOnly) decoyIds else null),
+            visible = visibleEntries(entries, query, sort, kind, only),
             pending = contents.pending,
             ready = v?.ready ?: true,
             linkedTo = l?.takeIf { it.linked }?.peerName,
@@ -294,8 +330,19 @@ class DesktopModel(
             query = query,
             sort = sort,
             kind = kind,
+            kindCounts = Kind.values().associateWith { k -> inPill.count(k::matches) },
             hasFiles = hasFiles(entries),
-            decoyOnly = decoyOnly,
+            pill = pill,
+            sharedIds = sharedIds,
+            shareAll = shared?.all == true,
+            members = shared?.let { rows(it, entries) } ?: emptyList(),
+            shareAccounts = shareAccounts,
+            accountSharing = folder != null,
+            accountLabel = accountLabel,
+            sharedBy = if (v == null) membership?.from else null,
+            offers = if (v == null && membership == null && !hasMain) offers else emptyList(),
+            devices = v?.let { devicesOf(it) } ?: emptyList(),
+            genStyle = genStyle,
             decoyIds = decoyIds,
             held = held,
             preview = preview,
@@ -312,6 +359,33 @@ class DesktopModel(
             raise = raise,
             asking = asking,
         )
+    }
+
+    /** The vault's devices: the name and last sync each recorded in the vault, else the slot's names. */
+    private fun devicesOf(v: VaultSession): List<DeviceRow> {
+        val me = v.slot.state?.deviceId
+        val names = v.slot.state?.names.orEmpty()
+        return (1..3).map { id ->
+            val seen = v.contents.devices.firstOrNull { it.id.toInt() == id }
+            DeviceRow(id, seen?.name ?: names[id] ?: if (id == me) platform.deviceName else "Device $id",
+                seen?.syncedAt?.toLong()?.times(1000), id == me)
+        }
+    }
+
+    /** "Windows account", "Linux account". */
+    private val accountLabel: String get() = platform.name.substringBefore(" (") + " account"
+
+    /** The "Shared with" rows: each member's status against what is shared now. */
+    private fun rows(state: uniffi.vulti_ffi.SharedState, entries: List<uniffi.vulti_ffi.Entry>): List<SharedRow> {
+        val digest = sharedDigest(state, entries)
+        return state.members.map { m ->
+            val status = when {
+                m.synced.isEmpty() -> ShareStatus.NOTHING_YET
+                m.synced == digest -> ShareStatus.UP_TO_DATE
+                else -> ShareStatus.UPDATE_WAITING
+            }
+            SharedRow(m.id, m.name, if (m.kind == "mac") accountLabel else "Phone", status, m.lastSeen.toLong() * 1000)
+        }
     }
 
     private fun show(s: Screen) {
@@ -391,8 +465,9 @@ class DesktopModel(
         }
     }
 
-    private fun newEngine(id: Int) = Engine(platform.identityKey, vaults, config.finder, config.advertiser(), platform.deviceName,
-        engineListener(id), config.engine).also { e -> cancelRun = e::cancel }
+    private fun newEngine(id: Int, listener: EngineListener = engineListener(id)) =
+        Engine(platform.identityKey, vaults, config.finder, config.advertiser(), platform.deviceName, listener, config.engine,
+            quick = quick, deviceKey = { platform.deviceKey.publicKey }).also { e -> engine = e; cancelRun = e::cancel }
 
     private fun newGuestHost() = GuestHost(platform.identityKey, config.advertiser(), platform.deviceName,
         config.engine.bindAddress, config.engine.helloTimeoutMs).also { h -> cancelRun = h::cancel }
@@ -403,7 +478,7 @@ class DesktopModel(
         when (val s = screen) {
             Screen.VaultList, Screen.Loading -> {}
             is Screen.Home -> if (s.found != null || s.notFound != null || s.note != null) show(Screen.Home())
-            is Screen.Scan, is Screen.Busy, is Screen.ShowCode -> done()
+            is Screen.Scan, is Screen.Busy, is Screen.ShowCode, is Screen.ShareAsk -> done()
             Screen.VaultName, Screen.NoVault, is Screen.Result -> done()
             else -> {
                 val prev = stack.removeLastOrNull()
@@ -571,6 +646,7 @@ class DesktopModel(
         val id = begin()
         stopCamera()
         if (scan == null) { show(Screen.Result(false, "Not a Vulti code")); return@onMain }
+        if (scan.purpose == SessionPurpose.SHARE) { joinShare(scan.qr, id); return@onMain }
         val question = when {
             setup -> "Add vault ${scan.vaultName}?"
             joining -> "Add this computer to ${scan.vaultName}?"
@@ -607,38 +683,75 @@ class DesktopModel(
         override fun onAddWorking() = show(Screen.Busy("Adding the new device"), id)
         override fun onQr(qr: String) = show(Screen.ShowCode("Scan with your other device", qr), id)
         override fun onGuestConnected() = show(Screen.Busy("Approve on your phone"), id)
+        override fun onShareAsk(name: String) = show(Screen.ShareAsk(name), id)
+        override fun onShareApproval() = shareApproval(id)
     }
 
-    /** An engine run of flow [id] on the worker thread, and what its outcome shows. [at] is the engine's from here. */
-    private fun runEngine(id: Int, at: Located, body: (Engine) -> Outcome) {
+    /**
+     * Share guest: the package arrived; one user check ("Get shared logins?")
+     * covers opening it and building the quick store. Asked again by the
+     * engine if that window has passed meanwhile.
+     */
+    private fun shareApproval(id: Int) {
+        val e = engine
+        auth.execute {
+            if (id != flow) { e?.approveShare(false); return@execute }
+            val ok = keyProblem == null && verify("Get shared logins?")
+            if (ok) try {
+                platform.deviceKey.authorize(config.keyWindowMs)
+                quick.approved()
+            } catch (t: Exception) {
+                warn("approved", t)
+            }
+            e?.approveShare(ok)
+        }
+    }
+
+    /**
+     * An engine run of flow [id] on the worker thread, and what its outcome
+     * shows. [at] is the engine's from here. [shareHost]: Show share code,
+     * whose code and Don't differ from the other runs'.
+     */
+    private fun runEngine(id: Int, at: Located?, shareHost: Boolean = false, body: (Engine) -> Outcome) {
         worker.execute {
-            val outcome = if (id != flow) { at.close(); Outcome.Cancelled } else try {
-                body(newEngine(id))
+            val outcome = if (id != flow) { at?.close(); Outcome.Cancelled } else try {
+                body(newEngine(id, if (shareHost) shareHostListener(id) else engineListener(id)))
             } catch (t: Throwable) {
                 warn("engine", t)
-                at.close()
+                at?.close()
                 Outcome.Failed(if (t is VultiException.DeviceKey) "not approved" else "failed")
             } finally {
                 cancelRun = null
+                engine = null
             }
+            val member = try { vaults.membership() } catch (_: Exception) { null }
             log.info("outcome: $outcome")
             onMain {
                 hasMain = try { vaults.hasMain() } catch (_: Exception) { hasMain }
+                membership = member
                 if (id != flow) {
                     // Cancelled or moved on meanwhile: nothing stays unlocked.
                     if (outcome is Outcome.Unlocked) { outcome.link.bye(); outcome.vault.lock() }
                     publish()
                     return@onMain
                 }
+                // The share host goes back to where Show share code was; everything else starts over.
+                val back = if (shareHost) stack.lastOrNull() else null
                 stack.clear()
                 when (outcome) {
+                    is Outcome.SharedWith -> show(Screen.Result(true, "Shared with ${outcome.name}"))
+                    is Outcome.SharedBy -> show(Screen.Result(true, if (outcome.updated) "Updated" else "Shared by ${outcome.from}"))
+                    Outcome.NotShared -> show(Screen.Result(false, "Not shared"))
+                    // The computer has no vault now: the line once, on the home.
+                    Outcome.NoLongerShared -> show(Screen.Home(note = "No longer shared"))
                     is Outcome.Unlocked -> enterUnlocked(outcome.vault, outcome.link, id)
                     is Outcome.SetupDone -> show(Screen.Home())
                     // This computer stays locked; the new name is on this screen only, until Done.
                     is Outcome.Renamed -> show(Screen.Result(true, "Renamed", "Unlock with ${outcome.newName} from now on"))
                     is Outcome.Added, is Outcome.AddedDevice -> show(Screen.Result(true, "Device added", "Your lost device can no longer unlock the vault"))
                     is Outcome.AddedHere -> show(Screen.Result(true, "Computer added", "Unlock with one of your devices to bring your passwords over"))
-                    is Outcome.Denied -> show(Screen.Result(false, "Denied"))
+                    // Don't, on the share host: back to the vault.
+                    is Outcome.Denied -> if (back != null && vault != null) { stack.addLast(Screen.VaultList); show(back) } else show(Screen.Result(false, "Denied"))
                     is Outcome.Cancelled -> show(resting())
                     is Outcome.Failed -> show(Screen.Result(false, failureLine(outcome.reason)))
                 }
@@ -667,6 +780,9 @@ class DesktopModel(
         "connection closed" -> "Connection lost"
         "not approved" -> "Not approved"
         "not a Vulti code", "not an unlock code", "wrong code type" -> "Not a Vulti code"
+        "own vault" -> OWN_VAULT
+        "not a member" -> "Not shared"
+        "member" -> "Already set up"
         else -> if (reason.startsWith("network")) "Connection lost" else reason.replaceFirstChar { it.uppercase() }
     }
 
@@ -677,8 +793,10 @@ class DesktopModel(
         if (id != flow || closed) { l?.bye(); session.lock(); return }
         vault = session
         link = l
-        decoyOnly = false
+        pill = Pill.ALL
         held = emptySet()
+        val owner = folder?.let { FolderOwner(it, accountName) }
+        folderOwner = owner
         // A computer has one real vault, and it is the one Get, Add and the browser use.
         // Set before the first contents arrive, so the quick store is built from it.
         if (!session.isDecoy) try { if (!vaults.isMain(session.vaultBytes)) vaults.setMain(session.vaultBytes) } catch (e: Exception) { warn("main", e) }
@@ -691,6 +809,8 @@ class DesktopModel(
                 refreshQuick(session)
                 held = session.heldBlobs()
                 onMain { publish() }
+                // Packages for other accounts follow every change (FolderOwner.keep saves only real changes).
+                if (owner != null) io.execute { if (vault === session) { owner.keep(session); refreshAccounts(session) } }
             }
             override fun onBlobStored(id: String) {
                 if (vault !== session) return
@@ -700,7 +820,14 @@ class DesktopModel(
         })
         if (l != null) {
             l.listeners.add(object : LinkListener {
-                override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) = onMain { publish() }
+                override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) {
+                    onMain { publish() }
+                    // Synced: this computer's record in the vault, for the other devices' Settings.
+                    val me = session.slot.state?.deviceId
+                    if (linked && syncedAtMs > 0 && me != null) io.execute {
+                        if (vault === session) try { session.noteSynced(me, platform.deviceName, syncedAtMs / 1000) } catch (e: Exception) { warn("synced", e) }
+                    }
+                }
             })
             l.start()
             // No initial delta (the link dropped at once): show the list anyway.
@@ -906,7 +1033,9 @@ class DesktopModel(
         if (revoke) try { platform.deviceKey.revoke() } catch (_: Exception) {}
         vault = null
         link = null
-        decoyOnly = false
+        folderOwner = null
+        shareAccounts = emptyList()
+        pill = Pill.ALL
         saveToMain = false
         held = emptySet()
         preview = null
@@ -951,7 +1080,7 @@ class DesktopModel(
     override fun setQuery(q: String) = onMain { query = q; publish() }
     override fun setSort(s: Sort) = onMain { sort = s; publish() }
     override fun setKind(k: Kind) = onMain { kind = k; publish() }
-    override fun setDecoyOnly(on: Boolean) = onMain { decoyOnly = on; publish() }
+    override fun setPill(p: Pill) = onMain { pill = p; publish() }
 
     override fun setInDecoy(id: String, on: Boolean) {
         val v = vault ?: return
@@ -964,6 +1093,197 @@ class DesktopModel(
             }
             onMain { publish() }
         }
+    }
+
+    // ------------------------------------------------- sharing: the owner
+    // APP-UI.md "Sharing"; APP-PROTOCOL.md "Sharing". It works on the unlocked
+    // vault, real or decoy, each with its own state; nothing here tells them apart.
+
+    override fun setShared(id: String, on: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try {
+                val e = v.entry(id) ?: return@execute
+                if (e.file == null && !v.sharedState().all) v.setShared(e, on)
+            } catch (e: Exception) {
+                warn("share", e)
+            }
+            onMain { publish() }
+        }
+    }
+
+    override fun setShareAll(on: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try { v.setShareAll(on) } catch (e: Exception) { warn("share all", e) }
+            onMain { publish() }
+        }
+    }
+
+    /** Remove: a phone gets "No longer shared" at its next scan; an account here at once, through its `.removed`. */
+    override fun removeMember(id: String) {
+        val v = vault ?: return
+        val owner = folderOwner
+        io.execute {
+            try {
+                val m = v.sharedState().members.firstOrNull { it.id == id } ?: return@execute
+                v.removeMember(id)
+                owner?.removed(v, m)
+            } catch (e: Exception) {
+                warn("remove member", e)
+            }
+            refreshAccounts(v)
+        }
+    }
+
+    /** Share with an account here: a "mac" member with its card's name and key; its package follows at once (FolderOwner.keep). */
+    override fun shareWithAccount(uid: Long) {
+        val v = vault ?: return
+        val f = folder ?: return
+        io.execute {
+            try {
+                val card = f.cards().firstOrNull { it.uid == uid } ?: return@execute
+                val state = v.sharedState()
+                if (state.members.any { it.kind == "mac" && it.uid.toLong() == uid }) return@execute
+                v.addMember(SharedMember(com.vulti.engine.newEntryId(), card.name, "mac", card.key, ByteArray(0),
+                    uid.toUInt(), com.vulti.engine.nowSeconds().toULong()))
+            } catch (e: Exception) {
+                warn("share with account", e)
+                onMain { error = "Not shared"; publish() }
+            }
+            refreshAccounts(v)
+        }
+    }
+
+    /** Accounts with a valid card that are not members of [v]. Off the model thread. */
+    private fun refreshAccounts(v: VaultSession) {
+        val f = folder ?: return
+        val rows = try {
+            val members = v.sharedState().members.filter { it.kind == "mac" }.map { it.uid.toLong() }.toSet()
+            f.cards().filter { it.uid !in members }.map { AccountRow(it.uid, it.name) }
+        } catch (e: Exception) {
+            emptyList()
+        }
+        onMain { if (vault === v) { shareAccounts = rows; publish() } }
+    }
+
+    /**
+     * Show share code: the share QR. A new phone is asked about ("Share with
+     * <name>?"); a member gets its update with no question. No user check:
+     * the vault is unlocked and the package is sealed to the member's public key.
+     */
+    override fun showShareCode() = onMain {
+        val v = vault ?: return@onMain
+        val id = begin()
+        push(Screen.Busy())
+        runEngine(id, null, shareHost = true) { e -> e.hostShare(v) }
+    }
+
+    private fun shareHostListener(id: Int) = object : EngineListener {
+        override fun onQr(qr: String) = show(Screen.ShowCode("Scan with their phone", qr, "A phone that already shares scans it again to update"), id)
+        override fun onShareAsk(name: String) = show(Screen.ShareAsk(name), id)
+    }
+
+    override fun answerShare(share: Boolean) = onMain {
+        if (screen !is Screen.ShareAsk) return@onMain
+        val e = engine ?: return@onMain
+        if (share) show(Screen.Busy())
+        e.answerShare(share)
+    }
+
+    // ------------------------------------------------- sharing: a member
+
+    /**
+     * What the shared folder says now, at launch and when the app comes to
+     * the front while locked: a `.removed` from the owner (leave, "No longer
+     * shared" once), this account's card, a member's saves to its owner, and
+     * the offers. Off the model thread.
+     */
+    private fun refreshSharing() {
+        val fm = folderMember
+        var left = false
+        if (fm != null) {
+            left = try { fm.leaveIfRemoved() } catch (e: Exception) { warn("share", e); false }
+            try { fm.publishCard(accountName, platform.deviceKey.publicKey) } catch (e: Exception) { warn("share card", e) }
+            try { if (vaults.membership() != null) fm.deliver() } catch (e: Exception) { warn("share deliver", e) }
+        }
+        val m = try { vaults.membership() } catch (e: Exception) { null }
+        val main = try { vaults.hasMain() } catch (e: Exception) { false }
+        val found = try { fm?.offers().orEmpty() } catch (e: Exception) { emptyList() }
+        onMain {
+            membership = m
+            hasMain = main
+            offers = found.filter { it.id !in putOff }
+            if (left && vault == null && screen is Screen.Home) show(Screen.Home(note = "No longer shared")) else publish()
+        }
+    }
+
+    /** Use: one user check, then the package is opened and accepted, and its file's owner is pinned. */
+    override fun useOffer(offer: SharedFolder.Offer) = onMain {
+        val fm = folderMember ?: return@onMain
+        if (vault != null) return@onMain
+        val id = begin()
+        show(Screen.Busy())
+        approve("Use shared logins", id) {
+            val ok = try {
+                fm.use(offer, platform.deviceKey.publicKey)
+                true
+            } catch (e: Exception) {
+                warn("use share", e)
+                false
+            }
+            io.execute { refreshSharing() }
+            onMain { if (id == flow) { stack.clear(); if (ok) show(Screen.Home()) else show(Screen.Result(false, "Not shared")) } }
+        }
+    }
+
+    override fun putOffOffer(offer: SharedFolder.Offer) = onMain {
+        putOff += offer.id
+        offers = offers.filter { it.id != offer.id }
+        publish()
+    }
+
+    /** Leave (confirmed): the membership, the published vault, the quick store and the inbox go. */
+    override fun leaveSharing() {
+        io.execute {
+            try { folderMember?.leave() ?: vaults.leave() } catch (e: Exception) { warn("leave", e) }
+            refreshSharing()
+            onMain { stack.clear(); show(Screen.Home()) }
+        }
+    }
+
+    /**
+     * A scanned share code: the engine joins, and asks for the one approval
+     * when the package arrives (onShareApproval). A computer with a vault of
+     * its own is refused before anything starts.
+     */
+    private fun joinShare(qr: String, id: Int) {
+        if (try { vaults.hasOwnVault() } catch (e: Exception) { false }) { show(Screen.Result(false, OWN_VAULT)); return }
+        show(Screen.Busy())
+        runEngine(id, null) { e -> e.joinShare(qr) }
+    }
+
+    override fun cameToFront() {
+        val v = vault
+        val owner = folderOwner
+        if (v != null) io.execute { if (vault === v) { owner?.cameToFront(v); refreshAccounts(v) } }
+        else io.execute { refreshSharing() }
+    }
+
+    // ------------------------------------------------- generate password
+
+    override fun generatePassword(): String = try { uniffi.vulti_ffi.generatePassword(genStyle.style) } catch (e: Exception) { "" }
+
+    /** At once, so the Generate that follows uses it; kept in the settings for the next form. */
+    override fun setGenStyle(style: GenStyle) {
+        val st = style.copy(words = style.words.coerceIn(3, 8))
+        genStyle = st
+        io.execute {
+            prefs.set("generator.words", st.words)
+            prefs.set("generator.digits", st.digits)
+            prefs.set("generator.special", st.special)
+        }
+        onMain { publish() }
     }
 
     // ------------------------------------------------- one-time-code setup links
@@ -1170,8 +1490,16 @@ class DesktopModel(
         val wait = quick.waitSeconds()
         if (wait > 0) { show(Screen.Home(note = tooManyTries(wait))); return@onMain }
         val id = begin()
+        val fm = folderMember
         approve("Get $host", id) {
             val result = try {
+                // A member account: a changed package first, under this Get's check; then the lookup, in the same window.
+                if (fm != null && membership?.owner != null) try {
+                    if (fm.refresh()) quick.approved()
+                } catch (e: Exception) {
+                    warn("share refresh", e)
+                    quick.approved()
+                }
                 quick.find(host)
             } catch (e: GetThrottledException) {
                 show(Screen.Home(note = tooManyTries(e.seconds)), id); return@approve
@@ -1195,23 +1523,40 @@ class DesktopModel(
         show(Screen.AddLocked(site = fullSite(site.trim())))
     }
 
+    /** Edit on a Get result: the form starts as the login is; the site stays (another site would be another login). */
     override fun editLocked(login: FoundLogin) = onMain {
         if (vault != null || login.file != null) return@onMain
         stack.clear(); stack.addLast(Screen.Home())
-        show(Screen.AddLocked(login.site, login.username, "", edit = true, totp = login.totp))
+        show(Screen.AddLocked(login.site, login.username, login.password, edit = true, totp = login.totp, notes = login.notes))
     }
 
-    /** Locked Add: into the main vault's inbox plus this computer's quick store. One user check. */
-    override fun saveLocked(site: String, username: String, password: String) = onMain {
-        val host = siteToHost(site) ?: run { formError("Not a site"); return@onMain }
-        if (password.isEmpty()) { formError("Password needed"); return@onMain }
+    /**
+     * Locked Add: into the main vault's inbox plus this computer's quick
+     * store. One user check. A locked Edit names the login it changes by its
+     * username before (`editOf`). On a member the save also goes to its owner:
+     * at once into the shared folder (an account here), or at the next scan (a phone's way).
+     */
+    override fun saveLocked(site: String, username: String, password: String, notes: String) = onMain {
         val form = screen as? Screen.AddLocked
         val edit = form?.edit == true
+        val host = (if (edit) form?.site else null)?.let { siteToHost(it) } ?: siteToHost(site) ?: run { formError("Not a site"); return@onMain }
+        if (password.isEmpty()) { formError("Password needed"); return@onMain }
+        if (edit && form != null && username == form.username && password == form.password && notes == form.notes) { formError("Nothing changed"); return@onMain }
         val id = begin()
+        val fm = folderMember
         approve("Save $host", id) {
             try {
-                quick.saveLocked(host, username, password, if (edit) form?.totp else null)
-                val note = if (edit) "Saved. Approve it at next unlock." else "Saved. Joins the vault at next unlock."
+                quick.saveLocked(host, username, password, if (edit) form?.totp else null, notes, if (edit) form?.username else null)
+                val m = try { vaults.membership() } catch (e: Exception) { null }
+                val note = when {
+                    m != null && m.owner != null -> {
+                        try { fm?.deliver() } catch (e: Exception) { warn("share deliver", e) }
+                        "Saved. ${m.from} gets it at their next unlock."
+                    }
+                    m != null -> "Saved. Scan ${m.from}'s code to send it."
+                    edit -> "Saved. Approve it at next unlock."
+                    else -> "Saved. Joins the vault at next unlock."
+                }
                 onMain {
                     if (form?.fromBrowser == true) answerBrowser(true)
                     if (id == flow) { stack.clear(); show(Screen.Home(note = note)) }

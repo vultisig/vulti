@@ -449,10 +449,11 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * and removed last ([leave]), so a cut-short write never leaves a
      * published vault that looks like the device's own.
      */
-    fun acceptShare(pkg: SharePackage, quick: ByteArray, ownKey: ByteArray) = synchronized(files) {
+    fun acceptShare(pkg: SharePackage, quick: ByteArray, ownKey: ByteArray, owner: Long? = null) = synchronized(files) {
         if (hasOwnVault()) throw ProtocolException("own vault")
+        // [owner]: a desktop account's owner, pinned at Use and kept from then on.
         files.saveMembership(Membership(pkg.member, pkg.from, pkg.seq.toLong(), ownKey,
-            pkg.roster.mapKeys { it.key.toInt() }, vaultMark(pkg.vault)).toBytes())
+            pkg.roster.mapKeys { it.key.toInt() }, vaultMark(pkg.vault), owner ?: membership()?.owner).toBytes())
         files.saveMain(pkg.vault)
         files.saveQuick(quick)
     }

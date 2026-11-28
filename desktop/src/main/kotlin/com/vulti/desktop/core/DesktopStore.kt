@@ -6,6 +6,7 @@
 //   main.vault    the main vault's public Vault.toBytes() (absent: no main vault)
 //   quick.bin     the main vault's quick store (opaque ciphertext)
 //   inbox/<id>    locked saves for the main vault, until its next unlock
+//   member.json   a member's membership (APP-PROTOCOL.md "Sharing"; absent: not a member)
 //   blobs/<id>    encrypted files of every vault, by blob id
 //
 // No file lists the vaults, and no name or tag is written anywhere else. What
@@ -30,6 +31,7 @@ class DesktopStore(val dir: Path) : DeviceStore {
     private val slots = dir.resolve("slots")
     private val mainFile = dir.resolve("main.vault")
     private val quickFile = dir.resolve("quick.bin")
+    private val memberFile = dir.resolve("member.json")
     private val inboxDir = dir.resolve("inbox")
     private val blobsDir = dir.resolve("blobs")
 
@@ -124,6 +126,9 @@ class DesktopStore(val dir: Path) : DeviceStore {
         put(quickFile, bytes)
         levelLocked()
     }
+
+    @Synchronized override fun loadMembership(): ByteArray? = read(memberFile)
+    @Synchronized override fun saveMembership(bytes: ByteArray?) = put(memberFile, bytes)
 
     @Synchronized override fun inbox(): Map<String, ByteArray> = files(inboxDir).associate { it.name to Files.readAllBytes(it) }
 

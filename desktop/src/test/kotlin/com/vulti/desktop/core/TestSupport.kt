@@ -58,6 +58,8 @@ class SoftwareIdentity : IdentityKeyProvider {
 class WindowKey(private val windowMs: Long) : DeviceKeyProvider {
     private val pair = newPair()
     @Volatile var authorizedUntil = 0L
+    /** The public half (X9.63): what a share package is sealed to. */
+    val publicKey: ByteArray = x963(pair.public as ECPublicKey)
     fun authenticate() { authorizedUntil = System.currentTimeMillis() + windowMs }
     override fun ecdh(peerPublicKey: ByteArray): ByteArray {
         if (System.currentTimeMillis() > authorizedUntil) throw VultiException.DeviceKey("user not authenticated")
@@ -86,6 +88,9 @@ class MemoryStore : DeviceStore {
     override fun saveMain(vault: ByteArray?) { main = vault }
     override fun loadQuick() = quick
     @Synchronized override fun saveQuick(bytes: ByteArray?) { quick = bytes }
+    private var membership: ByteArray? = null
+    @Synchronized override fun loadMembership() = membership
+    @Synchronized override fun saveMembership(bytes: ByteArray?) { membership = bytes }
     @Synchronized override fun inbox(): Map<String, ByteArray> = items.toMap()
     @Synchronized override fun addInbox(item: ByteArray) { items["item${next++}"] = item }
     @Synchronized override fun removeInbox(id: String) { items.remove(id) }
@@ -124,17 +129,35 @@ class Phone(val name: String, net: LocalNet) {
     val engine: Engine
     @Volatile var vault: VaultSession? = null
     @Volatile var link: Link? = null
+    /** Share host: who it was asked about ("Share with <name>?"). */
+    val shareAsks = LinkedBlockingQueue<String>()
+    /** Share guest: how many times it was asked "Get shared logins?". */
+    @Volatile var shareApprovals = 0
 
     init {
         vaults.ensureSlots()
+        lateinit var self: Engine
         engine = Engine(identity, vaults, net.finder, net.advertiser(), name, object : EngineListener {
+            // As the Android app: the approval when the package arrives.
+            override fun onShareAsk(name: String) { shareAsks.put(name) }
+            override fun onShareApproval() { shareApprovals++; approve(); self.approveShare(true) }
             override fun onQr(qr: String) { qrs.put(qr) }
             override fun onAddQr(step: Int, qr: String) { addQrs.put(step to qr) }
             override fun onRenaming(newName: String) { renaming = newName }
             override fun onAdding(hostName: String) { adding = true }
             override fun onUnlocking(peerName: String) { unlockingWith = peerName }
-        }, fast)
+        }, fast, quick = quick, deviceKey = { key.publicKey })
+        self = engine
     }
+
+    /** Show share code on the unlocked phone; the code arrives in [qrs], the question in [shareAsks]. */
+    fun hostShare() = async { it.hostShare(vault!!) }
+    /** A scanned share code (no approval before: the engine asks when the package arrives). */
+    fun joinShare(qr: String) = async { it.joinShare(qr) }
+    /** Get on the locked home: one approval, one lookup. */
+    fun get(site: String) = run { approve(); quick.find(site) }
+    /** Add on the locked home. */
+    fun addLocked(site: String, username: String, password: String) = run { approve(); quick.saveLocked(site, username, password) }
 
     fun approve() { key.authenticate(); quick.approved() }
 
@@ -180,8 +203,9 @@ fun eventually(timeoutMs: Long = 15_000, cond: () -> Boolean): Boolean {
 
 /** A desktop: the real model on a development platform in a temporary folder. */
 class Desk(net: LocalNet, val name: String = "Test PC", val dir: Path = Files.createTempDirectory("vd"),
-           browser: Boolean = false, val now: java.util.concurrent.atomic.AtomicLong = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())) {
-    val platform = DevPlatform(dir, devName = name)
+           browser: Boolean = false, val now: java.util.concurrent.atomic.AtomicLong = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis()),
+           sharedDir: Path? = null, accounts: com.vulti.desktop.platform.Accounts? = null) {
+    val platform = if (accounts != null) DevPlatform(dir, sharedDir, name, accounts) else DevPlatform(dir, sharedDir, devName = name)
     val model = DesktopModel(platform, ModelConfig(
         finder = net.finder, advertiser = { net.advertiser() }, engine = fast,
         browserBridge = browser, registerBrowsers = false, firstContentsMs = 1_000, clipboardClearMs = 300,
@@ -201,4 +225,35 @@ class Desk(net: LocalNet, val name: String = "Test PC", val dir: Path = Files.cr
         await(what, timeoutMs) { val s = it.screen; s is S && ok(s) }.screen as S
 
     fun close() { model.close(); platform.deviceKey.revoke() }
+}
+
+/**
+ * Other accounts on one computer, in one test process: every file in the
+ * shared folder is really this process's, so who made each one is kept here
+ * (apple/Harness/ShareTest.swift's TestOwners). A test sets the owner of a
+ * file it plants with [set].
+ */
+class TestOwners {
+    private val table = ConcurrentHashMap<Path, Long>()
+    fun set(p: Path, uid: Long) { table[p.toAbsolutePath().normalize()] = uid }
+    fun of(p: Path): Long? = table[p.toAbsolutePath().normalize()]
+
+    /** Account [uid], named by [names] (the system's full names). */
+    fun account(uid: Long, names: Map<Long, String>): com.vulti.desktop.platform.Accounts = object : com.vulti.desktop.platform.Accounts {
+        private val real = com.vulti.desktop.platform.dev.PosixAccounts()
+        override val currentUid = uid
+        override fun name(uid: Long) = names[uid]
+        override fun ownerOf(path: Path): Long? = if (Files.exists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) of(path) ?: real.ownerOf(path) else null
+        override fun makeSharedDir(path: Path) {
+            if (Files.isDirectory(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return
+            path.parent?.let { if (!Files.exists(it, java.nio.file.LinkOption.NOFOLLOW_LINKS)) makeSharedDir(it) }
+            Files.createDirectory(path)
+            Files.setPosixFilePermissions(path, java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxrwx"))
+            set(path, uid)
+        }
+        override fun makeSharedFile(path: Path, data: ByteArray) {
+            real.makeSharedFile(path, data)
+            set(path, uid)
+        }
+    }
 }

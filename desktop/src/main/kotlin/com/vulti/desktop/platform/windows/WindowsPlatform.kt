@@ -75,7 +75,7 @@ class WindowsPlatform : Platform {
 
     override val identityKey: IdentityKeyProvider = LazyIdentityKey { WindowsKeys.identity(secrets) }
 
-    override val accounts: Accounts = WindowsAccounts()
+    override val accounts: Accounts = WindowsAccounts(sharedDir)
 
     override fun onSessionLock(onLock: () -> Unit): AutoCloseable = WindowsSessionWatcher {
         // Close the key window first, whatever the app does next.

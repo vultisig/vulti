@@ -59,6 +59,37 @@ class WindowsPureTest {
         assertFailsWith<IllegalArgumentException> { WinSddl.file("WD)(A;;FA;;;WD") }
     }
 
+    @Test fun creatorDeleteChildDependsOnDepth() {
+        val owner = "S-1-5-21-1-2-3-1001"
+        val root = java.nio.file.Paths.get("/pub/Vulti")
+        fun deletes(rel: String) = WinSddl.creatorDeletesChildren(root, if (rel.isEmpty()) root else root.resolve(rel))
+        assertFalse(deletes(""))
+        assertFalse(deletes("people"))
+        assertFalse(deletes("shares"))
+        assertFalse(deletes("inbox"))
+        assertTrue(deletes("inbox/mark1"))
+        assertTrue(deletes("shares/1002"))
+        assertTrue(deletes("x/../inbox/mark1"))
+        assertFalse(deletes("inbox/../people"))
+        assertTrue(WinSddl.creatorDeletesChildren(null, root))
+
+        // Creator of inbox/<mark>/: full control (FA includes FILE_DELETE_CHILD 0x40).
+        val managed = WinSddl.folder(owner, creatorDeletesChildren = true)
+        assertTrue(managed.contains("(A;;FA;;;$owner)"))
+        // Creator of people/: no delete-child, no full control, but may delete or re-ACL the folder itself.
+        val kept = WinSddl.folder(owner, creatorDeletesChildren = false)
+        assertFalse(kept.contains("(A;;FA;;;$owner)"))
+        assertTrue(kept.contains("(A;;0x%x;;;$owner)".format(WinSddl.CREATOR_KEEP_RIGHTS)))
+        assertEquals(0, WinSddl.CREATOR_KEEP_RIGHTS and 0x40)
+        assertEquals(0x10000, WinSddl.CREATOR_KEEP_RIGHTS and 0x10000)
+        assertEquals(0x40000, WinSddl.CREATOR_KEEP_RIGHTS and 0x40000)
+        // Other accounts never get delete-child in either.
+        for (d in listOf(managed, kept)) {
+            assertTrue(d.contains("(A;;0x1200af;;;BU)"))
+            assertTrue(d.contains("(A;OICIIO;FA;;;CO)"), "each file's creator can delete its own file")
+        }
+    }
+
     @Test fun lockMessages() {
         assertTrue(WinLockEvents.shouldLock(WinLockEvents.WM_WTSSESSION_CHANGE, WinLockEvents.WTS_SESSION_LOCK.toLong()))
         assertTrue(WinLockEvents.shouldLock(WinLockEvents.WM_WTSSESSION_CHANGE, WinLockEvents.WTS_CONSOLE_DISCONNECT.toLong()))
