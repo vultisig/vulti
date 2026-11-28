@@ -1545,6 +1545,44 @@ private fun pendingChanges(p: PendingSave, current: Entry?): List<String> {
 
 // ---------------------------------------------------------------- settings
 
+/**
+ * Browsers and apps: says whether Vulti is the autofill service and opens
+ * Android's picker for it (the same row as the Mac's Safari row).
+ */
+@Composable
+private fun AutofillRow() {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(autofillIsVulti(context)) }
+    // Back from the picker: read it again.
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) on = autofillIsVulti(context)
+        }
+        owner.lifecycle.addObserver(o)
+        onDispose { owner.lifecycle.removeObserver(o) }
+    }
+    ListItem(
+        headlineContent = { Text("Browsers and apps") },
+        supportingContent = {
+            Text(if (on) "On. In Chrome or Brave, also choose Autofill using another service."
+                 else "Tap to choose Vulti as the autofill service.")
+        },
+        trailingContent = { HelpButton(HelpTopic.Autofill) },
+        modifier = Modifier.clickable {
+            val intent = android.content.Intent(android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
+                android.net.Uri.parse("package:${context.packageName}"))
+            // Already the service: the picker refuses, so open the general page.
+            try { context.startActivity(intent) } catch (e: android.content.ActivityNotFoundException) {
+                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS))
+            }
+        }.padding(horizontal = 8.dp),
+    )
+}
+
+private fun autofillIsVulti(context: android.content.Context): Boolean =
+    context.getSystemService(android.view.autofill.AutofillManager::class.java)?.hasEnabledAutofillServices() == true
+
 @Composable
 private fun SettingsScreen(state: UiState, a: Actions) {
     var deleting by remember { mutableStateOf(state.openDialog == "delete-vault") }
@@ -1560,12 +1598,7 @@ private fun SettingsScreen(state: UiState, a: Actions) {
                 )
             }
             SectionHeader("AutoFill")
-            ListItem(
-                headlineContent = { Text("Fill in Chrome and apps") },
-                supportingContent = { Text("Choose Vulti as the autofill service in Settings.") },
-                trailingContent = { HelpButton(HelpTopic.Autofill) },
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
+            AutofillRow()
             SectionHeader("This vault")
             ListItem(
                 headlineContent = { Text("Name") },
