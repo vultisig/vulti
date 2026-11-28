@@ -1065,6 +1065,13 @@ fun runAll() {
     check(b.quick.isDirty, "after the approval window a change leaves the quick store dirty (rebuilt at next approval/unlock)")
     b.biometrics()
     check(b.quick.rebuildIfApproved() && !b.quick.isDirty, "the next approval rebuilds it")
+    // Changing only a login's notes also rebuilds it, so a locked Edit starts from the notes it has.
+    b.biometrics()
+    b.vault!!.edit(b.entries().first { it.host == "after.example" }, "after.example", "d", "e", "gate 12", true, null)
+    check(eventually { b.entries().any { it.host == "after.example" && it.notes == "gate 12" } && !b.quick.isDirty },
+        "a notes-only change is rebuilt into the quick store")
+    b.biometrics()
+    check(b.quick.lookup("after.example").map { it.notes } == listOf("gate 12"), "Get shows the changed notes, for a locked Edit to start from")
     // Guest locks -> bye -> host not linked, still unlocked.
     b.lock()
     check(eventually { !a.link!!.linked } && a.link!!.endReason == "bye received", "guest locks: host shows Not linked (${a.link!!.endReason})")
