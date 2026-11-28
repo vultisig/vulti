@@ -1393,7 +1393,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_file_blob_id() and 0xFFFF) != 50096) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_generate_password() and 0xFFFF) != 61152) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_generate_password() and 0xFFFF) != 1495) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_is_file_blob_id() and 0xFFFF) != 55516) {
@@ -9267,7 +9267,7 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
 
         /**
-         * A new random password. `words` must be 2 to 4.
+         * A new random password. `words` must be 2 to 5.
          */
     @Throws(VultiException::class) fun `generatePassword`(`style`: PasswordStyle): kotlin.String {
             return FfiConverterString.lift(

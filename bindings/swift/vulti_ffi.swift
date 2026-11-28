@@ -6238,7 +6238,7 @@ public func fileBlobId(blob: Data) -> String  {
 })
 }
 /**
- * A new random password. `words` must be 2 to 4.
+ * A new random password. `words` must be 2 to 5.
  */
 public func generatePassword(style: PasswordStyle)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
@@ -6562,7 +6562,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_file_blob_id() != 50096) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_generate_password() != 61152) {
+    if (uniffi_vulti_ffi_checksum_func_generate_password() != 1495) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_is_file_blob_id() != 55516) {

@@ -255,13 +255,13 @@ data class AccountRow(val uid: Long, val name: String)
 data class DeviceRow(val id: Int, val name: String, val syncedAtMs: Long?, val isThis: Boolean)
 
 /**
- * Generate password's options, kept for the next form: [words] (2 to 4),
+ * Generate password's options, kept for the next form: [words] (2 to 5),
  * **Numbers** ([digits]) and **Special character** ([special]). Shown under
  * the password once Generate was used, each change making a new password;
  * with the line [strengthLine].
  */
 data class GenStyle(val words: Int = 3, val digits: Boolean = true, val special: Boolean = true) {
-    val style: uniffi.vulti_ffi.PasswordStyle get() = uniffi.vulti_ffi.PasswordStyle(words.coerceIn(2, 4).toUByte(), digits, special)
+    val style: uniffi.vulti_ffi.PasswordStyle get() = uniffi.vulti_ffi.PasswordStyle(words.coerceIn(2, 5).toUByte(), digits, special)
     /** About how many bits of strength. */
     val bits: Int get() = uniffi.vulti_ffi.passwordBits(style).toInt()
     val strengthLine: String get() = uniffi.vulti_ffi.passwordStrength(style) + " Turn off what a site does not allow; add a word to make up for it."

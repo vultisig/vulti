@@ -21,9 +21,9 @@ const WORDS: &str = include_str!("words/bip39-english.txt");
 /// The special character is one of these: accepted by nearly every site
 /// that asks for one, and on the first screen of a phone's symbol keyboard.
 pub const SPECIALS: &[u8] = b"!@#$%&*?";
-/// For now the form offers 2 to 4 words.
+/// For now the form offers 2 to 5 words.
 pub const MIN_WORDS: u8 = 2;
-pub const MAX_WORDS: u8 = 4;
+pub const MAX_WORDS: u8 = 5;
 pub const DEFAULT_WORDS: u8 = 3;
 
 /// What a generated password is made of.
@@ -237,7 +237,7 @@ mod tests {
         let p = generate_password(PasswordStyle { words: 3, digits: true, special: false }, &mut OsRng).unwrap();
         assert!(p.as_bytes()[p.len() - 3..].iter().all(u8::is_ascii_digit) && p.bytes().all(|c| c.is_ascii_alphanumeric()));
         assert!(generate_password(PasswordStyle { words: 1, digits: true, special: true }, &mut OsRng).is_err());
-        assert!(generate_password(PasswordStyle { words: 5, digits: true, special: true }, &mut OsRng).is_err());
+        assert!(generate_password(PasswordStyle { words: 6, digits: true, special: true }, &mut OsRng).is_err());
         assert_eq!(password_bits(PasswordStyle::default()), 45);
         assert_eq!(password_bits(PasswordStyle { words: 4, digits: false, special: false }), 44);
     }

@@ -394,7 +394,7 @@ struct EntryForm: View {
                         .help("Generate password")
                 }
                 if generated {
-                    Stepper("\(genWords) words", value: $genWords, in: 2...4)
+                    Stepper("\(genWords) words", value: $genWords, in: 2...5)
                         .onChange(of: genWords) { _, _ in generate() }
                     Toggle("Numbers", isOn: $genDigits)
                         .onChange(of: genDigits) { _, _ in generate() }

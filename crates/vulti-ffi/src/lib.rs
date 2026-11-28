@@ -250,7 +250,7 @@ pub fn default_password_style() -> PasswordStyle {
     PasswordStyle { words: d.words, digits: d.digits, special: d.special }
 }
 
-/// A new random password. `words` must be 2 to 4.
+/// A new random password. `words` must be 2 to 5.
 #[uniffi::export]
 pub fn generate_password(style: PasswordStyle) -> Result<String> {
     Ok(vulti_core::genpass::generate_password(style.into(), &mut OsRng)?)

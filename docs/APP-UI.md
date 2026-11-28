@@ -184,7 +184,7 @@ without one the screen is just the Unlock part.
   three capitalised words from the BIP-39 English list (Bitcoin's seed-phrase
   words), three digits and one special character from `!@#$%&*?`, e.g.
   `BridgeOrbitTiger482!` (about 45 bits; each word adds 11). Once
-  used, the options show under the password: the number of words (2 to 4 for now),
+  used, the options show under the password: the number of words (2 to 5 for now),
   **Numbers** and **Special character**, each change making a new password,
   and a strength line from `passwordStrength(style)`: how long guessing it
   takes if a site's password list leaks, for an attacker who knows how

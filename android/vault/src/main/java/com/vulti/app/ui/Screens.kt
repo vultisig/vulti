@@ -2033,7 +2033,7 @@ private fun codeLooksLike(e: Entry, t: Totp): Boolean {
 private fun PasswordGenerator(key: Screen, onPassword: (String) -> Unit) {
     val prefs = LocalContext.current.getSharedPreferences("generator", android.content.Context.MODE_PRIVATE)
     var used by rememberSaveable(key) { mutableStateOf(false) }
-    var words by remember { mutableStateOf(prefs.getInt("words", 3).coerceIn(2, 4)) }
+    var words by remember { mutableStateOf(prefs.getInt("words", 3).coerceIn(2, 5)) }
     var digits by remember { mutableStateOf(prefs.getBoolean("digits", true)) }
     var special by remember { mutableStateOf(prefs.getBoolean("special", true)) }
     val style = PasswordStyle(words.toUByte(), digits, special)
@@ -2046,7 +2046,7 @@ private fun PasswordGenerator(key: Screen, onPassword: (String) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text("$words words", modifier = Modifier.weight(1f))
         TextButton(onClick = { if (words > 2) { words--; make(PasswordStyle(words.toUByte(), digits, special)) } }, enabled = words > 2) { Text("−") }
-        TextButton(onClick = { if (words < 4) { words++; make(PasswordStyle(words.toUByte(), digits, special)) } }, enabled = words < 4) { Text("+") }
+        TextButton(onClick = { if (words < 5) { words++; make(PasswordStyle(words.toUByte(), digits, special)) } }, enabled = words < 5) { Text("+") }
     }
     for ((label, on, set) in listOf<Triple<String, Boolean, (Boolean) -> Unit>>(
         Triple("Numbers", digits) { digits = it; make(PasswordStyle(words.toUByte(), it, special)) },

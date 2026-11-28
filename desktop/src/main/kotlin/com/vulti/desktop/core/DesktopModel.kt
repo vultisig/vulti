@@ -233,7 +233,7 @@ class DesktopModel(
             } catch (e: Exception) {
                 null to "This computer cannot keep a device key"
             }
-            val style = GenStyle(prefs.int("generator.words", 3).coerceIn(2, 4),
+            val style = GenStyle(prefs.int("generator.words", 3).coerceIn(2, 5),
                 prefs.bool("generator.digits", true), prefs.bool("generator.special", true))
             onMain {
                 hasMain = main
@@ -1305,7 +1305,7 @@ class DesktopModel(
 
     /** At once, so the Generate that follows uses it; kept in the settings for the next form. */
     override fun setGenStyle(style: GenStyle) {
-        val st = style.copy(words = style.words.coerceIn(2, 4))
+        val st = style.copy(words = style.words.coerceIn(2, 5))
         genStyle = st
         io.execute {
             prefs.set("generator.words", st.words)
