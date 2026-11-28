@@ -285,6 +285,17 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         ensureSlots()
     }
 
+    /**
+     * Rename, last step (`rename_done`): the vault now lives in the new name's
+     * slot, so its old slot goes. No filler: the new slot took its place, so
+     * the number of slot files is what it was before the rename. Only that
+     * slot: the decoy slot, the main vault's files and the blobs are not named.
+     */
+    fun retire(old: Slot) {
+        old.close()
+        synchronized(files) { files.deleteSlot(old.tag) }
+    }
+
     // ------------------------------------------------------------ main vault
 
     /**

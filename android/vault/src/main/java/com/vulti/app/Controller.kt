@@ -70,7 +70,7 @@ sealed class Screen {
     /** Host: the unlock QR. */
     data class ShowCode(val qr: String) : Screen()
     /** Denied or failed: a cross with one line, and "Done". */
-    data class Result(val ok: Boolean, val line: String) : Screen()
+    data class Result(val ok: Boolean, val line: String, val hint: String? = null) : Screen()
     /** Locked home: Scan and Unlock; Get and Add when this phone has a main vault. */
     data class Home(val found: Found? = null, val notFound: String? = null, val note: String? = null) : Screen()
     data class AddLocked(val site: String = "", val username: String = "", val password: String = "") : Screen()
@@ -228,6 +228,11 @@ class Controller private constructor(context: Context) {
         })
         override fun onFinding(device: String) = show(Screen.Busy("Finding $device"))
         override fun onUnlocking(peerName: String) = show(Screen.Busy("Unlocking with $peerName"))
+        override fun onRenaming(newName: String) {
+            // Like setup, a rename waits for the other phone: it keeps running in the background.
+            runningSetup = true
+            show(Screen.Busy("Renaming vault", "New name: $newName"))
+        }
         override fun onQr(qr: String) = show(Screen.ShowCode(qr))
         override fun onGuestConnected() = show(Screen.Busy("Unlocking"))
     }
@@ -335,6 +340,8 @@ class Controller private constructor(context: Context) {
                         adopt(outcome)
                         if (!foreground) lock() // finished after the app went to the background
                     }
+                    // The phone stays locked. The new name is on this screen only, until Done or the background.
+                    is Outcome.Renamed -> { stack.clear(); show(Screen.Result(true, "Renamed", "Unlock with ${outcome.newName} from now on")) }
                     is Outcome.Denied -> show(Screen.Result(false, "Denied"))
                     is Outcome.Cancelled -> home()
                     is Outcome.Failed -> show(Screen.Result(false, failureLine(outcome.reason, setup)))
@@ -348,6 +355,7 @@ class Controller private constructor(context: Context) {
     fun failureLine(reason: String, setup: Boolean): String = when (reason) {
         "no hub found" -> if (!onWifi()) NO_WIFI else if (setup) "Mac not found. Same Wi-Fi? Vulti open?" else "Not found. Same Wi-Fi? Vulti open?"
         "no vault" -> "No vault on this phone"
+        "name in use", "not a vault name" -> "Not renamed"
         "unknown device" -> "Not one of this vault's devices"
         "challenge does not match this vault" -> "A different vault"
         "hub did not answer" -> "No answer"

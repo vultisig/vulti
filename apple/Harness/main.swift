@@ -650,6 +650,81 @@ do {
     _ = count
 }
 
+print("-- rename: the Mac hosts, both phones scan")
+/// What `guest` does after scanning a rename QR; returns the new name.
+func scanRename(_ d: Device, _ qr: String, _ loc: HostLocator) async throws -> String {
+    let scanned = try splitQr(text: qr)
+    guard let stored = try d.find(scanned.vaultName).vault else { throw VaultNameError.missing }
+    let rename = UnlockGuest.Rename(store: d.store, slot: { try d.slot($0) }, renaming: { _ in })
+    let answer = try await UnlockGuest.answer(qr: scanned.qr, identity: d.identity, stored: stored, name: d.name,
+                                              locator: loc, approve: { _ in true }, rename: rename)
+    guard case .renamed(let new) = answer else { throw ProtocolError.unexpected("unlocked") }
+    return new
+}
+/// The Mac renames the vault it opened as `typed` to `new`; `phones` scan in order.
+func rename(typed: String, to new: String, phones: [Device]) async throws {
+    let server = try HostServer(bonjourName: nil, loopbackOnly: true)
+    let p = try await server.start()
+    defer { server.stop() }
+    let loc = FixedHosts(hosts: [("mac", ep(p))])
+    let stored = try mac.find(typed).vault!
+    let qrs = [UInt8(1): OneShot<String>(), 2: OneShot<String>()]
+    let newSlot = try mac.slot(new)
+    let host = Task { try await RenameHost.run(server: server, identity: mac.identity, stored: stored, store: mac.store,
+                                               newName: new, newSlot: newSlot, name: mac.name,
+                                               showQR: { n, q in qrs[n]!.resolve(q) }) }
+    var guests: [Task<String, Error>] = []
+    for (i, d) in phones.enumerated() {
+        let qr = try await withTimeout(10) { try await qrs[UInt8(i + 1)]!.wait() }
+        guests.append(Task { try await scanRename(d, qr, loc) })
+        // The next QR only appears once this phone is ready.
+        if i + 1 < phones.count { _ = try await withTimeout(10) { try await qrs[UInt8(i + 2)]!.wait() } }
+    }
+    if phones.count < 2 {
+        // The second phone never scans: the user cancels on the Mac.
+        try await Task.sleep(nanoseconds: 300_000_000)
+        host.cancel(); server.stop()
+        _ = try? await host.value
+        for g in guests { _ = try? await withTimeout(10) { try await g.value } }
+        throw ProtocolError.cancelled
+    }
+    try await withTimeout(20) { try await host.value }
+    for g in guests { check(try await withTimeout(10) { try await g.value } == (try normalizeVaultName(name: new)), "a phone reports the new name") }
+}
+do {
+    try mac.reload(); try phone.reload(); try android.reload()
+    let logBefore = try mac.stored.log.toBytes()
+    let counts = [mac, phone, android].map(\.slotFiles.count)
+    // Cancelled after one phone: nothing changes anywhere.
+    do { try await rename(typed: "main", to: "half", phones: [phone]); check(false, "a cancelled rename must fail") } catch {
+        check(try mac.load("main") != nil && phone.load("main") != nil && mac.load("half") == nil && phone.load("half") == nil
+              && [mac, phone, android].map(\.slotFiles.count) == counts, "a rename cancelled before the second phone changes nothing")
+    }
+    // The same phone twice is refused.
+    do { try await rename(typed: "main", to: "twice", phones: [phone, phone]); check(false, "the same phone twice must fail") } catch {
+        check(try phone.load("main") != nil && phone.load("twice") == nil, "the second scan must be the other phone")
+    }
+    try await rename(typed: "main", to: " New Name ", phones: [phone, android])
+    let moved = try [mac, phone, android].map { try $0.load("new name") }
+    check(try moved.allSatisfy { $0 != nil } && moved[0]!.log.toBytes() == logBefore
+          && moved.map { $0!.deviceId } == [1, 2, 3], "all three devices hold the vault under the new name, unchanged")
+    check(try [mac, phone, android].allSatisfy { try $0.find("main").vault?.isDecoy == true },
+          "the old name now opens the decoy vault on all three")
+    check([mac, phone, android].map(\.slotFiles.count) == counts, "the number of slots is unchanged on each")
+    check(mac.store.isMain(moved[0]!.vault) && mac.store.hasMain, "it is still the main vault for Get and Add")
+    let rn = try await unlock(host: mac, guest: phone, vault: "new name")
+    check(await settled(rn) && !rn.host.session.stored.isDecoy, "it unlocks under the new name")
+    rn.lock()
+    // Rename pressed in the decoy vault: the same steps, and nothing moves.
+    try await rename(typed: "some wrong name", to: "other", phones: [android, phone])
+    check(try mac.load("other") == nil && phone.load("other") == nil && mac.load("new name") != nil
+          && phone.load("new name") != nil && [mac, phone, android].map(\.slotFiles.count) == counts,
+          "a rename from the decoy vault runs the same and changes nothing")
+    // Back, so the rest of this run keeps its name.
+    try await rename(typed: "new name", to: "main", phones: [android, phone])
+    check(try mac.load("main") != nil && android.load("main") != nil && mac.load("new name") == nil, "and it can be renamed back")
+}
+
 print("-- a second vault, blind")
 try mac.reload(); try phone.reload(); try android.reload()
 let slotsBefore = (mac.slotFiles, phone.slotFiles)

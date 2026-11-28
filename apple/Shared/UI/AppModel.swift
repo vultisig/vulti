@@ -70,6 +70,8 @@ final class AppModel: ObservableObject {
         case approve(name: String)
         /// A cross with one line saying why, and Done.
         case failed(String)
+        /// A tick with a title and one line, and Done (after a rename).
+        case finished(title: String, hint: String)
         case locked
         case unlocked
     }
@@ -396,14 +398,30 @@ final class AppModel: ObservableObject {
         let hostId = try UnlockGuest.host(of: qr, stored: stored)
         let hostName = stored.names[hostId] ?? DeviceNames.fallback(hostId)
         show(.working(title: "Finding \(hostName)", hint: nil, done: false), id)
+        // The Mac may be renaming the vault instead of unlocking it.
+        guard let key = quickKey else { throw StorageError(message: "No device key") }
+        let store = self.store
+        let rename = UnlockGuest.Rename(
+            store: store,
+            slot: { try store.slot(name: $0, key: key.provider(grant)) },
+            renaming: { new in
+                Task { @MainActor in self.show(.working(title: "Renaming vault", hint: "New name: \(new)", done: false), id) }
+            })
         // The user approved this unlock right after the scan; no second question.
-        let outcome = try await UnlockGuest.run(qr: qr, identity: identity, stored: stored, name: platform.deviceName,
-                                                locator: BonjourHosts(), approve: { host in
+        let answer = try await UnlockGuest.answer(qr: qr, identity: identity, stored: stored, name: platform.deviceName,
+                                                  locator: BonjourHosts(), approve: { host in
             await MainActor.run { self.show(.approve(name: host), id) }
             try Task.checkCancellation()
             return true
-        })
-        try await enterUnlocked(stored, outcome.unlocked, outcome: outcome, grant: grant, id)
+        }, rename: rename)
+        switch answer {
+        case .unlocked(let outcome):
+            try await enterUnlocked(stored, outcome.unlocked, outcome: outcome, grant: grant, id)
+        case .renamed(let new):
+            grant.invalidate()
+            if id == flow { task = nil }
+            show(.finished(title: "Renamed", hint: "Unlock with \(new) from now on"), id)
+        }
     }
 
     private func enterUnlocked(_ stored: StoredVault, _ unlocked: UnlockedVault, outcome: UnlockOutcome?,
@@ -502,7 +520,7 @@ final class AppModel: ObservableObject {
     func backgrounded() {
         if device != nil { lock() }
         switch screen {
-        case .scanning, .hosting, .approve, .working, .setupQR, .failed, .vaultName, .noSuchVault: done()
+        case .scanning, .hosting, .approve, .working, .setupQR, .failed, .finished, .vaultName, .noSuchVault: done()
         default: break
         }
     }
@@ -764,6 +782,57 @@ final class AppModel: ObservableObject {
         Task {
             do { try await device.setDecoy(e.id, on) } catch { self.error = FailureText.describe(error) }
         }
+    }
+
+    // MARK: rename
+
+    /// Mac, unlocked: Rename vault. Both phones scan in turn, as in setup,
+    /// then all three devices move the vault to the new name. The Mac locks
+    /// when it is done. False if `typed` is not a name.
+    @discardableResult func renameVault(_ typed: String) -> Bool {
+        guard isMac, let identity, let stored, let key = quickKey, device != nil,
+              let newName = try? normalizeVaultName(name: typed) else { return false }
+        let id = begin()
+        let store = self.store
+        let deviceName = platform.deviceName
+        let auth = self.auth
+        screen = .working(title: "", hint: nil, done: false)
+        task = Task {
+            var grant: AuthGrant?
+            do {
+                let g = try await auth.authenticate(reason: "Rename vault")
+                grant = g
+                let newSlot = try await Task.detached { try store.slot(name: newName, key: key.provider(g)) }.value
+                g.invalidate()
+                let server = try HostServer(bonjourName: deviceName)
+                self.server = server
+                _ = try await server.start()
+                try await RenameHost.run(
+                    server: server, identity: identity, stored: stored, store: store,
+                    newName: newName, newSlot: newSlot, name: deviceName,
+                    showQR: { phone, qr in
+                        Task { @MainActor in self.show(.setupQR(slot: phone + 1, qr: qr), id) }
+                    },
+                    committing: {
+                        Task { @MainActor in self.show(.working(title: "Renaming vault", hint: nil, done: false), id) }
+                    })
+                guard id == self.flow else { return }
+                // The vault is under its new name now: lock, and say so.
+                self.lock()
+                self.screen = .finished(title: "Renamed", hint: "Unlock with \(newName) from now on")
+            } catch {
+                grant?.invalidate()
+                // Back to the vault list with a line saying why.
+                if id == self.flow {
+                    self.stopFlow()
+                    self.screen = self.resting
+                    if !(error is AuthCancelled || error is CancellationError || (error as? ProtocolError) == .cancelled) {
+                        self.error = FailureText.describe(error)
+                    }
+                }
+            }
+        }
+        return true
     }
 
     // MARK: settings

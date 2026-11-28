@@ -73,6 +73,38 @@ enum UnlockGuest {
     static func run(qr: String, identity: IdentityKeyProvider, stored: StoredVault, name: String,
                     locator: HostLocator,
                     approve: @escaping @Sendable (_ hostName: String) async throws -> Bool) async throws -> UnlockOutcome {
+        guard case .unlocked(let outcome) = try await answer(qr: qr, identity: identity, stored: stored, name: name,
+                                                             locator: locator, approve: approve, rename: nil) else {
+            throw ProtocolError.unexpected("rename")
+        }
+        return outcome
+    }
+
+    /// What a scan of an unlock QR ended in.
+    enum Answer {
+        case unlocked(UnlockOutcome)
+        /// The Mac renamed the vault; this is the new name.
+        case renamed(String)
+    }
+
+    /// What this device needs to take part in a rename
+    /// (docs/APP-PROTOCOL.md "Renaming the vault").
+    struct Rename: Sendable {
+        let store: VaultStore
+        /// The slot for the new name; one key operation under the scan's
+        /// user check.
+        let slot: @Sendable (_ newName: String) throws -> VaultSlot
+        /// "Renaming vault", with the new name, while the Mac waits for
+        /// the other phone.
+        let renaming: @Sendable (_ newName: String) -> Void
+    }
+
+    /// `run`, for a QR that may be the Mac's unlock or its rename: the first
+    /// message says which.
+    static func answer(qr: String, identity: IdentityKeyProvider, stored: StoredVault, name: String,
+                       locator: HostLocator,
+                       approve: @escaping @Sendable (_ hostName: String) async throws -> Bool,
+                       rename: Rename?) async throws -> Answer {
         let hostId = try host(of: qr, stored: stored)
         let info = try readOffer(qr: qr)
         let responder = try SessionResponder(qr: qr, identity: identity, allowedPeers: stored.peers(except: stored.deviceId))
@@ -81,10 +113,26 @@ enum UnlockGuest {
                                                  complete: { try responder.complete(finishMessage: $0) })
         do {
             guard ch.session.peerIdentity() == info.identity else { throw ProtocolError.mismatch("host identity") }
-            let request = try await ch.next("unlock_request")
+            let request = try await ch.next { $0.t == "unlock_request" || $0.t == "rename_request" }
             let challenge = try request.bytes("challenge")
             // 2. Must be our own vault's challenge.
             guard challenge == (try stored.vault.unlockChallenge()) else { throw UnlockError.wrongVault }
+            if request.t == "rename_request" {
+                guard let rename else { throw ProtocolError.unexpected("rename") }
+                let newName = try normalizeVaultName(name: try request.string("name"))
+                let newSlot = try rename.slot(newName)
+                rename.renaming(newName)
+                try ch.send(["t": "rename_ready"])
+                // Nothing is written before the Mac has both phones.
+                _ = try await ch.next("rename_commit")
+                try rename.store.copy(stored, to: newSlot)
+                try ch.send(["t": "renamed"])
+                // Without `rename_done` both names keep opening the vault.
+                _ = try await ch.next("rename_done")
+                rename.store.dropOld(stored, movedTo: newSlot)
+                ch.close()
+                return .renamed(newName)
+            }
             let hostName = DeviceNames.clean(request["name"] as? String) ?? DeviceNames.fallback(hostId)
             let ok = try await withThrowingTaskGroup(of: Bool.self) { g in
                 g.addTask { try await approve(hostName) }
@@ -104,10 +152,60 @@ enum UnlockGuest {
             // 4-5. The host's partial; unlock here too.
             let theirs = try await ch.next("partial").bytes("partial")
             let unlocked = try stored.vault.unlock(publicShares: try stored.share.publicShares(), partials: [mine, theirs])
-            return UnlockOutcome(unlocked: unlocked, channel: ch, peerId: hostId, peerName: hostName)
+            return .unlocked(UnlockOutcome(unlocked: unlocked, channel: ch, peerId: hostId, peerName: hostName))
         } catch {
             if case ProtocolError.denied = error { throw error }
             ch.fail((error as? LocalizedError)?.errorDescription ?? "\(error)")
+            throw error
+        }
+    }
+}
+
+/// The Mac's side of a rename (docs/APP-PROTOCOL.md "Renaming the vault"):
+/// both phones scan in turn, then all three move the vault to the new
+/// name's slot together.
+enum RenameHost {
+    /// `stored` is the unlocked vault, `newSlot` the slot for `newName` on
+    /// this Mac. `showQR` gets the QR for phone 1, then for phone 2.
+    static func run(server: HostServer, identity: IdentityKeyProvider, stored: StoredVault, store: VaultStore,
+                    newName: String, newSlot: VaultSlot, name: String,
+                    showQR: (_ phone: UInt8, _ qr: String) -> Void,
+                    committing: () -> Void = {}) async throws {
+        let newName = try normalizeVaultName(name: newName)
+        var channels: [SecureChannel] = []
+        do {
+            let challenge = try stored.vault.unlockChallenge()
+            for phone: UInt8 in [1, 2] {
+                let offer = try server.offer(.unlock, identity: identity, allowedPeers: stored.peers(except: stored.deviceId))
+                showQR(phone, try qrWithVault(qr: offer.qr, vaultName: stored.name))
+                let ch: SecureChannel
+                do {
+                    ch = try await withThrowingTaskGroup(of: SecureChannel.self) { g in
+                        g.addTask { try await offer.accept() }
+                        // A first phone that drops while the second is awaited ends the rename.
+                        for waiting in channels { g.addTask { _ = try await waiting.next("never"); throw ProtocolError.closed } }
+                        defer { g.cancelAll() }
+                        return try await g.next()!
+                    }
+                } catch { server.withdraw(offer); throw error }
+                guard !channels.contains(where: { $0.session.peerIdentity() == ch.session.peerIdentity() }) else {
+                    ch.fail("scan with your other phone")
+                    throw ProtocolError.mismatch("same phone twice")
+                }
+                channels.append(ch)
+                try ch.send(["t": "rename_request", "challenge": Wire.b64(challenge), "name": newName, "host": name])
+                _ = try await ch.next("rename_ready")
+            }
+            committing()
+            for ch in channels { try ch.send(["t": "rename_commit"]) }
+            for ch in channels { _ = try await ch.next("renamed") }
+            try store.copy(stored, to: newSlot)
+            for ch in channels { try ch.send(["t": "rename_done"]) }
+            store.dropOld(stored, movedTo: newSlot)
+            channels.forEach { $0.closeSoon() }
+        } catch {
+            let reason = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            channels.forEach { $0.fail(reason) }
             throw error
         }
     }

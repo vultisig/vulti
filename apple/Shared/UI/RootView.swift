@@ -107,6 +107,13 @@ struct RootView: View {
                 Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
             }
             .padding()
+        case .finished(let title, let hint):
+            VStack(spacing: 24) {
+                Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundStyle(.green)
+                Guide(title: title, hint: hint)
+                Primary("Done") { model.done() }
+            }
+            .padding()
         case .failed(let why):
             VStack(spacing: 24) {
                 Image(systemName: "xmark.circle.fill").font(.system(size: 72)).foregroundStyle(.red)

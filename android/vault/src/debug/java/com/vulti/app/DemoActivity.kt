@@ -282,6 +282,8 @@ class DemoActivity : ComponentActivity(), Detached {
                 "finding-phone" -> UiState(Screen.Busy("Finding Sam's MacBook Air"))
                 "paired" -> UiState(Screen.Busy("Paired", "Now scan the Mac with your other phone", done = true))
                 "creating" -> UiState(Screen.Busy("Creating vault"))
+                "renaming" -> UiState(Screen.Busy("Renaming vault", "New name: holiday"))
+                "renamed" -> UiState(Screen.Result(true, "Renamed", "Unlock with holiday from now on"))
                 "unlocking" -> UiState(Screen.Busy("Unlocking with Sam's MacBook Air"))
                 "busy" -> UiState(Screen.Busy())
                 "busy-nowifi" -> UiState(Screen.Busy("Finding Mac"), onWifi = false)

@@ -196,6 +196,15 @@ the same way. Nothing about files is available while locked.
   makes this vault the main vault (replacing any other) and rebuilds the
   quick store from it. Turning it off removes the quick store, so the locked
   home shows only Unlock.
+- **Rename vault** (Mac only): a "New name" field, the warning "Do not
+  forget this name. It is the only way into the vault and cannot be shown or
+  recovered.", and the button "Rename". Then biometrics / device passcode,
+  then the QR with "Scan with phone 1", then "Now scan with phone 2", then a
+  tick: "Renamed / Unlock with <new name> from now on", and the Mac locks.
+  Each phone, after its scan and approval: "Renaming vault / New name:
+  <new name>" with a spinner until both phones have scanned, then the same
+  tick. All three devices are needed; cancelling before the second phone
+  has scanned changes nothing anywhere.
 - **Delete vault** (red, confirm by typing DELETE): removes this
   vault from this device only (its slot; and, if it is the main vault, the
   quick store), together with its decoy vault, and returns to the locked home. The device's identity key

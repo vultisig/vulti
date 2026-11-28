@@ -11,6 +11,8 @@
 //    migration;
 //  - the decoy vault: any other name opens it on host and guest, the real
 //    vault decides what it shows and keeps it up to date on every device;
+//  - rename vault: the test Mac hosts, both phones follow; cancel, the decoy,
+//    the same slot, and a connection lost between `renamed` and `rename_done`;
 //  - quick tier (Get, locked Add, rebuild), pending saves, list sort/search;
 //  - files: blobs asked for and sent in pieces over the link in both
 //    directions, bad blobs dropped, delete, delete vault, list rules.
@@ -171,6 +173,8 @@ class Device(val name: String, net: LocalNet) {
     /** The host's name from "Unlocking with <name>". */
     @Volatile var unlockingWith: String? = null
     @Volatile var finding: String? = null
+    /** The new name from "Renaming vault / New name: <name>". */
+    @Volatile var renaming: String? = null
     @Volatile var qr: String? = null
     val qrs = LinkedBlockingQueue<String>()
     val stages = mutableListOf<Stage>()
@@ -189,6 +193,7 @@ class Device(val name: String, net: LocalNet) {
             override fun onStage(stage: Stage) { synchronized(stages) { stages.add(stage) } }
             override fun onFinding(device: String) { finding = device }
             override fun onUnlocking(peerName: String) { unlockingWith = peerName }
+            override fun onRenaming(newName: String) { renaming = newName }
             override fun onQr(qr: String) { this@Device.qr = qr; qrs.put(qr) }
         }, fast)
     }
@@ -978,6 +983,7 @@ fun runAll() {
 
     filesTest(hub, a, b)
     decoyTest(net, hub, a, b, bank.id)
+    renameTest(net)
     vaultsTest(net, a, b)
 }
 
@@ -1347,6 +1353,153 @@ fun decoyTest(net: LocalNet, hub: TestHub, a: Device, b: Device, bankId: String)
     f.biometrics()
     check(f.quick.lookup("old.example").isEmpty() && f.vaults.locate("fresh").let { l -> l.isEmpty.also { l.close() } },
         "wipe: Get finds nothing, and the phone can be set up again")
+}
+
+/**
+ * The Mac's side of "Renaming the vault", steps 1-2 for one phone: it shows an
+ * unlock code carrying [qrName], and after the session opens sends
+ * `rename_request` and waits for `rename_ready`.
+ */
+fun renameOffer(hub: TestHub, d: Device, qrName: String, newName: String, challenge: ByteArray = hub.vault.unlockChallenge()): Pair<HubPeer, LinkedBlockingQueue<Outcome>> {
+    d.renaming = null
+    val out = d.scan(hub.offer(SessionPurpose.UNLOCK, hub.others(), qrName))
+    val p = hub.opened.next()
+    p.send(mapOf("t" to "rename_request", "challenge" to B64.encode(challenge), "name" to newName, "host" to hub.name))
+    hub.expect(p, "rename_ready")
+    return p to out
+}
+
+/** Wait until every one of [peers] has sent [type], in whatever order they arrive. */
+fun expectAll(hub: TestHub, peers: List<HubPeer>, type: String) {
+    val waiting = peers.toMutableSet()
+    while (waiting.isNotEmpty()) {
+        val (p, m) = hub.inbox.next()
+        if (p !in waiting) continue
+        if (m.type == type) waiting.remove(p)
+        else if (m.type == "error" || m.type == "_closed") error("phone sent ${m.type} ${m["reason"] ?: ""} while the Mac expected $type")
+    }
+}
+
+/** Steps 3-4 for the phones that are ready: `rename_commit`, their `renamed`, then `rename_done`. */
+fun renameCommit(hub: TestHub, peers: List<HubPeer>) {
+    peers.forEach { it.send(mapOf("t" to "rename_commit")) }
+    expectAll(hub, peers, "renamed")
+    peers.forEach { it.send(mapOf("t" to "rename_done")) }
+}
+
+/** Rename vault (APP-PROTOCOL.md "Renaming the vault"): the Mac hosts, the phones are guests and stay locked. */
+fun renameTest(net: LocalNet) {
+    val hub = TestHub("Rename Mac")
+    net.fixed += HubCandidate(hub.name, hub.address)
+    val a = Device("Pixel R", net)
+    val b = Device("Pixel S", net)
+    val (sA, sB) = setupVault(hub, a, b, "alpha")
+    val (h0, g0) = hostAndJoin(a, b, "alpha")
+    check(sA == Outcome.SetupDone(2) && sB == Outcome.SetupDone(3) && a.adopt(h0) && b.adopt(g0), "rename: a vault \"alpha\" on two phones, unlocked once ($h0 / $g0)")
+    val kept = a.vault!!.add("kept.example", "k", "k3pt", "")
+    a.vault!!.setInDecoy(a.entry(kept.id)!!, true)
+    check(eventually { b.entry(kept.id) != null && b.vault!!.decoyIds() == setOf(kept.id) }, "rename: with a login, marked for the decoy")
+    a.lock(); b.lock()
+    val slotsA = a.store.slotCount
+    val slotsB = b.store.slotCount
+    val beforeA = a.stored("alpha")!!
+    val beforeB = b.stored("alpha")!!
+    val decoyA = a.decoyStored()!!
+    val mainA = a.store.main
+    fun sameState(x: VaultState?, y: VaultState) = x != null && x.vault.contentEquals(y.vault) && x.log.contentEquals(y.log) &&
+        x.share.contentEquals(y.share) && x.deviceId == y.deviceId && x.names == y.names
+
+    // ---- cancelled after only one phone is ready ----
+    val (pC, outC) = renameOffer(hub, a, "alpha", "beta")
+    check(a.renaming == "beta" && a.vault == null, "rename: the phone shows Renaming vault with the new name, and does not unlock")
+    check(a.stored("beta") == null && a.store.slotCount == slotsA, "rename: ready, and nothing is written yet")
+    a.engine.cancel()
+    check(outC.next() == Outcome.Cancelled && sameState(a.stored("alpha"), beforeA) && a.stored("beta") == null && a.store.slotCount == slotsA,
+        "rename: cancelled with one phone ready, nothing changed on that phone")
+    pC.conn.close()
+    val (pE, outE) = renameOffer(hub, a, "alpha", "beta")
+    pE.send(mapOf("t" to "error", "reason" to "cancelled"))
+    check(outE.next() == Outcome.Failed("cancelled") && sameState(a.stored("alpha"), beforeA) && a.stored("beta") == null && a.store.slotCount == slotsA,
+        "rename: cancelled on the Mac before commit, nothing changed either")
+    pE.conn.close()
+    val outX = a.scan(hub.offer(SessionPurpose.UNLOCK, hub.others(), "alpha"))
+    val pX = hub.opened.next()
+    pX.send(mapOf("t" to "rename_request", "challenge" to B64.encode(hub.decoyVault.unlockChallenge()), "name" to "beta", "host" to hub.name))
+    hub.expect(pX, "error")
+    check(outX.next() == Outcome.Failed("challenge does not match this vault") && a.stored("beta") == null, "rename: a challenge that is not the found vault's is refused")
+    pX.conn.close()
+
+    // ---- started from the decoy (the Mac was unlocked with another name) ----
+    val decoyChallenge = hub.decoyVault.unlockChallenge()
+    val approvals = a.approvals
+    val (pD1, outD1) = renameOffer(hub, a, "not alpha", "gamma", decoyChallenge)
+    val (pD2, outD2) = renameOffer(hub, b, "not alpha", "gamma", decoyChallenge)
+    renameCommit(hub, listOf(pD1, pD2))
+    val rD1 = outD1.next(); val rD2 = outD2.next()
+    check(rD1 is Outcome.Renamed && rD1.newName == "gamma" && rD2 is Outcome.Renamed && a.renaming == "gamma" && a.approvals - approvals == 1,
+        "rename in the decoy: the same messages, screens and result, with one approval ($rD1 / $rD2)")
+    val decoyAfter = a.decoyStored()!!
+    check(a.stored("gamma") == null && b.stored("gamma") == null && sameState(a.stored("alpha"), beforeA) && sameState(b.stored("alpha"), beforeB) &&
+        decoyAfter.vault.contentEquals(decoyA.vault) && decoyAfter.log.contentEquals(decoyA.log) &&
+        a.store.slotCount == slotsA && b.store.slotCount == slotsB, "rename in the decoy: no phone wrote or removed anything")
+    check("gamma" !in rD1.toString(), "rename: the outcome's text (which the app logs) does not hold the name")
+
+    // ---- the real rename: both phones ----
+    val (p1, out1) = renameOffer(hub, a, "alpha", "  Beta ")
+    val (p2, out2) = renameOffer(hub, b, "alpha", "  Beta ")
+    check(a.stored("beta") == null && b.stored("beta") == null, "rename: both phones ready, nothing written before commit")
+    p1.send(mapOf("t" to "rename_commit")); p2.send(mapOf("t" to "rename_commit"))
+    expectAll(hub, listOf(p1, p2), "renamed")
+    check(sameState(a.stored("beta"), beforeA) && sameState(a.stored("alpha"), beforeA) && a.store.slotCount == slotsA + 1,
+        "rename: after commit the vault is in the new slot and the old slot is still there")
+    p1.send(mapOf("t" to "rename_done")); p2.send(mapOf("t" to "rename_done"))
+    val r1 = out1.next(); val r2 = out2.next()
+    check(r1 is Outcome.Renamed && r1.newName == "beta" && r2 is Outcome.Renamed && a.vault == null, "rename: both phones end with Renamed and the new name, still locked ($r1 / $r2)")
+    check(sameState(a.stored("beta"), beforeA) && sameState(b.stored("beta"), beforeB) && a.stored("beta")!!.deviceId == 2 && b.stored("beta")!!.deviceId == 3,
+        "rename: the new name opens the real vault, with the same log, share and device id")
+    check(a.stored("alpha") == null && b.stored("alpha") == null && a.store.slotCount == slotsA && b.store.slotCount == slotsB,
+        "rename: the old slot is gone and no filler is written: the slot count is what it was before the rename")
+    a.biometrics()
+    val oldNow = a.vaults.locate("alpha")
+    val newNow = a.vaults.locate("beta")
+    check(oldNow.isDecoy && oldNow.slot.state!!.vault.contentEquals(decoyA.vault) && !newNow.isDecoy && newNow.decoy?.state != null &&
+        a.store.main === mainA && a.vaults.isMain(beforeA.vault), "rename: the old name now opens the decoy; the decoy slot and the main vault's files stayed")
+    oldNow.close(); newNow.close()
+    val (hN, gN) = hostAndJoin(a, b, "beta")
+    check(a.adopt(hN) && b.adopt(gN) && !a.vault!!.isDecoy && eventually { a.entry(kept.id)?.password == "k3pt" && same(a.entries(), b.entries()) && a.vault!!.decoyIds() == setOf(kept.id) },
+        "rename: an unlock under the new name works and has the vault's entries ($hN / $gN)")
+    a.lock(); b.lock()
+    val (hO, gO) = hostAndJoin(b, a, "alpha")
+    check(b.adopt(hO) && a.adopt(gO) && a.vault!!.isDecoy && b.vault!!.isDecoy && eventually { a.entries().singleOrNull()?.id == kept.id },
+        "rename: an unlock under the old name opens the decoy on both ($hO / $gO)")
+    a.lock(); b.lock()
+
+    // ---- a new name that is the current name: nothing moves ----
+    val nowA = a.stored("beta")!!
+    val slotsNow = a.store.slotCount
+    val (pS, outS) = renameOffer(hub, a, "beta", "BETA")
+    renameCommit(hub, listOf(pS))
+    val rS = outS.next()
+    check(rS is Outcome.Renamed && sameState(a.stored("beta"), nowA) && a.store.slotCount == slotsNow, "rename to the same name: same messages, nothing written or removed ($rS)")
+
+    // ---- the connection is lost after `renamed`, before `rename_done` ----
+    val (pL, outL) = renameOffer(hub, a, "beta", "delta")
+    pL.send(mapOf("t" to "rename_commit"))
+    hub.expect(pL, "renamed")
+    a.engine.cancel() // too late to cancel: the vault is in both slots
+    pL.conn.close()
+    val rL = outL.next()
+    check(rL == Outcome.Failed("connection closed"), "rename: a connection lost after renamed ends as failed, not cancelled ($rL)")
+    a.biometrics()
+    val viaOld = a.vaults.locate("beta")
+    val viaNew = a.vaults.locate("delta")
+    check(!viaOld.isDecoy && !viaNew.isDecoy && sameState(viaOld.slot.state, nowA) && sameState(viaNew.slot.state, nowA) && a.store.slotCount == slotsNow + 1,
+        "rename: without rename_done the phone keeps both slots, and both names open the real vault")
+    viaOld.close(); viaNew.close()
+    val (hB, gB) = hostAndJoin(a, b, "beta")
+    check(a.adopt(hB) && b.adopt(gB) && !a.vault!!.isDecoy && !b.vault!!.isDecoy && eventually { same(a.entries(), b.entries()) && a.entry(kept.id) != null },
+        "rename: and the name both phones have still unlocks the vault between them ($hB / $gB)")
+    a.lock(); b.lock()
 }
 
 /** The main vault's privileges, delete, and a vault from before slots. */

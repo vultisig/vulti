@@ -383,7 +383,7 @@ private fun QrCard(text: String) {
 @Composable
 private fun ResultScreen(s: Screen.Result, a: Actions) = CenteredPage {
     if (s.ok) StatusIcon(Icons.CheckCircle, linkedGreen) else StatusIcon(Icons.Cancel, MaterialTheme.colorScheme.error)
-    Guide(s.line)
+    Guide(s.line, s.hint)
     Primary("Done", { a.home() })
 }
 

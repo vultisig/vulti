@@ -105,6 +105,50 @@ answer once a device has a vault.
   writes new fillers), the main vault's files and the blob store: the device
   is left with no vault either way.
 
+## Renaming the vault
+
+The name is how each device finds the vault, so all three devices change it
+together, in one sitting, like setup. The Mac hosts, with the vault unlocked
+there (Settings, Rename vault); both phones scan, one after the other. Each
+connection is an ordinary `unlock` session: the QR carries the name the Mac
+unlocked with, the phone asks for its approval once after the scan and
+finds its vault for that name (see "After a scan"), and peers are pinned.
+
+Per phone, after the session opens:
+
+1. H→G `{"t":"rename_request","challenge":"<b64 Vault.unlockChallenge()>","name":"<new name, normalised>","host":"<host device name>"}`.
+   This comes where `unlock_request` would; a guest accepts either as the
+   first message.
+2. The guest MUST check that `challenge` equals the `unlockChallenge()` of
+   the vault it found, derives the slot for the new name (under the scan's
+   approval), shows "Renaming vault" with the new name, and answers
+   G→H `{"t":"rename_ready"}`. The connection stays open. The second phone
+   must be a different device from the first.
+
+When both phones are ready:
+
+3. H→both `{"t":"rename_commit"}`. Each phone writes its vault into the new
+   name's slot (the old slot stays for now) and answers `{"t":"renamed"}`.
+4. The Mac writes its own vault into the new slot, then H→both
+   `{"t":"rename_done"}`. Every device, on sending or receiving it, removes
+   the old slot (no filler: the new slot took its place, so the number of
+   slots is unchanged). Connections close. The
+   Mac locks; every device shows "Renamed" and the new name once.
+
+Rules:
+
+- Nothing is written before `rename_commit`. Cancel, an `error` or a lost
+  connection before it leaves every device as it was.
+- A phone that wrote the new slot but never gets `rename_done` keeps both
+  slots, so both names open the vault there; it must not delete either.
+- A new name whose slot is the vault's current slot changes nothing on that
+  device; the messages are the same.
+- **In the decoy vault** the same screens and messages run and no device
+  writes or removes anything (every name already opens the decoy). The
+  phones are in their decoy too, because they found it for the QR's name.
+- Only the real vault's slot moves. The decoy slot, the main vault's files
+  and the blobs are not named and stay.
+
 ## Files
 
 A file in the vault is an entry with `file` set (a `FileRef`) plus a

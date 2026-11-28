@@ -78,6 +78,14 @@ count and removing that vault's blobs (and no others), a
 locked save going to the inbox and joining the main vault at its unlock, a
 vault that is not main never touching the quick store, and the migration of
 a vault stored before slots existed.
+For Rename vault, hosted by the test Mac, it checks: nothing is written before
+`rename_commit`; a cancel on the phone or the Mac with one phone ready changes
+nothing; a wrong challenge is refused; a rename started from the decoy runs the
+same messages to the same result and writes nothing; after the real rename the
+new name opens the vault with the same log, share and device id, the slot
+count is unchanged, the old name opens the decoy, the decoy slot and main-vault files are untouched, and an
+unlock under the new name works; a rename to the current name changes nothing;
+and a connection lost after `renamed` leaves both names opening the vault.
 For the decoy vault it checks: after setup both phones hold the decoy vault the
 Mac sent, in the decoy slot; a wrong name unlocks it on host and guest (also as
 guest of the Mac) with the QR carrying the name as typed, and the right name
@@ -174,6 +182,26 @@ A vault stored by an earlier version (`state.json`, `vault.bin`, `log.bin`,
 Unlock it moves into the slot for the name "main" and becomes the main vault;
 the old files and the keystore key that wrapped the share are then deleted.
 
+## Rename vault
+
+`docs/APP-PROTOCOL.md` "Renaming the vault". The Mac hosts; a phone is only
+ever the guest and stays locked. After a Scan and its one approval the first
+message is `unlock_request` or `rename_request`; for the second
+`Engine` (`rename`) checks the challenge against the vault the name found,
+derives the new name's slot under the same approval, answers `rename_ready`
+and waits ("Renaming vault / New name: <name>", Cancel works; like setup it
+keeps running in the background while the other phone scans). On
+`rename_commit` it writes the vault into the new slot and answers `renamed`
+(from here Cancel does nothing); on `rename_done` it removes the old slot
+(`Vaults.retire`; no filler, the new slot took its place, so the slot count is
+unchanged), and the phone shows "Renamed / Unlock with
+<new name> from now on". Without `rename_done` both slots stay. In the decoy
+vault, and when the new name's slot is the vault's own, the same messages and
+screens run and nothing is written or removed. Neither name is stored or
+logged (`Outcome.Renamed` prints as "Renamed"). A new name whose slot already
+holds another vault (a phone with two vaults from an earlier version) is
+refused with "Not renamed" before `rename_ready`.
+
 ## Install and launch
 
 ```sh
@@ -210,7 +238,7 @@ Screens (`--es demo <name>`):
 | Area | Names |
 |---|---|
 | Scan | `scan`, `scan-nowifi` |
-| Working | `finding`, `finding-phone`, `paired`, `creating`, `unlocking`, `busy`, `busy-nowifi` |
+| Working | `finding`, `finding-phone`, `paired`, `creating`, `unlocking`, `renaming`, `renamed`, `busy`, `busy-nowifi` |
 | Unlock | `name` (whatever is typed leads to the code), `no-vault` and `no-vault-nowifi` (a phone with no vault at all), `code`, `code-nowifi`, `denied`, `failed`, `failed-long`, `failed-setup` ("Already set up") |
 | Locked home | `home-novault` and `home-novault-nowifi` (no main vault: Scan and Unlock only), `home`, `home-nowifi`, `home-found`, `home-found2`, `home-none`, `home-saved`, `add-locked`, `add-locked-prefilled` |
 | Vault list | `list` (one pending save), `list-pending`, `list-clean`, `list-notlinked`, `list-neversynced`, `list-empty`, `list-loading`, `list-sort`, `list-search`, `list-nomatch` |

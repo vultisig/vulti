@@ -34,6 +34,12 @@ interface EngineListener {
     fun onFinding(device: String) {}
     /** Guest: the host's challenge is this vault's ("Unlocking with <name>"). */
     fun onUnlocking(peerName: String) {}
+    /**
+     * Guest: the scanned code was the Mac's Rename vault, not an unlock
+     * ("Renaming vault", "New name: <name>"). The name is for the screen only:
+     * never store or log it.
+     */
+    fun onRenaming(newName: String) {}
     /** Host: show this QR (it carries the vault's name) until a guest connects. */
     fun onQr(qr: String) {}
     /** Host: a guest connected; waiting for its user. */
@@ -46,6 +52,12 @@ sealed class Outcome {
     class Unlocked(val vault: VaultSession, val link: Link) : Outcome() {
         override fun toString() = "Unlocked(linked to ${link.peerName}, ${vault.contents.entries.size} entries)"
     }
+    /**
+     * The Mac renamed the vault and this phone followed ("Renamed", "Unlock
+     * with <new name> from now on"). The phone stays locked. Not a data class:
+     * its text, which is logged, must not hold the name.
+     */
+    class Renamed(val newName: String) : Outcome() { override fun toString() = "Renamed" }
     object Denied : Outcome() { override fun toString() = "Denied" }
     object Cancelled : Outcome() { override fun toString() = "Cancelled" }
     data class Failed(val reason: String) : Outcome()
@@ -241,12 +253,15 @@ class Engine(
         }
 
         /** Next inner message, in order. */
-        fun next(): JsonObject {
+        fun next(): JsonObject = next(cancellable = true)
+
+        /** [cancellable] false: past the point where the user can still cancel (a rename after `rename_commit`). */
+        fun next(cancellable: Boolean): JsonObject {
             while (true) {
                 when (val e = events.take()) {
                     is Channel.Frame -> channel!!.unwrap(e.frame)?.let { return it }
-                    is Channel.Closed -> closed(e.error)
-                    Cancel -> throw CancelledException()
+                    is Channel.Closed -> if (cancellable) closed(e.error) else throw if (isEof(e.error)) ProtocolException("connection closed") else e.error
+                    Cancel -> if (cancellable) throw CancelledException()
                     else -> {}
                 }
             }
@@ -456,11 +471,13 @@ class Engine(
             val ch = open(qr, SessionPurpose.UNLOCK, state.others())
             if (!ch.session.peerIdentity().contentEquals(offer.identity)) throw ProtocolException("unknown device")
 
+            // The first message says what the Mac's code was for: an unlock, or Rename vault.
             var request: JsonObject
-            do { request = next() } while (request.type != "unlock_request")
+            do { request = next() } while (request.type != "unlock_request" && request.type != "rename_request")
             val challenge = request.bytes("challenge")
             val vault = Vault.fromBytes(state.vault)
             if (!challenge.contentEquals(vault.unlockChallenge())) throw ProtocolException("challenge does not match this vault")
+            if (request.type == "rename_request") return rename(at, request)
             val peerName = (request["name"] as? String)?.takeIf { it.isNotBlank() } ?: roleName(peerId)
 
             // v3: the user approved this unlock right after the scan; no second question.
@@ -474,6 +491,40 @@ class Engine(
             if (reply.type == "denied") throw DeniedException()
             val unlocked = vault.unlock(share.publicShares(), listOf(mine, reply.bytes("partial")))
             return finishUnlock(at, peerId, vault, unlocked, ch, peerName) {}
+        }
+
+        // ------------------------------------------------------------ rename: guest
+
+        /**
+         * "Renaming the vault", steps 1-4 on a phone. The challenge has been
+         * checked. Nothing is written before `rename_commit`; after it the
+         * vault is in both slots until `rename_done`, and a failure in between
+         * leaves both. In the decoy vault, and when the new name's slot is the
+         * vault's own, the same messages run and nothing is written or removed.
+         */
+        fun rename(at: Located, request: JsonObject): Outcome {
+            val slot = at.slot
+            val newName = try { normalizeVaultName(request.str("name")) } catch (e: VultiException) { throw ProtocolException("not a vault name") }
+            // One key operation, under the approval given after the scan (also in the decoy
+            // vault, so that both take the same steps).
+            val target = try { vaults.slot(newName) } catch (e: VultiException) { throw ProtocolException("not approved") }
+            try {
+                val move = !at.isDecoy && target.tag != slot.tag
+                // Never over another vault (a phone that still holds two from an earlier version).
+                if (move && target.state != null) throw ProtocolException("name in use")
+                listener.onRenaming(newName)
+                send(mapOf("t" to "rename_ready"))
+                // The Mac waits for the other phone. Cancel, an error or a lost connection leaves everything as it was.
+                var m: JsonObject
+                do { m = next() } while (m.type != "rename_commit")
+                if (move) target.save(slot.state!!)
+                send(mapOf("t" to "renamed"))
+                do { m = next(cancellable = false) } while (m.type != "rename_done")
+                if (move) vaults.retire(slot)
+                return Outcome.Renamed(newName)
+            } finally {
+                target.close()
+            }
         }
 
         // ------------------------------------------------------------ unlock: host

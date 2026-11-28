@@ -382,6 +382,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var deleting = false
     @State private var typed = ""
+    @State private var newName = ""
 
     var body: some View {
         NavigationStack {
@@ -400,6 +401,21 @@ struct SettingsView: View {
                     Toggle("Use for Get and Add", isOn: Binding(get: { model.isMainVault }, set: { model.setMain($0) }))
                 } footer: {
                     Text("Get and Add on the locked screen use this vault.")
+                }
+                if model.isMac {
+                    Section {
+                        TextField("New name", text: $newName).plainEntry()
+                        Button("Rename") {
+                            let name = newName
+                            dismiss()
+                            model.renameVault(name)
+                        }
+                        .disabled((try? normalizeVaultName(name: newName)) == nil)
+                    } header: {
+                        Text("Rename vault")
+                    } footer: {
+                        Text("Needs both phones, on this Wi-Fi. Do not forget the new name. It is the only way into the vault and cannot be shown or recovered.")
+                    }
                 }
                 Section {
                     if deleting {

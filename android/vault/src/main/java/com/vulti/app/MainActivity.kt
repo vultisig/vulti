@@ -184,7 +184,7 @@ class MainActivity : FragmentActivity(), Ui {
         // screenshots and recents. Debug builds may be captured, to check the UI on a device.
         val secret = s is Screen.Home || s is Screen.AddLocked || s is Screen.Detail || s is Screen.Edit ||
             s is Screen.Pending || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview ||
-            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage
+            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || (s is Screen.Busy && s.hint != null)
         if (secret && !BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (s == Screen.SettingsPage && keyStorageLabel == null) {

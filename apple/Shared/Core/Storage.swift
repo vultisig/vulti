@@ -371,6 +371,25 @@ final class VaultStore: @unchecked Sendable {
         }
     }
 
+    /// Rename, step 1: the vault is also written into the slot of its new
+    /// name. Nothing happens for the decoy vault (every name opens it) or
+    /// when the new name is the vault's name.
+    func copy(_ v: StoredVault, to newSlot: VaultSlot) throws {
+        guard !v.isDecoy, newSlot.tag() != v.slot.tag() else { return }
+        var moved = v
+        moved.slot = newSlot
+        try save(moved)
+    }
+
+    /// Rename, step 2: the old name's slot goes. The new slot took its
+    /// place, so the number of slots is what it was.
+    func dropOld(_ v: StoredVault, movedTo newSlot: VaultSlot) {
+        guard !v.isDecoy, newSlot.tag() != v.slot.tag(),
+              FileManager.default.fileExists(atPath: url(newSlot).path),
+              FileManager.default.fileExists(atPath: url(v.slot).path) else { return }
+        try? FileManager.default.removeItem(at: url(v.slot))
+    }
+
     /// Delete vault, pressed in the decoy vault: the real vault's slot
     /// cannot be found without its name, so every slot goes, with the main
     /// vault's files and all files. The device is left with no vault, as
