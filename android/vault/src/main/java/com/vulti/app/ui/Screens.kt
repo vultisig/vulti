@@ -179,6 +179,7 @@ fun VultiApp(
                 is Screen.AddFile -> FileForm(s, null, s.name, s.size, s.tooLarge, a)
                 is Screen.Preview -> PreviewScreen(state.entries.firstOrNull { it.id == s.id }, state.preview, a)
                 Screen.Pending -> PendingList(state.pending, a)
+                is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a)
                 Screen.SettingsPage -> SettingsScreen(state, a)
             }
         }
@@ -434,6 +435,16 @@ private fun ResultScreen(s: Screen.Result, a: Actions) = CenteredPage {
 /** Get and Add belong to the main vault; a phone without one shows only Scan and Unlock. */
 @Composable
 private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions) {
+    // How Vulti works: opens by itself the first time, then from the (?).
+    HelpOnce(HelpTopic.HowItWorks)
+    Box(Modifier.fillMaxSize()) {
+        LockedHomeContent(s, hasMain, onWifi, a)
+        HelpButton(HelpTopic.HowItWorks, Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(4.dp))
+    }
+}
+
+@Composable
+private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions) {
     if (!hasMain) {
         CenteredPage { UnlockButtons(null, onWifi, a) }
         return
@@ -494,10 +505,16 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Act
                         contentPadding = PaddingValues(horizontal = 26.dp)) {
                         Text("Get", style = MaterialTheme.typography.titleMedium)
                     }
+                    HelpButton(HelpTopic.WhileLocked)
                 }
                 val found = s.found
                 if (found != null && current) {
                     found.logins.forEach { c ->
+                        val fileName = c.file
+                        if (fileName != null) {
+                            FileCard(c.site, fileName) { a.startUnlock() }
+                            return@forEach
+                        }
                         // Taps on a card stay on the card.
                         Card(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
@@ -523,7 +540,7 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Act
                         if (isBareName(s.notFound)) {
                             Hint("Try the full site, e.g. ${fullSite(s.notFound)}", Modifier.padding(top = 4.dp))
                         }
-                        TextButton(onClick = { a.openAddLocked(fullSite(s.notFound)) }) { Text("Add") }
+                        Secondary("Add", { a.openAddLocked(fullSite(s.notFound)) }, Modifier.padding(top = 12.dp))
                     }
                 }
             }
@@ -536,6 +553,27 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Act
     }
 }
 
+/** A file found by Get while locked: its name only. Opening it needs a full unlock. */
+@Composable
+private fun FileCard(label: String, fileName: String, unlock: () -> Unit) {
+    Card(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Text(label, Modifier.padding(start = Gutter, end = Gutter, top = 12.dp),
+            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        Row(Modifier.padding(horizontal = Gutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.File, contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(10.dp))
+            Text(fileName, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+        }
+        HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
+        TextButton(onClick = unlock, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Icon(Icons.Lock, contentDescription = null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Unlock to open", style = MaterialTheme.typography.titleSmall)
+        }
+    }
+}
+
 /** Scan another device's code (primary), or Unlock to show one for another phone. */
 @Composable
 private fun UnlockButtons(note: String?, onWifi: Boolean, a: Actions) {
@@ -544,7 +582,10 @@ private fun UnlockButtons(note: String?, onWifi: Boolean, a: Actions) {
         // Get above is the lead; unlocking is the way to the full list.
         Secondary("Scan", { a.startScan() }, icon = Icons.QrScan)
         Secondary("Unlock", { a.startUnlock() }, Modifier.padding(top = 12.dp))
-        Hint(if (onWifi) "Scan a Vulti code, or Unlock to show one" else NO_WIFI, Modifier.padding(top = 12.dp))
+        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Hint(if (onWifi) "Scan a Vulti code, or Unlock to show one" else NO_WIFI)
+            HelpButton(HelpTopic.Unlocking)
+        }
     }
 }
 
@@ -593,7 +634,7 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
     var reveal by rememberSaveable(key) { mutableStateOf(false) }
     var error by remember(key) { mutableStateOf<String?>(null) }
     // The one-time code, if any. Held as its parsed form across recomposition.
-    var totp by remember(key) { mutableStateOf(old?.totp) }
+    var totp by remember(key) { mutableStateOf(old?.totp ?: (key as? Screen.Edit)?.totp) }
     var addingCode by remember(key) { mutableStateOf(false) }
     var scanning by remember(key) { mutableStateOf(false) }
     val canSave = site.isNotBlank() && (!locked || password.isNotEmpty())
@@ -819,6 +860,8 @@ private fun VaultList(state: UiState, a: Actions) {
     val only = if (state.decoyOnly) state.decoyIds else null
     val visible = remember(all, state.query, state.sort, kind, only) { visibleEntries(all, state.query, state.sort, kind, only) }
     val empty = state.ready && all.isEmpty()
+    // Filling in browsers: once, after the first unlock on this device.
+    HelpOnce(HelpTopic.Autofill)
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
@@ -876,7 +919,9 @@ private fun VaultList(state: UiState, a: Actions) {
 @Composable
 private fun DecoyPill(vaultName: String, decoyOnly: Boolean, a: Actions) {
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.width(48.dp))
         Surface(shape = CircleShape, color = colors.surfaceContainerHigh) {
             Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 for ((label, value) in listOf(vaultName to false, DECOY to true)) {
@@ -897,6 +942,7 @@ private fun DecoyPill(vaultName: String, decoyOnly: Boolean, a: Actions) {
                 }
             }
         }
+        HelpButton(HelpTopic.Decoy)
     }
 }
 
@@ -1462,6 +1508,13 @@ private fun SettingsScreen(state: UiState, a: Actions) {
                     modifier = Modifier.selectable(selected = selected, role = Role.RadioButton) { a.setAutoLock(m) }.padding(horizontal = 8.dp),
                 )
             }
+            SectionHeader("AutoFill")
+            ListItem(
+                headlineContent = { Text("Fill in Chrome and apps") },
+                supportingContent = { Text("Choose Vulti as the autofill service in Settings.") },
+                trailingContent = { HelpButton(HelpTopic.Autofill) },
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
             SectionHeader("This vault")
             ListItem(
                 headlineContent = { Text("Name") },
@@ -1529,4 +1582,75 @@ fun NoneFoundDialog(onDone: () -> Unit) {
             confirmButton = { TextButton(onClick = onDone) { Text("Done") } },
         )
     }
+}
+
+/**
+ * A site's "set up two-factor" link (otpauth://): which login the code goes
+ * on, or a new login with it. Logins that look like the code's issuer or
+ * account come first.
+ */
+@Composable
+private fun AddCodeScreen(totp: Totp, entries: List<Entry>, a: Actions) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val logins = remember(entries) { entries.filter { it.file == null && !it.deleted }.sortedBy { it.host } }
+    val suggested = remember(logins, totp) { logins.filter { codeLooksLike(it, totp) } }
+    val others = remember(logins, suggested, query) {
+        val q = query.trim().lowercase()
+        val ids = suggested.map { it.id }.toSet()
+        logins.filter { it.id !in ids && (q.isEmpty() || q in it.host.lowercase() || q in it.username.lowercase()) }.take(200)
+    }
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Add code to") },
+            navigationIcon = { IconButton(onClick = { a.back() }) { Icon(Icons.Close, contentDescription = "Cancel") } })
+    }) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
+            contentPadding = PaddingValues(bottom = 24.dp)) {
+            item(key = "code") {
+                SectionHeader("One-time code")
+                if (totp.issuer.isNotEmpty()) ListItem(headlineContent = { Text("For") },
+                    trailingContent = { Text(totp.issuer, style = MaterialTheme.typography.bodyLarge) },
+                    modifier = Modifier.padding(horizontal = 8.dp))
+                if (totp.account.isNotEmpty()) ListItem(headlineContent = { Text("Account") },
+                    trailingContent = { Text(totp.account, style = MaterialTheme.typography.bodyLarge) },
+                    modifier = Modifier.padding(horizontal = 8.dp))
+                TextButton(onClick = { a.newLoginWithCode(totp) }, modifier = Modifier.padding(horizontal = 16.dp)) {
+                    Icon(Icons.Add, contentDescription = null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("New login with this code")
+                }
+            }
+            if (suggested.isNotEmpty()) {
+                item(key = "suggested") { SectionHeader("Suggested") }
+                items(suggested, key = { "s" + it.id }) { e -> CodeTargetRow(e) { a.addCode(e.id, totp) } }
+            }
+            item(key = "all") {
+                SectionHeader("All logins")
+                OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
+                    placeholder = { Text("Search") }, leadingIcon = { Icon(Icons.Search, contentDescription = null) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp))
+            }
+            items(others, key = { "o" + it.id }) { e -> CodeTargetRow(e) { a.addCode(e.id, totp) } }
+        }
+    }
+}
+
+@Composable
+private fun CodeTargetRow(e: Entry, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(e.host.ifEmpty { dash }) },
+        supportingContent = if (e.username.isEmpty()) null else { { Text(e.username) } },
+        trailingContent = if (e.totp == null) null else {
+            { Text("Replaces its code", style = MaterialTheme.typography.labelMedium, color = reviewAmber) }
+        },
+        modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp),
+    )
+}
+
+/** Same site name as the code's issuer, or (with no issuer) the same account. */
+private fun codeLooksLike(e: Entry, t: Totp): Boolean {
+    fun squash(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+    val issuer = squash(t.issuer)
+    val name = squash(e.host.substringBefore('.'))
+    if (issuer.isNotEmpty() && name.isNotEmpty() && (name in issuer || issuer in name)) return true
+    return issuer.isEmpty() && t.account.isNotEmpty() && e.username.equals(t.account, ignoreCase = true)
 }

@@ -200,7 +200,7 @@ fn key_share_round_trips_through_storage() {
 }
 
 fn found(site: &str, u: &str, p: &str) -> vulti_core::quick::Found {
-    vulti_core::quick::Found { site: site.into(), username: u.into(), password: p.into(), totp: None }
+    vulti_core::quick::Found { site: site.into(), username: u.into(), password: p.into(), totp: None, file: None }
 }
 
 fn cred(u: &str, p: &str) -> Credential {
@@ -323,6 +323,58 @@ fn find_matches_a_bare_site_name_across_domains() {
     store.upsert(&device, "github.io", cred("bob", "pw-io"), &mut OsRng).unwrap();
     assert_eq!(store.find(&device, "google").unwrap(), vec![found("google.com", "alice", "pw-com"), found("google.de", "alice", "pw-de2")]);
     assert_eq!(store.find(&device, "github").unwrap(), vec![found("github.com", "bob", "pw-gh"), found("github.io", "bob", "pw-io")]);
+}
+
+#[test]
+fn get_finds_files_by_label_but_autofill_does_not() {
+    let device = Counting(SoftwareDeviceKey::generate(&mut OsRng), Default::default());
+    let file = |id: &str, label: &str, name: &str| Entry {
+        id: id.into(),
+        file: Some(vulti_core::blob::FileRef {
+            label: label.into(),
+            name: name.into(),
+            mime: String::new(),
+            size: 1,
+            blob: "00".repeat(32),
+            key: "11".repeat(32),
+        }),
+        ..entry("")
+    };
+    let entries = vec![
+        file("1", "slamdamm", "SPEC.md"),
+        file("2", " Tax  Return ", "2025.pdf"),
+        file("3", "GitHub", "keys.txt"),
+        Entry { id: "4".into(), username: "bob".into(), password: "pw-gh".into(), ..entry("github.com") },
+        Entry { deleted: true, ..file("5", "gone", "x.txt") },
+    ];
+    let mut store = QuickStore::rebuild(&device, &entries, 0, &mut OsRng).unwrap();
+    let as_file = |label: &str, name: &str| vulti_core::quick::Found {
+        site: label.into(),
+        username: String::new(),
+        password: String::new(),
+        totp: None,
+        file: Some(name.into()),
+    };
+
+    let before = device.1.get();
+    assert_eq!(store.find_with_files(&device, "SlamDamm").unwrap(), vec![as_file("slamdamm", "SPEC.md")]);
+    assert_eq!(device.1.get(), before + 1, "one approval");
+    assert_eq!(store.find_with_files(&device, "tax return").unwrap(), vec![as_file("Tax  Return", "2025.pdf")]);
+    // A file and a login with the same name come back together.
+    assert_eq!(
+        store.find_with_files(&device, "github").unwrap(),
+        vec![found("github.com", "bob", "pw-gh"), as_file("GitHub", "keys.txt")]
+    );
+    assert_eq!(store.find_with_files(&device, "gone").unwrap(), vec![]);
+    // Autofill's lookups never see files.
+    assert_eq!(store.find(&device, "github").unwrap(), vec![found("github.com", "bob", "pw-gh")]);
+    assert_eq!(store.find(&device, "slamdamm").unwrap(), vec![]);
+    // A locked save keeps the file in the shared name slot.
+    store.upsert(&device, "github.io", cred("bob", "pw-io"), &mut OsRng).unwrap();
+    assert_eq!(
+        store.find_with_files(&device, "github").unwrap(),
+        vec![found("github.com", "bob", "pw-gh"), as_file("GitHub", "keys.txt"), found("github.io", "bob", "pw-io")]
+    );
 }
 
 #[test]

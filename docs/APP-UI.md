@@ -218,6 +218,33 @@ the same way. Nothing about files is available while locked.
   quick store), together with its decoy vault, and returns to the locked home. The device's identity key
   and quick key stay: other vaults use them. Line under it: "Your other two devices keep the vault."
 
+## One-time-code setup links (otpauth://)
+
+Vulti opens `otpauth://` links, so it can be picked under "Set Up Codes In"
+(Apple: AutoFill & Passwords > Verification Codes; Android: opening such a
+link offers Vulti). A site's "set up two-factor" link or QR then opens
+**Add code to**: the code's issuer and account, Suggested logins (same site
+name as the issuer, or the same account), "New login with this code" (the
++ form, prefilled), and All logins with a search. Picking a login puts the
+code on it; one that has a code says "Replaces its code". While locked the
+code waits in memory and the home says "Unlock to finish adding the code".
+
+## Help sheets (?)
+
+A (?) opens a sheet of two or three simple pictures, one line each, then
+"Got it". Pictures are drawn in code in the app's gold (Apple:
+`Shared/UI/HelpViews.swift`; Android: `ui/Help.kt`), same words on all.
+
+| Sheet | Where the (?) is |
+|---|---|
+| How Vulti works | Locked home, top right. Opens by itself the first time. |
+| Unlocking | Beside the hint under Unlock. |
+| While locked | Beside Get. |
+| Filling in browsers | Settings, AutoFill. Opens by itself after the first unlock on each device. |
+| Bringing passwords in | + menu, "How to import" (Apple only, like import). |
+| The decoy vault | Beside the `name` / `decoy` pill. |
+| Replacing a device | Drawn, not placed yet: it goes on Settings, New device, once that flow exists. |
+
 ## Unlock
 
 1. Host: Unlock, the vault name, biometrics / passcode, then the QR.

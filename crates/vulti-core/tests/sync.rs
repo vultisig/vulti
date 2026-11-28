@@ -395,9 +395,17 @@ fn file_entries_sync_and_a_delete_names_the_blob_to_drop() {
     assert_eq!(got.entries.len(), 2);
     assert_eq!(got.blobs, vec![blob.clone()]);
     assert!(got.gone_blobs.is_empty());
-    // A file never reaches the quick tier.
+    // Only a file's label and name reach the quick tier (so Get can say
+    // "Unlock to open"), never its key: bank.com, name "bank", name "passport".
     let device = SoftwareDeviceKey::generate(&mut OsRng);
-    assert_eq!(QuickStore::rebuild(&device, &got.entries, 0, &mut OsRng).unwrap().len(), 2);
+    let quick = QuickStore::rebuild(&device, &got.entries, 0, &mut OsRng).unwrap();
+    assert_eq!(quick.len(), 3);
+    let hit = quick.find_with_files(&device, "passport").unwrap();
+    assert_eq!(hit.len(), 1);
+    assert_eq!(hit[0].file.as_deref(), Some(passport.file.as_ref().unwrap().name.as_str()));
+    assert!(hit[0].password.is_empty());
+    let json = serde_json::to_string(&quick).unwrap();
+    assert!(!json.contains(&passport.file.as_ref().unwrap().key));
 
     // The other device gets the entry (label, name, key) with the log.
     phone.merge_from(&vault, &mac).unwrap();

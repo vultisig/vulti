@@ -414,6 +414,11 @@ uint64_t uniffi_vulti_ffi_fn_method_quickstore_count(uint64_t ptr, RustCallStatu
 RustBuffer uniffi_vulti_ffi_fn_method_quickstore_find(uint64_t ptr, uint64_t key, RustBuffer query, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKSTORE_FIND_WITH_FILES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKSTORE_FIND_WITH_FILES
+RustBuffer uniffi_vulti_ffi_fn_method_quickstore_find_with_files(uint64_t ptr, uint64_t key, RustBuffer query, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKSTORE_GET
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKSTORE_GET
 RustBuffer uniffi_vulti_ffi_fn_method_quickstore_get(uint64_t ptr, uint64_t key, RustBuffer host, RustCallStatus *_Nonnull out_status
@@ -1298,6 +1303,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_quickstore_count(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_FIND
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_FIND
 uint16_t uniffi_vulti_ffi_checksum_method_quickstore_find(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_FIND_WITH_FILES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_FIND_WITH_FILES
+uint16_t uniffi_vulti_ffi_checksum_method_quickstore_find_with_files(void
     
 );
 #endif

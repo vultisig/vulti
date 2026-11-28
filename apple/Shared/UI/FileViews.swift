@@ -123,7 +123,7 @@ struct FileDetail: View {
             }
             .disabled(!here || busy)
             Section {
-                Button("Delete", role: .destructive) { confirmDelete = true }
+                Button("Delete", role: .destructive) { confirmDelete = true }.vultiDestructive()
             }
         }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
         .formStyle(.grouped)

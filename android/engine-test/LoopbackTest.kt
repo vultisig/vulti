@@ -1132,7 +1132,12 @@ fun filesTest(hub: TestHub, a: Device, b: Device) {
         "files: both phones hold exactly the blobs of the live files (${a.store.blobs.size})")
     a.biometrics(); a.quick.noteEntries(a.vault!!.vaultBytes, a.entries()); a.quick.rebuildIfApproved()
     a.biometrics()
-    check(a.quick.find("front door").isEmpty() && a.quick.find("scan").isEmpty(), "files: nothing about a file is in the quick store")
+    val door = a.quick.find("Front  Door")
+    check(door.size == 1 && door[0].file == "scan0.png" && door[0].site == "Front door" &&
+        door[0].username.isEmpty() && door[0].password.isEmpty(), "files: Get finds a file by its label, as its name only")
+    a.biometrics()
+    check(a.quick.find("scan").isEmpty(), "files: a file's label must be typed whole")
+    check(a.quick.lookup("front door").isEmpty(), "files: autofill's exact lookup never sees a file")
     a.lock(); b.lock()
 }
 

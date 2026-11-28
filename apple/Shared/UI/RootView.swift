@@ -26,6 +26,10 @@ struct RootView: View {
         .onContinueUserActivity("ASCredentialExchangeActivity") { a in
             if let t = CredentialExchange.token(a) { model.receiveExchange(t) }
         }
+        #if os(iOS)
+        // otpauth:// setup links (the Mac gets them in its app delegate).
+        .onOpenURL { model.receiveOtpauth($0) }
+        #endif
         .alert("Error", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: {
@@ -219,6 +223,7 @@ struct LockedHome: View {
                         .buttonStyle(GetStyle())
                         // Greyed while this site's result is showing: it has already been got.
                         .disabled(site.trimmingCharacters(in: .whitespaces).isEmpty || busy || result != nil)
+                    HelpButton(topic: .whileLocked)
                 }
                 .frame(maxWidth: 480)
                 if let result {
@@ -226,7 +231,11 @@ struct LockedHome: View {
                     case .found(let creds):
                         VStack(spacing: 12) {
                             ForEach(Array(creds.enumerated()), id: \.offset) { _, c in
-                                LoginCard(login: c)
+                                if let name = c.file {
+                                    FileCard(label: c.site, fileName: name) { model.askUnlock() }
+                                } else {
+                                    LoginCard(login: c)
+                                }
                             }
                         }
                         .frame(maxWidth: 480)
@@ -234,7 +243,7 @@ struct LockedHome: View {
                         VStack(spacing: 8) {
                             Text("None found").foregroundStyle(.secondary)
                             if Sites.isBareName(asked) { Hint("Try the full site, e.g. \(Sites.fullSite(asked))") }
-                            Button("Add") { openAdd(site: Sites.fullSite(asked)) }
+                            Button("Add") { openAdd(site: Sites.fullSite(asked)) }.buttonStyle(SecondaryStyle())
                         }
                     }
                 }
@@ -247,20 +256,29 @@ struct LockedHome: View {
                 if model.isMac {
                     Button("Unlock") { model.askUnlock() }
                         .buttonStyle(SecondaryStyle())
-                    Hint("Needs one of your phones")
+                    HStack(spacing: 4) {
+                        Hint("Needs one of your phones")
+                        HelpButton(topic: .unlocking)
+                    }
                 } else {
                     Button { model.scan() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
                         .buttonStyle(SecondaryStyle())
                     Button("Unlock") { model.askUnlock() }
                         .buttonStyle(SecondaryStyle())
-                    Hint(model.onWifi ? "Scan a Vulti code, or Unlock to show one"
-                                      : "No Wi-Fi. Join the Mac's network")
+                    HStack(spacing: 4) {
+                        Hint(model.onWifi ? "Scan a Vulti code, or Unlock to show one"
+                                          : "No Wi-Fi. Join the Mac's network")
+                        HelpButton(topic: .unlocking)
+                    }
                 }
             }
             .padding(.bottom, 24)
             }
         }
         .padding()
+        // How Vulti works: opens by itself the first time, then from here.
+        .overlay(alignment: .topTrailing) { HelpButton(topic: .howItWorks).padding(12) }
+        .helpOnce(.howItWorks)
         // A tap on empty space ends the search and brings the buttons back.
         .background(Color.clear.contentShape(Rectangle()).onTapGesture {
             searching = false
@@ -303,6 +321,41 @@ struct LockedHome: View {
 
 /// One Get result, as on Android: the site, then username and password,
 /// each a small label over its value with icon buttons on the right.
+/// A file found by Get on the locked screen: its name only. Opening it needs
+/// a full unlock.
+struct FileCard: View {
+    let label: String
+    let fileName: String
+    let unlock: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(label)
+                .font(.headline)
+                .foregroundStyle(Palette.primary)
+                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 8)
+            Label(fileName, systemImage: "doc")
+                .font(.body)
+                .foregroundStyle(Palette.onSurface)
+                .lineLimit(1)
+                .padding(.horizontal, 18).padding(.bottom, 12)
+            Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18)
+            Button(action: unlock) {
+                Label("Unlock to open", systemImage: "lock.open")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Palette.primary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16))
+        .contentShape(Rectangle())
+        .onTapGesture {}
+    }
+}
+
 struct LoginCard: View {
     let login: FoundLogin
     @State private var reveal = false

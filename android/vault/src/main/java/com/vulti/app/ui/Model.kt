@@ -88,6 +88,10 @@ interface Actions {
     fun setDecoyOnly(on: Boolean)
     /** "Show in decoy" on a login's detail; Add to decoy / Remove from decoy on its row. No confirmation. */
     fun setInDecoy(id: String, on: Boolean)
+    /** An otpauth:// link's code onto login [id] (replacing any code it had). */
+    fun addCode(id: String, totp: Totp) {}
+    /** The + form, prefilled from an otpauth:// link. */
+    fun newLoginWithCode(totp: Totp) {}
     fun setAutoLock(minutes: Int)
     fun deleteVault()
     fun copy(text: String, secret: Boolean)

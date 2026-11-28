@@ -847,6 +847,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_quickstore_find(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_method_quickstore_find_with_files(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_method_quickstore_get(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_quickstore_put(
@@ -1025,6 +1027,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_method_quickstore_count(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_method_quickstore_find(`ptr`: Long,`key`: Long,`query`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_quickstore_find_with_files(`ptr`: Long,`key`: Long,`query`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_quickstore_get(`ptr`: Long,`key`: Long,`host`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1411,6 +1415,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_quickstore_find() and 0xFFFF) != 21658) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_quickstore_find_with_files() and 0xFFFF) != 39592) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_quickstore_get() and 0xFFFF) != 48214) {
@@ -3167,6 +3174,13 @@ public interface QuickStoreInterface {
     fun `find`(`key`: DeviceKeyProvider, `query`: kotlin.String): List<FoundLogin>
     
     /**
+     * The locked home screen's Get: `find`, plus files whose label is the
+     * typed name (`Tax return`), as names only. One approval. Not for
+     * autofill.
+     */
+    fun `findWithFiles`(`key`: DeviceKeyProvider, `query`: kotlin.String): List<FoundLogin>
+    
+    /**
      * Logins for exactly this host; empty if there are none. One approval.
      */
     fun `get`(`key`: DeviceKeyProvider, `host`: kotlin.String): List<Credential>
@@ -3349,6 +3363,27 @@ open class QuickStore: Disposable, AutoCloseable, QuickStoreInterface
     callWithHandle {
     uniffiRustCallWithError(VultiException) { _status ->
     UniffiLib.uniffi_vulti_ffi_fn_method_quickstore_find(
+        it,
+        
+        FfiConverterTypeDeviceKeyProvider.lower(`key`),
+        FfiConverterString.lower(`query`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The locked home screen's Get: `find`, plus files whose label is the
+     * typed name (`Tax return`), as names only. One approval. Not for
+     * autofill.
+     */
+    @Throws(VultiException::class)override fun `findWithFiles`(`key`: DeviceKeyProvider, `query`: kotlin.String): List<FoundLogin> {
+            return FfiConverterSequenceTypeFoundLogin.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_quickstore_find_with_files(
         it,
         
         FfiConverterTypeDeviceKeyProvider.lower(`key`),
@@ -7052,6 +7087,13 @@ data class FoundLogin (
     var `password`: kotlin.String
     , 
     var `totp`: Totp? = null 
+    , 
+    /**
+     * Set when this is a file (from `find_with_files`): its file name. Then
+     * `site` is the file's label, there is no username or password, and
+     * opening it needs a full unlock.
+     */
+    var `file`: kotlin.String? = null 
     
 ){
     
@@ -7072,6 +7114,7 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalTypeTotp.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -7079,7 +7122,8 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterString.allocationSize(value.`site`) +
             FfiConverterString.allocationSize(value.`username`) +
             FfiConverterString.allocationSize(value.`password`) +
-            FfiConverterOptionalTypeTotp.allocationSize(value.`totp`)
+            FfiConverterOptionalTypeTotp.allocationSize(value.`totp`) +
+            FfiConverterOptionalString.allocationSize(value.`file`)
     )
 
     override fun write(value: FoundLogin, buf: ByteBuffer) {
@@ -7087,6 +7131,7 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterString.write(value.`username`, buf)
             FfiConverterString.write(value.`password`, buf)
             FfiConverterOptionalTypeTotp.write(value.`totp`, buf)
+            FfiConverterOptionalString.write(value.`file`, buf)
     }
 }
 
@@ -8088,6 +8133,38 @@ public object FfiConverterTypeVultiError : FfiConverterRustBuffer<VultiException
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
 
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?> {
+    override fun read(buf: ByteBuffer): kotlin.String? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterString.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.String?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterString.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.String?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterString.write(value, buf)
+        }
+    }
 }
 
 

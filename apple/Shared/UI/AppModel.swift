@@ -23,6 +23,15 @@ struct AddDraft: Identifiable, Equatable {
     var password = ""
     /// The browser is waiting for the answer.
     var fromBrowser = false
+    /// A one-time code from an otpauth:// setup link, for a new login.
+    var totp: Totp?
+}
+
+/// An otpauth:// setup link, waiting for the person to pick the login it
+/// belongs to (or make a new one).
+struct CodeDraft: Identifiable {
+    let id = UUID()
+    let totp: Totp
 }
 
 /// A picked file waiting in the add form (docs/APP-UI.md "Files").
@@ -90,6 +99,9 @@ final class AppModel: ObservableObject {
     private var pendingExchange: UUID?
     /// A token is good once; the system may deliver it twice.
     private var lastExchange: UUID?
+    /// An otpauth:// setup link that arrived while locked. Memory only.
+    private var pendingCode: Totp?
+    @Published var codeDraft: CodeDraft?
     @Published private(set) var linkedTo: String?
     @Published private(set) var lastSync: Date?
     @Published private(set) var keyStorage: KeyStorage = .secureEnclave
@@ -495,6 +507,7 @@ final class AppModel: ObservableObject {
         refresh()
         screen = .unlocked
         if let t = pendingExchange { fetchExchange(t) }
+        if let t = pendingCode { pendingCode = nil; codeDraft = CodeDraft(totp: t) }
     }
 
     private func refresh() {
@@ -562,7 +575,7 @@ final class AppModel: ObservableObject {
     func get(_ site: String) async -> GetOutcome? {
         guard let quick else { return GetOutcome.none }
         do {
-            guard let found = try await quick.find(site: site), !found.isEmpty else { return GetOutcome.none }
+            guard let found = try await quick.findWithFiles(site: site), !found.isEmpty else { return GetOutcome.none }
             return .found(found)
         } catch is AuthCancelled {
             return nil
@@ -706,6 +719,31 @@ final class AppModel: ObservableObject {
             self.error = FailureText.describe(error)
             return nil
         }
+    }
+
+    // MARK: one-time-code setup links
+
+    /// An otpauth:// link: a site's "set up two-factor" link or QR, sent
+    /// here because Vulti is picked under "Set Up Codes In". The code is
+    /// held in memory until a vault is unlocked to add it to.
+    func receiveOtpauth(_ url: URL) {
+        guard url.scheme?.lowercased() == "otpauth" else { return }
+        guard let t = try? parseOtpauth(uri: url.absoluteString) else {
+            error = "That link isn't a one-time-code setup link."
+            return
+        }
+        guard device != nil else {
+            pendingCode = t
+            notice = "Unlock to finish adding the code."
+            return
+        }
+        codeDraft = CodeDraft(totp: t)
+    }
+
+    /// Puts the setup link's code on `e`, replacing any code it had.
+    func addCode(_ t: Totp, to e: Entry) {
+        save(EntryList.edited(e, site: e.host, username: e.username, password: e.password, notes: e.notes,
+                              quick: e.quick, totp: t))
     }
 
     /// After an import: the plain-text CSV goes to the Trash (or, where

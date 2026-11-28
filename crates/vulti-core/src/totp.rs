@@ -233,6 +233,19 @@ mod tests {
     }
 
     #[test]
+    fn rfc6238_sha256_and_sha512_vectors() {
+        // RFC 6238 appendix B: the SHA-256 seed is 32 bytes, the SHA-512 seed 64.
+        const S256: &str = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA";
+        const S512: &str = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNA";
+        assert_eq!(code(S256, Algorithm::Sha256, 59), "46119246");
+        assert_eq!(code(S256, Algorithm::Sha256, 1111111109), "68084774");
+        assert_eq!(code(S256, Algorithm::Sha256, 20000000000), "77737706");
+        assert_eq!(code(S512, Algorithm::Sha512, 59), "90693936");
+        assert_eq!(code(S512, Algorithm::Sha512, 1111111109), "25091201");
+        assert_eq!(code(S512, Algorithm::Sha512, 20000000000), "47863826");
+    }
+
+    #[test]
     fn remaining_counts_down_within_the_step() {
         let totp = Totp::from_secret(RFC_SECRET, "", "").unwrap();
         // 30-second steps: at t=0 a full step remains; at t=29, one second.
