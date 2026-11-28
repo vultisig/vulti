@@ -26,6 +26,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import com.vulti.app.ui.DeviceRow
 import com.vulti.app.ui.FilePreview
 import com.vulti.app.ui.NO_PREVIEW
 import com.vulti.engine.Engine
@@ -413,7 +414,14 @@ class Controller private constructor(context: Context) {
             }
         })
         u.link.listeners.add(object : LinkListener {
-            override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) = data()
+            override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) {
+                data()
+                // Synced: record it in the vault for the other devices' Settings.
+                val me = deviceId
+                if (linked && syncedAtMs > 0 && me != null) io.execute {
+                    if (vault === u.vault) runCatching { u.vault.noteSynced(me, deviceName, syncedAtMs / 1000) }
+                }
+            }
         })
         u.link.start()
         // If no initial delta arrives (link dropped at once), show the list anyway.
@@ -769,7 +777,7 @@ class Controller private constructor(context: Context) {
             io.execute {
                 try {
                     if (edit) quick.saveLocked(host, username, password, form?.totp, notes, editOf = form?.username)
-                    else quick.saveLocked(host, username, password)
+                    else quick.saveLocked(host, username, password, notes = notes)
                     val note = if (edit) "Saved. Approve it at next unlock." else "Saved. Joins the vault at next unlock."
                     onMain { stack.clear(); show(Screen.Home(note = note)) }
                 } catch (e: Exception) {
@@ -808,6 +816,18 @@ class Controller private constructor(context: Context) {
     // What Settings shows about the unlocked vault. All of it is gone at lock.
     val vaultName: String? get() = vault?.slot?.name
     val deviceId: Int? get() = vault?.slot?.state?.deviceId
+
+    /** The vault's devices: name and when each last synced (as recorded in the vault). */
+    fun devices(): List<DeviceRow> {
+        val v = vault ?: return emptyList()
+        val me = deviceId
+        val names = v.slot?.state?.names.orEmpty()
+        return (1..3).map { id ->
+            val seen = v.contents.devices.firstOrNull { it.id.toInt() == id }
+            DeviceRow(id, seen?.name ?: names[id] ?: if (id == me) deviceName else "Device $id",
+                seen?.syncedAt?.toLong()?.times(1000), id == me)
+        }
+    }
     /**
      * Delete vault: this vault's slot on this phone only (and what belongs to
      * it as the main vault), together with its decoy vault's slot. The

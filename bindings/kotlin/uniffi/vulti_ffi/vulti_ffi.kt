@@ -791,6 +791,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_default_vault_name(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_device_entry(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_file_blob_id(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_is_file_blob_id(
@@ -1174,6 +1176,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_default_vault_name(uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_device_entry(`seen`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_file_blob_id(`blob`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_is_file_blob_id(`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1335,6 +1339,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_default_vault_name() and 0xFFFF) != 45239) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_device_entry() and 0xFFFF) != 1563) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_file_blob_id() and 0xFFFF) != 50096) {
@@ -6928,6 +6935,63 @@ public object FfiConverterTypeDecoyState: FfiConverterRustBuffer<DecoyState> {
 
 
 
+/**
+ * When a device of the vault last synced, as it recorded itself. Kept in
+ * the vault (as a record the apps never see as an entry), so every device
+ * sees every device's, the newest one winning.
+ */
+data class DeviceSeen (
+    /**
+     * The device's id in the roster, 1 to 3.
+     */
+    var `id`: kotlin.UByte
+    , 
+    /**
+     * The name it gives itself, as shown when linking.
+     */
+    var `name`: kotlin.String
+    , 
+    /**
+     * Unix seconds of its last sync.
+     */
+    var `syncedAt`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDeviceSeen: FfiConverterRustBuffer<DeviceSeen> {
+    override fun read(buf: ByteBuffer): DeviceSeen {
+        return DeviceSeen(
+            FfiConverterUByte.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DeviceSeen) = (
+            FfiConverterUByte.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterULong.allocationSize(value.`syncedAt`)
+    )
+
+    override fun write(value: DeviceSeen, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterULong.write(value.`syncedAt`, buf)
+    }
+}
+
+
+
 data class Entry (
     /**
      * Random unique id, stable across edits. Used to merge on sync.
@@ -7749,6 +7813,12 @@ data class VaultContents (
     var `decoy`: DecoyState? = null 
     , 
     /**
+     * When each device last synced, by id; a device that never wrote one
+     * is missing.
+     */
+    var `devices`: List<DeviceSeen> = listOf() 
+    , 
+    /**
      * Blob ids of the files of live entries: what this device should hold.
      * Ask a linked device for the ones that are missing.
      */
@@ -7780,6 +7850,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterOptionalTypeDecoyState.read(buf),
+            FfiConverterSequenceTypeDeviceSeen.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterSequenceString.read(buf),
         )
@@ -7791,6 +7862,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterUInt.allocationSize(value.`accepted`) +
             FfiConverterUInt.allocationSize(value.`dropped`) +
             FfiConverterOptionalTypeDecoyState.allocationSize(value.`decoy`) +
+            FfiConverterSequenceTypeDeviceSeen.allocationSize(value.`devices`) +
             FfiConverterSequenceString.allocationSize(value.`blobs`) +
             FfiConverterSequenceString.allocationSize(value.`goneBlobs`)
     )
@@ -7801,6 +7873,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterUInt.write(value.`accepted`, buf)
             FfiConverterUInt.write(value.`dropped`, buf)
             FfiConverterOptionalTypeDecoyState.write(value.`decoy`, buf)
+            FfiConverterSequenceTypeDeviceSeen.write(value.`devices`, buf)
             FfiConverterSequenceString.write(value.`blobs`, buf)
             FfiConverterSequenceString.write(value.`goneBlobs`, buf)
     }
@@ -8464,6 +8537,34 @@ public object FfiConverterSequenceTypeCredential: FfiConverterRustBuffer<List<Cr
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeDeviceSeen: FfiConverterRustBuffer<List<DeviceSeen>> {
+    override fun read(buf: ByteBuffer): List<DeviceSeen> {
+        val len = buf.getInt()
+        return List<DeviceSeen>(len) {
+            FfiConverterTypeDeviceSeen.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DeviceSeen>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDeviceSeen.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DeviceSeen>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDeviceSeen.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeEntry: FfiConverterRustBuffer<List<Entry>> {
     override fun read(buf: ByteBuffer): List<Entry> {
         val len = buf.getInt()
@@ -8637,6 +8738,22 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     UniffiLib.uniffi_vulti_ffi_fn_func_default_vault_name(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * The record that stores `seen` in the vault. Each device writes its own
+         * after a sync: `synced_at` must be newer than its last one. Save it like
+         * any edited entry (seal, add, reconcile).
+         */ fun `deviceEntry`(`seen`: DeviceSeen): Entry {
+            return FfiConverterTypeEntry.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_device_entry(
+    
+        
+        FfiConverterTypeDeviceSeen.lower(`seen`),_status)
 }
     )
     }

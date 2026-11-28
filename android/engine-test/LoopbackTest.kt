@@ -923,6 +923,13 @@ fun runAll() {
     b.vault!!.delete(b.vault!!.entry(gift.id)!!)
     check(eventually { a.vault!!.entry(gift.id) == null }, "a delete on the guest disappears on the host")
     check(eventually { same(a.entries(), b.entries()) }, "lists identical after edits on both sides")
+    // Each device records its last sync in the vault; the others see it, never as an entry.
+    val t0 = nowSeconds()
+    check(a.vault!!.noteSynced(1, "Pixel A", t0) && !a.vault!!.noteSynced(1, "Pixel A", t0 + 60),
+        "a device's sync record is written, then not again within 5 minutes")
+    check(eventually { b.vault!!.contents.devices.any { it.id.toInt() == 1 && it.name == "Pixel A" && it.syncedAt >= t0.toULong() } } &&
+        b.entries().none { it.id.startsWith("vulti-device") } && a.entries().none { it.id.startsWith("vulti-device") },
+        "the other device sees when it last synced; the record is never a login")
     check(a.entries().first { it.id == bank.id }.createdAt == bank.createdAt, "edits keep createdAt")
     // The guest's quick store follows its list (B approved just before; A's window may be over).
     b.biometrics(); b.quick.noteEntries(b.vault!!.vaultBytes, b.entries()); b.quick.rebuildIfApproved()

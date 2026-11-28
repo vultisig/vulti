@@ -674,7 +674,7 @@ impl UnlockedVault {
             // The decoy vault's own decoy record (what makes it look like any
             // vault) is not a copy of anything and is left alone.
             let mut have = self.0.reconcile(&vault.0, &mut log, now, &mut OsRng)?.entries;
-            have.retain(|e| e.id != DECOY_ENTRY_ID);
+            have.retain(|e| e.id != DECOY_ENTRY_ID && device_of(&e.id).is_none());
             let mut writes: Vec<vault::Entry> = Vec::new();
             for w in wanted.iter().filter(|w| !w.deleted && w.file.is_none()) {
                 let old = have.iter().find(|e| e.id == w.id);
@@ -750,6 +750,14 @@ impl UnlockedVault {
         let mut got = self.0.reconcile(&vault.0, &mut log.lock(), now, &mut OsRng)?;
         // The decoy record is the vault's own bookkeeping, never a login.
         let decoy = got.entries.iter().position(|e| e.id == DECOY_ENTRY_ID).map(|i| got.entries.remove(i));
+        // Device records too: which device last synced when, never logins.
+        let mut devices: Vec<DeviceSeen> = got
+            .entries
+            .iter()
+            .filter_map(|e| device_of(&e.id).map(|id| DeviceSeen { id, name: e.username.clone(), synced_at: e.updated_at }))
+            .collect();
+        devices.sort_by_key(|d| d.id);
+        got.entries.retain(|e| device_of(&e.id).is_none());
         let decoy = decoy.and_then(|e| {
             let note: DecoyNote = serde_json::from_str(&e.notes).ok()?;
             let live: std::collections::BTreeSet<&str> = got.entries.iter().map(|e| e.id.as_str()).collect();
@@ -762,6 +770,7 @@ impl UnlockedVault {
         });
         Ok(VaultContents {
             decoy,
+            devices,
             entries: got.entries.into_iter().map(Entry::from).collect(),
             pending: got
                 .pending
@@ -835,6 +844,46 @@ pub enum SaveResolution {
 }
 
 const DECOY_ENTRY_ID: &str = "vulti-decoy";
+const DEVICE_ENTRY_PREFIX: &str = "vulti-device-";
+
+/// The device id a device record is for, or None for any other entry.
+fn device_of(id: &str) -> Option<u8> {
+    id.strip_prefix(DEVICE_ENTRY_PREFIX)?.parse().ok()
+}
+
+/// When a device of the vault last synced, as it recorded itself. Kept in
+/// the vault (as a record the apps never see as an entry), so every device
+/// sees every device's, the newest one winning.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DeviceSeen {
+    /// The device's id in the roster, 1 to 3.
+    pub id: u8,
+    /// The name it gives itself, as shown when linking.
+    pub name: String,
+    /// Unix seconds of its last sync.
+    pub synced_at: u64,
+}
+
+/// The record that stores `seen` in the vault. Each device writes its own
+/// after a sync: `synced_at` must be newer than its last one. Save it like
+/// any edited entry (seal, add, reconcile).
+#[uniffi::export]
+pub fn device_entry(seen: DeviceSeen) -> Entry {
+    Entry {
+        id: format!("{DEVICE_ENTRY_PREFIX}{}", seen.id),
+        host: String::new(),
+        username: seen.name.chars().take(64).collect(),
+        password: String::new(),
+        notes: String::new(),
+        quick: false,
+        created_at: seen.synced_at,
+        updated_at: seen.synced_at,
+        deleted: false,
+        file: None,
+        totp: None,
+        edit_of: None,
+    }
+}
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct DecoyNote {
@@ -913,6 +962,10 @@ pub struct VaultContents {
     /// vault that has no decoy yet, and always in the decoy vault itself.
     #[uniffi(default = None)]
     pub decoy: Option<DecoyState>,
+    /// When each device last synced, by id; a device that never wrote one
+    /// is missing.
+    #[uniffi(default = [])]
+    pub devices: Vec<DeviceSeen>,
     /// Blob ids of the files of live entries: what this device should hold.
     /// Ask a linked device for the ones that are missing.
     #[uniffi(default = [])]

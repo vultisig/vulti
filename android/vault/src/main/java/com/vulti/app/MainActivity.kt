@@ -187,6 +187,7 @@ class MainActivity : FragmentActivity(), Ui {
             decoyIds = controller.decoyIds(),
             decoyOnly = controller.decoyOnly,
             deviceId = controller.deviceId,
+            devices = controller.devices(),
             keyStorage = keyStorageLabel,
         )
     }

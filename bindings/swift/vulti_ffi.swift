@@ -3644,6 +3644,87 @@ public func FfiConverterTypeDecoyState_lift(_ buf: RustBuffer) throws -> DecoySt
 }
 
 
+/**
+ * When a device of the vault last synced, as it recorded itself. Kept in
+ * the vault (as a record the apps never see as an entry), so every device
+ * sees every device's, the newest one winning.
+ */
+public struct DeviceSeen: Equatable, Hashable {
+    /**
+     * The device's id in the roster, 1 to 3.
+     */
+    public var id: UInt8
+    /**
+     * The name it gives itself, as shown when linking.
+     */
+    public var name: String
+    /**
+     * Unix seconds of its last sync.
+     */
+    public var syncedAt: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The device's id in the roster, 1 to 3.
+         */id: UInt8, 
+        /**
+         * The name it gives itself, as shown when linking.
+         */name: String, 
+        /**
+         * Unix seconds of its last sync.
+         */syncedAt: UInt64) {
+        self.id = id
+        self.name = name
+        self.syncedAt = syncedAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DeviceSeen: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDeviceSeen: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DeviceSeen {
+        return
+            try DeviceSeen(
+                id: FfiConverterUInt8.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                syncedAt: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DeviceSeen, into buf: inout [UInt8]) {
+        FfiConverterUInt8.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterUInt64.write(value.syncedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDeviceSeen_lift(_ buf: RustBuffer) throws -> DeviceSeen {
+    return try FfiConverterTypeDeviceSeen.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeDeviceSeen_lower(_ value: DeviceSeen) -> RustBuffer {
+    return FfiConverterTypeDeviceSeen.lower(value)
+}
+
+
 public struct Entry: Equatable, Hashable {
     /**
      * Random unique id, stable across edits. Used to merge on sync.
@@ -4726,6 +4807,11 @@ public struct VaultContents: Equatable, Hashable {
      */
     public var decoy: DecoyState?
     /**
+     * When each device last synced, by id; a device that never wrote one
+     * is missing.
+     */
+    public var devices: [DeviceSeen]
+    /**
      * Blob ids of the files of live entries: what this device should hold.
      * Ask a linked device for the ones that are missing.
      */
@@ -4756,6 +4842,10 @@ public struct VaultContents: Equatable, Hashable {
          * vault that has no decoy yet, and always in the decoy vault itself.
          */decoy: DecoyState? = nil, 
         /**
+         * When each device last synced, by id; a device that never wrote one
+         * is missing.
+         */devices: [DeviceSeen] = [], 
+        /**
          * Blob ids of the files of live entries: what this device should hold.
          * Ask a linked device for the ones that are missing.
          */blobs: [String] = [], 
@@ -4768,6 +4858,7 @@ public struct VaultContents: Equatable, Hashable {
         self.accepted = accepted
         self.dropped = dropped
         self.decoy = decoy
+        self.devices = devices
         self.blobs = blobs
         self.goneBlobs = goneBlobs
     }
@@ -4793,6 +4884,7 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
                 accepted: FfiConverterUInt32.read(from: &buf), 
                 dropped: FfiConverterUInt32.read(from: &buf), 
                 decoy: FfiConverterOptionTypeDecoyState.read(from: &buf), 
+                devices: FfiConverterSequenceTypeDeviceSeen.read(from: &buf), 
                 blobs: FfiConverterSequenceString.read(from: &buf), 
                 goneBlobs: FfiConverterSequenceString.read(from: &buf)
         )
@@ -4804,6 +4896,7 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
         FfiConverterUInt32.write(value.accepted, into: &buf)
         FfiConverterUInt32.write(value.dropped, into: &buf)
         FfiConverterOptionTypeDecoyState.write(value.decoy, into: &buf)
+        FfiConverterSequenceTypeDeviceSeen.write(value.devices, into: &buf)
         FfiConverterSequenceString.write(value.blobs, into: &buf)
         FfiConverterSequenceString.write(value.goneBlobs, into: &buf)
     }
@@ -5427,6 +5520,31 @@ fileprivate struct FfiConverterSequenceTypeCredential: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeDeviceSeen: FfiConverterRustBuffer {
+    typealias SwiftType = [DeviceSeen]
+
+    public static func write(_ value: [DeviceSeen], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDeviceSeen.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DeviceSeen] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DeviceSeen]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDeviceSeen.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeEntry: FfiConverterRustBuffer {
     typealias SwiftType = [Entry]
 
@@ -5569,6 +5687,19 @@ public func defaultVaultName() -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_default_vault_name(uniffiCallStatus
+    )
+})
+}
+/**
+ * The record that stores `seen` in the vault. Each device writes its own
+ * after a sync: `synced_at` must be newer than its last one. Save it like
+ * any edited entry (seal, add, reconcile).
+ */
+public func deviceEntry(seen: DeviceSeen) -> Entry  {
+    return try!  FfiConverterTypeEntry_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_device_entry(
+        FfiConverterTypeDeviceSeen_lower(seen),uniffiCallStatus
     )
 })
 }
@@ -5792,6 +5923,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_default_vault_name() != 45239) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_device_entry() != 1563) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_file_blob_id() != 50096) {

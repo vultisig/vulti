@@ -44,6 +44,8 @@ data class UiState(
     /** The filter pill is on "decoy": the list shows only what is in the decoy. */
     val decoyOnly: Boolean = false,
     val deviceId: Int? = null,
+    /** Settings: each device of the vault and when it last synced. */
+    val devices: List<DeviceRow> = emptyList(),
     /** "StrongBox" / "TEE" / "Software"; null until known. */
     val keyStorage: String? = null,
     /** A dialog or menu to show open from the start ("delete", "delete-vault", "sort", "filter", "add", "row": the first row's menu); demo screens only. */
@@ -119,3 +121,6 @@ sealed class FilePreview {
 /** Shown under a file that is too large, instead of the form. */
 const val TOO_LARGE = "Too large. 16 MB at most"
 const val NO_PREVIEW = "No preview. Use Export"
+
+/** A device of the vault in Settings. [syncedAtMs]: its last sync, null if it never recorded one. */
+data class DeviceRow(val id: Int, val name: String, val syncedAtMs: Long?, val isThis: Boolean)

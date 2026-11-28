@@ -777,6 +777,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_default_vault_name(RustCallStatus *_Nonnull 
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEVICE_ENTRY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEVICE_ENTRY
+RustBuffer uniffi_vulti_ffi_fn_func_device_entry(RustBuffer seen, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_BLOB_ID
 RustBuffer uniffi_vulti_ffi_fn_func_file_blob_id(RustBuffer blob, RustCallStatus *_Nonnull out_status
@@ -1140,6 +1145,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_decoy_vault_slot(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEFAULT_VAULT_NAME
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEFAULT_VAULT_NAME
 uint16_t uniffi_vulti_ffi_checksum_func_default_vault_name(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEVICE_ENTRY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEVICE_ENTRY
+uint16_t uniffi_vulti_ffi_checksum_func_device_entry(void
     
 );
 #endif

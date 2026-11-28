@@ -331,11 +331,8 @@ struct EntryForm: View {
                         .buttonStyle(.borderless)
                         .accessibilityLabel(reveal ? "Hide" : "Reveal")
                 }
-                if lockedEdit {
-                    TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...6)
-                }
+                TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...6)
                 if !locked {
-                    TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...6)
                     Toggle("Quick access", isOn: $quick)
                     Section("One-time code") { oneTimeCodeSection }
                 }
@@ -427,7 +424,7 @@ struct EntryForm: View {
         saving = true
         Task {
             let ok = await model.add(site: site, username: username, password: password,
-                                     notes: locked && !lockedEdit ? "" : notes, quick: locked ? true : quick,
+                                     notes: notes, quick: locked ? true : quick,
                                      totp: locked ? (lockedEdit ? totp : nil) : totp,
                                      editOf: lockedEdit ? draft?.username : nil)
             saving = false
@@ -689,7 +686,14 @@ struct SettingsView: View {
                             }
                         }
                     }
-                    Text("Device \(model.deviceId) of 3")
+                    // Each device, and when it last synced (recorded in the vault).
+                    ForEach(model.devices) { d in
+                        LabeledContent(d.name) {
+                            Text(d.isThis ? "This device"
+                                 : d.syncedAt.map { "Synced \($0.formatted(.relative(presentation: .named)))" } ?? "Not synced yet")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     LabeledContent("Key storage", value: model.keyStorage.rawValue)
                 }
                 Section {

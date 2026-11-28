@@ -25,7 +25,7 @@ struct RootView: View {
         .animation(.smooth(duration: 0.3), value: model.screen.kind)
         .sheet(item: Binding(get: { model.screen == .unlocked ? nil : model.draft },
                              set: { if $0 == nil { model.finishDraft(saved: false) } })) { d in
-            // Locked: Site, Username, Password, Save.
+            // Locked: Site, Username, Password, Notes, Save.
             EntryForm(model: model, editing: nil, draft: d, locked: true).vultiTheme()
         }
         // Passwords > Export to app (and other apps' credential exchange).
@@ -297,16 +297,16 @@ struct LockedHome: View {
             VStack(spacing: 12) {
                 if model.isMac {
                     Button("Unlock") { model.askUnlock() }
-                        .buttonStyle(SecondaryStyle())
+                        .buttonStyle(WordStyle())
                     HStack(spacing: 4) {
                         Hint("Needs one of your phones")
                         HelpButton(topic: .unlocking)
                     }
                 } else {
                     Button { model.scan() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
-                        .buttonStyle(SecondaryStyle())
+                        .buttonStyle(WordStyle())
                     Button("Unlock") { model.askUnlock() }
-                        .buttonStyle(SecondaryStyle())
+                        .buttonStyle(WordStyle())
                     HStack(spacing: 4) {
                         Hint(model.onWifi ? "Scan a Vulti code, or Unlock to show one"
                                           : "No Wi-Fi. Join the Mac's network")

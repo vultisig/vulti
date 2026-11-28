@@ -326,6 +326,21 @@ struct SecondaryStyle: ButtonStyle {
     }
 }
 
+/// A word in gold with no outline: the home screen's Unlock and Scan, so
+/// they sit quietly under the search field instead of matching its shape.
+struct WordStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.title3.weight(.semibold))
+            .lineLimit(1)
+            .foregroundStyle(Palette.primary)
+            .frame(minWidth: 120, minHeight: 44)
+            .opacity(enabled ? (configuration.isPressed ? 0.5 : 1) : 0.4)
+            .contentShape(Rectangle())
+    }
+}
+
 /// The big rounded entry field: Get's site search and the vault name.
 struct CapsuleField: View {
     let icon: String

@@ -458,7 +458,7 @@ final class AppModel: ObservableObject {
             }.value
         }
         let d = try await UnlockedDevice.start(stored: stored, unlocked: unlocked, store: store, outcome: outcome,
-                                               quick: quick, grant: grant,
+                                               quick: quick, grant: grant, ownName: platform.deviceName,
                                                onState: { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         })
@@ -822,6 +822,24 @@ final class AppModel: ObservableObject {
 
     /// Ids of the entries that also show in the decoy vault.
     var decoyIds: Set<String> { Set(contents.decoy?.ids ?? []) }
+
+    /// The vault's devices for Settings: name, and when each last synced
+    /// (as it recorded in the vault; nil if it never has).
+    struct DeviceRow: Identifiable {
+        let id: UInt8
+        let name: String
+        let syncedAt: Date?
+        let isThis: Bool
+    }
+
+    var devices: [DeviceRow] {
+        (1...3).map { (id: UInt8) in
+            let seen = contents.devices.first { $0.id == id }
+            let name = seen?.name ?? stored?.names[id] ?? (id == deviceId ? platform.deviceName : "Device \(id)")
+            return DeviceRow(id: id, name: name, syncedAt: seen.map { Date(timeIntervalSince1970: TimeInterval($0.syncedAt)) },
+                             isThis: id == deviceId)
+        }
+    }
 
     /// The real vault decides what the decoy vault shows.
     func setDecoy(_ e: Entry, _ on: Bool) {

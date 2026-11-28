@@ -297,6 +297,18 @@ private fun Secondary(text: String, onClick: () -> Unit, modifier: Modifier = Mo
     }
 }
 
+/** A word in gold with no outline (the home screen's Scan and Unlock). */
+@Composable
+private fun Word(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) {
+    TextButton(onClick = onClick, modifier = modifier.heightIn(min = 48.dp).widthIn(min = 120.dp)) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, Modifier.size(22.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+    }
+}
+
 @Composable
 private fun BackArrow(a: Actions) {
     IconButton(onClick = { a.back() }) { Icon(Icons.Back, contentDescription = "Back") }
@@ -709,8 +721,9 @@ private fun UnlockButtons(note: String?, onWifi: Boolean, a: Actions) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         note?.let { Hint(it, Modifier.padding(bottom = 24.dp)) }
         // Get above is the lead; unlocking is the way to the full list.
-        Secondary("Scan", { a.startScan() }, icon = Icons.QrScan)
-        Secondary("Unlock", { a.startUnlock() }, Modifier.padding(top = 12.dp))
+        // Plain gold words, no outline: they sit quietly under the search field.
+        Word("Scan", { a.startScan() }, icon = Icons.QrScan)
+        Word("Unlock", { a.startUnlock() }, Modifier.padding(top = 4.dp))
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Hint(if (onWifi) "Scan a Vulti code, or Unlock to show one" else NO_WIFI)
             HelpButton(HelpTopic.Unlocking)
@@ -748,7 +761,7 @@ private fun ValueRow(label: String, value: String, secret: Boolean, a: Actions) 
 // ----------------------------------------------------------- entry form
 
 /**
- * Add (locked: Site, Username, Password; unlocked: also Notes and Quick
+ * Add (locked: Site, Username, Password, Notes; unlocked: also Quick
  * access) and Edit. A full-screen form: Cancel at the top left, Save at the
  * top right, so both stay in reach with the keyboard up.
  */
@@ -775,7 +788,7 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
     val save = {
         if (canSave) {
             error = null
-            if (locked) a.saveLocked(site, username, password, if (lockedEdit) notes else "") { error = it }
+            if (locked) a.saveLocked(site, username, password, notes) { error = it }
             else a.saveEntry((key as? Screen.Edit)?.id, site, username, password, notes, quick, totp) { error = it }
         }
     }
@@ -828,12 +841,12 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
                         Icon(if (reveal) Icons.VisibilityOff else Icons.Visibility, contentDescription = if (reveal) "Hide" else "Reveal")
                     }
                 },
-                keyboardOptions = plain.copy(keyboardType = KeyboardType.Password, imeAction = if (locked && !lockedEdit) ImeAction.Done else ImeAction.Next),
+                keyboardOptions = plain.copy(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onDone = { save() }),
                 isError = lockedEdit && error != null,
                 supportingText = if (lockedEdit) { { Text(error ?: "Approve at next unlock.") } } else null,
             )
-            if (!locked || lockedEdit) {
+            run {
                 OutlinedTextField(
                     value = notes, onValueChange = { notes = it },
                     label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth(),
@@ -1715,7 +1728,22 @@ private fun SettingsScreen(state: UiState, a: Actions) {
                 trailingContent = { Text(state.vaultName ?: "", style = MaterialTheme.typography.bodyLarge) },
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
-            ListItem(headlineContent = { Text("Device ${state.deviceId ?: "?"} of 3") }, modifier = Modifier.padding(horizontal = 8.dp))
+            // Each device, and when it last synced (recorded in the vault).
+            state.devices.forEach { d ->
+                ListItem(
+                    headlineContent = { Text(d.name) },
+                    trailingContent = {
+                        Text(when {
+                            d.isThis -> "This device"
+                            d.syncedAtMs == null -> "Not synced yet"
+                            else -> "Synced " + android.text.format.DateUtils.getRelativeTimeSpanString(
+                                d.syncedAtMs, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)
+                                .toString().replaceFirstChar { it.lowercase() }
+                        }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+            }
             ListItem(
                 headlineContent = { Text("Key storage") },
                 trailingContent = { Text(state.keyStorage ?: "", style = MaterialTheme.typography.bodyLarge) },

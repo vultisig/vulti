@@ -142,7 +142,7 @@ class QuickTier(
         val quick = loadStore()
         // Two operations: the site's slot and its name slot.
         if (editOf != null) quick.upsertEdit(Limited(key, 2), host, editOf, Credential(username, password, totp, notes))
-        else quick.upsert(Limited(key, 2), host, Credential(username, password, totp))
+        else quick.upsert(Limited(key, 2), host, Credential(username, password, totp, notes))
         vaults.saveQuick(quick.toBytes())
         return entry
     }
