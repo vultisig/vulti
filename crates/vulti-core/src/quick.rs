@@ -421,9 +421,10 @@ impl QuickStore {
         rng: &mut impl CryptoRngCore,
     ) -> Result<Self> {
         let mut by_host: BTreeMap<String, Vec<Credential>> = BTreeMap::new();
+        // Items (cards, keys, ...) are full tier only and never come here.
         // A standalone code has an empty password, so keep entries that have a
         // one-time code even without one.
-        for e in entries.iter().filter(|e| e.quick && !e.deleted && (!e.password.is_empty() || e.totp.is_some())) {
+        for e in entries.iter().filter(|e| e.quick && !e.deleted && e.item.is_none() && (!e.password.is_empty() || e.totp.is_some())) {
             if let Ok(host) = normalize_host(&e.host) {
                 by_host.entry(host).or_default().push(Credential {
                     username: e.username.clone(),

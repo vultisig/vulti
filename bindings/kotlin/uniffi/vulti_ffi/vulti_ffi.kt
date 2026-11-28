@@ -803,6 +803,12 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_is_file_blob_id(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_item_kinds(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_item_search_text(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_item_title(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_max_blob_size(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_max_file_size(
@@ -844,6 +850,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_func_totp_code(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_totp_from_secret(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_wifi_qr(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh(
     ): Int
@@ -1208,6 +1216,12 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_is_file_blob_id(`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Byte
+    external fun uniffi_vulti_ffi_fn_func_item_kinds(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_item_search_text(`item`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_item_title(`item`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_max_blob_size(uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_func_max_file_size(uniffi_out_err: Pointer, 
@@ -1249,6 +1263,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_func_totp_code(`totp`: RustBuffer.ByValue,`unixSeconds`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_totp_from_secret(`secret`: RustBuffer.ByValue,`issuer`: RustBuffer.ByValue,`account`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_wifi_qr(`item`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun ffi_vulti_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1399,6 +1415,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_is_file_blob_id() and 0xFFFF) != 55516) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_item_kinds() and 0xFFFF) != 40451) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_item_search_text() and 0xFFFF) != 50001) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_item_title() and 0xFFFF) != 28386) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_max_blob_size() and 0xFFFF) != 36224) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1450,7 +1475,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_shared_entry() and 0xFFFF) != 20570) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_shared_logins() and 0xFFFF) != 18456) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_shared_logins() and 0xFFFF) != 4995) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_split_qr() and 0xFFFF) != 64726) {
@@ -1460,6 +1485,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_totp_from_secret() and 0xFFFF) != 29866) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_wifi_qr() and 0xFFFF) != 91) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh() and 0xFFFF) != 11916) {
@@ -1561,7 +1589,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy() and 0xFFFF) != 12240) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() and 0xFFFF) != 35701) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() and 0xFFFF) != 4184) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_open_decoy() and 0xFFFF) != 1299) {
@@ -5369,7 +5397,8 @@ public interface UnlockedVaultInterface {
      * Call on the DECOY vault's session (from `open_decoy`), with the decoy
      * vault and its log: makes the decoy hold exactly `wanted` (the real
      * vault's entries chosen for it), adding, updating and deleting as
-     * needed. Files, and the quick flag, are never copied; the decoy vault's
+     * needed. Logins and items are copied; files, and the quick flag, are
+     * never copied; the decoy vault's
      * own decoy record is kept. Pass the real vault's device records too
      * (`device_entry` of each `VaultContents.devices`), so the decoy shows
      * the same devices and sync times. Returns true if the log changed;
@@ -5544,7 +5573,8 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
      * Call on the DECOY vault's session (from `open_decoy`), with the decoy
      * vault and its log: makes the decoy hold exactly `wanted` (the real
      * vault's entries chosen for it), adding, updating and deleting as
-     * needed. Files, and the quick flag, are never copied; the decoy vault's
+     * needed. Logins and items are copied; files, and the quick flag, are
+     * never copied; the decoy vault's
      * own decoy record is kept. Pass the real vault's device records too
      * (`device_entry` of each `VaultContents.devices`), so the decoy shows
      * the same devices and sync times. Returns true if the log changed;
@@ -7124,6 +7154,14 @@ data class Entry (
      * read from an unlocked vault.
      */
     var `editOf`: kotlin.String? = null 
+    , 
+    /**
+     * Set when the entry is a typed item: a card, an ID, a Wi-Fi network,
+     * a secure note or an SSH key (`item_kinds()`). An item entry has an
+     * empty host, username and password, `quick = false` and no file. On
+     * the deletion marker set it to `None`.
+     */
+    var `item`: Item? = null 
     
 ){
     
@@ -7152,6 +7190,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterOptionalTypeFileRef.read(buf),
             FfiConverterOptionalTypeTotp.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypeItem.read(buf),
         )
     }
 
@@ -7167,7 +7206,8 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterBoolean.allocationSize(value.`deleted`) +
             FfiConverterOptionalTypeFileRef.allocationSize(value.`file`) +
             FfiConverterOptionalTypeTotp.allocationSize(value.`totp`) +
-            FfiConverterOptionalString.allocationSize(value.`editOf`)
+            FfiConverterOptionalString.allocationSize(value.`editOf`) +
+            FfiConverterOptionalTypeItem.allocationSize(value.`item`)
     )
 
     override fun write(value: Entry, buf: ByteBuffer) {
@@ -7183,6 +7223,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterOptionalTypeFileRef.write(value.`file`, buf)
             FfiConverterOptionalTypeTotp.write(value.`totp`, buf)
             FfiConverterOptionalString.write(value.`editOf`, buf)
+            FfiConverterOptionalTypeItem.write(value.`item`, buf)
     }
 }
 
@@ -7385,6 +7426,199 @@ public object FfiConverterTypeInitiatorResult: FfiConverterRustBuffer<InitiatorR
     override fun write(value: InitiatorResult, buf: ByteBuffer) {
             FfiConverterByteArray.write(value.`finishMessage`, buf)
             FfiConverterTypeSecureSession.write(value.`session`, buf)
+    }
+}
+
+
+
+/**
+ * What an item entry carries (see `item_kinds()` for the fields of each
+ * kind). Keep fields and kinds you do not know unchanged on an edit.
+ */
+data class Item (
+    /**
+     * "card", "identity", "wifi", "note" or "ssh"; anything else is a kind
+     * this version does not know: show its title and notes only.
+     */
+    var `kind`: kotlin.String
+    , 
+    /**
+     * What the user calls it; may be empty (`item_title`).
+     */
+    var `title`: kotlin.String
+    , 
+    /**
+     * The kind's fields by key. Leave out empty ones.
+     */
+    var `fields`: Map<kotlin.String, kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeItem: FfiConverterRustBuffer<Item> {
+    override fun read(buf: ByteBuffer): Item {
+        return Item(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterMapStringString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Item) = (
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterMapStringString.allocationSize(value.`fields`)
+    )
+
+    override fun write(value: Item, buf: ByteBuffer) {
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterMapStringString.write(value.`fields`, buf)
+    }
+}
+
+
+
+/**
+ * One field of an item kind, as the add and edit forms show it.
+ */
+data class ItemField (
+    /**
+     * The key in `Item.fields`.
+     */
+    var `key`: kotlin.String
+    , 
+    var `label`: kotlin.String
+    , 
+    /**
+     * Hidden until revealed and copied as a secret, like a password.
+     */
+    var `secret`: kotlin.Boolean
+    , 
+    /**
+     * Several lines (keys).
+     */
+    var `multiline`: kotlin.Boolean
+    , 
+    /**
+     * Placeholder for the form; may be empty.
+     */
+    var `hint`: kotlin.String
+    , 
+    /**
+     * When not empty, the value is one of these: offer a picker.
+     */
+    var `choices`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeItemField: FfiConverterRustBuffer<ItemField> {
+    override fun read(buf: ByteBuffer): ItemField {
+        return ItemField(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ItemField) = (
+            FfiConverterString.allocationSize(value.`key`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterBoolean.allocationSize(value.`secret`) +
+            FfiConverterBoolean.allocationSize(value.`multiline`) +
+            FfiConverterString.allocationSize(value.`hint`) +
+            FfiConverterSequenceString.allocationSize(value.`choices`)
+    )
+
+    override fun write(value: ItemField, buf: ByteBuffer) {
+            FfiConverterString.write(value.`key`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterBoolean.write(value.`secret`, buf)
+            FfiConverterBoolean.write(value.`multiline`, buf)
+            FfiConverterString.write(value.`hint`, buf)
+            FfiConverterSequenceString.write(value.`choices`, buf)
+    }
+}
+
+
+
+/**
+ * A kind of item and its fields, in form order.
+ */
+data class ItemKind (
+    /**
+     * The value of `Item.kind`.
+     */
+    var `kind`: kotlin.String
+    , 
+    /**
+     * "Card", "ID", "Wi-Fi", "Secure note", "SSH key".
+     */
+    var `name`: kotlin.String
+    , 
+    /**
+     * The filter's word: "Cards", "IDs", "Wi-Fi", "Notes", "SSH keys".
+     */
+    var `plural`: kotlin.String
+    , 
+    var `fields`: List<ItemField>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeItemKind: FfiConverterRustBuffer<ItemKind> {
+    override fun read(buf: ByteBuffer): ItemKind {
+        return ItemKind(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeItemField.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ItemKind) = (
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`plural`) +
+            FfiConverterSequenceTypeItemField.allocationSize(value.`fields`)
+    )
+
+    override fun write(value: ItemKind, buf: ByteBuffer) {
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`plural`, buf)
+            FfiConverterSequenceTypeItemField.write(value.`fields`, buf)
     }
 }
 
@@ -8790,6 +9024,38 @@ public object FfiConverterOptionalTypeFileRef: FfiConverterRustBuffer<FileRef?> 
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeItem: FfiConverterRustBuffer<Item?> {
+    override fun read(buf: ByteBuffer): Item? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeItem.read(buf)
+    }
+
+    override fun allocationSize(value: Item?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeItem.allocationSize(value)
+        }
+    }
+
+    override fun write(value: Item?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeItem.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeSharedState: FfiConverterRustBuffer<SharedState?> {
     override fun read(buf: ByteBuffer): SharedState? {
         if (buf.get().toInt() == 0) {
@@ -9054,6 +9320,62 @@ public object FfiConverterSequenceTypeFoundLogin: FfiConverterRustBuffer<List<Fo
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeItemField: FfiConverterRustBuffer<List<ItemField>> {
+    override fun read(buf: ByteBuffer): List<ItemField> {
+        val len = buf.getInt()
+        return List<ItemField>(len) {
+            FfiConverterTypeItemField.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ItemField>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeItemField.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ItemField>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeItemField.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeItemKind: FfiConverterRustBuffer<List<ItemKind>> {
+    override fun read(buf: ByteBuffer): List<ItemKind> {
+        val len = buf.getInt()
+        return List<ItemKind>(len) {
+            FfiConverterTypeItemKind.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ItemKind>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeItemKind.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ItemKind>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeItemKind.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypePendingSave: FfiConverterRustBuffer<List<PendingSave>> {
     override fun read(buf: ByteBuffer): List<PendingSave> {
         val len = buf.getInt()
@@ -9139,6 +9461,45 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
         value.forEach { (k, v) ->
             FfiConverterUByte.write(k, buf)
             FfiConverterByteArray.write(v, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.String, kotlin.String>> {
+    override fun read(buf: ByteBuffer): Map<kotlin.String, kotlin.String> {
+        val len = buf.getInt()
+        return buildMap<kotlin.String, kotlin.String>(len) {
+            repeat(len) {
+                val k = FfiConverterString.read(buf)
+                val v = FfiConverterString.read(buf)
+                this[k] = v
+            }
+        }
+    }
+
+    override fun allocationSize(value: Map<kotlin.String, kotlin.String>): ULong {
+        val spaceForMapSize = 4UL
+        val spaceForChildren = value.map { (k, v) ->
+            FfiConverterString.allocationSize(k) +
+            FfiConverterString.allocationSize(v)
+        }.sum()
+        return spaceForMapSize + spaceForChildren
+    }
+
+    override fun write(value: Map<kotlin.String, kotlin.String>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        // The parens on `(k, v)` here ensure we're calling the right method,
+        // which is important for compatibility with older android devices.
+        // Ref https://blog.danlew.net/2017/03/16/kotlin-puzzler-whose-line-is-it-anyways/
+        value.forEach { (k, v) ->
+            FfiConverterString.write(k, buf)
+            FfiConverterString.write(v, buf)
         }
     }
 }
@@ -9291,6 +9652,50 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
         
         FfiConverterString.lower(`id`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Every item kind, in the order the + menu offers them. Every platform
+         * builds its item forms, details and filters from this.
+         */ fun `itemKinds`(): List<ItemKind> {
+            return FfiConverterSequenceTypeItemKind.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_item_kinds(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * The lowercased text search looks in: title, kind name and non-secret
+         * fields. Never a secret.
+         */ fun `itemSearchText`(`item`: Item): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_item_search_text(
+    
+        
+        FfiConverterTypeItem.lower(`item`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * What an item's row is called: its title, else its first non-secret
+         * field with a value (a network's name), else the kind's name.
+         */ fun `itemTitle`(`item`: Item): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_item_title(
+    
+        
+        FfiConverterTypeItem.lower(`item`),_status)
 }
     )
     }
@@ -9574,8 +9979,9 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
 
         /**
          * The logins that go to members: every login when `state.all`, otherwise
-         * those in `state.ids`. Never a file, and never an entry with neither a
-         * password nor a one-time code. Sorted by id. Every platform must use this.
+         * those in `state.ids`. Never a file or an item (card, ID, ...), and never
+         * an entry with neither a password nor a one-time code. Sorted by id.
+         * Every platform must use this.
          */ fun `sharedLogins`(`state`: SharedState, `entries`: List<Entry>): List<Entry> {
             return FfiConverterSequenceTypeEntry.lift(
     uniffiRustCall() { _status ->
@@ -9631,6 +10037,21 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
         FfiConverterString.lower(`secret`),
         FfiConverterString.lower(`issuer`),
         FfiConverterString.lower(`account`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A Wi-Fi item's join-network QR text (`WIFI:T:WPA;S:<name>;P:<password>;;`),
+         * or `None` for another kind or a network with no name.
+         */ fun `wifiQr`(`item`: Item): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_wifi_qr(
+    
+        
+        FfiConverterTypeItem.lower(`item`),_status)
 }
     )
     }

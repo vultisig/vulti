@@ -808,6 +808,22 @@ RustBuffer uniffi_vulti_ffi_fn_func_generate_password(RustBuffer style, RustCall
 int8_t uniffi_vulti_ffi_fn_func_is_file_blob_id(RustBuffer id, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_KINDS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_KINDS
+RustBuffer uniffi_vulti_ffi_fn_func_item_kinds(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_SEARCH_TEXT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_SEARCH_TEXT
+RustBuffer uniffi_vulti_ffi_fn_func_item_search_text(RustBuffer item, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_TITLE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_TITLE
+RustBuffer uniffi_vulti_ffi_fn_func_item_title(RustBuffer item, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MAX_BLOB_SIZE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MAX_BLOB_SIZE
 uint64_t uniffi_vulti_ffi_fn_func_max_blob_size(RustCallStatus *_Nonnull out_status
@@ -913,6 +929,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_totp_code(RustBuffer totp, uint64_t unix_sec
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TOTP_FROM_SECRET
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TOTP_FROM_SECRET
 RustBuffer uniffi_vulti_ffi_fn_func_totp_from_secret(RustBuffer secret, RustBuffer issuer, RustBuffer account, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WIFI_QR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WIFI_QR
+RustBuffer uniffi_vulti_ffi_fn_func_wifi_qr(RustBuffer item, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_VULTI_FFI_RUSTBUFFER_ALLOC
@@ -1235,6 +1256,24 @@ uint16_t uniffi_vulti_ffi_checksum_func_is_file_blob_id(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_KINDS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_KINDS
+uint16_t uniffi_vulti_ffi_checksum_func_item_kinds(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_SEARCH_TEXT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_SEARCH_TEXT
+uint16_t uniffi_vulti_ffi_checksum_func_item_search_text(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_TITLE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_TITLE
+uint16_t uniffi_vulti_ffi_checksum_func_item_title(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MAX_BLOB_SIZE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MAX_BLOB_SIZE
 uint16_t uniffi_vulti_ffi_checksum_func_max_blob_size(void
@@ -1358,6 +1397,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_totp_code(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_FROM_SECRET
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_FROM_SECRET
 uint16_t uniffi_vulti_ffi_checksum_func_totp_from_secret(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_WIFI_QR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_WIFI_QR
+uint16_t uniffi_vulti_ffi_checksum_func_wifi_qr(void
     
 );
 #endif

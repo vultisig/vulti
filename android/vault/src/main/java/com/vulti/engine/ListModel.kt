@@ -1,10 +1,11 @@
 // The vault list's search, sort and filter (APP-UI.md: Name (default),
-// Newest, Recently changed; Passwords, Files, 2FA, All) and the words a file is shown
-// with. Plain Kotlin so it is tested on the JVM.
+// Newest, Recently changed; Passwords, Files, 2FA, the item kinds, All) and
+// the words a file is shown with. Plain Kotlin so it is tested on the JVM.
 package com.vulti.engine
 
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.FileRef
+import uniffi.vulti_ffi.itemSearchText
 import java.util.Locale
 
 enum class Sort(val label: String) {
@@ -13,30 +14,47 @@ enum class Sort(val label: String) {
     RECENT("Recently changed"),
 }
 
-/** The filter beside the sort menu, shown when the vault holds a file or a one-time code. */
-enum class Kind(val label: String) {
+/**
+ * The filter beside the sort menu, shown when the vault holds a file, a
+ * one-time code or an item. [item]: the item kind an option shows.
+ */
+enum class Kind(val label: String, val item: String? = null) {
     PASSWORDS("Passwords"),
     FILES("Files"),
     CODES("2FA"),
+    CARDS("Cards", "card"),
+    IDS("IDs", "identity"),
+    WIFI("Wi-Fi", "wifi"),
+    NOTES("Notes", "note"),
+    SSH("SSH keys", "ssh"),
     ALL("All");
 
-    /** A login with a password (a code alone is 2FA only), a file, or anything with a one-time code. */
+    /** A login with a password (a code alone is 2FA only), a file, anything with a one-time code, or an item of one kind. */
     fun matches(e: Entry): Boolean = when (this) {
         ALL -> true
-        PASSWORDS -> e.file == null && !(e.password.isEmpty() && e.username.isEmpty() && e.totp != null)
+        PASSWORDS -> e.file == null && e.item == null && !(e.password.isEmpty() && e.username.isEmpty() && e.totp != null)
         FILES -> e.file != null
         CODES -> e.totp != null
+        else -> e.item?.kind == item
     }
 }
 
-/** What Name order goes by: a file's label, a login's site. */
-private fun nameOf(e: Entry): String = (e.file?.label ?: e.host).lowercase()
+/** The options the filter lists: the login kinds always, an item kind only while the vault holds one (or it is chosen). */
+fun shownKinds(entries: List<Entry>, current: Kind): List<Kind> =
+    Kind.entries.filter { k -> k.item == null || k == current || entries.any(k::matches) }
+
+/** What a row is called: a file's label, an item's title, a login's site. */
+fun titleOf(e: Entry): String = e.file?.label ?: e.item?.let(Items::title) ?: e.host
+
+/** What Name order goes by: a file's label, an item's title, a login's site. */
+private fun nameOf(e: Entry): String = titleOf(e).lowercase()
 
 private val byName = compareBy<Entry>({ nameOf(it) }, { it.username.lowercase() }, { it.id })
 
 /**
  * Entries of [kind] matching [query], in [sort] order. A login matches on its
- * site or username, a file on its label or file name; case-insensitive.
+ * site or username, a file on its label or file name, an item on its title,
+ * kind, fields that are not secret and notes; case-insensitive.
  * [only]: the "decoy" segment of the filter pill, the ids that are in the
  * decoy; null shows everything. Search, sort and kind apply within either.
  */
@@ -46,7 +64,9 @@ fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind =
     val ofKind = shown.filter(kind::matches)
     val matching = if (q.isEmpty()) ofKind else ofKind.filter { e ->
         val f = e.file
+        val item = e.item
         if (f != null) f.label.lowercase().contains(q) || f.name.lowercase().contains(q)
+        else if (item != null) itemSearchText(item).contains(q) || e.notes.lowercase().contains(q)
         else e.host.lowercase().contains(q) || e.username.lowercase().contains(q)
     }
     return when (sort) {
@@ -57,7 +77,7 @@ fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind =
 }
 
 /** The filter is offered only when there is more than one kind to choose from. */
-fun hasFiles(entries: List<Entry>): Boolean = entries.any { it.file != null || it.totp != null }
+fun hasFiles(entries: List<Entry>): Boolean = entries.any { it.file != null || it.totp != null || it.item != null }
 
 /** Banner text for pending saves, or null when there are none. */
 fun pendingBanner(count: Int): String? = if (count == 0) null else "$count saved logins to review"

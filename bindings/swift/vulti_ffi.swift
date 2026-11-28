@@ -2526,7 +2526,8 @@ public protocol UnlockedVaultProtocol: AnyObject, Sendable {
      * Call on the DECOY vault's session (from `open_decoy`), with the decoy
      * vault and its log: makes the decoy hold exactly `wanted` (the real
      * vault's entries chosen for it), adding, updating and deleting as
-     * needed. Files, and the quick flag, are never copied; the decoy vault's
+     * needed. Logins and items are copied; files, and the quick flag, are
+     * never copied; the decoy vault's
      * own decoy record is kept. Pass the real vault's device records too
      * (`device_entry` of each `VaultContents.devices`), so the decoy shows
      * the same devices and sync times. Returns true if the log changed;
@@ -2640,7 +2641,8 @@ open func createDecoy(share: KeyShare)throws  -> Vault  {
      * Call on the DECOY vault's session (from `open_decoy`), with the decoy
      * vault and its log: makes the decoy hold exactly `wanted` (the real
      * vault's entries chosen for it), adding, updating and deleting as
-     * needed. Files, and the quick flag, are never copied; the decoy vault's
+     * needed. Logins and items are copied; files, and the quick flag, are
+     * never copied; the decoy vault's
      * own decoy record is kept. Pass the real vault's device records too
      * (`device_entry` of each `VaultContents.devices`), so the decoy shows
      * the same devices and sync times. Returns true if the log changed;
@@ -3776,6 +3778,13 @@ public struct Entry: Equatable, Hashable {
      * read from an unlocked vault.
      */
     public var editOf: String?
+    /**
+     * Set when the entry is a typed item: a card, an ID, a Wi-Fi network,
+     * a secure note or an SSH key (`item_kinds()`). An item entry has an
+     * empty host, username and password, `quick = false` and no file. On
+     * the deletion marker set it to `None`.
+     */
+    public var item: Item?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3813,7 +3822,13 @@ public struct Entry: Equatable, Hashable {
          * Only on a locked save: an edit of the login with this username on the
          * same site (`QuickStore.upsert_edit` goes with it). Never on an entry
          * read from an unlocked vault.
-         */editOf: String? = nil) {
+         */editOf: String? = nil, 
+        /**
+         * Set when the entry is a typed item: a card, an ID, a Wi-Fi network,
+         * a secure note or an SSH key (`item_kinds()`). An item entry has an
+         * empty host, username and password, `quick = false` and no file. On
+         * the deletion marker set it to `None`.
+         */item: Item? = nil) {
         self.id = id
         self.host = host
         self.username = username
@@ -3826,6 +3841,7 @@ public struct Entry: Equatable, Hashable {
         self.file = file
         self.totp = totp
         self.editOf = editOf
+        self.item = item
     }
 
     
@@ -3855,7 +3871,8 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
                 deleted: FfiConverterBool.read(from: &buf), 
                 file: FfiConverterOptionTypeFileRef.read(from: &buf), 
                 totp: FfiConverterOptionTypeTotp.read(from: &buf), 
-                editOf: FfiConverterOptionString.read(from: &buf)
+                editOf: FfiConverterOptionString.read(from: &buf), 
+                item: FfiConverterOptionTypeItem.read(from: &buf)
         )
     }
 
@@ -3872,6 +3889,7 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
         FfiConverterOptionTypeFileRef.write(value.file, into: &buf)
         FfiConverterOptionTypeTotp.write(value.totp, into: &buf)
         FfiConverterOptionString.write(value.editOf, into: &buf)
+        FfiConverterOptionTypeItem.write(value.item, into: &buf)
     }
 }
 
@@ -4151,6 +4169,274 @@ public func FfiConverterTypeInitiatorResult_lift(_ buf: RustBuffer) throws -> In
 #endif
 @Sendable public func FfiConverterTypeInitiatorResult_lower(_ value: InitiatorResult) -> RustBuffer {
     return FfiConverterTypeInitiatorResult.lower(value)
+}
+
+
+/**
+ * What an item entry carries (see `item_kinds()` for the fields of each
+ * kind). Keep fields and kinds you do not know unchanged on an edit.
+ */
+public struct Item: Equatable, Hashable {
+    /**
+     * "card", "identity", "wifi", "note" or "ssh"; anything else is a kind
+     * this version does not know: show its title and notes only.
+     */
+    public var kind: String
+    /**
+     * What the user calls it; may be empty (`item_title`).
+     */
+    public var title: String
+    /**
+     * The kind's fields by key. Leave out empty ones.
+     */
+    public var fields: [String: String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * "card", "identity", "wifi", "note" or "ssh"; anything else is a kind
+         * this version does not know: show its title and notes only.
+         */kind: String, 
+        /**
+         * What the user calls it; may be empty (`item_title`).
+         */title: String, 
+        /**
+         * The kind's fields by key. Leave out empty ones.
+         */fields: [String: String]) {
+        self.kind = kind
+        self.title = title
+        self.fields = fields
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension Item: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeItem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Item {
+        return
+            try Item(
+                kind: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                fields: FfiConverterDictionaryStringString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Item, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterDictionaryStringString.write(value.fields, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeItem_lift(_ buf: RustBuffer) throws -> Item {
+    return try FfiConverterTypeItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeItem_lower(_ value: Item) -> RustBuffer {
+    return FfiConverterTypeItem.lower(value)
+}
+
+
+/**
+ * One field of an item kind, as the add and edit forms show it.
+ */
+public struct ItemField: Equatable, Hashable {
+    /**
+     * The key in `Item.fields`.
+     */
+    public var key: String
+    public var label: String
+    /**
+     * Hidden until revealed and copied as a secret, like a password.
+     */
+    public var secret: Bool
+    /**
+     * Several lines (keys).
+     */
+    public var multiline: Bool
+    /**
+     * Placeholder for the form; may be empty.
+     */
+    public var hint: String
+    /**
+     * When not empty, the value is one of these: offer a picker.
+     */
+    public var choices: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The key in `Item.fields`.
+         */key: String, label: String, 
+        /**
+         * Hidden until revealed and copied as a secret, like a password.
+         */secret: Bool, 
+        /**
+         * Several lines (keys).
+         */multiline: Bool, 
+        /**
+         * Placeholder for the form; may be empty.
+         */hint: String, 
+        /**
+         * When not empty, the value is one of these: offer a picker.
+         */choices: [String]) {
+        self.key = key
+        self.label = label
+        self.secret = secret
+        self.multiline = multiline
+        self.hint = hint
+        self.choices = choices
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ItemField: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeItemField: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ItemField {
+        return
+            try ItemField(
+                key: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                secret: FfiConverterBool.read(from: &buf), 
+                multiline: FfiConverterBool.read(from: &buf), 
+                hint: FfiConverterString.read(from: &buf), 
+                choices: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ItemField, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.key, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterBool.write(value.secret, into: &buf)
+        FfiConverterBool.write(value.multiline, into: &buf)
+        FfiConverterString.write(value.hint, into: &buf)
+        FfiConverterSequenceString.write(value.choices, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeItemField_lift(_ buf: RustBuffer) throws -> ItemField {
+    return try FfiConverterTypeItemField.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeItemField_lower(_ value: ItemField) -> RustBuffer {
+    return FfiConverterTypeItemField.lower(value)
+}
+
+
+/**
+ * A kind of item and its fields, in form order.
+ */
+public struct ItemKind: Equatable, Hashable {
+    /**
+     * The value of `Item.kind`.
+     */
+    public var kind: String
+    /**
+     * "Card", "ID", "Wi-Fi", "Secure note", "SSH key".
+     */
+    public var name: String
+    /**
+     * The filter's word: "Cards", "IDs", "Wi-Fi", "Notes", "SSH keys".
+     */
+    public var plural: String
+    public var fields: [ItemField]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The value of `Item.kind`.
+         */kind: String, 
+        /**
+         * "Card", "ID", "Wi-Fi", "Secure note", "SSH key".
+         */name: String, 
+        /**
+         * The filter's word: "Cards", "IDs", "Wi-Fi", "Notes", "SSH keys".
+         */plural: String, fields: [ItemField]) {
+        self.kind = kind
+        self.name = name
+        self.plural = plural
+        self.fields = fields
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ItemKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeItemKind: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ItemKind {
+        return
+            try ItemKind(
+                kind: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                plural: FfiConverterString.read(from: &buf), 
+                fields: FfiConverterSequenceTypeItemField.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ItemKind, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.plural, into: &buf)
+        FfiConverterSequenceTypeItemField.write(value.fields, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeItemKind_lift(_ buf: RustBuffer) throws -> ItemKind {
+    return try FfiConverterTypeItemKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeItemKind_lower(_ value: ItemKind) -> RustBuffer {
+    return FfiConverterTypeItemKind.lower(value)
 }
 
 
@@ -5845,6 +6131,30 @@ fileprivate struct FfiConverterOptionTypeFileRef: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeItem: FfiConverterRustBuffer {
+    typealias SwiftType = Item?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeItem.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeItem.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeSharedState: FfiConverterRustBuffer {
     typealias SwiftType = SharedState?
 
@@ -6067,6 +6377,56 @@ fileprivate struct FfiConverterSequenceTypeFoundLogin: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeItemField: FfiConverterRustBuffer {
+    typealias SwiftType = [ItemField]
+
+    public static func write(_ value: [ItemField], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeItemField.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ItemField] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ItemField]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeItemField.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeItemKind: FfiConverterRustBuffer {
+    typealias SwiftType = [ItemKind]
+
+    public static func write(_ value: [ItemKind], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeItemKind.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ItemKind] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ItemKind]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeItemKind.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypePendingSave: FfiConverterRustBuffer {
     typealias SwiftType = [PendingSave]
 
@@ -6134,6 +6494,32 @@ fileprivate struct FfiConverterDictionaryUInt8Data: FfiConverterRustBuffer {
         for _ in 0..<len {
             let key = try FfiConverterUInt8.read(from: &buf)
             let value = try FfiConverterData.read(from: &buf)
+            dict[key] = value
+        }
+        return dict
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterDictionaryStringString: FfiConverterRustBuffer {
+    public static func write(_ value: [String: String], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for (key, value) in value {
+            FfiConverterString.write(key, into: &buf)
+            FfiConverterString.write(value, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String: String] {
+        let len: Int32 = try readInt(&buf)
+        var dict = [String: String]()
+        dict.reserveCapacity(Int(len))
+        for _ in 0..<len {
+            let key = try FfiConverterString.read(from: &buf)
+            let value = try FfiConverterString.read(from: &buf)
             dict[key] = value
         }
         return dict
@@ -6257,6 +6643,41 @@ public func isFileBlobId(id: String) -> Bool  {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_is_file_blob_id(
         FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
+}
+/**
+ * Every item kind, in the order the + menu offers them. Every platform
+ * builds its item forms, details and filters from this.
+ */
+public func itemKinds() -> [ItemKind]  {
+    return try!  FfiConverterSequenceTypeItemKind.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_item_kinds(uniffiCallStatus
+    )
+})
+}
+/**
+ * The lowercased text search looks in: title, kind name and non-secret
+ * fields. Never a secret.
+ */
+public func itemSearchText(item: Item) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_item_search_text(
+        FfiConverterTypeItem_lower(item),uniffiCallStatus
+    )
+})
+}
+/**
+ * What an item's row is called: its title, else its first non-secret
+ * field with a value (a network's name), else the kind's name.
+ */
+public func itemTitle(item: Item) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_item_title(
+        FfiConverterTypeItem_lower(item),uniffiCallStatus
     )
 })
 }
@@ -6475,8 +6896,9 @@ public func sharedEntry(state: SharedState)throws  -> Entry  {
 }
 /**
  * The logins that go to members: every login when `state.all`, otherwise
- * those in `state.ids`. Never a file, and never an entry with neither a
- * password nor a one-time code. Sorted by id. Every platform must use this.
+ * those in `state.ids`. Never a file or an item (card, ID, ...), and never
+ * an entry with neither a password nor a one-time code. Sorted by id.
+ * Every platform must use this.
  */
 public func sharedLogins(state: SharedState, entries: [Entry]) -> [Entry]  {
     return try!  FfiConverterSequenceTypeEntry.lift(try! rustCall() {
@@ -6519,6 +6941,18 @@ public func totpFromSecret(secret: String, issuer: String, account: String)throw
         FfiConverterString.lower(secret),
         FfiConverterString.lower(issuer),
         FfiConverterString.lower(account),uniffiCallStatus
+    )
+})
+}
+/**
+ * A Wi-Fi item's join-network QR text (`WIFI:T:WPA;S:<name>;P:<password>;;`),
+ * or `None` for another kind or a network with no name.
+ */
+public func wifiQr(item: Item) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_wifi_qr(
+        FfiConverterTypeItem_lower(item),uniffiCallStatus
     )
 })
 }
@@ -6566,6 +7000,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_is_file_blob_id() != 55516) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_item_kinds() != 40451) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_item_search_text() != 50001) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_item_title() != 28386) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_max_blob_size() != 36224) {
@@ -6619,7 +7062,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_shared_entry() != 20570) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_shared_logins() != 18456) {
+    if (uniffi_vulti_ffi_checksum_func_shared_logins() != 4995) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_split_qr() != 64726) {
@@ -6629,6 +7072,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_totp_from_secret() != 29866) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_wifi_qr() != 91) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh() != 11916) {
@@ -6730,7 +7176,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy() != 12240) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() != 35701) {
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() != 4184) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_open_decoy() != 1299) {

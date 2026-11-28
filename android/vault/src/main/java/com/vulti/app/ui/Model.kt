@@ -86,6 +86,10 @@ interface Actions {
     fun openPending()
     fun openSettings()
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?, error: (String) -> Unit)
+    /** "+", Card / ID / Wi-Fi / Secure note / SSH key: the item form for [kind]. */
+    fun openNewItem(kind: String) {}
+    /** Save from an item's form: id == null adds a new item of [kind]; otherwise Edit (title, fields, notes). */
+    fun saveItem(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) {}
     /** "+", File: the system file picker; then the Add form (or "Too large. 16 MB at most"). */
     fun pickFile()
     /** Save from the file form: id == null adds the picked file; otherwise Edit (label and notes only). */

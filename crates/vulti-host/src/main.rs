@@ -137,6 +137,7 @@ impl State {
                     file: None,
                     totp: None,
                     edit_of: None,
+                    item: None,
                 };
                 // Full tier: sealed to the vault key and added to the vault
                 // log. It syncs as ciphertext and is merged at the next

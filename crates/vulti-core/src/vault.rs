@@ -78,6 +78,14 @@ pub struct Entry {
     /// entry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edit_of: Option<String>,
+    /// Set when the entry is a typed item (a card, an ID, a Wi-Fi network,
+    /// a secure note, an SSH key): see [`crate::item`]. An item entry has
+    /// an empty host, username and password, `quick = false` and no file.
+    /// Absent on logins, files and older records, which open unchanged; a
+    /// version without the field reads an item as an empty login and keeps
+    /// syncing it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<crate::item::Item>,
 }
 
 /// What is actually sealed: the entry as JSON, plus an optional tag.

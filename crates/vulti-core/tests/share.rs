@@ -73,6 +73,7 @@ fn the_id_of_an_accepted_proposal_is_known_before_it_is_accepted() {
         file: None,
         totp: None,
         edit_of: None,
+        item: None,
     };
     let sealed = vault.seal_entry(&entry, &mut OsRng).unwrap();
     let expected = accepted_entry_id(&sealed);

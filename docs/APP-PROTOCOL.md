@@ -18,6 +18,10 @@ messages): files. See "Files" and the `blob_*` messages of the link.
 Added to v3 (compatible): sharing chosen logins with other people. See
 "Sharing". It adds the session purpose `share`.
 
+Added to v3 (compatible: no new messages): typed items (payment cards, IDs,
+Wi-Fi networks, secure notes, SSH keys), carried as an optional `item` field
+of the entry. See "Items".
+
 **The Mac** in this document is the role, not the brand: a Windows or Linux
 computer running the desktop app (`desktop/`, docs/SPEC.md 8.6) takes it on
 the wire exactly as the Mac does: device id `1`, setup host, always the host
@@ -97,7 +101,8 @@ answer once a device has a vault.
   3. `openDecoy(...).mirror(decoyVault, decoyLog, wanted, now)` with
      `wanted` = the real entries whose ids are in `contents.decoy.ids`. If it
      returns true, save the decoy slot.
-  Files are never in the decoy (`mirror` skips them). A device that is not
+  Files are never in the decoy (`mirror` skips them); items are, like
+  logins. A device that is not
   part of an unlock catches up at its next real unlock; two devices that
   open the decoy together sync it over the link like any vault.
 - **The decoy vault looks like any vault.** No screen may differ between
@@ -261,6 +266,56 @@ like any other and syncs with it. The blob is not in the log.
 - **Delete vault** also deletes the blobs in that vault's last `blobs`
   list.
 
+## Items
+
+A payment card, an ID, a Wi-Fi network, a secure note or an SSH key is an
+entry with `item` set to an `Item(kind, title, fields)`. Nothing else about
+the entry changes: it is sealed, synced, reconciled, edited and deleted like
+a login, and needs no new message.
+
+- **Kinds and fields** come from `itemKinds()`: every platform builds its
+  forms, details, filter and secrets from it, so they agree. `kind` is one
+  of:
+
+  | kind | name | fields (key: label; **secret**) |
+  |---|---|---|
+  | `card` | Card | `cardholder`, **`number`**, `expiry` (MM/YY), **`cvv`**, **`pin`** |
+  | `identity` | ID | `document` (Passport, driver's licence...), `name`, `number`, `issuer` (issuer or country), `issued`, `expires` (YYYY-MM-DD) |
+  | `wifi` | Wi-Fi | `ssid` (network name), **`password`**, `security` (one of `WPA`, `WEP`, `None`) |
+  | `note` | Secure note | none: the text is the entry's `notes` |
+  | `ssh` | SSH key | **`private_key`** (several lines), `public_key` (several lines), **`passphrase`** |
+
+  `title` is what the user calls it and may be empty; a row shows
+  `itemTitle(item)` (the title, else the first non-secret field with a
+  value, else the kind's name). Every kind also has the entry's `notes`.
+- **Writing one** (unlocked only): `host`, `username` and `password` empty,
+  `quick = false`, no `file`, no `totp`; `createdAt = updatedAt = now`. Leave
+  out empty fields.
+- **Editing** replaces the kind's own fields, the title and the notes. Keep
+  every field whose key the kind does not list, and keep an item of a kind
+  this version does not know unchanged (such an item can be shown by title
+  and notes, and deleted, but not edited).
+- **Deleting**: the usual deletion marker, with `item = null`.
+- **Secrets** (the fields marked secret) are masked until revealed, copied
+  as secrets (cleared from the clipboard after 60 s where the platform
+  allows) and never searched. Search uses `itemSearchText(item)`: the
+  title, the kind's name and the non-secret fields.
+- **Wi-Fi**: `wifiQr(item)` gives the join code
+  `WIFI:T:<WPA|WEP|nopass>;S:<ssid>;P:<password>;;` with `\ ; , : "`
+  escaped (no `P:` for an open network).
+- **Not while locked.** Items never go into the quick store
+  (`QuickStore.rebuild` skips them), are never offered by Get, Fill or a
+  locked Add, and a locked device's proposal that carries an `item` is
+  dropped at reconcile.
+- **Not shared.** `sharedLogins` never returns an item, whatever `all` and
+  `ids` say; the owner's apps offer no Share control for one.
+- **The decoy.** An item can be in the decoy like a login: its id goes into
+  `DecoyState.ids` and `mirror` copies it, item included.
+- **Older apps** read an item entry as a login with no site, username or
+  password, and keep syncing it. An older app that edits one writes it back
+  without `item` (its fields are lost); update every device before using
+  items.
+
 ## Sharing
 
 The vault's **owner** (the person with the three devices) marks logins as
@@ -281,7 +336,8 @@ has `shared == null`; treat that as `all = false`, no ids, no members, and
 create it (`createdAt = now`) on the first change.
 
 - **What is shared** is always `sharedLogins(state, contents.entries)`: no
-  files, and nothing without a password or a one-time code.
+  files, no items (cards, IDs, ...), and nothing without a password or a
+  one-time code.
 - **Marking** an entry adds its id to `ids`; unmarking removes it. `ids`
   may name entries that do not exist; never prune it.
 - A **member** is `SharedMember(id, name, kind, key, identity, uid,

@@ -335,6 +335,116 @@ pub struct Entry {
     /// read from an unlocked vault.
     #[uniffi(default = None)]
     pub edit_of: Option<String>,
+    /// Set when the entry is a typed item: a card, an ID, a Wi-Fi network,
+    /// a secure note or an SSH key (`item_kinds()`). An item entry has an
+    /// empty host, username and password, `quick = false` and no file. On
+    /// the deletion marker set it to `None`.
+    #[uniffi(default = None)]
+    pub item: Option<Item>,
+}
+
+/// What an item entry carries (see `item_kinds()` for the fields of each
+/// kind). Keep fields and kinds you do not know unchanged on an edit.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Item {
+    /// "card", "identity", "wifi", "note" or "ssh"; anything else is a kind
+    /// this version does not know: show its title and notes only.
+    pub kind: String,
+    /// What the user calls it; may be empty (`item_title`).
+    pub title: String,
+    /// The kind's fields by key. Leave out empty ones.
+    pub fields: HashMap<String, String>,
+}
+
+impl From<Item> for vulti_core::item::Item {
+    fn from(i: Item) -> Self {
+        Self {
+            kind: i.kind,
+            title: i.title,
+            fields: i.fields.into_iter().filter(|(_, v)| !v.is_empty()).collect(),
+        }
+    }
+}
+
+impl From<vulti_core::item::Item> for Item {
+    fn from(i: vulti_core::item::Item) -> Self {
+        Self { kind: i.kind, title: i.title, fields: i.fields.into_iter().collect() }
+    }
+}
+
+/// One field of an item kind, as the add and edit forms show it.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ItemField {
+    /// The key in `Item.fields`.
+    pub key: String,
+    pub label: String,
+    /// Hidden until revealed and copied as a secret, like a password.
+    pub secret: bool,
+    /// Several lines (keys).
+    pub multiline: bool,
+    /// Placeholder for the form; may be empty.
+    pub hint: String,
+    /// When not empty, the value is one of these: offer a picker.
+    pub choices: Vec<String>,
+}
+
+/// A kind of item and its fields, in form order.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ItemKind {
+    /// The value of `Item.kind`.
+    pub kind: String,
+    /// "Card", "ID", "Wi-Fi", "Secure note", "SSH key".
+    pub name: String,
+    /// The filter's word: "Cards", "IDs", "Wi-Fi", "Notes", "SSH keys".
+    pub plural: String,
+    pub fields: Vec<ItemField>,
+}
+
+/// Every item kind, in the order the + menu offers them. Every platform
+/// builds its item forms, details and filters from this.
+#[uniffi::export]
+pub fn item_kinds() -> Vec<ItemKind> {
+    vulti_core::item::kinds()
+        .iter()
+        .map(|k| ItemKind {
+            kind: k.kind.into(),
+            name: k.name.into(),
+            plural: k.plural.into(),
+            fields: k
+                .fields
+                .iter()
+                .map(|f| ItemField {
+                    key: f.key.into(),
+                    label: f.label.into(),
+                    secret: f.secret,
+                    multiline: f.multiline,
+                    hint: f.hint.into(),
+                    choices: f.choices.iter().map(|c| c.to_string()).collect(),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// What an item's row is called: its title, else its first non-secret
+/// field with a value (a network's name), else the kind's name.
+#[uniffi::export]
+pub fn item_title(item: Item) -> String {
+    vulti_core::item::Item::from(item).display_title()
+}
+
+/// The lowercased text search looks in: title, kind name and non-secret
+/// fields. Never a secret.
+#[uniffi::export]
+pub fn item_search_text(item: Item) -> String {
+    vulti_core::item::Item::from(item).search_text()
+}
+
+/// A Wi-Fi item's join-network QR text (`WIFI:T:WPA;S:<name>;P:<password>;;`),
+/// or `None` for another kind or a network with no name.
+#[uniffi::export]
+pub fn wifi_qr(item: Item) -> Option<String> {
+    vulti_core::item::Item::from(item).wifi_qr()
 }
 
 /// What a file entry says about its file.
@@ -434,6 +544,7 @@ impl From<Entry> for vault::Entry {
             file: e.file.map(Into::into),
             totp: e.totp.map(Into::into),
             edit_of: e.edit_of,
+            item: e.item.map(Into::into),
         }
     }
 }
@@ -453,6 +564,7 @@ impl From<vault::Entry> for Entry {
             file: e.file.map(Into::into),
             totp: e.totp.map(Into::into),
             edit_of: e.edit_of,
+            item: e.item.map(Into::into),
         }
     }
 }
@@ -705,7 +817,8 @@ impl UnlockedVault {
     /// Call on the DECOY vault's session (from `open_decoy`), with the decoy
     /// vault and its log: makes the decoy hold exactly `wanted` (the real
     /// vault's entries chosen for it), adding, updating and deleting as
-    /// needed. Files, and the quick flag, are never copied; the decoy vault's
+    /// needed. Logins and items are copied; files, and the quick flag, are
+    /// never copied; the decoy vault's
     /// own decoy record is kept. Pass the real vault's device records too
     /// (`device_entry` of each `VaultContents.devices`), so the decoy shows
     /// the same devices and sync times. Returns true if the log changed;
@@ -735,8 +848,13 @@ impl UnlockedVault {
             }
             for w in wanted.iter().filter(|w| !w.deleted && w.file.is_none() && device_of(&w.id).is_none()) {
                 let old = have.iter().find(|e| e.id == w.id);
+                let item: Option<vulti_core::item::Item> = w.item.clone().map(Into::into);
                 let same = old.is_some_and(|e| {
-                    e.host == w.host && e.username == w.username && e.password == w.password && e.notes == w.notes
+                    e.host == w.host
+                        && e.username == w.username
+                        && e.password == w.password
+                        && e.notes == w.notes
+                        && e.item == item
                 });
                 if !same {
                     writes.push(vault::Entry {
@@ -752,6 +870,7 @@ impl UnlockedVault {
                         file: None,
                         totp: w.totp.clone().map(Into::into),
                         edit_of: None,
+                        item,
                     });
                 }
             }
@@ -773,6 +892,7 @@ impl UnlockedVault {
                     file: e.file.clone(),
                     totp: None,
                     edit_of: None,
+                    item: None,
                 });
             }
             if writes.is_empty() {
@@ -956,6 +1076,7 @@ pub fn device_entry(seen: DeviceSeen) -> Entry {
         file: None,
         totp: None,
         edit_of: None,
+        item: None,
     }
 }
 
@@ -1018,6 +1139,7 @@ pub fn decoy_entry(state: DecoyState) -> Result<Entry> {
         file: None,
         totp: None,
         edit_of: None,
+        item: None,
     })
 }
 
@@ -1169,18 +1291,20 @@ pub fn shared_entry(state: SharedState) -> Result<Entry> {
         file: None,
         totp: None,
         edit_of: None,
+        item: None,
     })
 }
 
 /// The logins that go to members: every login when `state.all`, otherwise
-/// those in `state.ids`. Never a file, and never an entry with neither a
-/// password nor a one-time code. Sorted by id. Every platform must use this.
+/// those in `state.ids`. Never a file or an item (card, ID, ...), and never
+/// an entry with neither a password nor a one-time code. Sorted by id.
+/// Every platform must use this.
 #[uniffi::export]
 pub fn shared_logins(state: SharedState, entries: Vec<Entry>) -> Vec<Entry> {
     let ids: std::collections::BTreeSet<&str> = state.ids.iter().map(String::as_str).collect();
     let mut out: Vec<Entry> = entries
         .into_iter()
-        .filter(|e| !e.deleted && e.file.is_none() && (!e.password.is_empty() || e.totp.is_some()))
+        .filter(|e| !e.deleted && e.file.is_none() && e.item.is_none() && (!e.password.is_empty() || e.totp.is_some()))
         .filter(|e| state.all || ids.contains(e.id.as_str()))
         .collect();
     out.sort_by(|a, b| a.id.cmp(&b.id));
@@ -1338,6 +1462,7 @@ pub fn open_share_package(key: Arc<dyn DeviceKeyProvider>, own_key: Vec<u8>, sea
                 file: None,
                 totp: l.totp.map(Into::into),
                 edit_of: None,
+                item: None,
             })
             .collect(),
     })

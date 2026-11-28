@@ -281,8 +281,12 @@ impl UnlockedVault {
                 Ok((entry, true)) => Version { record: record.clone(), entry },
                 // A locked device may only propose a login or a file.
                 // Anything else it writes (a delete marker, an empty
-                // password with no file) is dropped.
-                Ok((entry, false)) if !entry.deleted && (!entry.password.is_empty() || entry.file.is_some()) => {
+                // password with no file, a typed item) is dropped.
+                Ok((entry, false))
+                    if !entry.deleted
+                        && entry.item.is_none()
+                        && (!entry.password.is_empty() || entry.file.is_some()) =>
+                {
                     scan.proposals.push(Version { record: record.clone(), entry });
                     continue;
                 }

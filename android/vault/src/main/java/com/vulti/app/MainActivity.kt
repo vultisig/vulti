@@ -296,6 +296,9 @@ class MainActivity : FragmentActivity(), Ui {
         override fun openSettings() = c.openSettings()
         override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?, error: (String) -> Unit) =
             c.saveEntry(id, site, username, password, notes, quick, totp, error)
+        override fun openNewItem(kind: String) = c.openNewItem(kind)
+        override fun saveItem(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) =
+            c.saveItem(id, kind, title, fields, notes, error)
         override fun pickFile() = c.pickFile()
         override fun saveFile(id: String?, label: String, notes: String, error: (String) -> Unit) = c.saveFile(id, label, notes, error)
         override fun openFile(id: String) = c.openFile(id)

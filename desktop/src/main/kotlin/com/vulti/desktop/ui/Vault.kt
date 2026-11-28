@@ -232,7 +232,8 @@ private fun KindMenu(kind: Kind, counts: Map<Kind, Int>, a: DesktopActions) {
             Text(kind.label, style = MaterialTheme.typography.titleSmall)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Kind.entries.forEach { k ->
+            // Item kinds (cards, IDs, ...) only while the vault holds one: this app does not add them yet.
+            Kind.entries.filter { it.item == null || it == kind || (counts[it] ?: 0) > 0 }.forEach { k ->
                 DropdownMenuItem(
                     text = { Text("${k.label} (${counts[k] ?: 0})") },
                     onClick = { a.setKind(k); open = false },

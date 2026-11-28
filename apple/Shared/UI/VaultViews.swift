@@ -13,6 +13,8 @@ struct VaultList: View {
     @State private var pill: ListPill = .all
     @State private var path: [String] = []
     @State private var adding = false
+    /// The item kind whose add form is open (+, Card / ID / ...).
+    @State private var addingItem: ItemKind?
     /// What the one file picker is open for. SwiftUI honours only one
     /// `fileImporter` per view tree, so File and Import share it.
     @State private var pickTarget: PickTarget = .file
@@ -20,7 +22,7 @@ struct VaultList: View {
     @State private var settings = false
     @State private var help: HelpTopic?
 
-    /// The filter is only offered while the vault holds a file or a code.
+    /// The filter is only offered while the vault holds a file, a code or an item.
     private var hasFiles: Bool { EntryFilter.offered(model.contents.entries) }
     /// What each filter option would show (the pill applies; the search does not).
     private func count(_ f: EntryFilter) -> Int {
@@ -44,11 +46,14 @@ struct VaultList: View {
         }
     }
 
-    /// "+": Login or File.
+    /// "+": Login, File, or one of the item kinds.
     private func addMenu<L: View>(@ViewBuilder label: () -> L) -> some View {
         Menu {
-            Button("Login") { adding = true }
-            Button("File") { pickTarget = .file; picking = true }
+            Button("Login", systemImage: "person.badge.key") { adding = true }
+            Button("File", systemImage: "doc") { pickTarget = .file; picking = true }
+            ForEach(Items.kinds) { k in
+                Button(k.name, systemImage: ItemLook.symbol(k.kind)) { addingItem = k }
+            }
             Divider()
             Button("Import Passwords…") { pickTarget = .passwords; picking = true }
             Button("How to import", systemImage: "questionmark.circle") { help = .importing }
@@ -65,8 +70,9 @@ struct VaultList: View {
     }
 
     /// Share / Stop sharing, for a login. Disabled while every login is shared.
+    /// Files and items are never shared.
     @ViewBuilder private func shareButton(_ e: Entry) -> some View {
-        if e.file == nil {
+        if e.file == nil && e.item == nil {
             let on = model.isMarkedShared(e)
             Button(on ? "Stop sharing" : "Share") { model.setShared(e, !on) }
                 .disabled(model.sharedState.all)
@@ -106,6 +112,17 @@ struct VaultList: View {
                                 Text(f.label)
                                 Text(EntryList.fileSummary(f)).font(.caption).foregroundStyle(.secondary)
                             }
+                        }
+                    } else if let item = e.item {
+                        HStack(spacing: 10) {
+                            Image(systemName: ItemLook.symbol(item.kind)).foregroundStyle(.secondary)
+                                .frame(width: 22)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(Items.title(item))
+                                Text(ItemLook.subtitle(item)).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 8)
+                            if model.decoyIds.contains(e.id) { DecoyLabel() }
                         }
                     } else {
                         HStack {
@@ -167,6 +184,8 @@ struct VaultList: View {
                 } else if let e = model.contents.entries.first(where: { $0.id == id }) {
                     if let f = e.file {
                         FileDetail(model: model, entry: e, file: f, path: $path)
+                    } else if let item = e.item {
+                        ItemDetail(model: model, entry: e, item: item, path: $path)
                     } else {
                         EntryDetail(model: model, entry: e, path: $path)
                     }
@@ -193,7 +212,9 @@ struct VaultList: View {
                     if hasFiles {
                         Menu {
                             Picker("Show", selection: $filter) {
-                                ForEach(EntryFilter.allCases) { Text("\($0.rawValue) (\(count($0)))").tag($0) }
+                                ForEach(EntryFilter.shown(model.contents.entries, current: filter)) {
+                                    Text("\($0.label) (\(count($0)))").tag($0)
+                                }
                             }
                             .pickerStyle(.inline)
                         } label: { Image(systemName: "line.3.horizontal.decrease.circle") }
@@ -217,6 +238,10 @@ struct VaultList: View {
         .sheet(item: $model.draft) { d in
             // Browser Save while unlocked: the normal + form, prefilled.
             EntryForm(model: model, editing: nil, draft: d, locked: false).vultiTheme()
+        }
+        .sheet(item: $addingItem) { k in
+            // After Save the list shows the item and opens its detail.
+            ItemForm(model: model, kind: k, editing: nil) { id in path = [id] }.vultiTheme()
         }
         .sheet(isPresented: $settings) { SettingsView(model: model).vultiTheme() }
         .sheet(item: $help) { HelpSheet(topic: $0).vultiTheme() }

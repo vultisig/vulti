@@ -16,6 +16,8 @@
 //  - add device: the test Mac hosts, the phone that has the vault and a new
 //    phone reshare with it; the lost phone's share stops working; the decoy;
 //  - quick tier (Get, locked Add, rebuild), pending saves, list sort/search;
+//  - items (cards, IDs, Wi-Fi, notes, SSH keys): save, sync, edit, reload,
+//    decoy, never in the quick tier or a share;
 //  - files: blobs asked for and sent in pieces over the link in both
 //    directions, bad blobs dropped, delete, delete vault, list rules.
 // Software P-256 keys stand in for AndroidKeyStore.
@@ -1144,6 +1146,7 @@ fun runAll() {
     a.lock()
 
     filesTest(hub, a, b)
+    itemsTest(hub, a, b)
     decoyTest(net, hub, a, b, bank.id)
     renameTest(net)
     addDeviceTest(net)
@@ -1294,6 +1297,121 @@ fun filesTest(hub: TestHub, a: Device, b: Device) {
     a.biometrics()
     check(a.quick.find("scan").isEmpty(), "files: a file's label must be typed whole")
     check(a.quick.lookup("front door").isEmpty(), "files: autofill's exact lookup never sees a file")
+    a.lock(); b.lock()
+}
+
+/**
+ * Cards, IDs, Wi-Fi networks, secure notes and SSH keys (APP-PROTOCOL.md
+ * "Items"): each kind is saved, syncs with the test Mac and between the two
+ * phones, is edited, reads back from storage at the next unlock, can be in
+ * the decoy, and never reaches the quick tier or a member. Older entries
+ * read unchanged.
+ */
+fun itemsTest(hub: TestHub, a: Device, b: Device) {
+    // ---- with the Mac (written from the document): an item is an entry like any other ----
+    unlockWithHub(hub, b)
+    check(eventually { same(b.entries(), hub.entries()) }, "items: phone linked to the Mac")
+    val loginsBefore = b.entries()
+    check(loginsBefore.isNotEmpty() && loginsBefore.all { it.item == null },
+        "items: entries saved before items existed (and by the Mac, which has no items) read with no item (${loginsBefore.size})")
+    val v = b.vault!!
+    val card = v.addItem("card", " Visa ", mapOf("cardholder" to "A Smith", "number" to "4111 1111 1111 1111",
+        "expiry" to "08/29", "cvv" to "123", "pin" to ""), "travel card")
+    val passport = v.addItem("identity", "", mapOf("document" to "Passport", "name" to "Alice Smith", "number" to "PA1234567",
+        "issuer" to "New Zealand", "issued" to "2021-03-01", "expires" to "2031-03-01"), "")
+    val wifi = v.addItem("wifi", "", mapOf("ssid" to "Home;5G", "password" to "correct horse", "security" to "WPA"), "")
+    val note = v.addItem("note", "Safe", emptyMap(), "12-34-56\nturn left first")
+    val ssh = v.addItem("ssh", "github", mapOf(
+        "private_key" to "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----\n",
+        "public_key" to "ssh-ed25519 AAAAC3NzaC1 alice@pixel", "passphrase" to "hunter2"), "")
+    val made = listOf(card, passport, wifi, note, ssh)
+    check(made.all { it.host.isEmpty() && it.username.isEmpty() && it.password.isEmpty() && !it.quick && it.file == null } &&
+        card.item!!.title == "Visa" && "pin" !in card.item!!.fields,
+        "items: an item entry has no site, username or password, is not quick, its title is trimmed and empty fields are left out")
+    check(Items.kinds.map { it.kind } == listOf("card", "identity", "wifi", "note", "ssh") &&
+        Items.kind("card")!!.fields.filter { it.secret }.map { it.key } == listOf("number", "cvv", "pin") &&
+        Items.kind("ssh")!!.fields.filter { it.secret }.map { it.key } == listOf("private_key", "passphrase") &&
+        Items.kind("wifi")!!.fields.filter { it.secret }.map { it.key } == listOf("password"),
+        "items: five kinds; card number, CVV, PIN, Wi-Fi password, private key and passphrase are secret")
+    check(eventually { made.all { e -> hub.entries().any { it.id == e.id && it.item == e.item && it.notes == e.notes && it.createdAt == e.createdAt } } },
+        "items: all five kinds reach the test Mac unchanged")
+    b.lock()
+
+    // ---- phone with phone: the other phone gets them from this one ----
+    val (h1, g1) = hostAndJoin(a, b)
+    check(a.adopt(h1) && b.adopt(g1), "items: two phones linked ($h1 / $g1)")
+    for (e in made) {
+        check(eventually { a.entry(e.id)?.item == e.item && a.entry(e.id)?.notes == e.notes },
+            "items: the ${Items.subtitle(e.item!!)} arrives on the other phone unchanged")
+    }
+    val all = a.entries()
+    check(titleOf(card) == "Visa" && titleOf(passport) == "Passport" && titleOf(wifi) == "Home;5G" && titleOf(note) == "Safe",
+        "items: an item is called by its title, else its first field (an ID's kind, a network's name)")
+    val byKind = mapOf(Kind.CARDS to card.id, Kind.IDS to passport.id, Kind.WIFI to wifi.id, Kind.NOTES to note.id, Kind.SSH to ssh.id)
+    check(byKind.all { (k, id) -> visibleEntries(all, "", Sort.NAME, k).map { it.id } == listOf(id) },
+        "items: each item filter shows exactly its kind")
+    check(visibleEntries(all, "", Sort.NAME, Kind.PASSWORDS).none { it.item != null } && visibleEntries(all, "", Sort.NAME, Kind.FILES).none { it.item != null },
+        "items: Passwords and Files show no items")
+    check(hasFiles(made) && Kind.SSH in shownKinds(all, Kind.ALL) && Kind.CARDS !in shownKinds(loginsBefore, Kind.ALL) &&
+        Kind.CARDS in shownKinds(loginsBefore, Kind.CARDS),
+        "items: the filter offers an item kind once the vault holds one")
+    check(visibleEntries(all, "new zealand", Sort.NAME).map { it.id } == listOf(passport.id) &&
+        visibleEntries(all, "wi-fi", Sort.NAME).map { it.id } == listOf(wifi.id) &&
+        visibleEntries(all, "turn left", Sort.NAME).map { it.id } == listOf(note.id),
+        "items: search finds an item by a field, its kind or its notes")
+    check(visibleEntries(all, "4111", Sort.NAME).isEmpty() && visibleEntries(all, "hunter2", Sort.NAME).isEmpty() &&
+        visibleEntries(all, "correct horse", Sort.NAME).isEmpty(), "items: search never looks in a secret")
+    val names = visibleEntries(made, "", Sort.NAME).map(::titleOf)
+    check(names == listOf("github", "Home;5G", "Passport", "Safe", "Visa"), "items: items sort by their title ($names)")
+    check(wifiQr(wifi.item!!) == "WIFI:T:WPA;S:Home\\;5G;P:correct horse;;" && wifiQr(card.item!!) == null,
+        "items: Show QR gives the standard Wi-Fi join code, escaped")
+
+    // ---- edit on one phone, seen on the other; unknown fields kept ----
+    val withUnknown = card.copy(item = card.item!!.copy(fields = card.item!!.fields + ("billing_zip" to "1010")))
+    val keep = Items.edited(withUnknown, "Visa", mapOf("cvv" to "999"), "x", 1u)
+    check(keep.item!!.fields["billing_zip"] == "1010" && keep.item!!.fields["cardholder"] == null && keep.item!!.fields["cvv"] == "999",
+        "items: an edit replaces the kind's fields and keeps unknown ones")
+    val edited = a.vault!!.editItem(a.entry(card.id)!!, "Visa Gold", a.entry(card.id)!!.item!!.fields + ("cvv" to "999"), "travel card")
+    check(eventually { b.entry(card.id)?.item?.fields?.get("cvv") == "999" && b.entry(card.id)?.item?.title == "Visa Gold" } &&
+        b.entry(card.id)!!.createdAt == card.createdAt && b.entry(card.id)!!.updatedAt > card.updatedAt,
+        "items: an edited card syncs, with the same id and date added")
+    check(throws<ProtocolException> { a.vault!!.editItem(a.entries().first { it.item == null && it.file == null }, "x", emptyMap(), "") },
+        "items: a login is not edited as an item")
+
+    // ---- never in the quick tier, never shared ----
+    a.biometrics()
+    check(QuickStore.rebuild(a.key, made, 0u).count() == 0uL, "items: no item reaches the quick store")
+    a.biometrics(); a.quick.noteEntries(a.vault!!.vaultBytes, a.entries()); a.quick.rebuildIfApproved()
+    a.biometrics()
+    val visa = a.quick.find("visa gold")
+    a.biometrics()
+    check(visa.isEmpty() && a.quick.find("safe").isEmpty(), "items: Get finds no item, not even by its title")
+    check(sharedLogins(SharedState(true, made.map { it.id }, emptyList(), 0u, 0u), a.entries()).none { it.item != null } &&
+        throws<ProtocolException> { a.vault!!.setShared(a.entry(wifi.id)!!, true) },
+        "items: items are never shared, even with Share all logins, and cannot be marked shared")
+
+    // ---- in the decoy, like a login ----
+    check(a.vault!!.setInDecoy(a.entry(wifi.id)!!, true) && eventually { b.vault!!.decoyIds().contains(wifi.id) },
+        "items: putting the Wi-Fi network in the decoy syncs")
+    check(eventually { decoyShows(hub, a)?.any { it.id == wifi.id && it.item == wifi.item && !it.quick } == true },
+        "items: the decoy vault holds a copy of the item")
+    a.lock(); b.lock()
+
+    // ---- read back from storage at the next unlock, the other way round ----
+    val (h2, g2) = hostAndJoin(b, a)
+    check(b.adopt(h2) && a.adopt(g2), "items: the phones link again ($h2 / $g2)")
+    check(eventually { a.vault!!.ready && b.vault!!.ready } &&
+        listOf(edited, passport, wifi, note, ssh).all { e -> b.entry(e.id)?.item == e.item && a.entry(e.id)?.item == e.item },
+        "items: every kind reads back from storage unchanged on both phones")
+    check(loginsBefore.all { l -> a.entry(l.id)?.let { it.item == null && it.password == l.password } == true },
+        "items: the logins are unchanged by all this")
+
+    // ---- delete: gone everywhere, and out of the decoy ----
+    check(b.vault!!.setInDecoy(b.entry(wifi.id)!!, false), "items: the Wi-Fi network leaves the decoy")
+    for (e in made) b.vault!!.delete(b.entry(e.id)!!)
+    check(eventually { a.entries().none { it.item != null } } && b.entries().none { it.item != null },
+        "items: a delete on one phone removes the item on the other")
+    check(eventually { decoyShows(hub, b)?.none { it.id == wifi.id } == true }, "items: and from the decoy vault")
     a.lock(); b.lock()
 }
 

@@ -7,6 +7,7 @@
 //! * [`sync`] — the vault log: add-only sync while locked, merge on unlock.
 //! * [`totp`] — time-based one-time codes carried as an entry field.
 //! * [`pairing`] — device identities, QR handshake, encrypted sessions.
+//! * [`item`] — typed items (cards, IDs, Wi-Fi, notes, SSH keys) on an entry.
 //! * [`blob`] — files: encrypted blobs named by their hash.
 //! * [`vaults`] — blind vault slots: several vaults on one device, none listed.
 //! * [`share`] — sharing chosen logins with other people's devices.
@@ -18,6 +19,7 @@ pub mod blob;
 pub mod error;
 pub mod genpass;
 mod group;
+pub mod item;
 pub mod pairing;
 pub mod quick;
 pub mod seal;

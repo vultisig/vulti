@@ -94,10 +94,11 @@ enum VaultOps {
 
     /// A delete marker keeps the id (and dates); nothing readable stays.
     /// A file's marker keeps `file`, so every device learns which blob to
-    /// drop.
+    /// drop. An item's fields go.
     static func deletionMarker(_ entry: Entry) -> Entry {
         var e = entry
         e.deleted = true
+        e.item = nil
         e.host = ""
         e.username = ""
         e.password = ""
