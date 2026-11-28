@@ -127,6 +127,14 @@ enum ShareTest {
               && m1.store.member.vaultBytes() == (try mac.stored.vault.toBytes()),
               "the member stores its membership and the owner's public vault beside the main vault's files")
         check(m1.slotFiles.isEmpty, "a member has no slot: nothing that can unlock")
+        let digest1 = ShareOps.digest(await owner.session.contents)
+        check(m1Member.lastSeen > 0 && m1Member.lastSeen <= VaultOps.now() && m1Member.synced == digest1
+              && m1Member.sent.isEmpty && m1Member.sentSeq == 0,
+              "after share_done the owner records lastSeen and synced = the current sharedDigest (\"Up to date\")")
+        check(await settled(pair), "the tracking syncs")
+        let guestM1 = ShareOps.state(await pair.guest.session.contents).members.first
+        check(guestM1?.lastSeen == m1Member.lastSeen && guestM1?.synced == digest1,
+              "the owner's other device shows the same status and time (from the vault)")
         check(try await found(m1, "share-a.example").map(\.password) == ["a-pw"], "the member's Get finds the shared login")
         let notB = try await found(m1, "share-b.example"), notC = try await found(m1, "share-c.example")
         let notBank = try await found(m1, "bank")
@@ -139,6 +147,11 @@ enum ShareTest {
         // Changes reach a phone member only on its next scan.
         try await owner.setShared(eb.id, true)
         check(try await found(m1, "share-b.example").isEmpty, "a newly shared login is not on the member before it scans")
+        let waitContents = await owner.session.contents
+        let waiting = ShareOps.state(waitContents).members.first!
+        check(!waiting.synced.isEmpty && waiting.synced != ShareOps.digest(waitContents),
+              "a change to what is shared: the member's synced differs (\"Update waiting\")")
+        check(try await !owner.trackMember(waiting.id) { _ in }, "tracking that changes nothing saves nothing")
         let upd = try await scan(owner, identity: mac.identity, m1)
         guard case .success(.updated) = upd.guest, case .success(let again) = upd.host else {
             check(false, "a member's scan updates (\(upd.guest))"); return
@@ -146,6 +159,10 @@ enum ShareTest {
         check(upd.asked == nil && !again.joined && m1.store.member.membership()!.seq > m1Ship!.seq,
               "a member's scan: no question, \"Updated\", a newer package")
         check(try await found(m1, "share-b.example").map(\.username) == ["ben"], "the member now Gets it")
+        let updContents = await owner.session.contents
+        let updated = ShareOps.state(updContents).members.first!
+        check(updated.synced == ShareOps.digest(updContents) && updated.lastSeen >= waiting.lastSeen,
+              "after the member's scan it is up to date again")
         try await owner.setShareAll(true)
         let upd2 = try await scan(owner, identity: mac.identity, m1)
         if case .success = upd2.guest {} else { check(false, "update after Share all") }
@@ -287,6 +304,13 @@ enum ShareTest {
         let pkgURL = ownerFolder.package(memberUid, mark)
         check(await eventually { FileManager.default.fileExists(atPath: pkgURL.path) },
               "Share with a Mac account: the package is written to shares/<uid>/<mark>.bin")
+        func macState() async -> SharedMember? {
+            ShareOps.state(await od.session.contents).members.first { $0.id == member.id }
+        }
+        let written = await macState()
+        check(written?.sent == ShareOps.digest(await od.session.contents) && (written?.sentSeq ?? 0) > 0
+              && written?.synced == "" && written?.lastSeen == 0,
+              "writing the package records sent = sharedDigest and sentSeq (\"Nothing received yet\", \"Never connected\")")
         check(mode(ownerFolder.shares(memberUid)) == 0o777 && mode(pkgURL) == 0o644, "with the folder and file modes")
         let offers = mm.offers()
         check(offers == [SharedFolder.Offer(owner: ownerUid, ownerName: "Owner Account", mark: mark)],
@@ -295,6 +319,22 @@ enum ShareTest {
                                     quick: acct.quick, grant: AuthGrant(context: nil))
         check(ship.owner == ownerUid && ship.member == member.id && acct.store.member.membership() == ship && acct.store.member.vault() != nil
               && mm.offers().isEmpty, "Use: the package is accepted and the file's owner is pinned")
+        let seenURL = memberFolder.seenFile(memberUid, mark)
+        let seen = ownerFolder.seen(member: memberUid, mark: mark)
+        check(seen?.seq == ship.seq && seen?.seq == written?.sentSeq && mode(seenURL) == 0o644,
+              "accepting writes the account's .seen with the package's seq")
+        // A .seen that is not the member's own is ignored.
+        owners.set(seenURL, strangerUid)
+        try await od.cameToFront()
+        check(await macState()?.synced == "", "a .seen not owned by the member is ignored")
+        owners.set(seenURL, memberUid)
+        try await od.cameToFront()
+        let took1 = await macState()
+        check(took1?.synced == written?.sent && (took1?.lastSeen ?? 0) > 0 && (took1?.lastSeen ?? 0) <= VaultOps.now(),
+              "the owner reads it (app to the front): synced = sent, lastSeen set (\"Up to date\")")
+        let sharedBefore = await od.session.contents.shared
+        try await od.cameToFront()
+        check(await od.session.contents.shared == sharedBefore, "reading an unchanged .seen writes nothing")
         func get(_ site: String) async throws -> [FoundLogin] {
             try await acct.quick.findWithFiles(site: site, refresh: { try mm.refresh(key: $0) }) ?? []
         }
@@ -308,9 +348,17 @@ enum ShareTest {
         let ed = await od.session.contents.entries.first { $0.host == "share-d.example" }!
         try await od.setShared(ed.id, true)
         check(await eventually { (try? Data(contentsOf: pkgURL)) != before }, "a change is written as a new package")
+        let resent = await macState()
+        check(resent?.sent == ShareOps.digest(await od.session.contents) && resent?.sent != took1?.sent
+              && resent?.synced == took1?.synced && (resent?.sentSeq ?? 0) > (written?.sentSeq ?? 0),
+              "a change: a new sent and sentSeq; synced is the old digest until the account takes it (\"Update waiting\")")
         check(try await found(acct, "share-d.example").isEmpty, "the account does not have it before its next Get")
         check(try await get("share-d.example").map(\.username) == ["dan"], "the next Get opens the changed package first")
         check(acct.store.member.membership()!.seq > ship.seq, "and stores the newer seq")
+        try await od.cameToFront()
+        let took2 = await macState()
+        check(ownerFolder.seen(member: memberUid, mark: mark)?.seq == resent?.sentSeq && took2?.synced == resent?.sent,
+              "the Get that opened it wrote .seen; the owner then has the account up to date")
 
         // Packages that must not count.
         let saved = try Data(contentsOf: pkgURL)

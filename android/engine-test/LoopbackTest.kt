@@ -2177,8 +2177,11 @@ fun shareTest(net: LocalNet) {
     check(throws<NotApprovedException> { m.quick.lookup("bank.com") }, "share: each Get needs its own approval, as on any device")
 
     // ---- Share all, and an update only on the next scan ----
+    check(a.vault!!.currentSharedDigest() == phoneMember.synced && eventually { b.vault!!.currentSharedDigest() == phoneMember.synced },
+        "share: the digest the list compares with is the member's synced on both owner phones: Up to date")
     check(a.vault!!.setShareAll(true) && a.vault!!.sharedIds() == setOf(bank.id, mail.id, a.entries().first { it.host == "carrier.example" }.id),
         "share: Share all logins shares every login with a password (no file, no note-only)")
+    check(a.vault!!.currentSharedDigest() != phoneMember.synced, "share: once more is shared, that member has an update waiting")
     m.biometrics()
     check(m.quick.lookup("mail.example").isEmpty(), "share: the member has nothing new before it scans again")
     Thread.sleep(1_100) // a package's seq is now, in seconds: an update must be newer than what the member holds

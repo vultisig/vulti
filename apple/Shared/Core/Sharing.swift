@@ -31,6 +31,10 @@ enum ShareOps {
     /// What members get: always `sharedLogins`.
     static func logins(_ c: VaultContents) -> [Entry] { sharedLogins(state: state(c), entries: c.entries) }
 
+    /// What is shared now, as a member's `synced` records it: a member
+    /// holding this is up to date.
+    static func digest(_ c: VaultContents) -> String { sharedDigest(state: state(c), entries: c.entries) }
+
     /// Marks entry `id` as shared, or unmarks it. Ids are never pruned.
     static func marked(_ state: SharedState, id: String, on: Bool) -> SharedState {
         var s = state

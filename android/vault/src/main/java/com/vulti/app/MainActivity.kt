@@ -195,6 +195,7 @@ class MainActivity : FragmentActivity(), Ui {
             hasOwnVault = controller.hasOwnVault(),
             shareAll = controller.shareAll(),
             members = controller.members(),
+            sharedDigest = controller.sharedDigest(),
             sharedBy = controller.sharedBy(),
             deviceId = controller.deviceId,
             devices = controller.devices(),

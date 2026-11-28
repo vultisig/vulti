@@ -52,8 +52,10 @@ data class UiState(
     val sharedOnly: Boolean = false,
     /** "Share all logins" is on: every login is shared and the per-item controls are disabled. */
     val shareAll: Boolean = false,
-    /** Settings, "Shared with". */
+    /** "Shared with" (the shared filter and Settings), each with its `lastSeen` and `synced`. */
     val members: List<SharedMember> = emptyList(),
+    /** `sharedDigest` of what members get now: compared with each member's `synced` for its status. */
+    val sharedDigest: String = "",
     /** This phone is a member: whose logins it holds ("with me", and Leave). */
     val sharedBy: String? = null,
     /** The pill is on "with me": the sites someone shared with this phone. */
@@ -159,6 +161,33 @@ sealed class FilePreview {
 /** Shown under a file that is too large, instead of the form. */
 const val TOO_LARGE = "Too large. 16 MB at most"
 const val NO_PREVIEW = "No preview. Use Export"
+
+/** A member's status (APP-UI.md "Sharing"): its `synced` against what is shared now. */
+enum class ShareStatus(val label: String) {
+    UP_TO_DATE("Up to date"),
+    /** It holds an older set. */
+    UPDATE_WAITING("Update waiting"),
+    NOTHING_YET("Nothing received yet");
+
+    companion object {
+        fun of(m: SharedMember, digest: String): ShareStatus = when {
+            m.synced.isEmpty() -> NOTHING_YET
+            m.synced == digest -> UP_TO_DATE
+            else -> UPDATE_WAITING
+        }
+    }
+}
+
+/** With nobody in "Shared with". */
+const val NOT_SHARED_YET = "Not shared with anyone yet"
+
+/**
+ * A "Shared with" row's second line: "Phone · Up to date · Last connected
+ * 2 hours ago". [ago] words a time in ms ("2 hours ago").
+ */
+fun memberLine(m: SharedMember, digest: String, ago: (Long) -> String): String =
+    (if (m.kind == "mac") "Mac account" else "Phone") + " · " + ShareStatus.of(m, digest).label + " · " +
+        if (m.lastSeen == 0uL) "Never connected" else "Last connected " + ago(m.lastSeen.toLong() * 1000)
 
 /** A device of the vault in Settings. [syncedAtMs]: its last sync, null if it never recorded one. */
 data class DeviceRow(val id: Int, val name: String, val syncedAtMs: Long?, val isThis: Boolean)

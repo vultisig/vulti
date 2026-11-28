@@ -150,6 +150,7 @@ import com.vulti.engine.visibleEntries
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
+import uniffi.vulti_ffi.SharedMember
 import uniffi.vulti_ffi.Totp
 import uniffi.vulti_ffi.PasswordStyle
 import uniffi.vulti_ffi.generatePassword
@@ -1128,6 +1129,15 @@ private fun VaultList(state: UiState, a: Actions) {
                 empty -> EmptyVault(state.openDialog == "add", a)
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                     if (state.pending.isNotEmpty()) item(key = "pending") { PendingBanner(state.pending.size, a) }
+                    // The shared filter is where sharing is run from: the share code and who gets what, above its list.
+                    if (state.sharedOnly) item(key = "sharing") {
+                        Column {
+                            ShowShareCode(a)
+                            SectionHeader("Shared with")
+                            MemberRows(state.members, state.sharedDigest)
+                            HorizontalDivider(Modifier.padding(top = 8.dp))
+                        }
+                    }
                     items(visible, key = { it.id }) { e ->
                         // null: no label and no menu (a file).
                         val inDecoy = if (e.file == null) e.id in state.decoyIds else null
@@ -1896,9 +1906,7 @@ private fun SettingsScreen(state: UiState, a: Actions) {
                         Text(when {
                             d.isThis -> "This device"
                             d.syncedAtMs == null -> "Not synced yet"
-                            else -> "Synced " + android.text.format.DateUtils.getRelativeTimeSpanString(
-                                d.syncedAtMs, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)
-                                .toString().replaceFirstChar { it.lowercase() }
+                            else -> "Synced " + ago(d.syncedAtMs)
                         }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     },
                     modifier = Modifier.padding(horizontal = 8.dp),
@@ -1940,22 +1948,8 @@ private fun SharingSection(state: UiState, a: Actions) {
         modifier = Modifier.selectable(selected = state.shareAll, role = Role.Switch) { a.setShareAll(!state.shareAll) }.padding(horizontal = 8.dp),
     )
     // One list: what is shared, who gets it, and how to add someone.
-    state.members.forEach { m ->
-        ListItem(
-            headlineContent = { Text(m.name) },
-            supportingContent = { Text(if (m.kind == "mac") "Mac account" else "Phone") },
-            trailingContent = {
-                TextButton(onClick = { removing = m },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove") }
-            },
-            modifier = Modifier.padding(horizontal = 8.dp),
-        )
-    }
-    ListItem(
-        headlineContent = { Text("Share with a phone") },
-        leadingContent = { Icon(Icons.QrScan, contentDescription = null) },
-        modifier = Modifier.clickable { a.startShare() }.padding(horizontal = 8.dp),
-    )
+    MemberRows(state.members, state.sharedDigest) { m -> removing = m }
+    ShowShareCode(a)
     Text("They can look up and add. They can't unlock or see anything else.",
         Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1971,6 +1965,46 @@ private fun SharingSection(state: UiState, a: Actions) {
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
         )
     }
+}
+
+/** "2 hours ago", "yesterday": the words Settings uses for every past time (device syncs, members). */
+private fun ago(ms: Long): String =
+    android.text.format.DateUtils.getRelativeTimeSpanString(ms, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)
+        .toString().replaceFirstChar { it.lowercase() }
+
+/**
+ * "Shared with": one row per phone or Mac account, its name and then
+ * "Phone · Up to date · Last connected 2 hours ago". [remove]: Settings'
+ * Remove on each row (null on the shared filter). Nobody: "Not shared with anyone yet".
+ */
+@Composable
+private fun MemberRows(members: List<SharedMember>, digest: String, remove: ((SharedMember) -> Unit)? = null) {
+    if (members.isEmpty()) {
+        Text(NOT_SHARED_YET, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    members.forEach { m ->
+        ListItem(
+            headlineContent = { Text(m.name) },
+            supportingContent = { Text(memberLine(m, digest, ::ago)) },
+            trailingContent = remove?.let { r -> {
+                TextButton(onClick = { r(m) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove") }
+            } },
+            modifier = Modifier.padding(horizontal = 8.dp),
+        )
+    }
+}
+
+/** Show share code: the share QR, then "Share with <name>?" for a new phone (Controller.startShareHost). */
+@Composable
+private fun ShowShareCode(a: Actions) {
+    ListItem(
+        headlineContent = { Text("Show share code", color = MaterialTheme.colorScheme.primary) },
+        leadingContent = { Icon(Icons.QrScan, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        modifier = Modifier.clickable(role = Role.Button) { a.startShare() }.padding(horizontal = 8.dp),
+    )
 }
 
 @Composable

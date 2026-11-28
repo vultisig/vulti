@@ -346,6 +346,12 @@ class VaultSession(
     fun sharedIds(): Set<String> = sharedLogins(sharedState(), contents.entries).map { it.id }.toSet()
 
     /**
+     * `sharedDigest` of what members get now: the same value [sealShare]
+     * records as a member's `synced`. Equal: that member is up to date.
+     */
+    fun currentSharedDigest(): String = synchronized(lock) { sharedDigest(sharedState(), contents.entries) }
+
+    /**
      * Save a changed state like an edited entry (`updatedAt = max(now, old + 1)`);
      * a vault that never shared gets one with `createdAt = now`. Call inside [mutate].
      */

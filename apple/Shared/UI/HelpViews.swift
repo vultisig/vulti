@@ -63,11 +63,17 @@ enum HelpTopic: String, Identifiable, CaseIterable {
         ]
         case .sharing: [
             HelpPanel("Choose what to share with Share, or Share all in Settings.", Draw.sharedRows),
-            HelpPanel("In Settings, Share with a phone. They scan your code. Scan again to update.", Draw.shareScan),
+            HelpPanel(Self.shareHow, Draw.shareScan),
             HelpPanel("They can look up and add. They can't unlock or see anything else.", Draw.shareLimits),
         ]
         }
     }
+
+    #if os(macOS)
+    static let shareHow = "To add someone, click Show share code. They scan it with their phone. Or share with a Mac account in Settings."
+    #else
+    static let shareHow = "To add someone, tap Show share code. They scan it with their phone."
+    #endif
 
     #if os(macOS)
     static let autofillSettings = "System Settings › General › AutoFill & Passwords"
@@ -685,16 +691,6 @@ enum Draw {
         s.rows(card.insetBy(dx: 16, dy: 10), count: 4, tags: [0, 2], tag: "shared", tagColor: Palette.shared)
     }
 
-    /// Your device shows the share code; their phone scans it.
-    static func shareScan(_ s: Sketch) {
-        let screen = s.phone(CGRect(x: 50, y: 22, width: 54, height: 94))
-        s.qr(CGPoint(x: screen.midX - 16, y: screen.midY - 16), 32)
-        s.step(CGPoint(x: 120, y: 69), CGPoint(x: 196, y: 69))
-        let theirs = s.phone(CGRect(x: 212, y: 22, width: 54, height: 94))
-        s.rows(theirs.insetBy(dx: 1, dy: 8), count: 2)
-        s.labels([("You", 77), ("Them", 239)], y: 134)
-    }
-
     /// Look up and add: yes. Unlock and the rest of the vault: no.
     static func shareLimits(_ s: Sketch) {
         for (x, name) in [(64.0, "magnifyingglass"), (128.0, "plus")] {
@@ -710,6 +706,19 @@ enum Draw {
             s.line(slash, Palette.error, width: 2.5)
         }
         s.labels([("Look up", 64), ("Add", 128), ("Unlock", 208), ("The rest", 272)], y: 112)
+    }
+
+    /// Show share code; they scan it; shared.
+    static func shareScan(_ s: Sketch) {
+        s.rect(CGRect(x: 22, y: 30, width: 72, height: 72), radius: 12, fill: s.paper)
+        s.qr(CGPoint(x: 35, y: 43), 46)
+        s.step(CGPoint(x: 104, y: 66), CGPoint(x: 130, y: 66))
+        let p = s.phone(CGRect(x: 138, y: 20, width: 50, height: 88))
+        s.symbol("qrcode.viewfinder", p.insetBy(dx: 3, dy: 12))
+        s.step(CGPoint(x: 198, y: 66), CGPoint(x: 224, y: 66))
+        s.disc(CGPoint(x: 262, y: 66), 24, s.gold)
+        s.symbol("checkmark", CGRect(x: 250, y: 54, width: 24, height: 24), s.paper)
+        s.labels([("Show share code", 58), ("They scan", 163), ("Shared", 262)], y: 134)
     }
 }
 

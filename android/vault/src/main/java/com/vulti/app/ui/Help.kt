@@ -106,7 +106,7 @@ enum class HelpTopic(val title: String) {
             )
             Sharing -> listOf(
                 HelpPanel("Choose what to share with Share, or Share all in Settings.", Sketch::sharedRows),
-                HelpPanel("In Settings, Share with a phone. They scan your code. Scan again to update.", Sketch::shareScan),
+                HelpPanel("To add someone, tap Show share code. They scan it with their phone.", Sketch::shareCode),
                 HelpPanel("They can look up and add. They can't unlock or see anything else.", Sketch::shareLimits),
             )
         }
@@ -540,16 +540,6 @@ class Sketch(val d: DrawScope, private val measurer: TextMeasurer, val c: Ink, p
         rows(Rect(card.left + 16, card.top + 10, card.right - 16, card.bottom - 10), 4, setOf(0, 2), "shared", c.shared)
     }
 
-    /** Your device shows the share code; their phone scans it. */
-    fun shareScan() {
-        val mine = phone(50f, 22f, 54f)
-        qr(mine.center.x - 16, mine.center.y - 16, 32f)
-        step(120f, 69f, 196f, 69f)
-        val theirs = phone(212f, 22f, 54f)
-        rows(Rect(theirs.left + 1, theirs.top + 8, theirs.right - 1, theirs.bottom - 8), 2)
-        labels("You" to 77f, "Them" to 239f, y = 134f)
-    }
-
     /** Look up and add: yes. Unlock and the rest of the vault: no. */
     fun shareLimits() {
         disc(64f, 62f, 22f, c.soft)
@@ -566,5 +556,18 @@ class Sketch(val d: DrawScope, private val measurer: TextMeasurer, val c: Ink, p
             line(seg(x - 15, 77f, x + 15, 47f), c.error)
         }
         labels("Look up" to 64f, "Add" to 128f, "Unlock" to 208f, "The rest" to 272f, y = 112f)
+    }
+
+    /** The owner shows the share code; the other phone scans it; a tick. */
+    fun shareCode() {
+        val ps = phone(20f, 20f, 56f)
+        qr(ps.center.x - 18, ps.center.y - 18, 36f)
+        step(90f, 66f, 120f, 66f)
+        val other = phone(130f, 20f, 56f)
+        line(seg(other.left + 4, other.center.y, other.right - 4, other.center.y))
+        step(200f, 66f, 230f, 66f)
+        disc(266f, 66f, 22f, c.shared.copy(alpha = 0.18f))
+        line(seg(255f, 66f, 263f, 74f, 277f, 58f), c.shared, 3f)
+        labels("Show share code" to 48f, "They scan" to 158f, "Shared" to 266f, y = 134f)
     }
 }

@@ -7,6 +7,7 @@
 //   people/<uid>.json             card, owned by <uid>
 //   shares/<uid>/<mark>.bin       package for account <uid>, owned by the owner
 //   shares/<uid>/<mark>.removed   empty: <uid> was removed, owned by the owner
+//   shares/<uid>/<mark>.seen      {"v":1,"seq","at"}: what <uid> took, owned by <uid>
 //   inbox/<mark>/<random>.bin     one save, owned by a member account
 import CryptoKit
 import Darwin
@@ -61,6 +62,7 @@ struct SharedFolder: Sendable {
     func card(_ uid: UInt32) -> URL { people.appendingPathComponent("\(uid).json") }
     func package(_ uid: UInt32, _ mark: String) -> URL { shares(uid).appendingPathComponent("\(mark).bin") }
     func removedFile(_ uid: UInt32, _ mark: String) -> URL { shares(uid).appendingPathComponent("\(mark).removed") }
+    func seenFile(_ uid: UInt32, _ mark: String) -> URL { shares(uid).appendingPathComponent("\(mark).seen") }
 
     static func isMark(_ s: String) -> Bool { s.count == 16 && s.allSatisfy { "0123456789abcdef".contains($0) } }
 
@@ -215,6 +217,18 @@ struct SharedFolder: Sendable {
         do { try write(Data(), to: removedFile(member, mark)) } catch { Log.net("share: \(error)") }
     }
 
+    /// This account wrote a package of `mark` for `member`.
+    func hasPackage(member: UInt32, mark: String) -> Bool { read(package(member, mark), from: uid) != nil }
+
+    /// What `member` says it took: its `.seen` (`seq`, `at`), if the file is its own.
+    func seen(member: UInt32, mark: String) -> (seq: UInt64, at: UInt64)? {
+        guard let d = read(seenFile(member, mark), from: member), let j = try? Wire.parse(d),
+              (j["v"] as? NSNumber)?.intValue == 1,
+              let seq = j["seq"] as? NSNumber, let at = j["at"] as? NSNumber,
+              seq.int64Value >= 0, at.int64Value >= 0 else { return nil }
+        return (seq.uint64Value, at.uint64Value)
+    }
+
     /// Accounts this account has a package of `mark` for.
     func packaged(mark: String) -> [UInt32] {
         names(root.appendingPathComponent("shares", isDirectory: true)).compactMap { name -> UInt32? in
@@ -261,6 +275,12 @@ struct SharedFolder: Sendable {
 
     /// The owner removed this account.
     func isRemoved(mark: String, owner: UInt32) -> Bool { read(removedFile(uid, mark), from: owner) != nil }
+
+    /// Every time this account accepts a package: which one, and when.
+    func writeSeen(mark: String, seq: UInt64, at: UInt64 = VaultOps.now()) throws {
+        guard Self.isMark(mark) else { throw StorageError(message: "Bad vault mark") }
+        try write(try Wire.json(["v": 1, "seq": seq, "at": at]), to: seenFile(uid, mark))
+    }
 
     /// One save for the owner, in `inbox/<mark>/`.
     func deliver(_ save: Data, mark: String) throws {
@@ -314,6 +334,7 @@ final class MacMember: @unchecked Sendable {
         if p.vault == main.vaultBytes() { throw ShareError.ownVault }
         try await MemberOps.accept(a, member: member, quick: quick, grant: grant)
         lock.withLock { seen = Data(SHA256.hash(data: sealed)) }
+        noteSeen(a.membership)
         return a.membership
     }
 
@@ -346,7 +367,13 @@ final class MacMember: @unchecked Sendable {
         return QuickRefresh(entries: a.entries) { [weak self] in
             try MemberOps.commit(a, member: member)
             self?.lock.withLock { self?.seen = hash }
+            self?.noteSeen(a.membership)
         }
+    }
+
+    /// The `.seen` file the owner reads to say this account is up to date.
+    private func noteSeen(_ m: Membership) {
+        do { try folder.writeSeen(mark: m.mark, seq: m.seq) } catch { Log.net("share: seen: \(error)") }
     }
 
     /// Every Add also goes to `inbox/<mark>/`; once there it has been

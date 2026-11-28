@@ -191,6 +191,12 @@ final class UnlockedDevice: @unchecked Sendable {
     func takeIn(_ saves: [Data]) async throws { try await session.takeIn(saves) }
     /// Mac: the shared inbox, when the app comes to the front.
     @discardableResult func takeInFolder() async throws -> Int { try await session.takeInFolder() }
+    /// Mac, the app came to the front: the inbox, and each Mac member's `.seen`.
+    func cameToFront() async throws { try await session.cameToFront() }
+    /// A member's `lastSeen` / `synced` / `sent` / `sentSeq`; saved only when they change.
+    @discardableResult func trackMember(_ id: String, _ change: @Sendable (inout SharedMember) -> Void) async throws -> Bool {
+        try await session.trackMember(id, change)
+    }
 
     private func update(_ f: (inout State) -> Void) {
         lock.withLock { f(&_state) }
