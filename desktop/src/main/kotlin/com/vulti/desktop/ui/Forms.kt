@@ -128,7 +128,7 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
 
 /**
  * Generate password, under the password field: a button, then (once used)
- * the number of words (3 to 8), Numbers and Special character, each change
+ * the number of words (2 to 4), Numbers and Special character, each change
  * making a new password, and the strength line. The options are kept (the
  * state's `genStyle`), since a site's rules tend to repeat.
  */
@@ -146,8 +146,8 @@ private fun PasswordGenerator(key: Screen, state: UiState, a: DesktopActions, on
     if (!used) return
     VCard {
         SettingRow("${style.words} words") {
-            Small("−", { if (style.words > 3) restyle(style.copy(words = style.words - 1)) }, enabled = style.words > 3)
-            Small("+", { if (style.words < 8) restyle(style.copy(words = style.words + 1)) }, enabled = style.words < 8)
+            Small("−", { if (style.words > 2) restyle(style.copy(words = style.words - 1)) }, enabled = style.words > 2)
+            Small("+", { if (style.words < 4) restyle(style.copy(words = style.words + 1)) }, enabled = style.words < 4)
         }
         CardDivider()
         SwitchRow("Numbers", style.digits) { restyle(style.copy(digits = it)) }

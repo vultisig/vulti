@@ -181,13 +181,18 @@ without one the screen is just the Unlock part.
 - **Generate password** (Add, Edit and the locked Change password): a wand
   beside the password (Apple) or a "Generate password" button under it
   (Android) fills in `generatePassword(style)` and shows it. The default is
-  four capitalised words from the BIP-39 English list (Bitcoin's seed-phrase
+  three capitalised words from the BIP-39 English list (Bitcoin's seed-phrase
   words), three digits and one special character from `!@#$%&*?`, e.g.
-  `BridgeOrbitTigerCanvas482!` (about 56 bits; each word adds 11). Once
-  used, the options show under the password: the number of words (3 to 8),
+  `BridgeOrbitTiger482!` (about 45 bits; each word adds 11). Once
+  used, the options show under the password: the number of words (2 to 4 for now),
   **Numbers** and **Special character**, each change making a new password,
-  and a line "Strength: about N bits. Turn off what a site does not allow;
-  add a word to make up for it." The options are kept for the next form.
+  and a strength line from `passwordStrength(style)`: how long guessing it
+  takes if a site's password list leaks, for an attacker who knows how
+  Vulti makes passwords, at 10^12 guesses a second where the site stored it
+  carelessly (a fast hash) and 10^5 where it stored it properly (bcrypt and
+  the like), e.g. "about 34 seconds … about 11 years" for the default, then
+  "Turn off what a site does not allow; add a word to make up for it." The
+  options are kept for the next form.
 - Files are in the same list (see "Files" below). When the vault holds a
   file or a one-time code, a filter sits beside the sort menu:
   **Passwords**, **Files**, **2FA** (anything with a one-time code), **All**

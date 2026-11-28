@@ -242,15 +242,15 @@ impl From<PasswordStyle> for vulti_core::genpass::PasswordStyle {
     }
 }
 
-/// The style the form starts with: 4 words, digits, a special character
-/// (e.g. `BridgeOrbitTigerCanvas482!`).
+/// The style the form starts with: 3 words, digits, a special character
+/// (e.g. `BridgeOrbitTiger482!`).
 #[uniffi::export]
 pub fn default_password_style() -> PasswordStyle {
     let d = vulti_core::genpass::PasswordStyle::default();
     PasswordStyle { words: d.words, digits: d.digits, special: d.special }
 }
 
-/// A new random password. `words` must be 3 to 8.
+/// A new random password. `words` must be 2 to 4.
 #[uniffi::export]
 pub fn generate_password(style: PasswordStyle) -> Result<String> {
     Ok(vulti_core::genpass::generate_password(style.into(), &mut OsRng)?)
@@ -260,6 +260,13 @@ pub fn generate_password(style: PasswordStyle) -> Result<String> {
 #[uniffi::export]
 pub fn password_bits(style: PasswordStyle) -> u32 {
     vulti_core::genpass::password_bits(style.into())
+}
+
+/// The form's strength line: how long guessing a password of `style` takes
+/// if a site's password list leaks, stored carelessly and stored properly.
+#[uniffi::export]
+pub fn password_strength(style: PasswordStyle) -> String {
+    vulti_core::genpass::strength_line(style.into())
 }
 
 /// One result of `QuickStore.find`: a login and the site it is for.

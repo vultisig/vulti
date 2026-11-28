@@ -6192,8 +6192,8 @@ public func decoyVaultSlot() -> DecoySlot  {
 })
 }
 /**
- * The style the form starts with: 4 words, digits, a special character
- * (e.g. `BridgeOrbitTigerCanvas482!`).
+ * The style the form starts with: 3 words, digits, a special character
+ * (e.g. `BridgeOrbitTiger482!`).
  */
 public func defaultPasswordStyle() -> PasswordStyle  {
     return try!  FfiConverterTypePasswordStyle_lift(try! rustCall() {
@@ -6238,7 +6238,7 @@ public func fileBlobId(blob: Data) -> String  {
 })
 }
 /**
- * A new random password. `words` must be 3 to 8.
+ * A new random password. `words` must be 2 to 4.
  */
 public func generatePassword(style: PasswordStyle)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
@@ -6350,6 +6350,18 @@ public func passwordBits(style: PasswordStyle) -> UInt32  {
     return try!  FfiConverterUInt32.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_password_bits(
+        FfiConverterTypePasswordStyle_lower(style),uniffiCallStatus
+    )
+})
+}
+/**
+ * The form's strength line: how long guessing a password of `style` takes
+ * if a site's password list leaks, stored carelessly and stored properly.
+ */
+public func passwordStrength(style: PasswordStyle) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_password_strength(
         FfiConverterTypePasswordStyle_lower(style),uniffiCallStatus
     )
 })
@@ -6538,7 +6550,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_decoy_vault_slot() != 9819) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_default_password_style() != 24733) {
+    if (uniffi_vulti_ffi_checksum_func_default_password_style() != 24521) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_default_vault_name() != 45239) {
@@ -6550,7 +6562,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_file_blob_id() != 50096) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_generate_password() != 35689) {
+    if (uniffi_vulti_ffi_checksum_func_generate_password() != 61152) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_is_file_blob_id() != 55516) {
@@ -6578,6 +6590,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_password_bits() != 6254) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_password_strength() != 61508) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_qr_with_vault() != 32355) {

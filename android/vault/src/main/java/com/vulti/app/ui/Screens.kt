@@ -152,7 +152,7 @@ import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.Totp
 import uniffi.vulti_ffi.PasswordStyle
 import uniffi.vulti_ffi.generatePassword
-import uniffi.vulti_ffi.passwordBits
+import uniffi.vulti_ffi.passwordStrength
 import uniffi.vulti_ffi.parseOtpauth
 import uniffi.vulti_ffi.totpCode
 import uniffi.vulti_ffi.totpFromSecret
@@ -2033,7 +2033,7 @@ private fun codeLooksLike(e: Entry, t: Totp): Boolean {
 private fun PasswordGenerator(key: Screen, onPassword: (String) -> Unit) {
     val prefs = LocalContext.current.getSharedPreferences("generator", android.content.Context.MODE_PRIVATE)
     var used by rememberSaveable(key) { mutableStateOf(false) }
-    var words by remember { mutableStateOf(prefs.getInt("words", 4).coerceIn(3, 8)) }
+    var words by remember { mutableStateOf(prefs.getInt("words", 3).coerceIn(2, 4)) }
     var digits by remember { mutableStateOf(prefs.getBoolean("digits", true)) }
     var special by remember { mutableStateOf(prefs.getBoolean("special", true)) }
     val style = PasswordStyle(words.toUByte(), digits, special)
@@ -2045,8 +2045,8 @@ private fun PasswordGenerator(key: Screen, onPassword: (String) -> Unit) {
     if (!used) return
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text("$words words", modifier = Modifier.weight(1f))
-        TextButton(onClick = { if (words > 3) { words--; make(PasswordStyle(words.toUByte(), digits, special)) } }, enabled = words > 3) { Text("−") }
-        TextButton(onClick = { if (words < 8) { words++; make(PasswordStyle(words.toUByte(), digits, special)) } }, enabled = words < 8) { Text("+") }
+        TextButton(onClick = { if (words > 2) { words--; make(PasswordStyle(words.toUByte(), digits, special)) } }, enabled = words > 2) { Text("−") }
+        TextButton(onClick = { if (words < 4) { words++; make(PasswordStyle(words.toUByte(), digits, special)) } }, enabled = words < 4) { Text("+") }
     }
     for ((label, on, set) in listOf<Triple<String, Boolean, (Boolean) -> Unit>>(
         Triple("Numbers", digits) { digits = it; make(PasswordStyle(words.toUByte(), it, special)) },
@@ -2059,6 +2059,6 @@ private fun PasswordGenerator(key: Screen, onPassword: (String) -> Unit) {
             modifier = Modifier.clip(RoundedCornerShape(12.dp)).selectable(selected = on, role = Role.Switch) { set(!on) },
         )
     }
-    Text("Strength: about ${passwordBits(style)} bits. Turn off what a site does not allow; add a word to make up for it.",
+    Text(passwordStrength(style) + " Turn off what a site does not allow; add a word to make up for it.",
          style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

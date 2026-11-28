@@ -1,6 +1,6 @@
 //! Generated passwords: a few words from the BIP-39 English list (the one
 //! Bitcoin wallets use for seed phrases), each capitalised, then three digits
-//! and one special character, e.g. `BridgeOrbitTigerCanvas482!`. Easy to read
+//! and one special character, e.g. `BridgeOrbitTiger482!`. Easy to read
 //! out and type on a phone, long enough to be strong.
 //!
 //! The list (`words/bip39-english.txt`) is the one in the bitcoin/bips
@@ -8,9 +8,11 @@
 //! in its first four letters. SHA-256
 //! `2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda`.
 //!
-//! Strength with the defaults (4 words, 3 digits, 1 of 8 special
-//! characters): 4·11 + 10 + 3 = about 56 bits. Each word adds 11 bits. Sites that refuse special characters or digits can leave them out;
-//! add a word to make up for it.
+//! Strength with the defaults (3 words, 3 digits, 1 of 8 special
+//! characters): 3·11 + 10 + 3 = about 45 bits; each word adds 11 bits (and
+//! multiplies the time to guess by 2048). Sites that refuse special
+//! characters or digits can leave them out; add a word to make up for it.
+//! `strength_line` puts it as time to guess.
 
 use crate::error::{Error, Result};
 use rand_core::CryptoRngCore;
@@ -19,9 +21,10 @@ const WORDS: &str = include_str!("words/bip39-english.txt");
 /// The special character is one of these: accepted by nearly every site
 /// that asks for one, and on the first screen of a phone's symbol keyboard.
 pub const SPECIALS: &[u8] = b"!@#$%&*?";
-pub const MIN_WORDS: u8 = 3;
-pub const MAX_WORDS: u8 = 8;
-pub const DEFAULT_WORDS: u8 = 4;
+/// For now the form offers 2 to 4 words.
+pub const MIN_WORDS: u8 = 2;
+pub const MAX_WORDS: u8 = 4;
+pub const DEFAULT_WORDS: u8 = 3;
 
 /// What a generated password is made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,6 +94,108 @@ pub fn password_bits(style: PasswordStyle) -> u32 {
     bits.floor() as u32
 }
 
+/// Guesses a second by a rented rig of a few gaming GPUs, against a leaked
+/// password list stored carelessly (a fast hash like MD5 or SHA-1: about
+/// 160 billion a second per RTX 4090 for MD5).
+pub const CARELESS_GUESSES_PER_SEC: f64 = 1e12;
+/// The same rig against a list stored properly (bcrypt, scrypt, Argon2:
+/// tens of thousands a second per GPU).
+pub const PROPER_GUESSES_PER_SEC: f64 = 1e5;
+
+/// How long guessing takes, on average (half of every possible password),
+/// for an attacker who knows exactly how Vulti makes them, words list and
+/// all: the worst case.
+pub struct CrackTimes {
+    pub careless_secs: f64,
+    pub proper_secs: f64,
+}
+
+pub fn crack_times(style: PasswordStyle) -> CrackTimes {
+    let n = word_list().len() as f64;
+    let mut space = n.powi(style.words as i32);
+    if style.digits {
+        space *= 1000.0;
+    }
+    if style.special {
+        space *= SPECIALS.len() as f64;
+    }
+    let half = space / 2.0;
+    CrackTimes { careless_secs: half / CARELESS_GUESSES_PER_SEC, proper_secs: half / PROPER_GUESSES_PER_SEC }
+}
+
+/// A rough length of time, to two figures: "10 hours", "3 months",
+/// "11,000 years", "4.8 million years".
+pub fn human_duration(secs: f64) -> String {
+    const MIN: f64 = 60.0;
+    const HOUR: f64 = 3600.0;
+    const DAY: f64 = 86_400.0;
+    const YEAR: f64 = 365.25 * DAY;
+    const MONTH: f64 = YEAR / 12.0;
+    fn unit(n: f64, one: &str) -> String {
+        let n = n.round().max(1.0) as u64;
+        if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
+    }
+    if secs < 1.0 {
+        return "under a second".into();
+    }
+    if secs < MIN {
+        return unit(secs, "second");
+    }
+    if secs < HOUR {
+        return unit(secs / MIN, "minute");
+    }
+    if secs < DAY {
+        return unit(secs / HOUR, "hour");
+    }
+    if secs < MONTH {
+        return unit(secs / DAY, "day");
+    }
+    if secs < YEAR {
+        return unit(secs / MONTH, "month");
+    }
+    let years = secs / YEAR;
+    if years >= 1e12 {
+        return "more than a trillion years".into();
+    }
+    // Two significant figures.
+    let mag = 10f64.powi(years.log10().floor() as i32 - 1).max(1.0);
+    let y = (years / mag).round() * mag;
+    for (size, name) in [(1e9, "billion"), (1e6, "million")] {
+        if y >= size {
+            let v = y / size;
+            let v = if v < 10.0 { format!("{:.1}", v).trim_end_matches(".0").to_owned() } else { format!("{}", v.round()) };
+            return format!("{v} {name} years");
+        }
+    }
+    let y = y as u64;
+    if y == 1 {
+        return "1 year".into();
+    }
+    let digits = y.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    format!("{out} years")
+}
+
+/// The form's strength line, the same on every app.
+pub fn strength_line(style: PasswordStyle) -> String {
+    let t = crack_times(style);
+    let about = |secs: f64| {
+        let d = human_duration(secs);
+        if d.starts_with("under") || d.starts_with("more than") { d } else { format!("about {d}") }
+    };
+    format!(
+        "If a site's password list leaks, guessing this takes {} where the site stored it carelessly, {} where it stored it properly.",
+        about(t.careless_secs),
+        about(t.proper_secs)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,23 +223,47 @@ mod tests {
             assert!(b[b.len() - 4..b.len() - 1].iter().all(u8::is_ascii_digit), "{p}");
             let letters = &p[..p.len() - 4];
             assert!(letters.bytes().all(|c| c.is_ascii_alphabetic()), "{p}");
-            assert_eq!(letters.bytes().filter(u8::is_ascii_uppercase).count(), 4, "{p}");
+            assert_eq!(letters.bytes().filter(u8::is_ascii_uppercase).count(), 3, "{p}");
             assert!(letters.as_bytes()[0].is_ascii_uppercase());
-            assert!(p.len() >= 4 * 3 + 4);
+            assert!(p.len() >= 3 * 3 + 4);
         }
     }
 
     #[test]
     fn options() {
-        let p = generate_password(PasswordStyle { words: 5, digits: false, special: false }, &mut OsRng).unwrap();
+        let p = generate_password(PasswordStyle { words: 2, digits: false, special: false }, &mut OsRng).unwrap();
         assert!(p.bytes().all(|c| c.is_ascii_alphabetic()), "{p}");
-        assert_eq!(p.bytes().filter(u8::is_ascii_uppercase).count(), 5);
+        assert_eq!(p.bytes().filter(u8::is_ascii_uppercase).count(), 2);
         let p = generate_password(PasswordStyle { words: 3, digits: true, special: false }, &mut OsRng).unwrap();
         assert!(p.as_bytes()[p.len() - 3..].iter().all(u8::is_ascii_digit) && p.bytes().all(|c| c.is_ascii_alphanumeric()));
-        assert!(generate_password(PasswordStyle { words: 2, digits: true, special: true }, &mut OsRng).is_err());
-        assert!(generate_password(PasswordStyle { words: 9, digits: true, special: true }, &mut OsRng).is_err());
-        assert_eq!(password_bits(PasswordStyle::default()), 56);
-        assert_eq!(password_bits(PasswordStyle { words: 5, digits: false, special: false }), 55);
+        assert!(generate_password(PasswordStyle { words: 1, digits: true, special: true }, &mut OsRng).is_err());
+        assert!(generate_password(PasswordStyle { words: 5, digits: true, special: true }, &mut OsRng).is_err());
+        assert_eq!(password_bits(PasswordStyle::default()), 45);
+        assert_eq!(password_bits(PasswordStyle { words: 4, digits: false, special: false }), 44);
+    }
+
+    #[test]
+    fn crack_time_wording() {
+        assert_eq!(human_duration(0.2), "under a second");
+        assert_eq!(human_duration(1.0), "1 second");
+        assert_eq!(human_duration(90.0), "2 minutes");
+        assert_eq!(human_duration(36_000.0), "10 hours");
+        assert_eq!(human_duration(86_400.0 * 45.0), "1 month");
+        assert_eq!(human_duration(86_400.0 * 400.0), "1 year");
+        assert_eq!(human_duration(86_400.0 * 365.25 * 11_437.0), "11,000 years");
+        assert_eq!(human_duration(86_400.0 * 365.25 * 4_790_000.0), "4.8 million years");
+        assert_eq!(human_duration(86_400.0 * 365.25 * 23e9), "23 billion years");
+        assert_eq!(human_duration(1e30), "more than a trillion years");
+    }
+
+    #[test]
+    fn strength_of_the_default() {
+        let t = crack_times(PasswordStyle::default());
+        assert_eq!(human_duration(t.careless_secs), "34 seconds");
+        assert_eq!(human_duration(t.proper_secs), "11 years");
+        for w in MIN_WORDS..=MAX_WORDS {
+            println!("{w} words: {}", strength_line(PasswordStyle { words: w, digits: true, special: true }));
+        }
     }
 
     #[test]

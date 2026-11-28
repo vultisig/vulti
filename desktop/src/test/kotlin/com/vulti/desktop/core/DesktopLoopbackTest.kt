@@ -623,12 +623,12 @@ class DesktopLoopbackTest {
     @Test fun generatePasswordAndLockedEdit() {
         val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
         setup(d, a, b)
-        assertEquals(GenStyle(4, true, true), d.state.genStyle)
+        assertEquals(GenStyle(3, true, true), d.state.genStyle)
         val pw = d.model.generatePassword()
-        assertTrue(Regex("^([A-Z][a-z]+){4}[0-9]{3}[!@#$%&*?]$").matches(pw), pw)
-        d.model.setGenStyle(GenStyle(6, digits = false, special = false))
-        assertTrue(Regex("^([A-Z][a-z]+){6}$").matches(d.model.generatePassword()))
-        assertTrue(d.await("style") { it.genStyle.words == 6 }.genStyle.strengthLine.startsWith("Strength: about 66 bits."))
+        assertTrue(Regex("^([A-Z][a-z]+){3}[0-9]{3}[!@#$%&*?]$").matches(pw), pw)
+        d.model.setGenStyle(GenStyle(2, digits = false, special = false))
+        assertTrue(Regex("^([A-Z][a-z]+){2}$").matches(d.model.generatePassword()))
+        assertTrue(d.await("style") { it.genStyle.words == 2 }.genStyle.strengthLine.startsWith("If a site's password list leaks, guessing this takes under a second where the site stored it carelessly, about 21 seconds"))
         d.model.saveEntry(null, "site.com", "old", "p0", "old notes", true, null)
         d.screen<Screen.Detail>("saved")
         d.model.lock()
@@ -654,7 +654,7 @@ class DesktopLoopbackTest {
 
         // The options were kept.
         val again = Desk(net, "Again", dir = d.dir).also { desks += it }
-        assertEquals(GenStyle(6, false, false), again.state.genStyle)
+        assertEquals(GenStyle(2, false, false), again.state.genStyle)
     }
 
     @Test fun desktopJoinsByScanningAPhonesShareCode() {

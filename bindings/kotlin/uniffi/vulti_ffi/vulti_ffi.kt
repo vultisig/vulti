@@ -819,6 +819,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_password_bits(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_password_strength(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_qr_with_vault(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_read_offer(
@@ -1222,6 +1224,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_password_bits(`style`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Int
+    external fun uniffi_vulti_ffi_fn_func_password_strength(`style`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_qr_with_vault(`qr`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_read_offer(`qr`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1377,7 +1381,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_decoy_vault_slot() and 0xFFFF) != 9819) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_default_password_style() and 0xFFFF) != 24733) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_default_password_style() and 0xFFFF) != 24521) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_default_vault_name() and 0xFFFF) != 45239) {
@@ -1389,7 +1393,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_file_blob_id() and 0xFFFF) != 50096) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_generate_password() and 0xFFFF) != 35689) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_generate_password() and 0xFFFF) != 61152) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_is_file_blob_id() and 0xFFFF) != 55516) {
@@ -1417,6 +1421,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_password_bits() and 0xFFFF) != 6254) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_password_strength() and 0xFFFF) != 61508) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_qr_with_vault() and 0xFFFF) != 32355) {
@@ -9202,8 +9209,8 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
 
         /**
-         * The style the form starts with: 4 words, digits, a special character
-         * (e.g. `BridgeOrbitTigerCanvas482!`).
+         * The style the form starts with: 3 words, digits, a special character
+         * (e.g. `BridgeOrbitTiger482!`).
          */ fun `defaultPasswordStyle`(): PasswordStyle {
             return FfiConverterTypePasswordStyle.lift(
     uniffiRustCall() { _status ->
@@ -9260,7 +9267,7 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
 
         /**
-         * A new random password. `words` must be 3 to 8.
+         * A new random password. `words` must be 2 to 4.
          */
     @Throws(VultiException::class) fun `generatePassword`(`style`: PasswordStyle): kotlin.String {
             return FfiConverterString.lift(
@@ -9404,6 +9411,21 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
             return FfiConverterUInt.lift(
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_vulti_ffi_fn_func_password_bits(
+    
+        
+        FfiConverterTypePasswordStyle.lower(`style`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The form's strength line: how long guessing a password of `style` takes
+         * if a site's password list leaks, stored carelessly and stored properly.
+         */ fun `passwordStrength`(`style`: PasswordStyle): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_password_strength(
     
         
         FfiConverterTypePasswordStyle.lower(`style`),_status)

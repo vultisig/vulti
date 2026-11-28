@@ -850,6 +850,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_parse_otpauth(RustBuffer uri, RustCallStatus
 uint32_t uniffi_vulti_ffi_fn_func_password_bits(RustBuffer style, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSWORD_STRENGTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSWORD_STRENGTH
+RustBuffer uniffi_vulti_ffi_fn_func_password_strength(RustBuffer style, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_QR_WITH_VAULT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_QR_WITH_VAULT
 RustBuffer uniffi_vulti_ffi_fn_func_qr_with_vault(RustBuffer qr, RustBuffer vault_name, RustCallStatus *_Nonnull out_status
@@ -1275,6 +1280,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_parse_otpauth(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_BITS
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_BITS
 uint16_t uniffi_vulti_ffi_checksum_func_password_bits(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_STRENGTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_STRENGTH
+uint16_t uniffi_vulti_ffi_checksum_func_password_strength(void
     
 );
 #endif

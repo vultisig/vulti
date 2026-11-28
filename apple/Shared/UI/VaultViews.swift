@@ -344,7 +344,7 @@ struct EntryForm: View {
     /// Generate was pressed: show its options under the password.
     @State private var generated = false
     // Generator options, kept between forms (a site's rules tend to repeat).
-    @AppStorage("generator.words") private var genWords = 4
+    @AppStorage("generator.words") private var genWords = 3
     @AppStorage("generator.digits") private var genDigits = true
     @AppStorage("generator.special") private var genSpecial = true
 
@@ -394,13 +394,13 @@ struct EntryForm: View {
                         .help("Generate password")
                 }
                 if generated {
-                    Stepper("\(genWords) words", value: $genWords, in: 3...8)
+                    Stepper("\(genWords) words", value: $genWords, in: 2...4)
                         .onChange(of: genWords) { _, _ in generate() }
                     Toggle("Numbers", isOn: $genDigits)
                         .onChange(of: genDigits) { _, _ in generate() }
                     Toggle("Special character", isOn: $genSpecial)
                         .onChange(of: genSpecial) { _, _ in generate() }
-                    Text("Strength: about \(passwordBits(style: genStyle)) bits. Turn off what a site does not allow; add a word to make up for it.")
+                    Text(passwordStrength(style: genStyle) + " Turn off what a site does not allow; add a word to make up for it.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
