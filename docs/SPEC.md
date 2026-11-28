@@ -187,8 +187,8 @@ Notes on the table:
 - A quick-tier lookup returns every username/password stored for the
   registrable domain, not one login. All subdomains of a registrable domain
   share one slot (`crates/vulti-core/src/quick.rs`, `normalize_host`).
-- Only entries with `quick = true` and a non-empty password are copied into
-  quick stores. The `quick` flag is per entry and vault-wide: every device that
+- Only entries with `quick = true` and a non-empty password, a one-time
+  code or a passkey are copied into quick stores. The `quick` flag is per entry and vault-wide: every device that
   rebuilds its quick store after a full unlock gets every quick entry,
   including the backup device (`QuickStore::rebuild`).
 - Notes (entries with no valid host) are never in the quick tier.
@@ -1002,6 +1002,50 @@ already saw (issue 25).
 still look alike.
 
 **In the apps.** See section 11 for what is built and tested.
+
+### 6.13 Passkeys
+
+Source: `crates/vulti-core/src/passkey.rs`. Tests: its unit tests (checked
+like a relying party, with an independent CBOR decoder and P-256 verify),
+`tests/passkeys.rs`, and the Swift smoke test.
+
+A passkey is a P-256 key pair for one relying party id, kept in the
+`passkey` field of an entry (usually its own entry: `host = rp_id`,
+`username` = the passkey's user name, empty password). It is sealed, synced
+and merged like any entry field.
+
+- **Create**: `Passkey::create` checks the rpId (a domain name, not an IP
+  address, lowercased), takes the site's user handle (1 to 64 bytes) and
+  picks a random 16-byte credential id. `register` answers with "none"
+  attestation: CBOR `{"fmt":"none","attStmt":{},"authData":..}`, authData
+  carrying Vulti's AAGUID and the COSE ES256 public key.
+- **Sign in**: `assert` signs `authData || clientDataHash` (ES256, DER).
+  Flags are UP, UV, BE and BS (every use is behind the platform's user
+  check; the key syncs); the counter is always 0. The platform verifies
+  origin against rpId and passes only the hash; for apps that are not handed
+  a hash, `client_data_json` builds the JSON from a verified origin.
+- **Quick tier**: a passkey is copied into the slot of its rpId's
+  registrable domain. `QuickStore::passkeys(rp_id, allow)` is one approval
+  and returns only passkeys for exactly that rpId (a parent domain or
+  sibling sharing the slot gets none), filtered by the site's allow list if
+  it sent one. A passkey is matched by credential id, never merged into a
+  login with the same username, and is not put in name slots (it is not
+  something to read on the home screen).
+- **Locked creation** is a locked Add: the new passkey goes into this
+  device's quick store and is sealed as a proposal. At reconcile a passkey
+  proposal always becomes a new entry (like a file); one that also carries a
+  password or `edit_of` is dropped, so a locked device cannot use a passkey
+  to change an existing login.
+- **Visibility**: unlike passwords, passkeys are listed with the system
+  (`identities`: rpId, credential id, user handle and user name of every
+  live quick passkey; never the key) so the platform offers Vulti when a
+  site asks for one. This is a deliberate exception to the blind quick tier,
+  chosen for registration and sign-in UX: the operating system learns which
+  sites have a Vulti passkey. Passwords and codes stay unlisted.
+
+Not built yet: the iPhone/Mac provider, Android Credential Manager, the
+extension route, sharing passkeys (share packages leave them out), and
+importing passkeys from Credential Exchange.
 
 ## 7. Data formats and storage
 

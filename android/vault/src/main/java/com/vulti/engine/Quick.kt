@@ -261,7 +261,7 @@ class QuickTier(
      */
     private fun signature(entries: List<Entry>) = (entries
         .filter { it.quick && !it.deleted && inQuick(it) && siteKey(it.host) != null }
-        .map { listOf(siteKey(it.host)!!, it.username, it.password, it.totp?.let { t -> "${t.secret}|${t.digits}|${t.period}|${t.algorithm}" } ?: "") } +
+        .map { listOf(siteKey(it.host)!!, it.username, it.password, it.totp?.let { t -> "${t.secret}|${t.digits}|${t.period}|${t.algorithm}" } ?: "", it.notes) } +
         entries.filter { !it.deleted }.mapNotNull { e -> e.file?.let { listOf("file", it.label, it.name) } })
         .sortedWith { a, b -> a.joinToString("\u0000").compareTo(b.joinToString("\u0000")) }
 

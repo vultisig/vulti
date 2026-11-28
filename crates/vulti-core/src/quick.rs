@@ -15,7 +15,20 @@
 
 use crate::error::{Error, Result};
 use crate::group::pk;
+use crate::passkey::Passkey;
 use crate::totp::Totp;
+
+/// What the core copies into a quick store: a login, a standalone code or
+/// a passkey.
+fn in_quick(e: &Entry) -> bool {
+    !e.password.is_empty() || e.totp.is_some() || e.passkey.is_some()
+}
+
+/// What goes into a name slot (read on the home screen): something with a
+/// password or a code. A passkey alone is only for sign-in.
+fn in_name_slot(c: &Credential) -> bool {
+    !c.password.is_empty() || c.totp.is_some()
+}
 use crate::vault::{Credential, Entry};
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
@@ -372,7 +385,22 @@ impl QuickStore {
     ) -> Result<()> {
         let slot = derive(device, host)?;
         let mut creds: Vec<Credential> = self.read(&slot)?.unwrap_or_default();
-        match creds.iter_mut().find(|c| c.username == replacing) {
+        if let Some(pk) = &cred.passkey {
+            // A passkey is its own credential: matched by its id, never
+            // merged into a login with the same username. Name slots are for
+            // what a person reads on the home screen, so a passkey-only
+            // credential is not put there.
+            match creds.iter_mut().find(|c| c.passkey.as_ref().map(|p| &p.credential_id) == Some(&pk.credential_id)) {
+                Some(existing) => *existing = cred.clone(),
+                None => creds.push(cred.clone()),
+            }
+            self.write(&slot, &creds, rng)?;
+            if !in_name_slot(&cred) {
+                return Ok(());
+            }
+            return self.save_name(device, host, replacing, &cred, whole, rng);
+        }
+        match creds.iter_mut().find(|c| c.username == replacing && c.passkey.is_none()) {
             Some(existing) if whole => *existing = cred.clone(),
             Some(existing) => {
                 existing.password = cred.password.clone();
@@ -381,6 +409,18 @@ impl QuickStore {
             None => creds.push(cred.clone()),
         }
         self.write(&slot, &creds, rng)?;
+        self.save_name(device, host, replacing, &cred, whole, rng)
+    }
+
+    fn save_name(
+        &mut self,
+        device: &dyn DeviceKey,
+        host: &str,
+        replacing: &str,
+        cred: &Credential,
+        whole: bool,
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<()> {
         let host = normalize_host(host)?;
         let Some(name) = site_name(&host) else { return Ok(()) };
         let slot = derive_name(device, &name)?;
@@ -421,15 +461,18 @@ impl QuickStore {
         rng: &mut impl CryptoRngCore,
     ) -> Result<Self> {
         let mut by_host: BTreeMap<String, Vec<Credential>> = BTreeMap::new();
-        // A standalone code has an empty password, so keep entries that have a
-        // one-time code even without one.
-        for e in entries.iter().filter(|e| e.quick && !e.deleted && (!e.password.is_empty() || e.totp.is_some())) {
-            if let Ok(host) = normalize_host(&e.host) {
+        // A standalone code or passkey has an empty password, so keep
+        // entries that have either even without one.
+        for e in entries.iter().filter(|e| e.quick && !e.deleted && in_quick(e)) {
+            // A passkey's slot is its rpId's site, whatever the entry's host.
+            let site = e.passkey.as_ref().map_or(e.host.as_str(), |p| p.rp_id.as_str());
+            if let Ok(host) = normalize_host(site) {
                 by_host.entry(host).or_default().push(Credential {
                     username: e.username.clone(),
                     password: e.password.clone(),
                     totp: e.totp.clone(),
                     notes: e.notes.clone(),
+                    passkey: e.passkey.clone(),
                 });
             }
         }
@@ -438,7 +481,7 @@ impl QuickStore {
         for (host, creds) in &by_host {
             store.put(device, host, creds, rng)?;
             if let Some(name) = site_name(host) {
-                by_name.entry(name).or_default().extend(creds.iter().map(|c| NamedCred {
+                by_name.entry(name).or_default().extend(creds.iter().filter(|c| in_name_slot(c)).map(|c| NamedCred {
                     host: host.clone(),
                     username: c.username.clone(),
                     password: c.password.clone(),
@@ -469,6 +512,15 @@ impl QuickStore {
         }
         store.add_decoys(decoys, rng);
         Ok(store)
+    }
+
+    /// The passkeys this device may use for a sign-in to `rp_id`: exactly
+    /// that rpId, and only the ids in `allow` if the site sent any. One user
+    /// approval, like `get`.
+    pub fn passkeys(&self, device: &dyn DeviceKey, rp_id: &str, allow: &[Vec<u8>]) -> Result<Vec<Passkey>> {
+        let rp_id = crate::passkey::check_rp_id(rp_id)?;
+        let creds = self.get(device, &rp_id)?.unwrap_or_default();
+        Ok(crate::passkey::pick(creds.iter().filter_map(|c| c.passkey.as_ref()), &rp_id, allow))
     }
 
     /// Insert `n` random slots that look like single-bucket entries, to hide

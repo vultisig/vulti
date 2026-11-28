@@ -308,4 +308,21 @@ macLog.add(sealed: memberSave)
 check(try viaSession.reconcile(vault: vault, log: macLog, now: now).entries.contains { $0.id == willBe && $0.host == "new.example" },
       "a member's save becomes an entry with the id known in advance")
 check((try readOffer(qr: try SessionInitiator(purpose: .share, identity: SoftwareIdentityKey()).qr())).purpose == .share, "a share QR says share")
+// Passkeys: made for a site, kept in an entry, found and used while locked.
+let pk = try passkeyCreate(rpId: "Login.Example.com", userHandle: Data("u1".utf8), userName: "jo", userDisplayName: "Jo", now: now)
+let cdh = Data(repeating: 7, count: 32)
+let reg = try passkeyRegister(passkey: pk, clientDataHash: cdh)
+check(pk.rpId == "login.example.com" && reg.credentialId == pk.credentialId && reg.attestationObject.count > reg.authenticatorData.count
+      && reg.authenticatorData[32] == 0x5d && passkeyAaguid().count == 16, "a passkey registers with attested data")
+let pkEntry = Entry(id: "pk", host: pk.rpId, username: pk.userName, password: "", notes: "", quick: true,
+                    createdAt: now, updatedAt: now, deleted: false, passkey: pk)
+let pkKey = SoftwareKey()
+let pkStore = try QuickStore.rebuild(key: pkKey, entries: [pkEntry], decoys: 0)
+let usable = try pkStore.passkeys(key: pkKey, rpId: "login.example.com", allow: [])
+let signed = try passkeyAssert(passkey: usable[0], clientDataHash: cdh)
+check(usable == [pk] && signed.userHandle == Data("u1".utf8) && signed.authenticatorData.count == 37 && signed.signature.first == 0x30,
+      "a locked device finds the passkey for its rpId and signs")
+check(try pkStore.passkeys(key: pkKey, rpId: "example.com", allow: []).isEmpty, "never for another rpId")
+check(passkeyIdentities(entries: [pkEntry]).map(\.rpId) == ["login.example.com"], "the passkey is listed with the system")
+check(base64url(data: Data("foo".utf8)) == "Zm9v", "base64url")
 print("all checks passed")

@@ -785,6 +785,8 @@ internal object IntegrityCheckingUniffiLib {
     internal fun ensureInitialized() = Unit
     external fun uniffi_vulti_ffi_checksum_func_accepted_entry_id(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_base64url(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_create_vault_unlocked(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_decoy_entry(
@@ -816,6 +818,18 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_func_open_share_package(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_parse_otpauth(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_passkey_aaguid(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_passkey_assert(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_passkey_client_data_json(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_passkey_create(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_passkey_identities(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_passkey_register(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_password_bits(
     ): Int
@@ -872,6 +886,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_method_quickstore_find_with_files(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_quickstore_get(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_quickstore_passkeys(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_quickstore_put(
     ): Int
@@ -1056,6 +1072,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_quickstore_get(`ptr`: Long,`key`: Long,`host`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_quickstore_passkeys(`ptr`: Long,`key`: Long,`rpId`: RustBuffer.ByValue,`allow`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_quickstore_put(`ptr`: Long,`key`: Long,`host`: RustBuffer.ByValue,`credentials`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_vulti_ffi_fn_method_quickstore_to_bytes(`ptr`: Long,uniffi_out_err: Pointer, 
@@ -1190,6 +1208,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_accepted_entry_id(`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_base64url(`data`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_create_vault_unlocked(`share`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_decoy_entry(`state`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1221,6 +1241,18 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_func_open_share_package(`key`: Long,`ownKey`: RustBuffer.ByValue,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_parse_otpauth(`uri`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_passkey_aaguid(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_passkey_assert(`passkey`: RustBuffer.ByValue,`clientDataHash`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_passkey_client_data_json(`kind`: RustBuffer.ByValue,`challenge`: RustBuffer.ByValue,`origin`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_passkey_create(`rpId`: RustBuffer.ByValue,`userHandle`: RustBuffer.ByValue,`userName`: RustBuffer.ByValue,`userDisplayName`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_passkey_identities(`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_passkey_register(`passkey`: RustBuffer.ByValue,`clientDataHash`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_password_bits(`style`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Int
@@ -1372,6 +1404,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_accepted_entry_id() and 0xFFFF) != 247) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_base64url() and 0xFFFF) != 37430) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_create_vault_unlocked() and 0xFFFF) != 35366) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1418,6 +1453,24 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_parse_otpauth() and 0xFFFF) != 25113) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_passkey_aaguid() and 0xFFFF) != 15241) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_passkey_assert() and 0xFFFF) != 53347) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_passkey_client_data_json() and 0xFFFF) != 43520) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_passkey_create() and 0xFFFF) != 15908) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_passkey_identities() and 0xFFFF) != 2237) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_passkey_register() and 0xFFFF) != 15688) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_password_bits() and 0xFFFF) != 6254) {
@@ -1502,6 +1555,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_quickstore_get() and 0xFFFF) != 48214) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_quickstore_passkeys() and 0xFFFF) != 19569) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_quickstore_put() and 0xFFFF) != 5014) {
@@ -3270,6 +3326,13 @@ public interface QuickStoreInterface {
     fun `get`(`key`: DeviceKeyProvider, `host`: kotlin.String): List<Credential>
     
     /**
+     * The passkeys for a sign-in to exactly `rp_id`; with a non-empty
+     * `allow` (the site's allow list), only those credential ids. One
+     * approval. Then answer with `passkey_assert`.
+     */
+    fun `passkeys`(`key`: DeviceKeyProvider, `rpId`: kotlin.String, `allow`: List<kotlin.ByteArray>): List<Passkey>
+    
+    /**
      * Replace all logins for this host; an empty list removes it. One approval.
      */
     fun `put`(`key`: DeviceKeyProvider, `host`: kotlin.String, `credentials`: List<Credential>)
@@ -3498,6 +3561,28 @@ open class QuickStore: Disposable, AutoCloseable, QuickStoreInterface
         
         FfiConverterTypeDeviceKeyProvider.lower(`key`),
         FfiConverterString.lower(`host`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The passkeys for a sign-in to exactly `rp_id`; with a non-empty
+     * `allow` (the site's allow list), only those credential ids. One
+     * approval. Then answer with `passkey_assert`.
+     */
+    @Throws(VultiException::class)override fun `passkeys`(`key`: DeviceKeyProvider, `rpId`: kotlin.String, `allow`: List<kotlin.ByteArray>): List<Passkey> {
+            return FfiConverterSequenceTypePasskey.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_quickstore_passkeys(
+        it,
+        
+        FfiConverterTypeDeviceKeyProvider.lower(`key`),
+        FfiConverterString.lower(`rpId`),
+        FfiConverterSequenceByteArray.lower(`allow`),_status)
 }
     }
     )
@@ -6868,6 +6953,12 @@ data class Credential (
      * The login's notes, so a locked device can show and edit them.
      */
     var `notes`: kotlin.String = "" 
+    , 
+    /**
+     * A passkey, carried into the quick tier so a locked device can sign
+     * in with it (`QuickStore.passkeys`).
+     */
+    var `passkey`: Passkey? = null 
     
 ){
     
@@ -6888,6 +6979,7 @@ public object FfiConverterTypeCredential: FfiConverterRustBuffer<Credential> {
             FfiConverterString.read(buf),
             FfiConverterOptionalTypeTotp.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterOptionalTypePasskey.read(buf),
         )
     }
 
@@ -6895,7 +6987,8 @@ public object FfiConverterTypeCredential: FfiConverterRustBuffer<Credential> {
             FfiConverterString.allocationSize(value.`username`) +
             FfiConverterString.allocationSize(value.`password`) +
             FfiConverterOptionalTypeTotp.allocationSize(value.`totp`) +
-            FfiConverterString.allocationSize(value.`notes`)
+            FfiConverterString.allocationSize(value.`notes`) +
+            FfiConverterOptionalTypePasskey.allocationSize(value.`passkey`)
     )
 
     override fun write(value: Credential, buf: ByteBuffer) {
@@ -6903,6 +6996,7 @@ public object FfiConverterTypeCredential: FfiConverterRustBuffer<Credential> {
             FfiConverterString.write(value.`password`, buf)
             FfiConverterOptionalTypeTotp.write(value.`totp`, buf)
             FfiConverterString.write(value.`notes`, buf)
+            FfiConverterOptionalTypePasskey.write(value.`passkey`, buf)
     }
 }
 
@@ -7119,6 +7213,12 @@ data class Entry (
     var `totp`: Totp? = null 
     , 
     /**
+     * A passkey for this site, usually on its own entry (`host = rp_id`,
+     * `username = user_name`, empty password).
+     */
+    var `passkey`: Passkey? = null 
+    , 
+    /**
      * Only on a locked save: an edit of the login with this username on the
      * same site (`QuickStore.upsert_edit` goes with it). Never on an entry
      * read from an unlocked vault.
@@ -7151,6 +7251,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalTypeFileRef.read(buf),
             FfiConverterOptionalTypeTotp.read(buf),
+            FfiConverterOptionalTypePasskey.read(buf),
             FfiConverterOptionalString.read(buf),
         )
     }
@@ -7167,6 +7268,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterBoolean.allocationSize(value.`deleted`) +
             FfiConverterOptionalTypeFileRef.allocationSize(value.`file`) +
             FfiConverterOptionalTypeTotp.allocationSize(value.`totp`) +
+            FfiConverterOptionalTypePasskey.allocationSize(value.`passkey`) +
             FfiConverterOptionalString.allocationSize(value.`editOf`)
     )
 
@@ -7182,6 +7284,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterBoolean.write(value.`deleted`, buf)
             FfiConverterOptionalTypeFileRef.write(value.`file`, buf)
             FfiConverterOptionalTypeTotp.write(value.`totp`, buf)
+            FfiConverterOptionalTypePasskey.write(value.`passkey`, buf)
             FfiConverterOptionalString.write(value.`editOf`, buf)
     }
 }
@@ -7490,6 +7593,254 @@ public object FfiConverterTypeOfferInfo: FfiConverterRustBuffer<OfferInfo> {
             FfiConverterTypeSessionPurpose.write(value.`purpose`, buf)
             FfiConverterByteArray.write(value.`identity`, buf)
             FfiConverterByteArray.write(value.`sessionId`, buf)
+    }
+}
+
+
+
+/**
+ * A passkey (WebAuthn credential) for one site. Stored on an entry like a
+ * password: usually its own entry with `host = rp_id`, `username =
+ * user_name` and an empty password. Hold it only as long as a request
+ * needs it: `private_key` is the secret.
+ */
+data class Passkey (
+    /**
+     * The relying party id exactly as the site gave it, lowercased.
+     */
+    var `rpId`: kotlin.String
+    , 
+    var `credentialId`: kotlin.ByteArray
+    , 
+    /**
+     * The site's id for the account (1 to 64 bytes).
+     */
+    var `userHandle`: kotlin.ByteArray
+    , 
+    var `userName`: kotlin.String
+    , 
+    var `userDisplayName`: kotlin.String = "" 
+    , 
+    /**
+     * The P-256 private key, 32 bytes.
+     */
+    var `privateKey`: kotlin.ByteArray
+    , 
+    var `createdAt`: kotlin.ULong = 0uL 
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePasskey: FfiConverterRustBuffer<Passkey> {
+    override fun read(buf: ByteBuffer): Passkey {
+        return Passkey(
+            FfiConverterString.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Passkey) = (
+            FfiConverterString.allocationSize(value.`rpId`) +
+            FfiConverterByteArray.allocationSize(value.`credentialId`) +
+            FfiConverterByteArray.allocationSize(value.`userHandle`) +
+            FfiConverterString.allocationSize(value.`userName`) +
+            FfiConverterString.allocationSize(value.`userDisplayName`) +
+            FfiConverterByteArray.allocationSize(value.`privateKey`) +
+            FfiConverterULong.allocationSize(value.`createdAt`)
+    )
+
+    override fun write(value: Passkey, buf: ByteBuffer) {
+            FfiConverterString.write(value.`rpId`, buf)
+            FfiConverterByteArray.write(value.`credentialId`, buf)
+            FfiConverterByteArray.write(value.`userHandle`, buf)
+            FfiConverterString.write(value.`userName`, buf)
+            FfiConverterString.write(value.`userDisplayName`, buf)
+            FfiConverterByteArray.write(value.`privateKey`, buf)
+            FfiConverterULong.write(value.`createdAt`, buf)
+    }
+}
+
+
+
+/**
+ * The answer to a site's passkey sign-in. On Apple:
+ * `ASPasskeyAssertionCredential(userHandle:relyingParty:signature:clientDataHash:authenticatorData:credentialID:)`.
+ */
+data class PasskeyAssertion (
+    var `credentialId`: kotlin.ByteArray
+    , 
+    var `userHandle`: kotlin.ByteArray
+    , 
+    var `authenticatorData`: kotlin.ByteArray
+    , 
+    /**
+     * DER ECDSA signature.
+     */
+    var `signature`: kotlin.ByteArray
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePasskeyAssertion: FfiConverterRustBuffer<PasskeyAssertion> {
+    override fun read(buf: ByteBuffer): PasskeyAssertion {
+        return PasskeyAssertion(
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PasskeyAssertion) = (
+            FfiConverterByteArray.allocationSize(value.`credentialId`) +
+            FfiConverterByteArray.allocationSize(value.`userHandle`) +
+            FfiConverterByteArray.allocationSize(value.`authenticatorData`) +
+            FfiConverterByteArray.allocationSize(value.`signature`)
+    )
+
+    override fun write(value: PasskeyAssertion, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`credentialId`, buf)
+            FfiConverterByteArray.write(value.`userHandle`, buf)
+            FfiConverterByteArray.write(value.`authenticatorData`, buf)
+            FfiConverterByteArray.write(value.`signature`, buf)
+    }
+}
+
+
+
+/**
+ * A passkey as listed with the system (Apple's `ASPasskeyCredentialIdentity`)
+ * so it offers Vulti for that site. No key.
+ */
+data class PasskeyIdentity (
+    var `rpId`: kotlin.String
+    , 
+    var `credentialId`: kotlin.ByteArray
+    , 
+    var `userHandle`: kotlin.ByteArray
+    , 
+    var `userName`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePasskeyIdentity: FfiConverterRustBuffer<PasskeyIdentity> {
+    override fun read(buf: ByteBuffer): PasskeyIdentity {
+        return PasskeyIdentity(
+            FfiConverterString.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PasskeyIdentity) = (
+            FfiConverterString.allocationSize(value.`rpId`) +
+            FfiConverterByteArray.allocationSize(value.`credentialId`) +
+            FfiConverterByteArray.allocationSize(value.`userHandle`) +
+            FfiConverterString.allocationSize(value.`userName`)
+    )
+
+    override fun write(value: PasskeyIdentity, buf: ByteBuffer) {
+            FfiConverterString.write(value.`rpId`, buf)
+            FfiConverterByteArray.write(value.`credentialId`, buf)
+            FfiConverterByteArray.write(value.`userHandle`, buf)
+            FfiConverterString.write(value.`userName`, buf)
+    }
+}
+
+
+
+/**
+ * The answer to a site's passkey registration. On Apple:
+ * `ASPasskeyRegistrationCredential(relyingParty:clientDataHash:credentialID:attestationObject:)`.
+ */
+data class PasskeyRegistration (
+    var `credentialId`: kotlin.ByteArray
+    , 
+    var `attestationObject`: kotlin.ByteArray
+    , 
+    var `authenticatorData`: kotlin.ByteArray
+    , 
+    /**
+     * COSE_Key form of the public key.
+     */
+    var `publicKeyCose`: kotlin.ByteArray
+    , 
+    /**
+     * DER SubjectPublicKeyInfo form (Android's response JSON `publicKey`).
+     */
+    var `publicKeySpki`: kotlin.ByteArray
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePasskeyRegistration: FfiConverterRustBuffer<PasskeyRegistration> {
+    override fun read(buf: ByteBuffer): PasskeyRegistration {
+        return PasskeyRegistration(
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PasskeyRegistration) = (
+            FfiConverterByteArray.allocationSize(value.`credentialId`) +
+            FfiConverterByteArray.allocationSize(value.`attestationObject`) +
+            FfiConverterByteArray.allocationSize(value.`authenticatorData`) +
+            FfiConverterByteArray.allocationSize(value.`publicKeyCose`) +
+            FfiConverterByteArray.allocationSize(value.`publicKeySpki`)
+    )
+
+    override fun write(value: PasskeyRegistration, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`credentialId`, buf)
+            FfiConverterByteArray.write(value.`attestationObject`, buf)
+            FfiConverterByteArray.write(value.`authenticatorData`, buf)
+            FfiConverterByteArray.write(value.`publicKeyCose`, buf)
+            FfiConverterByteArray.write(value.`publicKeySpki`, buf)
     }
 }
 
@@ -8790,6 +9141,38 @@ public object FfiConverterOptionalTypeFileRef: FfiConverterRustBuffer<FileRef?> 
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypePasskey: FfiConverterRustBuffer<Passkey?> {
+    override fun read(buf: ByteBuffer): Passkey? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypePasskey.read(buf)
+    }
+
+    override fun allocationSize(value: Passkey?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypePasskey.allocationSize(value)
+        }
+    }
+
+    override fun write(value: Passkey?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypePasskey.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeSharedState: FfiConverterRustBuffer<SharedState?> {
     override fun read(buf: ByteBuffer): SharedState? {
         if (buf.get().toInt() == 0) {
@@ -9054,6 +9437,62 @@ public object FfiConverterSequenceTypeFoundLogin: FfiConverterRustBuffer<List<Fo
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypePasskey: FfiConverterRustBuffer<List<Passkey>> {
+    override fun read(buf: ByteBuffer): List<Passkey> {
+        val len = buf.getInt()
+        return List<Passkey>(len) {
+            FfiConverterTypePasskey.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Passkey>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePasskey.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Passkey>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePasskey.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypePasskeyIdentity: FfiConverterRustBuffer<List<PasskeyIdentity>> {
+    override fun read(buf: ByteBuffer): List<PasskeyIdentity> {
+        val len = buf.getInt()
+        return List<PasskeyIdentity>(len) {
+            FfiConverterTypePasskeyIdentity.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PasskeyIdentity>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePasskeyIdentity.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PasskeyIdentity>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePasskeyIdentity.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypePendingSave: FfiConverterRustBuffer<List<PendingSave>> {
     override fun read(buf: ByteBuffer): List<PendingSave> {
         val len = buf.getInt()
@@ -9154,6 +9593,20 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
         
         FfiConverterByteArray.lower(`sealed`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Base64url without padding, as WebAuthn JSON uses for ids.
+         */ fun `base64url`(`data`: kotlin.ByteArray): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_base64url(
+    
+        
+        FfiConverterByteArray.lower(`data`),_status)
 }
     )
     }
@@ -9400,6 +9853,107 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
         
         FfiConverterString.lower(`uri`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Vulti's AAGUID (authenticator model id), 16 bytes.
+         */ fun `passkeyAaguid`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_passkey_aaguid(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * The sign-in answer: signs the platform's client data hash.
+         */
+    @Throws(VultiException::class) fun `passkeyAssert`(`passkey`: Passkey, `clientDataHash`: kotlin.ByteArray): PasskeyAssertion {
+            return FfiConverterTypePasskeyAssertion.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_passkey_assert(
+    
+        
+        FfiConverterTypePasskey.lower(`passkey`),
+        FfiConverterByteArray.lower(`clientDataHash`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The client data JSON for a platform that is not handed a hash (Android
+         * native apps). `kind` is "webauthn.create" or "webauthn.get". Send it to
+         * the site as is and hash it (SHA-256) for `passkey_register` /
+         * `passkey_assert`.
+         */ fun `passkeyClientDataJson`(`kind`: kotlin.String, `challenge`: kotlin.ByteArray, `origin`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_passkey_client_data_json(
+    
+        
+        FfiConverterString.lower(`kind`),
+        FfiConverterByteArray.lower(`challenge`),
+        FfiConverterString.lower(`origin`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A new passkey for a site's registration request. Save it as an entry
+         * (locked: `QuickStore.upsert` plus a sealed proposal, as for a login),
+         * then answer the site with `passkey_register`.
+         */
+    @Throws(VultiException::class) fun `passkeyCreate`(`rpId`: kotlin.String, `userHandle`: kotlin.ByteArray, `userName`: kotlin.String, `userDisplayName`: kotlin.String, `now`: kotlin.ULong): Passkey {
+            return FfiConverterTypePasskey.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_passkey_create(
+    
+        
+        FfiConverterString.lower(`rpId`),
+        FfiConverterByteArray.lower(`userHandle`),
+        FfiConverterString.lower(`userName`),
+        FfiConverterString.lower(`userDisplayName`),
+        FfiConverterULong.lower(`now`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * What to list with the system after an unlock (replace the whole list):
+         * the vault's live passkeys that are in the quick tier.
+         */ fun `passkeyIdentities`(`entries`: List<Entry>): List<PasskeyIdentity> {
+            return FfiConverterSequenceTypePasskeyIdentity.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_passkey_identities(
+    
+        
+        FfiConverterSequenceTypeEntry.lower(`entries`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The registration answer for a new passkey. `client_data_hash` is the
+         * 32-byte hash the platform passes with the request.
+         */
+    @Throws(VultiException::class) fun `passkeyRegister`(`passkey`: Passkey, `clientDataHash`: kotlin.ByteArray): PasskeyRegistration {
+            return FfiConverterTypePasskeyRegistration.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_passkey_register(
+    
+        
+        FfiConverterTypePasskey.lower(`passkey`),
+        FfiConverterByteArray.lower(`clientDataHash`),_status)
 }
     )
     }
