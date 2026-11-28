@@ -409,6 +409,11 @@ void uniffi_vulti_ffi_fn_method_quickstore_add_decoys(uint64_t ptr, uint32_t cou
 uint64_t uniffi_vulti_ffi_fn_method_quickstore_count(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKSTORE_FIND
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKSTORE_FIND
+RustBuffer uniffi_vulti_ffi_fn_method_quickstore_find(uint64_t ptr, uint64_t key, RustBuffer query, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKSTORE_GET
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKSTORE_GET
 RustBuffer uniffi_vulti_ffi_fn_method_quickstore_get(uint64_t ptr, uint64_t key, RustBuffer host, RustCallStatus *_Nonnull out_status
@@ -690,14 +695,66 @@ RustBuffer uniffi_vulti_ffi_fn_method_vaultlog_summary(uint64_t ptr, RustCallSta
 RustBuffer uniffi_vulti_ffi_fn_method_vaultlog_to_bytes(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_VAULTSLOT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_VAULTSLOT
+uint64_t uniffi_vulti_ffi_fn_clone_vaultslot(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_VAULTSLOT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_VAULTSLOT
+void uniffi_vulti_ffi_fn_free_vaultslot(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_VAULTSLOT_DERIVE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_VAULTSLOT_DERIVE
+uint64_t uniffi_vulti_ffi_fn_constructor_vaultslot_derive(uint64_t key, RustBuffer name, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_VAULTSLOT_OPEN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_VAULTSLOT_OPEN
+RustBuffer uniffi_vulti_ffi_fn_method_vaultslot_open(uint64_t ptr, RustBuffer blob, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_VAULTSLOT_SEAL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_VAULTSLOT_SEAL
+RustBuffer uniffi_vulti_ffi_fn_method_vaultslot_seal(uint64_t ptr, RustBuffer plaintext, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_VAULTSLOT_TAG
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_VAULTSLOT_TAG
+RustBuffer uniffi_vulti_ffi_fn_method_vaultslot_tag(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CREATE_VAULT_UNLOCKED
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CREATE_VAULT_UNLOCKED
 RustBuffer uniffi_vulti_ffi_fn_func_create_vault_unlocked(uint64_t share, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DECOY_VAULT_SLOT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DECOY_VAULT_SLOT
+RustBuffer uniffi_vulti_ffi_fn_func_decoy_vault_slot(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEFAULT_VAULT_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEFAULT_VAULT_NAME
+RustBuffer uniffi_vulti_ffi_fn_func_default_vault_name(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_HOST
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_HOST
 RustBuffer uniffi_vulti_ffi_fn_func_normalize_host(RustBuffer host, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_VAULT_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_VAULT_NAME
+RustBuffer uniffi_vulti_ffi_fn_func_normalize_vault_name(RustBuffer name, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_QR_WITH_VAULT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_QR_WITH_VAULT
+RustBuffer uniffi_vulti_ffi_fn_func_qr_with_vault(RustBuffer qr, RustBuffer vault_name, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_READ_OFFER
@@ -713,6 +770,11 @@ uint64_t uniffi_vulti_ffi_fn_func_reshare_finalize(uint8_t device_id, RustBuffer
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ROSTER_FINGERPRINT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ROSTER_FINGERPRINT
 RustBuffer uniffi_vulti_ffi_fn_func_roster_fingerprint(RustBuffer devices, RustBuffer vault_public_key, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SPLIT_QR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SPLIT_QR
+RustBuffer uniffi_vulti_ffi_fn_func_split_qr(RustBuffer text, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_VULTI_FFI_RUSTBUFFER_ALLOC
@@ -981,9 +1043,33 @@ uint16_t uniffi_vulti_ffi_checksum_func_create_vault_unlocked(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DECOY_VAULT_SLOT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DECOY_VAULT_SLOT
+uint16_t uniffi_vulti_ffi_checksum_func_decoy_vault_slot(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEFAULT_VAULT_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEFAULT_VAULT_NAME
+uint16_t uniffi_vulti_ffi_checksum_func_default_vault_name(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_HOST
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_HOST
 uint16_t uniffi_vulti_ffi_checksum_func_normalize_host(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_VAULT_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_VAULT_NAME
+uint16_t uniffi_vulti_ffi_checksum_func_normalize_vault_name(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_QR_WITH_VAULT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_QR_WITH_VAULT
+uint16_t uniffi_vulti_ffi_checksum_func_qr_with_vault(void
     
 );
 #endif
@@ -1002,6 +1088,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_reshare_finalize(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ROSTER_FINGERPRINT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ROSTER_FINGERPRINT
 uint16_t uniffi_vulti_ffi_checksum_func_roster_fingerprint(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SPLIT_QR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SPLIT_QR
+uint16_t uniffi_vulti_ffi_checksum_func_split_qr(void
     
 );
 #endif
@@ -1068,6 +1160,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_quickstore_add_decoys(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_COUNT
 uint16_t uniffi_vulti_ffi_checksum_method_quickstore_count(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_FIND
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_FIND
+uint16_t uniffi_vulti_ffi_checksum_method_quickstore_find(void
     
 );
 #endif
@@ -1263,6 +1361,24 @@ uint16_t uniffi_vulti_ffi_checksum_method_vaultlog_to_bytes(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTSLOT_OPEN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTSLOT_OPEN
+uint16_t uniffi_vulti_ffi_checksum_method_vaultslot_open(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTSLOT_SEAL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTSLOT_SEAL
+uint16_t uniffi_vulti_ffi_checksum_method_vaultslot_seal(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTSLOT_TAG
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTSLOT_TAG
+uint16_t uniffi_vulti_ffi_checksum_method_vaultslot_tag(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_KEYSHARE_FROM_BYTES
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_KEYSHARE_FROM_BYTES
 uint16_t uniffi_vulti_ffi_checksum_constructor_keyshare_from_bytes(void
@@ -1332,6 +1448,12 @@ uint16_t uniffi_vulti_ffi_checksum_constructor_vaultlog_from_bytes(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_VAULTLOG_NEW
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_VAULTLOG_NEW
 uint16_t uniffi_vulti_ffi_checksum_constructor_vaultlog_new(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_VAULTSLOT_DERIVE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_VAULTSLOT_DERIVE
+uint16_t uniffi_vulti_ffi_checksum_constructor_vaultslot_derive(void
     
 );
 #endif

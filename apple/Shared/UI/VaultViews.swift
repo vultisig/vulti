@@ -269,9 +269,15 @@ struct SettingsView: View {
                     Text("5 minutes").tag(5)
                     Text("15 minutes").tag(15)
                 }
-                Section("This device") {
+                Section("This vault") {
+                    LabeledContent("Name", value: model.vaultName)
                     Text("Device \(model.deviceId) of 3")
                     LabeledContent("Key storage", value: model.keyStorage.rawValue)
+                }
+                Section {
+                    Toggle("Use for Get and Add", isOn: Binding(get: { model.isMainVault }, set: { model.setMain($0) }))
+                } footer: {
+                    Text("One vault on this device answers Get and Add while locked.")
                 }
                 Section {
                     if deleting {

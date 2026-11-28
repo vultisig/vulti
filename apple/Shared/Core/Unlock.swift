@@ -1,4 +1,4 @@
-// Unlock (`unlock` session) from docs/APP-PROTOCOL.md v2. Any device can
+// Unlock (`unlock` session) from docs/APP-PROTOCOL.md v3. Any device can
 // host (show the QR); any phone can be the guest. Partials go both ways,
 // so both devices end unlocked; the caller then opens a `Link` on the
 // returned channel.
@@ -19,7 +19,8 @@ enum UnlockHost {
     static func run(server: HostServer, identity: IdentityKeyProvider, stored: StoredVault, name: String,
                     showQR: (String) -> Void, accepted: () -> Void = {}) async throws -> UnlockOutcome {
         let offer = try server.offer(.unlock, identity: identity, allowedPeers: stored.peers(except: stored.deviceId))
-        showQR(offer.qr)
+        // The QR names the vault, so the scanning device can find its copy.
+        showQR(try qrWithVault(qr: offer.qr, vaultName: stored.name))
         let ch: SecureChannel
         do { ch = try await offer.accept() } catch { server.withdraw(offer); throw error }
         accepted()
@@ -64,9 +65,11 @@ enum UnlockGuest {
         return id
     }
 
-    /// Answers a scanned unlock QR. `approve` is asked (with the host's
-    /// name) only after the challenge has been checked against this
-    /// device's own vault; it must run the device-owner authentication.
+    /// Answers a scanned unlock QR (`qr` is the offer part from `splitQr`;
+    /// `stored` is the vault found under the name in it, which already took
+    /// the user's device-owner authentication). `approve` is asked (with the
+    /// host's name) after the challenge has been checked against that vault;
+    /// the apps show "Unlocking with <name>" and return true.
     static func run(qr: String, identity: IdentityKeyProvider, stored: StoredVault, name: String,
                     locator: HostLocator,
                     approve: @escaping @Sendable (_ hostName: String) async throws -> Bool) async throws -> UnlockOutcome {
@@ -113,6 +116,23 @@ enum UnlockGuest {
 enum UnlockError: Error, LocalizedError, Equatable {
     case wrongVault
     var errorDescription: String? { "Not your vault" }
+}
+
+enum VaultNameError: Error, LocalizedError {
+    /// Add vault on the Mac: the name is in use there.
+    case taken
+    /// A phone scanned a setup QR for a name it already has a vault under.
+    case alreadySetUp
+    /// A phone scanned an unlock QR for a vault it does not have.
+    case missing(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .taken: return "Already a vault with that name"
+        case .alreadySetUp: return "Already set up"
+        case .missing(let name): return "No vault \(name) on this phone"
+        }
+    }
 }
 
 enum DeviceNames {

@@ -2,6 +2,11 @@
 // Lives in the process, not the activity, so it survives activity
 // recreation. All state changes happen on the main thread; network and
 // crypto run on worker threads.
+//
+// The phone keeps no list of its vaults (APP-PROTOCOL.md "Vaults on a
+// device"). A vault name exists here only in memory: on the screens that show
+// it and with the open slot while that vault is unlocked. It must never be
+// logged, saved, put in an Intent or left on the back stack.
 package com.vulti.app
 
 import android.content.Context
@@ -17,32 +22,39 @@ import com.vulti.engine.LinkListener
 import com.vulti.engine.NotApprovedException
 import com.vulti.engine.Outcome
 import com.vulti.engine.QuickTier
+import com.vulti.engine.Slot
 import com.vulti.engine.Sort
 import com.vulti.engine.Stage
 import com.vulti.engine.VaultSession
+import com.vulti.engine.Vaults
+import com.vulti.engine.readScan
 import com.vulti.engine.siteToHost
 import uniffi.vulti_ffi.Credential
 import uniffi.vulti_ffi.Entry
+import uniffi.vulti_ffi.FoundLogin
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
+import uniffi.vulti_ffi.SessionPurpose
 import uniffi.vulti_ffi.VaultContents
+import uniffi.vulti_ffi.VultiException
+import uniffi.vulti_ffi.normalizeVaultName
 import java.util.concurrent.Executors
 
 private const val TAG = "Vulti"
 
 sealed class Screen {
-    /** No vault: "Scan". */
-    object NoVault : Screen()
     object Scan : Screen()
+    /** Unlock, as host: which vault? The typed name lives in the field only. */
+    object VaultName : Screen()
+    /** Host: no vault with the typed name here (a wrong name and an unused one look the same). */
+    data class NoSuchVault(val name: String) : Screen()
     /** Working. `title` and `hint` say what is happening or what to do next. */
     data class Busy(val title: String? = null, val hint: String? = null, val done: Boolean = false) : Screen()
-    /** Guest: "Unlock with <name>?" */
-    data class Ask(val name: String) : Screen()
     /** Host: the unlock QR. */
     data class ShowCode(val qr: String) : Screen()
     /** Denied or failed: a cross with one line, and "Done". */
     data class Result(val ok: Boolean, val line: String) : Screen()
-    /** Locked home: Get + Add + Unlock. */
+    /** Locked home: Scan and Unlock; Get and Add when this phone has a main vault. */
     data class Home(val found: Found? = null, val notFound: String? = null, val note: String? = null) : Screen()
     data class AddLocked(val site: String = "", val username: String = "", val password: String = "") : Screen()
     // Unlocked
@@ -54,7 +66,8 @@ sealed class Screen {
     object SettingsPage : Screen()
 }
 
-data class Found(val site: String, val credentials: List<Credential>)
+/** What Get was asked for and what it found, each login with its own site. */
+data class Found(val site: String, val logins: List<FoundLogin>)
 
 /** What the activity provides: biometrics, and a way to close itself. */
 interface Ui {
@@ -67,20 +80,21 @@ class Controller private constructor(context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor() // protocol runs (block for a long time)
     private val io = Executors.newSingleThreadExecutor()     // vault edits, quick store, files
-    val store = FileStore(app)
+    /** Vault slots are derived with the quick key, so always right after an approval. */
+    private val vaults = Vaults(FileStore(app), QuickKey)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     /** Approval lasts a little less than the key's own window, so the app never asks the key outside it. */
-    val quick = QuickTier(store, QuickKey, (QuickKey.WINDOW_S - 1) * 1000L)
+    val quick = QuickTier(vaults, QuickKey, (QuickKey.WINDOW_S - 1) * 1000L)
 
     @Volatile private var engine: Engine? = null
-    @Volatile private var hasVaultCache: Boolean? = null
+    @Volatile private var hasMainCache: Boolean? = null
 
     var vault: VaultSession? = null
         private set
     var link: Link? = null
         private set
 
-    var screen: Screen = Screen.NoVault
+    var screen: Screen = Screen.Home()
         private set
     private val stack = ArrayDeque<Screen>()
 
@@ -93,13 +107,12 @@ class Controller private constructor(context: Context) {
     var sort = Sort.NAME
 
     init {
-        screen = base()
-        prepareQuickKey()
-    }
-
-    /** Create the quick key ahead of the first approval (StrongBox key generation is slow). */
-    private fun prepareQuickKey() = io.execute {
-        if (hasVault()) try { QuickKey.ensure() } catch (e: Exception) { Log.w(TAG, "quick key: ${e::class.java.simpleName}") }
+        // On every phone, with or without a vault: the decoy slots, and the quick
+        // key ahead of the first approval (StrongBox key generation is slow).
+        io.execute {
+            try { vaults.ensureSlots() } catch (e: Exception) { Log.w(TAG, "slots: ${e::class.java.simpleName}") }
+            try { QuickKey.ensure() } catch (e: Exception) { Log.w(TAG, "quick key: ${e::class.java.simpleName}") }
+        }
     }
 
     val deviceName: String by lazy {
@@ -119,15 +132,13 @@ class Controller private constructor(context: Context) {
 
     private fun data() = onMain { onChange?.invoke(false) }
 
-    fun hasVault(): Boolean = hasVaultCache ?: (try { store.load() != null } catch (e: Exception) { false }).also { hasVaultCache = it }
+    /** This phone has a main vault: the one Get, Add, Fill and Save use while locked. */
+    fun hasMain(): Boolean = hasMainCache ?: (try { vaults.hasMain() } catch (e: Exception) { false }).also { hasMainCache = it }
 
     val isUnlocked get() = vault != null
 
-    private fun base(): Screen = when {
-        vault != null -> Screen.VaultList
-        hasVault() -> Screen.Home()
-        else -> Screen.NoVault
-    }
+    /** There is no "No vault" screen: the phone cannot know, so it always starts on the locked home. */
+    private fun base(): Screen = if (vault != null) Screen.VaultList else Screen.Home()
 
     /** Back to the base screen of the current state. */
     fun home() { stack.clear(); show(base()) }
@@ -137,11 +148,10 @@ class Controller private constructor(context: Context) {
     /** System back. Returns false when the activity should close. */
     fun back(): Boolean {
         when (val s = screen) {
-            Screen.NoVault, Screen.VaultList -> return false
+            Screen.VaultList -> return false
             is Screen.Home -> if (s.found != null || s.notFound != null || s.note != null) show(Screen.Home()) else return false
             Screen.Scan, is Screen.Busy, is Screen.ShowCode -> cancel()
-            is Screen.Ask -> engine?.decide(false)
-            is Screen.Result -> home()
+            Screen.VaultName, is Screen.NoSuchVault, is Screen.Result -> home()
             else -> {
                 val prev = stack.removeLastOrNull()
                 if (prev == null || (prev is Screen.Detail && vault?.entry(prev.id) == null)) home() else show(prev)
@@ -150,9 +160,10 @@ class Controller private constructor(context: Context) {
         return true
     }
 
-    // ---------------------------------------------------------- scan / setup
+    // ------------------------------------------------- scan / setup / unlock
 
-    fun startScan() = push(Screen.Scan)
+    /** Not pushed: the screens that lead here may hold a vault name, and back from Scan goes home anyway. */
+    fun startScan() { stack.clear(); show(Screen.Scan) }
 
     private val listener = object : EngineListener {
         override fun onStage(stage: Stage) = show(when (stage) {
@@ -160,44 +171,104 @@ class Controller private constructor(context: Context) {
             Stage.CREATING_VAULT -> Screen.Busy("Creating vault")
         })
         override fun onFinding(device: String) = show(Screen.Busy("Finding $device"))
-        override fun onAsk(peerName: String) = show(Screen.Ask(peerName))
+        override fun onUnlocking(peerName: String) = show(Screen.Busy("Unlocking with $peerName"))
         override fun onQr(qr: String) = show(Screen.ShowCode(qr))
-        override fun onGuestConnected() = show(Screen.Busy("Approve on your phone"))
+        override fun onGuestConnected() = show(Screen.Busy("Unlocking"))
     }
 
-    private fun newEngine() = Engine(KeystoreIdentity.getOrCreate(), store, NsdHubFinder(app), NsdAdvertiser(app), deviceName, listener)
+    private fun newEngine() = Engine(KeystoreIdentity.getOrCreate(), vaults, NsdHubFinder(app), NsdAdvertiser(app), deviceName, listener)
 
-    fun scanned(qr: String) {
-        val setup = !hasVault()
-        show(Screen.Busy(if (setup) "Finding Mac" else null))
-        run(setup) { e -> if (setup) e.setup(qr) else e.join(qr) }
+    /**
+     * A scanned code carries the vault's name. One approval ("Unlock <vault>?"
+     * or "Add vault <vault>?") finds that vault's slot, counts as the
+     * quick-tier approval, and is the only question of the whole unlock.
+     */
+    fun scanned(text: String) {
+        val scan = try { readScan(text) } catch (e: Exception) { null }
+        val setup = scan?.purpose == SessionPurpose.PAIR
+        if (scan == null || (!setup && scan.purpose != SessionPurpose.UNLOCK)) {
+            show(Screen.Result(false, "Not a Vulti code")); return
+        }
+        val u = ui ?: return home()
+        show(Screen.Busy())
+        u.authenticate(if (setup) "Add vault ${scan.vaultName}?" else "Unlock ${scan.vaultName}?") { ok ->
+            if (!ok) { home(); return@authenticate }
+            quick.approved()
+            run(setup, scan.vaultName) { e, slot ->
+                when {
+                    setup && slot.state != null -> refuse(slot, Screen.Result(false, "Already set up"))
+                    !setup && slot.state == null -> refuse(slot, Screen.Result(false, "No vault ${slot.name} on this phone"))
+                    else -> {
+                        if (setup) show(Screen.Busy("Finding Mac"))
+                        e.answer(scan, slot)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Unlock (host): first the vault's name, on its own screen. */
+    fun startUnlock() { stack.clear(); show(Screen.VaultName) }
+
+    /** Host: the typed name, then biometrics, then the QR, or "No vault named <name>". */
+    fun unlock(typed: String, error: (String) -> Unit) {
+        val name = try { normalizeVaultName(typed) } catch (e: Exception) { return error("Not a vault name") }
+        val u = ui ?: return
+        u.authenticate("Unlock $name?") { ok ->
+            if (!ok) return@authenticate
+            quick.approved()
+            show(Screen.Busy())
+            run(false, name) { e, slot ->
+                if (slot.state == null) refuse(slot, Screen.NoSuchVault(slot.name)) else e.host(slot)
+            }
+        }
+    }
+
+    /** End a run before it starts, on a screen of its own. */
+    private fun refuse(slot: Slot, screen: Screen): Outcome? {
+        slot.close()
+        show(screen)
+        return null
     }
 
     @Volatile private var running = false
+    @Volatile private var runningSetup = false
     @Volatile private var cancelRequested = false
     /** Set by VultiApp: some Vulti activity is started. */
     @Volatile var foreground = false
 
-    private fun run(setup: Boolean, body: (Engine) -> Outcome) {
+    /**
+     * Call right after an approval: the slot for [vaultName] is derived first,
+     * inside the quick key's window. [body] returns null when it has already
+     * shown its own screen.
+     */
+    private fun run(setup: Boolean, vaultName: String, body: (Engine, Slot) -> Outcome?) {
         running = true
+        runningSetup = setup
         cancelRequested = false
         worker.execute {
             val outcome = try {
+                // A vault from before slots existed moves into its slot under this same approval.
+                try { vaults.migrateLegacy() } catch (e: Exception) { Log.w(TAG, "migrate: ${e::class.java.simpleName}") }
+                val slot = vaults.slot(vaultName)
                 val e = newEngine()
                 engine = e
-                if (cancelRequested) Outcome.Cancelled else body(e)
+                if (cancelRequested) { slot.close(); Outcome.Cancelled } else body(e, slot)
             } catch (t: Throwable) {
-                Log.e(TAG, "engine", t)
-                Outcome.Failed(t.message ?: t::class.java.simpleName)
+                // The class only: a message could carry the vault's name.
+                Log.e(TAG, "engine: ${t::class.java.simpleName}")
+                Outcome.Failed(if (t is VultiException.DeviceKey) "not approved" else "failed")
             } finally {
                 engine = null
                 running = false
-                hasVaultCache = null
+                runningSetup = false
+                hasMainCache = null
             }
-            Log.i(TAG, "outcome: $outcome")
+            if (outcome != null) Log.i(TAG, "outcome: $outcome")
             onMain {
                 when (outcome) {
-                    is Outcome.SetupDone -> { prepareQuickKey(); home() }
+                    null -> {}
+                    is Outcome.SetupDone -> home()
                     is Outcome.Unlocked -> {
                         adopt(outcome)
                         if (!foreground) lock() // finished after the app went to the background
@@ -226,33 +297,8 @@ class Controller private constructor(context: Context) {
         val e = engine
         when {
             e != null -> e.cancel()
-            running -> cancelRequested = true // the engine is still being created
+            running -> cancelRequested = true // the slot or the engine is still being made
             else -> home()
-        }
-    }
-
-    /** "Unlock with <name>?": approve only after biometrics succeed. */
-    fun approve(name: String) {
-        val u = ui ?: return
-        u.authenticate("Unlock with $name?") { ok ->
-            if (ok) {
-                quick.approved()
-                show(Screen.Busy())
-                engine?.decide(true)
-            }
-        }
-    }
-
-    fun deny() { engine?.decide(false) }
-
-    /** Phone host: biometrics first, then the QR. */
-    fun showCode() {
-        val u = ui ?: return
-        u.authenticate("Show unlock code") { ok ->
-            if (!ok) return@authenticate
-            quick.approved()
-            show(Screen.Busy())
-            run(false) { it.host() }
         }
     }
 
@@ -261,6 +307,8 @@ class Controller private constructor(context: Context) {
     private fun adopt(u: Outcome.Unlocked) {
         vault = u.vault
         link = u.link
+        isMain = false
+        io.execute { mainChanged(u.vault) }
         u.vault.listeners.add(object : VaultSession.Listener {
             override fun onContents(contents: VaultContents) {
                 if (vault !== u.vault) return
@@ -282,7 +330,8 @@ class Controller private constructor(context: Context) {
     private fun refreshQuick(contents: VaultContents) {
         val v = vault ?: return
         if (!v.ready) return
-        quick.noteEntries(contents.entries)
+        // Only the main vault feeds the quick store; QuickTier ignores any other.
+        try { quick.noteEntries(v.vaultBytes, contents.entries) } catch (e: Exception) { return }
         io.execute {
             try { quick.rebuildIfApproved() } catch (e: Exception) { Log.w(TAG, "quick rebuild: ${e::class.java.simpleName}") }
         }
@@ -347,6 +396,7 @@ class Controller private constructor(context: Context) {
         quick.locked()
         vault = null
         link = null
+        isMain = false
         main.removeCallbacks(autoLock)
         home()
     }
@@ -369,8 +419,9 @@ class Controller private constructor(context: Context) {
     fun onBackground() {
         if (vault != null) { lock(); return }
         when (screen) {
-            Screen.Scan, is Screen.Ask, is Screen.ShowCode -> cancel()
-            is Screen.Busy -> if (hasVault()) cancel() // setup keeps running: the Mac waits for the other phone
+            Screen.Scan, is Screen.ShowCode -> cancel()
+            is Screen.Busy -> if (!runningSetup) cancel() // setup keeps running: the Mac waits for the other phone
+            Screen.VaultName, is Screen.NoSuchVault, is Screen.Result -> home() // nothing with a vault name stays up
             is Screen.Home -> show(Screen.Home())
             else -> {}
         }
@@ -387,7 +438,7 @@ class Controller private constructor(context: Context) {
             quick.approved()
             io.execute {
                 val result = try {
-                    quick.lookup(host)
+                    quick.find(host)
                 } catch (e: NotApprovedException) {
                     null
                 } catch (e: Exception) {
@@ -409,7 +460,7 @@ class Controller private constructor(context: Context) {
         show(Screen.AddLocked(site, username, password))
     }
 
-    /** Locked Add: a proposal in the vault log plus this device's quick store. One approval. */
+    /** Locked Add: into the main vault's inbox plus this device's quick store. One approval. */
     fun saveLocked(site: String, username: String, password: String, error: (String) -> Unit) {
         val host = siteToHost(site) ?: return error("Not a site")
         if (password.isEmpty()) return error("Password needed")
@@ -435,22 +486,69 @@ class Controller private constructor(context: Context) {
     fun openSave(site: String, username: String, password: String) {
         when {
             vault != null -> { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Edit(null, site, username, password)) }
-            hasVault() -> openAddLocked(site, username, password)
-            else -> {}
+            hasMain() -> openAddLocked(site, username, password)
+            else -> {} // locked saves need a main vault
         }
     }
 
     // --------------------------------------------------------------- settings
 
-    val deviceId: Int? get() = try { store.load()?.deviceId } catch (e: Exception) { null }
+    // What Settings shows about the unlocked vault. All of it is gone at lock.
+    val vaultName: String? get() = vault?.slot?.name
+    val deviceId: Int? get() = vault?.slot?.state?.deviceId
+    @Volatile var isMain = false
+        private set
 
-    /** Delete vault: this device only. */
+    /**
+     * "Use for Get and Add". On: this vault becomes the main vault and the
+     * quick store is rebuilt from it, which needs the key, so one approval.
+     * Off: the quick store goes and the locked home shows only Scan and Unlock.
+     */
+    fun setMain(on: Boolean) {
+        val v = vault ?: return
+        if (!on) {
+            io.execute {
+                try { vaults.clearMain() } catch (e: Exception) { Log.w(TAG, "main: ${e::class.java.simpleName}") }
+                quick.locked()
+                mainChanged(v)
+            }
+            return
+        }
+        val u = ui ?: return
+        u.authenticate("Use for Get and Add") { ok ->
+            if (!ok) return@authenticate
+            quick.approved()
+            io.execute {
+                try {
+                    vaults.setMain(v.vaultBytes)
+                    quick.locked() // what it was built from belongs to the old main vault
+                    quick.noteEntries(v.vaultBytes, v.contents.entries)
+                    quick.rebuildIfApproved()
+                } catch (e: Exception) {
+                    Log.w(TAG, "main: ${e::class.java.simpleName}")
+                }
+                mainChanged(v)
+            }
+        }
+    }
+
+    private fun mainChanged(v: VaultSession) {
+        hasMainCache = null
+        val main = try { vaults.isMain(v.vaultBytes) } catch (e: Exception) { false }
+        onMain { if (vault === v) isMain = main; data() }
+    }
+
+    /**
+     * Delete vault: this vault's slot on this phone only (and what belongs to
+     * it as the main vault). The identity key and the quick key stay: other
+     * vaults use them.
+     */
     fun deleteVault() {
+        val slot = vault?.slot ?: return
         lock()
         io.execute {
-            store.wipe()
-            try { deleteKeys() } catch (e: Exception) { Log.w(TAG, "deleteKeys", e) }
-            hasVaultCache = null
+            try { vaults.delete(slot) } catch (e: Exception) { Log.w(TAG, "delete: ${e::class.java.simpleName}") }
+            hasMainCache = null
             onMain { home() }
         }
     }

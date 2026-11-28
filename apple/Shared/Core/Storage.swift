@@ -170,13 +170,37 @@ enum IdentityLoader {
 
 // MARK: - Vault state
 
-/// Everything a device keeps after setup.
+/// Names the other devices sent (`unlock_request` / `partial`), by id.
+/// Kept inside the vault's slot.
+final class NameBook: @unchecked Sendable {
+    private let lock = NSLock()
+    private var names: [UInt8: String]
+    init(_ names: [UInt8: String] = [:]) { self.names = names }
+    var all: [UInt8: String] { lock.withLock { names } }
+    subscript(id: UInt8) -> String? { lock.withLock { names[id] } }
+    /// True if the name is new or different.
+    func set(_ name: String, for id: UInt8) -> Bool {
+        lock.withLock {
+            if names[id] == name { return false }
+            names[id] = name
+            return true
+        }
+    }
+}
+
+/// Everything a device keeps for one vault. It all lives in the vault's
+/// slot (`VaultStore`), found only by the vault's name.
 struct StoredVault: @unchecked Sendable {
+    /// As `normalizeVaultName` returns it. Not stored anywhere in the clear.
+    var name: String
+    /// Where this vault is stored on this device; needed to save it again.
+    var slot: VaultSlot
     var deviceId: UInt8
     var roster: [UInt8: Data]
     var vault: Vault
     var share: KeyShare
     var log: VaultLog
+    var names = NameBook()
 
     var vaultPublicKey: Data { share.vaultPublicKey() }
     func fingerprint() throws -> String { try rosterFingerprint(devices: roster, vaultPublicKey: vaultPublicKey) }
@@ -184,24 +208,27 @@ struct StoredVault: @unchecked Sendable {
     func peers(except me: UInt8) -> [Data] { roster.filter { $0.key != me }.sorted { $0.key < $1.key }.map(\.value) }
 }
 
-/// Key share in the keychain; roster, vault, log and device names as plain
-/// files (not secret). The quick store (opaque ciphertext) is a file too,
-/// possibly in a shared container (`quickURL`), and its device key is in
-/// `quickSecrets`.
+/// A device's vaults (docs/APP-PROTOCOL.md "Vaults on a device"). Each
+/// vault is one encrypted file in `slots/`, named by a tag that only the
+/// device key and the vault's name give. Nothing lists the vaults or their
+/// names, and decoy files hide how many there are.
+///
+/// One vault can be the main vault: `main` holds its public material, the
+/// quick store (opaque ciphertext) and the inbox of locked saves. The quick
+/// device key is in `quickSecrets`.
 final class VaultStore: @unchecked Sendable {
-    static let shareAccount = "keyshare"
     let dir: URL
     let secrets: SecretStore
-    let quickURL: URL
     let quickSecrets: SecretStore
-    /// iPhone: the App Group files shared with the AutoFill extension.
-    let shared: SharedContainer?
+    /// The main vault's files. iPhone: the App Group container shared with
+    /// the AutoFill extension.
+    let main: SharedContainer
+    var quickURL: URL { main.quickURL }
 
     init(dir: URL, secrets: SecretStore, shared: SharedContainer? = nil, quickSecrets: SecretStore? = nil) {
         self.dir = dir
         self.secrets = secrets
-        self.shared = shared
-        self.quickURL = shared?.quickURL ?? dir.appendingPathComponent("quick.bin")
+        self.main = shared ?? SharedContainer(dir: dir)
         self.quickSecrets = quickSecrets ?? secrets
     }
 
@@ -210,61 +237,137 @@ final class VaultStore: @unchecked Sendable {
         return base.appendingPathComponent("Vulti", isDirectory: true)
     }
 
-    private var rosterURL: URL { dir.appendingPathComponent("roster.json") }
-    private var vaultURL: URL { dir.appendingPathComponent("vault.json") }
-    private var logURL: URL { dir.appendingPathComponent("log.json") }
-    private var namesURL: URL { dir.appendingPathComponent("names.json") }
+    private var slotsURL: URL { dir.appendingPathComponent("slots", isDirectory: true) }
+    private func url(_ slot: VaultSlot) -> URL { slotsURL.appendingPathComponent(slot.tag()) }
 
-    func load() throws -> StoredVault? {
-        guard let shareBytes = secrets.get(Self.shareAccount),
-              let rosterData = try? Data(contentsOf: rosterURL),
-              let vaultData = try? Data(contentsOf: vaultURL) else { return nil }
-        let share = try KeyShare.fromBytes(bytes: shareBytes)
-        let roster = try Wire.parseIdMap(try JSONSerialization.jsonObject(with: rosterData), field: "roster")
-        let vault = try Vault.fromBytes(bytes: vaultData)
-        let log = (try? Data(contentsOf: logURL)).flatMap { try? VaultLog.fromBytes(bytes: $0) } ?? VaultLog()
-        return StoredVault(deviceId: share.deviceId(), roster: roster, vault: vault, share: share, log: log)
+    /// Creates `slots/` with its decoys the first time it is needed.
+    private func prepare() throws {
+        let fm = FileManager.default
+        guard !fm.fileExists(atPath: slotsURL.path) else { return }
+        // Filled next to its final place and moved in, so a half-made
+        // directory (too few decoys) is never used.
+        let tmp = dir.appendingPathComponent("slots.\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+        for _ in 0..<Int.random(in: 5...11) { try writeDecoy(in: tmp) }
+        do { try fm.moveItem(at: tmp, to: slotsURL) } catch {
+            try? fm.removeItem(at: tmp)
+            if !fm.fileExists(atPath: slotsURL.path) { throw error }
+        }
     }
 
+    private func writeDecoy(in folder: URL) throws {
+        let d = decoyVaultSlot()
+        try d.blob.write(to: folder.appendingPathComponent(d.tag), options: .atomic)
+    }
+
+    /// The slot for a typed vault name. One device-key operation, so `key`
+    /// must be covered by a user check.
+    func slot(name: String, key: DeviceKeyProvider) throws -> VaultSlot {
+        try VaultSlot.derive(key: key, name: name)
+    }
+
+    /// The vault stored in `slot`, or nil: no vault with that name here.
+    func load(_ slot: VaultSlot, name: String) throws -> StoredVault? {
+        guard let blob = try? Data(contentsOf: url(slot)) else { return nil }
+        let j = try Wire.parse(try slot.open(blob: blob))
+        let share = try KeyShare.fromBytes(bytes: try j.bytes("share"))
+        let names = (j["names"] as? [String: String]) ?? [:]
+        return StoredVault(
+            name: try normalizeVaultName(name: name), slot: slot, deviceId: share.deviceId(),
+            roster: try Wire.parseIdMap(j["roster"], field: "roster"),
+            vault: try Vault.fromBytes(bytes: try j.bytes("vault")), share: share,
+            log: try VaultLog.fromBytes(bytes: try j.bytes("log")),
+            names: NameBook(Dictionary(uniqueKeysWithValues: names.compactMap { k, v in UInt8(k).map { ($0, v) } })))
+    }
+
+    /// Writes the whole vault into its slot.
     func save(_ v: StoredVault) throws {
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try JSONSerialization.data(withJSONObject: Wire.idMap(v.roster), options: [.sortedKeys])
-            .write(to: rosterURL, options: .atomic)
-        try v.vault.toBytes().write(to: vaultURL, options: .atomic)
-        try saveLog(v.log)
-        try secrets.set(Self.shareAccount, try v.share.toBytes())
-        try? shared?.publish(v.vault)
+        try prepare()
+        let j: JSON = [
+            "v": 1,
+            "share": Wire.b64(try v.share.toBytes()),
+            "vault": Wire.b64(try v.vault.toBytes()),
+            "log": Wire.b64(try v.log.toBytes()),
+            "roster": Wire.idMap(v.roster),
+            "names": Dictionary(uniqueKeysWithValues: v.names.all.map { (String($0.key), $0.value) }),
+        ]
+        try v.slot.seal(plaintext: try Wire.json(j)).write(to: url(v.slot), options: .atomic)
     }
 
-    func saveLog(_ log: VaultLog) throws {
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try log.toBytes().write(to: logURL, options: .atomic)
+    /// The log changed. The slot is one blob, so this writes all of it.
+    func saveLog(_ v: StoredVault) throws { try save(v) }
+
+    func saveName(_ name: String, for id: UInt8, in v: StoredVault) {
+        if v.names.set(name, for: id) { try? save(v) }
     }
 
-    /// Names the other devices sent (`unlock_request` / `partial`), by id.
-    func loadNames() -> [UInt8: String] {
-        guard let d = try? Data(contentsOf: namesURL),
-              let raw = try? JSONSerialization.jsonObject(with: d) as? [String: String] else { return [:] }
-        return Dictionary(uniqueKeysWithValues: raw.compactMap { k, v in UInt8(k).map { ($0, v) } })
+    /// Delete vault: removes this vault from this device (and the main
+    /// vault's files if it is the main vault). A decoy takes its place, so
+    /// the number of slots stays the same. The device's keys stay: other
+    /// vaults use them.
+    func delete(_ v: StoredVault) {
+        if isMain(v.vault) { clearMain() }
+        try? FileManager.default.removeItem(at: url(v.slot))
+        try? writeDecoy(in: slotsURL)
     }
 
-    func saveName(_ name: String, for id: UInt8) {
-        var all = loadNames()
-        guard all[id] != name else { return }
-        all[id] = name
-        let raw = Dictionary(uniqueKeysWithValues: all.map { (String($0.key), $0.value) })
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try? JSONSerialization.data(withJSONObject: raw, options: [.sortedKeys]).write(to: namesURL, options: .atomic)
+    // MARK: main vault
+
+    var hasMain: Bool { main.vault() != nil }
+
+    func isMain(_ vault: Vault) -> Bool {
+        guard let mine = try? vault.toBytes() else { return false }
+        return main.vaultBytes() == mine
     }
 
-    /// Delete vault: removes this device's key share, identity key, quick
-    /// key, quick store and all files. The other devices keep the vault.
-    func wipe() {
-        secrets.delete(Self.shareAccount)
-        IdentityLoader.wipe(secrets)
-        QuickKeyLoader.wipe(quickSecrets)
-        try? FileManager.default.removeItem(at: quickURL)
-        shared?.wipe()
-        try? FileManager.default.removeItem(at: dir)
+    /// Get and Add now use `vault`. The quick store of the previous main
+    /// vault goes; the caller rebuilds it from this one.
+    func setMain(_ vault: Vault) throws {
+        guard !isMain(vault) else { return }
+        try? FileManager.default.removeItem(at: main.quickURL)
+        try main.publish(vault)
+    }
+
+    func clearMain() {
+        try? FileManager.default.removeItem(at: main.quickURL)
+        try? FileManager.default.removeItem(at: main.vaultURL)
+    }
+
+    // MARK: vaults stored before slots existed
+
+    private static let legacyShare = "keyshare"
+    private var legacyFiles: [URL] {
+        ["roster.json", "vault.json", "log.json", "names.json"].map { dir.appendingPathComponent($0) }
+    }
+
+    /// The single vault of an earlier version becomes the vault "main" (and
+    /// the main vault, whose quick store is already in place). One
+    /// device-key operation; call under a user check, before a lookup.
+    func migrateLegacy(key: DeviceKeyProvider) {
+        guard let shareBytes = secrets.get(Self.legacyShare),
+              let rosterData = try? Data(contentsOf: legacyFiles[0]),
+              let vaultData = try? Data(contentsOf: legacyFiles[1]) else { return }
+        do {
+            let name = defaultVaultName()
+            let slot = try slot(name: name, key: key)
+            if try load(slot, name: name) == nil {
+                let share = try KeyShare.fromBytes(bytes: shareBytes)
+                let names = (try? Data(contentsOf: legacyFiles[3]))
+                    .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] } ?? [:]
+                let v = StoredVault(
+                    name: name, slot: slot, deviceId: share.deviceId(),
+                    roster: try Wire.parseIdMap(try JSONSerialization.jsonObject(with: rosterData), field: "roster"),
+                    vault: try Vault.fromBytes(bytes: vaultData), share: share,
+                    log: (try? Data(contentsOf: legacyFiles[2])).flatMap { try? VaultLog.fromBytes(bytes: $0) } ?? VaultLog(),
+                    names: NameBook(Dictionary(uniqueKeysWithValues: names.compactMap { k, n in UInt8(k).map { ($0, n) } })))
+                try save(v)
+                if !hasMain { try main.publish(v.vault) }
+            }
+            secrets.delete(Self.legacyShare)
+            legacyFiles.forEach { try? FileManager.default.removeItem(at: $0) }
+            Log.net("storage: moved the earlier vault into a slot")
+        } catch {
+            Log.net("storage: could not move the earlier vault: \(error)")
+        }
     }
 }

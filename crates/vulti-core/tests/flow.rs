@@ -197,6 +197,10 @@ fn key_share_round_trips_through_storage() {
     assert_eq!(unlock_with(&vault, &restored, &shares[1]).unwrap(), entry("bank.com"));
 }
 
+fn found(site: &str, u: &str, p: &str) -> vulti_core::quick::Found {
+    vulti_core::quick::Found { site: site.into(), username: u.into(), password: p.into() }
+}
+
 fn cred(u: &str, p: &str) -> Credential {
     Credential { username: u.into(), password: p.into() }
 }
@@ -250,11 +254,46 @@ fn every_quick_operation_costs_exactly_one_approval() {
     store.upsert(&device, "bank.com", cred("alice", "old"), &mut OsRng).unwrap();
     store.upsert(&device, "bank.com", cred("alice", "new"), &mut OsRng).unwrap();
     store.upsert(&device, "bank.com", cred("bob", "pw"), &mut OsRng).unwrap();
-    assert_eq!(device.1.get(), 3);
+    // Each save writes the host slot and the name slot.
+    assert_eq!(device.1.get(), 6);
     let got = store.get(&device, "bank.com").unwrap().unwrap();
-    assert_eq!(device.1.get(), 4);
+    assert_eq!(device.1.get(), 7);
     assert_eq!(got, vec![cred("alice", "new"), cred("bob", "pw")]);
-    assert_eq!(store.len(), 1);
+    assert_eq!(store.find(&device, "bank").unwrap(), vec![found("bank.com", "alice", "new"), found("bank.com", "bob", "pw")]);
+    assert_eq!(device.1.get(), 8);
+    assert_eq!(store.len(), 2);
+}
+
+#[test]
+fn find_matches_a_bare_site_name_across_domains() {
+    let device = Counting(SoftwareDeviceKey::generate(&mut OsRng), Default::default());
+    let entries = vec![
+        Entry { id: "1".into(), username: "alice".into(), password: "pw-com".into(), ..entry("accounts.google.com") },
+        Entry { id: "2".into(), username: "alice".into(), password: "pw-de".into(), ..entry("google.de") },
+        Entry { id: "3".into(), username: "bob".into(), password: "pw-gh".into(), ..entry("github.com") },
+        Entry { id: "4".into(), username: "admin".into(), password: "pw-ip".into(), ..entry("192.168.1.10") },
+    ];
+    let mut store = QuickStore::rebuild(&device, &entries, 0, &mut OsRng).unwrap();
+    // 4 host slots + 2 name slots (google, github); the IP has no name.
+    assert_eq!(store.len(), 6);
+
+    let before = device.1.get();
+    let hits = store.find(&device, " Google ").unwrap();
+    assert_eq!(device.1.get(), before + 1, "one approval");
+    assert_eq!(hits, vec![found("google.com", "alice", "pw-com"), found("google.de", "alice", "pw-de")]);
+    // With a dot it is an exact host lookup.
+    assert_eq!(store.find(&device, "google.de").unwrap(), vec![found("google.de", "alice", "pw-de")]);
+    assert_eq!(store.find(&device, "192.168.1.10").unwrap(), vec![found("192.168.1.10", "admin", "pw-ip")]);
+    assert_eq!(store.find(&device, "goog").unwrap(), vec![]);
+    assert_eq!(store.find(&device, "nothing").unwrap(), vec![]);
+    // The exact lookup browsers use never falls back to a name.
+    assert_eq!(store.get(&device, "google").unwrap(), None);
+
+    // A locked save shows up under the name at once, keyed by site and user.
+    store.upsert(&device, "google.de", cred("alice", "pw-de2"), &mut OsRng).unwrap();
+    store.upsert(&device, "github.io", cred("bob", "pw-io"), &mut OsRng).unwrap();
+    assert_eq!(store.find(&device, "google").unwrap(), vec![found("google.com", "alice", "pw-com"), found("google.de", "alice", "pw-de2")]);
+    assert_eq!(store.find(&device, "github").unwrap(), vec![found("github.com", "bob", "pw-gh"), found("github.io", "bob", "pw-io")]);
 }
 
 #[test]

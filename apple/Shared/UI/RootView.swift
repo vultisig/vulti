@@ -33,15 +33,19 @@ struct RootView: View {
         switch model.screen {
         case .loading:
             ProgressView()
-        case .noVault:
-            VStack(spacing: 16) {
+        case .vaultName(let create):
+            VaultNameView(model: model, create: create, wifiHint: wifiHint)
+        case .noSuchVault(let name):
+            VStack(spacing: 24) {
+                Image(systemName: "questionmark.circle").font(.system(size: 72)).foregroundStyle(.secondary)
                 if model.isMac {
-                    Primary("Create vault") { model.createVault() }
-                    Hint("Have 2 phones ready, on this Wi-Fi")
+                    Guide(title: "No vault named \(name)", hint: "Have 2 phones ready, on this Wi-Fi")
+                    Primary("Add vault") { model.createVault(name) }
                 } else {
+                    Guide(title: "No vault named \(name)", hint: wifiHint ?? "Click Add vault on your Mac, then scan it")
                     Primary("Scan", systemImage: "qrcode.viewfinder") { model.scan() }
-                    Hint(wifiHint ?? "Click Create vault on your Mac first")
                 }
+                Button("Cancel", role: .cancel) { model.done() }
             }
             .padding()
         case .setupQR(let slot, let qr):
@@ -89,7 +93,7 @@ struct RootView: View {
         case .approve(let name):
             VStack(spacing: 24) {
                 ProgressView().controlSize(.large)
-                Guide(title: "Unlock with \(name)?")
+                Guide(title: "Unlocking with \(name)")
                 Button("Cancel", role: .cancel) { model.done() }
             }
             .padding()
@@ -108,7 +112,45 @@ struct RootView: View {
     }
 }
 
-/// Locked home: Get, Add, Unlock.
+/// The vault-name field. An unlock never suggests a name, so nobody at the
+/// screen learns one; Add vault offers the default.
+struct VaultNameView: View {
+    @ObservedObject var model: AppModel
+    let create: Bool
+    let wifiHint: String?
+    @State private var name = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Guide(title: create ? "Add vault" : "Unlock",
+                  hint: wifiHint ?? (create ? "Have 2 phones ready, on this Wi-Fi" : nil))
+            TextField("Vault name", text: $name)
+                .textFieldStyle(.roundedBorder)
+                .plainEntry()
+                .focused($focused)
+                .onSubmit(submit)
+                .frame(maxWidth: 320)
+            Primary(create ? "Create" : "Unlock", action: submit)
+                .disabled(!valid)
+            Button("Cancel", role: .cancel) { model.done() }
+        }
+        .padding()
+        .onAppear {
+            if create { name = defaultVaultName() }
+            focused = true
+        }
+    }
+
+    private var valid: Bool { (try? normalizeVaultName(name: name)) != nil }
+
+    private func submit() {
+        guard valid else { return }
+        model.submitVaultName(name, create: create)
+    }
+}
+
+/// Locked home: Get and Add (with a main vault), Unlock.
 struct LockedHome: View {
     @ObservedObject var model: AppModel
     @State private var site = ""
@@ -120,9 +162,10 @@ struct LockedHome: View {
     var body: some View {
         VStack(spacing: 20) {
             Spacer(minLength: 0)
+            if model.hasMain {
             VStack(spacing: 12) {
                 HStack {
-                    TextField("Site, e.g. bank.com", text: $site)
+                    TextField("Site, e.g. bank", text: $site)
                         .textFieldStyle(.roundedBorder)
                         .plainEntry()
                         #if os(iOS)
@@ -140,7 +183,8 @@ struct LockedHome: View {
                     case .found(let creds):
                         VStack(spacing: 12) {
                             ForEach(Array(creds.enumerated()), id: \.offset) { _, c in
-                                VStack(spacing: 6) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(c.site).font(.subheadline.weight(.semibold))
                                     CopyRow(label: "Username", value: c.username)
                                     CopyRow(label: "Password", value: c.password, secret: true)
                                 }
@@ -152,24 +196,28 @@ struct LockedHome: View {
                     case .none:
                         VStack(spacing: 8) {
                             Text("None found").foregroundStyle(.secondary)
-                            Button("Add") { openAdd(site: asked) }
+                            if Sites.isBareName(asked) { Hint("Try the full site, e.g. \(Sites.fullSite(asked))") }
+                            Button("Add") { openAdd(site: Sites.fullSite(asked)) }
                         }
                     }
                 }
             }
-            Spacer(minLength: 0)
-            VStack(spacing: 8) {
-                Button("Add") { openAdd(site: "") }.buttonStyle(.bordered)
-                if let notice = model.notice { Hint(notice) }
             }
+            Spacer(minLength: 0)
+            if let notice = model.notice { Hint(notice) }
             VStack(spacing: 12) {
                 if model.isMac {
-                    Primary("Unlock") { model.showCode() }
+                    Primary("Unlock") { model.askUnlock() }
+                    Button("Add vault") { model.askCreate() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
                     Hint("Needs one of your phones")
                 } else {
                     Primary("Scan", systemImage: "qrcode.viewfinder") { model.scan() }
-                    Button("Show code") { model.showCode() }
-                    Hint(model.onWifi ? "Unlock: scan the code on your Mac or other phone"
+                    Button("Unlock") { model.askUnlock() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                    Hint(model.onWifi ? "Scan a Vulti code, or Unlock to show one"
                                       : "No Wi-Fi. Join the Mac's network")
                 }
             }

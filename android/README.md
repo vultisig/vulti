@@ -2,11 +2,12 @@
 
 Two modules:
 
-- `:vault` (`com.vulti.app`): the full app of `docs/APP-UI.md` (no vault /
-  locked home with Get, Add and Unlock / unlocked vault list, settings) and
-  `docs/APP-PROTOCOL.md` v2: setup as guest of the Mac (device 2 or 3),
-  unlock as guest (Scan) or host (Show code), and the live-sync link. Also an
-  Android autofill service ("Open in app").
+- `:vault` (`com.vulti.app`): the full app of `docs/APP-UI.md` (locked home
+  with Scan and Unlock, plus Get and Add for the main vault / unlocked vault
+  list, settings) and `docs/APP-PROTOCOL.md` v3: several vaults found only by
+  name, setup as guest of the Mac (device 2 or 3), unlock as guest (Scan) or
+  host (Unlock, then the vault name), and the live-sync link. Also an Android
+  autofill service ("Open in app").
 - `:app` (`com.vulti.devicetest`): the on-device test of the core and the
   hardware keystore.
 
@@ -18,20 +19,20 @@ imports, tested on the desktop JVM:
 | File | What |
 |---|---|
 | `Wire.kt`, `Json.kt` | frames, base64, `Channel` (sealed send + reader thread), `HubFinder` / `Advertiser` interfaces |
-| `Engine.kt` | setup (guest), unlock as guest (`join`) and host (`host`); both end unlocked |
+| `Engine.kt` | `readScan` (QR to offer, vault name, purpose), setup (guest), unlock as guest (`join`) and host (`host`); both end unlocked |
 | `Link.kt` | the open link: `summary` / `delta` / `changed`, `ping`, 50 s loss, `bye` |
 | `VaultSession.kt` | the unlocked vault: add / edit / delete / resolve, reconcile, `changed` detection |
-| `Quick.kt` | quick tier: Get, locked Add, rebuild policy; site-field parsing |
+| `Quick.kt` | quick tier of the main vault: Get, locked Add (into the inbox), rebuild policy; site-field parsing |
 | `ListModel.kt` | list search and sort, pending-save banner |
 | `AutofillPolicy.kt` | which site an autofill request is for |
-| `Store.kt` | what is persisted (`VaultStore`) |
+| `Store.kt` | what is persisted: `Slot` (one vault's sealed blob, found by name), `Vaults` (decoys, main vault, inbox, delete, migration), `DeviceStore` (the files) |
 
 `vault/src/main/java/com/vulti/app/` is the Android side: `ui/` (every
 screen in Jetpack Compose with Material 3: `Screens.kt`, plus `Model.kt` for
 the `UiState` / `Actions` the screens use, `Theme.kt`, `Icons.kt`),
 `MainActivity` (hosts the UI and connects it to `Controller`), `Controller`
 (state machine), `Keys`
-(AndroidKeyStore: identity, share-wrapping key, quick key), `FileStore`,
+(AndroidKeyStore: identity, quick key), `FileStore`,
 `NsdHubFinder` / `NsdAdvertiser` (`_vulti._tcp`), `QrScanner` (CameraX +
 ZXing), `Biometrics`, `Autofill` + `FillActivity`, `VultiApp` (background
 lock, clipboard clear, save hand-off).
@@ -58,6 +59,36 @@ as guest of that Mac, unlock between two engine instances (one hosting),
 live sync both ways, ping / bye / dropped and silent connections, denied,
 unknown devices, the quick tier with a software key that only works inside
 an approval window, pending saves, list sorting and the autofill site rules.
+For vaults on a device it checks: the decoys, two vaults with different names
+in one store, a wrong name finding nothing, delete keeping the slot count, a
+locked save going to the inbox and joining the main vault at its unlock, a
+vault that is not main never touching the quick store, and the migration of
+a vault stored before slots existed.
+
+## Storage
+
+Everything is under `noBackupFilesDir/vulti` (`FileStore`), laid out as
+`docs/APP-PROTOCOL.md` "Vaults on a device" says:
+
+| Path | What |
+|---|---|
+| `slots/<tag>` | one file per vault: `VaultSlot.seal` of the JSON blob (key share, vault, log, roster, peer device names). 5 to 11 `decoyVaultSlot()` files are written when the directory is created, at first start, and one more whenever a vault is deleted |
+| `main.vault` | the main vault's public `Vault.toBytes()`; absent when the phone has no main vault |
+| `quick.bin` | the main vault's quick store |
+| `inbox/<random>` | locked saves: 8 bytes of SHA-256(`Vault.toBytes()`), then the sealed entry |
+
+No file, preference, log line or Intent holds a vault's name or tag. A name is
+in memory only on the screens that show it and, with the `VaultSlot`, while
+that vault is unlocked. A slot is derived with the quick key, so always within
+the 15 s after a BiometricPrompt: the one after a scan ("Unlock <vault>?" /
+"Add vault <vault>?") or after typing the name for Unlock. Setup derives its
+slot first and keeps it, because the Mac may wait longer than that for the
+second phone.
+
+A vault stored by an earlier version (`state.json`, `vault.bin`, `log.bin`,
+`share.enc`) keeps serving Get and Add, and at the first approved Scan or
+Unlock it moves into the slot for the name "main" and becomes the main vault;
+the old files and the keystore key that wrapped the share are then deleted.
 
 ## Install and launch
 
@@ -67,8 +98,9 @@ adb shell am start -n com.vulti.app/.MainActivity
 adb logcat -s Vulti         # engine outcome and NSD warnings (never secrets)
 ```
 
-To start over on one phone use Settings (gear) → Delete vault, or uninstall
-(which also deletes the keystore keys):
+Settings (gear) → Delete vault removes only the unlocked vault from this
+phone (its slot, replaced by a decoy; the keys stay). To start over on one
+phone, uninstall (which also deletes the keystore keys):
 
 ```sh
 adb uninstall com.vulti.app
@@ -92,19 +124,20 @@ Screens (`--es demo <name>`):
 
 | Area | Names |
 |---|---|
-| No vault / scan | `novault`, `novault-nowifi`, `scan`, `scan-nowifi` |
-| Working | `finding`, `finding-phone`, `paired`, `creating`, `approve`, `busy`, `busy-nowifi` |
-| Unlock | `ask`, `code`, `code-nowifi`, `denied`, `failed`, `failed-long` |
-| Locked home | `home`, `home-nowifi`, `home-found`, `home-found2`, `home-none`, `home-saved`, `add-locked`, `add-locked-prefilled` |
+| Scan | `scan`, `scan-nowifi` |
+| Working | `finding`, `finding-phone`, `paired`, `creating`, `unlocking`, `busy`, `busy-nowifi` |
+| Unlock | `name` (type `main` to get the code, anything else for "No vault named"), `no-such-vault`, `code`, `code-nowifi`, `denied`, `failed`, `failed-long`, `failed-novault` |
+| Locked home | `home-novault` and `home-novault-nowifi` (no main vault: Scan and Unlock only), `home`, `home-nowifi`, `home-found`, `home-found2`, `home-none`, `home-saved`, `add-locked`, `add-locked-prefilled` |
 | Vault list | `list` (one pending save), `list-pending`, `list-clean`, `list-notlinked`, `list-neversynced`, `list-empty`, `list-loading`, `list-sort`, `list-search`, `list-nomatch` |
 | Entry | `detail`, `detail-long`, `detail-note`, `detail-delete`, `detail-gone`, `add`, `edit`, `save-from-browser` |
-| Other | `pending`, `pending-one`, `settings`, `delete-vault`, `fill-none` (the autofill "None found") |
+| Other | `pending`, `pending-one`, `settings`, `settings-notmain`, `delete-vault`, `fill-none` (the autofill "None found") |
 
 Buttons work inside the demo on the made-up data (open a login, sort, search,
 add, lock, ...). BiometricPrompt is not shown in the demo.
 
 In debug builds `FLAG_SECURE` is off so screens can be captured; release builds
-keep it on every screen that shows a password or the unlock code.
+keep it on every screen that shows a password, the unlock code or a vault's
+name.
 
 ## Biometrics and the quick tier
 
@@ -118,13 +151,18 @@ keep it on every screen that shows a password or the unlock code.
   exactly one lookup (one key operation) per prompt. That one-site-per-approval
   rule is enforced by the app; the hardware enforces "authenticated in the last
   15 s".
-- The quick store is rebuilt after each reconcile while unlocked, but only
-  inside the 14 s after an approval: the unlock approval itself (guest:
-  "Unlock with ...?"; host: the prompt before Show code), a Fill, or, if
-  changes arrived later, one "Update quick access" prompt when Lock is tapped.
+- The same key derives a vault's slot from its name (one operation), which is
+  why every Scan and every Unlock starts with a BiometricPrompt.
+- The quick store belongs to the main vault. It is rebuilt after each
+  reconcile while that vault is unlocked (never from another vault), but only
+  inside the 14 s after an approval: the unlock approval itself (guest: the
+  prompt after the scan; host: the prompt after the vault name), a Fill,
+  turning on "Use for Get and Add", or, if changes arrived later, one "Update
+  quick access" prompt when Lock is tapped.
   If the app locks by itself (background, idle) with changes not yet in the
   quick store, Get keeps returning the older contents until the next unlock.
-- A locked Add asks for biometrics on Save (it writes to the quick store).
+- A locked Add asks for biometrics on Save (it writes to the quick store and
+  to the main vault's inbox; the vault's own blob is not touched while locked).
 
 ## Autofill ("Open in app")
 
@@ -140,6 +178,8 @@ services → "Autofill using another service" and restart the browser.
 - Save: the browser's save prompt opens Vulti's Add form prefilled (an entry
   if unlocked, a locked save otherwise). The password stays in memory in the
   app process; only a one-time token is in the Intent.
+- Fill and a locked Save use the main vault. On a phone without one, Fill is
+  not offered and a locked Save does nothing.
 
 ## Troubleshooting
 
@@ -152,9 +192,9 @@ services → "Autofill using another service" and restart the browser.
 2. **"Not found. Same Wi-Fi? Vulti open?"**: both devices must be on the same
    Wi-Fi, and the other one must be showing its QR. On GrapheneOS also check
    that the app's *Network* permission is on.
-3. **Get always says "Not approved"**: the phone needs a secure lock screen
-   and a strong (class 3) biometric or the device PIN; the quick key cannot be
-   created without a lock screen.
+3. **Get, Scan or Unlock always says "Not approved"**: the phone needs a
+   secure lock screen and a strong (class 3) biometric or the device PIN; the
+   quick key cannot be created without a lock screen.
 4. The app targets SDK 36. On Android 17 that keeps local-network access as an
    implicit grant with `INTERNET`; moving to targetSdk 37 will require
    declaring and requesting `ACCESS_LOCAL_NETWORK`.

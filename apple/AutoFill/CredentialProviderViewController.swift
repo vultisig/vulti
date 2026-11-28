@@ -197,7 +197,7 @@ private struct SaveView: View {
     }
 
     private func save() {
-        guard let quick = env.quick, let shared = env.shared, let vault = shared.vault() else {
+        guard let quick = env.quick, let shared = env.shared, shared.vault() != nil else {
             failed = "No vault on this phone"
             return
         }
@@ -205,7 +205,7 @@ private struct SaveView: View {
         let entry = EntryList.new(site: draft.site, username: draft.username, password: draft.password)
         Task {
             do {
-                try await quick.lockedAdd(entry) { try shared.addProposal(try vault.sealEntry(entry: $0)) }
+                try await quick.lockedAdd(entry, main: shared)
                 done(true)
             } catch is AuthCancelled {
                 busy = false

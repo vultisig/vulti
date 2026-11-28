@@ -25,7 +25,7 @@ struct AddDraft: Identifiable, Equatable {
 }
 
 enum GetOutcome: Equatable {
-    case found([Credential])
+    case found([FoundLogin])
     case none
 }
 
@@ -33,7 +33,11 @@ enum GetOutcome: Equatable {
 final class AppModel: ObservableObject {
     enum Screen: Equatable {
         case loading
-        case noVault
+        /// The vault-name field: for an unlock (empty) or, on the Mac, for
+        /// Add vault (prefilled with the default name).
+        case vaultName(create: Bool)
+        /// Unlock found no vault under the typed name on this device.
+        case noSuchVault(name: String)
         /// Mac: setup QR for phone slot 2 or 3.
         case setupQR(slot: UInt8, qr: String)
         /// A spinner (or a tick when `done`), a title and an optional hint.
@@ -56,6 +60,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var lastSync: Date?
     @Published private(set) var keyStorage: KeyStorage = .secureEnclave
     @Published private(set) var deviceId: UInt8 = 0
+    /// The unlocked vault's name, and whether it is this device's main vault.
+    @Published private(set) var vaultName = ""
+    @Published private(set) var isMainVault = false
+    /// This device has a main vault, so Get and Add work while locked.
+    @Published private(set) var hasMain = false
     @Published private(set) var onWifi = true
     /// One line under the locked home after a locked Add.
     @Published var notice: String?
@@ -72,6 +81,8 @@ final class AppModel: ObservableObject {
     private let auth = DeviceOwnerAuthenticator()
     private var identity: IdentityKeyProvider?
     private var quick: QuickTier?
+    private var quickKey: QuickKey?
+    /// The unlocked vault. Nothing about any vault is held while locked.
     private var stored: StoredVault?
     private var device: UnlockedDevice?
     private var task: Task<Void, Never>?
@@ -111,37 +122,41 @@ final class AppModel: ObservableObject {
 
     private func load() async {
         let store = self.store
-        let (identity, idKind, quickKey, stored, loadError) = await Task.detached {
+        let (identity, idKind, quickKey, hasMain) = await Task.detached {
             let (id, kind) = IdentityLoader.loadOrCreate(store.secrets)
             let qk = QuickKeyLoader.load(store.quickSecrets, create: true)
-            do { return (id, kind, qk, try store.load(), nil as String?) } catch {
-                return (id, kind, qk, nil, "Stored vault unreadable: \(error.localizedDescription)")
-            }
+            return (id, kind, qk, store.hasMain)
         }.value
         self.identity = identity
+        self.quickKey = quickKey
         if let quickKey { quick = QuickTier(url: store.quickURL, key: quickKey, auth: auth) }
         keyStorage = idKind == .software || quickKey?.storage != .secureEnclave ? .software : .secureEnclave
-        self.stored = stored
-        deviceId = stored?.deviceId ?? 0
-        error = loadError
+        self.hasMain = hasMain
         screen = resting
-        importSharedSaves()
     }
 
-    /// iPhone: locked saves made in the AutoFill extension go into the
-    /// vault log (and the extension gets the current public vault).
-    func importSharedSaves() {
-        guard device == nil, let stored, let shared = store.shared else { return }
+    /// One user check, then the slot for `name` and the vault in it, if
+    /// this device has one. The device keeps no list of vaults: this is the
+    /// only way to find one.
+    private func open(_ name: String, reason: String) async throws -> (AuthGrant, VaultSlot, StoredVault?) {
+        guard let key = quickKey else { throw StorageError(message: "No device key") }
+        let grant = try await auth.authenticate(reason: reason)
         let store = self.store
-        Task.detached {
-            try? shared.publish(stored.vault)
-            do { try shared.importProposals(into: stored, store: store) } catch {
-                Log.net("autofill inbox: \(error)")
-            }
+        do {
+            return try await Task.detached {
+                let provider = key.provider(grant)
+                store.migrateLegacy(key: provider)
+                let slot = try store.slot(name: name, key: provider)
+                return (grant, slot, try store.load(slot, name: name))
+            }.value
+        } catch {
+            grant.invalidate()
+            throw error
         }
     }
 
-    private var resting: Screen { stored == nil ? .noVault : (device == nil ? .locked : .unlocked) }
+    /// There is no "no vault" state: a device cannot know what it holds.
+    private var resting: Screen { device == nil ? .locked : .unlocked }
 
     /// Done on the cross, Cancel anywhere: back to the home screen.
     func done() {
@@ -171,20 +186,50 @@ final class AppModel: ObservableObject {
     private func fail(_ e: Error, _ id: Int) {
         guard id == flow else { return }
         stopFlow()
-        if e is CancellationError || (e as? ProtocolError) == .cancelled { screen = resting; return }
+        if e is CancellationError || e is AuthCancelled || (e as? ProtocolError) == .cancelled { screen = resting; return }
         screen = .failed(FailureText.describe(e))
+    }
+
+    // MARK: vault name
+
+    /// Unlock (Mac and phone): asks which vault. Never prefilled.
+    func askUnlock() {
+        guard device == nil else { return }
+        _ = begin()
+        notice = nil
+        screen = .vaultName(create: false)
+    }
+
+    /// Mac: Add vault.
+    func askCreate() {
+        guard isMac, device == nil else { return }
+        _ = begin()
+        notice = nil
+        screen = .vaultName(create: true)
+    }
+
+    /// The vault-name screen's button. False if `typed` is not a name.
+    @discardableResult func submitVaultName(_ typed: String, create: Bool) -> Bool {
+        guard let name = try? normalizeVaultName(name: typed) else { return false }
+        if create { createVault(name) } else { showCode(name) }
+        return true
     }
 
     // MARK: setup
 
-    /// Mac: Create vault.
-    func createVault() {
-        guard isMac, let identity, stored == nil else { return }
+    /// Mac: creates the vault called `name` (from Add vault, or from an
+    /// unlock that found nothing under that name).
+    func createVault(_ name: String) {
+        guard isMac, let identity, device == nil else { return }
         let id = begin()
         let store = self.store
         screen = .working(title: "", hint: nil, done: false) // until the first QR
         task = Task {
+            var grant: AuthGrant?
             do {
+                let (g, slot, existing) = try await self.open(name, reason: "Add vault")
+                grant = g
+                guard existing == nil else { throw VaultNameError.taken }
                 let server = try HostServer(bonjourName: self.platform.deviceName)
                 self.server = server
                 _ = try await server.start()
@@ -195,18 +240,25 @@ final class AppModel: ObservableObject {
                 }
                 // Engines are nonisolated async: they run off the main actor,
                 // and Cancel (task.cancel) reaches them.
-                let r = try await SetupHost.run(server: server, identity: identity, store: store, hooks: hooks)
+                let r = try await SetupHost.run(server: server, identity: identity, store: store,
+                                                name: name, slot: slot, hooks: hooks)
                 // Saved: the vault exists now, whatever the UI does next.
-                self.stored = r.stored
-                self.deviceId = r.stored.deviceId
+                self.adoptFirstVault(r.stored)
                 self.server?.stop()
                 self.server = nil
                 // Straight into the vault: the Mac just created it.
-                try await self.enterUnlocked(r.stored, r.unlocked, outcome: nil, grant: nil, id)
+                try await self.enterUnlocked(r.stored, r.unlocked, outcome: nil, grant: grant, id)
             } catch {
+                grant?.invalidate()
                 self.fail(error, id)
             }
         }
+    }
+
+    /// The first vault set up on a device becomes its main vault.
+    private func adoptFirstVault(_ v: StoredVault) {
+        if !store.hasMain { try? store.setMain(v.vault) }
+        hasMain = store.hasMain
     }
 
     /// Phone: Scan.
@@ -216,23 +268,42 @@ final class AppModel: ObservableObject {
         screen = .scanning
     }
 
-    /// The camera read a QR.
-    func scanned(_ qr: String) {
+    /// The camera read a QR. The QR names the vault; one user check finds
+    /// this phone's copy (unlock) or makes sure there is none (setup).
+    func scanned(_ text: String) {
         guard screen == .scanning, let identity else { return }
         let id = begin()
-        guard let info = try? readOffer(qr: qr) else { screen = .failed("Not a Vulti code"); return }
-        switch (info.purpose, stored) {
-        case (.pair, nil): join(qr, identity, id)
-        case (.unlock, let s?): unlockAsGuest(qr, identity, s, id)
-        case (.pair, _?): screen = .failed("Already set up")
-        case (.unlock, nil): screen = .failed("No vault on this phone")
-        default: screen = .failed("Not a Vulti code")
+        guard let parts = try? splitQr(text: text), let info = try? readOffer(qr: parts.qr),
+              info.purpose == .pair || info.purpose == .unlock else { screen = .failed("Not a Vulti code"); return }
+        let name = parts.vaultName
+        let adding = info.purpose == .pair
+        let question = adding ? "Add vault \(name)?" : "Unlock \(name)?"
+        screen = .working(title: question, hint: nil, done: false)
+        task = Task {
+            var grant: AuthGrant?
+            do {
+                let (g, slot, found) = try await self.open(name, reason: question)
+                grant = g
+                try Task.checkCancellation()
+                if adding {
+                    guard found == nil else { throw VaultNameError.alreadySetUp }
+                    g.invalidate() // setup needs no more key operations
+                    try await self.join(parts.qr, name, slot, identity, id)
+                } else {
+                    guard let stored = found else { throw VaultNameError.missing(name) }
+                    try await self.unlockAsGuest(parts.qr, identity, stored, g, id)
+                }
+            } catch {
+                grant?.invalidate()
+                self.fail(error, id)
+            }
         }
     }
 
-    private func join(_ qr: String, _ identity: IdentityKeyProvider, _ id: Int) {
+    private func join(_ qr: String, _ name: String, _ slot: VaultSlot, _ identity: IdentityKeyProvider,
+                      _ id: Int) async throws {
         let store = self.store
-        screen = .working(title: "Finding Mac", hint: nil, done: false)
+        show(.working(title: "Finding Mac", hint: nil, done: false), id)
         var hooks = SetupGuestHooks()
         hooks.assigned = { me in
             Task { @MainActor in
@@ -242,39 +313,39 @@ final class AppModel: ObservableObject {
             }
         }
         hooks.creating = { Task { @MainActor in self.show(.working(title: "Creating vault", hint: nil, done: false), id) } }
-        task = Task {
-            do {
-                let v = try await SetupGuest.run(qr: qr, identity: identity, locator: BonjourHosts(), hooks: hooks)
-                try await Task.detached { try store.save(v) }.value
-                self.stored = v
-                self.deviceId = v.deviceId
-                if id == self.flow { self.task = nil }
-                self.show(.locked, id)
-            } catch {
-                self.fail(error, id)
-            }
-        }
+        let v = try await SetupGuest.run(qr: qr, name: name, slot: slot, identity: identity,
+                                         locator: BonjourHosts(), hooks: hooks)
+        try await Task.detached { try store.save(v) }.value
+        adoptFirstVault(v)
+        if id == flow { task = nil }
+        show(.locked, id)
     }
 
     // MARK: unlock
 
-    /// Mac: Unlock. Phone: Show code (asks for biometrics first).
-    func showCode() {
-        guard let identity, let stored, device == nil else { return }
+    /// Shows the unlock code for the vault called `name`, or says that
+    /// this device has no such vault.
+    private func showCode(_ name: String) {
+        guard let identity, device == nil else { return }
         let id = begin()
-        notice = nil
-        let name = platform.deviceName
-        let auth = self.auth
-        let needsCheck = !isMac
+        let deviceName = platform.deviceName
+        screen = .working(title: "", hint: nil, done: false)
         task = Task {
             var grant: AuthGrant?
             do {
-                if needsCheck { grant = try await auth.authenticate(reason: "Show unlock code") }
-                let server = try HostServer(bonjourName: name)
+                let (g, _, found) = try await self.open(name, reason: "Unlock vault")
+                grant = g
+                guard let stored = found else {
+                    g.invalidate()
+                    self.show(.noSuchVault(name: name), id)
+                    return
+                }
+                try Task.checkCancellation()
+                let server = try HostServer(bonjourName: deviceName)
                 self.server = server
                 _ = try await server.start()
                 let outcome = try await UnlockHost.run(
-                    server: server, identity: identity, stored: stored, name: name,
+                    server: server, identity: identity, stored: stored, name: deviceName,
                     showQR: { qr in Task { @MainActor in self.show(.hosting(qr: qr), id) } },
                     accepted: {
                         Task { @MainActor in
@@ -284,45 +355,38 @@ final class AppModel: ObservableObject {
                 try await self.enterUnlocked(stored, outcome.unlocked, outcome: outcome, grant: grant, id)
             } catch {
                 grant?.invalidate()
-                if error is AuthCancelled { if id == self.flow { self.done() }; return }
                 self.fail(error, id)
             }
         }
     }
 
-    private func unlockAsGuest(_ qr: String, _ identity: IdentityKeyProvider, _ stored: StoredVault, _ id: Int) {
-        let hostId: UInt8
-        do { hostId = try UnlockGuest.host(of: qr, stored: stored) } catch { fail(error, id); return }
-        let hostName = store.loadNames()[hostId] ?? DeviceNames.fallback(hostId)
-        screen = .working(title: "Finding \(hostName)", hint: nil, done: false)
-        let name = platform.deviceName
-        let auth = self.auth
-        let grantBox = GrantBox()
-        task = Task {
-            do {
-                let outcome = try await UnlockGuest.run(qr: qr, identity: identity, stored: stored, name: name,
-                                                        locator: BonjourHosts(), approve: { host in
-                    await MainActor.run { self.show(.approve(name: host), id) }
-                    try Task.checkCancellation()
-                    do {
-                        grantBox.grant = try await auth.authenticate(reason: "Unlock with \(host)?")
-                        return true
-                    } catch is AuthCancelled {
-                        return false
-                    }
-                })
-                try await self.enterUnlocked(stored, outcome.unlocked, outcome: outcome, grant: grantBox.grant, id)
-            } catch {
-                grantBox.grant?.invalidate()
-                self.fail(error, id)
-            }
-        }
+    private func unlockAsGuest(_ qr: String, _ identity: IdentityKeyProvider, _ stored: StoredVault,
+                               _ grant: AuthGrant, _ id: Int) async throws {
+        let hostId = try UnlockGuest.host(of: qr, stored: stored)
+        let hostName = stored.names[hostId] ?? DeviceNames.fallback(hostId)
+        show(.working(title: "Finding \(hostName)", hint: nil, done: false), id)
+        // The user approved this unlock right after the scan; no second question.
+        let outcome = try await UnlockGuest.run(qr: qr, identity: identity, stored: stored, name: platform.deviceName,
+                                                locator: BonjourHosts(), approve: { host in
+            await MainActor.run { self.show(.approve(name: host), id) }
+            try Task.checkCancellation()
+            return true
+        })
+        try await enterUnlocked(stored, outcome.unlocked, outcome: outcome, grant: grant, id)
     }
 
     private func enterUnlocked(_ stored: StoredVault, _ unlocked: UnlockedVault, outcome: UnlockOutcome?,
                                grant: AuthGrant?, _ id: Int) async throws {
         let store = self.store
-        let quick = self.quick
+        // Only the main vault feeds the quick store, and takes the saves
+        // made while locked.
+        let isMain = store.isMain(stored.vault)
+        let quick = isMain ? self.quick : nil
+        if isMain {
+            await Task.detached {
+                do { try store.main.importProposals(into: stored, store: store) } catch { Log.net("inbox: \(error)") }
+            }.value
+        }
         let d = try await UnlockedDevice.start(stored: stored, unlocked: unlocked, store: store, outcome: outcome,
                                                quick: quick, grant: grant,
                                                onState: { [weak self] _ in
@@ -339,6 +403,10 @@ final class AppModel: ObservableObject {
         if outcome == nil { server?.stop() }
         server = nil
         device = d
+        self.stored = stored
+        deviceId = stored.deviceId
+        vaultName = stored.name
+        isMainVault = isMain
         notice = nil
         lastActivity = Date()
         refresh()
@@ -358,6 +426,10 @@ final class AppModel: ObservableObject {
         stopFlow()
         device?.lock()
         device = nil
+        stored = nil
+        vaultName = ""
+        isMainVault = false
+        deviceId = 0
         stopLinkServer()
         contents = VaultContents(entries: [], pending: [], accepted: 0, dropped: 0)
         linkedTo = nil
@@ -372,7 +444,8 @@ final class AppModel: ObservableObject {
     }
 
     var isUnlocked: Bool { device != nil }
-    var hasVault: Bool { stored != nil }
+    /// Something Get, Add, Fill or Save can use.
+    var hasVault: Bool { hasMain || device != nil }
     var unlockedDevice: UnlockedDevice? { device }
     var quickTier: QuickTier? { quick }
 
@@ -389,7 +462,7 @@ final class AppModel: ObservableObject {
     func backgrounded() {
         if device != nil { lock() }
         switch screen {
-        case .scanning, .hosting, .approve, .working, .setupQR, .failed: done()
+        case .scanning, .hosting, .approve, .working, .setupQR, .failed, .vaultName, .noSuchVault: done()
         default: break
         }
     }
@@ -400,7 +473,7 @@ final class AppModel: ObservableObject {
     func get(_ site: String) async -> GetOutcome? {
         guard let quick else { return GetOutcome.none }
         do {
-            guard let found = try await quick.get(site: site), !found.isEmpty else { return GetOutcome.none }
+            guard let found = try await quick.find(site: site), !found.isEmpty else { return GetOutcome.none }
             return .found(found)
         } catch is AuthCancelled {
             return nil
@@ -419,9 +492,9 @@ final class AppModel: ObservableObject {
                 return false
             }
         }
-        guard let quick, let stored else { return false }
+        guard let quick, hasMain else { return false }
         do {
-            try await quick.lockedAdd(entry, stored: stored, store: store)
+            try await quick.lockedAdd(entry, main: store.main)
             notice = "Saved. Joins the vault at next unlock."
             return true
         } catch is AuthCancelled {
@@ -479,27 +552,31 @@ final class AppModel: ObservableObject {
 
     // MARK: settings
 
-    /// Delete vault: wipes this device only and returns to "No vault".
+    /// "Use for Get and Add": makes the unlocked vault this device's main
+    /// vault (its quick store is rebuilt from it), or stops it being one.
+    func setMain(_ on: Bool) {
+        guard let device, let stored, on != isMainVault else { return }
+        if on {
+            do { try store.setMain(stored.vault) } catch { self.error = FailureText.describe(error); return }
+            device.useQuick(quick)
+        } else {
+            device.useQuick(nil)
+            store.clearMain()
+        }
+        isMainVault = on
+        hasMain = store.hasMain
+    }
+
+    /// Delete vault: removes the unlocked vault from this device only.
     func deleteVault() {
+        guard let stored else { return }
         lock()
         let store = self.store
-        stored = nil
-        identity = nil
-        quick = nil
-        deviceId = 0
         screen = .loading
         Task {
-            await Task.detached { store.wipe() }.value
-            await self.load()
+            await Task.detached { store.delete(stored) }.value
+            self.hasMain = store.hasMain
+            self.screen = self.resting
         }
-    }
-}
-
-private final class GrantBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var _grant: AuthGrant?
-    var grant: AuthGrant? {
-        get { lock.withLock { _grant } }
-        set { lock.withLock { _grant = newValue } }
     }
 }

@@ -109,6 +109,8 @@ import androidx.core.view.WindowCompat
 import com.vulti.app.Screen
 import com.vulti.app.qrBitmap
 import com.vulti.engine.Sort
+import com.vulti.engine.fullSite
+import com.vulti.engine.isBareName
 import com.vulti.engine.updateTarget
 import com.vulti.engine.visibleEntries
 import uniffi.vulti_ffi.Entry
@@ -127,13 +129,13 @@ fun VultiApp(state: UiState, a: Actions, camera: @Composable (Modifier) -> Unit)
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             val wifiHint = if (state.onWifi) null else NO_WIFI
             when (val s = state.screen) {
-                Screen.NoVault -> NoVaultScreen(wifiHint, a)
                 Screen.Scan -> ScanScreen(wifiHint, camera, a)
+                Screen.VaultName -> VaultNameScreen(a)
+                is Screen.NoSuchVault -> NoSuchVaultScreen(s.name, wifiHint, a)
                 is Screen.Busy -> BusyScreen(s, wifiHint, a)
-                is Screen.Ask -> AskScreen(s.name, a)
                 is Screen.ShowCode -> ShowCodeScreen(s.qr, wifiHint, a)
                 is Screen.Result -> ResultScreen(s, a)
-                is Screen.Home -> LockedHome(s, state.onWifi, a)
+                is Screen.Home -> LockedHome(s, state.hasMain, state.onWifi, a)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a)
                 Screen.VaultList -> VaultList(state, a)
                 is Screen.Detail -> EntryDetail(state.entries.firstOrNull { it.id == s.id }, state.openDialog == "delete", a)
@@ -217,12 +219,41 @@ private fun StatusIcon(icon: ImageVector, tint: Color) {
 
 private val dash = "—"
 
-// ---------------------------------------------------------------- no vault
+// -------------------------------------------------------------- vault name
 
+/**
+ * Unlock: which vault? The field starts empty and nothing may remember what
+ * is typed: `remember`, not `rememberSaveable` (no saved instance state), and a
+ * password-type keyboard, which does not suggest, correct or learn words.
+ */
 @Composable
-private fun NoVaultScreen(wifiHint: String?, a: Actions) = CenteredPage {
+private fun VaultNameScreen(a: Actions) = CenteredPage {
+    var name by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val go = { if (name.isNotBlank()) a.unlock(name) { error = it } }
+    OutlinedTextField(
+        value = name,
+        onValueChange = { name = it; error = null },
+        label = { Text("Vault name") },
+        singleLine = true,
+        isError = error != null,
+        supportingText = error?.let { { Text(it) } },
+        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
+            keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { go() }),
+    )
+    Primary("Unlock", go, enabled = name.isNotBlank())
+    CancelButton { a.back() }
+}
+
+/** The same for a wrong name and for one that was never used. */
+@Composable
+private fun NoSuchVaultScreen(name: String, wifiHint: String?, a: Actions) = CenteredPage {
+    Guide("No vault named $name", wifiHint ?: "Click Add vault on your Mac, then scan it")
     Primary("Scan", { a.startScan() }, Icons.QrScan)
-    Hint(wifiHint ?: "Click Create vault on your Mac first")
+    CancelButton { a.back() }
 }
 
 // -------------------------------------------------------------------- scan
@@ -271,7 +302,7 @@ private fun LightSystemBars(light: Boolean) {
     }
 }
 
-// ------------------------------------------------------ busy / ask / result
+// ------------------------------------------------------------ busy / result
 
 @Composable
 private fun BusyScreen(s: Screen.Busy, wifiHint: String?, a: Actions) = CenteredPage {
@@ -279,16 +310,6 @@ private fun BusyScreen(s: Screen.Busy, wifiHint: String?, a: Actions) = Centered
     else CircularProgressIndicator(Modifier.size(56.dp), strokeWidth = 5.dp)
     Guide(s.title, wifiHint ?: s.hint)
     CancelButton { a.cancel() }
-}
-
-@Composable
-private fun AskScreen(name: String, a: Actions) = CenteredPage {
-    StatusIcon(Icons.Lock, MaterialTheme.colorScheme.primary)
-    Guide("Unlock with $name?")
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Primary("Unlock", { a.approve(name) })
-        TextButton(onClick = { a.deny() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
-    }
 }
 
 @Composable
@@ -323,8 +344,13 @@ private fun ResultScreen(s: Screen.Result, a: Actions) = CenteredPage {
 
 // ------------------------------------------------------------- locked home
 
+/** Get and Add belong to the main vault; a phone without one shows only Scan and Unlock. */
 @Composable
-private fun LockedHome(s: Screen.Home, onWifi: Boolean, a: Actions) {
+private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions) {
+    if (!hasMain) {
+        CenteredPage { UnlockButtons(null, onWifi, a) }
+        return
+    }
     val asked = s.found?.site ?: s.notFound ?: ""
     var site by rememberSaveable(s) { mutableStateOf(asked) }
     val focus = LocalFocusManager.current
@@ -332,7 +358,7 @@ private fun LockedHome(s: Screen.Home, onWifi: Boolean, a: Actions) {
         if (site.isNotBlank()) { focus.clearFocus(); a.get(site) }
     }
     // A result belongs to the site it was asked for.
-    val current = site.trim() == asked
+    val current = site.trim().equals(asked, ignoreCase = true)
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Gutter)) {
         // The Get field stays put; results open below it.
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -346,7 +372,7 @@ private fun LockedHome(s: Screen.Home, onWifi: Boolean, a: Actions) {
                         value = site,
                         onValueChange = { site = it },
                         modifier = Modifier.weight(1f),
-                        placeholder = { Text("Site, e.g. bank.com") },
+                        placeholder = { Text("Site, e.g. bank") },
                         leadingIcon = { Icon(Icons.Search, contentDescription = null) },
                         singleLine = true,
                         shape = RoundedCornerShape(28.dp),
@@ -362,8 +388,10 @@ private fun LockedHome(s: Screen.Home, onWifi: Boolean, a: Actions) {
                 }
                 val found = s.found
                 if (found != null && current) {
-                    found.credentials.forEach { c ->
+                    found.logins.forEach { c ->
                         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                            Text(c.site, Modifier.padding(start = Gutter, end = Gutter, top = 12.dp),
+                                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                             ValueRow("Username", c.username, secret = false, a)
                             HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
                             ValueRow("Password", c.password, secret = true, a)
@@ -373,31 +401,33 @@ private fun LockedHome(s: Screen.Home, onWifi: Boolean, a: Actions) {
                 if (s.notFound != null && current) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("None found", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = { a.openAddLocked(s.notFound) }) { Text("Add") }
+                        if (isBareName(s.notFound)) {
+                            Hint("Try the full site, e.g. ${fullSite(s.notFound)}", Modifier.padding(top = 4.dp))
+                        }
+                        TextButton(onClick = { a.openAddLocked(fullSite(s.notFound)) }) { Text("Add") }
                     }
                 }
             }
         }
         // While typing a site the unlock buttons step aside for the keyboard.
         if (!WindowInsets.isImeVisible) {
-            Column(
-                Modifier.fillMaxWidth().padding(bottom = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                OutlinedButton(onClick = { a.openAddLocked("") }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Icon(Icons.Add, contentDescription = null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Add")
-                }
-                s.note?.let { Hint(it, Modifier.padding(top = 12.dp)) }
-                Spacer(Modifier.height(40.dp))
-                Primary("Scan", { a.startScan() }, Icons.QrScan)
-                TextButton(onClick = { a.showCode() }, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) {
-                    Text("Show code", style = MaterialTheme.typography.titleSmall)
-                }
-                Hint(if (onWifi) "Unlock: scan the code on your Mac or other phone" else NO_WIFI, Modifier.padding(top = 8.dp))
+            Box(Modifier.fillMaxWidth().padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
+                UnlockButtons(s.note, onWifi, a)
             }
         }
+    }
+}
+
+/** Scan another device's code (primary), or Unlock to show one for another phone. */
+@Composable
+private fun UnlockButtons(note: String?, onWifi: Boolean, a: Actions) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        note?.let { Hint(it, Modifier.padding(bottom = 24.dp)) }
+        Primary("Scan", { a.startScan() }, Icons.QrScan)
+        OutlinedButton(onClick = { a.startUnlock() }, modifier = Modifier.padding(top = 12.dp).widthIn(min = 220.dp).heightIn(min = 52.dp)) {
+            Text("Unlock", style = MaterialTheme.typography.titleMedium)
+        }
+        Hint(if (onWifi) "Scan a Vulti code, or Unlock to show one" else NO_WIFI, Modifier.padding(top = 12.dp))
     }
 }
 
@@ -806,12 +836,23 @@ private fun SettingsScreen(state: UiState, a: Actions) {
                     modifier = Modifier.selectable(selected = selected, role = Role.RadioButton) { a.setAutoLock(m) }.padding(horizontal = 8.dp),
                 )
             }
-            SectionHeader("This device")
+            SectionHeader("This vault")
+            ListItem(
+                headlineContent = { Text("Name") },
+                trailingContent = { Text(state.vaultName ?: "", style = MaterialTheme.typography.bodyLarge) },
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
             ListItem(headlineContent = { Text("Device ${state.deviceId ?: "?"} of 3") }, modifier = Modifier.padding(horizontal = 8.dp))
             ListItem(
                 headlineContent = { Text("Key storage") },
                 trailingContent = { Text(state.keyStorage ?: "", style = MaterialTheme.typography.bodyLarge) },
                 modifier = Modifier.padding(horizontal = 8.dp),
+            )
+            ListItem(
+                headlineContent = { Text("Use for Get and Add") },
+                trailingContent = { Switch(checked = state.isMain, onCheckedChange = null) },
+                modifier = Modifier.selectable(selected = state.isMain, role = Role.Switch) { a.setMain(!state.isMain) }
+                    .padding(horizontal = 8.dp),
             )
             Spacer(Modifier.height(32.dp))
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {

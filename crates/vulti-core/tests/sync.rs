@@ -300,7 +300,10 @@ fn quick_store_is_rebuilt_from_the_unlocked_vault() {
     let entries = unlocked.reconcile(&vault, &mut log, NOW, &mut OsRng).unwrap().entries;
     assert_eq!(entries.len(), 4);
     let store = QuickStore::rebuild(&device, &entries, 3, &mut OsRng).unwrap();
-    assert_eq!(store.len(), 1 + 3);
+    // One host slot and one name slot for the bank, plus the decoys.
+    assert_eq!(store.len(), 2 + 3);
+    assert_eq!(store.find(&device, "bank").unwrap().len(), 2);
+    assert_eq!(store.find(&device, "tax").unwrap(), vec![]);
     let bank = store.get(&device, "bank.com").unwrap().unwrap();
     assert_eq!(bank.len(), 2);
     assert!(bank.contains(&Credential { username: "bob".into(), password: "pw-b".into() }));

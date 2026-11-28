@@ -6,6 +6,7 @@
 //! * [`quick`] — quick tier: single-device blind lookups, one site per approval.
 //! * [`sync`] — the vault log: add-only sync while locked, merge on unlock.
 //! * [`pairing`] — device identities, QR handshake, encrypted sessions.
+//! * [`vaults`] — blind vault slots: several vaults on one device, none listed.
 //! * [`seal`] — the public-key sealing primitive the tiers build on.
 //!
 //! This code has NOT been independently audited.
@@ -19,6 +20,7 @@ pub mod sharing;
 pub mod sync;
 pub mod unlock;
 pub mod vault;
+pub mod vaults;
 
 pub use error::{Error, Result};
 pub use group::DeviceId;

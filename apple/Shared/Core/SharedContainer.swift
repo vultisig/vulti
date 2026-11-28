@@ -1,7 +1,11 @@
-// iPhone: the files the app shares with its AutoFill extension through the
-// App Group container. All of it is either opaque ciphertext (the quick
-// store, sealed proposals) or public (the vault's public material); the
-// key share never leaves the app's own keychain group.
+// The main vault's files: the one vault Get, Add, Fill and Save use while
+// locked (docs/APP-PROTOCOL.md "Vaults on a device"). On the iPhone they
+// are in the App Group container, shared with the AutoFill extension. All
+// of it is either opaque ciphertext (the quick store, sealed proposals) or
+// public (the vault's public material); the key share never leaves the
+// vault's slot. Nothing here says what the vault is called or whether the
+// device holds others.
+import CryptoKit
 import Foundation
 
 struct SharedContainer: Sendable {
@@ -19,26 +23,37 @@ struct SharedContainer: Sendable {
         try vault.toBytes().write(to: vaultURL, options: .atomic)
     }
 
-    func vault() -> Vault? {
-        (try? Data(contentsOf: vaultURL)).flatMap { try? Vault.fromBytes(bytes: $0) }
-    }
+    func vaultBytes() -> Data? { try? Data(contentsOf: vaultURL) }
 
-    /// Extension: queue a sealed proposal (`Vault.sealEntry`).
-    func addProposal(_ sealed: Data) throws {
+    func vault() -> Vault? { vaultBytes().flatMap { try? Vault.fromBytes(bytes: $0) } }
+
+    /// Marks an inbox item with the vault it was sealed for, so a later
+    /// main vault never takes another vault's saves.
+    private static func mark(_ vaultBytes: Data) -> Data { Data(SHA256.hash(data: vaultBytes).prefix(8)) }
+
+    /// A locked save: queues a sealed proposal (`Vault.sealEntry`) for the
+    /// main vault. It joins the vault's log at that vault's next unlock.
+    func addProposal(_ entry: Entry) throws {
+        guard let bytes = vaultBytes() else { throw StorageError(message: "No vault") }
+        let sealed = try Vault.fromBytes(bytes: bytes).sealEntry(entry: entry)
         try FileManager.default.createDirectory(at: inboxURL, withIntermediateDirectories: true)
-        try sealed.write(to: inboxURL.appendingPathComponent("\(UUID().uuidString).bin"),
-                         options: [.atomic, .completeFileProtectionUnlessOpen])
+        try (Self.mark(bytes) + sealed).write(to: inboxURL.appendingPathComponent("\(UUID().uuidString).bin"),
+                                              options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 
-    /// App: moves queued proposals into `log` (and saves it). Returns how many.
+    /// At unlock: moves the proposals queued for this vault into its log
+    /// (and saves it). Returns how many.
     @discardableResult func importProposals(into stored: StoredVault, store: VaultStore) throws -> Int {
+        let mark = Self.mark(try stored.vault.toBytes())
         let files = (try? FileManager.default.contentsOfDirectory(at: inboxURL, includingPropertiesForKeys: nil)) ?? []
-        let mine = files.filter { $0.pathExtension == "bin" }
-        guard !mine.isEmpty else { return 0 }
-        for f in mine {
-            if let d = try? Data(contentsOf: f) { stored.log.add(sealed: d) }
+        var mine: [URL] = []
+        for f in files where f.pathExtension == "bin" {
+            guard let d = try? Data(contentsOf: f), d.count > mark.count, d.prefix(mark.count) == mark else { continue }
+            stored.log.add(sealed: Data(d.dropFirst(mark.count)))
+            mine.append(f)
         }
-        try store.saveLog(stored.log)
+        guard !mine.isEmpty else { return 0 }
+        try store.saveLog(stored)
         mine.forEach { try? FileManager.default.removeItem(at: $0) }
         return mine.count
     }

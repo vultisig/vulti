@@ -143,7 +143,12 @@ class VultiAutofillService : AutofillService() {
         val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onSuccess(null)
         val form = FormParser.parse(structure)
         val controller = Controller.get(this)
-        if (form.site == null || form.passwordIds.isEmpty() || !controller.hasVault()) return callback.onSuccess(null)
+        if (form.site == null || form.passwordIds.isEmpty()) return callback.onSuccess(null)
+        // Fill uses the main vault. Without one there is nothing to offer; while a
+        // vault is unlocked a new login can still be saved into it.
+        if (!controller.hasMain()) {
+            return callback.onSuccess(if (controller.isUnlocked) FillResponse.Builder().setSaveInfo(saveInfo(form)).build() else null)
+        }
 
         val auth = Intent(this, FillActivity::class.java)
         // Mutable: the framework adds EXTRA_ASSIST_STRUCTURE; FillActivity re-reads the site from it.
@@ -174,7 +179,9 @@ class VultiAutofillService : AutofillService() {
         val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onSuccess()
         val form = FormParser.parse(structure)
         val site = form.site
-        if (site == null || form.password.isEmpty() || !Controller.get(this).hasVault()) return callback.onSuccess()
+        val controller = Controller.get(this)
+        // Unlocked: a normal entry in that vault. Locked: a locked save, which needs a main vault.
+        if (site == null || form.password.isEmpty() || !(controller.isUnlocked || controller.hasMain())) return callback.onSuccess()
         val token = SaveHandoff.put(SaveHandoff.Request(site, form.username, form.password))
         val open = Intent(this, MainActivity::class.java).putExtra(EXTRA_SAVE_TOKEN, token)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

@@ -18,6 +18,20 @@ Sections 6.5, 6.6, 9, 11, 12 and 13 were updated to match. The Android
 libraries have since been run on a Pixel 10a (section 11). The app-level wire
 protocol is in `docs/APP-PROTOCOL.md`.
 
+**Revised 2026-11-28.** Brought up to date with the code: the Mac, iPhone and
+Android apps, the local-network transport, the hardware key implementations,
+the iOS AutoFill provider, the Android autofill service and the Mac
+native-messaging host now exist (sections 1, 6, 8, 10.6, 11). Setup follows
+protocol v2, which shows no code or fingerprint (6.3, issue 19). The quick
+store gained name slots, so a person can type `github` instead of
+`github.com` (6.7, issues 17 and 18). The screens are in `docs/APP-UI.md`.
+
+**Revised 2026-11-28, second time.** A device can hold several vaults with
+no list of them: each vault's state is one blob found only by the vault's
+name (6.9, issue 20). The app protocol is v3. Where sections 5 to 8 still say
+the key share is in the keychain or that a locked save goes into the vault
+log, 6.9 and `docs/APP-PROTOCOL.md` are right.
+
 ---
 
 ## 1. Purpose and scope
@@ -35,7 +49,10 @@ The owner's requirements are:
    can look up the username and password for one site at a time. The lookup
    is blind: whoever holds the quick store cannot tell which sites are in it.
    A lookup for a site with nothing stored returns nothing. A single device
-   can never list or dump the vault.
+   can never list or dump the vault. On the device's own home screen the
+   user may type a bare site name (`github`), which returns the logins of
+   every site with that name; browsers and autofill only ever ask for an
+   exact site.
 3. **Add while locked.** A single device can add a login (site, username,
    password) without unlocking. The addition syncs to the other devices and is
    merged into the vault at the next full unlock.
@@ -51,11 +68,13 @@ This document covers what exists in the repository:
 | Bindings | `crates/vulti-ffi/` | The Swift and Kotlin API, generated with UniFFI 0.33. |
 | Dev host | `crates/vulti-host/` | A development-only native messaging host for the extension. Not the product. |
 | Extension | `extension/` | A Manifest V3 browser extension. |
+| Apple apps | `apple/` | One SwiftUI codebase: the Mac app (device 1, hosts setup) with its Chrome native-messaging helper, the iPhone app with an AutoFill credential provider, and a loopback test harness. See `apple/README.md`. |
+| Android app | `android/` | `:vault`, the app (Jetpack Compose) with an autofill service and a plain-Kotlin engine; `:app`, the on-device test of the core and the keystore. See `android/README.md`. |
 | Smoke tests | `bindings/swift-smoke/`, `bindings/kotlin-smoke/` | End-to-end use of the bindings from Swift and Kotlin. |
 | Build scripts | `scripts/` | Bindings, iOS xcframework, Android libraries, dev host install. |
 
-The Mac, iPhone and Android apps, the network transport, and the platform key
-implementations do not exist yet (section 11).
+The apps talk to each other over the local network only
+(`docs/APP-PROTOCOL.md`). What is still not built is listed in 10.6.
 
 ## 2. Terms
 
@@ -75,7 +94,7 @@ These words are used with one meaning throughout.
 - **Retire key**: an ECDSA key derived from `e`. It signs removals from the
   vault log.
 - **Entry**: one login or note (id, host, username, password, notes, quick
-  flag, `updated_at`, deleted flag).
+  flag, `created_at`, `updated_at`, deleted flag).
 - **Record**: one sealed version of one entry, as stored in the vault log.
   Named by the SHA-256 of its ciphertext (the **record id**).
 - **Vault log**: a device's set of records plus its set of signed
@@ -103,9 +122,18 @@ These words are used with one meaning throughout.
   in hardware and require user approval on every use.
 - **Quick store**: a device's local, blind table of quick-tier logins. Never
   synced.
-- **Slot**: one row of the quick store: a tag and an encrypted blob.
+- **Slot**: one row of the quick store: a tag and an encrypted blob. A
+  **host slot** holds the logins of one registrable domain. A **name slot**
+  holds the logins of every registrable domain with one site name.
 - **Registrable domain**: the host reduced by the Public Suffix List
   (`login.bank.co.uk` → `bank.co.uk`). Computed by `normalize_host`.
+- **Site name**: the first label of a registrable domain (`github.com` →
+  `github`, `bank.co.uk` → `bank`, `localhost` → `localhost`). IP addresses
+  have none. Computed by `site_name`.
+- **Host** / **guest**: in the app protocol, the device showing a QR and the
+  device scanning it.
+- **Link**: the session two devices keep open after an unlock, over which
+  they sync live until one of them locks.
 - **Session**: an encrypted, mutually authenticated channel between two
   devices, opened by the handshake.
 - **Offer**: the initiator's first handshake message, normally shown as a QR
@@ -120,10 +148,11 @@ These words are used with one meaning throughout.
 | Read any entry | No | No | Yes |
 | List entries or sites | No | No | Yes |
 | Look up logins for one registrable domain | No | Yes, one domain per approval (see 10.1) | Yes |
+| Look up logins by bare site name | No | Yes, one name per approval, typed on the device only | Yes |
 | Add an entry | Yes (seal to `E`) | n/a | Yes |
 | Sync records with another device | Yes | n/a | Yes |
 | Remove a record from the log (sign a retirement) | No | No | Yes |
-| Change or delete an entry's content | Indirectly, see issue 1 | No | Yes |
+| Change or delete an entry's content | No; it can only propose a save (6.6) | No | Yes |
 | Rebuild the quick store | No | No | Yes |
 | Take part in a reshare | Only as one of two participants | No | Two devices are needed |
 
@@ -137,6 +166,12 @@ Notes on the table:
   rebuilds its quick store after a full unlock gets every quick entry,
   including the backup device (`QuickStore::rebuild`).
 - Notes (entries with no valid host) are never in the quick tier.
+- A bare-name lookup (`QuickStore::find` with no dot in the query) returns
+  the logins of every registrable domain with that site name, so one approval
+  can cover several sites (`google.com` and `google.de`). It matches the
+  whole name only: `goog` finds nothing. Fill from a browser or from system
+  autofill uses the exact lookup (`get`) and never falls back to a name
+  (tested in `find_matches_a_bare_site_name_across_domains`).
 
 ## 4. Threat model
 
@@ -161,7 +196,8 @@ Notes on the table:
   others.** Retirements must carry a signature from the retire key, which only
   an unlocked session has (`crates/vulti-core/src/sync.rs`, `VaultLog::apply`;
   tested in `tests/sync.rs` `a_single_device_cannot_delete_or_replace_records`).
-  This protects records, not entry contents: see issue 1.
+  Entry contents are protected separately: only authenticated records can
+  edit or delete (6.6).
 - **A forged partial unlock.** Each partial carries a Chaum-Pedersen (DLEQ)
   proof checked against the device's verification share
   (`crates/vulti-core/src/unlock.rs`; tested in `forged_partial_is_rejected`).
@@ -180,16 +216,20 @@ Notes on the table:
 - **Malware inside the app at the moment of a quick-tier approval** (section
   10.1).
 - **Two compromised devices.** Two shares are the threshold.
-- **A compromised device at the moment the vault is created.** `Vault.create`
-  runs on one device and that device generates `e` in its memory before
-  wrapping it (`VaultPublic::create`). If that device is compromised then, the
+- **A compromised device at the moment the vault is created.** The vault is
+  created on one device (the Mac), which generates `e` in its memory before
+  wrapping it (`VaultPublic::create_unlocked`). The Mac then stays unlocked
+  with `e` in memory until it locks. If that device is compromised then, the
   threshold never protected anything. **[inferred]**
+- **Someone on the local network during setup.** Setup shows no code or
+  fingerprint; it is assumed to be done in private (6.3, issue 19).
 - **Someone who has one device and its passcode.** The quick-tier key is meant
   to accept biometrics or the device passcode. With the passcode, the holder
   can approve one lookup after another and so read every quick entry whose
   domain they can guess. **[inferred]**
-- **A paired device that sets a wrong clock or forges `updated_at`.** Merge is
-  last-writer-wins on device-supplied timestamps (section 6.6, issue 1).
+- **An unlocked device with a wrong clock.** Among authenticated versions of
+  an entry, merge is last-writer-wins on device-supplied timestamps (sections
+  6.6 and 10.4). A locked device's timestamps no longer matter.
 - **A malicious app build or a compromised build machine.** Out of scope.
 - **Traffic analysis.** Record counts, record sizes (issue 10), quick-store
   slot counts, and the timing of syncs are visible to whoever sees the files
@@ -213,6 +253,7 @@ Per device, independent of the vault:
   identity key (ECDSA P-256, hardware)       signs handshake transcripts
   device key   (ECDH P-256, hardware, approval on every use)
                  └─ derives → quick-store slot tag + slot key, per registrable domain
+                              and per site name
 ```
 
 `R` is the ephemeral point inside the wrapped entry key. It is fixed when the
@@ -226,29 +267,30 @@ which needs a full unlock (`crates/vulti-core/src/vault.rs`).
 
 | Key | Type | Where it is held | Secret | Source |
 |---|---|---|---|---|
-| Key share `s_i` | P-256 scalar | Serialised (JSON) by `KeyShare.to_bytes()`; the app is told to keep it in the keychain. Used in process memory. | Yes | `sharing.rs`, `vulti-ffi/src/lib.rs` |
+| Key share `s_i` | P-256 scalar | Serialised (JSON) by `KeyShare.to_bytes()`. Apple: a keychain item, `WhenUnlockedThisDeviceOnly`, not synchronisable. Android: a file in `noBackupFilesDir`, encrypted with an AES-256-GCM AndroidKeyStore key. Used in process memory. | Yes | `sharing.rs`, `vulti-ffi/src/lib.rs`, `apple/Shared/Core/Storage.swift`, `android/.../Keys.kt`, `FileStore.kt` |
 | Public shares | `P`, threshold, epoch, `s_i·G` for each id | Any storage; may be synced | No | `sharing.rs` `PublicShares` |
 | Threshold secret `x` | P-256 scalar | Never computed | n/a | `sharing.rs`, `unlock.rs` |
 | Entry key `e` | P-256 scalar | Only in memory of an unlocked session, and briefly on the creating device | Yes | `vault.rs` |
 | Entry public key `E`, wrapped `e`, retire public key | Points and a sealed blob (`VaultPublic`) | Any storage; may be synced | No | `vault.rs` |
 | Retire key | ECDSA P-256, derived from `e` | Only in memory of an unlocked session | Yes | `vault.rs` `retire_key` |
-| Identity key | ECDSA P-256 | Platform hardware (to be implemented) | Yes | `pairing.rs` `IdentityKey` |
-| Device key | ECDH P-256 | Platform hardware with per-use approval (to be implemented) | Yes | `quick.rs` `DeviceKey` |
+| Identity key | ECDSA P-256 | Secure Enclave (Apple) or StrongBox / TEE (Android); software fallback on Apple (8.1) | Yes | `pairing.rs` `IdentityKey` |
+| Device key | ECDH P-256 | Secure Enclave with user presence (Apple) or StrongBox / TEE with a 15 s authentication window (Android); software fallback on Apple (8.1) | Yes | `quick.rs` `DeviceKey` |
 | Session keys | ChaCha20-Poly1305, one per direction | Memory, for the life of a session | Yes | `pairing.rs` |
-| Slot key | XChaCha20-Poly1305, one per (device, registrable domain) | Derived on demand, never stored | Yes | `quick.rs` |
+| Slot key | XChaCha20-Poly1305, one per (device, registrable domain) and one per (device, site name) | Derived on demand, never stored | Yes | `quick.rs` |
 
 The P-256 choice is driven by the identity and device keys, which are meant to
 be hardware keys. The key share is not a hardware key: the core multiplies by
 the share scalar in ordinary memory and serialises it as JSON. Its protection
-at rest is whatever the keychain item gives it. Whether that item is
-device-only (not synced, not in backups) is not decided anywhere in the code
-(see issue 8).
+at rest is what the platform storage in the table gives it (see issue 8).
 
 ## 6. Protocols
 
-Every message between devices is an opaque byte string. Transport (local
-network, relay, Bluetooth) is the app's responsibility and is not built
-(`pairing.rs` module comment). Serialised protocol objects cross the bindings
+Every message between devices is an opaque byte string to the core. Transport
+is the app's responsibility (`pairing.rs` module comment). The apps use TCP
+on the local network, found by Bonjour / DNS-SD as `_vulti._tcp`, with
+length-prefixed JSON frames; the order of messages is in
+`docs/APP-PROTOCOL.md`. There is no relay server and no Bluetooth transport,
+so devices must be on the same Wi-Fi. Serialised protocol objects cross the bindings
 as JSON blobs; curve points that the platform must handle are X9.63
 uncompressed (65 bytes) at the binding boundary (`vulti-ffi/src/lib.rs`).
 Inside the core, points are SEC1 compressed (33 bytes).
@@ -312,8 +354,9 @@ each initiator and responder single-use (`vulti-ffi` `consumed()`).
 
 - **First pairing** (`allowed = None`): the responder trusts the identity key
   in the QR it physically scanned; the initiator trusts whoever knew the QR
-  secret. Both screens then show the 6-digit code and the user confirms they
-  match before the app pins the peer.
+  secret. The core derives a 6-digit code for the user to compare on both
+  screens. The apps do not show it: protocol v2 has the guest send
+  `confirmed` at once (issue 19).
 - **Every later session**: both sides pass the pinned identity keys; anything
   else is refused before vault material moves.
 - An offer may be relayed over the network instead of a QR (for example phone
@@ -332,7 +375,8 @@ of the response, cross-session replay of a response, and changing the purpose
 in transit (`tests/pairing.rs`).
 
 The core does not check that a session's purpose matches what it is later
-used for; the app must (issue 13).
+used for; the app must (issue 13). Both apps read the purpose from the offer
+before answering and refuse a code of the wrong kind.
 
 ### 6.3 Setup: pairing, roster, DKG, vault creation
 
@@ -341,18 +385,20 @@ Sources: `sharing.rs`, `vault.rs`, `pairing.rs` (`Roster`),
 `roster_fingerprint`). Test: `tests/pairing.rs`
 `vault_setup_over_paired_sessions`.
 
-Flow as exercised by the test and described in the binding comments:
+Flow as run by the apps (`docs/APP-PROTOCOL.md` "Setup";
+`apple/Shared/Core/Setup.swift`, `android/.../engine/Engine.kt`):
 
-1. **Pair.** The first device (Mac in the tests) pairs by QR with the phone
-   and with the backup device (purpose Pair, `allowed = None`, user confirms
-   the 6-digit code).
-2. **Roster.** The first device builds the roster (id → identity key) and
-   sends it to the other two. The phone and backup device then open a session
-   with each other using the roster as their pinned list. That offer may be
-   relayed through the Mac. The relay code is not built.
+1. **Pair.** The Mac hosts and is device 1. It shows one QR per phone
+   (purpose Pair, `allowed = None`); the phones become devices 2 and 3 in the
+   order they scan. Nothing is confirmed by the user.
+2. **Roster.** The Mac builds the roster (id → identity key) and sends it to
+   both phones. Device 2 then opens a session with device 3, each pinning the
+   other's identity key from the roster. The handshake and everything sent
+   over that session is relayed by the Mac inside its own sessions with the
+   phones; the Mac forwards it without reading it.
 3. **DKG round 1.** Each device creates `SetupSession(device_id, context)`.
-   `context` must be unique to this setup (the bindings suggest the random
-   session id from the pairing QR). Each device picks a random degree-1
+   `context` must be unique to this setup; the apps use `setup_id`, 16 random
+   bytes chosen by the Mac. Each device picks a random degree-1
    polynomial `f_i(z) = a_i0 + a_i1·z`, publishes the **dealing**:
    commitments `C_i0 = a_i0·G`, `C_i1 = a_i1·G` and a Schnorr proof of
    knowledge of `a_i0`, with challenge
@@ -370,16 +416,23 @@ Flow as exercised by the test and described in the binding comments:
    Its key share is `s_me = Σ f_i(me)`. The threshold key is `P = Σ C_i0`.
    Verification shares `s_j·G` for all three ids are computed from the
    commitments. Epoch is 0.
-6. **Create the vault.** One device calls `Vault.create(share)`: it picks `e`,
-   computes `E` and the retire public key, seals `e` to `P`
-   (AAD `vulti/vault-key/v1`), zeroises `e`, and syncs the resulting public
-   blob to the others.
-7. **Fingerprint.** All three devices show `roster_fingerprint(roster, P)` and
-   the user checks the three screens match. It is
-   `SHA-256("vulti/roster/v1" || for each id in order: id || identity key ||
-   P)`, first 4 bytes as a big-endian integer mod 10^8, shown as `dddd dddd`.
-   It covers the identity keys and `P`. It does not cover the vault public
-   blob from step 6 or the verification shares (issues 4 and 6).
+6. **Check the vault key.** Each phone sends the Mac its `P`. The Mac
+   compares both with its own and stops the setup if they differ.
+7. **Create the vault.** The Mac calls `create_vault_unlocked(share)`: it
+   picks `e`, computes `E` and the retire public key, seals `e` to `P`
+   (AAD `vulti/vault-key/v1`), and sends the resulting public blob to the
+   phones. Unlike `Vault.create`, it keeps `e` in an unlocked session, so the
+   Mac goes straight to its vault list without a second device (tested in
+   `the_creating_device_can_open_the_vault_straight_after_setup`). The phones
+   end setup locked. Every device saves its key share, roster, vault blob and
+   an empty log.
+
+**Fingerprint.** The core has `roster_fingerprint(roster, P)`:
+`SHA-256("vulti/roster/v1" || for each id in order: id || identity key ||
+P)`, first 4 bytes as a big-endian integer mod 10^8, shown as `dddd dddd`. It
+covers the identity keys and `P`, not the vault public blob or the
+verification shares (issues 4 and 6). It was meant to be compared on all
+three screens. No app shows it (issue 19).
 
 Dealings themselves are not signed by identity keys; their authenticity rests
 on the transport (issue 6).
@@ -389,13 +442,22 @@ on the transport (issue 6).
 Sources: `unlock.rs`, `vault.rs`, `vulti-ffi/src/lib.rs`. Tests:
 `tests/flow.rs`, and the session-carried unlock in both smoke tests.
 
-1. The device that wants to unlock (the Mac in the smoke tests) shows a QR
+In the apps an unlock unlocks both devices and leaves them linked
+(`docs/APP-PROTOCOL.md` "Unlock and link"). Any device can host the QR; a
+phone asks for approval before showing it. The Mac has no scanner, so it
+always hosts. The guest sends its partial first, the host answers with its
+own, and each side runs step 5 with both partials. The steps below describe
+one side.
+
+1. The device that wants to unlock shows a QR
    with purpose Unlock. The companion scans it, reads who is asking and why
    (`read_offer`), and the handshake runs with pinned identities on both sides.
 2. The companion asks its user for approval. The core does not do this: the
    binding documents that `partial_unlock` must only be called after the
    requester is authenticated and the user has approved, because answering
-   lets the requester decrypt (`unlock.rs` module comment).
+   lets the requester decrypt (`unlock.rs` module comment). Both apps first
+   check that the requested challenge equals their own vault's unlock
+   challenge, then show "Unlock with <name>?" and require approval.
 3. Each of the two devices computes a partial on the unlock challenge `R`:
    `point = s_i·R`, with a DLEQ proof that `log_G(s_i·G) = log_R(point)`:
    random `k`, `A1 = k·G`, `A2 = k·R`,
@@ -413,8 +475,11 @@ Sources: `unlock.rs`, `vault.rs`, `vulti-ffi/src/lib.rs`. Tests:
    wrapped entry key with it, and checks that `e·G == E` and that the derived
    retire key matches the stored retire public key.
 6. The result is an unlocked session holding `e` and the retire key in memory.
-   Releasing it zeroises `e` (`UnlockedVault::drop`). The app then runs
-   reconcile (6.6), persists the log, and rebuilds the quick store (6.7).
+   Releasing it zeroises `e` (`UnlockedVault::drop`). The app then syncs
+   with the linked device (6.5), runs reconcile (6.6), persists the log, and
+   rebuilds the quick store (6.7). The link stays open, and each later change
+   on either device is synced and reconciled the same way, until one device
+   locks (button, idle timeout, or a phone app going to the background).
 
 The unlock challenge `R` is the same for every unlock for the life of the
 vault, and a partial is not bound to a session or a time. A partial captured
@@ -435,8 +500,15 @@ current time as `updated_at`, seals it with `VaultPublic::seal_entry` (no
 `auth`, so it is a proposal), and calls `VaultLog.add`. The entry id it
 chooses is ignored later. The record id is the hex
 SHA-256 of the sealed bytes. Adding a record whose id is already retired is
-refused. The dev host (section 8.4) also writes the login into its quick store
-in the same step.
+refused. The apps and the dev host (section 8.4) also `upsert` the login into
+the device's own quick store in the same step, under one approval, so Get
+finds it there at once. On the iPhone a save made in the AutoFill extension
+is queued in the shared container and added to the log by the app later.
+
+**When sync runs.** In the apps, only over the link that follows an unlock:
+once when the link opens, then after every change while it is open. Two
+locked devices do not sync with each other, and the third device catches up
+the next time it takes part in an unlock.
 
 **Sync.** Run in both directions over a session:
 
@@ -523,7 +595,8 @@ device wrote it; the user's confirmation is the control.
 
 Source: `crates/vulti-core/src/quick.rs`. Tests: `tests/flow.rs`
 (`quick_*`, `every_quick_operation_costs_exactly_one_approval`,
-`host_normalisation`), `tests/sync.rs` `quick_store_is_rebuilt_from_the_unlocked_vault`.
+`find_matches_a_bare_site_name_across_domains`, `host_normalisation`),
+`tests/sync.rs` `quick_store_is_rebuilt_from_the_unlocked_vault`.
 
 **Host normalisation** (`normalize_host`): trim, drop a trailing dot,
 lowercase. IP literals (with or without brackets) are kept whole. Otherwise
@@ -534,10 +607,13 @@ Internationalised names must already be punycode. Ports are not accepted, so
 callers pass the hostname only. Every platform must use this function, because
 a blind lookup cannot fuzzy-match.
 
-**Slot derivation** (one device-key operation, so one approval):
+**Slot derivation** (one device-key operation):
 
-1. `H = HashToCurve(normalised host)` with hash-to-curve
+1. `H = HashToCurve(input)` with hash-to-curve
    P256_XMD:SHA-256_SSWU_RO_ and DST `vulti/quick/v1/P256_XMD:SHA-256_SSWU_RO_`.
+   For a host slot the input is the normalised host. For a name slot it is
+   `"name:"` followed by the site name; a colon cannot appear in a host, so a
+   name slot can never be the slot of a host.
 2. `z = x-coordinate of (device key · H)`, computed by the platform key.
 3. `tag = HKDF-SHA256(salt none, z, "vulti/quick/tag/v1")` (32 bytes, stored as
    hex); `slot key = HKDF-SHA256(salt none, z, "vulti/quick/key/v1")`.
@@ -545,33 +621,61 @@ a blind lookup cannot fuzzy-match.
 The tag is a keyed function of the domain whose key never leaves hardware, so
 holding the store does not let anyone test whether a domain is present.
 
-**Slot contents.** `nonce (24) || XChaCha20-Poly1305(slot key, pad(JSON list
-of {username, password}))`. Padding: 4-byte big-endian length, then zeros to a
-multiple of 256 bytes. No AAD.
+**Slot contents.** `nonce (24) || XChaCha20-Poly1305(slot key, pad(JSON
+list))`. A host slot lists `{username, password}`. A name slot lists
+`{host, username, password}`, where `host` is the registrable domain, because
+one name can cover several domains. Padding: 4-byte big-endian length, then
+zeros to a multiple of 256 bytes. No AAD.
 
-**Operations** (each one device-key operation):
+**Operations** and their cost in device-key operations:
 
-- `get(host)`: derive the slot; return the list, or nothing if the tag is
-  absent.
-- `put(host, list)`: replace the slot; an empty list removes it.
-- `upsert(host, credential)`: add, or replace the password for an existing
-  username.
-- `rebuild(entries, decoys)`: after a full unlock, start from an empty store
-  and `put` every registrable domain that has live entries with `quick = true`
-  and a non-empty password, then add `decoys` random slots. One device-key
-  operation per domain. Starting empty is what removes deleted or un-marked
+- `get(host)`, one: derive the host slot; return the list, or nothing if the
+  tag is absent. This is the only lookup browsers and autofill may use.
+- `find(query)`, one: for what a person types on the locked home screen. The
+  query is trimmed, lowercased and stripped of a trailing dot. If it contains
+  a dot or a colon it is a host and this is `get`. Otherwise it is a site
+  name: read that name slot and return its logins without their hosts. A page
+  on a host called `paypal` must never be handed the logins of `paypal.com`,
+  which is why fill does not use this.
+- `put(host, list)`, one: replace the host slot; an empty list removes it.
+  Does not touch the name slot.
+- `upsert(host, credential)`, two (one for an IP address): add to the host
+  slot, or replace the password for an existing username; then the same in
+  the name slot, matching on host and username.
+- `rebuild(entries, decoys)`: after a full unlock, start from an empty store,
+  `put` every registrable domain that has live entries with `quick = true`
+  and a non-empty password, write one name slot per distinct site name, then
+  add `decoys` random slots. One operation per domain plus one per name,
+  about two per site. Starting empty is what removes deleted or un-marked
   sites, since a blind store cannot be searched.
 - `add_decoys(n)`: random 32-byte tags with random 296-byte blobs, the size of
   a one-bucket real slot.
 
+**Approvals in the apps.** Get, Fill and a locked Add each ask for one
+approval. On Apple the key operations of one action run under one
+authenticated `LAContext`, which is invalidated when the action ends; the
+rebuilds of an unlocked session reuse the context of the unlock approval. On
+Android the key is usable for 15 s after an authentication, and the app
+allows one key operation per Get, two per locked Add, and rebuilds only
+inside that window (`android/README.md`). Section 10.1 says what this does
+and does not guarantee.
+
+**Decoys in the apps.** Apple adds `16 - sites mod 16` decoys; Android pads
+`sites + 4` up to a multiple of 16. Both count registrable domains only, not
+name slots (issue 17).
+
 The quick store is bound to one device's key and is never synced. Remaining
-leakage per the module comment: the number of slots. See also issue 9.
+leakage per the module comment: the number of slots. See also issues 9 and
+17.
 
 ### 6.8 Reshare (replacing a lost device)
 
 Sources: `sharing.rs` `reshare_deal`, `reshare_finalize`;
 `vulti-ffi/src/lib.rs` `ReshareSession`, `reshare_finalize`. Tests:
 `tests/flow.rs` `reshare_*`, both smoke tests.
+
+The reshare exists in the core and the bindings only. No app has a
+lost-device flow, and the app protocol has no reshare messages (10.6).
 
 Example: device 3 is lost; devices 1 and 2 are the participants; the
 replacement device takes id 3 (the bindings fix the member set to 1, 2, 3).
@@ -611,27 +715,80 @@ After the reshare:
 - The lost device keeps its quick store and its device key. Those cannot be
   revoked remotely (section 10.3).
 
+### 6.9 Several vaults on one device, none listed
+
+Source: `crates/vulti-core/src/vaults.rs`. Tests: `tests/vaults.rs`, and
+the "second vault" sections of the Apple harness and the Android engine
+test. App rules: `docs/APP-PROTOCOL.md`, "Vaults on a device".
+
+Requirement: a device can hold more than one vault, and a copy of its
+storage must not show how many vaults there are or what they are called.
+
+**Slot derivation** (one device-key operation, so one approval), for a typed
+vault name:
+
+1. `n = normalize_vault_name(name)`: trim, lowercase, runs of whitespace to
+   one space; 1 to 64 characters; no control characters.
+2. `H = HashToCurve(n)` with P256_XMD:SHA-256_SSWU_RO_ and DST
+   `vulti/vault-slot/v1/P256_XMD:SHA-256_SSWU_RO_` (not the quick tier's DST,
+   so a vault name and a host never share a point).
+3. `z = x-coordinate of (device key · H)`;
+   `tag = HKDF-SHA256(z, "vulti/vault-slot/tag/v1")`,
+   `key = HKDF-SHA256(z, "vulti/vault-slot/key/v1")`.
+
+**Slot contents.** `nonce (24) || XChaCha20-Poly1305(key, pad(state), AAD =
+tag as hex)`. Padding: 4-byte big-endian length, then zeros to a multiple of
+4096 bytes. The state is everything the device keeps for that vault: key
+share, roster, public vault material, vault log, peer device names. The key
+share is therefore no longer a keychain item: it is at rest only under a key
+that needs the hardware device key and an approval.
+
+**Decoys.** `decoy()` is a random tag and a random blob of 1 to 32 buckets.
+The apps write 5 to 11 of them when the slot directory is created and one
+whenever a vault is deleted.
+
+**Finding a vault.** The device has no index. Unlock asks for the name,
+derives the tag, and looks for it; a name with no vault and a mistyped name
+give the same answer. The name travels to the scanning device inside the QR
+(`qr_with_vault`), so only the device showing the code needs it typed.
+
+**Main vault.** The locked features (Get, Add, Fill, Save) cannot ask for a
+name, so one vault per device may be marked as its main vault: its public
+material, the quick store and an inbox of locked saves are kept outside the
+slots. Locked saves no longer go into a vault log directly; they wait in the
+inbox until that vault is next unlocked on that device.
+
+What a copy of the storage shows: that the app is installed; whether a main
+vault exists (but not its name); an upper bound on the number of vaults (the
+number of slot files); the size of each slot in 4 KiB steps. With two copies
+from different times: which slots changed, which marks them as real. It does
+not show names, and no name can be tested without the device key and an
+approval. Someone who can pass the device's approval can test names one at a
+time (issue 20).
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.
 
 | Object | Contents | Secret | Where it lives | May be synced |
 |---|---|---|---|---|
-| `KeyShare` | id, share scalar, public shares | Yes | Keychain (app's choice of protection class) | No |
+| `KeyShare` | id, share scalar, public shares | Yes | Apple: keychain, device-only. Android: file encrypted with a keystore key, excluded from backup (5.1) | No |
 | `PublicShares` | epoch, threshold, `P`, verification shares | No | Any | Yes |
 | `Vault` (`VaultPublic`) | `E`, wrapped `e`, retire public key | No | Any; created once, copied to all devices | Yes |
 | `VaultLog` | record id → sealed record (hex); record id → retirement signature (hex, 64-byte r‖s) | No (ciphertext only) | Plain file | Yes, via summary/delta |
 | Sealed record | `R (33) || ChaCha20-Poly1305 ciphertext` of the entry JSON | No | In the vault log | Yes |
-| Entry JSON (inside a record) | id, host, username, password, notes, quick, updated_at, deleted | Yes | Only inside a sealed record, or in memory while unlocked | Only as ciphertext |
-| `QuickStore` | tag (hex) → nonce‖ciphertext (hex) | No without the device key | Plain file on one device | No |
+| Entry JSON (inside a record) | id, host, username, password, notes, quick, created_at, updated_at, deleted | Yes | Only inside a sealed record, or in memory while unlocked | Only as ciphertext |
+| `QuickStore` | tag (hex) → nonce‖ciphertext (hex), for host slots, name slots and decoys alike | No without the device key | Plain file on one device (iPhone: in the App Group container shared with AutoFill) | No |
 | Offer / QR | see 6.2 | The QR secret is meant to be seen only by the scanning device | Screen | n/a |
 | Dealing | dealer id, commitments, optional proof | No | Transient | Broadcast |
 | Private DKG/reshare share | one scalar | Yes | Transient, inside a session | Only to its recipient |
 | Partial unlock | id, epoch, point, proof | Lets the holder of another valid partial decrypt (issue 3) | Transient, inside a session | Only to the requester |
-| Roster | id → identity key | No | Not persisted by any code yet | Sent from the first device at setup |
+| Roster | id → identity key | No | Plain file on each device, written at setup | Sent from the Mac at setup; never updated afterwards |
 
 Entry ids are chosen by the app; the dev host uses 16 random bytes as hex.
-`updated_at` is Unix seconds from the device clock.
+`created_at` and `updated_at` are Unix seconds from the device clock.
+`created_at` is set once by the device that creates the entry and carried
+through edits; a record written before the field existed reads as 0.
 
 ## 8. Platform integration
 
@@ -648,23 +805,43 @@ Defined in `crates/vulti-ffi/src/lib.rs` (with core equivalents in
 Both smoke tests implement these with software keys (CryptoKit in Swift,
 `java.security` in Kotlin) and check that the core accepts their outputs.
 
-Neither interface has a hardware implementation yet. The claim that the Secure
-Enclave and Android Keystore return exactly the raw x-coordinate from key
-agreement comes from code comments and the software smoke tests, not from a
-device. **[unverified]**
+What the apps implement:
+
+| | Apple (`apple/Shared/Core/DeviceKeys.swift`, `Storage.swift`) | Android (`android/.../app/Keys.kt`) |
+|---|---|---|
+| Device key | Secure Enclave key-agreement key, access control `privateKeyUsage + userPresence` (biometrics or passcode). Only its encrypted handle is stored, in the keychain; on the iPhone in a keychain group shared with the AutoFill extension. | AndroidKeyStore `PURPOSE_AGREE_KEY` key, StrongBox with TEE fallback, usable for 15 s after a strong biometric or the device credential. |
+| Identity key | Secure Enclave signing key, no user check per use. | AndroidKeyStore signing key, StrongBox with TEE fallback, no user authentication. |
+| Fallback | If a Secure Enclave key cannot be created, a software key is stored in the keychain, and Settings shows "Software". The user check is then enforced by the app only. | None: the quick key cannot be created without a secure lock screen. |
+
+The Android keystore code has run on a Pixel with StrongBox (section 11).
+That the Secure Enclave returns exactly the raw x-coordinate the core expects
+has been checked with CryptoKit software keys in the smoke test and the
+harness; this document's author has not seen it checked on Apple hardware.
+**[unverified]**
 
 ### 8.2 Binding surface (UniFFI)
 
 Objects: `KeyShare`, `SetupSession`, `ReshareSession`, `Vault`,
 `UnlockedVault`, `VaultLog`, `QuickStore`, `SessionInitiator`,
 `SessionResponder`, `SecureSession`. Functions: `normalize_host`,
-`reshare_finalize`, `read_offer`, `roster_fingerprint`. Records: `Entry`,
-`Credential`, `VaultContents`, `SyncResult`, `OfferInfo`, `InitiatorResult`.
+`reshare_finalize`, `create_vault_unlocked`, `read_offer`,
+`roster_fingerprint`. Records: `Entry`, `Credential`, `NewVault`,
+`PendingSave`, `VaultContents`, `SyncResult`, `OfferInfo`, `InitiatorResult`.
+Enums: `SaveResolution`, `SessionPurpose`. Callback interfaces:
+`DeviceKeyProvider`, `IdentityKeyProvider`.
 Error type `VultiError` with cases `Malformed`, `NotEnoughDevices`, `BadPeer`,
-`DeviceKey`, `UnknownDevice`, `HandshakeFailed`, `StaleShare`, `Other`.
+`DeviceKey`, `UnknownDevice`, `HandshakeFailed`, `StaleShare`, `NotFound`,
+`Other`.
+
+The generated Swift and Kotlin files in `bindings/` must come from the same
+build as the native library an app links (`bindings/ios/VultiFFI.xcframework`,
+`bindings/android/jniLibs`, neither of which is in git). A mismatch stops the
+app at startup with a UniFFI checksum error. After any change to
+`vulti-ffi`, run `scripts/build-bindings.sh`, `scripts/build-ios.sh` and
+`scripts/build-android.sh`.
 
 The bindings hide everything else: threshold, member ids and protocol objects
-are fixed or opaque. `QuickStore.get` clones the store before calling the key,
+are fixed or opaque. `QuickStore.get` and `QuickStore.find` clone the store before calling the key,
 so the store is not locked while a biometric prompt is showing.
 
 ### 8.3 Browser extension
@@ -695,26 +872,41 @@ Trust rules as coded in `background.js`:
 - Messages other than "submitted" are accepted only from the extension's own
   popup page.
 
-### 8.4 Native messaging protocol and the dev host
+### 8.4 Native messaging protocol, the Mac app and the dev host
 
-Source: `crates/vulti-host/src/main.rs`. Framing: 4-byte native-endian length,
-then UTF-8 JSON, 1 MiB maximum.
+Sources: `apple/Shared/Core/BrowserBridge.swift`, `apple/Mac/BrowserService.swift`,
+`apple/NativeHost/main.swift`, `crates/vulti-host/src/main.rs`. Framing:
+4-byte native-endian length, then UTF-8 JSON, 1 MiB maximum.
 
 | Request | Reply |
 |---|---|
-| `{"type":"status"}` | `{"ok":true,"dev":true}` (a product app would omit `dev`; the popup warns when it is set) |
+| `{"type":"status"}` | Mac app: `{"ok":true}`. Dev host: `{"ok":true,"dev":true}`; the popup warns when `dev` is set |
 | `{"type":"query","host":H}` | `{"ok":true,"credentials":[{username,password}...]}` |
-| `{"type":"save","host":H,"username":U,"password":P}` | `{"ok":true}` |
+| `{"type":"save","host":H,"username":U,"password":P}` | Mac app: `{"ok":true,"locked":Bool}`, where `locked` says it was a locked save. Dev host: `{"ok":true}` |
 | any error | `{"ok":false,"error":"..."}` |
+
+**The Mac app** is the product host. On every launch it writes Chrome's
+native-messaging manifest for `com.vulti.host`, pointing at the helper
+`vulti-native-host` inside its bundle and allowing only the extension id
+fixed by the `key` in `extension/manifest.json`. Chrome starts the helper,
+which relays each frame to the app over a Unix socket (`browser.sock` in the
+app's Application Support directory, mode 0600) and starts the app if needed.
+The app accepts a connection only if the peer process is validly signed, is
+the helper at its bundled path and, when the app is signed by a team, has the
+same team and the helper's identifier (`PeerCheck`). `query` runs the Get
+flow for exactly that host (one approval, `QuickStore.get`, never a name
+lookup). `save` brings the app forward and opens the Add form prefilled; the
+reply comes when the user saves or closes it. If the Mac is unlocked the save
+is an authenticated entry, otherwise a locked save.
 
 The dev host is not the product. Its device key is a hex file
 (`~/.vulti-dev/device.key`, mode 0600) with no approval and no hardware. It
 creates a vault by running the DKG locally and discarding the shares, so its
 vault can be written to but never unlocked. On `save` it normalises the host,
 seals a new entry with `quick = true` into `log.json`, and upserts the login
-into `quick.json`. `scripts/install-dev-host.sh` registers it for Chrome on
-macOS only, under the name `com.vulti.host`. In the product the Mac app is
-meant to play this role with the key in the Secure Enclave.
+into `quick.json` (host slot and name slot). `scripts/install-dev-host.sh`
+registers it for Chrome on macOS only, under the same name `com.vulti.host`;
+the Mac app's registration replaces it.
 
 ### 8.5 Platform reach of fill and save
 
@@ -728,10 +920,28 @@ Written from memory, not checked. **[unverified: needs verification]**
 | Chrome on iOS | No extensions | iOS system AutoFill credential provider in the iPhone app |
 | Chrome on Android | No extensions | Android autofill service in the Android app |
 
-Whether `background.js` runs unchanged in Safari (it uses the `chrome.*`
-namespace, `chrome.storage.session` and `sendNativeMessage` with a host name)
-has not been checked. **[unverified]** No AutoFill provider or autofill
-service code exists.
+What is built: the Chrome-on-macOS route (8.4), the iOS AutoFill credential
+provider and the Android autofill service. The two Safari rows are not
+built: there is no Safari web extension target. Whether `background.js` runs
+unchanged in Safari (it uses the `chrome.*` namespace,
+`chrome.storage.session` and `sendNativeMessage` with a host name) has not
+been checked. **[unverified]**
+
+**iOS AutoFill** (`apple/AutoFill/`). Fill is Face ID, then one exact lookup
+for the site the system reports. Save needs iOS 26.2 or later and is a locked
+save queued for the app. The extension shares the quick store (App Group
+`group.com.vulti.shared`) and the device key (a shared keychain group) with
+the app. The key share stays in the app's own keychain group, so the
+extension cannot take part in an unlock.
+
+**Android autofill** (`android/.../app/Autofill.kt`, `FillActivity.kt`,
+`engine/AutofillPolicy.kt`). Fill is offered only to the browsers listed in
+`AutofillPolicy.browsers`, on https pages (http for localhost only), for the
+web domain the browser reports for the top document: one approval, one exact
+lookup. Native apps are neither filled nor saved, because there is no
+verified mapping from package to site. Save opens the app's Add form
+prefilled; the password stays in the app process and the Intent carries only
+a one-time token.
 
 ## 9. Decisions already made
 
@@ -743,21 +953,38 @@ service code exists.
 | Two-level key hierarchy: threshold key wraps the entry key; entries are sealed to the entry public key. | Lets a locked device add entries with public material only; one threshold unlock per session opens everything (`vault.rs`). |
 | Removals from the vault log must be signed by the retire key, which only an unlocked session has. | So a single device can add records but cannot remove records on other devices (`sync.rs`). |
 | A login saved while locked is a proposal. New site and username: it becomes an entry at the next unlock. Existing login: it is a pending save the user must accept. | Only records authenticated by an unlocked session can edit or delete, so one device on its own cannot change or remove what is in the vault (section 6.6). This replaced an earlier automatic merge. |
+| Setup shows nothing to confirm (app protocol v2). | Fewest steps; a new vault is assumed to be set up in private (`docs/APP-PROTOCOL.md`). The cost is issue 19. |
+| An unlock unlocks both devices and links them for live sync; any device can host the QR. | So both lists are the same without a separate sync step (`docs/APP-PROTOCOL.md`). |
+| The Mac that creates the vault opens it at once, without a second device. | It holds `e` at that moment anyway (`VaultPublic::create_unlocked`). |
+| Name slots: a bare site name typed on the device finds the logins of every site with that name. Fill never uses them. | People type `github`, not `github.com`. A separate slot keeps the lookup blind and at one key operation. A web page must only ever get its own site's logins (`quick.rs` `find`). |
 
 ## 10. Limitations
 
-### 10.1 "One site per approval" is not hardware-enforced on Apple
+### 10.1 "One site per approval" is enforced by the app, not the hardware
 
-Rebuilding the quick store after an unlock needs one device-key operation per
-site. The plan is to cover the whole rebuild with one approval by reusing one
-authenticated `LAContext`, then go back to one approval per lookup
-(`quick.rs` `DeviceKey` comment; `vulti-ffi` `QuickStore.rebuild` comment).
-A key that can be used several times under one approval means one site per
-approval is enforced by the app, not the hardware: code running inside the app
-at the moment the user approves could ask for more than one site. A stolen
-store file or a stolen locked device still gets nothing. The statement about
-Apple's API is from memory and has not been checked on a device. Android's
-per-use behaviour has not been checked either. **[unverified]**
+Rebuilding the quick store after an unlock needs about two device-key
+operations per site, and a locked Add needs two. So on both platforms one
+approval has to cover several key operations:
+
+- **Apple.** The operations of one action run under one authenticated
+  `LAContext` (`DeviceKeys.swift`, `QuickTier.swift`). Get, Fill and locked
+  Add invalidate it when they finish; an unlocked session keeps one for its
+  rebuilds until it locks.
+- **Android.** The keystore lets the key be used for 15 s after an
+  authentication. `QuickTier` in the app counts operations: one per Get, two
+  per locked Add, and rebuilds only inside that window (`Quick.kt`,
+  `android/README.md`).
+
+One site per approval is therefore a rule the app keeps. Code running inside
+the app at the moment the user approves (or, on Android, within 15 s of it)
+could ask for more than one site. A stolen store file or a stolen locked
+device still gets nothing. How the Secure Enclave and StrongBox behave here
+is taken from the code and the READMEs; this document's author has not
+checked it on a device. **[unverified]**
+
+A bare-name lookup is one key operation but can return several sites'
+logins, so the unit on the device's own home screen is one name per approval
+(section 3).
 
 ### 10.2 An unlocked device holds the entry key
 
@@ -792,20 +1019,24 @@ independently audited.
 
 ### 10.6 Not built
 
-- Any network transport or relay between devices.
-- The Mac, iPhone and Android apps.
-- Hardware implementations of `DeviceKeyProvider` and `IdentityKeyProvider`.
-- Persistence and update of the device roster (no code stores it or replaces a
-  lost device's identity key).
-- Relay code for the phone-to-backup link during setup.
-- Deleting old key shares after a reshare.
-- An iOS AutoFill credential provider or an Android autofill service.
-- A production native messaging host (the Mac app).
+- **The lost-device flow.** The reshare is in the core and the bindings, but
+  no app runs it and the app protocol has no messages for it. Requirement 4
+  is not met by the apps. With it are missing: replacing a lost device's
+  identity key in the roster, and deleting old key shares after a reshare.
+- Any transport other than the local network: no relay server, no Bluetooth.
+  Two devices that are not on the same Wi-Fi cannot unlock or sync.
+- Sync between locked devices. Records move only over the link that follows
+  an unlock (6.5).
+- A Safari web extension, on macOS or iOS (8.5).
+- Registration of the native-messaging host for any browser other than
+  Chrome on macOS.
+- Fill and save for native Android apps (8.5).
+- Showing the pairing code or the roster fingerprint (issue 19).
 
 ## 11. Build and test status
 
-- **Rust core.** 29 integration tests: 13 in `tests/flow.rs`, 9 in
-  `tests/pairing.rs`, 7 in `tests/sync.rs`. All pass. There are no unit tests
+- **Rust core.** 31 integration tests: 14 in `tests/flow.rs`, 9 in
+  `tests/pairing.rs`, 8 in `tests/sync.rs`. All pass. There are no unit tests
   inside `src/`.
 - **Swift and Kotlin.** `scripts/build-bindings.sh` regenerates the bindings
   and runs both smoke tests on the Mac (Kotlin on the desktop JVM against the
@@ -819,15 +1050,30 @@ independently audited.
   one process, so it shows the code runs on the hardware, not a real
   three-device flow.
 - **iOS.** `scripts/build-ios.sh` builds `bindings/ios/VultiFFI.xcframework`
-  (iOS device, iOS simulator, macOS; arm64 only). The Swift smoke test links
-  against the simulator slice. Nothing has run on an iPhone or a simulator.
-- **Apps.** Mac, iPhone and Android companion apps are being written against
-  `docs/APP-PROTOCOL.md`; none has been run on a device yet.
+  (iOS device, iOS simulator, macOS; arm64 only).
+- **Apple apps.** `apple/Harness` is a loopback test of every engine in
+  `Shared/Core` (setup, unlock, link, quick tier, AutoFill hand-off) with
+  software keys, plus a test of the browser relay against the built helper.
+  `apple/README.md` gives the build and run commands. Which of the Mac and
+  iPhone apps have run on real hardware is not recorded anywhere in the
+  repository. **[unverified]**
+- **Android app.** `android/engine-test/run.sh` runs the plain-Kotlin engine
+  on the desktop JVM against a test Mac written from the protocol document:
+  setup, unlock as guest and as host, live sync, lost and silent connections,
+  the quick tier with a key that only works inside an approval window,
+  pending saves, list sorting and the autofill site rules. Debug builds have
+  a demo activity that shows every screen from made-up data. Whether the
+  `:vault` app has completed a real three-device setup is not recorded in the
+  repository. **[unverified]**
+- **Cross-platform.** Nothing in the repository runs an Apple device against
+  an Android device. The two engines were written separately from
+  `docs/APP-PROTOCOL.md`.
 
 Properties with no test: DKG with an equivocating dealer; a replacement
 device given forged old public shares; a substituted vault public blob; reuse
 of a captured partial; quick-store behaviour across two
-snapshots; host normalisation of internationalised names.
+snapshots; host normalisation of internationalised names; an attacker on the
+local network during setup; a name slot left stale by `put`.
 
 ## 12. Decisions for the owner to confirm or change
 
@@ -837,10 +1083,12 @@ snapshots; host normalisation of internationalised names.
 3. **Auto-accepting new logins.** A locked save for a site and username the
    vault does not have becomes an entry without asking. Keep, or ask for
    those too?
-4. **Browser saves default to quick-enabled** (dev host sets `quick = true`).
-   Keep?
-5. **Passcode for the quick tier.** Should the device key accept the device
-   passcode, or biometrics only?
+4. **Saves default to quick-enabled.** The dev host and both apps set
+   `quick = true` on new entries; the unlocked Add form has a "Quick access"
+   switch, default on. Keep?
+5. **Passcode for the quick tier.** Both apps now accept the device passcode
+   as well as biometrics (Apple `userPresence`, Android
+   `AUTH_DEVICE_CREDENTIAL`). Keep, or biometrics only?
 6. **Bind partial unlocks to a session.** Should a partial be bound to a fresh
    per-unlock challenge or the session id, so it cannot be reused (issue 3)?
 7. **Fingerprint coverage.** Should the roster fingerprint also cover the
@@ -848,16 +1096,27 @@ snapshots; host normalisation of internationalised names.
 8. **Entry key rotation.** Should a reshare (or a separate operation) rotate
    `e` and re-seal the vault, so a lost or once-compromised device's knowledge
    of `e` expires (issue 7)?
-9. **Key share storage class.** Device-only, non-syncing, excluded from
-   backups (issue 8)?
+9. **Key share storage class.** Now device-only, non-syncing and excluded
+   from backups on both platforms. Open: the Mac build's login keychain
+   (issue 8).
 10. **Quick-tier scope.** One slot per registrable domain means every
     subdomain (and every port on `localhost`) shares credentials. Keep?
 11. **Log growth.** Accept that retirements and deletion markers are never
     pruned, or design compaction?
+12. **Setup with nothing to confirm.** Keep, or show the roster fingerprint
+    on the three screens at the end of setup (issue 19)?
+13. **Name lookup.** One approval can return several sites' logins, and the
+    result does not say which site each login is for (issue 18). Keep as is,
+    show the site, or ask the user to pick a site first?
+14. **Lost device.** The apps have no reshare flow (10.6). Build it before
+    the vault holds anything that matters?
 
 ## 13. Issues found while writing
 
-None of these were fixed. Severity words are the author's judgement.
+(Issue 20, at the end, was added with section 6.9.)
+
+Unless marked FIXED, these are open. Severity words are the author's
+judgement. Issues 17 to 19 were added on 2026-11-28.
 
 1. **FIXED. A single device could overwrite or delete entries through
    last-writer-wins.** Reconcile used to trust any decryptable record, so a
@@ -881,7 +1140,10 @@ None of these were fixed. Severity words are the author's judgement.
    `Vault.unlock_challenge()`; otherwise it serves `s_i·X` for arbitrary `X`
    (a static Diffie-Hellman oracle on the share). Nothing else is currently
    sealed to `P`, so the practical effect of the second point is limited.
-   **[inferred]**
+   **[inferred]** Both apps now make that check before answering
+   (`Unlock.swift`, `Engine.kt`). The replay in the first point is unchanged,
+   and in protocol v2 both devices of every unlock receive the other's
+   partial.
 4. **The roster fingerprint does not cover the vault public blob.**
    (`pairing.rs` `Roster::fingerprint`, `vulti-ffi` `roster_fingerprint`.) It
    covers identity keys and `P` only. `Vault.create` runs on one device and its
@@ -918,14 +1180,21 @@ None of these were fixed. Severity words are the author's judgement.
    keychain".) The share is used in process memory and stored as JSON; its
    at-rest protection is the keychain item's class. If that item is allowed to
    sync (for example via iCloud Keychain), one Apple account could hold two
-   shares. **[inferred]**
+   shares. **[inferred]** The apps now store it device-only: on Apple a
+   non-synchronisable `WhenUnlockedThisDeviceOnly` keychain item, on Android
+   a keystore-encrypted file outside backups. Still open: the Mac build has
+   no keychain-access-groups entitlement, so its items go to the login
+   keychain, where that accessibility class is not enforced
+   (`apple/README.md`).
 9. **Quick-store decoys can be told apart with two snapshots.** (`quick.rs`.)
    A real slot's tag is a deterministic function of device key and domain, so
    it is the same after every rebuild; decoy tags are fresh random values each
    rebuild. Anyone with two copies of the store file from different times
    (backups, for example) can separate real slots from decoys and see which
    real slots changed. Also, decoys are always one 256-byte bucket, so a real
-   slot with enough logins to need two buckets stands out. **[inferred]**
+   slot with enough logins to need two buckets stands out. Name slots make
+   this more likely, because one name slot holds the logins of every site
+   with that name, each with its host. **[inferred]**
 10. **Vault log records are not padded.** (`vault.rs` `seal_entry`.) The
     record length reveals the length of the entry JSON (host, username,
     password, notes) to anyone who holds the log or watches sync.
@@ -939,9 +1208,12 @@ None of these were fixed. Severity words are the author's judgement.
 13. **Session purpose is not enforced by the core.** (`pairing.rs`.) Purpose is
     bound into the keys and reported to the app, but a session opened as Pair
     could be used to carry unlock messages unless the app checks `purpose()`.
-14. **Popup text is inaccurate.** (`extension/popup.js`.) "It reaches your other
-    devices at the next full unlock." Records sync while locked; what waits
-    for the next full unlock is reading and merging them.
+    Both apps check the purpose in the offer before they answer it.
+14. **RESOLVED. Popup text was inaccurate.** (`extension/popup.js`.) It said
+    a locked save "reaches your other devices at the next full unlock" when
+    the core could sync records while locked. The text is now "Saved. Joins
+    the vault at next unlock.", and in the apps records do only move at an
+    unlock (6.5).
 15. **Fill applies a registrable domain's logins to every subdomain.**
     (`quick.rs` `normalize_host`, `extension/background.js`.) A login for
     `example.com` is offered on any `*.example.com` page, including subdomains
@@ -955,3 +1227,35 @@ None of these were fixed. Severity words are the author's judgement.
     messages, which would lose the held credentials and show "That took too
     long". Minor; untested because the extension has never run.
     **[inferred]**
+17. **Name slots show in the slot count.** (`quick.rs` `rebuild`;
+    `QuickTier.swift`, `Quick.kt`.) The apps choose the number of decoys from
+    the number of registrable domains, so that domains plus decoys is a
+    multiple of 16. The store also holds one name slot per distinct site
+    name, so the total is that multiple plus the number of names. Whoever
+    holds the store file learns the number of distinct site names modulo 16,
+    which is close to the number of quick sites. Counting name slots when
+    choosing decoys would close it. A locked Add also adds up to two slots
+    with no decoy change, as it added one before. **[inferred]**
+18. **A name lookup does not say which site a login is for.**
+    (`quick.rs` `find`.) The name slot stores the host with each login, but
+    `find` returns only username and password. A person with the same
+    username on `google.com` and `google.de` sees two logins they cannot tell
+    apart. Also, `put` does not update the name slot, so a caller that used
+    `put` alone would leave the name slot stale; the apps only use `upsert`
+    and `rebuild`.
+19. **Setup has no check against someone on the network.** (`Setup.swift`,
+    `Engine.kt`; `docs/APP-PROTOCOL.md`.) First pairing runs with
+    `allowed = None`, the guest confirms at once, and neither the 6-digit
+    code nor the roster fingerprint is shown. A phone trusts the identity key
+    in the QR it scanned. The Mac trusts whoever answers first knowing the QR
+    secret, which is anyone who can see the Mac's screen and reach it on the
+    Wi-Fi. That device would become one of the three and receive a key share.
+    The user would notice only because one of their phones failed to pair.
+    The stated assumption is that setup happens in private. **[inferred]**
+20. **Blind vault slots hide names and bound the count; they do not hide
+    activity.** (`vaults.rs`, section 6.9.) Slot sizes grow with the vault,
+    decoys never change after they are written, and the main-vault marker
+    shows that at least one vault exists. Anyone who can pass the device's
+    biometrics or passcode can try vault names, one approval each. The QR for
+    an unlock or a setup carries the vault name in the clear (hex), so a
+    camera that sees the screen learns that name.

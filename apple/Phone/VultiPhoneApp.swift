@@ -14,8 +14,6 @@ struct VultiPhoneApp: App {
         .onChange(of: phase) { _, p in
             // Phones lock when the app goes to the background.
             if p == .background { PhonePlatform.lockInBackground(model) }
-            // Logins saved from AutoFill join this device's vault log.
-            if p == .active { model.importSharedSaves() }
         }
     }
 }

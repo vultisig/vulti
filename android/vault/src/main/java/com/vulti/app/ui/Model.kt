@@ -24,6 +24,12 @@ data class UiState(
     val query: String = "",
     val sort: Sort = Sort.NAME,
     val autoLockMinutes: Int = 5,
+    /** This phone has a main vault: the locked home offers Get and Add. */
+    val hasMain: Boolean = false,
+    /** The unlocked vault's name (Settings). Never saved: it is gone at lock. */
+    val vaultName: String? = null,
+    /** The unlocked vault is the main vault ("Use for Get and Add"). */
+    val isMain: Boolean = false,
     val deviceId: Int? = null,
     /** "StrongBox" / "TEE" / "Software"; null until known. */
     val keyStorage: String? = null,
@@ -38,9 +44,10 @@ interface Actions {
     fun cancel()
 
     fun startScan()
-    fun approve(name: String)
-    fun deny()
-    fun showCode()
+    /** Unlock (host): opens the "Vault name" screen. */
+    fun startUnlock()
+    /** Host: the typed vault name; then biometrics and the QR, or "No vault named <name>". */
+    fun unlock(name: String, error: (String) -> Unit)
 
     fun get(site: String)
     fun openAddLocked(site: String)
@@ -58,6 +65,7 @@ interface Actions {
     fun setQuery(q: String)
     fun setSort(s: Sort)
     fun setAutoLock(minutes: Int)
+    fun setMain(on: Boolean)
     fun deleteVault()
     fun copy(text: String, secret: Boolean)
 }

@@ -37,9 +37,8 @@ const val EXTRA_SAVE_TOKEN = "com.vulti.app.SAVE_TOKEN"
 
 class MainActivity : FragmentActivity(), Ui {
     private lateinit var controller: Controller
-    private var state by mutableStateOf(UiState(Screen.NoVault))
+    private var state by mutableStateOf(UiState(Screen.Home()))
     private var keyStorageLabel: String? = null
-    private var deviceId: Int? = null
     private var scanner: QrScanner? = null
     private var preview: PreviewView? = null
     private val io = Executors.newSingleThreadExecutor()
@@ -143,7 +142,10 @@ class MainActivity : FragmentActivity(), Ui {
             query = controller.query,
             sort = controller.sort,
             autoLockMinutes = controller.autoLockMinutes,
-            deviceId = deviceId,
+            hasMain = controller.hasMain(),
+            vaultName = controller.vaultName,
+            isMain = controller.isMain,
+            deviceId = controller.deviceId,
             keyStorage = keyStorageLabel,
         )
     }
@@ -151,20 +153,20 @@ class MainActivity : FragmentActivity(), Ui {
     private fun render() {
         val s = controller.screen
         if (s != Screen.Scan) stopScanner()
-        val keepOn = s is Screen.Busy || s is Screen.ShowCode || s is Screen.Ask || s == Screen.Scan
+        val keepOn = s is Screen.Busy || s is Screen.ShowCode || s == Screen.Scan
         if (keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        // Screens that show passwords (or a QR secret) are kept out of screenshots and
-        // recents. Debug builds may be captured, to check the UI on a device.
+        // Screens that show passwords, a QR secret or a vault's name are kept out of
+        // screenshots and recents. Debug builds may be captured, to check the UI on a device.
         val secret = s is Screen.Home || s is Screen.AddLocked || s is Screen.Detail || s is Screen.Edit ||
-            s is Screen.Pending || s is Screen.ShowCode || s == Screen.VaultList
+            s is Screen.Pending || s is Screen.ShowCode || s == Screen.VaultList ||
+            s == Screen.VaultName || s is Screen.NoSuchVault || s is Screen.Result || s == Screen.SettingsPage
         if (secret && !BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (s == Screen.SettingsPage && keyStorageLabel == null) {
             io.execute {
-                val id = controller.deviceId
                 val label = keyStorage().label
-                runOnUiThread { deviceId = id; keyStorageLabel = label; render() }
+                runOnUiThread { keyStorageLabel = label; render() }
             }
         }
         state = snapshot()
@@ -198,9 +200,8 @@ class MainActivity : FragmentActivity(), Ui {
         override fun home() = c.home()
         override fun cancel() = c.cancel()
         override fun startScan() = c.startScan()
-        override fun approve(name: String) = c.approve(name)
-        override fun deny() = c.deny()
-        override fun showCode() = c.showCode()
+        override fun startUnlock() = c.startUnlock()
+        override fun unlock(name: String, error: (String) -> Unit) = c.unlock(name, error)
         override fun get(site: String) = c.get(site)
         override fun openAddLocked(site: String) = c.openAddLocked(site)
         override fun saveLocked(site: String, username: String, password: String, error: (String) -> Unit) =
@@ -217,6 +218,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun setQuery(q: String) { c.query = q; render() }
         override fun setSort(s: Sort) { c.sort = s; render() }
         override fun setAutoLock(minutes: Int) { c.autoLockMinutes = minutes; render() }
+        override fun setMain(on: Boolean) = c.setMain(on)
         override fun deleteVault() = c.deleteVault()
         override fun copy(text: String, secret: Boolean) = Clip.copy(this@MainActivity, text, secret)
     }

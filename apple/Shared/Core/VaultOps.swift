@@ -10,7 +10,7 @@ enum VaultOps {
     /// Reads the vault, tidies the log and saves it.
     static func reconcile(_ unlocked: UnlockedVault, _ stored: StoredVault, store: VaultStore?) throws -> VaultContents {
         let contents = try unlocked.reconcile(vault: stored.vault, log: stored.log, now: now())
-        try store?.saveLog(stored.log)
+        try store?.saveLog(stored)
         return contents
     }
 
@@ -45,12 +45,5 @@ enum VaultOps {
         try unlocked.resolve(vault: stored.vault, log: stored.log, record: pending.record,
                              resolution: resolution, now: now())
         return try reconcile(unlocked, stored, store: store)
-    }
-
-    /// A locked device proposes a login (becomes an entry or a pending save
-    /// at the next full unlock).
-    static func lockedSave(_ entry: Entry, _ stored: StoredVault, store: VaultStore?) throws {
-        stored.log.add(sealed: try stored.vault.sealEntry(entry: entry))
-        try store?.saveLog(stored.log)
     }
 }

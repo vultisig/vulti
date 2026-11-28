@@ -19,7 +19,8 @@ class VaultSession(
     private val vault: Vault,
     private val log: VaultLog,
     private val unlocked: UnlockedVault,
-    private val store: VaultStore,
+    /** This vault's slot: where the log is saved, and its name while unlocked. */
+    val slot: Slot,
     private val clock: () -> Long = ::nowSeconds,
 ) {
     interface Listener {
@@ -54,7 +55,7 @@ class VaultSession(
             val before = log.summary()
             body()
             val c = unlocked.reconcile(vault, log, now())
-            store.saveLog(log.toBytes())
+            slot.saveLog(log.toBytes())
             contents = c
             ready = true
             !before.contentEquals(log.summary()) to c
@@ -114,7 +115,7 @@ class VaultSession(
             log.apply(vault, delta)
             val before = log.summary()
             val c = unlocked.reconcile(vault, log, now())
-            store.saveLog(log.toBytes())
+            slot.saveLog(log.toBytes())
             contents = c
             ready = true
             !before.contentEquals(log.summary()) to c
@@ -123,12 +124,16 @@ class VaultSession(
         return changed
     }
 
-    /** Forget the vault key. */
+    /** `Vault.toBytes()`: which vault this is (compared with the main vault's). */
+    val vaultBytes: ByteArray get() = slot.state!!.vault
+
+    /** Forget the vault key and the slot. */
     fun lock() {
         synchronized(lock) {
             if (isLocked) return
             isLocked = true
             unlocked.destroy()
+            slot.close()
             contents = VaultContents(emptyList(), emptyList(), 0u, 0u)
         }
     }

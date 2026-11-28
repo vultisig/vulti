@@ -1,74 +1,119 @@
-// App-private storage (noBackupFilesDir; allowBackup=false). Only the key
-// share is secret; it is stored encrypted with ShareKey. Everything else
-// (roster, vault public bytes, vault log, quick store) is public material or
-// opaque ciphertext and stored as plain files.
+// App-private storage (noBackupFilesDir; allowBackup=false), as
+// APP-PROTOCOL.md "Vaults on a device" lays it out:
+//
+//   slots/<tag>   one sealed blob per vault, and decoys that look the same
+//   main.vault    the main vault's public Vault.toBytes() (absent: no main vault)
+//   quick.bin     the main vault's quick store (opaque ciphertext)
+//   inbox/<id>    locked saves for the main vault, until its next unlock
+//
+// No file lists the vaults and no name or tag is written anywhere else. What
+// the bytes mean is decided in engine/Store.kt (Vaults); this only moves them.
 package com.vulti.app
 
 import android.content.Context
 import com.vulti.engine.B64
+import com.vulti.engine.DeviceStore
 import com.vulti.engine.Json
-import com.vulti.engine.JsonObject
-import com.vulti.engine.VaultState
-import com.vulti.engine.VaultStore
+import com.vulti.engine.LegacyVault
+import com.vulti.engine.hex
 import com.vulti.engine.obj
 import java.io.File
+import java.io.IOException
+import java.security.SecureRandom
 
-class FileStore(context: Context) : VaultStore {
-    private val dir = File(context.noBackupFilesDir, "vulti").apply { mkdirs() }
-    // state.json is written last and acts as the commit marker.
-    private val stateFile = File(dir, "state.json")
-    private val vaultFile = File(dir, "vault.bin")
-    private val logFile = File(dir, "log.bin")
-    private val shareFile = File(dir, "share.enc")
+class FileStore(context: Context) : DeviceStore {
+    private val dir = File(context.noBackupFilesDir, "vulti").apply {
+        mkdirs()
+        // Half-written files from a write that was cut short.
+        listFiles().orEmpty().filter { it.name.endsWith(".tmp") }.forEach { it.deleteRecursively() }
+    }
+    private val slots = File(dir, "slots")
+    private val mainFile = File(dir, "main.vault")
     private val quickFile = File(dir, "quick.bin")
+    private val inboxDir = File(dir, "inbox")
 
+    // The single vault of earlier versions; state.json was its commit marker.
+    private val oldState = File(dir, "state.json")
+    private val oldVault = File(dir, "vault.bin")
+    private val oldLog = File(dir, "log.bin")
+    private val oldShare = File(dir, "share.enc")
+
+    private fun randomName() = hex(ByteArray(16).also { SecureRandom().nextBytes(it) })
+
+    /** Whole file or nothing: written beside [file], synced, then renamed over it. */
     private fun write(file: File, bytes: ByteArray) {
-        val tmp = File(dir, file.name + ".tmp")
+        val tmp = File(dir, randomName() + ".tmp")
         tmp.outputStream().use { it.write(bytes); it.fd.sync() }
-        if (!tmp.renameTo(file)) throw java.io.IOException("rename ${file.name}")
+        if (!tmp.renameTo(file)) { tmp.delete(); throw IOException("rename") }
+    }
+
+    private fun put(file: File, bytes: ByteArray?) {
+        if (bytes == null) file.delete() else write(file, bytes)
     }
 
     @Synchronized
-    override fun load(): VaultState? {
-        if (!stateFile.exists()) return null
-        val s = Json.parseObject(stateFile.readText())
+    override fun hasSlots(): Boolean = slots.isDirectory
+
+    @Synchronized
+    override fun createSlots(files: Map<String, ByteArray>) {
+        if (slots.isDirectory) return
+        val tmp = File(dir, randomName() + ".tmp")
+        tmp.mkdirs()
+        files.forEach { (tag, blob) -> File(tmp, tag).outputStream().use { it.write(blob); it.fd.sync() } }
+        if (!tmp.renameTo(slots)) { tmp.deleteRecursively(); throw IOException("rename") }
+    }
+
+    @Synchronized
+    override fun readSlot(tag: String): ByteArray? = File(slots, tag).takeIf { it.isFile }?.readBytes()
+
+    @Synchronized
+    override fun writeSlot(tag: String, blob: ByteArray) = write(File(slots, tag), blob)
+
+    @Synchronized
+    override fun deleteSlot(tag: String) { File(slots, tag).delete() }
+
+    @Synchronized
+    override fun loadMain(): ByteArray? = mainFile.takeIf { it.isFile }?.readBytes()
+
+    @Synchronized
+    override fun saveMain(vault: ByteArray?) = put(mainFile, vault)
+
+    @Synchronized
+    override fun loadQuick(): ByteArray? = quickFile.takeIf { it.isFile }?.readBytes()
+
+    @Synchronized
+    override fun saveQuick(bytes: ByteArray?) = put(quickFile, bytes)
+
+    @Synchronized
+    override fun inbox(): Map<String, ByteArray> =
+        inboxDir.listFiles().orEmpty().filter { it.isFile }.associate { it.name to it.readBytes() }
+
+    @Synchronized
+    override fun addInbox(item: ByteArray) {
+        inboxDir.mkdirs()
+        write(File(inboxDir, randomName()), item)
+    }
+
+    @Synchronized
+    override fun removeInbox(id: String) { File(inboxDir, id).delete() }
+
+    @Synchronized
+    override fun legacyVault(): ByteArray? = if (oldState.exists()) oldVault.readBytes() else null
+
+    @Synchronized
+    override fun loadLegacy(): LegacyVault? {
+        if (!oldState.exists()) return null
+        val s = Json.parseObject(oldState.readText())
         val roster = s.obj("roster").map { (k, v) -> k.toInt() to B64.decode(v as String) }.toMap()
-        return VaultState((s["device_id"] as Number).toInt(), roster, vaultFile.readBytes(), logFile.readBytes())
+        return LegacyVault(ShareKey.open(oldShare.readBytes()), roster, oldVault.readBytes(), oldLog.readBytes())
     }
 
     @Synchronized
-    override fun loadKeyShare(): ByteArray = ShareKey.open(shareFile.readBytes())
-
-    @Synchronized
-    override fun saveSetup(state: VaultState, keyShare: ByteArray) {
-        write(shareFile, ShareKey.seal(keyShare))
-        write(vaultFile, state.vault)
-        write(logFile, state.log)
-        quickFile.delete()
-        val json: JsonObject = mapOf(
-            "device_id" to state.deviceId,
-            "roster" to state.roster.mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) },
-        )
-        write(stateFile, Json.write(json).toByteArray())
-    }
-
-    @Synchronized
-    override fun saveLog(log: ByteArray) = write(logFile, log)
-
-    @Synchronized
-    override fun loadQuick(): ByteArray? = if (quickFile.exists()) quickFile.readBytes() else null
-
-    @Synchronized
-    override fun saveQuick(bytes: ByteArray) = write(quickFile, bytes)
-
-    @Synchronized
-    fun deleteQuick() { quickFile.delete() }
-
-    /** Delete vault: key share, vault, log, quick store. */
-    @Synchronized
-    fun wipe() {
-        stateFile.delete()
-        dir.deleteRecursively()
-        dir.mkdirs()
+    override fun deleteLegacy() {
+        oldState.delete() // first: without it the rest is not a vault
+        oldShare.delete()
+        oldVault.delete()
+        oldLog.delete()
+        ShareKey.delete()
     }
 }

@@ -113,7 +113,7 @@ fun main() {
     val store = QuickStore()
     store.upsert(key, "login.bank.com", Credential("alice", "hunter2"))
     check(store.get(key, "www.bank.com") == listOf(Credential("alice", "hunter2")), "quick lookup works through a Java ECDH key")
-    check(store.get(key, "other.org").isEmpty() && key.uses == 3, "unknown site returns nothing; one key use per operation")
+    check(store.get(key, "other.org").isEmpty() && key.uses == 4, "unknown site returns nothing; a save costs two key uses, a lookup one")
     check(store.get(SoftwareKey(), "bank.com").isEmpty(), "another device's key finds nothing")
     check(throws<VultiException.DeviceKey> { store.get(CancelledKey(), "bank.com") }, "cancelled biometric surfaces as DeviceKey")
 
@@ -155,7 +155,7 @@ fun main() {
     macLog.apply(vault, phoneLog.deltaFor(macLog.summary()))
     check(phoneLog.toBytes().contentEquals(macLog.toBytes()), "logs converge")
     val rebuilt = QuickStore.rebuild(key, contents.entries, 2u)
-    check(rebuilt.count() == 4uL && rebuilt.get(key, "bank.com")[0].password == "new-pw", "quick store rebuilt from the vault")
+    check(rebuilt.count() == 6uL && rebuilt.get(key, "bank.com")[0].password == "new-pw", "quick store rebuilt from the vault")
     check(normalizeHost("A.B.Bank.co.uk") == "bank.co.uk", "host normalisation matches the core")
     println("all checks passed")
 }

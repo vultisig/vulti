@@ -36,6 +36,8 @@ pub enum Error {
     NoSuchRecord,
     #[error("invalid host name")]
     BadHost,
+    #[error("invalid vault name")]
+    BadVaultName,
     #[error("device key operation failed: {0}")]
     DeviceKey(String),
 }

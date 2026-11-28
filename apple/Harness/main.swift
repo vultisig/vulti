@@ -1,4 +1,4 @@
-// Loopback protocol test (docs/APP-PROTOCOL.md v2): the Mac and two phones
+// Loopback protocol test (docs/APP-PROTOCOL.md v3): the Mac and two phones
 // in one process, over real TCP on 127.0.0.1 with the apps' engines,
 // framing and software keys. Exits non-zero on the first failed check.
 //
@@ -80,14 +80,23 @@ final class Device: @unchecked Sendable {
     let key = SoftwareQuickKey()
     let auth = CountingAuth()
     let quick: QuickTier
+    /// The vault called "main", as last read from its slot.
     var stored: StoredVault!
+    let dir: URL
     init(_ name: String) {
         self.name = name
-        let dir = tmp.appendingPathComponent(name)
+        dir = tmp.appendingPathComponent(name)
         store = VaultStore(dir: dir, secrets: MemorySecrets())
-        quick = QuickTier(url: dir.appendingPathComponent("quick.bin"), key: key, auth: auth)
+        quick = QuickTier(url: store.quickURL, key: key, auth: auth)
     }
-    func reload() throws { stored = try store.load()! }
+    /// What the app does after a user check: the slot for a typed name.
+    func slot(_ vault: String) throws -> VaultSlot { try store.slot(name: vault, key: key.provider(AuthGrant(context: nil))) }
+    func load(_ vault: String) throws -> StoredVault? { try store.load(try slot(vault), name: vault) }
+    func reload() throws { stored = try load("main")! }
+    /// Files in `slots/` (vaults and decoys alike).
+    var slotFiles: [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("slots").path)) ?? []).sorted()
+    }
 }
 
 let mac = Device("Test Mac"), phone = Device("Test Phone"), android = Device("Test Android")
@@ -104,25 +113,48 @@ print("host listening on 127.0.0.1:\(port), decoy on \(decoyPort)")
 
 // ---------------------------------------------------------------- setup
 print("-- setup (Mac hosts)")
-let setupQR = [UInt8(2): OneShot<String>(), 3: OneShot<String>()]
-var hostHooks = SetupHostHooks()
-hostHooks.showQR = { slot, q in setupQR[slot]!.resolve(q) }
-let setupTask = Task { try await SetupHost.run(server: loop, identity: mac.identity, store: mac.store, hooks: hostHooks) }
-let phoneSetup = Task { try await SetupGuest.run(qr: try await setupQR[2]!.wait(), identity: phone.identity,
-                                                 locator: locator, hooks: SetupGuestHooks()) }
-let androidSetup = Task { try await SetupGuest.run(qr: try await setupQR[3]!.wait(), identity: android.identity,
-                                                   locator: locator, hooks: SetupGuestHooks()) }
-let (macSetup, phoneNew, androidNew) = try await withTimeout(60) {
-    try await (setupTask.value, phoneSetup.value, androidSetup.value)
+/// Three-device setup of the vault `typed` (as typed on the Mac). The
+/// phones take the name from the QR. Saves on all three, as the apps do.
+func setup(_ typed: String) async throws -> SetupHost.Result {
+    let setupQR = [UInt8(2): OneShot<String>(), 3: OneShot<String>()]
+    var hostHooks = SetupHostHooks()
+    hostHooks.showQR = { slot, q in setupQR[slot]!.resolve(q) }
+    let macSlot = try mac.slot(typed)
+    let setupTask = Task { try await SetupHost.run(server: loop, identity: mac.identity, store: mac.store,
+                                                   name: typed, slot: macSlot, hooks: hostHooks) }
+    func guest(_ d: Device, _ n: UInt8) -> Task<StoredVault, Error> {
+        Task {
+            let scanned = try splitQr(text: try await setupQR[n]!.wait())
+            return try await SetupGuest.run(qr: scanned.qr, name: scanned.vaultName, slot: try d.slot(scanned.vaultName),
+                                            identity: d.identity, locator: locator, hooks: SetupGuestHooks())
+        }
+    }
+    let phoneSetup = guest(phone, 2), androidSetup = guest(android, 3)
+    let (macSetup, phoneNew, androidNew) = try await withTimeout(60) {
+        try await (setupTask.value, phoneSetup.value, androidSetup.value)
+    }
+    try phone.store.save(phoneNew)
+    try android.store.save(androidNew)
+    // The first vault on a device becomes its main vault.
+    for (d, v) in [(mac, macSetup.stored), (phone, phoneNew), (android, androidNew)] where !d.store.hasMain {
+        try d.store.setMain(v.vault)
+    }
+    return macSetup
 }
-try phone.store.save(phoneNew)
-try android.store.save(androidNew)
+check(mac.slotFiles.isEmpty && !mac.store.hasMain, "a new device has no slots and no main vault")
+check(try mac.load("main") == nil, "looking for a vault on an empty device finds nothing")
+let macSetup = try await setup(" Main ")
 try mac.reload(); try phone.reload(); try android.reload()
 check(phone.stored.deviceId == 2 && android.stored.deviceId == 3, "phones got ids 2 and 3 in scan order")
 check(mac.stored.roster == phone.stored.roster && mac.stored.roster == android.stored.roster, "all three store the same roster")
 check(mac.stored.vaultPublicKey == phone.stored.vaultPublicKey && mac.stored.vaultPublicKey == android.stored.vaultPublicKey,
       "all three derived the same vault key")
 check(try mac.stored.vault.toBytes() == phone.stored.vault.toBytes(), "all three store the same vault")
+check(mac.stored.name == "main" && phone.stored.name == "main", "the phones took the vault's name from the QR")
+check(mac.store.isMain(mac.stored.vault) && phone.store.hasMain && android.store.hasMain, "the first vault is each device's main vault")
+let decoysAtStart = mac.slotFiles.count - 1
+check((5...11).contains(decoysAtStart) && mac.slotFiles.allSatisfy { $0.count == 64 },
+      "the Mac's slots: 1 vault among \(decoysAtStart) decoys, all named alike")
 
 // The Mac lands unlocked: open its session straight from setup.
 let macStates = Box<UnlockedDevice.State>()
@@ -146,15 +178,16 @@ try mac.reload()
 print("-- locked Get / Add")
 let phoneGetsBefore = phone.auth.count
 try await phone.quick.lockedAdd(EntryList.new(site: "login.bank.com", username: "alice", password: "hunter2"),
-                                stored: phone.stored, store: phone.store)
+                                main: phone.store.main)
 check(phone.auth.count == phoneGetsBefore + 1, "locked Add asks once")
+check(try phone.load("main")!.log.toBytes() == phone.stored.log.toBytes(), "a locked save waits in the inbox, not in the slot")
 check(try await phone.quick.get(site: "www.bank.com") == [Credential(username: "alice", password: "hunter2")],
       "Get finds the locked save at once on the same device")
 check(try await phone.quick.get(site: "other.org") == [], "Get for an unknown site returns none")
 check(try await phone.quick.get(site: "  ") == nil, "Get for something that is not a site returns nil")
 check(phone.auth.count == phoneGetsBefore + 4 - 1, "each Get asks once (\(phone.auth.count - phoneGetsBefore) checks)")
 try await android.quick.lockedAdd(EntryList.new(site: "mail.example", username: "alice", password: "mail-pw"),
-                                  stored: android.stored, store: android.store)
+                                  main: android.store.main)
 android.auth.refuse = true
 do {
     _ = try await android.quick.get(site: "mail.example")
@@ -176,8 +209,9 @@ struct Pair {
     func lock() { guest.lock(); host.lock(); server.stop() }
 }
 
-/// `host` shows the unlock QR, `guest` scans it.
-func unlock(host: Device, guest: Device, approve: Bool = true,
+/// `host` shows the unlock QR, `guest` scans it. `vault` is what the host's
+/// user typed; the guest takes it from the QR.
+func unlock(host: Device, guest: Device, vault: String = "main", approve: Bool = true,
             hostTiming: Link.Timing = Link.Timing(), guestTiming: Link.Timing = Link.Timing(),
             guestPausesPings: Bool = false) async throws -> Pair {
     let server = try HostServer(bonjourName: nil, loopbackOnly: true)
@@ -185,25 +219,34 @@ func unlock(host: Device, guest: Device, approve: Bool = true,
     let loc = FixedHosts(hosts: [("decoy", ep(decoyPort)), (host.name, ep(p))])
     let shown = OneShot<String>()
     let asked = Box<String>()
-    let hostStored = host.stored!, guestStored = guest.stored!
+    guard let hostStored = try host.load(vault) else { server.stop(); throw VaultNameError.missing(vault) }
     let h = Task {
         try await UnlockHost.run(server: server, identity: host.identity, stored: hostStored, name: host.name,
                                  showQR: { shown.resolve($0) })
     }
+    let scanned = try splitQr(text: try await shown.wait())
+    guard let guestStored = try guest.load(scanned.vaultName) else {
+        h.cancel(); server.stop()
+        throw VaultNameError.missing(scanned.vaultName)
+    }
     let g = Task {
-        try await UnlockGuest.run(qr: try await shown.wait(), identity: guest.identity, stored: guestStored,
+        try await UnlockGuest.run(qr: scanned.qr, identity: guest.identity, stored: guestStored,
                                   name: guest.name, locator: loc,
                                   approve: { name in asked.value = name; return approve })
     }
     let (ho, go): (UnlockOutcome, UnlockOutcome)
     do { (ho, go) = try await withTimeout(30) { try await (h.value, g.value) } } catch { server.stop(); throw error }
     let hs = Box<UnlockedDevice.State>(), gs = Box<UnlockedDevice.State>()
+    // As the apps do: only the main vault takes the inbox and feeds the quick store.
+    let hostMain = host.store.isMain(hostStored.vault), guestMain = guest.store.isMain(guestStored.vault)
+    if hostMain { try host.store.main.importProposals(into: hostStored, store: host.store) }
+    if guestMain { try guest.store.main.importProposals(into: guestStored, store: guest.store) }
     let hd = try await UnlockedDevice.start(stored: hostStored, unlocked: ho.unlocked, store: host.store, outcome: ho,
-                                            quick: host.quick, grant: nil, linkTiming: hostTiming,
+                                            quick: hostMain ? host.quick : nil, grant: nil, linkTiming: hostTiming,
                                             onState: { hs.value = $0 })
     // The guest's approval check covers its rebuilds.
     let gd = try await UnlockedDevice.start(stored: guestStored, unlocked: go.unlocked, store: guest.store, outcome: go,
-                                            quick: guest.quick, grant: AuthGrant(context: nil), linkTiming: guestTiming,
+                                            quick: guestMain ? guest.quick : nil, grant: AuthGrant(context: nil), linkTiming: guestTiming,
                                             onState: { gs.value = $0 })
     if guestPausesPings { gd.currentLink?.pausePings = true }
     return Pair(host: hd, guest: gd, hostState: hs, guestState: gs, askedName: asked.value ?? "", server: server, port: p)
@@ -232,7 +275,8 @@ check(await settled(a), "both unlocked with identical entries and logs")
 let aHosts = await a.host.session.contents.entries.map(\.host)
 check(aHosts == ["first.example", "login.bank.com"], "the list has the Mac's entry and the phone's accepted locked save: \(aHosts)")
 check(await eventually { a.hostState.value?.lastSync != nil && a.guestState.value?.lastSync != nil }, "both record a sync time")
-check(mac.store.loadNames()[2] == "Test Phone" && phone.store.loadNames()[1] == "Test Mac", "both remember the other's name")
+check(try mac.load("main")!.names[2] == "Test Phone" && phone.load("main")!.names[1] == "Test Mac",
+      "both remember the other's name, inside the slot")
 do {
     // While linked the host still listens: a second scanner's hello gets a plain error.
     let probe = FramedConnection(endpoint: ep(a.port))
@@ -286,7 +330,7 @@ do {
     let staleDev = Device("Stale")
     staleDev.auth.refuse = true
     let st = Box<UnlockedDevice.State>()
-    let sd = try await UnlockedDevice.start(stored: try mac.store.load()!, unlocked: a.host.session.unlocked, store: nil, outcome: nil,
+    let sd = try await UnlockedDevice.start(stored: try mac.load("main")!, unlocked: a.host.session.unlocked, store: nil, outcome: nil,
                                             quick: staleDev.quick, grant: nil, onState: { st.value = $0 })
     check(await eventually { sd.staleEntries() != nil }, "a declined rebuild marks the quick store stale")
     staleDev.auth.refuse = false
@@ -348,7 +392,7 @@ try mac.reload(); try android.reload()
 
 print("-- pending saves through the link")
 try await phone.quick.lockedAdd(EntryList.new(site: "bank.com", username: "alice", password: "new-pw"),
-                                stored: phone.stored, store: phone.store)
+                                main: phone.store.main)
 try phone.reload()
 let d = try await unlock(host: mac, guest: phone)
 check(await settled(d), "Mac and phone settle")
@@ -372,10 +416,7 @@ let extSecrets = MemorySecrets()
 let extKey = QuickKeyLoader.load(extSecrets, create: true)!
 check(QuickKeyLoader.load(extSecrets, create: false)?.storage == extKey.storage, "the extension loads the app's device key")
 let extTier = QuickTier(url: group.quickURL, key: android.key, auth: android.auth)
-let extVault = group.vault()!
-try await extTier.lockedAdd(EntryList.new(site: "https://news.example/login", username: "dan", password: "news-pw")) {
-    try group.addProposal(try extVault.sealEntry(entry: $0))
-}
+try await extTier.lockedAdd(EntryList.new(site: "https://news.example/login", username: "dan", password: "news-pw"), main: group)
 check(try await extTier.get(site: "news.example") == [Credential(username: "dan", password: "news-pw")],
       "a save from the extension is fillable at once")
 check(try group.importProposals(into: android.stored, store: android.store) == 1, "the app imports the extension's save")
@@ -398,7 +439,7 @@ _ = await settled(y1)
 y1.lock()
 try mac.reload(); try phone.reload()
 try await android.quick.lockedAdd(EntryList.new(site: "solo.example", username: "zoe", password: "new-solo"),
-                                  stored: android.stored, store: android.store)
+                                  main: android.store.main)
 try android.reload()
 let y2 = try await unlock(host: mac, guest: android)
 let y2Settled = await settled(y2)
@@ -431,7 +472,7 @@ do {
     let shown = OneShot<String>()
     let host = Task { try await UnlockHost.run(server: server, identity: mac.identity, stored: mac.stored, name: "m",
                                                showQR: { shown.resolve($0) }) }
-    let q = try await shown.wait()
+    let q = try splitQr(text: try await shown.wait()).qr
     let responder = try SessionResponder(qr: q, identity: SoftwareIdentity(), allowedPeers: nil)
     let info = try readOffer(qr: q)
     do {
@@ -455,12 +496,18 @@ do {
     var h = SetupHostHooks()
     h.showQR = { slot, x in q[slot]!.resolve(x) }
     let failStore = VaultStore(dir: tmp.appendingPathComponent("fail"), secrets: MemorySecrets())
-    let host = Task { try await SetupHost.run(server: loop, identity: SoftwareIdentity(), store: failStore, hooks: h) }
-    let first = Task { try await SetupGuest.run(qr: try await q[2]!.wait(), identity: SoftwareIdentity(),
-                                                locator: locator, hooks: SetupGuestHooks()) }
+    let failKey = SoftwareQuickKey().provider(AuthGrant(context: nil))
+    let failSlot = try failStore.slot(name: "fail", key: failKey)
+    let host = Task { try await SetupHost.run(server: loop, identity: SoftwareIdentity(), store: failStore,
+                                              name: "fail", slot: failSlot, hooks: h) }
+    let first = Task {
+        let scanned = try splitQr(text: try await q[2]!.wait())
+        return try await SetupGuest.run(qr: scanned.qr, name: scanned.vaultName, slot: try phone.slot("fail"),
+                                        identity: SoftwareIdentity(), locator: locator, hooks: SetupGuestHooks())
+    }
     // The second phone connects and then drops before `confirmed`.
     let second = Task {
-        let qr = try await q[3]!.wait()
+        let qr = try splitQr(text: try await q[3]!.wait()).qr
         let r = try SessionResponder(qr: qr, identity: SoftwareIdentity(), allowedPeers: nil)
         let ch = try await HostConnector.connect(locator: locator, sid: try readOffer(qr: qr).sessionId,
                                                  response: r.response(), complete: { try r.complete(finishMessage: $0) })
@@ -471,7 +518,95 @@ do {
     do { _ = try await withTimeout(20) { try await host.value } } catch { errors += 1 }
     do { _ = try await withTimeout(20) { try await first.value } } catch { errors += 1 }
     check(errors == 2, "a phone dropping mid-setup fails setup on the Mac and the other phone")
-    check((try failStore.load()) == nil, "failed setup leaves nothing stored")
+    check((try failStore.load(failSlot, name: "fail")) == nil && !failStore.hasMain, "failed setup leaves nothing stored")
+}
+
+print("-- a second vault, blind")
+try mac.reload(); try phone.reload(); try android.reload()
+let slotsBefore = (mac.slotFiles, phone.slotFiles)
+let quickBefore = (try Data(contentsOf: mac.store.quickURL), try Data(contentsOf: phone.store.quickURL))
+let second = try await setup("Second")
+check(second.stored.name == "second" && mac.slotFiles.count == slotsBefore.0.count + 1
+      && phone.slotFiles.count == slotsBefore.1.count + 1, "the second vault is one more slot on each device")
+check(try second.stored.vault.toBytes() != mac.stored.vault.toBytes() && !mac.store.isMain(second.stored.vault)
+      && mac.store.isMain(mac.stored.vault), "it is a different vault, and the first one stays the main vault")
+check(try mac.load("secund") == nil && mac.load("main second") == nil, "a wrong name finds nothing")
+check(try mac.load("  SECOND ")?.deviceId == 1, "the name is found however it is typed")
+do {
+    // Nothing on disk says "main" or "second", and no file names a vault.
+    var all = Data()
+    for d in [mac, phone] {
+        let e = FileManager.default.enumerator(at: d.dir, includingPropertiesForKeys: nil)!
+        for case let f as URL in e.allObjects { all.append(Data(f.lastPathComponent.utf8)); all.append((try? Data(contentsOf: f)) ?? Data()) }
+    }
+    check(all.range(of: Data("second".utf8)) == nil && all.range(of: Data("Second".utf8)) == nil,
+          "no file name or file content holds the vault's name")
+}
+let secondUnlocked = try await UnlockedDevice.start(stored: second.stored, unlocked: second.unlocked, store: mac.store,
+                                                    outcome: nil, quick: nil, grant: nil, onState: { _ in })
+try await secondUnlocked.save(EntryList.new(site: "hidden.example", username: "h", password: "hidden-pw"))
+secondUnlocked.lock()
+let z = try await unlock(host: mac, guest: phone, vault: " second")
+check(await settled(z), "Mac and phone unlock the second vault by name")
+let zHosts = await z.guest.session.contents.entries.map(\.host)
+check(zHosts == ["hidden.example"], "it holds only its own logins: \(zHosts)")
+try await z.guest.save(EntryList.new(site: "also-hidden.example", username: "h2", password: "pw2"))
+check(await settled(z), "an edit in the second vault syncs")
+try await Task.sleep(nanoseconds: 500_000_000)
+check(z.hostState.value?.rebuilds == 0 && z.guestState.value?.rebuilds == 0, "a vault that is not the main vault never rebuilds the quick store")
+z.lock()
+check(try Data(contentsOf: mac.store.quickURL) == quickBefore.0 && Data(contentsOf: phone.store.quickURL) == quickBefore.1,
+      "the quick store is untouched by the second vault")
+check(try await mac.quick.get(site: "hidden.example") == [], "Get does not see the second vault's logins")
+check(try phone.load("second")!.log.toBytes() == mac.load("second")!.log.toBytes(), "the second vault's log is saved in its own slot")
+do {
+    _ = try await unlock(host: mac, guest: android, vault: "nope")
+    check(false, "unlocking a name with no vault must fail")
+} catch {
+    check(true, "no vault under a name: nothing to unlock")
+}
+// The main vault is unchanged by all this.
+let w = try await unlock(host: mac, guest: phone)
+check(await settled(w), "the main vault still unlocks")
+let wHasHidden = await w.host.session.contents.entries.contains { $0.host.contains("hidden") }
+check(!wHasHidden, "and has none of the second vault's logins")
+w.lock()
+
+print("-- make another vault the main vault; delete a vault")
+do {
+    let s2 = try mac.load("second")!
+    try mac.store.setMain(s2.vault)
+    check(try mac.store.isMain(s2.vault) && !mac.store.isMain(mac.load("main")!.vault)
+          && !FileManager.default.fileExists(atPath: mac.store.quickURL.path),
+          "switching the main vault drops the old quick store")
+    try await mac.quick.lockedAdd(EntryList.new(site: "late.example", username: "l", password: "late-pw"), main: mac.store.main)
+    let m1 = try mac.load("main")!
+    check(try mac.store.main.importProposals(into: m1, store: mac.store) == 0, "a locked save is not taken by a vault it was not made for")
+    check(try mac.store.main.importProposals(into: s2, store: mac.store) == 1, "it joins the vault that was the main vault then")
+    let count = mac.slotFiles.count
+    mac.store.delete(s2)
+    check(try mac.load("second") == nil && mac.slotFiles.count == count && !mac.store.hasMain,
+          "Delete vault removes the slot and the main marker; a decoy keeps the slot count")
+    check(try mac.load("main") != nil, "the other vault is still there")
+}
+
+print("-- a vault stored by the earlier version moves into a slot")
+do {
+    let old = Device("Old")
+    let v = try mac.load("main")!
+    try FileManager.default.createDirectory(at: old.dir, withIntermediateDirectories: true)
+    try JSONSerialization.data(withJSONObject: Wire.idMap(v.roster)).write(to: old.dir.appendingPathComponent("roster.json"))
+    try v.vault.toBytes().write(to: old.dir.appendingPathComponent("vault.json"))
+    try v.log.toBytes().write(to: old.dir.appendingPathComponent("log.json"))
+    try old.store.secrets.set("keyshare", try v.share.toBytes())
+    check(try old.load("main") == nil, "before the move there is no slot")
+    old.store.migrateLegacy(key: old.key.provider(AuthGrant(context: nil)))
+    let moved = try old.load("main")
+    check(try moved?.log.toBytes() == v.log.toBytes() && moved?.roster == v.roster && old.store.isMain(v.vault),
+          "it becomes the vault \"main\" and the main vault")
+    check(old.store.secrets.get("keyshare") == nil
+          && !FileManager.default.fileExists(atPath: old.dir.appendingPathComponent("vault.json").path),
+          "the key share and the plain files are gone")
 }
 
 print("-- list")

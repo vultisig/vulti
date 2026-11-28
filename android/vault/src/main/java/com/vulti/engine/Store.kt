@@ -1,34 +1,257 @@
-// What a device keeps on disk, as seen by the engine. Plain Kotlin.
+// What a device keeps on disk (APP-PROTOCOL.md "Vaults on a device"). Plain
+// Kotlin. Each vault is one sealed blob in a slot found only by the vault's
+// name; nothing here lists the vaults or stores a name or a tag outside a blob.
 package com.vulti.engine
 
-/** Public material kept after setup (the key share is stored separately, encrypted). */
+import uniffi.vulti_ffi.*
+import java.security.MessageDigest
+import java.security.SecureRandom
+
+/** One vault's whole state on this device: the contents of its slot blob. */
 class VaultState(
-    val deviceId: Int,
+    /** SECRET: `KeyShare.toBytes()`. It lives in the blob and nowhere else. */
+    val share: ByteArray,
     /** Identity keys (X9.63) by device id 1, 2, 3. */
     val roster: Map<Int, ByteArray>,
     /** `Vault.toBytes()`. */
     val vault: ByteArray,
     /** `VaultLog.toBytes()`. */
     val log: ByteArray,
+    /** Device names of the other devices, as they gave them in an unlock. */
+    val names: Map<Int, String> = emptyMap(),
+    val deviceId: Int = KeyShare.fromBytes(share).deviceId().toInt(),
 ) {
     /** Pinned identity keys of the two other devices, sorted by id. */
     fun others(): List<ByteArray> = roster.filterKeys { it != deviceId }.toSortedMap().values.toList()
 
     /** Device id whose identity key is [key], or null. */
     fun idOf(key: ByteArray): Int? = roster.entries.firstOrNull { it.value.contentEquals(key) }?.key
+
+    fun with(log: ByteArray = this.log, names: Map<Int, String> = this.names) =
+        VaultState(share, roster, vault, log, names, deviceId)
+
+    fun toBlob(): ByteArray = Json.write(mapOf(
+        "v" to 1,
+        "share" to B64.encode(share),
+        "vault" to B64.encode(vault),
+        "log" to B64.encode(log),
+        "roster" to roster.toSortedMap().mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) },
+        "names" to names.toSortedMap().mapKeys { it.key.toString() },
+    )).toByteArray(Charsets.UTF_8)
+
+    companion object {
+        fun fromBlob(plain: ByteArray): VaultState {
+            val j = Json.parseObject(String(plain, Charsets.UTF_8))
+            if ((j["v"] as? Number)?.toInt() != 1) throw ProtocolException("unknown vault format")
+            val names = (j["names"] as? Map<*, *>).orEmpty()
+                .mapNotNull { (k, v) -> (k as? String)?.toIntOrNull()?.let { id -> (v as? String)?.let { id to it } } }.toMap()
+            return VaultState(
+                j.bytes("share"),
+                j.obj("roster").map { (k, v) -> k.toInt() to B64.decode(v as String) }.toMap(),
+                j.bytes("vault"), j.bytes("log"), names,
+            )
+        }
+    }
 }
 
-interface VaultStore {
-    fun load(): VaultState?
-    /** SECRET: `KeyShare.toBytes()`. */
-    fun loadKeyShare(): ByteArray
-    /** Persist everything from a completed setup; load() sees all or nothing. */
-    fun saveSetup(state: VaultState, keyShare: ByteArray)
-    fun saveLog(log: ByteArray)
+/** A single-vault install from before slots existed (migrated at the first approval). */
+class LegacyVault(val share: ByteArray, val roster: Map<Int, ByteArray>, val vault: ByteArray, val log: ByteArray)
+
+/** The files. Implementations only move bytes: what they mean is decided in [Vaults]. */
+interface DeviceStore {
+    fun hasSlots(): Boolean
+    /** Create the slots directory holding exactly these files; all or nothing. */
+    fun createSlots(files: Map<String, ByteArray>)
+    fun readSlot(tag: String): ByteArray?
+    fun writeSlot(tag: String, blob: ByteArray)
+    fun deleteSlot(tag: String)
+
+    /** The main vault's public `Vault.toBytes()`, or null when this device has no main vault. */
+    fun loadMain(): ByteArray?
+    fun saveMain(vault: ByteArray?)
     /** `QuickStore.toBytes()` (opaque ciphertext), or null if there is none yet. */
     fun loadQuick(): ByteArray?
-    fun saveQuick(bytes: ByteArray)
+    fun saveQuick(bytes: ByteArray?)
+    /** Locked saves waiting for an unlock, by an opaque item id. */
+    fun inbox(): Map<String, ByteArray>
+    fun addInbox(item: ByteArray)
+    fun removeInbox(id: String)
+
+    /** The old single vault's public `Vault.toBytes()`, or null when there is none. */
+    fun legacyVault(): ByteArray? = null
+    fun loadLegacy(): LegacyVault? = null
+    fun deleteLegacy() {}
 }
+
+/**
+ * The slot for one vault name, derived with one device-key operation. [state]
+ * is null when there is no vault with that name on this device. Kept in memory
+ * while its vault is being set up or is unlocked (the blob is written again
+ * after every change to the log) and closed on lock.
+ */
+class Slot internal constructor(
+    /** As `normalizeVaultName` returns it. In memory only. */
+    val name: String,
+    private val handle: VaultSlot,
+    private val files: DeviceStore,
+) {
+    internal val tag: String = handle.tag()
+    private var closed = false
+
+    @Volatile var state: VaultState? = files.readSlot(tag)?.let { VaultState.fromBlob(handle.open(it)) }
+        private set
+
+    @Synchronized
+    fun save(s: VaultState) {
+        if (closed) throw LockedException()
+        files.writeSlot(tag, handle.seal(s.toBlob()))
+        state = s
+    }
+
+    @Synchronized
+    fun saveLog(log: ByteArray) = save((state ?: throw ProtocolException("no vault")).with(log = log))
+
+    /** Remember what a peer device calls itself. */
+    @Synchronized
+    fun setName(deviceId: Int, deviceName: String) {
+        val s = state ?: return
+        val n = deviceName.take(64) // it comes from the other device
+        if (s.names[deviceId] != n) save(s.with(names = s.names + (deviceId to n)))
+    }
+
+    /** Forget the slot key. */
+    @Synchronized
+    fun close() {
+        if (closed) return
+        closed = true
+        handle.destroy()
+    }
+}
+
+class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider) {
+    /**
+     * The slots directory starts with 5 to 11 decoys, so the number of files
+     * never gives the number of vaults (also not "none"). Call at app start.
+     */
+    fun ensureSlots() {
+        synchronized(files) {
+            if (files.hasSlots()) return
+            val n = 5 + SecureRandom().nextInt(7)
+            files.createSlots((1..n).associate { decoyVaultSlot().let { d -> d.tag to d.blob } })
+        }
+    }
+
+    /**
+     * One device-key operation, so call it right after an approval. Throws
+     * [VultiException] for a name that cannot be used or a key outside its window.
+     */
+    fun slot(name: String): Slot {
+        ensureSlots()
+        val normal = normalizeVaultName(name) // refuses a bad name before the key is asked
+        return Slot(normal, VaultSlot.derive(key, normal), files)
+    }
+
+    /** Delete vault: this device only. One new decoy keeps the number of slots the same. */
+    fun delete(slot: Slot) {
+        val vault = slot.state?.vault ?: return
+        slot.close()
+        synchronized(files) {
+            files.deleteSlot(slot.tag)
+            decoyVaultSlot().let { files.writeSlot(it.tag, it.blob) }
+            if (isMain(vault)) clearMain()
+            // Its locked saves can never join it now.
+            val mark = inboxMark(vault)
+            files.inbox().forEach { (id, item) -> if (item.startsWith(mark)) files.removeInbox(id) }
+        }
+    }
+
+    // ------------------------------------------------------------ main vault
+
+    /**
+     * `Vault.toBytes()` of the vault that Get, Add, Fill and Save use while
+     * locked, or null. A vault from before slots existed counts until it is migrated.
+     */
+    fun mainVault(): ByteArray? = files.loadMain() ?: files.legacyVault()
+
+    fun hasMain(): Boolean = mainVault() != null
+
+    fun isMain(vault: ByteArray): Boolean = mainVault()?.contentEquals(vault) == true
+
+    /** Make [vault] the main vault. Its quick store starts empty and is rebuilt by the caller. */
+    fun setMain(vault: ByteArray) {
+        synchronized(files) {
+            if (isMain(vault)) return
+            files.saveQuick(null)
+            files.saveMain(vault)
+        }
+    }
+
+    /** No main vault: the locked home shows only Unlock. */
+    fun clearMain() = synchronized(files) {
+        files.saveMain(null)
+        files.saveQuick(null)
+    }
+
+    /** The first vault set up on a device becomes its main vault. */
+    internal fun setMainIfNone(vault: ByteArray) = synchronized(files) { if (!hasMain()) setMain(vault) }
+
+    fun loadQuick(): ByteArray? = files.loadQuick()
+    fun saveQuick(bytes: ByteArray) = files.saveQuick(bytes)
+
+    // ----------------------------------------------------------------- inbox
+
+    /** A locked save for the main vault: kept until that vault is next unlocked. */
+    fun addToInbox(vault: ByteArray, sealedEntry: ByteArray) = files.addInbox(inboxMark(vault) + sealedEntry)
+
+    /**
+     * At unlock, before the first reconcile: move this vault's locked saves
+     * into its log. Returns how many were added.
+     */
+    internal fun importInbox(slot: Slot, log: VaultLog): Int {
+        val mark = inboxMark(slot.state!!.vault)
+        val mine = files.inbox().filterValues { it.startsWith(mark) }
+        if (mine.isEmpty()) return 0
+        var added = 0
+        for (item in mine.values) {
+            // An item the log refuses can never join; it is dropped with the rest.
+            try { log.add(item.copyOfRange(mark.size, item.size)); added++ } catch (_: VultiException) {}
+        }
+        slot.saveLog(log.toBytes()) // in the blob before it leaves the inbox
+        mine.keys.forEach { files.removeInbox(it) }
+        return added
+    }
+
+    // ---------------------------------------------------------------- legacy
+
+    /**
+     * A vault stored before slots existed moves into the slot for the default
+     * name and becomes the main vault (its quick store stays as it is). One
+     * device-key operation, so call it right after an approval.
+     */
+    fun migrateLegacy() {
+        val old = files.loadLegacy() ?: return
+        val slot = slot(defaultVaultName())
+        try {
+            synchronized(files) {
+                // Never the case in practice: this runs before anything else can fill that slot.
+                if (slot.state?.vault?.contentEquals(old.vault) == false) return
+                if (slot.state == null) slot.save(VaultState(old.share, old.roster, old.vault, old.log))
+                files.saveMain(old.vault)
+                files.deleteLegacy()
+            }
+        } finally {
+            slot.close()
+        }
+    }
+
+    companion object {
+        /** What ties an inbox item to its vault: the first 8 bytes of SHA-256(`Vault.toBytes()`). */
+        fun inboxMark(vault: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(vault).copyOf(8)
+    }
+}
+
+private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
+    size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
 
 /** A device's own name as sent in `unlock_request` / `partial` and shown as "Linked to <name>". */
 fun roleName(deviceId: Int?): String = if (deviceId == 1) "Mac" else "phone"

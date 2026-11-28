@@ -95,11 +95,12 @@ let store = QuickStore()
 try store.upsert(key: key, host: "login.bank.com", credential: Credential(username: "alice", password: "hunter2"))
 store.addDecoys(count: 4)
 let reloaded = try QuickStore.fromBytes(bytes: try store.toBytes())
-check(reloaded.count() == 5, "store holds 1 real + 4 decoy slots")
+check(reloaded.count() == 6, "store holds site + name + 4 decoy slots")
+check(try reloaded.find(key: key, query: "Bank").map { "\($0.site) \($0.password)" } == ["bank.com hunter2"], "bare site name finds the login and its site")
 check(try reloaded.get(key: key, host: "www.bank.com") == [Credential(username: "alice", password: "hunter2")],
       "quick lookup finds the login via the platform key")
 check(try reloaded.get(key: key, host: "other.org").isEmpty, "unknown site returns nothing")
-check(key.uses == 3, "three operations cost three key uses (got \(key.uses))")
+check(key.uses == 5, "a save costs two key uses, each lookup one (got \(key.uses))")
 check(try reloaded.get(key: SoftwareKey(), host: "bank.com").isEmpty, "another device's key finds nothing")
 check(String(decoding: try store.toBytes(), as: UTF8.self).contains("bank") == false, "store file has no host names")
 
@@ -237,7 +238,7 @@ check(try phoneLog.toBytes() == macLog.toBytes(), "phone and Mac logs converge t
 // Quick store rebuilt from the unlocked vault.
 let rebuiltKey = SoftwareKey()
 let rebuilt = try QuickStore.rebuild(key: rebuiltKey, entries: afterDelete.entries, decoys: 2)
-check(rebuilt.count() == 3 && rebuiltKey.uses == 1, "quick store rebuilt: 1 site + 2 decoys, one key use per site")
+check(rebuilt.count() == 4 && rebuiltKey.uses == 2, "quick store rebuilt: site + name + 2 decoys, two key uses per site")
 check(try rebuilt.get(key: rebuiltKey, host: "bank.com") == [Credential(username: "alice", password: "new-pw")],
       "rebuilt quick store serves the merged login")
 check(try rebuilt.get(key: rebuiltKey, host: "mail.example").isEmpty, "deleted site is gone from the quick store")

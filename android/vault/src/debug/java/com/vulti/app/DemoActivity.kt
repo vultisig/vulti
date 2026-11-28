@@ -29,11 +29,12 @@ import com.vulti.app.ui.VultiApp
 import com.vulti.engine.Sort
 import uniffi.vulti_ffi.Credential
 import uniffi.vulti_ffi.Entry
+import uniffi.vulti_ffi.FoundLogin
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
 
 class DemoActivity : ComponentActivity(), Detached {
-    private var state by mutableStateOf(UiState(Screen.NoVault))
+    private var state by mutableStateOf(UiState(Screen.Home()))
     private val stack = ArrayDeque<Screen>()
     private var scanner: QrScanner? = null
     private var name = "list"
@@ -93,7 +94,7 @@ class DemoActivity : ComponentActivity(), Detached {
         override fun back(): Boolean {
             when (val s = state.screen) {
                 is Screen.Home -> if (s.found != null || s.notFound != null || s.note != null) show(Screen.Home()) else return false
-                Screen.NoVault, Screen.VaultList -> return false
+                Screen.VaultList -> return false
                 else -> show(stack.removeLastOrNull() ?: return false)
             }
             return true
@@ -101,13 +102,16 @@ class DemoActivity : ComponentActivity(), Detached {
         override fun home() { stack.clear(); show(Screen.Home()) }
         override fun cancel() { back() }
         override fun startScan() = push(Screen.Scan)
-        override fun approve(name: String) { stack.clear(); state = unlocked(); show(Screen.VaultList) }
-        override fun deny() { show(Screen.Result(false, "Denied")) }
-        override fun showCode() = push(Screen.ShowCode(DEMO_QR))
+        override fun startUnlock() = push(Screen.VaultName)
+        // "main" is the demo's one vault; any other name shows what a wrong name looks like.
+        override fun unlock(name: String, error: (String) -> Unit) {
+            val n = name.trim().lowercase()
+            show(if (n == "main") Screen.ShowCode(DEMO_QR) else Screen.NoSuchVault(n))
+        }
         override fun get(site: String) {
             val q = site.trim().lowercase()
             val found = fakeEntries().filter { it.host == q || it.host.endsWith(".$q") }
-            show(if (found.isEmpty()) Screen.Home(notFound = q) else Screen.Home(found = Found(q, found.map { Credential(it.username, it.password) })))
+            show(if (found.isEmpty()) Screen.Home(notFound = q) else Screen.Home(found = Found(q, found.map { FoundLogin(it.host, it.username, it.password) })))
         }
         override fun openAddLocked(site: String) { stack.clear(); stack.addLast(Screen.Home()); show(Screen.AddLocked(site)) }
         override fun saveLocked(site: String, username: String, password: String, error: (String) -> Unit) {
@@ -136,7 +140,8 @@ class DemoActivity : ComponentActivity(), Detached {
         override fun setQuery(q: String) { state = state.copy(query = q) }
         override fun setSort(s: Sort) { state = state.copy(sort = s) }
         override fun setAutoLock(minutes: Int) { state = state.copy(autoLockMinutes = minutes) }
-        override fun deleteVault() { stack.clear(); state = demoState("novault") }
+        override fun setMain(on: Boolean) { state = state.copy(isMain = on, hasMain = on) }
+        override fun deleteVault() { stack.clear(); state = demoState(if (state.isMain) "home-novault" else "home") }
         override fun copy(text: String, secret: Boolean) {}
     }
 
@@ -170,38 +175,41 @@ class DemoActivity : ComponentActivity(), Detached {
         fun unlocked(): UiState = UiState(
             screen = Screen.VaultList, entries = fakeEntries(), pending = emptyList(),
             linkedTo = "Sam's MacBook Air", syncedAtMs = System.currentTimeMillis() - 4 * 60_000,
-            deviceId = 2, keyStorage = "StrongBox",
+            hasMain = true, vaultName = "main", isMain = true, deviceId = 2, keyStorage = "StrongBox",
         )
 
         fun demoState(name: String): UiState {
             val u = unlocked()
+            val home = UiState(Screen.Home(), hasMain = true)
             return when (name) {
-                "novault" -> UiState(Screen.NoVault)
-                "novault-nowifi" -> UiState(Screen.NoVault, onWifi = false)
+                "home-novault" -> UiState(Screen.Home())
+                "home-novault-nowifi" -> UiState(Screen.Home(), onWifi = false)
+                "name" -> UiState(Screen.VaultName)
+                "no-such-vault" -> UiState(Screen.NoSuchVault("holiday"))
                 "scan" -> UiState(Screen.Scan)
                 "scan-nowifi" -> UiState(Screen.Scan, onWifi = false)
                 "finding" -> UiState(Screen.Busy("Finding Mac"))
                 "finding-phone" -> UiState(Screen.Busy("Finding Sam's MacBook Air"))
                 "paired" -> UiState(Screen.Busy("Paired", "Now scan the Mac with your other phone", done = true))
                 "creating" -> UiState(Screen.Busy("Creating vault"))
-                "approve" -> UiState(Screen.Busy("Approve on your phone"))
+                "unlocking" -> UiState(Screen.Busy("Unlocking with Sam's MacBook Air"))
                 "busy" -> UiState(Screen.Busy())
                 "busy-nowifi" -> UiState(Screen.Busy("Finding Mac"), onWifi = false)
-                "ask" -> UiState(Screen.Ask("Sam's Pixel"))
                 "code" -> UiState(Screen.ShowCode(DEMO_QR))
                 "code-nowifi" -> UiState(Screen.ShowCode(DEMO_QR), onWifi = false)
                 "denied" -> UiState(Screen.Result(false, "Denied"))
                 "failed" -> UiState(Screen.Result(false, "Not found. Same Wi-Fi? Vulti open?"))
                 "failed-long" -> UiState(Screen.Result(false, "Mac not found. Same Wi-Fi? Vulti open?"))
-                "home" -> UiState(Screen.Home())
-                "home-nowifi" -> UiState(Screen.Home(), onWifi = false)
-                "home-found" -> UiState(Screen.Home(found = Found("github.com", listOf(Credential("sam.rivera", "correct-horse-battery-staple")))))
-                "home-found2" -> UiState(Screen.Home(found = Found("example.com", listOf(
-                    Credential("sam.rivera@example.com", "Gz7!pQ2#vL9w"), Credential("work.account@example.com", "tide-lantern-41")))))
-                "home-none" -> UiState(Screen.Home(notFound = "shop.example.com"))
-                "home-saved" -> UiState(Screen.Home(note = "Saved. Joins the vault at next unlock."))
-                "add-locked" -> UiState(Screen.AddLocked())
-                "add-locked-prefilled" -> UiState(Screen.AddLocked("shop.example.com", "sam.rivera@example.com", "shop-pass-1"))
+                "failed-novault" -> UiState(Screen.Result(false, "No vault holiday on this phone"))
+                "home" -> home
+                "home-nowifi" -> home.copy(onWifi = false)
+                "home-found" -> home.copy(screen = Screen.Home(found = Found("github", listOf(FoundLogin("github.com", "sam.rivera", "correct-horse-battery-staple")))))
+                "home-found2" -> home.copy(screen = Screen.Home(found = Found("example", listOf(
+                    FoundLogin("example.com", "sam.rivera@example.com", "Gz7!pQ2#vL9w"), FoundLogin("example.org", "work.account@example.com", "tide-lantern-41")))))
+                "home-none" -> home.copy(screen = Screen.Home(notFound = "shop"))
+                "home-saved" -> home.copy(screen = Screen.Home(note = "Saved. Joins the vault at next unlock."))
+                "add-locked" -> home.copy(screen = Screen.AddLocked())
+                "add-locked-prefilled" -> home.copy(screen = Screen.AddLocked("shop.example.com", "sam.rivera@example.com", "shop-pass-1"))
                 "list" -> u.copy(pending = fakePending().take(1))
                 "list-pending" -> u.copy(pending = fakePending())
                 "list-clean" -> u
@@ -223,8 +231,9 @@ class DemoActivity : ComponentActivity(), Detached {
                 "pending" -> u.copy(screen = Screen.Pending, pending = fakePending())
                 "pending-one" -> u.copy(screen = Screen.Pending, pending = fakePending().take(1))
                 "settings" -> u.copy(screen = Screen.SettingsPage)
+                "settings-notmain" -> u.copy(screen = Screen.SettingsPage, vaultName = "work", isMain = false)
                 "delete-vault" -> u.copy(screen = Screen.SettingsPage, openDialog = "delete-vault")
-                "fill-none" -> UiState(Screen.Home())
+                "fill-none" -> home
                 else -> u
             }
         }

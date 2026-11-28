@@ -1355,6 +1355,14 @@ public protocol QuickStoreProtocol: AnyObject, Sendable {
     func count()  -> UInt64
     
     /**
+     * For what a person types on the locked home screen: a host
+     * (`github.com`) behaves like `get`; a bare name (`github`) returns every
+     * login whose site has that name. One approval. Browsers and autofill
+     * must use `get`.
+     */
+    func find(key: DeviceKeyProvider, query: String) throws  -> [FoundLogin]
+    
+    /**
      * Logins for exactly this host; empty if there are none. One approval.
      */
     func get(key: DeviceKeyProvider, host: String) throws  -> [Credential]
@@ -1367,7 +1375,8 @@ public protocol QuickStoreProtocol: AnyObject, Sendable {
     func toBytes() throws  -> Data
     
     /**
-     * Add a login, or update the password if the username exists. One approval.
+     * Add a login, or update the password if the username exists. Two key
+     * operations (host slot and name slot) under one approval.
      */
     func upsert(key: DeviceKeyProvider, host: String, credential: Credential) throws 
     
@@ -1490,6 +1499,23 @@ open func count() -> UInt64  {
 }
     
     /**
+     * For what a person types on the locked home screen: a host
+     * (`github.com`) behaves like `get`; a bare name (`github`) returns every
+     * login whose site has that name. One approval. Browsers and autofill
+     * must use `get`.
+     */
+open func find(key: DeviceKeyProvider, query: String)throws  -> [FoundLogin]  {
+    return try  FfiConverterSequenceTypeFoundLogin.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_quickstore_find(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeDeviceKeyProvider_lower(key),
+        FfiConverterString.lower(query),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Logins for exactly this host; empty if there are none. One approval.
      */
 open func get(key: DeviceKeyProvider, host: String)throws  -> [Credential]  {
@@ -1527,7 +1553,8 @@ open func toBytes()throws  -> Data  {
 }
     
     /**
-     * Add a login, or update the password if the username exists. One approval.
+     * Add a login, or update the password if the username exists. Two key
+     * operations (host slot and name slot) under one approval.
      */
 open func upsert(key: DeviceKeyProvider, host: String, credential: Credential)throws   {try rustCallWithError(FfiConverterTypeVultiError_lift) {
         uniffiCallStatus in
@@ -3077,6 +3104,202 @@ public func FfiConverterTypeVaultLog_lift(_ handle: UInt64) throws -> VaultLog {
 
 
 
+
+
+/**
+ * The handle to one vault's storage on this device, found by the vault's
+ * name. The device keeps no list of vaults and no names: each vault's state
+ * (key share, roster, vault, log) is one blob stored under `tag()`, and
+ * both the tag and the blob's key come from this device's hardware key and
+ * the name. Deriving a slot is one key operation, so one user approval.
+ *
+ * Keep the object only while that vault is being set up or is unlocked (it
+ * is how the log is saved again), and drop it on lock.
+ */
+public protocol VaultSlotProtocol: AnyObject, Sendable {
+    
+    /**
+     * Decrypt what `seal` produced.
+     */
+    func `open`(blob: Data) throws  -> Data
+    
+    /**
+     * Encrypt this vault's state for storage under `tag()`.
+     */
+    func seal(plaintext: Data) throws  -> Data
+    
+    /**
+     * The storage key for the blob: 64 lowercase hex characters (usable as
+     * a file name). If nothing is stored under it, there is no vault with
+     * this name on this device.
+     */
+    func tag()  -> String
+    
+}
+/**
+ * The handle to one vault's storage on this device, found by the vault's
+ * name. The device keeps no list of vaults and no names: each vault's state
+ * (key share, roster, vault, log) is one blob stored under `tag()`, and
+ * both the tag and the blob's key come from this device's hardware key and
+ * the name. Deriving a slot is one key operation, so one user approval.
+ *
+ * Keep the object only while that vault is being set up or is unlocked (it
+ * is how the log is saved again), and drop it on lock.
+ */
+open class VaultSlot: VaultSlotProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_vulti_ffi_fn_clone_vaultslot(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_vulti_ffi_fn_free_vaultslot(handle, $0) }
+    }
+
+    
+    /**
+     * `name` is what the user typed; it is normalised here.
+     */
+public static func derive(key: DeviceKeyProvider, name: String)throws  -> VaultSlot  {
+    return try  FfiConverterTypeVaultSlot_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_constructor_vaultslot_derive(
+        FfiConverterTypeDeviceKeyProvider_lower(key),
+        FfiConverterString.lower(name),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+    /**
+     * Decrypt what `seal` produced.
+     */
+open func `open`(blob: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_vaultslot_open(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(blob),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Encrypt this vault's state for storage under `tag()`.
+     */
+open func seal(plaintext: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_vaultslot_seal(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(plaintext),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The storage key for the blob: 64 lowercase hex characters (usable as
+     * a file name). If nothing is stored under it, there is no vault with
+     * this name on this device.
+     */
+open func tag() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_vaultslot_tag(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVaultSlot: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = VaultSlot
+
+    public static func lift(_ handle: UInt64) throws -> VaultSlot {
+        return VaultSlot(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: VaultSlot) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VaultSlot {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: VaultSlot, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVaultSlot_lift(_ handle: UInt64) throws -> VaultSlot {
+    return try FfiConverterTypeVaultSlot.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeVaultSlot_lower(_ value: VaultSlot) -> UInt64 {
+    return FfiConverterTypeVaultSlot.lower(value)
+}
+
+
+
+
 public struct Credential: Equatable, Hashable {
     public var username: String
     public var password: String
@@ -3128,6 +3351,63 @@ public func FfiConverterTypeCredential_lift(_ buf: RustBuffer) throws -> Credent
 #endif
 @Sendable public func FfiConverterTypeCredential_lower(_ value: Credential) -> RustBuffer {
     return FfiConverterTypeCredential.lower(value)
+}
+
+
+/**
+ * A slot that belongs to no vault. Store `blob` under `tag` like a real one.
+ */
+public struct DecoySlot: Equatable, Hashable {
+    public var tag: String
+    public var blob: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(tag: String, blob: Data) {
+        self.tag = tag
+        self.blob = blob
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DecoySlot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDecoySlot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DecoySlot {
+        return
+            try DecoySlot(
+                tag: FfiConverterString.read(from: &buf), 
+                blob: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DecoySlot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.tag, into: &buf)
+        FfiConverterData.write(value.blob, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDecoySlot_lift(_ buf: RustBuffer) throws -> DecoySlot {
+    return try FfiConverterTypeDecoySlot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeDecoySlot_lower(_ value: DecoySlot) -> RustBuffer {
+    return FfiConverterTypeDecoySlot.lower(value)
 }
 
 
@@ -3250,6 +3530,67 @@ public func FfiConverterTypeEntry_lift(_ buf: RustBuffer) throws -> Entry {
 #endif
 @Sendable public func FfiConverterTypeEntry_lower(_ value: Entry) -> RustBuffer {
     return FfiConverterTypeEntry.lower(value)
+}
+
+
+/**
+ * One result of `QuickStore.find`: a login and the site it is for.
+ */
+public struct FoundLogin: Equatable, Hashable {
+    public var site: String
+    public var username: String
+    public var password: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(site: String, username: String, password: String) {
+        self.site = site
+        self.username = username
+        self.password = password
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension FoundLogin: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FoundLogin {
+        return
+            try FoundLogin(
+                site: FfiConverterString.read(from: &buf), 
+                username: FfiConverterString.read(from: &buf), 
+                password: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FoundLogin, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.site, into: &buf)
+        FfiConverterString.write(value.username, into: &buf)
+        FfiConverterString.write(value.password, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFoundLogin_lift(_ buf: RustBuffer) throws -> FoundLogin {
+    return try FfiConverterTypeFoundLogin.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeFoundLogin_lower(_ value: FoundLogin) -> RustBuffer {
+    return FfiConverterTypeFoundLogin.lower(value)
 }
 
 
@@ -3541,6 +3882,64 @@ public func FfiConverterTypePendingSave_lift(_ buf: RustBuffer) throws -> Pendin
 #endif
 @Sendable public func FfiConverterTypePendingSave_lower(_ value: PendingSave) -> RustBuffer {
     return FfiConverterTypePendingSave.lower(value)
+}
+
+
+/**
+ * A scanned QR, split into the part for `read_offer` / `SessionResponder`
+ * and the vault it is for.
+ */
+public struct ScannedQr: Equatable, Hashable {
+    public var qr: String
+    public var vaultName: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(qr: String, vaultName: String) {
+        self.qr = qr
+        self.vaultName = vaultName
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ScannedQr: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeScannedQr: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ScannedQr {
+        return
+            try ScannedQr(
+                qr: FfiConverterString.read(from: &buf), 
+                vaultName: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ScannedQr, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.qr, into: &buf)
+        FfiConverterString.write(value.vaultName, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeScannedQr_lift(_ buf: RustBuffer) throws -> ScannedQr {
+    return try FfiConverterTypeScannedQr.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeScannedQr_lower(_ value: ScannedQr) -> RustBuffer {
+    return FfiConverterTypeScannedQr.lower(value)
 }
 
 
@@ -4145,6 +4544,31 @@ fileprivate struct FfiConverterSequenceTypeEntry: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFoundLogin: FfiConverterRustBuffer {
+    typealias SwiftType = [FoundLogin]
+
+    public static func write(_ value: [FoundLogin], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFoundLogin.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FoundLogin] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FoundLogin]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFoundLogin.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypePendingSave: FfiConverterRustBuffer {
     typealias SwiftType = [PendingSave]
 
@@ -4205,6 +4629,28 @@ public func createVaultUnlocked(share: KeyShare)throws  -> NewVault  {
 })
 }
 /**
+ * Random filler that cannot be told from a real slot. Write some when the
+ * storage is first created, and one whenever a real slot is deleted, so the
+ * number of slots does not give the number of vaults.
+ */
+public func decoyVaultSlot() -> DecoySlot  {
+    return try!  FfiConverterTypeDecoySlot_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_decoy_vault_slot(uniffiCallStatus
+    )
+})
+}
+/**
+ * The name offered when a vault is created ("main").
+ */
+public func defaultVaultName() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_default_vault_name(uniffiCallStatus
+    )
+})
+}
+/**
  * The string that is hashed for a quick-tier lookup: lowercase registrable
  * domain. Use it wherever hosts are compared so every platform agrees.
  */
@@ -4213,6 +4659,30 @@ public func normalizeHost(host: String)throws  -> String  {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_normalize_host(
         FfiConverterString.lower(host),uniffiCallStatus
+    )
+})
+}
+/**
+ * A typed vault name as it is hashed and shown: trimmed, lowercase, single
+ * spaces, at most 64 characters. Fails for an empty or unusable name.
+ */
+public func normalizeVaultName(name: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_normalize_vault_name(
+        FfiConverterString.lower(name),uniffiCallStatus
+    )
+})
+}
+/**
+ * What to show as a QR: `SessionInitiator.qr()` plus the vault's name.
+ */
+public func qrWithVault(qr: String, vaultName: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_qr_with_vault(
+        FfiConverterString.lower(qr),
+        FfiConverterString.lower(vaultName),uniffiCallStatus
     )
 })
 }
@@ -4259,6 +4729,14 @@ public func rosterFingerprint(devices: [UInt8: Data], vaultPublicKey: Data)throw
     )
 })
 }
+public func splitQr(text: String)throws  -> ScannedQr  {
+    return try  FfiConverterTypeScannedQr_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_split_qr(
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -4278,7 +4756,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_create_vault_unlocked() != 35366) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_decoy_vault_slot() != 9819) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_default_vault_name() != 45239) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_normalize_host() != 3685) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_normalize_vault_name() != 38359) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_qr_with_vault() != 32355) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_read_offer() != 50014) {
@@ -4288,6 +4778,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_roster_fingerprint() != 13249) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_split_qr() != 64726) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh() != 11916) {
@@ -4323,6 +4816,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_quickstore_count() != 55899) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_method_quickstore_find() != 21658) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_method_quickstore_get() != 48214) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -4332,7 +4828,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_quickstore_to_bytes() != 19551) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_quickstore_upsert() != 64545) {
+    if (uniffi_vulti_ffi_checksum_method_quickstore_upsert() != 28109) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_resharesession_dealing() != 24931) {
@@ -4419,6 +4915,15 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_vaultlog_to_bytes() != 48528) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_method_vaultslot_open() != 43133) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_vaultslot_seal() != 38733) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_vaultslot_tag() != 42094) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_constructor_keyshare_from_bytes() != 62368) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -4453,6 +4958,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_vaultlog_new() != 23508) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_constructor_vaultslot_derive() != 56136) {
         return InitializationResult.apiChecksumMismatch
     }
 

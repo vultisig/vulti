@@ -1,11 +1,13 @@
-// docs/APP-PROTOCOL.md v2 for a phone: setup as guest (device 2 or 3), and
+// docs/APP-PROTOCOL.md v3 for a phone: setup as guest (device 2 or 3), and
 // unlock in both roles (guest: scan another device's QR; host: show the QR).
 // A successful unlock leaves BOTH devices unlocked and returns the open link.
+// Every run works on one vault's Slot, which the caller derived right after
+// the user's approval (the QR carries the name; a host's user typed it).
 // Plain Kotlin: no Android imports, so the same code runs in the app and in
 // the desktop loopback test (android/engine-test).
 //
 // Threading: setup(), join() and host() block and must run on a worker
-// thread. decide() and cancel() may be called from any thread (the UI).
+// thread. cancel() may be called from any thread (the UI).
 package com.vulti.engine
 
 import uniffi.vulti_ffi.*
@@ -28,9 +30,9 @@ interface EngineListener {
     fun onStage(stage: Stage) {}
     /** Guest: connecting to the device that showed the QR ("Finding <device>"). */
     fun onFinding(device: String) {}
-    /** Guest: ask "Unlock with <name>?" (with biometrics) and answer with decide(). */
-    fun onAsk(peerName: String) {}
-    /** Host: show this QR until a guest connects. */
+    /** Guest: the host's challenge is this vault's ("Unlocking with <name>"). */
+    fun onUnlocking(peerName: String) {}
+    /** Host: show this QR (it carries the vault's name) until a guest connects. */
     fun onQr(qr: String) {}
     /** Host: a guest connected; waiting for its user. */
     fun onGuestConnected() {}
@@ -56,12 +58,23 @@ class EngineConfig(
     val bindAddress: InetAddress? = null,
 )
 
+/** A scanned QR: the offer part, the vault it is for, and whether it starts a setup or an unlock. */
+class Scanned(val qr: String, val vaultName: String, val purpose: SessionPurpose)
+
+/** Split a scanned code (`splitQr`) and read its purpose, before asking the user anything. */
+fun readScan(text: String): Scanned = try {
+    val parts = splitQr(text)
+    Scanned(parts.qr, normalizeVaultName(parts.vaultName), readOffer(parts.qr).purpose)
+} catch (e: VultiException) {
+    throw ProtocolException("not a Vulti code")
+}
+
 private class CancelledException : ProtocolException("cancelled")
 private class DeniedException : ProtocolException("denied")
 
 class Engine(
     private val identity: IdentityKeyProvider,
-    private val store: VaultStore,
+    private val vaults: Vaults,
     private val finder: HubFinder,
     private val advertiser: Advertiser,
     /** This device's user-visible name, sent as `name`. */
@@ -69,28 +82,37 @@ class Engine(
     private val listener: EngineListener,
     private val config: EngineConfig = EngineConfig(),
 ) {
-    private class Decision(val ok: Boolean)
     private object Cancel
     private class Accepted(val conn: FrameConnection, val session: SecureSession)
     private class HostFailed(val reason: String)
 
     @Volatile private var run: Run? = null
 
-    /** Answer the current question (unlock approved after biometrics, or not). */
-    fun decide(ok: Boolean) { run?.events?.put(Decision(ok)) }
-
     /** Abort whatever is running; the other side gets an `error`. */
     fun cancel() { run?.cancel() }
 
-    fun setup(qr: String): Outcome = exec { it.setup(qr) }
+    /**
+     * Guest of the Mac: [qr] is the offer part of a scanned `pair` code, [slot]
+     * the (empty) slot for the name in it. The slot is derived before the
+     * setup starts because the Mac may wait a long time for the second phone.
+     */
+    fun setup(qr: String, slot: Slot): Outcome = exec(slot) { it.setup(qr, slot) }
 
-    /** Guest: scanned another device's unlock QR. */
-    fun join(qr: String): Outcome = exec { it.join(qr) }
+    /** Guest: scanned another device's unlock QR for the vault in [slot]. */
+    fun join(qr: String, slot: Slot): Outcome = exec(slot) { it.join(qr, slot) }
 
-    /** Host: show a QR (via onQr) and wait for a guest. Ask for biometrics BEFORE calling this. */
-    fun host(): Outcome = exec { it.host() }
+    /** Guest: answer a scanned code with the slot derived for the vault name in it. */
+    fun answer(scan: Scanned, slot: Slot): Outcome = when (scan.purpose) {
+        SessionPurpose.PAIR -> setup(scan.qr, slot)
+        SessionPurpose.UNLOCK -> join(scan.qr, slot)
+        else -> { slot.close(); Outcome.Failed("wrong code type") }
+    }
 
-    private fun exec(body: (Run) -> Outcome): Outcome {
+    /** Host: show a QR (via onQr) and wait for a guest. */
+    fun host(slot: Slot): Outcome = exec(slot) { it.host(slot) }
+
+    /** The slot stays open only with the unlocked vault that uses it. */
+    private fun exec(slot: Slot, body: (Run) -> Outcome): Outcome {
         val r = Run()
         synchronized(this) {
             check(run == null) { "already running" }
@@ -111,7 +133,7 @@ class Engine(
             r.fail(reason)
             Outcome.Failed(reason)
         } finally {
-            if (!keepOpen) r.closeAll()
+            if (!keepOpen) { r.closeAll(); slot.close() }
             run = null
         }
     }
@@ -127,8 +149,6 @@ class Engine(
 
     private inner class Run {
         val events = LinkedBlockingQueue<Any>()
-        /** Inner messages decrypted while waiting for a user decision. */
-        private val pending = ArrayDeque<JsonObject>()
         @Volatile private var conn: FrameConnection? = null
         @Volatile private var channel: Channel? = null
         @Volatile private var server: ServerSocket? = null
@@ -219,13 +239,12 @@ class Engine(
 
         /** Next inner message, in order. */
         fun next(): JsonObject {
-            pending.removeFirstOrNull()?.let { return it }
             while (true) {
                 when (val e = events.take()) {
                     is Channel.Frame -> channel!!.unwrap(e.frame)?.let { return it }
                     is Channel.Closed -> closed(e.error)
                     Cancel -> throw CancelledException()
-                    else -> {} // stale tap
+                    else -> {}
                 }
             }
         }
@@ -235,24 +254,12 @@ class Engine(
             throw if (isEof(e)) ProtocolException("connection closed") else e
         }
 
-        /** Wait for the user; messages that arrive meanwhile are kept in order. */
-        fun awaitDecision(): Boolean {
-            while (true) {
-                when (val e = events.take()) {
-                    is Decision -> return e.ok
-                    is Channel.Frame -> channel!!.unwrap(e.frame)?.let { pending.addLast(it) }
-                    is Channel.Closed -> closed(e.error)
-                    Cancel -> throw CancelledException()
-                }
-            }
-        }
-
         fun send(m: JsonObject) = channel!!.send(m)
 
         // ------------------------------------------------------------------ setup
 
-        fun setup(qr: String): Outcome {
-            if (store.load() != null) throw ProtocolException("already set up")
+        fun setup(qr: String, slot: Slot): Outcome {
+            if (slot.state != null) throw ProtocolException("already set up")
             val hub = open(qr, SessionPurpose.PAIR, null)
             val hubSession = hub.session
             // v2: nothing to confirm; a new vault is set up in private.
@@ -319,7 +326,8 @@ class Engine(
             Vault.fromBytes(vaultBytes).unlockChallenge() // parses and is usable
             pump(s) { s.done }
 
-            store.saveSetup(VaultState(me, roster, vaultBytes, VaultLog().toBytes()), keyShare.toBytes())
+            slot.save(VaultState(keyShare.toBytes(), roster, vaultBytes, VaultLog().toBytes()))
+            vaults.setMainIfNone(vaultBytes)
             conn?.close()
             return Outcome.SetupDone(me)
         }
@@ -422,13 +430,13 @@ class Engine(
 
         // ----------------------------------------------------------- unlock: guest
 
-        fun join(qr: String): Outcome {
-            val state = store.load() ?: throw ProtocolException("no vault")
+        fun join(qr: String, slot: Slot): Outcome {
+            val state = slot.state ?: throw ProtocolException("no vault")
             val offer = try { readOffer(qr) } catch (e: VultiException) { throw ProtocolException("not a Vulti code") }
             if (offer.purpose != SessionPurpose.UNLOCK) throw ProtocolException("not an unlock code")
             val peerId = state.idOf(offer.identity)
             if (peerId == null || peerId == state.deviceId) throw ProtocolException("unknown device")
-            listener.onFinding(roleName(peerId))
+            listener.onFinding(state.names[peerId] ?: roleName(peerId))
             val ch = open(qr, SessionPurpose.UNLOCK, state.others())
             if (!ch.session.peerIdentity().contentEquals(offer.identity)) throw ProtocolException("unknown device")
 
@@ -439,13 +447,9 @@ class Engine(
             if (!challenge.contentEquals(vault.unlockChallenge())) throw ProtocolException("challenge does not match this vault")
             val peerName = (request["name"] as? String)?.takeIf { it.isNotBlank() } ?: roleName(peerId)
 
-            listener.onAsk(peerName)
-            if (!awaitDecision()) {
-                send(mapOf("t" to "denied"))
-                conn?.close()
-                throw DeniedException()
-            }
-            val share = KeyShare.fromBytes(store.loadKeyShare())
+            // v3: the user approved this unlock right after the scan; no second question.
+            listener.onUnlocking(peerName)
+            val share = KeyShare.fromBytes(state.share)
             val mine = share.partialUnlock(challenge)
             send(mapOf("t" to "partial", "partial" to B64.encode(mine), "name" to myName))
 
@@ -453,13 +457,13 @@ class Engine(
             do { reply = next() } while (reply.type != "partial" && reply.type != "denied")
             if (reply.type == "denied") throw DeniedException()
             val unlocked = vault.unlock(share.publicShares(), listOf(mine, reply.bytes("partial")))
-            return finishUnlock(state, vault, unlocked, ch, peerName) {}
+            return finishUnlock(slot, peerId, vault, unlocked, ch, peerName) {}
         }
 
         // ------------------------------------------------------------ unlock: host
 
-        fun host(): Outcome {
-            val state = store.load() ?: throw ProtocolException("no vault")
+        fun host(slot: Slot): Outcome {
+            val state = slot.state ?: throw ProtocolException("no vault")
             val others = state.others()
             val initiator = SessionInitiator(SessionPurpose.UNLOCK, identity)
             val sid = hex(readOffer(initiator.qr()).sessionId)
@@ -500,7 +504,7 @@ class Engine(
                     }
                 }
             }
-            listener.onQr(initiator.qr())
+            listener.onQr(qrWithVault(initiator.qr(), slot.name))
 
             val accepted: Accepted
             while (true) {
@@ -526,20 +530,22 @@ class Engine(
             do { answer = next() } while (answer.type != "partial" && answer.type != "denied")
             if (answer.type == "denied") throw DeniedException()
             val peerName = (answer["name"] as? String)?.takeIf { it.isNotBlank() } ?: roleName(peerId)
-            val share = KeyShare.fromBytes(store.loadKeyShare())
+            val share = KeyShare.fromBytes(state.share)
             val mine = share.partialUnlock(challenge)
             // Verifies the guest's partial before ours leaves this device.
             val unlocked = vault.unlock(share.publicShares(), listOf(mine, answer.bytes("partial")))
             send(mapOf("t" to "partial", "partial" to B64.encode(mine)))
-            return finishUnlock(state, vault, unlocked, ch, peerName) { stopHosting() }
+            return finishUnlock(slot, peerId, vault, unlocked, ch, peerName) { stopHosting() }
         }
 
         private fun finishUnlock(
-            state: VaultState, vault: Vault, unlocked: UnlockedVault, ch: Channel, peerName: String, onEnd: () -> Unit,
+            slot: Slot, peerId: Int, vault: Vault, unlocked: UnlockedVault, ch: Channel, peerName: String, onEnd: () -> Unit,
         ): Outcome {
-            // Re-read the log: a locked save may have landed while the user was deciding.
-            val log = VaultLog.fromBytes((store.load() ?: state).log)
-            val session = VaultSession(vault, log, unlocked, store)
+            slot.setName(peerId, peerName)
+            val log = VaultLog.fromBytes(slot.state!!.log)
+            // Locked saves join the log before the first reconcile, which waits for the peer's delta.
+            vaults.importInbox(slot, log)
+            val session = VaultSession(vault, log, unlocked, slot)
             val link = Link(ch, events, peerName, session, config.pingMs, config.deadMs, onEnd)
             return Outcome.Unlocked(session, link)
         }

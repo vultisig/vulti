@@ -25,10 +25,15 @@ actor QuickTier {
         try s.toBytes().write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 
+    /// Removes the store (this device's main vault changed or went).
+    func erase() { try? FileManager.default.removeItem(at: url) }
+
     /// The Get flow: a fresh user check every time, then one lookup.
     /// Returns nil for something that is not a site.
     /// `rebuildFirst`: entries of an unlocked session whose store is
     /// stale; rebuilt under the same check before the lookup.
+    /// Exact site only: browsers and AutoFill use this, so a page only
+    /// ever gets the logins of its own site.
     func get(site: String, rebuildFirst: [Entry]? = nil) async throws -> [Credential]? {
         guard let host = Sites.lookupHost(site) else { return nil }
         let grant = try await auth.authenticate(reason: "Get \(host)")
@@ -37,15 +42,24 @@ actor QuickTier {
         return try load().get(key: key.provider(grant), host: host)
     }
 
-    /// The locked Add flow: one user check, then the login goes into this
-    /// device's quick store (so Get finds it here at once) and into the
-    /// vault log as a proposal.
-    func lockedAdd(_ entry: Entry, stored: StoredVault, store: VaultStore?) async throws {
-        try await lockedAdd(entry) { try VaultOps.lockedSave($0, stored, store: store) }
+    /// Get for what a person types on the home screen: "github" finds every
+    /// login whose site is named github, each with its site; "github.com"
+    /// is that site only. A fresh user check, then one lookup.
+    func find(site: String) async throws -> [FoundLogin]? {
+        guard let host = Sites.lookupHost(site) else { return nil }
+        let grant = try await auth.authenticate(reason: "Get \(host)")
+        defer { grant.invalidate() }
+        return try load().find(key: key.provider(grant), query: host)
     }
 
-    /// The same, with the proposal handed to `propose` (the AutoFill
-    /// extension queues it for the app).
+    /// The locked Add flow: one user check, then the login goes into this
+    /// device's quick store (so Get finds it here at once) and into the main
+    /// vault's inbox as a proposal. The same in the app and in the AutoFill
+    /// extension.
+    func lockedAdd(_ entry: Entry, main: SharedContainer) async throws {
+        try await lockedAdd(entry) { try main.addProposal($0) }
+    }
+
     func lockedAdd(_ entry: Entry, propose: @Sendable (Entry) throws -> Void) async throws {
         guard let host = Sites.lookupHost(entry.host) else { throw SiteError() }
         guard !entry.password.isEmpty else { throw SiteError() }
@@ -142,6 +156,18 @@ enum Sites {
             s = String(s[..<colon])
         }
         return s
+    }
+
+    /// True for a bare site name ("github"), false for a host or address.
+    static func isBareName(_ asked: String) -> Bool {
+        let c = clean(asked)
+        return !c.isEmpty && !c.contains(".") && !c.contains(":")
+    }
+
+    /// What Add is prefilled with after "None found": a bare name gets
+    /// ".com", to be corrected in the form.
+    static func fullSite(_ asked: String) -> String {
+        isBareName(asked) ? clean(asked) + ".com" : asked
     }
 
     /// The quick-tier lookup key, or nil if `input` is not a site.

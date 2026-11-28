@@ -1,10 +1,13 @@
 // Desktop JVM test of the phone protocol engine (com.vulti.engine) over real
-// loopback TCP, against docs/APP-PROTOCOL.md v2:
+// loopback TCP, against docs/APP-PROTOCOL.md v3:
 //  - setup: two engines pair with a test Mac written from the document;
-//  - unlock as guest of the test Mac (a v2 host, also written from the doc);
+//  - unlock as guest of the test Mac (a v3 host, also written from the doc):
+//    the QR carries the vault name and the guest is approved once, at the scan;
 //  - unlock with one engine hosting and the other as guest;
 //  - live sync over the link in both directions, ping, bye, dropped and
 //    silent connections, denied, unknown devices;
+//  - vaults on a device: slots found by name only, decoys, a second vault,
+//    delete, the main vault with its inbox of locked saves, legacy migration;
 //  - quick tier (Get, locked Add, rebuild), pending saves, list sort/search.
 // Software P-256 keys stand in for AndroidKeyStore.
 //
@@ -75,16 +78,34 @@ class WindowKey(private val windowMs: Long) : DeviceKeyProvider {
     }
 }
 
-class MemoryStore : VaultStore {
-    @Volatile var state: VaultState? = null
-    @Volatile var share: ByteArray? = null
+/** The phone's files, in memory. Like the real ones it holds only opaque blobs by tag. */
+class MemoryStore : DeviceStore {
+    private var slots: MutableMap<String, ByteArray>? = null
+    @Volatile var main: ByteArray? = null
     @Volatile var quick: ByteArray? = null
-    override fun load() = state
-    override fun loadKeyShare() = share!!
-    override fun saveSetup(state: VaultState, keyShare: ByteArray) { this.state = state; share = keyShare }
-    @Synchronized override fun saveLog(log: ByteArray) { state = state!!.let { VaultState(it.deviceId, it.roster, it.vault, log) } }
+    @Volatile var quickWrites = 0
+    private val items = LinkedHashMap<String, ByteArray>()
+    @Volatile var legacy: LegacyVault? = null
+    private var next = 0
+
+    val slotCount: Int @Synchronized get() = slots?.size ?: 0
+    val inboxCount: Int @Synchronized get() = items.size
+
+    @Synchronized override fun hasSlots() = slots != null
+    @Synchronized override fun createSlots(files: Map<String, ByteArray>) { if (slots == null) slots = files.toMutableMap() }
+    @Synchronized override fun readSlot(tag: String) = slots!![tag]
+    @Synchronized override fun writeSlot(tag: String, blob: ByteArray) { slots!![tag] = blob }
+    @Synchronized override fun deleteSlot(tag: String) { slots!!.remove(tag) }
+    override fun loadMain() = main
+    override fun saveMain(vault: ByteArray?) { main = vault }
     override fun loadQuick() = quick
-    override fun saveQuick(bytes: ByteArray) { quick = bytes }
+    @Synchronized override fun saveQuick(bytes: ByteArray?) { quick = bytes; quickWrites++ }
+    @Synchronized override fun inbox(): Map<String, ByteArray> = items.toMap()
+    @Synchronized override fun addInbox(item: ByteArray) { items["item${next++}"] = item }
+    @Synchronized override fun removeInbox(id: String) { items.remove(id) }
+    override fun legacyVault() = legacy?.vault
+    override fun loadLegacy() = legacy
+    override fun deleteLegacy() { legacy = null }
 }
 
 var failures = 0
@@ -133,27 +154,48 @@ val fast = EngineConfig(helloTimeoutMs = 5_000, pingMs = 300, deadMs = 1_200, bi
 class Device(val name: String, net: LocalNet) {
     val identity = SoftwareIdentity()
     val store = MemoryStore()
-    @Volatile var asked: String? = null
-    @Volatile var approve = true
+    /** The host's name from "Unlocking with <name>". */
+    @Volatile var unlockingWith: String? = null
+    @Volatile var finding: String? = null
     @Volatile var qr: String? = null
     val qrs = LinkedBlockingQueue<String>()
     val stages = mutableListOf<Stage>()
     var engine: Engine
     val key = WindowKey(windowMs = 2_000)
-    val quick = QuickTier(store, key, authWindowMs = 2_000)
+    val vaults = Vaults(store, key)
+    val quick = QuickTier(vaults, key, authWindowMs = 2_000)
     var vault: VaultSession? = null
     var link: Link? = null
+    /** How many times the user was asked for biometrics. */
+    @Volatile var approvals = 0
 
     init {
-        engine = Engine(identity, store, net.finder, net.advertiser(), name, object : EngineListener {
+        vaults.ensureSlots() // the app does this when it starts
+        engine = Engine(identity, vaults, net.finder, net.advertiser(), name, object : EngineListener {
             override fun onStage(stage: Stage) { synchronized(stages) { stages.add(stage) } }
-            override fun onAsk(peerName: String) {
-                asked = peerName
-                if (approve) biometrics() // the app approves only after BiometricPrompt succeeds
-                engine.decide(approve)
-            }
+            override fun onFinding(device: String) { finding = device }
+            override fun onUnlocking(peerName: String) { unlockingWith = peerName }
             override fun onQr(qr: String) { this@Device.qr = qr; qrs.put(qr) }
         }, fast)
+    }
+
+    /** What the app does with a scanned code: one approval, the slot for the name in the QR, then answer. */
+    fun scan(text: String) = async {
+        val s = readScan(text)
+        biometrics()
+        it.answer(s, vaults.slot(s.vaultName))
+    }
+
+    /** What the app does for Unlock: the typed name, one approval, then host the QR. */
+    fun host(vaultName: String) = async {
+        biometrics()
+        it.host(vaults.slot(vaultName))
+    }
+
+    /** This phone's stored state of the vault with that name (costs an approval), or null. */
+    fun stored(vaultName: String): VaultState? {
+        biometrics()
+        return vaults.slot(vaultName).let { s -> s.state.also { s.close() } }
     }
 
     fun async(body: (Engine) -> Outcome): LinkedBlockingQueue<Outcome> {
@@ -168,7 +210,7 @@ class Device(val name: String, net: LocalNet) {
         vault = u.vault
         link = u.link
         u.vault.listeners.add(object : VaultSession.Listener {
-            override fun onContents(contents: VaultContents) { quick.noteEntries(contents.entries); quick.rebuildIfApproved() }
+            override fun onContents(contents: VaultContents) { quick.noteEntries(u.vault.vaultBytes, contents.entries); quick.rebuildIfApproved() }
         })
         u.link.start()
         return true
@@ -185,7 +227,7 @@ class Device(val name: String, net: LocalNet) {
     fun entry(id: String) = vault?.entry(id)
 
     /** The user passes biometrics. */
-    fun biometrics() { key.authenticate(); quick.approved() }
+    fun biometrics() { approvals++; key.authenticate(); quick.approved() }
 }
 
 // --------------------------------------------------------------- test Mac
@@ -197,7 +239,7 @@ class HubPeer(val conn: FrameConnection, val session: SecureSession) {
     }
 }
 
-/** Device 1, written from the protocol document (v2). */
+/** Device 1, written from the protocol document (v3). */
 class TestHub(val name: String = "Test Mac") {
     val identity = SoftwareIdentity()
     private val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
@@ -216,11 +258,12 @@ class TestHub(val name: String = "Test Mac") {
         }
     }
 
-    fun offer(purpose: SessionPurpose, allowedPeers: List<ByteArray>?): String {
+    /** What the Mac shows: the offer plus the vault's name. */
+    fun offer(purpose: SessionPurpose, allowedPeers: List<ByteArray>?, vaultName: String = "main"): String {
         val i = SessionInitiator(purpose, identity)
         allowed = allowedPeers
         initiator = i
-        return i.qr()
+        return qrWithVault(i.qr(), vaultName)
     }
 
     private fun serve(conn: FrameConnection) {
@@ -429,12 +472,23 @@ fun login(host: String, user: String, pw: String, quick: Boolean = true, at: Lon
 fun same(a: List<Entry>, b: List<Entry>) = a.sortedBy { it.id } == b.sortedBy { it.id }
 
 /** Host on [host], guest [guest]; returns both outcomes. */
-fun hostAndJoin(host: Device, guest: Device): Pair<Outcome, Outcome> {
+fun hostAndJoin(host: Device, guest: Device, vaultName: String = "main"): Pair<Outcome, Outcome> {
     host.qrs.clear()
-    val h = host.async { it.host() }
+    val h = host.host(vaultName)
     val qr = host.qrs.next()
-    val g = guest.async { it.join(qr) }
+    val g = guest.scan(qr)
     return h.next() to g.next()
+}
+
+/** Two phones set up a vault with [hub] as the Mac. */
+fun setupVault(hub: TestHub, a: Device, b: Device, vaultName: String): Pair<Outcome, Outcome> {
+    val setupId = ByteArray(16).also { SecureRandom().nextBytes(it) }
+    val outA = a.scan(hub.offer(SessionPurpose.PAIR, null, vaultName))
+    val pA = hub.pairOne(2, setupId)
+    val outB = b.scan(hub.offer(SessionPurpose.PAIR, null, vaultName))
+    val pB = hub.pairOne(3, setupId)
+    hub.runSetup(pA, pB, setupId)
+    return outA.next() to outB.next()
 }
 
 // ------------------------------------------------------------------ main
@@ -488,32 +542,43 @@ fun runAll() {
     net.fixed += HubCandidate(hub.name, hub.address)
     val a = Device("Pixel A", net)
     val b = Device("Pixel B", net)
-    val setupId = ByteArray(16).also { SecureRandom().nextBytes(it) }
+
+    // ---- a phone with no vault ----
+    val decoysA = a.store.slotCount
+    val decoysB = b.store.slotCount
+    check(decoysA in 5..11 && decoysB in 5..11, "new phone: the slots start with 5 to 11 decoys ($decoysA, $decoysB)")
+    check(!a.vaults.hasMain() && a.store.quick == null, "new phone: no main vault, so nothing for Get and Add")
+    check(a.scan(hub.offer(SessionPurpose.UNLOCK, null)).next() == Outcome.Failed("no vault") && hub.opened.isEmpty(),
+        "new phone: an unlock code for a vault it does not have is refused before connecting")
+    a.biometrics()
+    check(a.quick.lookup("bank.com").isEmpty() && throws<ProtocolException> { a.quick.saveLocked("bank.com", "u", "p") } && a.store.inboxCount == 0,
+        "new phone: Get finds nothing and a locked save is refused without a main vault")
 
     // ---- setup (Mac hosts; phones are guests) ----
-    val qr1 = hub.offer(SessionPurpose.PAIR, null)
-    val outA = a.async { it.setup(qr1) }
-    val pA = hub.pairOne(2, setupId)
-    val qr2 = hub.offer(SessionPurpose.PAIR, null)
-    val outB = b.async { it.setup(qr2) }
-    val pB = hub.pairOne(3, setupId)
-    hub.runSetup(pA, pB, setupId)
-    val resA = outA.next()
-    val resB = outB.next()
+    val (resA, resB) = setupVault(hub, a, b, "main")
     check(resA == Outcome.SetupDone(2) && resB == Outcome.SetupDone(3), "setup: phones become devices 2 and 3 ($resA, $resB)")
     check(a.stages.firstOrNull() == Stage.WAITING_FOR_OTHER_PHONE && b.stages.first() == Stage.CREATING_VAULT,
         "setup: first phone is told to wait for the other phone, second goes straight to creating")
-    check(KeyShare.fromBytes(a.store.share!!).vaultPublicKey().contentEquals(hub.share.vaultPublicKey()) &&
-        a.store.state!!.roster.getValue(3).contentEquals(b.identity.publicKey()) &&
-        b.store.state!!.vault.contentEquals(hub.vault.toBytes()), "setup: shares, roster and vault stored")
+    val mainA = a.stored("Main ")
+    val mainB = b.stored("main")
+    check(mainA != null && mainB != null && mainA.deviceId == 2 &&
+        KeyShare.fromBytes(mainA.share).vaultPublicKey().contentEquals(hub.share.vaultPublicKey()) &&
+        mainA.roster.getValue(3).contentEquals(b.identity.publicKey()) &&
+        mainB.vault.contentEquals(hub.vault.toBytes()), "setup: share, roster and vault are in the slot for the QR's name")
+    check(a.store.slotCount == decoysA + 1 && b.store.slotCount == decoysB + 1, "setup: one more slot among the decoys")
+    check(a.vaults.isMain(hub.vault.toBytes()) && b.vaults.isMain(hub.vault.toBytes()), "setup: the first vault on a phone becomes its main vault")
+    check(a.stored("mian") == null && a.stored("main2") == null, "a wrong name finds nothing")
+    check(a.scan(hub.offer(SessionPurpose.PAIR, null)).next() == Outcome.Failed("already set up") && hub.opened.isEmpty(),
+        "setup: a pair code for a name this phone already has is refused before connecting")
 
     // Mac has one login before any unlock.
     val bank = login("bank.com", "alice", "hunter2", at = nowSeconds() - 100)
     synchronized(hub.logLock) { hub.log.add(hub.unlocked.sealEntry(hub.vault, bank)) }
 
-    // ---- phone B as guest of the v2 Mac ----
+    // ---- phone B as guest of the v3 Mac ----
     val unlockQr = hub.offer(SessionPurpose.UNLOCK, hub.others())
-    val outU = b.async { it.join(unlockQr) }
+    val approvalsBefore = b.approvals
+    val outU = b.scan(unlockQr)
     val pU = hub.opened.next()
     check(pU.session.peerIdentity().contentEquals(hub.roster.getValue(3)), "guest: session authenticates device 3 against the pinned roster")
     val challenge = hub.vault.unlockChallenge()
@@ -524,7 +589,8 @@ fun runAll() {
     check(hubUnlocked.openEntry(hub.unlocked.sealEntry(hub.vault, bank)).password == "hunter2", "guest: Mac unlocks with the phone's partial")
     pU.send(mapOf("t" to "partial", "partial" to B64.encode(hub.share.partialUnlock(challenge))))
     val resU = outU.next()
-    check(resU is Outcome.Unlocked && b.asked == hub.name, "guest: phone is unlocked too, after asking \"Unlock with ${b.asked}?\" ($resU)")
+    check(resU is Outcome.Unlocked && b.unlockingWith == hub.name, "guest: phone is unlocked too, showing \"Unlocking with ${b.unlockingWith}\" ($resU)")
+    check(b.approvals - approvalsBefore == 1, "guest: one approval, right after the scan, and no second question")
     b.adopt(resU)
     val hubLink = hub.HubLink(pU)
     check(eventually { same(b.entries(), hub.entries()) && b.entries().any { it.password == "hunter2" } },
@@ -550,30 +616,36 @@ fun runAll() {
     b.vault!!.add("late.example", "x", "y", "")
     check(b.entries().any { it.host == "late.example" }, "not linked: phone still saves while unlocked")
     b.lock()
+    check(b.stored("main")?.names?.get(1) == hub.name, "the Mac's device name is remembered in the vault's blob")
 
     // ---- wrong challenge from the Mac ----
-    b.asked = null
+    b.unlockingWith = null
     val qrBad = hub.offer(SessionPurpose.UNLOCK, hub.others())
-    val outBad = b.async { it.join(qrBad) }
+    val outBad = b.scan(qrBad)
     val pBad = hub.opened.next()
     pBad.send(mapOf("t" to "unlock_request", "challenge" to B64.encode(hub.identity.publicKey()), "name" to hub.name))
     val err = hub.expect(pBad, "error")
-    check(outBad.next() is Outcome.Failed && b.asked == null, "guest: a challenge that is not this vault's is refused before asking (${err["reason"]})")
+    check(outBad.next() is Outcome.Failed && b.unlockingWith == null && b.finding == hub.name,
+        "guest: a challenge that is not this vault's is refused, no partial sent (${err["reason"]})")
     pBad.conn.close()
 
-    // ---- the guest denies the Mac ----
-    b.approve = false
+    // ---- the Mac denies after the guest's partial ----
     val qrDeny = hub.offer(SessionPurpose.UNLOCK, hub.others())
-    val outD = b.async { it.join(qrDeny) }
+    val outD = b.scan(qrDeny)
     val pD = hub.opened.next()
     pD.send(mapOf("t" to "unlock_request", "challenge" to B64.encode(challenge), "name" to hub.name))
-    hub.expect(pD, "denied")
-    check(outD.next() == Outcome.Denied, "guest: denied sends {\"t\":\"denied\"} and no partial")
-    b.approve = true
+    hub.expect(pD, "partial")
+    pD.send(mapOf("t" to "denied"))
+    check(outD.next() == Outcome.Denied, "guest: a host that answers denied ends the unlock as Denied")
+    pD.conn.close()
 
-    // ---- unknown device QR ----
+    // ---- unknown device QR, and codes that are not Vulti's ----
     val stranger = SessionInitiator(SessionPurpose.UNLOCK, SoftwareIdentity())
-    check(b.engine.join(stranger.qr()) == Outcome.Failed("unknown device"), "guest: QR from a device outside the roster is refused")
+    check(b.scan(qrWithVault(stranger.qr(), "main")).next() == Outcome.Failed("unknown device"), "guest: QR from a device outside the roster is refused")
+    check(throws<ProtocolException> { readScan("https://example.com") }, "scan: a code that is not Vulti's is refused before any approval")
+    val named = readScan(qrWithVault(stranger.qr(), "  Family  Vault "))
+    check(named.vaultName == "family vault" && named.purpose == SessionPurpose.UNLOCK && named.qr == stranger.qr(),
+        "scan: the QR gives the offer, its purpose and the normalised vault name")
 
     // ---- quick tier while locked (phone A) ----
     a.biometrics()
@@ -587,20 +659,22 @@ fun runAll() {
     check(a.quick.lookup("nothing.example").isEmpty(), "Get for an unknown site: None found")
     a.biometrics()
     a.quick.saveLocked("bank.com", "alice", "locked-pw") // would change the Mac's entry: becomes a pending save
-    check(VaultLog.fromBytes(a.store.state!!.log).count() == 2uL, "both locked Adds went into the vault log as records")
+    check(a.store.inboxCount == 2 && VaultLog.fromBytes(a.stored("main")!!.log).count() == 0uL,
+        "both locked Adds are in the inbox; the vault's blob is untouched while locked")
 
     // ---- engine as host (A) with engine as guest (B) ----
-    a.biometrics() // a phone host asks for biometrics before showing the QR
-    val (hA, gB) = hostAndJoin(a, b)
+    val (hA, gB) = hostAndJoin(a, b) // a phone host asks for biometrics before showing the QR
+    check(splitQr(a.qr!!).vaultName == "main", "phone host: the QR it shows carries the vault name")
     check(hA is Outcome.Unlocked && gB is Outcome.Unlocked, "phone host + phone guest: both unlocked ($hA / $gB)")
     a.adopt(hA); b.adopt(gB)
     check(a.link!!.peerName == "Pixel B" && b.link!!.peerName == "Pixel A", "both show Linked to the other's name")
     check(eventually { same(a.entries(), b.entries()) && a.entries().any { it.host == "late.example" } && a.entries().any { it.host == "shop.example" } },
         "both end with identical entries (A got B's, the locked shop.example save was accepted)")
+    check(a.store.inboxCount == 0, "unlock moved the locked saves from the inbox into the main vault's log")
     check(eventually { a.vault!!.contents.pending.size == 1 }, "the locked bank.com change is a pending save on the host")
     val pending = a.vault!!.contents.pending.firstOrNull()
     check(pending?.host == "bank.com" && pending.username == "alice", "pending save shows site and username")
-    check(eventually { !a.quick.isDirty } && a.quick.rebuilds >= 1, "host rebuilt its quick store under the approval it gave for Show code")
+    check(eventually { !a.quick.isDirty } && a.quick.rebuilds >= 1, "host rebuilt its quick store under the approval it gave for Unlock")
     if (pending != null) a.vault!!.resolve(pending, SaveResolution.Update(updateTarget(pending.matches)!!))
     check(eventually { b.entries().any { it.id == bank.id && it.password == "locked-pw" } } && a.vault!!.contents.pending.isEmpty(),
         "Update on the host changes the password and reaches the guest")
@@ -613,7 +687,7 @@ fun runAll() {
     check(eventually { same(a.entries(), b.entries()) }, "lists identical after edits on both sides")
     check(a.entries().first { it.id == bank.id }.createdAt == bank.createdAt, "edits keep createdAt")
     // The guest's quick store follows its list (B approved just before; A's window may be over).
-    b.biometrics(); b.quick.noteEntries(b.entries()); b.quick.rebuildIfApproved()
+    b.biometrics(); b.quick.noteEntries(b.vault!!.vaultBytes, b.entries()); b.quick.rebuildIfApproved()
     b.biometrics()
     check(b.quick.lookup("bank.com").map { it.password } == listOf("locked-pw"), "guest's rebuilt quick store has the updated password")
     b.biometrics()
@@ -637,18 +711,28 @@ fun runAll() {
     // ---- silent connection (no frames at all) ----
     check(dropTest(b, a, net, freeze = true), "silent connection: both sides time out to Not linked, both stay unlocked")
 
-    // ---- host denied by the guest ----
-    b.approve = false
-    a.biometrics()
-    val (hD, gD) = hostAndJoin(a, b)
-    check(hD == Outcome.Denied && gD == Outcome.Denied, "phone host: guest denies -> both Denied ($hD / $gD)")
+    // ---- host denied by a guest (the Mac's app never scans; a v3 guest written from the doc) ----
+    a.qrs.clear()
+    val hDq = a.host("main")
+    val denyQr = splitQr(a.qrs.next()).qr
+    run {
+        val c = FrameConnection.connect(net.advertised.getValue("Pixel A"))
+        val responder = SessionResponder(denyQr, hub.identity, listOf(hub.roster.getValue(2)))
+        c.send(mapOf("t" to "hello", "sid" to hex(readOffer(denyQr).sessionId), "response" to B64.encode(responder.response())))
+        val session = responder.complete(c.receive().bytes("finish"))
+        val request = Json.parseObject(String(session.open(c.receive().bytes("c"))))
+        check(request.type == "unlock_request" && request["name"] == "Pixel A", "phone host: sends unlock_request with its name")
+        c.send(mapOf("t" to "s", "c" to B64.encode(session.seal(Json.write(mapOf("t" to "denied")).toByteArray()))))
+        val hD = hDq.next()
+        check(hD == Outcome.Denied, "phone host: a guest's denied is still accepted ($hD)")
+        c.close()
+    }
     check(eventually { net.advertised.isEmpty() }, "host stopped advertising after a denied unlock")
-    b.approve = true
 
     // ---- unknown device connects to a phone host ----
     a.qrs.clear()
-    val hU = a.async { it.host() }
-    val hostQr = a.qrs.next()
+    val hU = a.host("main")
+    val hostQr = splitQr(a.qrs.next()).qr
     val strangerReply = run {
         val addr = net.advertised.getValue("Pixel A")
         val c = FrameConnection.connect(addr)
@@ -661,7 +745,7 @@ fun runAll() {
 
     // ---- wrong session id at a phone host; host cancel ----
     a.qrs.clear()
-    val hC = a.async { it.host() }
+    val hC = a.host("main")
     a.qrs.next()
     val wrong = FrameConnection.connect(net.advertised.getValue("Pixel A"))
     wrong.send(mapOf("t" to "hello", "sid" to "00", "response" to ""))
@@ -672,7 +756,7 @@ fun runAll() {
 
     // ---- device A unlocks as guest of the Mac too ----
     val qrA = hub.offer(SessionPurpose.UNLOCK, hub.others())
-    val outA2 = a.async { it.join(qrA) }
+    val outA2 = a.scan(qrA)
     val pA2 = hub.opened.next()
     pA2.send(mapOf("t" to "unlock_request", "challenge" to B64.encode(challenge), "name" to hub.name))
     hub.expect(pA2, "partial")
@@ -684,17 +768,113 @@ fun runAll() {
     a.link!!.bye()
     check(eventually { hubLink2.ended == "bye" }, "phone lock sends bye to the Mac")
     a.lock()
+
+    vaultsTest(net, a, b, bank.id)
+}
+
+/** A second vault on the same phones, the main vault's privileges, delete, and a vault from before slots. */
+fun vaultsTest(net: LocalNet, a: Device, b: Device, bankId: String) {
+    val slotsA = a.store.slotCount
+    val slotsB = b.store.slotCount
+    val mainBytes = a.stored("main")!!.vault
+
+    // ---- a second vault, with another Mac ----
+    val hub2 = TestHub("Work Mac")
+    net.fixed += HubCandidate(hub2.name, hub2.address)
+    val (wA, wB) = setupVault(hub2, a, b, "Work")
+    check(wA == Outcome.SetupDone(2) && wB == Outcome.SetupDone(3), "second vault: set up next to the first ($wA, $wB)")
+    val workA = a.stored("work")
+    check(workA != null && workA.vault.contentEquals(hub2.vault.toBytes()) && !workA.vault.contentEquals(mainBytes) &&
+        a.stored("main")!!.vault.contentEquals(mainBytes), "second vault: each name opens its own vault")
+    check(a.store.slotCount == slotsA + 1 && b.store.slotCount == slotsB + 1, "second vault: one more slot")
+    check(a.vaults.isMain(mainBytes) && !a.vaults.isMain(hub2.vault.toBytes()), "second vault: the first one stays the main vault")
+
+    // A locked save while two vaults exist goes to the main vault only.
+    b.biometrics()
+    b.quick.saveLocked("locked.example", "lee", "l0cked")
+    check(b.store.inboxCount == 1, "locked save with two vaults: one inbox item")
+
+    // ---- unlock the vault that is not main ----
+    val quickA = a.store.quick
+    val writesA = a.store.quickWrites
+    val writesB = b.store.quickWrites
+    val rebuildsA = a.quick.rebuilds
+    val (hW, gW) = hostAndJoin(a, b, "work")
+    check(a.adopt(hW) && b.adopt(gW), "second vault: unlocks by its name between the two phones ($hW / $gW)")
+    val memo = a.vault!!.add("work.example", "amy", "w0rk", "")
+    check(eventually { b.entry(memo.id)?.password == "w0rk" } && same(a.entries(), b.entries()) && a.entries().none { it.id == bankId },
+        "second vault: syncs its own entries and has none of the main vault's")
+    check(b.store.inboxCount == 1 && b.entries().none { it.host == "locked.example" }, "the main vault's locked save stays in the inbox while another vault is unlocked")
+    a.biometrics(); a.quick.rebuildIfApproved()
+    check(!a.quick.isDirty && a.quick.rebuilds == rebuildsA && a.store.quickWrites == writesA && a.store.quick === quickA &&
+        b.store.quickWrites == writesB, "a vault that is not main never touches the quick store")
+    a.biometrics()
+    check(a.quick.lookup("work.example").isEmpty(), "Get does not see a vault that is not main")
+    a.biometrics()
+    check(a.quick.lookup("bank.com").map { it.password } == listOf("locked-pw"), "Get still answers from the main vault while another is unlocked")
+
+    // ---- Settings: Use for Get and Add ----
+    a.biometrics()
+    a.vaults.setMain(a.vault!!.vaultBytes); a.quick.locked()
+    a.quick.noteEntries(a.vault!!.vaultBytes, a.entries())
+    check(a.quick.rebuildIfApproved(), "Use for Get and Add on: the quick store is rebuilt from this vault")
+    a.biometrics()
+    val nowWork = a.quick.lookup("work.example").map { it.password } == listOf("w0rk")
+    a.biometrics()
+    check(nowWork && a.quick.lookup("bank.com").isEmpty(), "Use for Get and Add on: Get answers from the new main vault only")
+    a.vaults.clearMain(); a.quick.locked()
+    a.quick.noteEntries(a.vault!!.vaultBytes, a.entries())
+    check(!a.vaults.hasMain() && a.store.quick == null && !a.quick.isDirty, "Use for Get and Add off: no main vault and no quick store")
+    a.vaults.setMain(mainBytes)
+    a.lock(); b.lock()
+
+    // ---- the locked save joins the main vault at its next unlock ----
+    val (hM, gM) = hostAndJoin(b, a)
+    check(b.adopt(hM) && a.adopt(gM), "main vault unlocks again ($hM / $gM)")
+    check(eventually { a.entries().any { it.host == "locked.example" && it.password == "l0cked" } } && b.store.inboxCount == 0,
+        "the locked save joined the main vault at unlock and left the inbox")
+    check(eventually { !a.quick.isDirty && a.quick.rebuilds > rebuildsA + 1 }, "main again: its unlock rebuilds the quick store")
+    a.lock(); b.lock()
+
+    // ---- delete vault ----
+    b.biometrics()
+    b.vaults.delete(b.vaults.slot("work"))
+    check(b.store.slotCount == slotsB + 1, "delete: a decoy takes the deleted vault's place, the slot count stays")
+    check(b.stored("work") == null && b.stored("main") != null && b.vaults.isMain(mainBytes) && b.store.quick != null,
+        "delete: only that vault is gone; the main vault and its quick store stay")
+    b.biometrics()
+    b.quick.saveLocked("gone.example", "x", "y")
+    b.biometrics()
+    b.vaults.delete(b.vaults.slot("main"))
+    check(!b.vaults.hasMain() && b.store.quick == null && b.store.inboxCount == 0 && b.store.slotCount == slotsB + 1,
+        "delete the main vault: its marker, quick store and inbox go too; the slot count stays")
+    check(a.stored("work") != null && a.stored("main") != null, "delete on one phone leaves the other phone's vaults")
+
+    // ---- a vault stored before slots existed ----
+    val old = Device("Old Pixel", net)
+    val st = a.stored("main")!!
+    old.store.legacy = LegacyVault(st.share, st.roster, st.vault, st.log)
+    old.store.quick = a.store.quick
+    check(old.vaults.isMain(st.vault) && old.store.main == null, "legacy: the old single vault serves Get and Add before it is migrated")
+    val before = old.store.slotCount
+    old.biometrics()
+    old.vaults.migrateLegacy()
+    val moved = old.stored("main")
+    check(moved != null && moved.vault.contentEquals(st.vault) && moved.share.contentEquals(st.share) && old.store.legacy == null &&
+        old.store.slotCount == before + 1, "legacy: the first approval moves it into the slot for \"main\" and removes the old files")
+    check(old.vaults.isMain(st.vault) && old.store.main != null && old.store.quick === a.store.quick, "legacy: it is the main vault and keeps its quick store")
+    old.vaults.migrateLegacy()
+    check(old.store.slotCount == before + 1, "legacy: nothing more to migrate afterwards")
 }
 
 /** Unlock [host]/[guest] through a proxy, then break the connection. */
 fun dropTest(host: Device, guest: Device, net: LocalNet, freeze: Boolean): Boolean {
-    host.biometrics()
     host.qrs.clear()
-    val h = host.async { it.host() }
+    val h = host.host("main")
     val qr = host.qrs.next()
     val proxy = Proxy(net.advertised.getValue(host.name))
     net.rewrite[host.name] = proxy.address
-    val g = guest.async { it.join(qr) }
+    val g = guest.scan(qr)
     val ok = host.adopt(h.next()) && guest.adopt(g.next())
     net.rewrite.remove(host.name)
     if (!ok) return false

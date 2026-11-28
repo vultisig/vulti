@@ -110,6 +110,14 @@ pub struct Credential {
     pub password: String,
 }
 
+/// One result of `QuickStore.find`: a login and the site it is for.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct FoundLogin {
+    pub site: String,
+    pub username: String,
+    pub password: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct Entry {
     /// Random unique id, stable across edits. Used to merge on sync.
@@ -651,12 +659,26 @@ impl QuickStore {
         Ok(found.into_iter().map(|c| Credential { username: c.username, password: c.password }).collect())
     }
 
+    /// For what a person types on the locked home screen: a host
+    /// (`github.com`) behaves like `get`; a bare name (`github`) returns every
+    /// login whose site has that name. One approval. Browsers and autofill
+    /// must use `get`.
+    pub fn find(&self, key: Arc<dyn DeviceKeyProvider>, query: String) -> Result<Vec<FoundLogin>> {
+        let snapshot = self.lock().clone();
+        let found = snapshot.find(&Adapter(key.as_ref()), &query)?;
+        Ok(found
+            .into_iter()
+            .map(|c| FoundLogin { site: c.site, username: c.username, password: c.password })
+            .collect())
+    }
+
     /// Replace all logins for this host; an empty list removes it. One approval.
     pub fn put(&self, key: Arc<dyn DeviceKeyProvider>, host: String, credentials: Vec<Credential>) -> Result<()> {
         Ok(self.lock().put(&Adapter(key.as_ref()), &host, &creds_in(credentials), &mut OsRng)?)
     }
 
-    /// Add a login, or update the password if the username exists. One approval.
+    /// Add a login, or update the password if the username exists. Two key
+    /// operations (host slot and name slot) under one approval.
     pub fn upsert(&self, key: Arc<dyn DeviceKeyProvider>, host: String, credential: Credential) -> Result<()> {
         let cred = vault::Credential { username: credential.username, password: credential.password };
         Ok(self.lock().upsert(&Adapter(key.as_ref()), &host, cred, &mut OsRng)?)
@@ -901,4 +923,93 @@ pub fn roster_fingerprint(devices: HashMap<u8, Vec<u8>>, vault_public_key: Vec<u
         .collect::<Result<BTreeMap<_, _>>>()?;
     let vault = PublicKey::from_sec1_bytes(&vault_public_key).map_err(|_| bad("bad vault key"))?;
     Ok(pairing::Roster { devices }.fingerprint(&vault))
+}
+
+// ---------------------------------------------------------------------------
+// Blind vault slots: several vaults on one device, none of them listed.
+
+/// The handle to one vault's storage on this device, found by the vault's
+/// name. The device keeps no list of vaults and no names: each vault's state
+/// (key share, roster, vault, log) is one blob stored under `tag()`, and
+/// both the tag and the blob's key come from this device's hardware key and
+/// the name. Deriving a slot is one key operation, so one user approval.
+///
+/// Keep the object only while that vault is being set up or is unlocked (it
+/// is how the log is saved again), and drop it on lock.
+#[derive(uniffi::Object)]
+pub struct VaultSlot(vulti_core::vaults::VaultSlot);
+
+#[uniffi::export]
+impl VaultSlot {
+    /// `name` is what the user typed; it is normalised here.
+    #[uniffi::constructor]
+    pub fn derive(key: Arc<dyn DeviceKeyProvider>, name: String) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self(vulti_core::vaults::VaultSlot::derive(&Adapter(key.as_ref()), &name)?)))
+    }
+
+    /// The storage key for the blob: 64 lowercase hex characters (usable as
+    /// a file name). If nothing is stored under it, there is no vault with
+    /// this name on this device.
+    pub fn tag(&self) -> String {
+        self.0.tag().to_owned()
+    }
+
+    /// Encrypt this vault's state for storage under `tag()`.
+    pub fn seal(&self, plaintext: Vec<u8>) -> Result<Vec<u8>> {
+        Ok(self.0.seal(&plaintext, &mut OsRng)?)
+    }
+
+    /// Decrypt what `seal` produced.
+    pub fn open(&self, blob: Vec<u8>) -> Result<Vec<u8>> {
+        Ok(self.0.open(&blob)?)
+    }
+}
+
+/// A slot that belongs to no vault. Store `blob` under `tag` like a real one.
+#[derive(uniffi::Record)]
+pub struct DecoySlot {
+    pub tag: String,
+    pub blob: Vec<u8>,
+}
+
+/// Random filler that cannot be told from a real slot. Write some when the
+/// storage is first created, and one whenever a real slot is deleted, so the
+/// number of slots does not give the number of vaults.
+#[uniffi::export]
+pub fn decoy_vault_slot() -> DecoySlot {
+    let (tag, blob) = vulti_core::vaults::decoy(&mut OsRng);
+    DecoySlot { tag, blob }
+}
+
+/// A typed vault name as it is hashed and shown: trimmed, lowercase, single
+/// spaces, at most 64 characters. Fails for an empty or unusable name.
+#[uniffi::export]
+pub fn normalize_vault_name(name: String) -> Result<String> {
+    Ok(vulti_core::vaults::normalize_vault_name(&name)?)
+}
+
+/// The name offered when a vault is created ("main").
+#[uniffi::export]
+pub fn default_vault_name() -> String {
+    vulti_core::vaults::DEFAULT_NAME.to_owned()
+}
+
+/// What to show as a QR: `SessionInitiator.qr()` plus the vault's name.
+#[uniffi::export]
+pub fn qr_with_vault(qr: String, vault_name: String) -> Result<String> {
+    Ok(vulti_core::vaults::qr_with_vault(&qr, &vault_name)?)
+}
+
+/// A scanned QR, split into the part for `read_offer` / `SessionResponder`
+/// and the vault it is for.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct ScannedQr {
+    pub qr: String,
+    pub vault_name: String,
+}
+
+#[uniffi::export]
+pub fn split_qr(text: String) -> Result<ScannedQr> {
+    let (qr, vault_name) = vulti_core::vaults::split_qr(&text)?;
+    Ok(ScannedQr { qr, vault_name })
 }

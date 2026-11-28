@@ -16,7 +16,9 @@ final class UnlockedDevice: @unchecked Sendable {
     }
 
     let session: VaultSession
-    let quick: QuickTier?
+    /// The quick tier, while this vault is the device's main vault.
+    var quick: QuickTier? { lock.withLock { _quick } }
+    private var _quick: QuickTier?
     let grant: SessionGrant
     private let lock = NSLock()
     private var _state: State
@@ -32,7 +34,7 @@ final class UnlockedDevice: @unchecked Sendable {
 
     private init(session: VaultSession, contents: VaultContents, quick: QuickTier?, grant: SessionGrant) {
         self.session = session
-        self.quick = quick
+        _quick = quick
         self.grant = grant
         _state = State(contents: contents)
     }
@@ -54,7 +56,7 @@ final class UnlockedDevice: @unchecked Sendable {
         device.firstContents = outcome == nil
         await session.setOnContents { [weak device] c in device?.contentsChanged(c) }
         if let outcome {
-            store?.saveName(outcome.peerName, for: outcome.peerId)
+            store?.saveName(outcome.peerName, for: outcome.peerId, in: stored)
             let link = Link(channel: outcome.channel, session: session, peerId: outcome.peerId,
                             peerName: outcome.peerName, timing: linkTiming)
             device.lock.withLock {
@@ -78,6 +80,17 @@ final class UnlockedDevice: @unchecked Sendable {
 
     /// A Get rebuilt the store under its own check.
     func markFresh() { lock.withLock { stale = false } }
+
+    /// This vault became the main vault (rebuild the quick store from it)
+    /// or stopped being it (nil).
+    func useQuick(_ q: QuickTier?) {
+        lock.withLock {
+            _quick = q
+            quickDeclined = false
+            stale = false
+        }
+        if q != nil { scheduleRebuild() }
+    }
 
     /// The open link (tests).
     var currentLink: Link? { lock.withLock { link } }
@@ -137,6 +150,8 @@ final class UnlockedDevice: @unchecked Sendable {
                 let entries = self.lock.withLock { self._state.contents.entries }
                 do {
                     try await quick.rebuild(entries: entries, session: self.grant)
+                    // No longer the main vault: what was just written goes.
+                    if self.quick == nil { await quick.erase() }
                     self.update { $0.rebuilds += 1 }
                 } catch {
                     // Never ask again on our own (no prompts twice in a row):

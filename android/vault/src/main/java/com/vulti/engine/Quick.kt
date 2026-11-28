@@ -1,5 +1,6 @@
 // The quick tier on one device (APP-UI.md "Locked home"; SPEC.md 6.7): Get
-// one site, locked Add, and the rebuild after every unlock / reconcile.
+// one site, locked Add, and the rebuild after every unlock / reconcile. It
+// belongs to the device's main vault only; without one there is nothing to get.
 // Plain Kotlin; the device key comes from the app (AndroidKeyStore) or a test.
 //
 // Approval rules enforced here, on top of whatever the key enforces:
@@ -31,6 +32,12 @@ fun siteToHost(input: String): String? {
     return try { normalizeHost(s); s } catch (e: VultiException) { null }
 }
 
+/** True for a bare site name ("github"), false for a host ("github.com") or an address. */
+fun isBareName(asked: String): Boolean = asked.isNotEmpty() && '.' !in asked && ':' !in asked
+
+/** What Add is prefilled with after "None found": a bare name gets ".com", to be corrected in the form. */
+fun fullSite(asked: String): String = if (isBareName(asked)) "$asked.com" else asked
+
 /** Registrable domain, or null for an invalid host. */
 fun siteKey(host: String): String? = try { normalizeHost(host) } catch (e: VultiException) { null }
 
@@ -46,7 +53,7 @@ private class Limited(private val inner: DeviceKeyProvider, private var uses: In
 }
 
 class QuickTier(
-    private val store: VaultStore,
+    private val vaults: Vaults,
     private val key: DeviceKeyProvider,
     /** How long after an approval the key can be used (the keystore's validity window). */
     private val authWindowMs: Long,
@@ -78,42 +85,61 @@ class QuickTier(
         approvalUnused = false
     }
 
-    private fun loadStore(): QuickStore = store.loadQuick()?.let { QuickStore.fromBytes(it) } ?: QuickStore()
+    private fun loadStore(): QuickStore = vaults.loadQuick()?.let { QuickStore.fromBytes(it) } ?: QuickStore()
 
-    /** Get: one site, one approval, one key operation. Empty = "None found". */
+    /**
+     * Exact-site Get, for browsers and autofill: a page only ever gets the
+     * logins of its own site. One approval, one key operation.
+     */
     fun lookup(site: String): List<Credential> {
         val host = siteToHost(site) ?: return emptyList()
+        if (!vaults.hasMain()) return emptyList()
         synchronized(this) { takeApproval() }
         return loadStore().get(Limited(key, 1), host)
     }
 
     /**
-     * Locked Add: a proposal in the vault log (joins the vault at the next
-     * unlock) and an upsert into this device's quick store, so Get finds it here
-     * straight away. One approval.
+     * Get for what a person types on the home screen: "github" finds every
+     * login whose site is named github, each with its site; "github.com" is
+     * that site only. One approval, one key operation. Empty = "None found".
+     */
+    fun find(site: String): List<FoundLogin> {
+        val host = siteToHost(site) ?: return emptyList()
+        if (!vaults.hasMain()) return emptyList()
+        synchronized(this) { takeApproval() }
+        return loadStore().find(Limited(key, 1), host)
+    }
+
+    /**
+     * Locked Add: sealed with the main vault's public bytes into the inbox
+     * (joins the vault's log at its next unlock) and an upsert into this
+     * device's quick store, so Get finds it here straight away. One approval.
      */
     fun saveLocked(site: String, username: String, password: String): Entry {
         val host = siteToHost(site) ?: throw ProtocolException("not a site")
         if (password.isEmpty()) throw ProtocolException("empty password")
+        val main = vaults.mainVault() ?: throw ProtocolException("no vault")
         synchronized(this) { takeApproval() }
-        val state = store.load() ?: throw ProtocolException("no vault")
-        val vault = Vault.fromBytes(state.vault)
-        val log = VaultLog.fromBytes(state.log)
         val t = clockS().toULong()
         val entry = Entry(newEntryId(), host, username, password, "", true, t, t, false)
-        log.add(vault.sealEntry(entry))
-        store.saveLog(log.toBytes())
+        vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(entry))
         val quick = loadStore()
-        quick.upsert(Limited(key, 1), host, Credential(username, password))
-        store.saveQuick(quick.toBytes())
+        // Two operations: the site's slot and its name slot.
+        quick.upsert(Limited(key, 2), host, Credential(username, password))
+        vaults.saveQuick(quick.toBytes())
         return entry
     }
 
-    /** After every reconcile while unlocked: remember what the store should hold. */
-    @Synchronized
-    fun noteEntries(entries: List<Entry>) {
-        val target = signature(entries)
-        wanted = if (built == target) null else entries
+    /**
+     * After every reconcile while unlocked: remember what the store should
+     * hold. [vault] is the unlocked vault's `Vault.toBytes()`: any vault but the
+     * main one leaves the quick store alone.
+     */
+    fun noteEntries(vault: ByteArray, entries: List<Entry>) {
+        val main = vaults.isMain(vault)
+        synchronized(this) {
+            wanted = if (!main || built == signature(entries)) null else entries
+        }
     }
 
     /** Rebuild now if the store is dirty and an approval is recent enough. True if rebuilt. */
@@ -130,7 +156,7 @@ class QuickTier(
         } catch (e: VultiException.DeviceKey) {
             return false // window passed; stays dirty
         }
-        store.saveQuick(fresh.toBytes())
+        vaults.saveQuick(fresh.toBytes())
         synchronized(this) {
             built = signature(entries)
             if (wanted === entries) wanted = null
@@ -139,7 +165,10 @@ class QuickTier(
         return true
     }
 
-    /** At lock: forget the entries. A dirty store keeps its last contents until the next unlock. */
+    /**
+     * At lock, and when the main vault changes: forget the entries. A dirty
+     * store keeps its last contents until the next unlock.
+     */
     @Synchronized
     fun locked() {
         wanted = null

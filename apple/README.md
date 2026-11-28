@@ -1,7 +1,7 @@
 # Vulti for Apple platforms
 
 One SwiftUI codebase. The Mac and the iPhone run the same app
-(docs/APP-UI.md) over protocol v2 (docs/APP-PROTOCOL.md).
+(docs/APP-UI.md) over protocol v3 (docs/APP-PROTOCOL.md).
 
 | Target | Platform | Bundle id | What |
 |---|---|---|---|
@@ -29,9 +29,9 @@ startup with a UniFFI checksum error.
   - `UnlockedDevice.swift`: session + link + quick-store rebuilds; what the apps mirror.
   - `QuickTier.swift`, `DeviceKeys.swift`: Get, locked Add, rebuild; Secure Enclave key-agreement key and `LAContext` grants.
   - `EntryList.swift`: search, sort, new/edited entries.
-  - `SharedContainer.swift`: iPhone App Group files shared with AutoFill.
+  - `SharedContainer.swift`: the main vault's files (public vault, quick store, inbox of locked saves); on the iPhone in the App Group, shared with AutoFill.
   - `BrowserBridge.swift`: Mac socket server for the native-messaging helper, with the peer check.
-  - `Storage.swift`, `VaultOps.swift`: Keychain, identity key, files; entry operations.
+  - `Storage.swift`, `VaultOps.swift`: identity key, the blind vault slots (`VaultStore`), the main vault; entry operations.
 - `Shared/UI/`: the app's model and every view, shared by Mac and iPhone.
 - `Mac/`, `Phone/`: app entry points and platform glue. `NativeHost/`: the helper. `AutoFill/`: the extension.
 - `Harness/`: loopback test (`main.swift`) and the browser-relay test.
@@ -73,9 +73,12 @@ app; the key share stays in the app's own keychain group.
 |---|---|
 | Identity key | Secure Enclave P-256 signing key, handle in the Keychain; software fallback ("software key"). |
 | Quick device key | Secure Enclave P-256 key-agreement key, access control `privateKeyUsage + userPresence`; handle in the Keychain (iPhone: shared group). Software fallback. |
-| Key share | Keychain, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, not synchronisable. |
-| Roster, vault, log, names | `~/Library/Application Support/Vulti/` (iOS: the app container). |
-| Quick store | Mac: `quick.bin` next to them. iPhone: App Group container, with `vault.bin` and `inbox/` for AutoFill saves. |
+| Vaults | `slots/` under `~/Library/Application Support/Vulti/` (iOS: the app container): one encrypted file per vault, named by a tag that only the quick device key and the vault's name give, among decoy files. Each holds the key share, roster, vault, log and device names. No list of vaults or names exists anywhere. |
+| Main vault (the one Get and Add use) | Mac: `vault.bin`, `quick.bin`, `inbox/` next to `slots/`. iPhone: the same in the App Group container, for AutoFill. |
+
+A vault stored by the earlier single-vault version (key share in the
+Keychain, `roster.json`, `vault.json`, `log.json`) is moved into the slot
+for the name "main" at the first Unlock or Scan.
 
 The Mac build has no keychain-access-groups entitlement, so its items go to the
 login keychain (`keychain: using login keychain` in the log), where the

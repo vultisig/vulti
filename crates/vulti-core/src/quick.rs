@@ -115,10 +115,52 @@ impl Drop for Slot {
     }
 }
 
+/// The bare site name of a normalised host: `github.com` → `github`,
+/// `bank.co.uk` → `bank`, `localhost` → `localhost`. `None` for IP addresses.
+/// A person types this instead of the full domain; see [`QuickStore::find`].
+pub fn site_name(normalized: &str) -> Option<String> {
+    if normalized.parse::<std::net::IpAddr>().is_ok() {
+        return None;
+    }
+    normalized.split('.').next().filter(|l| !l.is_empty()).map(str::to_owned)
+}
+
+/// One login in a name slot, which can hold several sites (`google.com`,
+/// `google.de`).
+#[derive(Clone, Serialize, Deserialize)]
+struct NamedCred {
+    host: String,
+    username: String,
+    password: String,
+}
+
+impl Drop for NamedCred {
+    fn drop(&mut self) {
+        self.password.zeroize();
+    }
+}
+
+/// One login returned by [`QuickStore::find`], with the site it belongs to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    pub site: String,
+    pub username: String,
+    pub password: String,
+}
+
 /// One hardware operation (one user approval) per call.
 fn derive(device: &dyn DeviceKey, host: &str) -> Result<Slot> {
-    let host = normalize_host(host)?;
-    let point = NistP256::hash_from_bytes::<ExpandMsgXmd<Sha256>>(&[host.as_bytes()], &[H2C_DST])
+    derive_input(device, normalize_host(host)?.as_bytes())
+}
+
+/// The slot for a bare site name. ':' cannot appear in a host name, so a name
+/// slot can never be the slot of a host.
+fn derive_name(device: &dyn DeviceKey, name: &str) -> Result<Slot> {
+    derive_input(device, format!("name:{name}").as_bytes())
+}
+
+fn derive_input(device: &dyn DeviceKey, input: &[u8]) -> Result<Slot> {
+    let point = NistP256::hash_from_bytes::<ExpandMsgXmd<Sha256>>(&[input], &[H2C_DST])
         .map_err(|_| Error::BadHost)?;
     let mut z = device.ecdh(&pk(point)?)?;
     let hk = Hkdf::<Sha256>::new(None, &z);
@@ -157,7 +199,7 @@ impl QuickStore {
         self.slots.is_empty()
     }
 
-    fn read(&self, slot: &Slot) -> Result<Option<Vec<Credential>>> {
+    fn read<T: serde::de::DeserializeOwned>(&self, slot: &Slot) -> Result<Option<Vec<T>>> {
         let Some(blob) = self.slots.get(&slot.tag) else { return Ok(None) };
         let blob = hex::decode(blob).map_err(|_| Error::Malformed)?;
         if blob.len() < NONCE_LEN {
@@ -172,7 +214,7 @@ impl QuickStore {
         creds.map(Some)
     }
 
-    fn write(&mut self, slot: &Slot, creds: &[Credential], rng: &mut impl CryptoRngCore) -> Result<()> {
+    fn write<T: Serialize>(&mut self, slot: &Slot, creds: &[T], rng: &mut impl CryptoRngCore) -> Result<()> {
         if creds.is_empty() {
             self.slots.remove(&slot.tag);
             return Ok(());
@@ -195,7 +237,33 @@ impl QuickStore {
         self.read(&derive(device, host)?)
     }
 
+    /// What a person types on the locked home screen. With a dot (or an IP
+    /// address) it is a host and this is [`QuickStore::get`]. Without one it
+    /// is a bare site name: `github` returns every login saved for
+    /// `github.com`, `github.io`, and so on. One user approval either way.
+    ///
+    /// Browsers and autofill must use `get`, never this: a page on a host
+    /// called `paypal` must not be handed the logins for `paypal.com`.
+    pub fn find(&self, device: &dyn DeviceKey, query: &str) -> Result<Vec<Found>> {
+        let q = query.trim().trim_end_matches('.').to_ascii_lowercase();
+        if q.contains('.') || q.contains(':') {
+            let site = normalize_host(&q)?;
+            let found = self.get(device, &q)?.unwrap_or_default();
+            return Ok(found
+                .into_iter()
+                .map(|c| Found { site: site.clone(), username: c.username, password: c.password })
+                .collect());
+        }
+        let name = normalize_host(&q)?;
+        let found: Vec<NamedCred> = self.read(&derive_name(device, &name)?)?.unwrap_or_default();
+        Ok(found
+            .iter()
+            .map(|c| Found { site: c.host.clone(), username: c.username.clone(), password: c.password.clone() })
+            .collect())
+    }
+
     /// Replace all logins for this host (empty list removes it). One approval.
+    /// Does not touch the name slot; `upsert` and `rebuild` do.
     pub fn put(
         &mut self,
         device: &dyn DeviceKey,
@@ -207,7 +275,8 @@ impl QuickStore {
     }
 
     /// Add a login for this host, or update the password if the username
-    /// already exists. One approval.
+    /// already exists. Two key operations (the host slot and the name slot;
+    /// one for an IP address), which the platform covers with one approval.
     pub fn upsert(
         &mut self,
         device: &dyn DeviceKey,
@@ -216,12 +285,21 @@ impl QuickStore {
         rng: &mut impl CryptoRngCore,
     ) -> Result<()> {
         let slot = derive(device, host)?;
-        let mut creds = self.read(&slot)?.unwrap_or_default();
+        let mut creds: Vec<Credential> = self.read(&slot)?.unwrap_or_default();
         match creds.iter_mut().find(|c| c.username == cred.username) {
-            Some(existing) => existing.password = cred.password,
-            None => creds.push(cred),
+            Some(existing) => existing.password = cred.password.clone(),
+            None => creds.push(cred.clone()),
         }
-        self.write(&slot, &creds, rng)
+        self.write(&slot, &creds, rng)?;
+        let host = normalize_host(host)?;
+        let Some(name) = site_name(&host) else { return Ok(()) };
+        let slot = derive_name(device, &name)?;
+        let mut named: Vec<NamedCred> = self.read(&slot)?.unwrap_or_default();
+        match named.iter_mut().find(|c| c.host == host && c.username == cred.username) {
+            Some(existing) => existing.password = cred.password.clone(),
+            None => named.push(NamedCred { host, username: cred.username.clone(), password: cred.password.clone() }),
+        }
+        self.write(&slot, &named, rng)
     }
 
     /// Build a fresh store from the unlocked vault: every live entry marked
@@ -229,7 +307,8 @@ impl QuickStore {
     /// empty is what removes sites that were deleted or un-marked, since a
     /// blind store cannot be searched for them.
     ///
-    /// Costs one hardware-key operation per site. See the note on
+    /// Costs one hardware-key operation per site plus one per bare site name
+    /// (about two per site). See the note on
     /// `DeviceKey` about how platforms batch the approval for this.
     pub fn rebuild(
         device: &dyn DeviceKey,
@@ -247,8 +326,19 @@ impl QuickStore {
             }
         }
         let mut store = Self::default();
+        let mut by_name: BTreeMap<String, Vec<NamedCred>> = BTreeMap::new();
         for (host, creds) in &by_host {
             store.put(device, host, creds, rng)?;
+            if let Some(name) = site_name(host) {
+                by_name.entry(name).or_default().extend(creds.iter().map(|c| NamedCred {
+                    host: host.clone(),
+                    username: c.username.clone(),
+                    password: c.password.clone(),
+                }));
+            }
+        }
+        for (name, creds) in &by_name {
+            store.write(&derive_name(device, name)?, creds, rng)?;
         }
         store.add_decoys(decoys, rng);
         Ok(store)

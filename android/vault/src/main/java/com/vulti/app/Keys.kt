@@ -1,7 +1,8 @@
 // AndroidKeyStore glue:
 // - the device identity (P-256 signing key, no user authentication: the app
 //   asks before it answers a session);
-// - the AES key that wraps the stored key share;
+// - the AES key that wrapped the stored key share before vaults moved into
+//   slots (only read now, to migrate such a vault, then deleted);
 // - the quick-tier key (P-256 key agreement, requires biometrics or the device
 //   credential; see QuickKey for the exact guarantee).
 // All prefer StrongBox and fall back to the TEE when the phone has no
@@ -31,7 +32,6 @@ import java.security.spec.ECPoint
 import java.security.spec.ECPublicKeySpec
 import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
-import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
@@ -115,34 +115,20 @@ class KeystoreIdentity private constructor(private val private: PrivateKey, priv
     }
 }
 
-/** AES-256-GCM wrapping of the key share. Output: 12-byte IV || ciphertext+tag. */
+/**
+ * The AES-256-GCM key that wrapped the key share of the single vault of
+ * earlier versions (12-byte IV || ciphertext+tag). A key share now lives only
+ * in its vault's slot blob, so this is used once, to migrate, and then deleted.
+ */
 object ShareKey {
-    fun key(): SecretKey {
-        (keyStore().getKey(SHARE_KEY_ALIAS, null) as? SecretKey)?.let { return it }
-        return strongBoxOrTee { strongBox ->
-            val spec = KeyGenParameterSpec.Builder(SHARE_KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setKeySize(256)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setRandomizedEncryptionRequired(true)
-                .setIsStrongBoxBacked(strongBox)
-                .build()
-            KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE).apply { init(spec) }.generateKey()
-        }
-    }
-
-    fun seal(plain: ByteArray): ByteArray {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
-        val iv = cipher.iv
-        check(iv.size == 12)
-        return iv + cipher.doFinal(plain)
-    }
-
     fun open(sealed: ByteArray): ByteArray {
+        val key = keyStore().getKey(SHARE_KEY_ALIAS, null) as? SecretKey ?: throw java.io.IOException("no share key")
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed, 0, 12))
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, sealed, 0, 12))
         return cipher.doFinal(sealed, 12, sealed.size - 12)
     }
+
+    fun delete() = keyStore().deleteEntry(SHARE_KEY_ALIAS)
 }
 
 /**
@@ -201,7 +187,7 @@ object QuickKey : DeviceKeyProvider {
     }
 }
 
-/** The weakest storage of this device's three keys, for Settings. */
+/** The weakest storage of this device's keys, for Settings. */
 fun keyStorage(): KeyLevel = try {
     val ks = keyStore()
     QuickKey.ensure()
@@ -211,12 +197,4 @@ fun keyStorage(): KeyLevel = try {
         .maxByOrNull { it.ordinal } ?: KeyLevel.SOFTWARE
 } catch (e: Exception) {
     KeyLevel.SOFTWARE
-}
-
-/** Delete vault: forget all three keys. */
-fun deleteKeys() {
-    val ks = keyStore()
-    ks.deleteEntry(IDENTITY_ALIAS)
-    ks.deleteEntry(SHARE_KEY_ALIAS)
-    ks.deleteEntry(QUICK_ALIAS)
 }

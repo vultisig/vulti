@@ -1,4 +1,4 @@
-// Setup (`pair` sessions) from docs/APP-PROTOCOL.md v2. The Mac always
+// Setup (`pair` sessions) from docs/APP-PROTOCOL.md v3. The Mac always
 // hosts and is device 1; the phones become 2 and 3 in the order they scan.
 // There is nothing for the user to confirm. UI-free: the apps and the
 // loopback harness drive it through hooks.
@@ -18,10 +18,11 @@ enum SetupHost {
         let unlocked: UnlockedVault
     }
 
-    /// Runs the whole three-device setup. On success the vault has been
+    /// Runs the whole three-device setup of the vault called `name`, whose
+    /// (empty) slot on this Mac is `slot`. On success the vault has been
     /// saved to `store` and `done` sent to both phones.
     static func run(server: HostServer, identity: IdentityKeyProvider, store: VaultStore,
-                    hooks: SetupHostHooks) async throws -> Result {
+                    name: String, slot: VaultSlot, hooks: SetupHostHooks) async throws -> Result {
         var channels: [UInt8: SecureChannel] = [:]
         var offer: HostServer.Offer?
         var relays: [Task<Void, Never>] = []
@@ -32,11 +33,12 @@ enum SetupHost {
             let myIdentity = try identity.publicKey()
 
             // Steps 1-3: pair two phones in turn.
+            let name = try normalizeVaultName(name: name)
             for slot: UInt8 in [2, 3] {
                 let o = try server.offer(.pair, identity: identity, allowedPeers: nil)
                 offer = o
                 abort.offer = o
-                hooks.showQR(slot, o.qr)
+                hooks.showQR(slot, try qrWithVault(qr: o.qr, vaultName: name))
                 let ch = try await o.accept()
                 offer = nil
                 abort.offer = nil
@@ -98,7 +100,8 @@ enum SetupHost {
             try c3.send(vaultMsg)
 
             // Step 12: done; save when sent.
-            let stored = StoredVault(deviceId: 1, roster: roster, vault: vault, share: share, log: VaultLog())
+            let stored = StoredVault(name: name, slot: slot, deviceId: 1, roster: roster, vault: vault, share: share,
+                                     log: VaultLog())
             relays.forEach { $0.cancel() }
             try c2.send(["t": "done"])
             try c3.send(["t": "done"])
@@ -171,11 +174,12 @@ struct SetupGuestHooks {
 }
 
 enum SetupGuest {
-    /// Answers a scanned setup QR and runs setup to the Mac's `done`.
-    /// Returns the new vault state WITHOUT saving it; the caller saves it,
-    /// so a failure leaves nothing behind.
-    static func run(qr: String, identity: IdentityKeyProvider, locator: HostLocator,
-                    hooks: SetupGuestHooks) async throws -> StoredVault {
+    /// Answers a scanned setup QR (`qr` and `name` from `splitQr`) and runs
+    /// setup to the Mac's `done`. `slot` is this phone's empty slot for
+    /// `name`. Returns the new vault state WITHOUT saving it; the caller
+    /// saves it, so a failure leaves nothing behind.
+    static func run(qr: String, name: String, slot: VaultSlot, identity: IdentityKeyProvider,
+                    locator: HostLocator, hooks: SetupGuestHooks) async throws -> StoredVault {
         let info = try readOffer(qr: qr)
         guard info.purpose == .pair else { throw ProtocolError.unexpected("not a setup QR") }
         let responder = try SessionResponder(qr: qr, identity: identity, allowedPeers: nil)
@@ -237,7 +241,8 @@ enum SetupGuest {
 
             // Step 11: vault.
             let vault = try Vault.fromBytes(bytes: try await ch.next("vault").bytes("vault"))
-            let stored = StoredVault(deviceId: me, roster: roster, vault: vault, share: share, log: VaultLog())
+            let stored = StoredVault(name: try normalizeVaultName(name: name), slot: slot, deviceId: me, roster: roster,
+                                     vault: vault, share: share, log: VaultLog())
 
             // Step 12: the Mac's done.
             _ = try await ch.next("done")
