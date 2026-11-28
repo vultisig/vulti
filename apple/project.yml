@@ -143,6 +143,8 @@ targets:
               ProvidesPasswords: true
               # One-time-code fields (iOS 18+): fills the current TOTP code.
               ProvidesOneTimeCodes: true
+              # Passkeys: save and sign in; the only thing listed with the system.
+              ProvidesPasskeys: true
               SupportsSavePasswordCredentials: true
               # Passwords > Export to app (iOS 26+); the app gets the import.
               SupportsCredentialExchange: true
@@ -190,6 +192,8 @@ targets:
               ProvidesPasswords: true
               # One-time-code fields (macOS 15+): fills the current TOTP code.
               ProvidesOneTimeCodes: true
+              # Passkeys: save and sign in; the only thing listed with the system.
+              ProvidesPasskeys: true
               SupportsCredentialExchange: true
               SupportedCredentialExchangeVersions: ["1.0"]
     settings:

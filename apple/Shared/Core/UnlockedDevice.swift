@@ -105,7 +105,7 @@ final class UnlockedDevice: @unchecked Sendable {
             quickDeclined = false
             stale = false
         }
-        if q != nil { scheduleRebuild() }
+        if q != nil { scheduleRebuild() } else { PasskeyList.clear() }
     }
 
     /// The open link (tests).
@@ -218,7 +218,13 @@ final class UnlockedDevice: @unchecked Sendable {
                 do {
                     try await quick.rebuild(entries: entries, session: self.grant)
                     // No longer the main vault: what was just written goes.
-                    if self.quick == nil { await quick.erase() }
+                    // Otherwise the system lists this vault's passkeys.
+                    if self.quick == nil {
+                        await quick.erase()
+                        PasskeyList.clear()
+                    } else {
+                        PasskeyList.replace(with: entries)
+                    }
                     // The store was just written: its times go back in
                     // line with the slots' (VaultStore.level).
                     self.store?.level()

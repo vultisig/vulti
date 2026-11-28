@@ -1714,6 +1714,8 @@ impl QuickStore {
     }
 
     /// Logins for exactly this host; empty if there are none. One approval.
+    /// Logins only: a passkey on its own is left out, and no passkey is
+    /// returned here (use `passkeys`), so password fill never sees one.
     pub fn get(&self, key: Arc<dyn DeviceKeyProvider>, host: String) -> Result<Vec<Credential>> {
         // Clone so the store isn't locked while the user is looking at a
         // biometric prompt.
@@ -1721,12 +1723,13 @@ impl QuickStore {
         let found = snapshot.get(&Adapter(key.as_ref()), &host)?.unwrap_or_default();
         Ok(found
             .into_iter()
+            .filter(|c| !c.password.is_empty() || c.totp.is_some())
             .map(|c| Credential {
                 username: c.username.clone(),
                 password: c.password.clone(),
                 totp: c.totp.clone().map(Into::into),
                 notes: c.notes.clone(),
-                passkey: c.passkey.clone().map(Into::into),
+                passkey: None,
             })
             .collect())
     }

@@ -12,6 +12,9 @@ import CryptoKit
 import Foundation
 import Network
 
+// No provider extension here: leave the system's passkey list alone.
+PasskeyList.enabled = false
+
 func check(_ ok: Bool, _ what: String) {
     print(ok ? "ok   " : "FAIL ", what)
     if !ok { exit(1) }
@@ -920,6 +923,61 @@ do {
     let at59 = Date(timeIntervalSince1970: 59)
     check(OneTimeCode.now(wbc?.exact.first?.totp, at: at59) == "287082", "the filled code is the RFC 6238 code (6 digits)")
     check(OneTimeCode.now(nil) == nil, "no code for a login without one")
+}
+
+// Passkeys in the extensions (SPEC 6.13): saved while locked, signed in
+// with one check, never seen by password fill.
+do {
+    final class Proposed: @unchecked Sendable { var entries: [Entry] = [] }
+    let auth = CountingAuth()
+    let tier = QuickTier(url: tmp.appendingPathComponent("passkey-quick.bin"), key: SoftwareQuickKey(), auth: auth)
+    try await tier.rebuild(entries: [EntryList.new(site: "example.com", username: "jo", password: "pw")],
+                           session: SessionGrant(AuthGrant(context: nil)))
+    let proposed = Proposed()
+    var before = auth.count
+    let pk = try await tier.createPasskey(rpId: "Login.Example.com", userName: "jo", userHandle: Data("u1".utf8),
+                                          excluded: []) { proposed.entries.append($0) }
+    let made = proposed.entries.first
+    check(auth.count == before + 1 && proposed.entries.count == 1 && made?.passkey == pk && made?.password == ""
+          && made?.host == "login.example.com" && made?.username == "jo" && made?.quick == true,
+          "save a passkey: one check, proposed as its own entry with no password")
+    check(QuickTier.quickSites([made!]) == 1, "a passkey alone is a quick site")
+
+    let cdh = Data(SHA256.hash(data: Data("{\"type\":\"webauthn.create\"}".utf8)))
+    let reg = try PasskeyAnswer.registration(pk, clientDataHash: cdh)
+    check(reg.relyingParty == "login.example.com" && reg.credentialID == pk.credentialId && reg.clientDataHash == cdh
+          && !reg.attestationObject.isEmpty, "the registration answer names the site and the new passkey")
+
+    before = auth.count
+    let found = try await tier.passkeys(rpId: "login.example.com", allow: [])
+    check(found == [pk] && auth.count == before + 1, "sign in: one check finds the passkey for its site")
+    check(try await tier.passkeys(rpId: "example.com", allow: []).isEmpty, "never for another rpId, even in the same slot")
+    check(try await tier.passkeys(rpId: "login.example.com", allow: [Data([1, 2])]).isEmpty, "the site's allow list is honoured")
+
+    let getHash = Data(SHA256.hash(data: Data("{\"type\":\"webauthn.get\"}".utf8)))
+    let a = try PasskeyAnswer.assertion(found[0], clientDataHash: getHash)
+    let spki = try passkeyRegister(passkey: pk, clientDataHash: cdh).publicKeySpki
+    let pub = try P256.Signing.PublicKey(derRepresentation: spki)
+    let sig = try P256.Signing.ECDSASignature(derRepresentation: a.signature)
+    check(pub.isValidSignature(sig, for: a.authenticatorData + getHash) && a.userHandle == Data("u1".utf8)
+          && a.relyingParty == "login.example.com" && a.credentialID == pk.credentialId,
+          "the sign-in signature verifies with CryptoKit against the registered key")
+
+    let fill = try await tier.fill(site: "login.example.com")
+    check(fill?.exact.map(\.password) == ["pw"], "password fill never shows the passkey as a login")
+    let got = try await tier.get(site: "example.com") ?? []
+    check(got.map(\.password) == ["pw"] && got.allSatisfy { $0.passkey == nil }, "Get never hands out a passkey")
+
+    do {
+        _ = try await tier.createPasskey(rpId: "login.example.com", userName: "jo", userHandle: Data("u1".utf8),
+                                         excluded: [pk.credentialId]) { proposed.entries.append($0) }
+        check(false, "a passkey the site excludes must not be made again")
+    } catch is PasskeyExists {
+        check(proposed.entries.count == 1, "the site already has this passkey: nothing new is made")
+    }
+    check(passkeyIdentities(entries: [made!]).map(\.rpId) == ["login.example.com"]
+          && PasskeyList.identity(passkeyIdentities(entries: [made!])[0]).relyingPartyIdentifier == "login.example.com",
+          "the passkey is what gets listed with the system")
 }
 check(try phone.load("second")!.log.toBytes() == mac.load("second")!.log.toBytes(), "the second vault's log is saved in its own slot")
 do {
