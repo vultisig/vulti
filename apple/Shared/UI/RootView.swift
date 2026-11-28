@@ -202,7 +202,10 @@ struct LockedHome: View {
     var body: some View {
         VStack(spacing: 20) {
             // What Vulti is, near the top while nothing else is showing.
-            if result == nil { Brand().padding(.top, 28) }
+            if result == nil {
+                Brand().padding(.top, 28)
+                    .transition(.opacity.combined(with: .move(edge: .top)).combined(with: .scale(scale: 0.96)))
+            }
             Spacer(minLength: 0)
             if model.hasMain {
             VStack(spacing: 12) {
@@ -234,18 +237,21 @@ struct LockedHome: View {
                             }
                         }
                         .frame(maxWidth: 480)
+                        .transition(.opacity.combined(with: .offset(y: 24)).combined(with: .scale(scale: 0.97, anchor: .top)))
                     case .none:
                         VStack(spacing: 8) {
                             Text("None found").foregroundStyle(.secondary)
                             if Sites.isBareName(asked) { Hint("Try the full site, e.g. \(Sites.fullSite(asked))") }
                             Button("Add") { openAdd(site: Sites.fullSite(asked)) }.buttonStyle(SecondaryStyle())
                         }
+                        .transition(.opacity.combined(with: .offset(y: 16)))
                     }
                 }
             }
             }
             Spacer(minLength: 0)
             if !hideButtons {
+            Group {
             if let notice = model.notice { Hint(notice) }
             VStack(spacing: 12) {
                 if model.isMac {
@@ -269,7 +275,12 @@ struct LockedHome: View {
             }
             .padding(.bottom, 24)
             }
+            .transition(.opacity.combined(with: .offset(y: 16)))
+            }
         }
+        // Get and dismiss: the logo and buttons step aside, the result rises in.
+        .animation(.smooth(duration: 0.32), value: result != nil)
+        .animation(.smooth(duration: 0.25), value: hideButtons)
         .padding()
         // How Vulti works: opens by itself the first time, then from the (?) by the description.
         .helpOnce(.howItWorks)

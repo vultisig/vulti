@@ -4,6 +4,15 @@
 
 package com.vulti.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateDpAsState
 import android.app.Activity
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
@@ -512,16 +521,29 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
             }
             .safeDrawingPadding().padding(horizontal = Gutter),
     ) {
+        // Get and dismiss: the logo and buttons step aside, the result rises in.
+        val topPad by animateDpAsState(if (showingResult) 72.dp else 28.dp, tween(320), label = "top")
+        val shownFound = s.found?.takeIf { current }
+        val shownNone = s.notFound?.takeIf { current }
+        // Kept while a result fades out.
+        var lastFound by remember { mutableStateOf(shownFound) }
+        var lastNone by remember { mutableStateOf(shownNone) }
+        if (shownFound != null) lastFound = shownFound
+        if (shownNone != null) lastNone = shownNone
         // The Get field stays put; results open below it.
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             Column(
                 Modifier.widthIn(max = 480.dp).verticalScroll(rememberScrollState())
-                    .padding(top = if (showingResult) 72.dp else 28.dp, bottom = 16.dp),
+                    .padding(top = topPad, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 // What Vulti is, while nothing else is showing.
-                if (!showingResult) Brand(Modifier.padding(bottom = 56.dp))
+                AnimatedVisibility(!showingResult,
+                    enter = fadeIn(tween(320)) + expandVertically(tween(320)),
+                    exit = fadeOut(tween(200)) + shrinkVertically(tween(320))) {
+                    Brand(Modifier.padding(bottom = 56.dp))
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = site,
@@ -554,8 +576,11 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                     }
                     HelpButton(HelpTopic.WhileLocked)
                 }
-                val found = s.found
-                if (found != null && current) {
+                AnimatedVisibility(shownFound != null,
+                    enter = fadeIn(tween(320, delayMillis = 80)) + slideInVertically(tween(320, delayMillis = 80)) { it / 8 },
+                    exit = fadeOut(tween(180))) {
+                  Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    val found = lastFound ?: return@Column
                     found.logins.forEach { c ->
                         val fileName = c.file
                         if (fileName != null) {
@@ -592,19 +617,25 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                             }
                         }
                     }
+                  }
                 }
-                if (s.notFound != null && current) {
+                AnimatedVisibility(shownNone != null,
+                    enter = fadeIn(tween(320, delayMillis = 80)) + slideInVertically(tween(320, delayMillis = 80)) { it / 4 },
+                    exit = fadeOut(tween(180))) {
+                    val none = lastNone ?: ""
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("None found", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (isBareName(s.notFound)) {
-                            Hint("Try the full site, e.g. ${fullSite(s.notFound)}", Modifier.padding(top = 4.dp))
+                        if (isBareName(none)) {
+                            Hint("Try the full site, e.g. ${fullSite(none)}", Modifier.padding(top = 4.dp))
                         }
-                        Secondary("Add", { a.openAddLocked(fullSite(s.notFound)) }, Modifier.padding(top = 12.dp))
+                        Secondary("Add", { a.openAddLocked(fullSite(none)) }, Modifier.padding(top = 12.dp))
                     }
                 }
             }
         }
-        if (!searching && !showingResult && !WindowInsets.isImeVisible) {
+        AnimatedVisibility(!searching && !showingResult && !WindowInsets.isImeVisible,
+            enter = fadeIn(tween(250)) + slideInVertically(tween(250)) { it / 4 },
+            exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 4 }) {
             Box(Modifier.fillMaxWidth().padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
                 UnlockButtons(s.note, onWifi, a)
             }
