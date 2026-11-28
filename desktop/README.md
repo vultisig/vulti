@@ -23,7 +23,11 @@ Compiled in place, not copied: the protocol engine
 `crates/vulti-relay`.
 
 `packaging/linux/` holds the polkit policy, the `.desktop` entry (also the
-`otpauth://` handler), the icon, and the `postinst` / `postrm` the .deb runs.
+`otpauth://` handler), the icon, and the `postinst` / `postrm` that the .deb and the .rpm run
+(`packaging/linux/repack.sh` adds them to jpackage's packages after the
+build; `test-packages.sh` installs and removes both in CI).
+`packaging/windows/vulti.ico` is the Windows icon (16 to 256), made from
+`packaging/linux/vulti.png` by `packaging/windows/make-ico.sh`.
 
 ## Build
 
@@ -31,7 +35,7 @@ Compiled in place, not copied: the protocol engine
 . scripts/env.sh                 # from the repo root
 scripts/build-desktop.sh         # core + relay: this Mac, Linux x64/arm64, Windows x64 (zig)
 cd desktop
-gradle test                      # 86 tests, on macOS with the dev platform
+gradle test                      # all tests, on macOS with the dev platform
 VULTI_DEV=1 gradle run           # the app on this Mac (data in ~/Library/Application Support/Vulti-Desktop)
 ```
 
@@ -50,6 +54,17 @@ and Linux arm64, and runs the tests there.
 | Data | `%LOCALAPPDATA%\Vulti` | `$XDG_DATA_HOME/vulti` |
 | Shared between accounts | `C:\Users\Public\Vulti` | `/var/lib/vulti/shared` |
 | Browser socket | `%LOCALAPPDATA%\Vulti\browser.sock` | `$XDG_RUNTIME_DIR/vulti/browser.sock` |
+
+## Camera and browsers
+
+Scan uses the camera: Media Foundation on Windows (`windows/MfCamera.kt`),
+V4L2 on Linux (`linux/V4l2Camera.kt`, YUYV or MJPEG). With no usable camera
+it offers a picture or the clipboard. In development
+`VULTI_DEV_CAMERA=<picture>` gives a stand-in camera showing that picture.
+
+The browser host is registered for Chrome, Edge, Brave, Chromium and
+Firefox. `scripts/build-extension.sh` writes the Chromium and Firefox builds
+of `extension/` to `target/extension/` (Firefox add-on id `vulti@vulti.app`).
 
 ## Tests
 
@@ -74,10 +89,6 @@ machine and a real Ubuntu or Fedora machine.
 
 ## Not built yet
 
-- Camera scanning. A desktop joins someone's sharing through the shared
-  folder, or by a picture or the clipboard holding the code. A 2FA key is
-  typed or pasted as an `otpauth://` link.
-- The RPM's post-install script (the .deb has it): on RPM systems the polkit
-  policy, `/var/lib/vulti/shared` and the menu entry need setting up by hand.
-- A Windows `.ico` for the installer.
-- Firefox (the extension is Chromium-only).
+- Snap and Flatpak Firefox, and on Linux a Firefox whose profile is only in
+  `~/.config/mozilla` (registering needs `~/.mozilla`, which would switch it
+  to a new profile). Settings lists these as "Not supported".

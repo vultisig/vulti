@@ -189,12 +189,21 @@ class LinuxPlatform : Platform {
      * Manifests for every browser whose config folder exists (as the Mac
      * does for Brave). Flatpak browsers get a wrapper that leaves the
      * sandbox with flatpak-spawn (see NativeHost.LinuxLocation). Returns the
-     * four native browsers always, Flatpak ones only when installed.
+     * four native browsers and Firefox always, Flatpak ones only when
+     * installed, and a Snap or Flatpak Firefox as "Not supported" (see
+     * NativeHost.linuxSandboxedFirefox).
      */
-    override fun registerBrowserHost(relay: Path, extensionId: String): List<BrowserTarget> {
+    override fun registerBrowserHost(relay: Path, extensionId: String, firefoxId: String): List<BrowserTarget> {
         val relayPath = relay.toAbsolutePath().toString()
         val out = mutableListOf<BrowserTarget>()
-        for (loc in NativeHost.linuxLocations(home, LinuxPaths.configHome(env, home))) {
+        val configHome = LinuxPaths.configHome(env, home)
+        fun writeManifest(dir: Path, manifest: ByteArray) {
+            Files.createDirectories(dir)
+            val file = dir.resolve("${NativeHost.NAME}.json")
+            val current = try { Files.readAllBytes(file) } catch (e: Exception) { null }
+            if (current == null || !current.contentEquals(manifest)) OwnerFiles.writeAtomic(file, manifest, "rw-r--r--")
+        }
+        for (loc in NativeHost.linuxLocations(home, configHome)) {
             val installed = Files.isDirectory(loc.configDir, LinkOption.NOFOLLOW_LINKS)
             if (installed) {
                 try {
@@ -207,16 +216,24 @@ class LinuxPlatform : Platform {
                     } else {
                         relayPath
                     }
-                    Files.createDirectories(loc.manifestDir)
-                    val file = loc.manifestDir.resolve("${NativeHost.NAME}.json")
-                    val manifest = NativeHost.manifest(target, extensionId).toByteArray()
-                    val current = try { Files.readAllBytes(file) } catch (e: Exception) { null }
-                    if (current == null || !current.contentEquals(manifest)) OwnerFiles.writeAtomic(file, manifest, "rw-r--r--")
+                    writeManifest(loc.manifestDir, NativeHost.manifest(target, extensionId).toByteArray())
                 } catch (e: Exception) {
                     // Reported through `installed`; nothing secret in the failure.
                 }
             }
             if (loc.flatpakId == null || installed) out += BrowserTarget(loc.name, installed)
+        }
+        val firefox = NativeHost.linuxFirefox(home, configHome)
+        val firefoxInstalled = firefox.profileDirs.any { Files.isDirectory(it, LinkOption.NOFOLLOW_LINKS) }
+        val (register, note) = NativeHost.linuxFirefoxRow(firefoxInstalled, Files.isDirectory(firefox.legacyHome, LinkOption.NOFOLLOW_LINKS))
+        if (register) {
+            try {
+                writeManifest(firefox.manifestDir, NativeHost.firefoxManifest(relayPath, firefoxId).toByteArray())
+            } catch (e: Exception) {}
+        }
+        out += BrowserTarget("Firefox", firefoxInstalled, note)
+        for ((name, dir) in NativeHost.linuxSandboxedFirefox(home)) {
+            if (Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) out += BrowserTarget(name, true, NativeHost.NOT_SUPPORTED)
         }
         return out
     }
@@ -230,6 +247,13 @@ class LinuxPlatform : Platform {
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
                 .start()
         } catch (e: Exception) {}
+    }
+
+    /** V4L2 (V4l2Camera): the first capture device giving YUYV or MJPEG; null when none can be opened. */
+    override fun openCamera(): com.vulti.desktop.platform.Camera? = try {
+        V4l2Camera.open()
+    } catch (e: Throwable) {
+        com.vulti.desktop.platform.common.Cameras.none(e.javaClass.simpleName)
     }
 
     companion object {

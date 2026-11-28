@@ -4,6 +4,15 @@
 //! browser (stdin) to the running app over a Unix domain socket, and the
 //! app's reply back (stdout), starting the app first if it is not running.
 //!
+//! Arguments are not read. Chrome passes the caller's origin
+//! (`chrome-extension://<id>/`, plus `--parent-window=<n>` on Windows);
+//! Firefox passes this host's manifest path and the add-on id. Neither is a
+//! check: any local program can start the relay with any arguments. Which
+//! extension may start it is the browser's check, against the registered
+//! manifest (`allowed_origins` for Chromium browsers, `allowed_extensions`
+//! for Firefox: the desktop app's NativeHost.kt). The socket is this
+//! account's only (the app's BrowserBridge and PeerCheck).
+//!
 //! Frames, both sides: a 4-byte length in native byte order, then that many
 //! bytes of UTF-8 JSON, at most 1 MiB (docs/SPEC.md 8.4).
 //!
@@ -146,8 +155,9 @@ fn start_app(app: &Path) -> bool {
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-        // Chrome runs native hosts in a job object that is closed with them: break
-        // away from it where the job allows that, else start inside it.
+        // Chrome and Firefox run native hosts in a job object that is closed with
+        // them: break away from it where the job allows that (Firefox's sets
+        // JOB_OBJECT_LIMIT_BREAKAWAY_OK, subprocess_worker_win.js), else start inside it.
         cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB);
         if cmd.spawn().is_ok() {
             return true;

@@ -16,7 +16,7 @@ enum HelpTopic: String, Identifiable, CaseIterable {
         case .unlocking: "Unlocking"
         case .whileLocked: "While locked"
         case .autofill: "Filling in browsers"
-        case .chrome: "Vulti in Chrome and Brave"
+        case .chrome: "Vulti in Chrome, Brave and Firefox"
         case .importing: "Bringing passwords in"
         case .newDevice: "Replacing a device"
         case .decoy: "The decoy vault"
@@ -43,7 +43,7 @@ enum HelpTopic: String, Identifiable, CaseIterable {
             HelpPanel("In a login field, pick Vulti. One match fills; similar sites ask first.", Draw.fillField),
         ]
         case .chrome: [
-            HelpPanel("Add the Vulti extension in Chrome or Brave. Its button sits in the toolbar.", Draw.chromeAdd),
+            HelpPanel("Add the Vulti extension in Chrome, Brave or Firefox. Its button sits in the toolbar.", Draw.chromeAdd),
             HelpPanel("On a login page, click it or press ⌘⇧L, then \(Bio.name). That site only.", Draw.chromeFill),
             HelpPanel("After you sign in, it offers to save the login to Vulti.", Draw.chromeSave),
         ]

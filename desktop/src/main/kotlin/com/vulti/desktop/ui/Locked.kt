@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -309,7 +310,7 @@ fun ScanScreen(s: Screen.Scan, formError: String?, a: DesktopActions) = Centered
             val f = frame
             if (f != null) {
                 val bitmap = remember(f) { f.toComposeImageBitmap() }
-                Image(bitmap, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
+                Image(bitmap, contentDescription = null, Modifier.fillMaxSize().testTag("camera-preview"), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
             } else {
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.inversePrimary)
             }

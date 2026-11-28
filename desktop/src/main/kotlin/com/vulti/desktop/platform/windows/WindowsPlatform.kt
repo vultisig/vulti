@@ -90,13 +90,28 @@ class WindowsPlatform : Platform {
      * HKCU\Software\<browser>\NativeMessagingHosts\com.vulti.host at it, for
      * all four browsers: the registry value is harmless where a browser is
      * absent and makes a browser installed later work at once. `installed`
-     * reports whether the browser's User Data folder exists.
+     * reports whether the browser's User Data folder exists. Firefox gets its
+     * own manifest (com.vulti.host.firefox.json, allowed_extensions) under
+     * HKCU\Software\Mozilla, and counts as installed when %APPDATA%\Mozilla\Firefox exists.
      */
-    override fun registerBrowserHost(relay: Path, extensionId: String): List<BrowserTarget> {
+    override fun registerBrowserHost(relay: Path, extensionId: String, firefoxId: String): List<BrowserTarget> {
+        val relayPath = relay.toAbsolutePath().toString()
+        fun write(file: Path, manifest: ByteArray) {
+            val current = try { Files.readAllBytes(file) } catch (e: Exception) { null }
+            if (current == null || !current.contentEquals(manifest)) OwnerFiles.writeAtomic(file, manifest)
+        }
         val manifestFile = dataDir.resolve("${NativeHost.NAME}.json")
-        val manifest = NativeHost.manifest(relay.toAbsolutePath().toString(), extensionId).toByteArray(Charsets.UTF_8)
-        val current = try { Files.readAllBytes(manifestFile) } catch (e: Exception) { null }
-        if (current == null || !current.contentEquals(manifest)) OwnerFiles.writeAtomic(manifestFile, manifest)
+        write(manifestFile, NativeHost.manifest(relayPath, extensionId).toByteArray(Charsets.UTF_8))
+        val firefoxFile = dataDir.resolve(NativeHost.WINDOWS_FIREFOX_MANIFEST)
+        val firefox = NativeHost.windowsFirefox
+        try {
+            write(firefoxFile, NativeHost.firefoxManifest(relayPath, firefoxId).toByteArray(Charsets.UTF_8))
+            Advapi32Util.registryCreateKey(WinReg.HKEY_CURRENT_USER, firefox.registryKey)
+            Advapi32Util.registrySetStringValue(WinReg.HKEY_CURRENT_USER, firefox.registryKey, "", firefoxFile.toString())
+        } catch (e: Exception) {
+            // As for the others: reported through `installed` only.
+        }
+        val firefoxInstalled = Files.isDirectory(roamingAppData.resolve(firefox.userData))
         return NativeHost.windowsBrowsers.map { b ->
             try {
                 Advapi32Util.registryCreateKey(WinReg.HKEY_CURRENT_USER, b.registryKey)
@@ -105,8 +120,13 @@ class WindowsPlatform : Platform {
                 // Reported through `installed` only; nothing secret in the failure.
             }
             BrowserTarget(b.name, Files.isDirectory(localAppData.resolve(b.userData)))
-        }
+        } + BrowserTarget(firefox.name, firefoxInstalled)
     }
+
+    /** %APPDATA% (roaming), where Firefox keeps its profiles. */
+    private val roamingAppData: Path
+        get() = System.getenv("APPDATA")?.takeIf { it.isNotBlank() }?.let { Paths.get(it) }
+            ?: Paths.get(System.getProperty("user.home"), "AppData", "Roaming")
 
     override fun open(target: String) {
         val refused = OpenTarget.refuse(target) { p ->
@@ -124,6 +144,13 @@ class WindowsPlatform : Platform {
             if (ok) return
         }
         super.copyToClipboard(text, secret)
+    }
+
+    /** Media Foundation (MfCamera): the first video-capture device, as RGB32; null when none can be opened. */
+    override fun openCamera(): com.vulti.desktop.platform.Camera? = try {
+        MfCamera.open()
+    } catch (e: Throwable) {
+        com.vulti.desktop.platform.common.Cameras.none(e.javaClass.simpleName)
     }
 
     private companion object {

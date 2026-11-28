@@ -57,7 +57,8 @@ jobs:
 
       - name: Linux packaging tools
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y rpm fakeroot xvfb
+        # rpm, rpm2cpio and cpio: packaging/linux/repack.sh rebuilds the .rpm with its scripts.
+        run: sudo apt-get update && sudo apt-get install -y rpm rpm2cpio cpio fakeroot xvfb
 
       - name: Core tests
         run: cargo test -p vulti-core
@@ -113,6 +114,15 @@ jobs:
             desktop/build/compose/binaries/main/deb/*.deb
             desktop/build/compose/binaries/main/rpm/*.rpm
           if-no-files-found: error
+
+      - name: Package scripts (install, reinstall, remove)
+        # The .deb on this runner, the .rpm in Fedora: postinst / postrm did their work.
+        if: runner.os == 'Linux'
+        run: |
+          deb=$(ls "$PWD"/desktop/build/compose/binaries/main/deb/*.deb)
+          rpm=$(ls desktop/build/compose/binaries/main/rpm/*.rpm)
+          sudo sh desktop/packaging/linux/test-packages.sh deb "$deb"
+          docker run --rm -v "$PWD:/w:ro" -w /w fedora:41 sh desktop/packaging/linux/test-packages.sh rpm "/w/$rpm"
 
       - name: Test reports
         if: failure()

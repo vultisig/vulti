@@ -221,24 +221,33 @@ class DevPlatform(
 
     override val deviceName: String get() = devName ?: super.deviceName
 
-    /** Chrome and Brave on macOS, under the dev host name. */
-    override fun registerBrowserHost(relay: Path, extensionId: String): List<BrowserTarget> {
-        val home = Paths.get(System.getProperty("user.home"))
+    /** Development: VULTI_DEV_CAMERA=<picture> gives a camera showing that picture; unset, none. Tests set their own. */
+    @Volatile var camera: () -> com.vulti.desktop.platform.Camera? = { DevCamera.fromEnv() }
+
+    override fun openCamera(): com.vulti.desktop.platform.Camera? = camera()
+
+    /** Chrome, Brave and Firefox on macOS, under the dev host name. */
+    override fun registerBrowserHost(relay: Path, extensionId: String, firefoxId: String): List<BrowserTarget> {
+        val support = Paths.get(System.getProperty("user.home")).resolve("Library/Application Support")
+        // name, the folder that exists once it has run, its NativeMessagingHosts folder, who may connect.
         val browsers = listOf(
-            "Chrome" to home.resolve("Library/Application Support/Google/Chrome"),
-            "Brave" to home.resolve("Library/Application Support/BraveSoftware/Brave-Browser"),
+            listOf("Chrome", "Google/Chrome", "Google/Chrome/NativeMessagingHosts"),
+            listOf("Brave", "BraveSoftware/Brave-Browser", "BraveSoftware/Brave-Browser/NativeMessagingHosts"),
+            listOf("Firefox", "Firefox", "Mozilla/NativeMessagingHosts"),
         )
-        return browsers.map { (browser, dir) ->
-            val installed = Files.isDirectory(dir)
+        return browsers.map { (browser, dir, hostsDir) ->
+            val installed = Files.isDirectory(support.resolve(dir))
             if (installed) {
-                val hosts = dir.resolve("NativeMessagingHosts")
+                val hosts = support.resolve(hostsDir)
                 Files.createDirectories(hosts)
+                val allow = if (browser == "Firefox") "allowed_extensions" to listOf(firefoxId)
+                    else "allowed_origins" to listOf("chrome-extension://$extensionId/")
                 val manifest = com.vulti.engine.Json.write(linkedMapOf(
                     "name" to HOST_NAME,
                     "description" to "Vulti (development)",
                     "path" to relay.toAbsolutePath().toString(),
                     "type" to "stdio",
-                    "allowed_origins" to listOf("chrome-extension://$extensionId/"),
+                    allow,
                 ))
                 Fs.writeAtomic(hosts.resolve("$HOST_NAME.json"), manifest.toByteArray())
             }

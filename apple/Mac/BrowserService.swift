@@ -1,5 +1,6 @@
-// Open in app (Mac + Chrome or Brave): installs the browsers' native-messaging
-// manifest for the Vulti extension and serves the bundled helper's socket.
+// Open in app (Mac + Chrome, Brave or Firefox): installs the browsers'
+// native-messaging manifests for the Vulti extension and serves the bundled
+// helper's socket.
 import AppKit
 import Foundation
 
@@ -9,6 +10,10 @@ final class BrowserService {
     static let hostName = "com.vulti.host"
     /// The extension's id, fixed by the `key` in extension/manifest.json.
     static let extensionId = "cdjidhmjomifpbpcpkfaafcplpjeffge"
+    /// The Firefox build's add-on id (scripts/build-extension.sh; the desktop
+    /// app's NativeHost.FIREFOX_EXTENSION_ID). Firefox's manifest allows
+    /// extension ids (allowed_extensions), not origins.
+    static let firefoxExtensionId = "vulti@vulti.app"
     static let helperName = "vulti-native-host"
     static let helperIdentifier = "com.vulti.native-host"
 
@@ -24,7 +29,7 @@ final class BrowserService {
             Log.net("browser: helper missing from the app bundle")
             return
         }
-        installChromeManifest()
+        installManifests()
         let b = BrowserBridge(path: BrowserBridge.defaultPath(),
                               check: .forBundledHelper(helper, identifier: Self.helperIdentifier),
                               actions: ModelActions(model: model))
@@ -43,34 +48,39 @@ final class BrowserService {
 
     /// Where each supported browser looks for native-messaging hosts, under
     /// ~/Library/Application Support. Chrome's is always written; another
-    /// browser's only when that browser has a profile folder here.
-    private static let browsers: [(folder: String, always: Bool)] = [
-        ("Google/Chrome", true),
-        ("BraveSoftware/Brave-Browser", false),
+    /// browser's only when that browser has a profile folder (`profile`) here.
+    /// Firefox reads Mozilla/NativeMessagingHosts (MDN Native manifests) and
+    /// keeps its profiles in Firefox/.
+    private static let browsers: [(profile: String, hosts: String, always: Bool, firefox: Bool)] = [
+        ("Google/Chrome", "Google/Chrome/NativeMessagingHosts", true, false),
+        ("BraveSoftware/Brave-Browser", "BraveSoftware/Brave-Browser/NativeMessagingHosts", false, false),
+        ("Firefox", "Mozilla/NativeMessagingHosts", false, true),
     ]
 
-    /// <browser>/NativeMessagingHosts/com.vulti.host.json for each browser.
-    private func installChromeManifest() {
+    /// <hosts folder>/com.vulti.host.json for each browser.
+    private func installManifests() {
         let fm = FileManager.default
         let support = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
-        let manifest: [String: Any] = [
+        let common: [String: Any] = [
             "name": Self.hostName,
             "description": "Vulti",
             "path": helper.path,
             "type": "stdio",
-            "allowed_origins": ["chrome-extension://\(Self.extensionId)/"],
         ]
+        let chromium = common.merging(["allowed_origins": ["chrome-extension://\(Self.extensionId)/"]]) { a, _ in a }
+        let firefox = common.merging(["allowed_extensions": [Self.firefoxExtensionId]]) { a, _ in a }
         for browser in Self.browsers {
-            let home = support.appendingPathComponent(browser.folder, isDirectory: true)
+            let home = support.appendingPathComponent(browser.profile, isDirectory: true)
             guard browser.always || fm.fileExists(atPath: home.path) else { continue }
-            let dir = home.appendingPathComponent("NativeMessagingHosts", isDirectory: true)
+            let dir = support.appendingPathComponent(browser.hosts, isDirectory: true)
+            let manifest = browser.firefox ? firefox : chromium
             do {
                 try fm.createDirectory(at: dir, withIntermediateDirectories: true)
                 let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
                 let url = dir.appendingPathComponent("\(Self.hostName).json")
                 if (try? Data(contentsOf: url)) != data { try data.write(to: url, options: .atomic) }
             } catch {
-                Log.net("browser: could not install the manifest for \(browser.folder): \(error.localizedDescription)")
+                Log.net("browser: could not install the manifest for \(browser.profile): \(error.localizedDescription)")
             }
         }
     }

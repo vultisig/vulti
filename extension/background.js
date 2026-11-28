@@ -10,8 +10,11 @@
 //  * A captured login waiting to be saved lives only in session storage
 //    (memory, not readable by pages) and expires after a few minutes.
 
-// Registered by the Vulti Mac app on launch (its bundled vulti-native-host),
-// for this extension's id (fixed by the `key` in manifest.json).
+// Registered by the Vulti app on launch (Mac: its bundled vulti-native-host;
+// Windows, Linux: vulti-relay), for this extension's id: in Chromium browsers
+// the one fixed by the `key` in manifest.json, in Firefox the gecko id that
+// scripts/build-extension.sh adds. This file runs unchanged in both, as
+// Chrome's service worker and as Firefox's background script.
 const NATIVE_HOST = "com.vulti.host";
 const PENDING_TTL_MS = 5 * 60 * 1000;
 
