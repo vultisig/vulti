@@ -45,6 +45,7 @@ pub const MAX_NAME: usize = 64;
 /// The name offered when the first vault is created.
 pub const DEFAULT_NAME: &str = "main";
 const QR_SEPARATOR: char = '.';
+const DECOY_INPUT: &[u8] = b"\x00decoy";
 
 /// Reduce a typed vault name to the string that is hashed. A blind lookup
 /// cannot fuzzy-match, so every platform must normalise identically: trim,
@@ -74,8 +75,19 @@ impl Drop for VaultSlot {
 
 impl VaultSlot {
     pub fn derive(device: &dyn DeviceKey, name: &str) -> Result<Self> {
-        let name = normalize_vault_name(name)?;
-        let point = NistP256::hash_from_bytes::<ExpandMsgXmd<Sha256>>(&[name.as_bytes()], &[H2C_DST])
+        Self::derive_input(device, normalize_vault_name(name)?.as_bytes())
+    }
+
+    /// The slot of this device's decoy vault: the one that opens when the
+    /// typed name has no vault. It is not found by any name (a normalised
+    /// name never contains a control character), but by every wrong one.
+    /// One hardware-key operation, like [`Self::derive`].
+    pub fn derive_decoy(device: &dyn DeviceKey) -> Result<Self> {
+        Self::derive_input(device, DECOY_INPUT)
+    }
+
+    fn derive_input(device: &dyn DeviceKey, input: &[u8]) -> Result<Self> {
+        let point = NistP256::hash_from_bytes::<ExpandMsgXmd<Sha256>>(&[input], &[H2C_DST])
             .map_err(|_| Error::BadVaultName)?;
         let mut z = device.ecdh(&pk(point)?)?;
         let hk = Hkdf::<Sha256>::new(None, &z);

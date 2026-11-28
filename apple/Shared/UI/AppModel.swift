@@ -85,6 +85,9 @@ final class AppModel: ObservableObject {
     /// The unlocked vault's name, and whether it is this device's main vault.
     @Published private(set) var vaultName = ""
     @Published private(set) var isMainVault = false
+    /// The unlocked vault is the decoy (the typed name was not the vault's).
+    /// Never shown: every screen is the same in both.
+    @Published private(set) var isDecoyVault = false
     /// This device has a main vault, so Get and Add work while locked.
     @Published private(set) var hasMain = false
     @Published private(set) var onWifi = true
@@ -159,10 +162,10 @@ final class AppModel: ObservableObject {
         screen = resting
     }
 
-    /// One user check, then the slot for `name` and the vault in it, if
-    /// this device has one. The device keeps no list of vaults: this is the
-    /// only way to find one.
-    private func open(_ name: String, reason: String) async throws -> (AuthGrant, VaultSlot, StoredVault?) {
+    /// One user check, then what `name` opens here: the vault with that
+    /// name, or the decoy vault for any other name, or nothing on a device
+    /// with no vault.
+    private func open(_ name: String, reason: String) async throws -> (AuthGrant, VaultStore.Found) {
         guard let key = quickKey else { throw StorageError(message: "No device key") }
         let grant = try await auth.authenticate(reason: reason)
         let store = self.store
@@ -170,8 +173,7 @@ final class AppModel: ObservableObject {
             let found = try await Task.detached {
                 let provider = key.provider(grant)
                 store.migrateLegacy(key: provider)
-                let slot = try store.slot(name: name, key: provider)
-                return (grant, slot, try store.load(slot, name: name))
+                return (grant, try store.find(name: name, key: provider))
             }.value
             // Moving an earlier vault into its slot makes it the main vault.
             hasMain = store.hasMain
@@ -227,14 +229,6 @@ final class AppModel: ObservableObject {
         screen = .vaultName(create: false)
     }
 
-    /// Mac: Add vault.
-    func askCreate() {
-        guard isMac, device == nil else { return }
-        _ = begin()
-        notice = nil
-        screen = .vaultName(create: true)
-    }
-
     /// The vault-name screen's button. False if `typed` is not a name.
     @discardableResult func submitVaultName(_ typed: String, create: Bool) -> Bool {
         guard let name = try? normalizeVaultName(name: typed) else { return false }
@@ -244,8 +238,8 @@ final class AppModel: ObservableObject {
 
     // MARK: setup
 
-    /// Mac: creates the vault called `name` (from Add vault, or from an
-    /// unlock that found nothing under that name).
+    /// Mac: creates the vault called `name`, after an unlock found that this
+    /// Mac has no vault.
     func createVault(_ name: String) {
         guard isMac, let identity, device == nil else { return }
         let id = begin()
@@ -254,9 +248,9 @@ final class AppModel: ObservableObject {
         task = Task {
             var grant: AuthGrant?
             do {
-                let (g, slot, existing) = try await self.open(name, reason: "Add vault")
+                let (g, found) = try await self.open(name, reason: "Add vault")
                 grant = g
-                guard existing == nil else { throw VaultNameError.taken }
+                guard found.vault == nil else { throw VaultNameError.taken }
                 let server = try HostServer(bonjourName: self.platform.deviceName)
                 self.server = server
                 _ = try await server.start()
@@ -268,7 +262,7 @@ final class AppModel: ObservableObject {
                 // Engines are nonisolated async: they run off the main actor,
                 // and Cancel (task.cancel) reaches them.
                 let r = try await SetupHost.run(server: server, identity: identity, store: store,
-                                                name: name, slot: slot, hooks: hooks)
+                                                name: name, slot: found.slot, decoySlot: found.decoySlot, hooks: hooks)
                 // Saved: the vault exists now, whatever the UI does next.
                 self.adoptFirstVault(r.stored)
                 self.server?.stop()
@@ -309,15 +303,15 @@ final class AppModel: ObservableObject {
         task = Task {
             var grant: AuthGrant?
             do {
-                let (g, slot, found) = try await self.open(name, reason: question)
+                let (g, found) = try await self.open(name, reason: question)
                 grant = g
                 try Task.checkCancellation()
                 if adding {
-                    guard found == nil else { throw VaultNameError.alreadySetUp }
+                    guard found.vault == nil else { throw VaultNameError.alreadySetUp }
                     g.invalidate() // setup needs no more key operations
-                    try await self.join(parts.qr, name, slot, identity, id)
+                    try await self.join(parts.qr, name, found, identity, id)
                 } else {
-                    guard let stored = found else { throw VaultNameError.missing(name) }
+                    guard let stored = found.vault else { throw VaultNameError.missing }
                     try await self.unlockAsGuest(parts.qr, identity, stored, g, id)
                 }
             } catch {
@@ -327,7 +321,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func join(_ qr: String, _ name: String, _ slot: VaultSlot, _ identity: IdentityKeyProvider,
+    private func join(_ qr: String, _ name: String, _ found: VaultStore.Found, _ identity: IdentityKeyProvider,
                       _ id: Int) async throws {
         let store = self.store
         show(.working(title: "Finding Mac", hint: nil, done: false), id)
@@ -340,10 +334,10 @@ final class AppModel: ObservableObject {
             }
         }
         hooks.creating = { Task { @MainActor in self.show(.working(title: "Creating vault", hint: nil, done: false), id) } }
-        let v = try await SetupGuest.run(qr: qr, name: name, slot: slot, identity: identity,
-                                         locator: BonjourHosts(), hooks: hooks)
-        try await Task.detached { try store.save(v) }.value
-        adoptFirstVault(v)
+        let r = try await SetupGuest.run(qr: qr, name: name, slot: found.slot, decoySlot: found.decoySlot,
+                                         identity: identity, locator: BonjourHosts(), hooks: hooks)
+        try await Task.detached { try store.saveSetup(r.stored, decoy: r.decoy) }.value
+        adoptFirstVault(r.stored)
         if id == flow { task = nil }
         show(.locked, id)
     }
@@ -360,9 +354,11 @@ final class AppModel: ObservableObject {
         task = Task {
             var grant: AuthGrant?
             do {
-                let (g, _, found) = try await self.open(name, reason: "Unlock vault")
+                let (g, found) = try await self.open(name, reason: "Unlock vault")
                 grant = g
-                guard let stored = found else {
+                // Only a device with no vault at all says so; any name
+                // opens something on a device that has one.
+                guard let stored = found.vault else {
                     g.invalidate()
                     self.show(.noSuchVault(name: name), id)
                     return
@@ -433,7 +429,9 @@ final class AppModel: ObservableObject {
         self.stored = stored
         deviceId = stored.deviceId
         vaultName = stored.name
-        isMainVault = isMain
+        // The decoy shows the device's setting, like the vault it stands in for.
+        isMainVault = isMain || (stored.isDecoy && store.hasMain)
+        isDecoyVault = stored.isDecoy
         notice = nil
         lastActivity = Date()
         refresh()
@@ -457,6 +455,7 @@ final class AppModel: ObservableObject {
         stored = nil
         vaultName = ""
         isMainVault = false
+        isDecoyVault = false
         deviceId = 0
         stopLinkServer()
         contents = VaultContents(entries: [], pending: [], accepted: 0, dropped: 0)
@@ -714,12 +713,27 @@ final class AppModel: ObservableObject {
         if draft != nil || draftAnswer != nil { finishDraft(saved: false) }
     }
 
+    // MARK: decoy
+
+    /// Ids of the entries that also show in the decoy vault.
+    var decoyIds: Set<String> { Set(contents.decoy?.ids ?? []) }
+
+    /// The real vault decides what the decoy vault shows.
+    func setDecoy(_ e: Entry, _ on: Bool) {
+        guard let device, e.file == nil else { return }
+        Task {
+            do { try await device.setDecoy(e.id, on) } catch { self.error = FailureText.describe(error) }
+        }
+    }
+
     // MARK: settings
 
     /// "Use for Get and Add": makes the unlocked vault this device's main
     /// vault (its quick store is rebuilt from it), or stops it being one.
     func setMain(_ on: Bool) {
         guard let device, let stored, on != isMainVault else { return }
+        // In the decoy vault the switch moves and nothing else happens.
+        if isDecoyVault { isMainVault = on; return }
         if on {
             do { try store.setMain(stored.vault) } catch { self.error = FailureText.describe(error); return }
             device.useQuick(quick)
@@ -739,6 +753,12 @@ final class AppModel: ObservableObject {
         let store = self.store
         screen = .loading
         Task {
+            if stored.isDecoy {
+                await Task.detached { store.deleteEverything() }.value
+                self.hasMain = store.hasMain
+                self.screen = self.resting
+                return
+            }
             await Task.detached { store.delete(stored, blobs: blobs) }.value
             self.hasMain = store.hasMain
             self.screen = self.resting

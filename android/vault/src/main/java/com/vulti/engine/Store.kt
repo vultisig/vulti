@@ -1,6 +1,8 @@
 // What a device keeps on disk (APP-PROTOCOL.md "Vaults on a device"). Plain
 // Kotlin. Each vault is one sealed blob in a slot found only by the vault's
 // name; nothing here lists the vaults or stores a name or a tag outside a blob.
+// The vault's decoy vault ("The decoy vault") is in one more slot, which every
+// other name opens; nothing on disk says which of the two a name opened.
 package com.vulti.engine
 
 import uniffi.vulti_ffi.*
@@ -65,6 +67,8 @@ interface DeviceStore {
     fun readSlot(tag: String): ByteArray?
     fun writeSlot(tag: String, blob: ByteArray)
     fun deleteSlot(tag: String)
+    /** Remove the slots directory and every file in it; [hasSlots] is false afterwards. */
+    fun deleteAllSlots()
 
     /** The main vault's public `Vault.toBytes()`, or null when this device has no main vault. */
     fun loadMain(): ByteArray?
@@ -84,6 +88,8 @@ interface DeviceStore {
     fun readBlob(id: String): ByteArray?
     fun writeBlob(id: String, blob: ByteArray)
     fun deleteBlob(id: String)
+    /** Remove every blob. */
+    fun deleteAllBlobs()
 
     /** The old single vault's public `Vault.toBytes()`, or null when there is none. */
     fun legacyVault(): ByteArray? = null
@@ -137,6 +143,37 @@ class Slot internal constructor(
 }
 
 /**
+ * What a name finds on this device (APP-PROTOCOL.md "The decoy vault"): the
+ * vault in the name's slot, or failing that the decoy vault, which then goes
+ * on exactly as if the name had found it. Which of the two it was is known
+ * only here, in memory, from how the vault was found.
+ */
+class Located internal constructor(
+    /**
+     * The slot to unlock, or to set a new vault up in: the name's slot, or
+     * the decoy slot (carrying the name as typed) when the name's is empty
+     * and the decoy slot holds a vault.
+     */
+    val slot: Slot,
+    /** The device's decoy slot while [slot] is the name's; null when [slot] is the decoy slot itself. */
+    val decoy: Slot?,
+) {
+    /** The name opened the decoy vault. Never stored, logged or shown, and no screen differs by it. */
+    val isDecoy: Boolean get() = decoy == null
+
+    /** There is a vault to unlock for this name. False only on a device with no vault at all. */
+    val hasVault: Boolean get() = slot.state != null
+
+    /** Neither a vault nor a decoy vault on this device: what a setup needs. */
+    val isEmpty: Boolean get() = slot.state == null && decoy != null && decoy.state == null
+
+    fun close() {
+        slot.close()
+        decoy?.close()
+    }
+}
+
+/**
  * The device's encrypted files, by blob id. A blob says nothing about which
  * vault it belongs to. Every id is checked with `isFileBlobId` before it
  * reaches the files: ids come from other devices.
@@ -183,22 +220,69 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     }
 
     /**
-     * Delete vault: this device only. One new decoy keeps the number of slots
-     * the same. [blobIds] is the vault's last `VaultContents.blobs` (known only
-     * while it is unlocked): its files go with it.
+     * Finding a vault for a name: the name's slot, else the decoy slot. Two
+     * device-key operations, so call it right after an approval (both are
+     * always made, whichever slot holds the vault). Throws [VultiException]
+     * for a name that cannot be used or a key outside its window.
      */
-    fun delete(slot: Slot, blobIds: List<String> = emptyList()) {
+    fun locate(name: String): Located {
+        val named = slot(name)
+        val decoy = try {
+            Slot(named.name, VaultSlot.decoy(key), files)
+        } catch (e: Throwable) {
+            named.close()
+            throw e
+        }
+        if (named.state != null || decoy.state == null) return Located(named, decoy)
+        named.close()
+        return Located(decoy, null)
+    }
+
+    /**
+     * Delete vault: this device only. One new filler keeps the number of slots
+     * the same. [blobIds] is the vault's last `VaultContents.blobs` (known only
+     * while it is unlocked): its files go with it. [decoy] is the device's
+     * decoy slot: the vault's decoy vault goes too, with a filler of its own.
+     */
+    fun delete(slot: Slot, blobIds: List<String> = emptyList(), decoy: Slot? = null) {
         val vault = slot.state?.vault ?: return
+        val hadDecoy = decoy?.state != null
         slot.close()
+        decoy?.close()
         blobIds.forEach { blobs.delete(it) }
         synchronized(files) {
             files.deleteSlot(slot.tag)
             decoyVaultSlot().let { files.writeSlot(it.tag, it.blob) }
+            if (decoy != null && hadDecoy) {
+                files.deleteSlot(decoy.tag)
+                decoyVaultSlot().let { files.writeSlot(it.tag, it.blob) }
+            }
             if (isMain(vault)) clearMain()
             // Its locked saves can never join it now.
             val mark = inboxMark(vault)
             files.inbox().forEach { (id, item) -> if (item.startsWith(mark)) files.removeInbox(id) }
         }
+    }
+
+    /**
+     * Delete vault, asked for while the decoy vault is unlocked: the real
+     * vault's slot cannot be found without its name, so everything goes. Every
+     * slot (the directory starts again with fresh fillers), the main vault's
+     * marker, quick store and inbox, and every blob. The device then has no
+     * vault, exactly as after deleting the real one. [open] are the unlocked
+     * session's slots, already closed or closed here.
+     */
+    fun wipe(vararg open: Slot?) {
+        open.forEach { it?.close() }
+        synchronized(files) {
+            files.deleteAllSlots()
+            files.saveMain(null)
+            files.saveQuick(null)
+            files.inbox().keys.forEach { files.removeInbox(it) }
+            files.deleteLegacy()
+        }
+        files.deleteAllBlobs()
+        ensureSlots()
     }
 
     // ------------------------------------------------------------ main vault

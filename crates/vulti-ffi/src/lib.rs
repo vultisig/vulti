@@ -493,6 +493,85 @@ pub struct UnlockedVault(vault::UnlockedVault);
 
 #[uniffi::export]
 impl UnlockedVault {
+    /// Create this vault's decoy vault. Do it once per vault, then save
+    /// `decoy_entry` with its bytes so every device gets the same one.
+    pub fn create_decoy(&self, share: &KeyShare) -> Result<Arc<Vault>> {
+        Ok(Arc::new(Vault(self.0.create_decoy(&share.0.public.group_public, &mut OsRng)?)))
+    }
+
+    /// An unlocked session of this vault's decoy vault, with no second
+    /// device. Fails if `decoy` belongs to another vault.
+    pub fn open_decoy(&self, decoy: &Vault) -> Result<Arc<UnlockedVault>> {
+        Ok(Arc::new(UnlockedVault(self.0.open_decoy(&decoy.0)?)))
+    }
+
+    /// Call on the DECOY vault's session (from `open_decoy`), with the decoy
+    /// vault and its log: makes the decoy hold exactly `wanted` (the real
+    /// vault's entries chosen for it), adding, updating and deleting as
+    /// needed. Files, and the quick flag, are never copied; the decoy vault's
+    /// own decoy record is kept. Returns true if
+    /// the log changed; persist it then.
+    pub fn mirror(&self, vault: &Vault, log: &VaultLog, wanted: Vec<Entry>, now: u64) -> Result<bool> {
+        let mut log = log.lock();
+        let mut changed = false;
+        // A second pass repairs a re-added entry that tied with its own
+        // earlier deletion marker.
+        for pass in 0..2u64 {
+            let now = now + pass;
+            // The decoy vault's own decoy record (what makes it look like any
+            // vault) is not a copy of anything and is left alone.
+            let mut have = self.0.reconcile(&vault.0, &mut log, now, &mut OsRng)?.entries;
+            have.retain(|e| e.id != DECOY_ENTRY_ID);
+            let mut writes: Vec<vault::Entry> = Vec::new();
+            for w in wanted.iter().filter(|w| !w.deleted && w.file.is_none()) {
+                let old = have.iter().find(|e| e.id == w.id);
+                let same = old.is_some_and(|e| {
+                    e.host == w.host && e.username == w.username && e.password == w.password && e.notes == w.notes
+                });
+                if !same {
+                    writes.push(vault::Entry {
+                        id: w.id.clone(),
+                        host: w.host.clone(),
+                        username: w.username.clone(),
+                        password: w.password.clone(),
+                        notes: w.notes.clone(),
+                        quick: false,
+                        created_at: w.created_at,
+                        updated_at: now.max(old.map_or(0, |e| e.updated_at + 1)),
+                        deleted: false,
+                        file: None,
+                    });
+                }
+            }
+            for e in have.iter().filter(|e| !wanted.iter().any(|w| w.id == e.id && !w.deleted && w.file.is_none())) {
+                writes.push(vault::Entry {
+                    id: e.id.clone(),
+                    host: String::new(),
+                    username: String::new(),
+                    password: String::new(),
+                    notes: String::new(),
+                    quick: false,
+                    created_at: e.created_at,
+                    updated_at: now.max(e.updated_at + 1),
+                    deleted: true,
+                    file: e.file.clone(),
+                });
+            }
+            if writes.is_empty() {
+                break;
+            }
+            for e in &writes {
+                let sealed = self.0.seal_entry(&vault.0, e, &mut OsRng)?;
+                log.add(&sealed);
+            }
+            changed = true;
+        }
+        if changed {
+            self.0.reconcile(&vault.0, &mut log, now + 2, &mut OsRng)?;
+        }
+        Ok(changed)
+    }
+
     pub fn open_entry(&self, sealed: Vec<u8>) -> Result<Entry> {
         Ok(self.0.open_entry(&sealed)?.into())
     }
@@ -511,8 +590,21 @@ impl UnlockedVault {
     /// entries here. Those that would change an existing entry come back in
     /// `pending` and change nothing until `resolve` is called.
     pub fn reconcile(&self, vault: &Vault, log: &VaultLog, now: u64) -> Result<VaultContents> {
-        let got = self.0.reconcile(&vault.0, &mut log.lock(), now, &mut OsRng)?;
+        let mut got = self.0.reconcile(&vault.0, &mut log.lock(), now, &mut OsRng)?;
+        // The decoy record is the vault's own bookkeeping, never a login.
+        let decoy = got.entries.iter().position(|e| e.id == DECOY_ENTRY_ID).map(|i| got.entries.remove(i));
+        let decoy = decoy.and_then(|e| {
+            let note: DecoyNote = serde_json::from_str(&e.notes).ok()?;
+            let live: std::collections::BTreeSet<&str> = got.entries.iter().map(|e| e.id.as_str()).collect();
+            Some(DecoyState {
+                vault: note.vault,
+                ids: note.ids.into_iter().filter(|id| live.contains(id.as_str())).collect(),
+                created_at: e.created_at,
+                updated_at: e.updated_at,
+            })
+        });
         Ok(VaultContents {
+            decoy,
             entries: got.entries.into_iter().map(Entry::from).collect(),
             pending: got
                 .pending
@@ -578,6 +670,68 @@ pub enum SaveResolution {
     Reject,
 }
 
+const DECOY_ENTRY_ID: &str = "vulti-decoy";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct DecoyNote {
+    #[serde(with = "hex_bytes")]
+    vault: Vec<u8>,
+    ids: Vec<String>,
+}
+
+mod hex_bytes {
+    use serde::{Deserialize, Deserializer, Serializer};
+    pub fn serialize<S: Serializer>(bytes: &[u8], s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_str(&bytes.iter().map(|b| format!("{b:02x}")).collect::<String>())
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Vec<u8>, D::Error> {
+        let text = String::deserialize(d)?;
+        if text.len() % 2 != 0 || !text.is_ascii() {
+            return Err(serde::de::Error::custom("bad hex"));
+        }
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).map_err(serde::de::Error::custom))
+            .collect()
+    }
+}
+
+/// A vault's decoy: the vault that opens on every device when the name
+/// typed at unlock is not this vault's name. It holds copies of the entries
+/// listed in `ids` and nothing else. The state is kept inside the real
+/// vault (as a record the apps never see as an entry), so it syncs with it.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DecoyState {
+    /// `Vault.to_bytes()` of the decoy vault: the same on every device.
+    pub vault: Vec<u8>,
+    /// Ids of the live entries that also show in the decoy vault.
+    pub ids: Vec<String>,
+    pub created_at: u64,
+    pub updated_at: u64,
+}
+
+/// The record that stores `state` in the real vault. Save it like any
+/// edited entry (seal with a newer `updated_at`, add, reconcile): to set up
+/// the decoy (`ids` empty) and whenever the user adds an entry to the decoy
+/// or takes one out.
+#[uniffi::export]
+pub fn decoy_entry(state: DecoyState) -> Result<Entry> {
+    let notes = serde_json::to_string(&DecoyNote { vault: state.vault, ids: state.ids })
+        .map_err(|e| VultiError::Malformed { reason: e.to_string() })?;
+    Ok(Entry {
+        id: DECOY_ENTRY_ID.to_owned(),
+        host: String::new(),
+        username: String::new(),
+        password: String::new(),
+        notes,
+        quick: false,
+        created_at: state.created_at,
+        updated_at: state.updated_at,
+        deleted: false,
+        file: None,
+    })
+}
+
 /// Result of `UnlockedVault.reconcile`.
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct VaultContents {
@@ -589,6 +743,10 @@ pub struct VaultContents {
     pub accepted: u32,
     /// Records dropped as unreadable, forged or not allowed.
     pub dropped: u32,
+    /// This vault's decoy vault and which entries show in it. `None` in a
+    /// vault that has no decoy yet, and always in the decoy vault itself.
+    #[uniffi(default = None)]
+    pub decoy: Option<DecoyState>,
     /// Blob ids of the files of live entries: what this device should hold.
     /// Ask a linked device for the ones that are missing.
     #[uniffi(default = [])]
@@ -1044,6 +1202,13 @@ impl VaultSlot {
     #[uniffi::constructor]
     pub fn derive(key: Arc<dyn DeviceKeyProvider>, name: String) -> Result<Arc<Self>> {
         Ok(Arc::new(Self(vulti_core::vaults::VaultSlot::derive(&Adapter(key.as_ref()), &name)?)))
+    }
+
+    /// The slot of this device's decoy vault: what opens when the typed
+    /// name has no vault here. Not reachable by any name. One key operation.
+    #[uniffi::constructor]
+    pub fn decoy(key: Arc<dyn DeviceKeyProvider>) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self(vulti_core::vaults::VaultSlot::derive_decoy(&Adapter(key.as_ref()))?)))
     }
 
     /// The storage key for the blob: 64 lowercase hex characters (usable as

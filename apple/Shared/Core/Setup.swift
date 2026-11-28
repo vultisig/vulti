@@ -22,7 +22,8 @@ enum SetupHost {
     /// (empty) slot on this Mac is `slot`. On success the vault has been
     /// saved to `store` and `done` sent to both phones.
     static func run(server: HostServer, identity: IdentityKeyProvider, store: VaultStore,
-                    name: String, slot: VaultSlot, hooks: SetupHostHooks) async throws -> Result {
+                    name: String, slot: VaultSlot, decoySlot: VaultSlot? = nil,
+                    hooks: SetupHostHooks) async throws -> Result {
         var channels: [UInt8: SecureChannel] = [:]
         var offer: HostServer.Offer?
         var relays: [Task<Void, Never>] = []
@@ -95,17 +96,24 @@ enum SetupHost {
             // Step 11: vault.
             let created = try createVaultUnlocked(share: share)
             let vault = created.vault
-            let vaultMsg: JSON = ["t": "vault", "vault": Wire.b64(try vault.toBytes())]
+            // Its decoy vault: what opens on every device for any other name.
+            let decoy = try created.unlocked.createDecoy(share: share)
+            let log = VaultLog()
+            let now = VaultOps.now()
+            let record = try decoyEntry(state: DecoyState(vault: try decoy.toBytes(), ids: [], createdAt: now, updatedAt: now))
+            _ = log.add(sealed: try created.unlocked.sealEntry(vault: vault, entry: record))
+            let vaultMsg: JSON = ["t": "vault", "vault": Wire.b64(try vault.toBytes()),
+                                  "decoy": Wire.b64(try decoy.toBytes())]
             try c2.send(vaultMsg)
             try c3.send(vaultMsg)
 
             // Step 12: done; save when sent.
             let stored = StoredVault(name: name, slot: slot, deviceId: 1, roster: roster, vault: vault, share: share,
-                                     log: VaultLog())
+                                     log: log, decoySlot: decoySlot)
             relays.forEach { $0.cancel() }
             try c2.send(["t": "done"])
             try c3.send(["t": "done"])
-            try store.save(stored)
+            try store.saveSetup(stored, decoy: decoy)
             c2.closeSoon()
             c3.closeSoon()
             return Result(stored: stored, unlocked: created.unlocked)
@@ -177,9 +185,16 @@ enum SetupGuest {
     /// Answers a scanned setup QR (`qr` and `name` from `splitQr`) and runs
     /// setup to the Mac's `done`. `slot` is this phone's empty slot for
     /// `name`. Returns the new vault state WITHOUT saving it; the caller
-    /// saves it, so a failure leaves nothing behind.
-    static func run(qr: String, name: String, slot: VaultSlot, identity: IdentityKeyProvider,
-                    locator: HostLocator, hooks: SetupGuestHooks) async throws -> StoredVault {
+    /// saves it (`VaultStore.saveSetup`), so a failure leaves nothing behind.
+    struct Result: @unchecked Sendable {
+        let stored: StoredVault
+        /// The vault's decoy vault, to store in the decoy slot.
+        let decoy: Vault?
+    }
+
+    static func run(qr: String, name: String, slot: VaultSlot, decoySlot: VaultSlot? = nil,
+                    identity: IdentityKeyProvider, locator: HostLocator,
+                    hooks: SetupGuestHooks) async throws -> Result {
         let info = try readOffer(qr: qr)
         guard info.purpose == .pair else { throw ProtocolError.unexpected("not a setup QR") }
         let responder = try SessionResponder(qr: qr, identity: identity, allowedPeers: nil)
@@ -240,14 +255,16 @@ enum SetupGuest {
             try ch.send(["t": "ready", "vault_key": Wire.b64(share.vaultPublicKey())])
 
             // Step 11: vault.
-            let vault = try Vault.fromBytes(bytes: try await ch.next("vault").bytes("vault"))
+            let vaultMsg = try await ch.next("vault")
+            let vault = try Vault.fromBytes(bytes: try vaultMsg.bytes("vault"))
+            let decoy = vaultMsg["decoy"] == nil ? nil : try Vault.fromBytes(bytes: try vaultMsg.bytes("decoy"))
             let stored = StoredVault(name: try normalizeVaultName(name: name), slot: slot, deviceId: me, roster: roster,
-                                     vault: vault, share: share, log: VaultLog())
+                                     vault: vault, share: share, log: VaultLog(), decoySlot: decoySlot)
 
             // Step 12: the Mac's done.
             _ = try await ch.next("done")
             ch.close()
-            return stored
+            return Result(stored: stored, decoy: decoy)
         } catch {
             ch.fail((error as? LocalizedError)?.errorDescription ?? "\(error)")
             throw error

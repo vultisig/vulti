@@ -4,11 +4,11 @@ Two modules:
 
 - `:vault` (`com.vulti.app`): the full app of `docs/APP-UI.md` (locked home
   with Scan and Unlock, plus Get and Add for the main vault / unlocked vault
-  list, settings) and `docs/APP-PROTOCOL.md` v3: several vaults found only by
-  name, setup as guest of the Mac (device 2 or 3), unlock as guest (Scan) or
-  host (Unlock, then the vault name), and the live-sync link, with files in
-  the vault (their blobs sent over the link). Also an Android autofill service
-  ("Open in app").
+  list, settings) and `docs/APP-PROTOCOL.md` v3: one vault found only by its
+  name, and its decoy vault, which every other name opens; setup as guest of
+  the Mac (device 2 or 3), unlock as guest (Scan) or host (Unlock, then the
+  vault name), and the live-sync link, with files in the vault (their blobs
+  sent over the link). Also an Android autofill service ("Open in app").
 - `:app` (`com.vulti.devicetest`): the on-device test of the core and the
   hardware keystore.
 
@@ -20,13 +20,13 @@ imports, tested on the desktop JVM:
 | File | What |
 |---|---|
 | `Wire.kt`, `Json.kt` | frames, base64, `Channel` (sealed send + reader thread), `HubFinder` / `Advertiser` interfaces |
-| `Engine.kt` | `readScan` (QR to offer, vault name, purpose), setup (guest), unlock as guest (`join`) and host (`host`); both end unlocked |
+| `Engine.kt` | `readScan` (QR to offer, vault name, purpose), setup (guest; also saves the decoy vault the Mac sends), unlock as guest (`join`) and host (`host`) of whatever the name found (`Located`); both end unlocked |
 | `Link.kt` | the open link: `summary` / `delta` / `changed`, `ping`, 50 s loss, `bye`; `blob_want` / `blob` / `blob_none` (one 262144-byte piece per loop turn) |
-| `VaultSession.kt` | the unlocked vault: add / edit / delete / resolve, files (add, edit, open, missing blobs, `goneBlobs` deleted after every reconcile), reconcile, `changed` detection |
+| `VaultSession.kt` | the unlocked vault: add / edit / delete / resolve, files (add, edit, open, missing blobs, `goneBlobs` deleted after every reconcile), reconcile, `changed` detection; in the real vault also the decoy: `keepDecoy` after every reconcile, `setInDecoy` |
 | `Quick.kt` | quick tier of the main vault: Get, locked Add (into the inbox), rebuild policy; site-field parsing |
-| `ListModel.kt` | list search, sort and the All / Logins / Files filter, a file's row text ("PDF · 1.2 MB"), which files Open can show, pending-save banner |
+| `ListModel.kt` | list search, sort, the All / Logins / Files filter and the decoy pill's filter, a file's row text ("PDF · 1.2 MB"), which files Open can show, pending-save banner |
 | `AutofillPolicy.kt` | which site an autofill request is for |
-| `Store.kt` | what is persisted: `Slot` (one vault's sealed blob, found by name), `Vaults` (decoys, main vault, inbox, delete, migration), `BlobStore` (files by blob id, checked with `isFileBlobId`), `DeviceStore` (the files) |
+| `Store.kt` | what is persisted: `Slot` (one vault's sealed blob, found by name), `Located` (what a name finds: the vault, or else the decoy vault), `Vaults` (`locate`, fillers, main vault, inbox, delete, migration), `BlobStore` (files by blob id, checked with `isFileBlobId`), `DeviceStore` (the files) |
 
 `vault/src/main/java/com/vulti/app/` is the Android side: `ui/` (every
 screen in Jetpack Compose with Material 3: `Screens.kt`, plus `Model.kt` for
@@ -72,12 +72,27 @@ link still up and are fetched on the next link; a file added while not linked
 reaches the other phone when they link; Edit changes only the label and notes;
 delete removes the blob on both devices; over 16 MiB is refused; nothing of a
 file reaches the quick store; and the list filter, search, sort and row text.
-For vaults on a device it checks: the decoys, two vaults with different names
-in one store, a wrong name finding nothing, delete keeping the slot count and
-removing that vault's blobs (and no other vault's), a
+For vaults on a device it checks: the filler slots, one vault per phone (a
+pair code for any name is refused once it has one), delete keeping the slot
+count and removing that vault's blobs (and no others), a
 locked save going to the inbox and joining the main vault at its unlock, a
 vault that is not main never touching the quick store, and the migration of
 a vault stored before slots existed.
+For the decoy vault it checks: after setup both phones hold the decoy vault the
+Mac sent, in the decoy slot; a wrong name unlocks it on host and guest (also as
+guest of the Mac) with the QR carrying the name as typed, and the right name
+opens the real vault by the same steps; the decoy starts empty with a decoy
+state of its own that names no vault, "Show in decoy" inside it changes only
+that state, and it never touches another slot, the quick store or the inbox; a
+login chosen
+in the real vault appears in that phone's decoy slot at once and in the linked
+phone's after sync (each read from the stored blob alone); a password change,
+Remove from decoy and deleting the login follow; a file is never mirrored, even
+when a record lists it; edits made inside the decoy are overwritten at the next
+real unlock, which leaves exactly the chosen logins; a vault with no decoy
+state gets one at its first real unlock, the same on both phones; delete
+removes both slots and keeps the slot count; and Delete vault asked for in the
+decoy leaves fresh fillers only, with nothing openable by any name.
 
 ## Storage
 
@@ -86,7 +101,7 @@ Everything is under `noBackupFilesDir/vulti` (`FileStore`), laid out as
 
 | Path | What |
 |---|---|
-| `slots/<tag>` | one file per vault: `VaultSlot.seal` of the JSON blob (key share, vault, log, roster, peer device names). 5 to 11 `decoyVaultSlot()` files are written when the directory is created, at first start, and one more whenever a vault is deleted |
+| `slots/<tag>` | the vault under the tag of its name, and its decoy vault under the tag of `VaultSlot.decoy`: each `VaultSlot.seal` of the JSON blob (key share, vault, log, roster, peer device names). 5 to 11 `decoyVaultSlot()` filler files are written when the directory is created, at first start, and one more for each slot that Delete vault removes |
 | `main.vault` | the main vault's public `Vault.toBytes()`; absent when the phone has no main vault |
 | `quick.bin` | the main vault's quick store |
 | `inbox/<random>` | locked saves: 8 bytes of SHA-256(`Vault.toBytes()`), then the sealed entry |
@@ -105,8 +120,54 @@ in memory only on the screens that show it and, with the `VaultSlot`, while
 that vault is unlocked. A slot is derived with the quick key, so always within
 the 15 s after a BiometricPrompt: the one after a scan ("Unlock <vault>?" /
 "Add vault <vault>?") or after typing the name for Unlock. Setup derives its
-slot first and keeps it, because the Mac may wait longer than that for the
+slots first and keeps them, because the Mac may wait longer than that for the
 second phone.
+
+## The decoy vault
+
+`docs/APP-PROTOCOL.md` "The decoy vault", `docs/APP-UI.md` "Decoy vault".
+
+- **Finding a vault for a name** is `Vaults.locate`: the name's slot and the
+  decoy slot are both derived under the one approval (always both, whichever
+  holds the vault). The name's slot holds a vault: that is the real one, and
+  the decoy slot stays in memory with it while it is unlocked. Otherwise the
+  decoy slot's vault is unlocked, through the same engine code, screens and
+  messages, with the QR carrying the name as typed. Only a phone with neither
+  shows "No vault on this phone"; only such a phone accepts a pair code.
+- **Which one is open** is `VaultSession.isDecoy`, set from how the vault was
+  found and held in memory only until lock. No file, preference, log line,
+  Intent or saved instance state says it, and it is not in `UiState`: the
+  screens cannot differ by it.
+- **Keeping it up to date** is `VaultSession.keepDecoy`, run inside every
+  reconcile of the real vault: the first one after an unlock (with a link, when
+  the peer's first delta arrives) and after every change, local or from the
+  link. It gives a vault without a decoy one, makes the decoy slot hold that
+  decoy vault, and calls `mirror` with the chosen logins. It never runs in the
+  decoy vault. `VaultSession.setInDecoy` adds or removes a login.
+- **In the list** (the same in both vaults): the pill `<name as typed>` |
+  `decoy` above the search field, a "decoy" label on the rows that are marked,
+  a long press on a login for Add to decoy / Remove from decoy, and the switch
+  "Show in decoy" on its detail. Files offer none of it.
+- **The decoy vault looks exactly like a real one**, Settings included. To have
+  the same controls it gets a decoy state of its own at its first reconcile
+  (`decoyEntry` with an empty `vault` and no ids); "Show in decoy" there changes
+  that state's ids and nothing else: no `createDecoy`, `openDecoy`, `mirror` or
+  write to another slot. Behind the same look (`Controller`):
+  - "Use for Get and Add" starts as on when the phone has a main vault; turning
+    it on shows the same BiometricPrompt and then, like turning it off, changes
+    only what this unlocked session shows. The main vault and the quick store
+    are not touched. The decoy vault is never the main vault: no quick-store
+    rebuild, no inbox.
+  - **Delete vault** (same confirmation) removes every Vulti vault file on the
+    phone (`Vaults.wipe`): the real vault's slot cannot be found without its
+    name, so all of `slots` goes and starts again with fresh fillers, with the
+    main vault's marker, quick store and inbox, and every blob. The phone then
+    has no vault, as after a real delete.
+  - A browser Save while it is open is saved into the open list as always and
+    also put in the main vault's inbox (sealing needs no key, so no prompt), so
+    it is not lost when the next real unlock rewrites the decoy.
+- A vault set up before this feature has no decoy until its first unlock by
+  name; until then another name finds nothing on that phone.
 
 A vault stored by an earlier version (`state.json`, `vault.bin`, `log.bin`,
 `share.enc`) keeps serving Get and Add, and at the first approved Scan or
@@ -121,8 +182,9 @@ adb shell am start -n com.vulti.app/.MainActivity
 adb logcat -s Vulti         # engine outcome and NSD warnings (never secrets)
 ```
 
-Settings (gear) → Delete vault removes only the unlocked vault from this
-phone (its slot, replaced by a decoy; the keys stay). To start over on one
+Settings (gear) → Delete vault removes the unlocked vault and its decoy vault
+from this phone (their slots, each replaced by a filler; the keys stay). Asked
+for while the decoy vault is open it removes every vault file on the phone. To start over on one
 phone, uninstall (which also deletes the keystore keys):
 
 ```sh
@@ -149,11 +211,12 @@ Screens (`--es demo <name>`):
 |---|---|
 | Scan | `scan`, `scan-nowifi` |
 | Working | `finding`, `finding-phone`, `paired`, `creating`, `unlocking`, `busy`, `busy-nowifi` |
-| Unlock | `name` (type `main` to get the code, anything else for "No vault named"), `no-such-vault`, `code`, `code-nowifi`, `denied`, `failed`, `failed-long`, `failed-novault` |
+| Unlock | `name` (whatever is typed leads to the code), `no-vault` and `no-vault-nowifi` (a phone with no vault at all), `code`, `code-nowifi`, `denied`, `failed`, `failed-long`, `failed-setup` ("Already set up") |
 | Locked home | `home-novault` and `home-novault-nowifi` (no main vault: Scan and Unlock only), `home`, `home-nowifi`, `home-found`, `home-found2`, `home-none`, `home-saved`, `add-locked`, `add-locked-prefilled` |
 | Vault list | `list` (one pending save), `list-pending`, `list-clean`, `list-notlinked`, `list-neversynced`, `list-empty`, `list-loading`, `list-sort`, `list-search`, `list-nomatch` |
 | Entry | `detail`, `detail-long`, `detail-note`, `detail-delete`, `detail-gone`, `add`, `edit`, `save-from-browser` |
 | Files | `list-files` (logins and files, filter shown), `list-filter` (filter menu open), `list-only-files`, `list-search-file`, `add-menu` (+ offers Login and File), `list-empty-menu`, `add-file`, `add-file-toolarge`, `file` (On this device), `file-missing` (Not on this device yet), `file-nopreview`, `file-delete`, `edit-file`, `preview-image`, `preview-text`, `preview-pdf` |
+| Decoy | `list` and the other list screens show the pill and the "decoy" labels, `list-decoy` (the pill on decoy), `list-decoy-search`, `list-decoy-none`, `list-row-menu` (the long-press menu: Add to decoy), `detail-decoy` (the switch on), `detail` (off). The decoy vault has no screens of its own: it looks the same |
 | Other | `pending`, `pending-one`, `settings`, `settings-notmain`, `delete-vault`, `fill-none` (the autofill "None found") |
 
 Buttons work inside the demo on the made-up data (open a login, sort, search,
@@ -176,8 +239,9 @@ name, and on the file screens (Add, detail, preview).
   exactly one lookup (one key operation) per prompt. That one-site-per-approval
   rule is enforced by the app; the hardware enforces "authenticated in the last
   15 s".
-- The same key derives a vault's slot from its name (one operation), which is
-  why every Scan and every Unlock starts with a BiometricPrompt.
+- The same key derives a vault's slot from its name and the decoy slot (one
+  operation each), which is why every Scan and every Unlock starts with a
+  BiometricPrompt.
 - The quick store belongs to the main vault. It is rebuilt after each
   reconcile while that vault is unlocked (never from another vault), but only
   inside the 14 s after an approval: the unlock approval itself (guest: the

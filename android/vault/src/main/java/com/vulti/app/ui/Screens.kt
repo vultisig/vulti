@@ -11,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -140,7 +141,7 @@ fun VultiApp(state: UiState, a: Actions, camera: @Composable (Modifier) -> Unit)
             when (val s = state.screen) {
                 Screen.Scan -> ScanScreen(wifiHint, camera, a)
                 Screen.VaultName -> VaultNameScreen(a)
-                is Screen.NoSuchVault -> NoSuchVaultScreen(s.name, wifiHint, a)
+                Screen.NoVault -> NoVaultScreen(wifiHint, a)
                 is Screen.Busy -> BusyScreen(s, wifiHint, a)
                 is Screen.ShowCode -> ShowCodeScreen(s.qr, wifiHint, a)
                 is Screen.Result -> ResultScreen(s, a)
@@ -150,7 +151,7 @@ fun VultiApp(state: UiState, a: Actions, camera: @Composable (Modifier) -> Unit)
                 is Screen.Detail -> {
                     val e = state.entries.firstOrNull { it.id == s.id }
                     if (e?.file != null) FileDetail(e, e.file!!.blob in state.held, s.note, state.openDialog == "delete", a)
-                    else EntryDetail(e, state.openDialog == "delete", a)
+                    else EntryDetail(e, e?.let { it.id in state.decoyIds }, state.openDialog == "delete", a)
                 }
                 is Screen.Edit -> {
                     val old = s.id?.let { id -> state.entries.firstOrNull { it.id == id } }
@@ -236,10 +237,15 @@ private fun StatusIcon(icon: ImageVector, tint: Color) {
 
 private val dash = "—"
 
+/** The second segment of the filter pill and the label on a row. */
+private const val DECOY = "decoy"
+
 // -------------------------------------------------------------- vault name
 
 /**
- * Unlock: which vault? The field starts empty and nothing may remember what
+ * Unlock: which vault? Whatever is typed goes on to biometrics and the code:
+ * the vault's name opens the vault, any other name its decoy vault, and
+ * no screen, here or later, differs between the two. The field starts empty and nothing may remember what
  * is typed: `remember`, not `rememberSaveable` (no saved instance state), and a
  * password-type keyboard, which does not suggest, correct or learn words.
  */
@@ -265,10 +271,10 @@ private fun VaultNameScreen(a: Actions) = CenteredPage {
     CancelButton { a.back() }
 }
 
-/** The same for a wrong name and for one that was never used. */
+/** Only on a phone that has no vault at all: with one, every name opens something. */
 @Composable
-private fun NoSuchVaultScreen(name: String, wifiHint: String?, a: Actions) = CenteredPage {
-    Guide("No vault named $name", wifiHint ?: "Click Add vault on your Mac, then scan it")
+private fun NoVaultScreen(wifiHint: String?, a: Actions) = CenteredPage {
+    Guide("No vault on this phone", wifiHint ?: "Click Add vault on your Mac, then scan it")
     Primary("Scan", { a.startScan() }, Icons.QrScan)
     CancelButton { a.back() }
 }
@@ -568,7 +574,8 @@ private fun VaultList(state: UiState, a: Actions) {
     // The filter is there only while the vault holds a file; without one it is All.
     val withFiles = remember(all) { hasFiles(all) }
     val kind = if (withFiles) state.kind else Kind.ALL
-    val visible = remember(all, state.query, state.sort, kind) { visibleEntries(all, state.query, state.sort, kind) }
+    val only = if (state.decoyOnly) state.decoyIds else null
+    val visible = remember(all, state.query, state.sort, kind, only) { visibleEntries(all, state.query, state.sort, kind, only) }
     val empty = state.ready && all.isEmpty()
     Scaffold(
         topBar = {
@@ -596,13 +603,19 @@ private fun VaultList(state: UiState, a: Actions) {
         bottomBar = { LinkStatus(state.linkedTo, state.syncedAtMs) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+            if (state.ready && !empty) DecoyPill(state.vaultName ?: "", state.decoyOnly, a)
             if (!empty) SearchField(state.query, a)
             when {
                 !state.ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 empty -> EmptyVault(state.openDialog == "add", a)
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                     if (state.pending.isNotEmpty()) item(key = "pending") { PendingBanner(state.pending.size, a) }
-                    items(visible, key = { it.id }) { e -> EntryRow(e) { a.openDetail(e.id) } }
+                    items(visible, key = { it.id }) { e ->
+                        // null: no label and no menu (a file).
+                        val inDecoy = if (e.file == null) e.id in state.decoyIds else null
+                        EntryRow(e, inDecoy, state.openDialog == "row" && e.id == visible.firstOrNull()?.id,
+                            onToggle = { on -> a.setInDecoy(e.id, on) }) { a.openDetail(e.id) }
+                    }
                     if (visible.isEmpty()) item(key = "none") {
                         Text("None found", Modifier.fillMaxWidth().padding(top = 48.dp), textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -610,6 +623,46 @@ private fun VaultList(state: UiState, a: Actions) {
                 }
             }
         }
+    }
+}
+
+/**
+ * The filter pill at the top of the list: `<vault name as typed>` shows
+ * everything, `decoy` only what is marked for the decoy. Search and sort apply within
+ * either.
+ */
+@Composable
+private fun DecoyPill(vaultName: String, decoyOnly: Boolean, a: Actions) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+        Surface(shape = CircleShape, color = colors.surfaceContainerHigh) {
+            Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                for ((label, value) in listOf(vaultName to false, DECOY to true)) {
+                    val selected = decoyOnly == value
+                    Surface(
+                        shape = CircleShape,
+                        color = if (selected) colors.secondaryContainer else Color.Transparent,
+                        contentColor = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                        modifier = Modifier.clip(CircleShape)
+                            .selectable(selected = selected, role = Role.Tab) { a.setDecoyOnly(value) },
+                    ) {
+                        Box(Modifier.heightIn(min = 40.dp).widthIn(min = 96.dp, max = 180.dp).padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.Center) {
+                            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The small "decoy" pill on a row that is in the decoy. */
+@Composable
+private fun DecoyLabel() {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
+        Text(DECOY, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
     }
 }
 
@@ -729,8 +782,14 @@ private fun FileIcon() {
     }
 }
 
+/**
+ * [inDecoy]: whether a login is marked "Show in decoy"; null for a file,
+ * which cannot be. A long press on a
+ * login opens its one quick action: Add to decoy / Remove from decoy.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun EntryRow(e: Entry, onClick: () -> Unit) {
+private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (Boolean) -> Unit, onClick: () -> Unit) {
     val f = e.file
     if (f != null) {
         // The label, and under it the type and size: "PDF · 1.2 MB".
@@ -742,12 +801,31 @@ private fun EntryRow(e: Entry, onClick: () -> Unit) {
         )
         return
     }
-    ListItem(
-        headlineContent = { Text(e.host.ifEmpty { dash }) },
-        supportingContent = if (e.username.isEmpty()) null else ({ Text(e.username) }),
-        leadingContent = { Monogram(e.host) },
-        modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 4.dp),
-    )
+    if (inDecoy == null) {
+        ListItem(
+            headlineContent = { Text(e.host.ifEmpty { dash }) },
+            supportingContent = if (e.username.isEmpty()) null else ({ Text(e.username) }),
+            leadingContent = { Monogram(e.host) },
+            modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 4.dp),
+        )
+        return
+    }
+    var menu by remember { mutableStateOf(menuOpen) }
+    val action = if (inDecoy) "Remove from decoy" else "Add to decoy"
+    Box {
+        ListItem(
+            headlineContent = { Text(e.host.ifEmpty { dash }) },
+            supportingContent = if (e.username.isEmpty()) null else ({ Text(e.username) }),
+            leadingContent = { Monogram(e.host) },
+            trailingContent = if (inDecoy) ({ DecoyLabel() }) else null,
+            modifier = Modifier
+                .combinedClickable(onClick = onClick, onLongClick = { menu = true }, onLongClickLabel = action)
+                .padding(horizontal = 4.dp),
+        )
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text(action) }, onClick = { menu = false; onToggle(!inDecoy) })
+        }
+    }
 }
 
 @Composable
@@ -785,8 +863,9 @@ private fun LinkStatus(linkedTo: String?, syncedAtMs: Long) {
 
 // ------------------------------------------------------------------ detail
 
+/** [inDecoy]: the "Show in decoy" switch; null only when the entry is gone. */
 @Composable
-private fun EntryDetail(e: Entry?, confirmOpen: Boolean, a: Actions) {
+private fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: Actions) {
     var confirm by remember { mutableStateOf(confirmOpen) }
     Scaffold(
         topBar = {
@@ -827,6 +906,16 @@ private fun EntryDetail(e: Entry?, confirmOpen: Boolean, a: Actions) {
                         Spacer(Modifier.height(4.dp))
                         SelectionContainer { Text(e.notes, style = MaterialTheme.typography.bodyLarge) }
                     }
+                }
+            }
+            if (inDecoy != null) {
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    ListItem(
+                        headlineContent = { Text("Show in decoy") },
+                        trailingContent = { Switch(checked = inDecoy, onCheckedChange = null) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.selectable(selected = inDecoy, role = Role.Switch) { a.setInDecoy(e.id, !inDecoy) },
+                    )
                 }
             }
             if (e.createdAt > 0u) {

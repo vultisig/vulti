@@ -137,7 +137,14 @@ impl VaultPublic {
         group_public: &PublicKey,
         rng: &mut impl CryptoRngCore,
     ) -> Result<(Self, UnlockedVault)> {
-        let secret = Scalar::random(&mut *rng);
+        Self::create_with(Scalar::random(&mut *rng), group_public, rng)
+    }
+
+    fn create_with(
+        secret: Scalar,
+        group_public: &PublicKey,
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<(Self, UnlockedVault)> {
         let unlocked = UnlockedVault { secret, retire: retire_key(&secret)?, author: author_key(&secret) };
         let mut bytes = secret.to_repr();
         let wrapped = seal::seal(group_public, &bytes, WRAP_AAD, rng);
@@ -194,6 +201,37 @@ pub struct UnlockedVault {
 }
 
 impl UnlockedVault {
+    /// The entry key of this vault's decoy vault. One-way: the decoy's key
+    /// says nothing about this vault's.
+    fn decoy_secret(&self) -> Scalar {
+        let mut bytes = self.secret.to_repr();
+        let s = hash_to_scalar(b"vulti/decoy-key/v1", &[&bytes]);
+        bytes.zeroize();
+        s
+    }
+
+    /// Create this vault's decoy vault: an ordinary vault under the same
+    /// threshold key, which any two of the devices can unlock like this one,
+    /// and which this vault's unlocked session can also open on its own
+    /// ([`Self::open_decoy`]) to decide what the decoy holds. Create it once
+    /// and give every device the same result.
+    pub fn create_decoy(&self, group_public: &PublicKey, rng: &mut impl CryptoRngCore) -> Result<VaultPublic> {
+        Ok(VaultPublic::create_with(self.decoy_secret(), group_public, rng)?.0)
+    }
+
+    /// An unlocked session of this vault's decoy vault, without a second
+    /// device. Fails if `decoy` is not this vault's decoy.
+    pub fn open_decoy(&self, decoy: &VaultPublic) -> Result<UnlockedVault> {
+        let secret = self.decoy_secret();
+        let retire = retire_key(&secret)?;
+        if pk(ProjectivePoint::GENERATOR * secret)? != decoy.entry_public
+            || PublicKey::from(retire.verifying_key()) != decoy.retire_public
+        {
+            return Err(Error::Decrypt);
+        }
+        Ok(UnlockedVault { secret, retire, author: author_key(&secret) })
+    }
+
     /// Seal an authenticated version of an entry. Use this for every save,
     /// edit and delete made while unlocked.
     pub fn seal_entry(

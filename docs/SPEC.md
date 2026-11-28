@@ -863,6 +863,40 @@ screen (picker, preview, export) has been run on a device. **[unverified]**
 **Deleting.** Deleting removes the entry everywhere and, at each device's
 next reconcile, its blob. It is not secure erasure: see issue 22.
 
+### 6.10 The decoy vault
+
+Sources: `vault.rs` (`create_decoy`, `open_decoy`), `vaults.rs`
+(`derive_decoy`), `vulti-ffi` (`mirror`, `DecoyState`, `decoy_entry`). App
+rules: `docs/APP-PROTOCOL.md`, "The decoy vault". Tests: `tests/sync.rs`
+`the_decoy_vault_opens_for_two_devices_and_for_its_real_vault_only`,
+`tests/vaults.rs`, the decoy sections of the Apple harness and the Android
+engine test.
+
+A device holds one real vault and its decoy vault. The typed name opens the
+real vault; every other name opens the decoy, through the same unlock.
+
+- **Key.** The decoy's entry key is `e' = H("vulti/decoy-key/v1", e)`,
+  wrapped to the same threshold key `P` with its own ephemeral, so it has its
+  own unlock challenge. Two devices unlock it like any vault. An unlocked
+  real vault derives `e'` directly; `e'` does not give `e`. A partial unlock
+  for the decoy's challenge does not open the real vault.
+- **Storage.** The decoy's slot is derived from a fixed input that no vault
+  name normalises to, so it needs the device key and an approval but no
+  name. It holds the same key share as the real slot.
+- **Contents.** The real vault's log carries one record (id `vulti-decoy`)
+  with the decoy's public material and the ids chosen for it; `reconcile`
+  returns it as `VaultContents.decoy`, never as an entry. Each device copies
+  the chosen entries into its decoy vault whenever the real vault is
+  unlocked there. Files are not copied.
+
+What this changes for someone holding a device and able to pass its
+approval: they can always open a vault (the decoy) with a second device, and
+cannot tell from the screens whether a name was right. They can tell that the
+app has a decoy feature, and issue 21 lists what still differs between the
+two. The key
+share is now also readable from the decoy slot without the name; one share
+alone still unlocks nothing.
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.
@@ -1405,3 +1439,11 @@ judgement. Issues 17 to 19 were added on 2026-11-28.
     an app allows it, a locked device through a proposal, decision 16) can
     write many file entries. There is no limit on the number of files or
     on a vault's total size. **[inferred]**
+21. **What still tells the decoy from the real vault.** (Section 6.10.) The
+    screens are the same in both. What differs: a login saved in the decoy,
+    or marked there, is gone or reset after the next real unlock; Get and Add
+    on the locked home answer from the real vault whatever name was typed;
+    the quick-store prompts only ever follow a real unlock; and a device's
+    slot directory holds two slots that change. The decoy hides which name is
+    right and what the real vault holds, not that a real vault exists.
+    Delete vault pressed in the decoy removes every vault from that device.

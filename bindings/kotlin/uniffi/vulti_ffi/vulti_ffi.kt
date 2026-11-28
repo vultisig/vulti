@@ -785,6 +785,8 @@ internal object IntegrityCheckingUniffiLib {
     internal fun ensureInitialized() = Unit
     external fun uniffi_vulti_ffi_checksum_func_create_vault_unlocked(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_decoy_entry(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_decoy_vault_slot(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_default_vault_name(
@@ -875,6 +877,12 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_setupsession_share_for(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_unlockedvault_mirror(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_unlockedvault_open_decoy(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_open_entry(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_reconcile(
@@ -932,6 +940,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_constructor_vaultlog_from_bytes(
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_vaultlog_new(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_constructor_vaultslot_decoy(
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_vaultslot_derive(
     ): Int
@@ -1078,6 +1088,12 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_vulti_ffi_fn_free_unlockedvault(`handle`: Long,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_vulti_ffi_fn_method_unlockedvault_create_decoy(`ptr`: Long,`share`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_method_unlockedvault_mirror(`ptr`: Long,`vault`: Long,`log`: Long,`wanted`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_vulti_ffi_fn_method_unlockedvault_open_decoy(`ptr`: Long,`decoy`: Long,uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_open_entry(`ptr`: Long,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_reconcile(`ptr`: Long,`vault`: Long,`log`: Long,`now`: Long,uniffi_out_err: Pointer, 
@@ -1126,6 +1142,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_vulti_ffi_fn_free_vaultslot(`handle`: Long,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_vulti_ffi_fn_constructor_vaultslot_decoy(`key`: Long,uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_vulti_ffi_fn_constructor_vaultslot_derive(`key`: Long,`name`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_method_vaultslot_open(`ptr`: Long,`blob`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1135,6 +1153,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_method_vaultslot_tag(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_create_vault_unlocked(`share`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_decoy_entry(`state`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_decoy_vault_slot(uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1288,6 +1308,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_create_vault_unlocked() and 0xFFFF) != 35366) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_decoy_entry() and 0xFFFF) != 36061) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_decoy_vault_slot() and 0xFFFF) != 9819) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1423,6 +1446,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_setupsession_share_for() and 0xFFFF) != 23341) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy() and 0xFFFF) != 12240) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() and 0xFFFF) != 10159) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_open_decoy() and 0xFFFF) != 1299) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_open_entry() and 0xFFFF) != 55678) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1508,6 +1540,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_vaultlog_new() and 0xFFFF) != 23508) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_constructor_vaultslot_decoy() and 0xFFFF) != 58029) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_vaultslot_derive() and 0xFFFF) != 56136) {
@@ -5155,6 +5190,28 @@ public object FfiConverterTypeSetupSession: FfiConverter<SetupSession, Long> {
  */
 public interface UnlockedVaultInterface {
     
+    /**
+     * Create this vault's decoy vault. Do it once per vault, then save
+     * `decoy_entry` with its bytes so every device gets the same one.
+     */
+    fun `createDecoy`(`share`: KeyShare): Vault
+    
+    /**
+     * Call on the DECOY vault's session (from `open_decoy`), with the decoy
+     * vault and its log: makes the decoy hold exactly `wanted` (the real
+     * vault's entries chosen for it), adding, updating and deleting as
+     * needed. Files, and the quick flag, are never copied; the decoy vault's
+     * own decoy record is kept. Returns true if
+     * the log changed; persist it then.
+     */
+    fun `mirror`(`vault`: Vault, `log`: VaultLog, `wanted`: List<Entry>, `now`: kotlin.ULong): kotlin.Boolean
+    
+    /**
+     * An unlocked session of this vault's decoy vault, with no second
+     * device. Fails if `decoy` belongs to another vault.
+     */
+    fun `openDecoy`(`decoy`: Vault): UnlockedVault
+    
     fun `openEntry`(`sealed`: kotlin.ByteArray): Entry
     
     /**
@@ -5291,6 +5348,70 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
             }
         }
     }
+
+    
+    /**
+     * Create this vault's decoy vault. Do it once per vault, then save
+     * `decoy_entry` with its bytes so every device gets the same one.
+     */
+    @Throws(VultiException::class)override fun `createDecoy`(`share`: KeyShare): Vault {
+            return FfiConverterTypeVault.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_unlockedvault_create_decoy(
+        it,
+        
+        FfiConverterTypeKeyShare.lower(`share`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Call on the DECOY vault's session (from `open_decoy`), with the decoy
+     * vault and its log: makes the decoy hold exactly `wanted` (the real
+     * vault's entries chosen for it), adding, updating and deleting as
+     * needed. Files, and the quick flag, are never copied; the decoy vault's
+     * own decoy record is kept. Returns true if
+     * the log changed; persist it then.
+     */
+    @Throws(VultiException::class)override fun `mirror`(`vault`: Vault, `log`: VaultLog, `wanted`: List<Entry>, `now`: kotlin.ULong): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_unlockedvault_mirror(
+        it,
+        
+        FfiConverterTypeVault.lower(`vault`),
+        FfiConverterTypeVaultLog.lower(`log`),
+        FfiConverterSequenceTypeEntry.lower(`wanted`),
+        FfiConverterULong.lower(`now`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * An unlocked session of this vault's decoy vault, with no second
+     * device. Fails if `decoy` belongs to another vault.
+     */
+    @Throws(VultiException::class)override fun `openDecoy`(`decoy`: Vault): UnlockedVault {
+            return FfiConverterTypeUnlockedVault.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_unlockedvault_open_decoy(
+        it,
+        
+        FfiConverterTypeVault.lower(`decoy`),_status)
+}
+    }
+    )
+    }
+    
 
     
     @Throws(VultiException::class)override fun `openEntry`(`sealed`: kotlin.ByteArray): Entry {
@@ -6496,6 +6617,23 @@ open class VaultSlot: Disposable, AutoCloseable, VaultSlotInterface
     companion object {
         
     /**
+     * The slot of this device's decoy vault: what opens when the typed
+     * name has no vault here. Not reachable by any name. One key operation.
+     */
+    @Throws(VultiException::class) fun `decoy`(`key`: DeviceKeyProvider): VaultSlot {
+            return FfiConverterTypeVaultSlot.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_constructor_vaultslot_decoy(
+    
+        
+        FfiConverterTypeDeviceKeyProvider.lower(`key`),_status)
+}
+    )
+    }
+    
+
+        
+    /**
      * `name` is what the user typed; it is normalised here.
      */
     @Throws(VultiException::class) fun `derive`(`key`: DeviceKeyProvider, `name`: kotlin.String): VaultSlot {
@@ -6616,6 +6754,66 @@ public object FfiConverterTypeDecoySlot: FfiConverterRustBuffer<DecoySlot> {
     override fun write(value: DecoySlot, buf: ByteBuffer) {
             FfiConverterString.write(value.`tag`, buf)
             FfiConverterByteArray.write(value.`blob`, buf)
+    }
+}
+
+
+
+/**
+ * A vault's decoy: the vault that opens on every device when the name
+ * typed at unlock is not this vault's name. It holds copies of the entries
+ * listed in `ids` and nothing else. The state is kept inside the real
+ * vault (as a record the apps never see as an entry), so it syncs with it.
+ */
+data class DecoyState (
+    /**
+     * `Vault.to_bytes()` of the decoy vault: the same on every device.
+     */
+    var `vault`: kotlin.ByteArray
+    , 
+    /**
+     * Ids of the live entries that also show in the decoy vault.
+     */
+    var `ids`: List<kotlin.String>
+    , 
+    var `createdAt`: kotlin.ULong
+    , 
+    var `updatedAt`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDecoyState: FfiConverterRustBuffer<DecoyState> {
+    override fun read(buf: ByteBuffer): DecoyState {
+        return DecoyState(
+            FfiConverterByteArray.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DecoyState) = (
+            FfiConverterByteArray.allocationSize(value.`vault`) +
+            FfiConverterSequenceString.allocationSize(value.`ids`) +
+            FfiConverterULong.allocationSize(value.`createdAt`) +
+            FfiConverterULong.allocationSize(value.`updatedAt`)
+    )
+
+    override fun write(value: DecoyState, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`vault`, buf)
+            FfiConverterSequenceString.write(value.`ids`, buf)
+            FfiConverterULong.write(value.`createdAt`, buf)
+            FfiConverterULong.write(value.`updatedAt`, buf)
     }
 }
 
@@ -7243,6 +7441,12 @@ data class VaultContents (
     var `dropped`: kotlin.UInt
     , 
     /**
+     * This vault's decoy vault and which entries show in it. `None` in a
+     * vault that has no decoy yet, and always in the decoy vault itself.
+     */
+    var `decoy`: DecoyState? = null 
+    , 
+    /**
      * Blob ids of the files of live entries: what this device should hold.
      * Ask a linked device for the ones that are missing.
      */
@@ -7273,6 +7477,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterSequenceTypePendingSave.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterOptionalTypeDecoyState.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterSequenceString.read(buf),
         )
@@ -7283,6 +7488,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterSequenceTypePendingSave.allocationSize(value.`pending`) +
             FfiConverterUInt.allocationSize(value.`accepted`) +
             FfiConverterUInt.allocationSize(value.`dropped`) +
+            FfiConverterOptionalTypeDecoyState.allocationSize(value.`decoy`) +
             FfiConverterSequenceString.allocationSize(value.`blobs`) +
             FfiConverterSequenceString.allocationSize(value.`goneBlobs`)
     )
@@ -7292,6 +7498,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterSequenceTypePendingSave.write(value.`pending`, buf)
             FfiConverterUInt.write(value.`accepted`, buf)
             FfiConverterUInt.write(value.`dropped`, buf)
+            FfiConverterOptionalTypeDecoyState.write(value.`decoy`, buf)
             FfiConverterSequenceString.write(value.`blobs`, buf)
             FfiConverterSequenceString.write(value.`goneBlobs`, buf)
     }
@@ -7673,6 +7880,38 @@ public object FfiConverterTypeVultiError : FfiConverterRustBuffer<VultiException
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeDecoyState: FfiConverterRustBuffer<DecoyState?> {
+    override fun read(buf: ByteBuffer): DecoyState? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDecoyState.read(buf)
+    }
+
+    override fun allocationSize(value: DecoyState?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDecoyState.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DecoyState?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDecoyState.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeFileRef: FfiConverterRustBuffer<FileRef?> {
     override fun read(buf: ByteBuffer): FileRef? {
         if (buf.get().toInt() == 0) {
@@ -7948,6 +8187,24 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
         
         FfiConverterTypeKeyShare.lower(`share`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The record that stores `state` in the real vault. Save it like any
+         * edited entry (seal with a newer `updated_at`, add, reconcile): to set up
+         * the decoy (`ids` empty) and whenever the user adds an entry to the decoy
+         * or takes one out.
+         */
+    @Throws(VultiException::class) fun `decoyEntry`(`state`: DecoyState): Entry {
+            return FfiConverterTypeEntry.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_decoy_entry(
+    
+        
+        FfiConverterTypeDecoyState.lower(`state`),_status)
 }
     )
     }

@@ -7,6 +7,15 @@
 // device"). A vault name exists here only in memory: on the screens that show
 // it and with the open slot while that vault is unlocked. It must never be
 // logged, saved, put in an Intent or left on the back stack.
+//
+// The decoy vault ("The decoy vault"): any name that is not the vault's opens
+// its decoy vault, which looks exactly like a real vault: the same screens,
+// words and controls, before and after the unlock. Whether the unlocked vault
+// is the decoy is known only from VaultSession.isDecoy, in memory while it is
+// unlocked: it is never logged, saved, put in an Intent or in saved instance
+// state, and it is not part of what the screens are given (UiState). It only
+// decides what a few controls do behind the same look: "Use for Get and Add"
+// and Delete vault (see setMain, deleteVault), and where a browser's Save goes.
 package com.vulti.app
 
 import android.content.Context
@@ -24,11 +33,11 @@ import com.vulti.engine.Kind
 import com.vulti.engine.Preview
 import com.vulti.engine.EngineListener
 import com.vulti.engine.Link
+import com.vulti.engine.Located
 import com.vulti.engine.LinkListener
 import com.vulti.engine.NotApprovedException
 import com.vulti.engine.Outcome
 import com.vulti.engine.QuickTier
-import com.vulti.engine.Slot
 import com.vulti.engine.Sort
 import com.vulti.engine.Stage
 import com.vulti.engine.VaultSession
@@ -54,8 +63,8 @@ sealed class Screen {
     object Scan : Screen()
     /** Unlock, as host: which vault? The typed name lives in the field only. */
     object VaultName : Screen()
-    /** Host: no vault with the typed name here (a wrong name and an unused one look the same). */
-    data class NoSuchVault(val name: String) : Screen()
+    /** This phone has neither a vault nor a decoy vault: "No vault on this phone", with Scan. */
+    object NoVault : Screen()
     /** Working. `title` and `hint` say what is happening or what to do next. */
     data class Busy(val title: String? = null, val hint: String? = null, val done: Boolean = false) : Screen()
     /** Host: the unlock QR. */
@@ -166,6 +175,7 @@ class Controller private constructor(context: Context) {
         // A decrypted preview and a picked file live only as long as their screen.
         if (s !is Screen.Preview) dropPreview()
         if (s !is Screen.AddFile) picked = null
+        if (s !is Screen.Edit) saveToMain = false
         screen = s
         onChange?.invoke(true)
     }
@@ -196,7 +206,7 @@ class Controller private constructor(context: Context) {
             Screen.VaultList -> return false
             is Screen.Home -> if (s.found != null || s.notFound != null || s.note != null) show(Screen.Home()) else return false
             Screen.Scan, is Screen.Busy, is Screen.ShowCode -> cancel()
-            Screen.VaultName, is Screen.NoSuchVault, is Screen.Result -> home()
+            Screen.VaultName, Screen.NoVault, is Screen.Result -> home()
             else -> {
                 val prev = stack.removeLastOrNull()
                 if (prev == null || (prev is Screen.Detail && vault?.entry(prev.id) == null)) home()
@@ -226,7 +236,8 @@ class Controller private constructor(context: Context) {
 
     /**
      * A scanned code carries the vault's name. One approval ("Unlock <vault>?"
-     * or "Add vault <vault>?") finds that vault's slot, counts as the
+     * or "Add vault <vault>?") finds the vault for that name (the vault with
+     * that name, or for any other name the decoy vault), counts as the
      * quick-tier approval, and is the only question of the whole unlock.
      */
     fun scanned(text: String) {
@@ -240,13 +251,14 @@ class Controller private constructor(context: Context) {
         u.authenticate(if (setup) "Add vault ${scan.vaultName}?" else "Unlock ${scan.vaultName}?") { ok ->
             if (!ok) { home(); return@authenticate }
             quick.approved()
-            run(setup, scan.vaultName) { e, slot ->
+            run(setup, scan.vaultName) { e, at ->
                 when {
-                    setup && slot.state != null -> refuse(slot, Screen.Result(false, "Already set up"))
-                    !setup && slot.state == null -> refuse(slot, Screen.Result(false, "No vault ${slot.name} on this phone"))
+                    // One vault per phone: a new one only when it has neither a vault nor a decoy vault.
+                    setup && !at.isEmpty -> refuse(at, Screen.Result(false, "Already set up"))
+                    !setup && !at.hasVault -> refuse(at, Screen.NoVault)
                     else -> {
                         if (setup) show(Screen.Busy("Finding Mac"))
-                        e.answer(scan, slot)
+                        e.answer(scan, at)
                     }
                 }
             }
@@ -256,7 +268,11 @@ class Controller private constructor(context: Context) {
     /** Unlock (host): first the vault's name, on its own screen. */
     fun startUnlock() { stack.clear(); show(Screen.VaultName) }
 
-    /** Host: the typed name, then biometrics, then the QR, or "No vault named <name>". */
+    /**
+     * Host: the typed name, then biometrics, then the QR, whatever was typed:
+     * the vault's name shows the vault's code, any other name the decoy
+     * vault's. Only a phone with no vault at all says "No vault on this phone".
+     */
     fun unlock(typed: String, error: (String) -> Unit) {
         val name = try { normalizeVaultName(typed) } catch (e: Exception) { return error("Not a vault name") }
         val u = ui ?: return
@@ -264,15 +280,15 @@ class Controller private constructor(context: Context) {
             if (!ok) return@authenticate
             quick.approved()
             show(Screen.Busy())
-            run(false, name) { e, slot ->
-                if (slot.state == null) refuse(slot, Screen.NoSuchVault(slot.name)) else e.host(slot)
+            run(false, name) { e, at ->
+                if (!at.hasVault) refuse(at, Screen.NoVault) else e.host(at)
             }
         }
     }
 
     /** End a run before it starts, on a screen of its own. */
-    private fun refuse(slot: Slot, screen: Screen): Outcome? {
-        slot.close()
+    private fun refuse(at: Located, screen: Screen): Outcome? {
+        at.close()
         show(screen)
         return null
     }
@@ -284,11 +300,11 @@ class Controller private constructor(context: Context) {
     @Volatile var foreground = false
 
     /**
-     * Call right after an approval: the slot for [vaultName] is derived first,
-     * inside the quick key's window. [body] returns null when it has already
-     * shown its own screen.
+     * Call right after an approval: what [vaultName] finds here (its slot and
+     * the decoy slot, two key operations) is derived first, inside the quick
+     * key's window. [body] returns null when it has already shown its own screen.
      */
-    private fun run(setup: Boolean, vaultName: String, body: (Engine, Slot) -> Outcome?) {
+    private fun run(setup: Boolean, vaultName: String, body: (Engine, Located) -> Outcome?) {
         running = true
         runningSetup = setup
         cancelRequested = false
@@ -296,10 +312,10 @@ class Controller private constructor(context: Context) {
             val outcome = try {
                 // A vault from before slots existed moves into its slot under this same approval.
                 try { vaults.migrateLegacy() } catch (e: Exception) { Log.w(TAG, "migrate: ${e::class.java.simpleName}") }
-                val slot = vaults.slot(vaultName)
+                val at = vaults.locate(vaultName)
                 val e = newEngine()
                 engine = e
-                if (cancelRequested) { slot.close(); Outcome.Cancelled } else body(e, slot)
+                if (cancelRequested) { at.close(); Outcome.Cancelled } else body(e, at)
             } catch (t: Throwable) {
                 // The class only: a message could carry the vault's name.
                 Log.e(TAG, "engine: ${t::class.java.simpleName}")
@@ -331,6 +347,7 @@ class Controller private constructor(context: Context) {
 
     fun failureLine(reason: String, setup: Boolean): String = when (reason) {
         "no hub found" -> if (!onWifi()) NO_WIFI else if (setup) "Mac not found. Same Wi-Fi? Vulti open?" else "Not found. Same Wi-Fi? Vulti open?"
+        "no vault" -> "No vault on this phone"
         "unknown device" -> "Not one of this vault's devices"
         "challenge does not match this vault" -> "A different vault"
         "hub did not answer" -> "No answer"
@@ -354,6 +371,7 @@ class Controller private constructor(context: Context) {
         vault = u.vault
         link = u.link
         isMain = false
+        decoyOnly = false
         io.execute { mainChanged(u.vault) }
         held = emptySet()
         u.vault.listeners.add(object : VaultSession.Listener {
@@ -384,7 +402,7 @@ class Controller private constructor(context: Context) {
 
     private fun refreshQuick(contents: VaultContents) {
         val v = vault ?: return
-        if (!v.ready) return
+        if (!v.ready || v.isDecoy) return
         // Only the main vault feeds the quick store; QuickTier ignores any other.
         try { quick.noteEntries(v.vaultBytes, contents.entries) } catch (e: Exception) { return }
         io.execute {
@@ -401,8 +419,11 @@ class Controller private constructor(context: Context) {
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quickAccess: Boolean, error: (String) -> Unit) {
         val v = vault ?: return
         val host = siteToHost(site) ?: return error("Not a site")
+        val alsoForMain = id == null && saveToMain
         io.execute {
             try {
+                // Save never uses the decoy vault: the login also waits for the main vault (no key needed).
+                if (alsoForMain) try { quick.saveForMain(host, username, password) } catch (e: Exception) {}
                 val old = id?.let { v.entry(it) }
                 val saved = if (old != null) v.edit(old, host, username, password, notes, quickAccess)
                 else v.add(host, username, password, notes, quickAccess)
@@ -410,6 +431,28 @@ class Controller private constructor(context: Context) {
             } catch (e: Exception) {
                 onMain { error(e.message ?: "Not saved") }
             }
+        }
+    }
+
+    // ------------------------------------------------------------- decoy
+
+    /** The list's filter pill is on its "decoy" segment. Back to everything at lock. */
+    var decoyOnly = false
+
+    /** Ids of the logins marked "Show in decoy" (the row label and the switch). */
+    fun decoyIds(): Set<String> = vault?.decoyIds() ?: emptySet()
+
+    /** "Show in decoy", Add to decoy, Remove from decoy. No confirmation. Never for a file. The same in either vault. */
+    fun setInDecoy(id: String, on: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try {
+                val e = v.entry(id) ?: return@execute
+                if (e.file == null) v.setInDecoy(e, on)
+            } catch (e: Exception) {
+                Log.w(TAG, "entry: ${e::class.java.simpleName}")
+            }
+            data()
         }
     }
 
@@ -583,6 +626,8 @@ class Controller private constructor(context: Context) {
         vault = null
         link = null
         isMain = false
+        decoyOnly = false
+        saveToMain = false
         held = emptySet()
         exportId = null
         inSystemDialog = false
@@ -612,7 +657,7 @@ class Controller private constructor(context: Context) {
         when (screen) {
             Screen.Scan, is Screen.ShowCode -> cancel()
             is Screen.Busy -> if (!runningSetup) cancel() // setup keeps running: the Mac waits for the other phone
-            Screen.VaultName, is Screen.NoSuchVault, is Screen.Result -> home() // nothing with a vault name stays up
+            Screen.VaultName, Screen.NoVault, is Screen.Result -> home() // nothing with a vault name stays up
             is Screen.Home -> show(Screen.Home())
             else -> {}
         }
@@ -673,14 +718,26 @@ class Controller private constructor(context: Context) {
 
     // ------------------------------------------------------- open in app: save
 
+    /**
+     * The Add form on screen came from a browser while the decoy vault is
+     * unlocked. Save does what it always does (the entry appears in the open
+     * list), and the login is also put in the main vault's inbox, because Save
+     * never uses the decoy vault and the next real unlock would wipe it there.
+     */
+    private var saveToMain = false
+
     /** A browser's save request (from the autofill service): the Add flow, prefilled. */
     fun openSave(site: String, username: String, password: String) {
         when {
-            vault != null -> { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Edit(null, site, username, password)) }
+            vault != null -> {
+                stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Edit(null, site, username, password))
+                saveToMain = vault?.isDecoy == true
+            }
             hasMain() -> openAddLocked(site, username, password)
             else -> {} // locked saves need a main vault
         }
     }
+
 
     // --------------------------------------------------------------- settings
 
@@ -697,6 +754,14 @@ class Controller private constructor(context: Context) {
      */
     fun setMain(on: Boolean) {
         val v = vault ?: return
+        if (v.isDecoy) {
+            // The decoy vault is never the main vault. The switch looks and asks the same, and
+            // changes only what this unlocked session shows: no main vault or quick store is touched.
+            if (!on) { isMain = false; data(); return }
+            val u = ui ?: return
+            u.authenticate("Use for Get and Add") { ok -> if (ok && vault === v) { isMain = true; data() } }
+            return
+        }
         if (!on) {
             io.execute {
                 try { vaults.clearMain() } catch (e: Exception) { Log.w(TAG, "main: ${e::class.java.simpleName}") }
@@ -725,22 +790,28 @@ class Controller private constructor(context: Context) {
 
     private fun mainChanged(v: VaultSession) {
         hasMainCache = null
-        val main = try { vaults.isMain(v.vaultBytes) } catch (e: Exception) { false }
+        // In the decoy vault the switch starts as the real vault's would: on when the phone has a main vault.
+        val main = try { if (v.isDecoy) vaults.hasMain() else vaults.isMain(v.vaultBytes) } catch (e: Exception) { false }
         onMain { if (vault === v) isMain = main; data() }
     }
 
     /**
      * Delete vault: this vault's slot on this phone only (and what belongs to
-     * it as the main vault). The identity key and the quick key stay: other
-     * vaults use them.
+     * it as the main vault), together with its decoy vault's slot. The
+     * identity key and the quick key stay. Asked for in the decoy vault, where
+     * the real vault's slot cannot be found without its name, it removes every
+     * vault file on the phone instead; either way the phone then has no vault.
      */
     fun deleteVault() {
-        val slot = vault?.slot ?: return
+        val v = vault ?: return
+        val wipe = v.isDecoy
+        val slot = v.slot
+        val decoySlot = v.decoySlot
         // The vault's last list of blobs: its files go with it. Known only while it is unlocked.
-        val blobs = vault?.contents?.blobs ?: emptyList()
+        val blobs = v.contents.blobs
         lock()
         io.execute {
-            try { vaults.delete(slot, blobs) } catch (e: Exception) { Log.w(TAG, "delete: ${e::class.java.simpleName}") }
+            try { if (wipe) vaults.wipe(slot) else vaults.delete(slot, blobs, decoySlot) } catch (e: Exception) { Log.w(TAG, "delete: ${e::class.java.simpleName}") }
             hasMainCache = null
             onMain { home() }
         }

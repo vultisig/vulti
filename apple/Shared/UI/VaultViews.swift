@@ -8,6 +8,8 @@ struct VaultList: View {
     @State private var query = ""
     @State private var sort: EntrySort = .name
     @State private var filter: EntryFilter = .all
+    /// The pill: everything, or only what is in the decoy vault.
+    @State private var decoyOnly = false
     @State private var path: [String] = []
     @State private var adding = false
     /// What the one file picker is open for. SwiftUI honours only one
@@ -19,7 +21,10 @@ struct VaultList: View {
     /// The filter is only offered while the vault holds a file.
     private var hasFiles: Bool { model.contents.entries.contains { $0.file != nil } }
     private var visible: [Entry] {
-        EntryList.visible(model.contents.entries, query: query, sort: sort, filter: hasFiles ? filter : .all)
+        let all = EntryList.visible(model.contents.entries, query: query, sort: sort, filter: hasFiles ? filter : .all)
+        guard decoyOnly else { return all }
+        let ids = model.decoyIds
+        return all.filter { ids.contains($0.id) }
     }
 
     /// "+": Login or File.
@@ -33,9 +38,26 @@ struct VaultList: View {
         .accessibilityLabel("Add")
     }
 
+    /// Add to decoy / Remove from decoy, for a login.
+    @ViewBuilder private func decoyButton(_ e: Entry) -> some View {
+        if e.file == nil {
+            let on = model.decoyIds.contains(e.id)
+            Button(on ? "Remove from decoy" : "Add to decoy") { model.setDecoy(e, !on) }
+        }
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                // "<vault> | decoy": the whole vault, or what a wrong name
+                // would show.
+                Picker("Show", selection: $decoyOnly) {
+                    Text(model.vaultName).tag(false)
+                    Text("decoy").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .listRowSeparator(.hidden)
                 if !model.contents.pending.isEmpty {
                     Section {
                         NavigationLink(value: "pending") {
@@ -55,12 +77,18 @@ struct VaultList: View {
                                 }
                             }
                         } else {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(e.host.isEmpty ? "—" : e.host)
-                                Text(e.username).font(.caption).foregroundStyle(.secondary)
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(e.host.isEmpty ? "—" : e.host)
+                                    Text(e.username).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 8)
+                                if model.decoyIds.contains(e.id) { DecoyLabel() }
                             }
                         }
                     }
+                    .swipeActions(edge: .trailing) { decoyButton(e).tint(.orange) }
+                    .contextMenu { decoyButton(e) }
                 }
             }
             .overlay {
@@ -144,6 +172,18 @@ struct VaultList: View {
     }
 }
 
+/// Marks a row that also shows in the decoy vault.
+struct DecoyLabel: View {
+    var body: some View {
+        Text("decoy")
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .foregroundStyle(.orange)
+            .background(.orange.opacity(0.15), in: Capsule())
+            .accessibilityLabel("In decoy")
+    }
+}
+
 private enum PickTarget {
     case file, passwords
     var types: [UTType] { self == .passwords ? [.commaSeparatedText, .plainText] : [.item] }
@@ -164,6 +204,12 @@ struct EntryDetail: View {
             }
             if !entry.notes.isEmpty {
                 Section { Text(entry.notes).textSelection(.enabled) }
+            }
+            Section {
+                Toggle("Show in decoy", isOn: Binding(get: { model.decoyIds.contains(entry.id) },
+                                                      set: { model.setDecoy(entry, $0) }))
+            } footer: {
+                Text("The decoy vault opens when any other vault name is typed.")
             }
             if entry.createdAt > 0 {
                 Section {
@@ -334,7 +380,7 @@ struct SettingsView: View {
                 Section {
                     Toggle("Use for Get and Add", isOn: Binding(get: { model.isMainVault }, set: { model.setMain($0) }))
                 } footer: {
-                    Text("One vault on this device answers Get and Add while locked.")
+                    Text("Get and Add on the locked screen use this vault.")
                 }
                 Section {
                     if deleting {

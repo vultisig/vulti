@@ -29,14 +29,13 @@ name. Nothing on the device lists the vaults or their names.
   The key share lives here and nowhere else. The blob is written again after
   every change to the log, so a device keeps the `VaultSlot` in memory while
   that vault is unlocked and drops it on lock.
-- **Decoys.** When the `slots` directory is first created the app writes
+- **Filler slots.** When the `slots` directory is first created the app writes
   between 5 and 11 `decoyVaultSlot()` files into it. Deleting a vault removes
-  its file and writes one new decoy. The app can never tell a decoy from
-  another vault, and must not try.
+  its file and writes one new filler. The app can never tell a filler from
+  a vault, and must not try. (These are not the decoy vault, below.)
 - **Names.** Always pass what the user typed through `normalizeVaultName`
-  before showing it or putting it in a QR. The name offered when creating a
-  vault is `defaultVaultName()` ("main"). The name field for an unlock starts
-  empty.
+  before showing it or putting it in a QR. Name fields always start empty:
+  nothing is offered or remembered, when creating a vault or unlocking.
 - **Main vault.** At most one vault per device is the main vault: the one
   Get, Add, Fill and Save use while locked. For it the device also keeps,
   outside the slots: `Vault.toBytes()` (public), the quick store, and an
@@ -48,6 +47,63 @@ name. Nothing on the device lists the vaults or their names.
   one. The first vault set up on a device becomes its main vault; the user
   can change that in Settings while unlocked. This marker shows that a vault
   exists, not its name and not how many others there are.
+
+## The decoy vault
+
+A device holds one real vault, found by its name, and that vault's **decoy
+vault**, which opens for every other name. There is no "no such vault"
+answer once a device has a vault.
+
+- **What it is.** An ordinary vault under the same key shares, created by
+  the real vault: `realUnlocked.createDecoy(share)` gives its `Vault`. Any
+  two devices unlock it with the normal unlock protocol. The real vault's
+  unlocked session can also open it alone (`realUnlocked.openDecoy(vault)`)
+  to write what it holds. The decoy's key does not open the real vault.
+- **Where it is.** In the slot `VaultSlot.decoy(deviceKey)`, with the same
+  blob format as any vault (the same `share`, `roster` and `names`; the
+  decoy's `vault` and its own `log`).
+- **Finding a vault for a name** (one approval, up to two key operations):
+  derive the slot for the name; if it holds a vault, that is the real
+  vault. If not, open the decoy slot; if it holds a vault, continue with
+  that one exactly as if it had been found by name: same screens, same QR
+  (carrying the name as typed), same messages. Only when both are empty
+  does the device say it has no vault. The scanning device does the same
+  with the name from the QR, so a wrong name opens the decoy on both.
+- **State.** `VaultContents.decoy` of the real vault is its `DecoyState`:
+  the decoy `Vault` bytes and the ids of the entries that show in it. It is
+  stored in the real vault's log by saving `decoyEntry(state)` like an
+  edited entry (`updatedAt = max(now, old + 1)`), so it syncs with the real
+  vault. `reconcile` never returns it among `entries`.
+- **Keeping the decoy up to date.** Whenever a real vault is unlocked, and
+  after every change to its contents while unlocked:
+  1. If `contents.decoy` is null, create the decoy
+     (`createDecoy`) and save `decoyEntry` with no ids. (A vault from before
+     this feature gets its decoy this way at its first unlock.)
+  2. If the decoy slot is empty, or its `vault` differs from
+     `contents.decoy.vault`, replace it: that vault, an empty log, the real
+     vault's share, roster and names.
+  3. `openDecoy(...).mirror(decoyVault, decoyLog, wanted, now)` with
+     `wanted` = the real entries whose ids are in `contents.decoy.ids`. If it
+     returns true, save the decoy slot.
+  Files are never in the decoy (`mirror` skips them). A device that is not
+  part of an unlock catches up at its next real unlock; two devices that
+  open the decoy together sync it over the link like any vault.
+- **The decoy vault looks like any vault.** No screen may differ between
+  the two. So the decoy vault has a decoy state of its own, with nothing
+  behind it: when the unlocked vault is the decoy and `contents.decoy` is
+  null, save `decoyEntry` with an empty `vault` and no ids. "Show in decoy"
+  then works there as it does in the real vault (it saves `decoyEntry` with
+  the new ids into the decoy vault's log); `mirror` leaves that record alone.
+  None of the three steps above runs in the decoy vault. It is never the
+  main vault, so Get, Add, Fill and Save and the quick store never use it;
+  its "Use for Get and Add" switch shows whether the device has a main vault
+  and changing it changes nothing stored. Other edits made in the decoy are
+  allowed and are overwritten by the next real unlock.
+- **Deleting the vault** from the real vault removes the real slot and the
+  decoy slot, and writes a filler slot for each. From the decoy vault the
+  real slot cannot be found, so Delete vault there removes every slot (and
+  writes new fillers), the main vault's files and the blob store: the device
+  is left with no vault either way.
 
 ## Files
 
@@ -101,8 +157,9 @@ like any other and syncs with it. The blob is not in the log.
 - **After a scan**, before connecting, the guest asks for biometrics / device
   passcode once ("Unlock <vault>?" or "Add vault <vault>?"), derives the
   slot for the name in the QR under that approval, and reads its vault from
-  it. For `unlock` there must be a vault ("No vault <name> on this phone"
-  otherwise); for `pair` there must be none ("Already set up").
+  it, or failing that its decoy vault. For `unlock` a device with neither
+  says "No vault on this phone"; for `pair` the device must have neither
+  ("Already set up").
 
 ## Opening a session (every connection)
 
@@ -168,10 +225,13 @@ interpreting it.
 10. Each device calls `finalize` and keeps its `KeyShare`. Phone → Mac
     `{"t":"ready","vault_key":"<b64 vaultPublicKey()>"}`. The Mac checks
     both equal its own; otherwise it sends `error`.
-11. The Mac calls `createVaultUnlocked(share)`; H→both
-    `{"t":"vault","vault":"<b64 Vault.toBytes()>"}`.
-12. H→both `{"t":"done"}`; every device saves its state (into the slot for
-    the vault's name) when it has sent or received `done`; connections close. The Mac goes straight to its
+11. The Mac calls `createVaultUnlocked(share)`, then `createDecoy(share)`
+    on the unlocked result, and adds `decoyEntry` (no ids) to the new
+    vault's log. H→both
+    `{"t":"vault","vault":"<b64 Vault.toBytes()>","decoy":"<b64 decoy Vault.toBytes()>"}`.
+12. H→both `{"t":"done"}`; every device saves its state (the vault into the
+    slot for its name, the decoy vault with an empty log into the decoy
+    slot) when it has sent or received `done`; connections close. The Mac goes straight to its
     vault list, unlocked. The phones show their locked home screen.
 
 Any failure: send `{"t":"error","reason":"..."}`, close, and discard all
@@ -181,8 +241,8 @@ setup state on that device.
 
 The host's user chose Unlock, typed the vault's name and passed biometrics /
 device passcode (every host, the Mac too: finding the vault needs the device
-key). If the device has no vault with that name it offers "Add vault"
-instead. The guest scans, approves (see "After a scan") and opens a session
+key). The device unlocks the vault found for that name: the real one, or
+the decoy for any other name (see "The decoy vault"). The guest scans, approves (see "After a scan") and opens a session
 with the pinned peers of that vault. Then:
 
 1. H→G `{"t":"unlock_request","challenge":"<b64 Vault.unlockChallenge()>","name":"<host device name>"}`.

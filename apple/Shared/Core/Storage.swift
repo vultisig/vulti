@@ -201,6 +201,11 @@ struct StoredVault: @unchecked Sendable {
     var share: KeyShare
     var log: VaultLog
     var names = NameBook()
+    /// For the real vault: the slot of its decoy vault on this device.
+    var decoySlot: VaultSlot?
+    /// This is the decoy vault: what opened because the typed name is not
+    /// the vault's. Held in memory only; nothing stored says so.
+    var isDecoy = false
 
     var vaultPublicKey: Data { share.vaultPublicKey() }
     func fingerprint() throws -> String { try rosterFingerprint(devices: roster, vaultPublicKey: vaultPublicKey) }
@@ -284,6 +289,53 @@ final class VaultStore: @unchecked Sendable {
             names: NameBook(Dictionary(uniqueKeysWithValues: names.compactMap { k, v in UInt8(k).map { ($0, v) } })))
     }
 
+    /// What a typed name opens on this device (docs/APP-PROTOCOL.md "The
+    /// decoy vault"): the vault with that name, or else the decoy vault,
+    /// or nothing on a device with no vault. Always two device-key
+    /// operations, so `key` must be covered by a user check.
+    func find(name: String, key: DeviceKeyProvider) throws -> Found {
+        let slot = try slot(name: name, key: key)
+        let decoySlot = try VaultSlot.decoy(key: key)
+        if var real = try load(slot, name: name) {
+            real.decoySlot = decoySlot
+            return Found(slot: slot, decoySlot: decoySlot, vault: real)
+        }
+        if var decoy = try load(decoySlot, name: name) {
+            decoy.isDecoy = true
+            return Found(slot: slot, decoySlot: decoySlot, vault: decoy)
+        }
+        return Found(slot: slot, decoySlot: decoySlot, vault: nil)
+    }
+
+    struct Found: @unchecked Sendable {
+        /// The (empty or real) slot for the name, and the decoy slot.
+        let slot: VaultSlot
+        let decoySlot: VaultSlot
+        let vault: StoredVault?
+    }
+
+    /// The decoy vault of `real` as stored here, if it is `vault`.
+    func loadDecoy(of real: StoredVault, vault: Data) throws -> StoredVault? {
+        guard let slot = real.decoySlot, var d = try load(slot, name: real.name),
+              try d.vault.toBytes() == vault else { return nil }
+        d.isDecoy = true
+        return d
+    }
+
+    /// A new, empty copy of `real`'s decoy vault (same share, roster and
+    /// names). Not saved yet.
+    func newDecoy(of real: StoredVault, vault: Vault) -> StoredVault? {
+        guard let slot = real.decoySlot else { return nil }
+        return StoredVault(name: real.name, slot: slot, deviceId: real.deviceId, roster: real.roster, vault: vault,
+                           share: real.share, log: VaultLog(), names: real.names, isDecoy: true)
+    }
+
+    /// After setup: the vault, and its decoy vault with an empty log.
+    func saveSetup(_ v: StoredVault, decoy: Vault?) throws {
+        try save(v)
+        if let decoy, let d = newDecoy(of: v, vault: decoy) { try save(d) }
+    }
+
     /// Writes the whole vault into its slot.
     func save(_ v: StoredVault) throws {
         try prepare()
@@ -306,15 +358,29 @@ final class VaultStore: @unchecked Sendable {
     }
 
     /// Delete vault: removes this vault from this device (and the main
-    /// vault's files if it is the main vault). A decoy takes its place, so
+    /// vault's files if it is the main vault), with its decoy vault. A filler takes each one's place, so
     /// the number of slots stays the same. The device's keys stay: other
     /// vaults use them. `blobs`: the vault's last `VaultContents.blobs`;
     /// its files go with it.
     func delete(_ v: StoredVault, blobs ids: [String] = []) {
         ids.forEach { blobs.delete($0) }
         if isMain(v.vault) { clearMain() }
-        try? FileManager.default.removeItem(at: url(v.slot))
-        try? writeDecoy(in: slotsURL)
+        for slot in [v.slot, v.decoySlot].compactMap({ $0 }) where FileManager.default.fileExists(atPath: url(slot).path) {
+            try? FileManager.default.removeItem(at: url(slot))
+            try? writeDecoy(in: slotsURL)
+        }
+    }
+
+    /// Delete vault, pressed in the decoy vault: the real vault's slot
+    /// cannot be found without its name, so every slot goes, with the main
+    /// vault's files and all files. The device is left with no vault, as
+    /// after any Delete vault.
+    func deleteEverything() {
+        clearMain()
+        main.wipe()
+        blobs.all.forEach { blobs.delete($0) }
+        try? FileManager.default.removeItem(at: slotsURL)
+        try? prepare()
     }
 
     // MARK: main vault

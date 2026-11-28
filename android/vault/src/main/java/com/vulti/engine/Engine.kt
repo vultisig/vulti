@@ -1,8 +1,10 @@
 // docs/APP-PROTOCOL.md v3 for a phone: setup as guest (device 2 or 3), and
 // unlock in both roles (guest: scan another device's QR; host: show the QR).
 // A successful unlock leaves BOTH devices unlocked and returns the open link.
-// Every run works on one vault's Slot, which the caller derived right after
-// the user's approval (the QR carries the name; a host's user typed it).
+// Every run works on what the name found on this device (Vaults.locate, right
+// after the user's approval; the QR carries the name, a host's user typed it):
+// the vault with that name, or for any other name its decoy vault, which runs
+// through exactly the same code and messages.
 // Plain Kotlin: no Android imports, so the same code runs in the app and in
 // the desktop loopback test (android/engine-test).
 //
@@ -92,27 +94,28 @@ class Engine(
     fun cancel() { run?.cancel() }
 
     /**
-     * Guest of the Mac: [qr] is the offer part of a scanned `pair` code, [slot]
-     * the (empty) slot for the name in it. The slot is derived before the
+     * Guest of the Mac: [qr] is the offer part of a scanned `pair` code, [at]
+     * what its name found here, which must be nothing: the device may hold
+     * neither a vault nor a decoy vault. The slots are derived before the
      * setup starts because the Mac may wait a long time for the second phone.
      */
-    fun setup(qr: String, slot: Slot): Outcome = exec(slot) { it.setup(qr, slot) }
+    fun setup(qr: String, at: Located): Outcome = exec(at) { it.setup(qr, at) }
 
-    /** Guest: scanned another device's unlock QR for the vault in [slot]. */
-    fun join(qr: String, slot: Slot): Outcome = exec(slot) { it.join(qr, slot) }
+    /** Guest: scanned another device's unlock QR; [at] is what the name in it found here. */
+    fun join(qr: String, at: Located): Outcome = exec(at) { it.join(qr, at) }
 
-    /** Guest: answer a scanned code with the slot derived for the vault name in it. */
-    fun answer(scan: Scanned, slot: Slot): Outcome = when (scan.purpose) {
-        SessionPurpose.PAIR -> setup(scan.qr, slot)
-        SessionPurpose.UNLOCK -> join(scan.qr, slot)
-        else -> { slot.close(); Outcome.Failed("wrong code type") }
+    /** Guest: answer a scanned code with what the vault name in it found here. */
+    fun answer(scan: Scanned, at: Located): Outcome = when (scan.purpose) {
+        SessionPurpose.PAIR -> setup(scan.qr, at)
+        SessionPurpose.UNLOCK -> join(scan.qr, at)
+        else -> { at.close(); Outcome.Failed("wrong code type") }
     }
 
     /** Host: show a QR (via onQr) and wait for a guest. */
-    fun host(slot: Slot): Outcome = exec(slot) { it.host(slot) }
+    fun host(at: Located): Outcome = exec(at) { it.host(at) }
 
-    /** The slot stays open only with the unlocked vault that uses it. */
-    private fun exec(slot: Slot, body: (Run) -> Outcome): Outcome {
+    /** The slots stay open only with the unlocked vault that uses them. */
+    private fun exec(at: Located, body: (Run) -> Outcome): Outcome {
         val r = Run()
         synchronized(this) {
             check(run == null) { "already running" }
@@ -133,7 +136,7 @@ class Engine(
             r.fail(reason)
             Outcome.Failed(reason)
         } finally {
-            if (!keepOpen) { r.closeAll(); slot.close() }
+            if (!keepOpen) { r.closeAll(); at.close() }
             run = null
         }
     }
@@ -258,8 +261,11 @@ class Engine(
 
         // ------------------------------------------------------------------ setup
 
-        fun setup(qr: String, slot: Slot): Outcome {
-            if (slot.state != null) throw ProtocolException("already set up")
+        fun setup(qr: String, at: Located): Outcome {
+            // One vault per device: not when it has a vault under any name, or a decoy vault.
+            val decoySlot = at.decoy
+            if (!at.isEmpty || decoySlot == null) throw ProtocolException("already set up")
+            val slot = at.slot
             val hub = open(qr, SessionPurpose.PAIR, null)
             val hubSession = hub.session
             // v2: nothing to confirm; a new vault is set up in private.
@@ -324,9 +330,14 @@ class Engine(
             pump(s) { s.vault != null }
             val vaultBytes = s.vault!!
             Vault.fromBytes(vaultBytes).unlockChallenge() // parses and is usable
+            val decoyBytes = s.decoy
+            if (decoyBytes != null) Vault.fromBytes(decoyBytes).unlockChallenge()
             pump(s) { s.done }
 
             slot.save(VaultState(keyShare.toBytes(), roster, vaultBytes, VaultLog().toBytes()))
+            // The decoy vault the Mac made: the same share and roster, its own empty log. A Mac
+            // that sends none leaves it to the vault's first unlock (VaultSession).
+            if (decoyBytes != null) decoySlot.save(VaultState(keyShare.toBytes(), roster, decoyBytes, VaultLog().toBytes()))
             vaults.setMainIfNone(vaultBytes)
             conn?.close()
             return Outcome.SetupDone(me)
@@ -343,6 +354,7 @@ class Engine(
             var hubShare: ByteArray? = null
             var peerShare: ByteArray? = null
             var vault: ByteArray? = null
+            var decoy: ByteArray? = null
             var done = false
             var peer: SecureSession? = null
             /** Relayed link-handshake messages (`m` objects) not yet consumed. */
@@ -379,7 +391,10 @@ class Engine(
                         if (hubShare != null) throw ProtocolException("hub share twice")
                         hubShare = m.bytes("share")
                     }
-                    "vault" -> vault = m.bytes("vault")
+                    "vault" -> {
+                        vault = m.bytes("vault")
+                        decoy = if (m["decoy"] is String) m.bytes("decoy") else null
+                    }
                     "done" -> {
                         if (vault == null) throw ProtocolException("done before vault")
                         done = true
@@ -430,7 +445,8 @@ class Engine(
 
         // ----------------------------------------------------------- unlock: guest
 
-        fun join(qr: String, slot: Slot): Outcome {
+        fun join(qr: String, at: Located): Outcome {
+            val slot = at.slot
             val state = slot.state ?: throw ProtocolException("no vault")
             val offer = try { readOffer(qr) } catch (e: VultiException) { throw ProtocolException("not a Vulti code") }
             if (offer.purpose != SessionPurpose.UNLOCK) throw ProtocolException("not an unlock code")
@@ -457,12 +473,13 @@ class Engine(
             do { reply = next() } while (reply.type != "partial" && reply.type != "denied")
             if (reply.type == "denied") throw DeniedException()
             val unlocked = vault.unlock(share.publicShares(), listOf(mine, reply.bytes("partial")))
-            return finishUnlock(slot, peerId, vault, unlocked, ch, peerName) {}
+            return finishUnlock(at, peerId, vault, unlocked, ch, peerName) {}
         }
 
         // ------------------------------------------------------------ unlock: host
 
-        fun host(slot: Slot): Outcome {
+        fun host(at: Located): Outcome {
+            val slot = at.slot
             val state = slot.state ?: throw ProtocolException("no vault")
             val others = state.others()
             val initiator = SessionInitiator(SessionPurpose.UNLOCK, identity)
@@ -535,17 +552,21 @@ class Engine(
             // Verifies the guest's partial before ours leaves this device.
             val unlocked = vault.unlock(share.publicShares(), listOf(mine, answer.bytes("partial")))
             send(mapOf("t" to "partial", "partial" to B64.encode(mine)))
-            return finishUnlock(slot, peerId, vault, unlocked, ch, peerName) { stopHosting() }
+            return finishUnlock(at, peerId, vault, unlocked, ch, peerName) { stopHosting() }
         }
 
         private fun finishUnlock(
-            slot: Slot, peerId: Int, vault: Vault, unlocked: UnlockedVault, ch: Channel, peerName: String, onEnd: () -> Unit,
+            at: Located, peerId: Int, vault: Vault, unlocked: UnlockedVault, ch: Channel, peerName: String, onEnd: () -> Unit,
         ): Outcome {
+            val slot = at.slot
             slot.setName(peerId, peerName)
             val log = VaultLog.fromBytes(slot.state!!.log)
             // Locked saves join the log before the first reconcile, which waits for the peer's delta.
-            vaults.importInbox(slot, log)
-            val session = VaultSession(vault, log, unlocked, slot, vaults.blobs)
+            // They belong to the main vault, which the decoy vault never is.
+            if (!at.isDecoy) vaults.importInbox(slot, log)
+            // With its decoy slot the session is the real vault's and keeps the decoy up to date;
+            // without one it is the decoy vault's, which manages nothing.
+            val session = VaultSession(vault, log, unlocked, slot, vaults.blobs, at.decoy)
             val link = Link(ch, events, peerName, session, config.pingMs, config.deadMs, onEnd)
             return Outcome.Unlocked(session, link)
         }

@@ -6,8 +6,11 @@
 //  - unlock with one engine hosting and the other as guest;
 //  - live sync over the link in both directions, ping, bye, dropped and
 //    silent connections, denied, unknown devices;
-//  - vaults on a device: slots found by name only, decoys, a second vault,
-//    delete, the main vault with its inbox of locked saves, legacy migration;
+//  - vaults on a device: slots found by name only, fillers, one vault per
+//    device, delete, the main vault with its inbox of locked saves, legacy
+//    migration;
+//  - the decoy vault: any other name opens it on host and guest, the real
+//    vault decides what it shows and keeps it up to date on every device;
 //  - quick tier (Get, locked Add, rebuild), pending saves, list sort/search;
 //  - files: blobs asked for and sent in pieces over the link in both
 //    directions, bad blobs dropped, delete, delete vault, list rules.
@@ -98,6 +101,7 @@ class MemoryStore : DeviceStore {
     @Synchronized override fun readSlot(tag: String) = slots!![tag]
     @Synchronized override fun writeSlot(tag: String, blob: ByteArray) { slots!![tag] = blob }
     @Synchronized override fun deleteSlot(tag: String) { slots!!.remove(tag) }
+    @Synchronized override fun deleteAllSlots() { slots = null }
     override fun loadMain() = main
     override fun saveMain(vault: ByteArray?) { main = vault }
     override fun loadQuick() = quick
@@ -115,6 +119,7 @@ class MemoryStore : DeviceStore {
     override fun readBlob(id: String) = blobs[id]
     override fun writeBlob(id: String, blob: ByteArray) { blobs[id] = blob }
     override fun deleteBlob(id: String) { blobs.remove(id) }
+    override fun deleteAllBlobs() { blobs.clear() }
 }
 
 var failures = 0
@@ -188,17 +193,24 @@ class Device(val name: String, net: LocalNet) {
         }, fast)
     }
 
-    /** What the app does with a scanned code: one approval, the slot for the name in the QR, then answer. */
+    /** What the app does with a scanned code: one approval, what the name in the QR finds here, then answer. */
     fun scan(text: String) = async {
         val s = readScan(text)
         biometrics()
-        it.answer(s, vaults.slot(s.vaultName))
+        it.answer(s, vaults.locate(s.vaultName))
     }
 
     /** What the app does for Unlock: the typed name, one approval, then host the QR. */
     fun host(vaultName: String) = async {
         biometrics()
-        it.host(vaults.slot(vaultName))
+        it.host(vaults.locate(vaultName))
+    }
+
+    /** What is in this phone's decoy slot (costs an approval), or null. */
+    fun decoyStored(): VaultState? {
+        biometrics()
+        val at = vaults.locate("not a name anyone uses")
+        return (if (at.isDecoy) at.slot.state else at.decoy?.state).also { at.close() }
     }
 
     /** This phone's stored state of the vault with that name (costs an approval), or null. */
@@ -313,6 +325,10 @@ class TestHub(val name: String = "Test Mac") {
     lateinit var vault: Vault
     lateinit var unlocked: UnlockedVault
     lateinit var roster: Map<Int, ByteArray>
+    /** The vault's decoy vault, made at setup (step 11). */
+    lateinit var decoyVault: Vault
+    /** False: a Mac from before the decoy vault, which makes none and sends none. */
+    var sendDecoy = true
     val log = VaultLog()
     val logLock = Any()
     /** The Mac's blob store. */
@@ -376,7 +392,16 @@ class TestHub(val name: String = "Test Mac") {
         vault = created.vault
         unlocked = created.unlocked
         val vaultB64 = B64.encode(vault.toBytes())
-        peers.values.forEach { it.send(mapOf("t" to "vault", "vault" to vaultB64)) }
+        if (sendDecoy) {
+            // Step 11: the decoy from the unlocked new vault, and its record (no ids) in the real log.
+            decoyVault = unlocked.createDecoy(share)
+            val t = nowSeconds().toULong()
+            synchronized(logLock) { log.add(unlocked.sealEntry(vault, decoyEntry(DecoyState(decoyVault.toBytes(), emptyList(), t, t)))) }
+            val decoyB64 = B64.encode(decoyVault.toBytes())
+            peers.values.forEach { it.send(mapOf("t" to "vault", "vault" to vaultB64, "decoy" to decoyB64)) }
+        } else {
+            peers.values.forEach { it.send(mapOf("t" to "vault", "vault" to vaultB64)) }
+        }
         peers.values.forEach { it.send(mapOf("t" to "done")); it.conn.close() }
     }
 
@@ -606,6 +631,19 @@ fun setupVault(hub: TestHub, a: Device, b: Device, vaultName: String): Pair<Outc
 
 fun randomBytes(n: Int) = ByteArray(n).also { SecureRandom().nextBytes(it) }
 
+/**
+ * What the decoy vault in [d]'s decoy slot shows, read from the stored blob
+ * alone (no link, so nothing another device holds can be in it). Opened the
+ * way the real vault does it, here with the Mac's unlocked real vault.
+ */
+fun decoyShows(hub: TestHub, d: Device): List<Entry>? {
+    val st = d.decoyStored() ?: return null
+    val v = Vault.fromBytes(st.vault)
+    return try {
+        hub.unlocked.openDecoy(v).reconcile(v, VaultLog.fromBytes(st.log), nowSeconds().toULong()).entries
+    } catch (e: VultiException) { null }
+}
+
 /** [d] scans the Mac's unlock code; both end unlocked and linked. */
 fun unlockWithHub(hub: TestHub, d: Device): TestHub.HubLink {
     val out = d.scan(hub.offer(SessionPurpose.UNLOCK, hub.others()))
@@ -679,6 +717,11 @@ fun listTests() {
         visibleEntries(m, "a.com", Sort.NAME).map { it.id } == listOf("2") && visibleEntries(m, "tax", Sort.NAME, Kind.LOGINS).isEmpty(),
         "search matches a file's label or file name, a login's site or username")
     check(hasFiles(m) && !hasFiles(e), "the filter is offered only when the vault holds a file")
+    val inDecoy = setOf("2", "1", "f1")
+    check(visibleEntries(m, "", Sort.NAME, Kind.ALL, inDecoy).map { it.id } == listOf("2", "1", "f1") &&
+        visibleEntries(m, "b.com", Sort.NAME, Kind.LOGINS, inDecoy).map { it.id } == listOf("1") &&
+        visibleEntries(m, "", Sort.NEWEST, Kind.ALL, emptySet()).isEmpty() && visibleEntries(m, "", Sort.NAME, Kind.ALL, null).size == 6,
+        "decoy pill: the decoy segment shows only what is in the decoy; search, sort and kind apply within it")
     check(fileLine(pass.file!!) == "PDF · 1.2 MB" && fileLine(tax.file!!) == "TXT · 512 B" &&
         fileType("README") == "FILE" && fileType(".bashrc") == "FILE" && fileSize(340_400) == "340 KB" && fileSize(999) == "999 B" && fileSize(16_777_216) == "16.8 MB",
         "row: type from the extension in capitals (FILE without one) and the size")
@@ -721,11 +764,19 @@ fun runAll() {
         KeyShare.fromBytes(mainA.share).vaultPublicKey().contentEquals(hub.share.vaultPublicKey()) &&
         mainA.roster.getValue(3).contentEquals(b.identity.publicKey()) &&
         mainB.vault.contentEquals(hub.vault.toBytes()), "setup: share, roster and vault are in the slot for the QR's name")
-    check(a.store.slotCount == decoysA + 1 && b.store.slotCount == decoysB + 1, "setup: one more slot among the decoys")
+    check(a.store.slotCount == decoysA + 2 && b.store.slotCount == decoysB + 2, "setup: two more slots among the fillers (the vault and its decoy vault)")
+    val heldA = a.decoyStored()
+    val heldB = b.decoyStored()
+    check(heldA != null && heldB != null && heldA.vault.contentEquals(hub.decoyVault.toBytes()) && heldB.vault.contentEquals(hub.decoyVault.toBytes()) &&
+        !heldA.vault.contentEquals(hub.vault.toBytes()) && heldA.share.contentEquals(mainA!!.share) && heldA.deviceId == 2 && heldB.deviceId == 3 &&
+        heldA.roster.getValue(3).contentEquals(b.identity.publicKey()) && VaultLog.fromBytes(heldA.log).count() == 0uL,
+        "setup: the decoy vault the Mac sent is in the decoy slot, with the same share and roster and an empty log")
     check(a.vaults.isMain(hub.vault.toBytes()) && b.vaults.isMain(hub.vault.toBytes()), "setup: the first vault on a phone becomes its main vault")
-    check(a.stored("mian") == null && a.stored("main2") == null, "a wrong name finds nothing")
+    check(a.stored("mian") == null && a.stored("main2") == null, "a wrong name has no slot of its own")
     check(a.scan(hub.offer(SessionPurpose.PAIR, null)).next() == Outcome.Failed("already set up") && hub.opened.isEmpty(),
         "setup: a pair code for a name this phone already has is refused before connecting")
+    check(a.scan(hub.offer(SessionPurpose.PAIR, null, "second")).next() == Outcome.Failed("already set up") && hub.opened.isEmpty() &&
+        a.store.slotCount == decoysA + 2, "setup: one vault per phone; a pair code for any other name is refused too")
 
     // Mac has one login before any unlock.
     val bank = login("bank.com", "alice", "hunter2", at = nowSeconds() - 100)
@@ -926,7 +977,8 @@ fun runAll() {
     a.lock()
 
     filesTest(hub, a, b)
-    vaultsTest(net, a, b, bank.id)
+    decoyTest(net, hub, a, b, bank.id)
+    vaultsTest(net, a, b)
 }
 
 /** Files: the entry syncs with the log, the blob is asked for and sent in pieces over the link. */
@@ -1070,89 +1122,287 @@ fun filesTest(hub: TestHub, a: Device, b: Device) {
     a.lock(); b.lock()
 }
 
-/** A second vault on the same phones, the main vault's privileges, delete, and a vault from before slots. */
-fun vaultsTest(net: LocalNet, a: Device, b: Device, bankId: String) {
+/**
+ * The decoy vault (APP-PROTOCOL.md "The decoy vault"). [a] and [b] hold the
+ * vault "main" of [hub] and, since setup, its decoy vault.
+ */
+fun decoyTest(net: LocalNet, hub: TestHub, a: Device, b: Device, bankId: String) {
+    val decoyBytes = hub.decoyVault.toBytes()
     val slotsA = a.store.slotCount
     val slotsB = b.store.slotCount
-    val mainBytes = a.stored("main")!!.vault
 
-    // ---- a second vault, with another Mac ----
-    val hub2 = TestHub("Work Mac")
-    net.fixed += HubCandidate(hub2.name, hub2.address)
-    val (wA, wB) = setupVault(hub2, a, b, "Work")
-    check(wA == Outcome.SetupDone(2) && wB == Outcome.SetupDone(3), "second vault: set up next to the first ($wA, $wB)")
-    val workA = a.stored("work")
-    check(workA != null && workA.vault.contentEquals(hub2.vault.toBytes()) && !workA.vault.contentEquals(mainBytes) &&
-        a.stored("main")!!.vault.contentEquals(mainBytes), "second vault: each name opens its own vault")
-    check(a.store.slotCount == slotsA + 1 && b.store.slotCount == slotsB + 1, "second vault: one more slot")
-    check(a.vaults.isMain(mainBytes) && !a.vaults.isMain(hub2.vault.toBytes()), "second vault: the first one stays the main vault")
-
-    // A locked save while two vaults exist goes to the main vault only.
+    // ---- any other name opens the decoy vault, on host and guest ----
     b.biometrics()
-    b.quick.saveLocked("locked.example", "lee", "l0cked")
-    check(b.store.inboxCount == 1, "locked save with two vaults: one inbox item")
-
-    // ---- unlock the vault that is not main ----
+    b.quick.saveLocked("held.example", "h", "h3ld") // a locked save for the main vault, waiting in the inbox
     val quickA = a.store.quick
     val writesA = a.store.quickWrites
     val writesB = b.store.quickWrites
     val rebuildsA = a.quick.rebuilds
-    val (hW, gW) = hostAndJoin(a, b, "work")
-    check(a.adopt(hW) && b.adopt(gW), "second vault: unlocks by its name between the two phones ($hW / $gW)")
-    val memo = a.vault!!.add("work.example", "amy", "w0rk", "")
-    check(eventually { b.entry(memo.id)?.password == "w0rk" } && same(a.entries(), b.entries()) && a.entries().none { it.id == bankId },
-        "second vault: syncs its own entries and has none of the main vault's")
-    check(b.store.inboxCount == 1 && b.entries().none { it.host == "locked.example" }, "the main vault's locked save stays in the inbox while another vault is unlocked")
-    val mainBlobsB = b.store.blobs.keys.toSet()
-    val contract = a.vault!!.addFile("contract", "contract.pdf", "application/pdf", randomBytes(9_000), "")
-    check(eventually { b.entry(contract.id)?.let { b.vault!!.hasFile(it) } == true }, "second vault: its file reaches the other phone")
-    val workBlobsB = b.vault!!.contents.blobs
+    val mainLogA = a.stored("main")!!.log
+    val approvalsA = a.approvals
+    val (hD, gD) = hostAndJoin(a, b, " Holiday")
+    check(a.adopt(hD) && b.adopt(gD), "decoy: a name that is not the vault's unlocks all the same, on host and guest ($hD / $gD)")
+    check(a.approvals - approvalsA == 1 && splitQr(a.qr!!).vaultName == "holiday" && a.vault!!.slot.name == "holiday" && b.vault!!.slot.name == "holiday",
+        "decoy: one approval, and the QR and the unlocked vault carry the name as typed")
+    check(a.vault!!.isDecoy && b.vault!!.isDecoy && a.vault!!.vaultBytes.contentEquals(decoyBytes) && b.vault!!.vaultBytes.contentEquals(decoyBytes),
+        "decoy: what both opened is the decoy vault")
+    check(a.link!!.peerName == "Pixel B" && b.link!!.peerName == "Pixel A" && b.unlockingWith == "Pixel A", "decoy: linked and named like any unlock")
+    check(eventually { a.vault!!.ready && b.vault!!.ready } && a.entries().isEmpty() && b.entries().isEmpty() &&
+        a.vault!!.contents.pending.isEmpty(), "decoy: it starts empty")
+    check(eventually { a.vault!!.contents.decoy != null && b.vault!!.contents.decoy != null } &&
+        a.vault!!.contents.decoy!!.let { it.vault.isEmpty() && it.ids.isEmpty() } && b.vault!!.contents.decoy!!.vault.isEmpty(),
+        "decoy: like a real vault it has a decoy state, one that names no vault and has no ids")
+    val scratch = a.vault!!.add("scratch.example", "s", "1", "")
+    check(eventually { b.entry(scratch.id)?.password == "1" }, "decoy: it is an ordinary vault; an entry added in it syncs over the link")
+    val decoyBlobA = a.decoyStored()!!
+    check(a.vault!!.setInDecoy(a.entry(scratch.id)!!, true) && a.vault!!.decoyIds() == setOf(scratch.id) &&
+        eventually { b.vault!!.decoyIds() == setOf(scratch.id) } && a.entries().single().id == scratch.id,
+        "decoy: Show in decoy works inside it as in a real vault: the mark is in its own state and syncs")
+    check(!a.vault!!.setInDecoy(a.entry(scratch.id)!!, true) && a.vault!!.setInDecoy(a.entry(scratch.id)!!, false) && a.vault!!.decoyIds().isEmpty() &&
+        a.vault!!.setInDecoy(a.entry(scratch.id)!!, true) && a.vault!!.contents.decoy!!.vault.isEmpty(),
+        "decoy: and off and on again; its state still names no vault")
+    check(a.vault!!.decoySlot == null && a.decoyStored()!!.vault.contentEquals(decoyBlobA.vault) && a.stored("main")!!.log.contentEquals(mainLogA),
+        "decoy: none of the real vault's upkeep runs in it: no other slot, and the real vault's blob is untouched")
     a.biometrics(); a.quick.rebuildIfApproved()
-    check(!a.quick.isDirty && a.quick.rebuilds == rebuildsA && a.store.quickWrites == writesA && a.store.quick === quickA &&
-        b.store.quickWrites == writesB, "a vault that is not main never touches the quick store")
+    check(!a.quick.isDirty && a.quick.rebuilds == rebuildsA && a.store.quickWrites == writesA && a.store.quick === quickA && b.store.quickWrites == writesB,
+        "decoy: it never touches the quick store")
+    check(b.store.inboxCount == 1 && b.entries().none { it.host == "held.example" } && !a.vaults.isMain(decoyBytes),
+        "decoy: it is never the main vault; the locked save stays in the inbox")
     a.biometrics()
-    check(a.quick.lookup("work.example").isEmpty(), "Get does not see a vault that is not main")
-    a.biometrics()
-    check(a.quick.lookup("bank.com").map { it.password } == listOf("locked-pw"), "Get still answers from the main vault while another is unlocked")
+    check(a.quick.lookup("scratch.example").isEmpty(), "decoy: Get does not see it")
+    check(a.store.slotCount == slotsA && b.store.slotCount == slotsB, "decoy: unlocking it adds no slot")
+    a.lock(); b.lock()
+
+    // ---- the right name, by the same steps, opens the real vault on both ----
+    val (hR, gR) = hostAndJoin(a, b)
+    check(a.adopt(hR) && b.adopt(gR) && !a.vault!!.isDecoy && !b.vault!!.isDecoy && a.vault!!.vaultBytes.contentEquals(hub.vault.toBytes()),
+        "decoy: the right name on the host opens the real vault on host and guest ($hR / $gR)")
+    check(eventually { same(a.entries(), b.entries()) && a.entries().any { it.id == bankId } && a.entries().any { it.host == "held.example" } } &&
+        b.store.inboxCount == 0, "decoy: the real unlock has the real entries and takes the locked save from the inbox")
+    check(eventually { a.vault!!.contents.decoy != null && b.vault!!.contents.decoy != null } &&
+        a.vault!!.contents.decoy!!.vault.contentEquals(decoyBytes) && b.vault!!.contents.decoy!!.vault.contentEquals(decoyBytes) &&
+        a.vault!!.decoyIds().isEmpty(), "decoy: the real vault's state names the decoy vault the Mac made; the mark set inside the decoy changed nothing in it")
+    check(a.entries().none { it.id == "vulti-decoy" } && a.entries().none { it.host == "scratch.example" },
+        "decoy: its record is never among the real vault's entries, nor is anything from the decoy")
+    check(eventually { decoyShows(hub, a)?.isEmpty() == true && decoyShows(hub, b)?.isEmpty() == true },
+        "decoy: what was added inside the decoy is overwritten by the next real unlock, on both phones")
+
+    // ---- the real vault decides what the decoy shows ----
+    val shown = a.vault!!.add("news.example", "reader", "n3ws", "harmless")
+    check(eventually { b.entry(shown.id) != null } && decoyShows(hub, a)!!.isEmpty(), "decoy: a new login is not in the decoy until it is chosen")
+    val listBefore = a.entries()
+    check(a.vault!!.setInDecoy(a.entry(shown.id)!!, true) && a.vault!!.decoyIds() == setOf(shown.id) && a.entries() == listBefore,
+        "decoy: Add to decoy marks the entry; the list itself is unchanged")
+    val copyA = decoyShows(hub, a)!!.singleOrNull()
+    check(copyA != null && copyA.id == shown.id && copyA.host == "news.example" && copyA.username == "reader" && copyA.password == "n3ws" &&
+        copyA.notes == "harmless" && !copyA.quick && copyA.file == null, "decoy: the chosen login is in this phone's decoy vault at once")
+    check(eventually { b.vault!!.decoyIds() == setOf(shown.id) && decoyShows(hub, b)?.singleOrNull()?.password == "n3ws" },
+        "decoy: after sync the linked phone marks it too and has it in its own decoy slot")
+    check(!a.vault!!.setInDecoy(a.entry(shown.id)!!, true) && a.vault!!.decoyIds() == setOf(shown.id), "decoy: adding it twice changes nothing")
+    b.vault!!.edit(b.entry(shown.id)!!, "news.example", "reader", "n3ws-2", "harmless", true)
+    check(eventually { decoyShows(hub, a)?.singleOrNull()?.password == "n3ws-2" && decoyShows(hub, b)?.singleOrNull()?.password == "n3ws-2" },
+        "decoy: a password changed in the real vault (on the other phone) changes the decoy copy on both")
+
+    // A file is never in the decoy: not offered, and not copied even if a record lists it.
+    val paper = a.vault!!.addFile("paper", "paper.txt", "text/plain", "not for the decoy".toByteArray(), "")
+    check(throws<ProtocolException> { a.vault!!.setInDecoy(a.entry(paper.id)!!, true) } && a.vault!!.decoyIds() == setOf(shown.id),
+        "decoy: a file cannot be added to the decoy")
+    val st = a.vault!!.contents.decoy!!
+    val forged = VaultLog().also {
+        it.add(hub.unlocked.sealEntry(hub.vault, decoyEntry(st.copy(ids = st.ids + paper.id, updatedAt = st.updatedAt + 5u))))
+    }
+    a.vault!!.applyDelta(forged.deltaFor(VaultLog().summary()))
+    check(a.vault!!.decoyIds() == setOf(shown.id, paper.id) && decoyShows(hub, a)!!.map { it.id } == listOf(shown.id),
+        "decoy: a file listed in the decoy state by another device is still never mirrored")
+    a.vault!!.add("carrier.example", "c", "1", "") // the next change on this phone takes that record to the other one
+    check(eventually { b.vault!!.decoyIds() == setOf(shown.id, paper.id) && decoyShows(hub, b)?.map { it.id } == listOf(shown.id) },
+        "decoy: nor on the linked phone")
+
+    val second = b.vault!!.add("weather.example", "w", "sunny", "")
+    check(eventually { a.entry(second.id) != null } && b.vault!!.setInDecoy(b.entry(second.id)!!, true) &&
+        eventually { decoyShows(hub, a)?.map { it.host }?.toSet() == setOf("news.example", "weather.example") },
+        "decoy: the other phone can add to the decoy as well")
+    b.vault!!.delete(b.entry(second.id)!!)
+    check(eventually { decoyShows(hub, a)?.map { it.id } == listOf(shown.id) && decoyShows(hub, b)?.map { it.id } == listOf(shown.id) } &&
+        eventually { second.id !in a.vault!!.decoyIds() }, "decoy: a login deleted from the real vault leaves the decoy")
+    check(a.vault!!.setInDecoy(a.entry(shown.id)!!, false) && shown.id !in a.vault!!.decoyIds() && decoyShows(hub, a)!!.isEmpty() &&
+        eventually { shown.id !in b.vault!!.decoyIds() && decoyShows(hub, b)?.isEmpty() == true } && a.entry(shown.id) != null,
+        "decoy: Remove from decoy takes it out of the decoy on both phones and leaves the real login")
+    a.vault!!.setInDecoy(a.entry(shown.id)!!, true)
+    check(eventually { decoyShows(hub, b)?.singleOrNull()?.password == "n3ws-2" }, "decoy: and back in again")
+    check(a.store.slotCount == slotsA && b.store.slotCount == slotsB, "decoy: keeping it up to date adds no slot")
+    a.lock(); b.lock()
+
+    // ---- what a wrong name shows now ----
+    val (hW, gW) = hostAndJoin(b, a, "mian")
+    check(b.adopt(hW) && a.adopt(gW) && a.vault!!.isDecoy && b.vault!!.isDecoy, "decoy: a wrong name with the phones the other way round ($hW / $gW)")
+    check(eventually { a.vault!!.ready && b.vault!!.ready && a.entries().size == 1 && b.entries().size == 1 } &&
+        a.entries().single().let { it.id == shown.id && it.password == "n3ws-2" } && same(a.entries(), b.entries()) &&
+        eventually { a.vault!!.contents.decoy?.vault?.isEmpty() == true && a.vault!!.decoyIds().isEmpty() && b.vault!!.decoyIds().isEmpty() },
+        "decoy: after the real unlock it shows exactly the chosen login (what was added and marked inside it is gone), and nothing of the rest")
+    check(b.vault!!.setInDecoy(b.entry(shown.id)!!, true) && eventually { a.vault!!.decoyIds() == setOf(shown.id) },
+        "decoy: its own marks go on working")
+    a.lock(); b.lock()
+    val (hK, gK) = hostAndJoin(a, b)
+    check(a.adopt(hK) && b.adopt(gK) && eventually { a.vault!!.ready && a.vault!!.decoyIds() == setOf(shown.id, paper.id) && same(a.entries(), b.entries()) } &&
+        eventually { decoyShows(hub, a)?.map { it.id } == listOf(shown.id) && decoyShows(hub, b)?.map { it.id } == listOf(shown.id) },
+        "decoy: another real unlock leaves the decoy's entries exactly the chosen ones ($hK / $gK)")
+    a.lock(); b.lock()
+    val (hL, gL) = hostAndJoin(a, b, "third name")
+    check(a.adopt(hL) && b.adopt(gL) && eventually { a.vault!!.ready && a.entries().singleOrNull()?.id == shown.id && a.vault!!.decoyIds() == setOf(shown.id) },
+        "decoy: and the mark made inside the decoy on an entry that is still there is kept ($hL / $gL)")
+    a.lock(); b.lock()
+
+    // ---- as guest of the Mac: the name in its QR decides, too ----
+    val decoyChallenge = hub.decoyVault.unlockChallenge()
+    val outM = b.scan(hub.offer(SessionPurpose.UNLOCK, hub.others(), "not main"))
+    val pM = hub.opened.next()
+    pM.send(mapOf("t" to "unlock_request", "challenge" to B64.encode(decoyChallenge), "name" to hub.name))
+    val partM = hub.expect(pM, "partial")
+    val macDecoy = hub.decoyVault.unlock(hub.share.publicShares(), listOf(hub.share.partialUnlock(decoyChallenge), partM.bytes("partial")))
+    pM.send(mapOf("t" to "partial", "partial" to B64.encode(hub.share.partialUnlock(decoyChallenge))))
+    val oM = outM.next()
+    check(b.adopt(oM) && b.vault!!.isDecoy && b.finding == hub.name &&
+        macDecoy.reconcile(hub.decoyVault, VaultLog.fromBytes(b.decoyStored()!!.log), nowSeconds().toULong()).entries.map { it.id } == listOf(shown.id),
+        "decoy: a Mac showing a code for another name unlocks the decoy vault with the phone, by the normal protocol ($oM)")
+    b.lock()
+    pM.conn.close()
+    val outN = b.scan(hub.offer(SessionPurpose.UNLOCK, hub.others(), "not main"))
+    val pN = hub.opened.next()
+    pN.send(mapOf("t" to "unlock_request", "challenge" to B64.encode(hub.vault.unlockChallenge()), "name" to hub.name))
+    hub.expect(pN, "error")
+    check(outN.next() is Outcome.Failed, "decoy: the real vault's challenge under another name is refused (the decoy's key does not open the real vault)")
+    pN.conn.close()
+
+    // ---- two phones that unlock before the Mac's record reached them keep the decoy the Mac made ----
+    val hub2 = TestHub("Second Mac")
+    net.fixed += HubCandidate(hub2.name, hub2.address)
+    val c = Device("Pixel C", net)
+    val d = Device("Pixel D", net)
+    val (sC, sD) = setupVault(hub2, c, d, "family")
+    check(sC == Outcome.SetupDone(2) && sD == Outcome.SetupDone(3), "decoy: another Mac and two more phones set up ($sC, $sD)")
+    val (hC, gDd) = hostAndJoin(c, d, "family")
+    check(c.adopt(hC) && d.adopt(gDd) && eventually { c.vault!!.contents.decoy != null && d.vault!!.contents.decoy != null } &&
+        c.vault!!.contents.decoy!!.vault.contentEquals(hub2.decoyVault.toBytes()) && d.vault!!.contents.decoy!!.vault.contentEquals(hub2.decoyVault.toBytes()),
+        "decoy: phones that unlock before the Mac's record reached them record the decoy vault they were given")
+    c.lock(); d.lock()
+
+    // ---- a vault from before the decoy vault gets one at its first real unlock ----
+    val hub3 = TestHub("Old Mac").also { it.sendDecoy = false }
+    net.fixed += HubCandidate(hub3.name, hub3.address)
+    val e = Device("Pixel E", net)
+    val f = Device("Pixel F", net)
+    val fillersE = e.store.slotCount
+    val (sE, sF) = setupVault(hub3, e, f, "old")
+    check(sE == Outcome.SetupDone(2) && sF == Outcome.SetupDone(3) && e.store.slotCount == fillersE + 1 && e.decoyStored() == null,
+        "old vault: set up by a Mac that sends no decoy: one slot, no decoy vault ($sE, $sF)")
+    check(e.host("anything").next() == Outcome.Failed("no vault") && e.stored("old") != null,
+        "old vault: until its first unlock another name has nothing to open")
+    val (hE, gF) = hostAndJoin(e, f, "old")
+    check(e.adopt(hE) && f.adopt(gF) && !e.vault!!.isDecoy, "old vault: unlocks by its name ($hE / $gF)")
+    check(eventually {
+        val de = e.vault!!.contents.decoy; val df = f.vault!!.contents.decoy
+        de != null && df != null && de.vault.contentEquals(df.vault) &&
+            e.decoyStored()?.vault?.contentEquals(de.vault) == true && f.decoyStored()?.vault?.contentEquals(de.vault) == true
+    }, "old vault: its first real unlock creates the decoy; both phones end with the same one, in their decoy slots")
+    check(e.store.slotCount == fillersE + 2 && hub3.unlocked.openDecoy(Vault.fromBytes(e.vault!!.contents.decoy!!.vault)).let { true },
+        "old vault: the new decoy is this vault's (its key opens it) and takes one slot")
+    val oldLogin = e.vault!!.add("old.example", "o", "0ld", "")
+    e.vault!!.setInDecoy(e.entry(oldLogin.id)!!, true)
+    check(eventually { decoyShows(hub3, f)?.singleOrNull()?.password == "0ld" }, "old vault: and it is managed like any other")
+    e.lock(); f.lock()
+    val (hO, gO) = hostAndJoin(f, e, "older")
+    check(f.adopt(hO) && e.adopt(gO) && e.vault!!.isDecoy && eventually { e.entries().singleOrNull()?.host == "old.example" && same(e.entries(), f.entries()) },
+        "old vault: now another name opens its decoy on both phones ($hO / $gO)")
+    e.lock(); f.lock()
+
+    // ---- delete removes the vault and its decoy vault ----
+    val slotsE = e.store.slotCount
+    e.biometrics()
+    val at = e.vaults.locate("old")
+    check(!at.isDecoy && at.hasVault && at.decoy?.state != null, "delete: the name finds the vault, and its decoy slot with it")
+    e.vaults.delete(at.slot, emptyList(), at.decoy)
+    check(e.store.slotCount == slotsE && e.stored("old") == null && e.decoyStored() == null && !e.vaults.hasMain(),
+        "delete: the vault's slot and the decoy slot are gone, a filler in place of each: the slot count stays")
+    check(e.host("old").next() == Outcome.Failed("no vault") && e.host("older").next() == Outcome.Failed("no vault"),
+        "delete: no name opens anything on that phone now")
+    check(f.stored("old") != null && f.decoyStored() != null, "delete: the other phone keeps both")
+
+    // ---- Delete vault asked for in the decoy vault: the whole device state goes ----
+    f.biometrics()
+    f.quick.saveLocked("waiting.example", "w", "1")
+    val strayBlob = sealFile(randomBytes(1_000))
+    f.store.blobs[strayBlob.blobId] = strayBlob.blob
+    f.biometrics()
+    val inDecoy = f.vaults.locate("some other name")
+    check(inDecoy.isDecoy && inDecoy.hasVault && f.vaults.hasMain() && f.store.quick != null && f.store.inboxCount == 1,
+        "wipe: the phone has a vault, a main vault with quick store and inbox, and the decoy is what the name opened")
+    f.vaults.wipe(inDecoy.slot)
+    check(f.store.slotCount in 5..11 && f.stored("old") == null && f.decoyStored() == null && !f.vaults.hasMain() && f.store.main == null &&
+        f.store.quick == null && f.store.inboxCount == 0 && f.store.blobs.isEmpty(),
+        "wipe: Delete vault in the decoy leaves fresh fillers only: no vault, no decoy, no main vault, quick store, inbox or blobs")
+    check(f.host("old").next() == Outcome.Failed("no vault") && f.host("some other name").next() == Outcome.Failed("no vault") &&
+        f.scan(hub3.offer(SessionPurpose.UNLOCK, null, "old")).next() == Outcome.Failed("no vault"),
+        "wipe: nothing is openable by any name, as host or guest")
+    f.biometrics()
+    check(f.quick.lookup("old.example").isEmpty() && f.vaults.locate("fresh").let { l -> l.isEmpty.also { l.close() } },
+        "wipe: Get finds nothing, and the phone can be set up again")
+}
+
+/** The main vault's privileges, delete, and a vault from before slots. */
+fun vaultsTest(net: LocalNet, a: Device, b: Device) {
+    val slotsB = b.store.slotCount
+    val mainBytes = a.stored("main")!!.vault
 
     // ---- Settings: Use for Get and Add ----
+    val (hM, gM) = hostAndJoin(a, b)
+    check(a.adopt(hM) && b.adopt(gM) && eventually { same(a.entries(), b.entries()) && a.vault!!.ready }, "main vault unlocks again ($hM / $gM)")
+    check(eventually { !a.quick.isDirty }, "main: its unlock brings the quick store up to date")
+    a.vaults.clearMain(); a.quick.locked()
+    a.quick.noteEntries(a.vault!!.vaultBytes, a.entries())
+    check(!a.vaults.hasMain() && a.store.quick == null && !a.quick.isDirty, "Use for Get and Add off: no main vault and no quick store")
+    val writesA = a.store.quickWrites
+    val rebuildsA = a.quick.rebuilds
+    a.vault!!.add("notmain.example", "n", "m", "")
+    a.biometrics(); a.quick.rebuildIfApproved()
+    check(!a.quick.isDirty && a.quick.rebuilds == rebuildsA && a.store.quickWrites == writesA && a.store.quick == null,
+        "a vault that is not main never touches the quick store")
+    a.biometrics()
+    check(a.quick.lookup("bank.com").isEmpty() && throws<ProtocolException> { a.quick.saveLocked("x.example", "u", "p") },
+        "without a main vault Get finds nothing and a locked save is refused")
     a.biometrics()
     a.vaults.setMain(a.vault!!.vaultBytes); a.quick.locked()
     a.quick.noteEntries(a.vault!!.vaultBytes, a.entries())
     check(a.quick.rebuildIfApproved(), "Use for Get and Add on: the quick store is rebuilt from this vault")
     a.biometrics()
-    val nowWork = a.quick.lookup("work.example").map { it.password } == listOf("w0rk")
-    a.biometrics()
-    check(nowWork && a.quick.lookup("bank.com").isEmpty(), "Use for Get and Add on: Get answers from the new main vault only")
-    a.vaults.clearMain(); a.quick.locked()
-    a.quick.noteEntries(a.vault!!.vaultBytes, a.entries())
-    check(!a.vaults.hasMain() && a.store.quick == null && !a.quick.isDirty, "Use for Get and Add off: no main vault and no quick store")
-    a.vaults.setMain(mainBytes)
-    a.lock(); b.lock()
-
-    // ---- the locked save joins the main vault at its next unlock ----
-    val (hM, gM) = hostAndJoin(b, a)
-    check(b.adopt(hM) && a.adopt(gM), "main vault unlocks again ($hM / $gM)")
-    check(eventually { a.entries().any { it.host == "locked.example" && it.password == "l0cked" } } && b.store.inboxCount == 0,
-        "the locked save joined the main vault at unlock and left the inbox")
-    check(eventually { !a.quick.isDirty && a.quick.rebuilds > rebuildsA + 1 }, "main again: its unlock rebuilds the quick store")
+    check(a.quick.lookup("notmain.example").map { it.password } == listOf("m") && a.vaults.isMain(mainBytes), "Use for Get and Add on: Get answers from it again")
+    val vaultBlobsB = b.vault!!.contents.blobs
     a.lock(); b.lock()
 
     // ---- delete vault ----
-    b.biometrics()
-    b.vaults.delete(b.vaults.slot("work"), workBlobsB)
-    check(b.store.slotCount == slotsB + 1, "delete: a decoy takes the deleted vault's place, the slot count stays")
-    check(workBlobsB == listOf(contract.file!!.blob) && b.store.blobs.keys == mainBlobsB && mainBlobsB.isNotEmpty() &&
-        a.store.blobs.containsKey(contract.file!!.blob), "delete: that vault's blobs go, another vault's blobs and the other phone's stay")
-    check(b.stored("work") == null && b.stored("main") != null && b.vaults.isMain(mainBytes) && b.store.quick != null,
-        "delete: only that vault is gone; the main vault and its quick store stay")
+    val foreign = sealFile(randomBytes(2_000)) // a blob that is not in this vault's list
+    b.store.blobs[foreign.blobId] = foreign.blob
     b.biometrics()
     b.quick.saveLocked("gone.example", "x", "y")
     b.biometrics()
-    b.vaults.delete(b.vaults.slot("main"))
-    check(!b.vaults.hasMain() && b.store.quick == null && b.store.inboxCount == 0 && b.store.slotCount == slotsB + 1,
-        "delete the main vault: its marker, quick store and inbox go too; the slot count stays")
-    check(a.stored("work") != null && a.stored("main") != null, "delete on one phone leaves the other phone's vaults")
+    val at = b.vaults.locate("main")
+    b.vaults.delete(at.slot, vaultBlobsB, at.decoy)
+    check(b.store.slotCount == slotsB, "delete: a filler takes the place of the vault and of its decoy vault, the slot count stays")
+    check(vaultBlobsB.isNotEmpty() && b.store.blobs.keys == setOf(foreign.blobId) && vaultBlobsB.all { a.store.blobs.containsKey(it) },
+        "delete: that vault's blobs go; a blob it does not list and the other phone's blobs stay")
+    check(b.stored("main") == null && b.decoyStored() == null && !b.vaults.hasMain() && b.store.quick == null && b.store.inboxCount == 0,
+        "delete the main vault: its marker, quick store and inbox go too")
+    check(a.stored("main") != null && a.decoyStored() != null, "delete on one phone leaves the other phone's vault and decoy")
+    val hub4 = TestHub("New Mac")
+    net.fixed += HubCandidate(hub4.name, hub4.address)
+    val g = Device("Pixel G", net)
+    val againB = b.scan(hub4.offer(SessionPurpose.PAIR, null, "fresh"))
+    val setupId = randomBytes(16)
+    val pB = hub4.pairOne(2, setupId)
+    val againG = g.scan(hub4.offer(SessionPurpose.PAIR, null, "fresh"))
+    hub4.runSetup(pB, hub4.pairOne(3, setupId), setupId)
+    check(againB.next() == Outcome.SetupDone(2) && againG.next() == Outcome.SetupDone(3) && b.store.slotCount == slotsB + 2 &&
+        b.vaults.isMain(hub4.vault.toBytes()), "delete: afterwards the phone can be set up with a new vault, which becomes its main vault")
 
     // ---- a vault stored before slots existed ----
     val old = Device("Old Pixel", net)

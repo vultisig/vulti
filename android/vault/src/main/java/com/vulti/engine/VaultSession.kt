@@ -3,6 +3,15 @@
 //
 // Thread-safe: every operation holds one lock, because the link thread applies
 // deltas while the UI's worker saves edits.
+//
+// The decoy vault (APP-PROTOCOL.md "The decoy vault"): a session that was given
+// the device's decoy slot is the real vault's. After every reconcile it makes
+// sure the vault has a decoy, that the decoy slot holds it, and that it shows
+// exactly the entries chosen for it (keepDecoy). A session without that slot is
+// the decoy vault's own. It looks and behaves like a real vault, so it has a
+// decoy state too (a record naming no vault), and "Show in decoy" changes its
+// ids there like anywhere; but none of the upkeep runs: no createDecoy, no
+// openDecoy, no mirror, no write to any other slot.
 package com.vulti.engine
 
 import uniffi.vulti_ffi.*
@@ -23,6 +32,12 @@ class VaultSession(
     val slot: Slot,
     /** The device's blob store: where this vault's files are (APP-PROTOCOL.md "Files"). */
     private val blobs: BlobStore,
+    /**
+     * The device's decoy slot, held while the real vault is unlocked; null when
+     * this session is the decoy vault's. Set from how the vault was found
+     * ([Located]), never from its contents.
+     */
+    val decoySlot: Slot?,
     private val clock: () -> Long = ::nowSeconds,
 ) {
     interface Listener {
@@ -50,7 +65,104 @@ class VaultSession(
     @Volatile var ready = false
         private set
 
+    /** The unlocked vault is the decoy vault. In memory only: never store, log or show it, and no screen may differ by it. */
+    val isDecoy: Boolean get() = decoySlot == null
+
+    // The decoy vault as this (real) session holds it open, to write what it shows. Gone at lock.
+    private var decoyBytes: ByteArray? = null
+    private var decoyVault: Vault? = null
+    private var decoyLog: VaultLog? = null
+    private var decoyKey: UnlockedVault? = null
+
     private fun now(): ULong = clock().toULong()
+
+    /** Reconcile and, in the real vault, keep the decoy up to date. Call with [lock] held. */
+    private fun reconcile(): VaultContents {
+        val c = unlocked.reconcile(vault, log, now())
+        val d = decoySlot ?: return ownState(c)
+        return keepDecoy(d, c)
+    }
+
+    /**
+     * In the decoy vault: its own decoy state, saved once, so that the list
+     * has the same controls as in a real vault. It names no vault (empty
+     * bytes) and nothing is ever made from it.
+     */
+    private fun ownState(c: VaultContents): VaultContents {
+        if (c.decoy != null) return c
+        val t = now()
+        val record = try {
+            unlocked.sealEntry(vault, decoyEntry(DecoyState(ByteArray(0), emptyList(), t, t)))
+        } catch (e: VultiException) {
+            return c
+        }
+        log.add(record)
+        return unlocked.reconcile(vault, log, now())
+    }
+
+    /**
+     * "Keeping the decoy up to date", after every reconcile of the real vault
+     * (so at unlock after the first one, which with a link is after the peer's
+     * first delta, and after every change). Returns the contents to show.
+     */
+    private fun keepDecoy(d: Slot, first: VaultContents): VaultContents {
+        var c = first
+        // 1. A vault with no decoy yet (from before the feature, or two phones unlocking before
+        //    the Mac's record reached them) gets one: the one the Mac sent at setup if this
+        //    device holds it, else a new one. Saved like an edited entry, so the link sends `changed`.
+        if (c.decoy == null) {
+            // Trouble with the decoy must never stand in the way of the real vault.
+            val record = try {
+                val t = now()
+                val bytes = heldDecoy(d) ?: unlocked.createDecoy(KeyShare.fromBytes(slot.state!!.share)).toBytes()
+                unlocked.sealEntry(vault, decoyEntry(DecoyState(bytes, emptyList(), t, t)))
+            } catch (e: VultiException) {
+                return c
+            }
+            log.add(record)
+            c = unlocked.reconcile(vault, log, now())
+        }
+        val state = c.decoy ?: return c
+        try {
+            // 2. The decoy slot holds that decoy vault, with the real vault's share, roster and names.
+            if (decoyKey == null || decoyBytes?.contentEquals(state.vault) != true) {
+                val v = Vault.fromBytes(state.vault)
+                val k = unlocked.openDecoy(v) // fails for a vault that is not this vault's decoy
+                dropDecoy()
+                decoyBytes = state.vault; decoyVault = v; decoyKey = k
+            }
+            val real = slot.state!!
+            var held = d.state
+            if (held == null || !held.vault.contentEquals(state.vault)) {
+                held = VaultState(real.share, real.roster, state.vault, VaultLog().toBytes(), real.names)
+                d.save(held)
+                decoyLog = null
+            } else if (held.names != real.names) {
+                // The same device names, so "Finding <device>" reads the same for either vault.
+                held = held.with(names = real.names)
+                d.save(held)
+            }
+            val dlog = decoyLog ?: VaultLog.fromBytes(held.log).also { decoyLog = it }
+            // 3. It shows exactly the entries chosen for it. Files are never in the decoy.
+            val ids = state.ids.toSet()
+            val wanted = c.entries.filter { it.id in ids && it.file == null }
+            if (decoyKey!!.mirror(decoyVault!!, dlog, wanted, now())) d.saveLog(dlog.toBytes())
+        } catch (e: VultiException) {
+        } catch (e: ProtocolException) {
+        }
+        return c
+    }
+
+    /** The decoy vault already in the decoy slot, if it is this vault's (the Mac sent it at setup). */
+    private fun heldDecoy(d: Slot): ByteArray? {
+        val bytes = d.state?.vault ?: return null
+        return try { unlocked.openDecoy(Vault.fromBytes(bytes)).destroy(); bytes } catch (e: VultiException) { null }
+    }
+
+    private fun dropDecoy() {
+        decoyKey?.destroy()
+        decoyKey = null; decoyVault = null; decoyLog = null; decoyBytes = null
+    }
 
     /** Run [body], reconcile, persist, notify. Returns true if the log's summary changed. */
     private fun mutate(body: () -> Unit): Boolean {
@@ -58,7 +170,7 @@ class VaultSession(
             if (isLocked) throw LockedException()
             val before = log.summary()
             body()
-            val c = unlocked.reconcile(vault, log, now())
+            val c = reconcile()
             slot.saveLog(log.toBytes())
             // Files deleted on any device: their blobs go from this one.
             c.goneBlobs.forEach { blobs.delete(it) }
@@ -169,6 +281,29 @@ class VaultSession(
 
     fun entry(id: String): Entry? = contents.entries.firstOrNull { it.id == id }
 
+    // ------------------------------------------------------------- decoy
+
+    /** Ids of the entries marked "Show in decoy". */
+    fun decoyIds(): Set<String> = contents.decoy?.ids?.toSet() ?: emptySet()
+
+    /**
+     * "Show in decoy" / Add to decoy / Remove from decoy: the set of ids is
+     * saved in the vault like an edited entry, so it syncs; in the real vault
+     * the reconcile that follows copies the login into the decoy vault or
+     * takes it out. In the decoy vault the same call changes only its own
+     * state. Not for files. Returns true if the set changed.
+     */
+    fun setInDecoy(e: Entry, on: Boolean): Boolean {
+        if (e.file != null) throw ProtocolException("a file cannot be in the decoy")
+        return mutate {
+            val old = contents.decoy ?: throw ProtocolException("not ready")
+            val ids = if (on) (old.ids + e.id).distinct() else old.ids - e.id
+            if (ids != old.ids) {
+                log.add(unlocked.sealEntry(vault, decoyEntry(old.copy(ids = ids, updatedAt = maxOf(now(), old.updatedAt + 1u)))))
+            }
+        }
+    }
+
     // ------------------------------------------------------------- sync
 
     fun summary(): ByteArray = synchronized(lock) { log.summary() }
@@ -185,7 +320,7 @@ class VaultSession(
             if (isLocked) throw LockedException()
             log.apply(vault, delta)
             val before = log.summary()
-            val c = unlocked.reconcile(vault, log, now())
+            val c = reconcile()
             slot.saveLog(log.toBytes())
             // Files deleted on any device: their blobs go from this one.
             c.goneBlobs.forEach { blobs.delete(it) }
@@ -200,13 +335,15 @@ class VaultSession(
     /** `Vault.toBytes()`: which vault this is (compared with the main vault's). */
     val vaultBytes: ByteArray get() = slot.state!!.vault
 
-    /** Forget the vault key and the slot. */
+    /** Forget the vault key and the slot, and with them the decoy vault's. */
     fun lock() {
         synchronized(lock) {
             if (isLocked) return
             isLocked = true
             unlocked.destroy()
+            dropDecoy()
             slot.close()
+            decoySlot?.close()
             contents = VaultContents(emptyList(), emptyList(), 0u, 0u)
         }
     }

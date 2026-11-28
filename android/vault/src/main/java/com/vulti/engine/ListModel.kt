@@ -28,13 +28,16 @@ private val byName = compareBy<Entry>({ nameOf(it) }, { it.username.lowercase() 
 /**
  * Entries of [kind] matching [query], in [sort] order. A login matches on its
  * site or username, a file on its label or file name; case-insensitive.
+ * [only]: the "decoy" segment of the filter pill, the ids that are in the
+ * decoy; null shows everything. Search, sort and kind apply within either.
  */
-fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind = Kind.ALL): List<Entry> {
+fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind = Kind.ALL, only: Set<String>? = null): List<Entry> {
     val q = query.trim().lowercase()
+    val shown = if (only == null) entries else entries.filter { it.id in only }
     val ofKind = when (kind) {
-        Kind.ALL -> entries
-        Kind.LOGINS -> entries.filter { it.file == null }
-        Kind.FILES -> entries.filter { it.file != null }
+        Kind.ALL -> shown
+        Kind.LOGINS -> shown.filter { it.file == null }
+        Kind.FILES -> shown.filter { it.file != null }
     }
     val matching = if (q.isEmpty()) ofKind else ofKind.filter { e ->
         val f = e.file

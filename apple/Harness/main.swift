@@ -91,7 +91,15 @@ final class Device: @unchecked Sendable {
     }
     /// What the app does after a user check: the slot for a typed name.
     func slot(_ vault: String) throws -> VaultSlot { try store.slot(name: vault, key: key.provider(AuthGrant(context: nil))) }
-    func load(_ vault: String) throws -> StoredVault? { try store.load(try slot(vault), name: vault) }
+    /// What a typed name opens: the vault, the decoy vault, or nothing.
+    func find(_ vault: String) throws -> VaultStore.Found {
+        try store.find(name: vault, key: key.provider(AuthGrant(context: nil)))
+    }
+    /// The real vault under exactly this name.
+    func load(_ vault: String) throws -> StoredVault? {
+        let v = try find(vault).vault
+        return v?.isDecoy == false ? v : nil
+    }
     func reload() throws { stored = try load("main")! }
     /// Files in `slots/` (vaults and decoys alike).
     var slotFiles: [String] {
@@ -115,17 +123,20 @@ print("host listening on 127.0.0.1:\(port), decoy on \(decoyPort)")
 print("-- setup (Mac hosts)")
 /// Three-device setup of the vault `typed` (as typed on the Mac). The
 /// phones take the name from the QR. Saves on all three, as the apps do.
-func setup(_ typed: String) async throws -> SetupHost.Result {
+func setup(_ typed: String, decoy: Bool = true) async throws -> SetupHost.Result {
     let setupQR = [UInt8(2): OneShot<String>(), 3: OneShot<String>()]
     var hostHooks = SetupHostHooks()
     hostHooks.showQR = { slot, q in setupQR[slot]!.resolve(q) }
-    let macSlot = try mac.slot(typed)
+    let macFound = try mac.find(typed)
     let setupTask = Task { try await SetupHost.run(server: loop, identity: mac.identity, store: mac.store,
-                                                   name: typed, slot: macSlot, hooks: hostHooks) }
-    func guest(_ d: Device, _ n: UInt8) -> Task<StoredVault, Error> {
+                                                   name: typed, slot: macFound.slot,
+                                                   decoySlot: decoy ? macFound.decoySlot : nil, hooks: hostHooks) }
+    func guest(_ d: Device, _ n: UInt8) -> Task<SetupGuest.Result, Error> {
         Task {
             let scanned = try splitQr(text: try await setupQR[n]!.wait())
-            return try await SetupGuest.run(qr: scanned.qr, name: scanned.vaultName, slot: try d.slot(scanned.vaultName),
+            let found = try d.find(scanned.vaultName)
+            return try await SetupGuest.run(qr: scanned.qr, name: scanned.vaultName, slot: found.slot,
+                                            decoySlot: decoy ? found.decoySlot : nil,
                                             identity: d.identity, locator: locator, hooks: SetupGuestHooks())
         }
     }
@@ -133,16 +144,16 @@ func setup(_ typed: String) async throws -> SetupHost.Result {
     let (macSetup, phoneNew, androidNew) = try await withTimeout(60) {
         try await (setupTask.value, phoneSetup.value, androidSetup.value)
     }
-    try phone.store.save(phoneNew)
-    try android.store.save(androidNew)
+    try phone.store.saveSetup(phoneNew.stored, decoy: phoneNew.decoy)
+    try android.store.saveSetup(androidNew.stored, decoy: androidNew.decoy)
     // The first vault on a device becomes its main vault.
-    for (d, v) in [(mac, macSetup.stored), (phone, phoneNew), (android, androidNew)] where !d.store.hasMain {
+    for (d, v) in [(mac, macSetup.stored), (phone, phoneNew.stored), (android, androidNew.stored)] where !d.store.hasMain {
         try d.store.setMain(v.vault)
     }
     return macSetup
 }
 check(mac.slotFiles.isEmpty && !mac.store.hasMain, "a new device has no slots and no main vault")
-check(try mac.load("main") == nil, "looking for a vault on an empty device finds nothing")
+check(try mac.find("main").vault == nil, "a device with no vault opens nothing, whatever the name")
 let macSetup = try await setup(" Main ")
 try mac.reload(); try phone.reload(); try android.reload()
 check(phone.stored.deviceId == 2 && android.stored.deviceId == 3, "phones got ids 2 and 3 in scan order")
@@ -152,9 +163,9 @@ check(mac.stored.vaultPublicKey == phone.stored.vaultPublicKey && mac.stored.vau
 check(try mac.stored.vault.toBytes() == phone.stored.vault.toBytes(), "all three store the same vault")
 check(mac.stored.name == "main" && phone.stored.name == "main", "the phones took the vault's name from the QR")
 check(mac.store.isMain(mac.stored.vault) && phone.store.hasMain && android.store.hasMain, "the first vault is each device's main vault")
-let decoysAtStart = mac.slotFiles.count - 1
+let decoysAtStart = mac.slotFiles.count - 2
 check((5...11).contains(decoysAtStart) && mac.slotFiles.allSatisfy { $0.count == 64 },
-      "the Mac's slots: 1 vault among \(decoysAtStart) decoys, all named alike")
+      "the Mac's slots: the vault and its decoy vault among \(decoysAtStart) fillers, all named alike")
 
 // The Mac lands unlocked: open its session straight from setup.
 let macStates = Box<UnlockedDevice.State>()
@@ -219,15 +230,15 @@ func unlock(host: Device, guest: Device, vault: String = "main", approve: Bool =
     let loc = FixedHosts(hosts: [("decoy", ep(decoyPort)), (host.name, ep(p))])
     let shown = OneShot<String>()
     let asked = Box<String>()
-    guard let hostStored = try host.load(vault) else { server.stop(); throw VaultNameError.missing(vault) }
+    guard let hostStored = try host.find(vault).vault else { server.stop(); throw VaultNameError.missing }
     let h = Task {
         try await UnlockHost.run(server: server, identity: host.identity, stored: hostStored, name: host.name,
                                  showQR: { shown.resolve($0) })
     }
     let scanned = try splitQr(text: try await shown.wait())
-    guard let guestStored = try guest.load(scanned.vaultName) else {
+    guard let guestStored = try guest.find(scanned.vaultName).vault else {
         h.cancel(); server.stop()
-        throw VaultNameError.missing(scanned.vaultName)
+        throw VaultNameError.missing
     }
     let g = Task {
         try await UnlockGuest.run(qr: scanned.qr, identity: guest.identity, stored: guestStored,
@@ -521,11 +532,128 @@ do {
     check((try failStore.load(failSlot, name: "fail")) == nil && !failStore.hasMain, "failed setup leaves nothing stored")
 }
 
+print("-- the decoy vault")
+try mac.reload(); try phone.reload(); try android.reload()
+/// Waits until the device's decoy vault has been brought up to date.
+func decoyKept(_ d: UnlockedDevice) async -> Bool {
+    let before = await d.session.decoyRuns
+    return await eventually { await d.session.decoyRuns > before }
+}
+do {
+    let wrong = try mac.find("not the name")
+    check(try wrong.vault?.isDecoy == true && wrong.vault?.vault.toBytes() != mac.stored.vault.toBytes()
+          && mac.find(" MAIN ").vault?.isDecoy == false, "the right name opens the vault, any other name the decoy vault")
+    check(try phone.find("x").vault?.isDecoy == true && android.find("y").vault?.isDecoy == true,
+          "both phones have held the decoy vault since setup")
+    check(try !mac.store.isMain(wrong.vault!.vault), "the decoy vault is never the main vault")
+}
+// A wrong name on the host: the QR carries it, so the guest opens its decoy too.
+let dq = try await unlock(host: mac, guest: phone, vault: "wrong name")
+check(await settled(dq), "a wrong name unlocks like any name")
+let dqEntries = await dq.host.session.contents.entries
+check(dqEntries.isEmpty && dq.host.session.stored.isDecoy && dq.guest.session.stored.isDecoy,
+      "both are in the decoy vault, which starts empty")
+let dqLooksReal = await eventually {
+    let h = await dq.host.session.contents.decoy, g = await dq.guest.session.contents.decoy
+    return h?.ids == [] && g?.ids == []
+}
+let dqSlots = mac.slotFiles
+check(dqLooksReal && dq.hostState.value?.rebuilds == 0 && dqSlots == mac.slotFiles,
+      "like any vault it has a decoy state, with nothing in it; it makes no vault of its own and leaves the quick store alone")
+dq.lock()
+
+// The real vault chooses what the decoy shows.
+let r1 = try await unlock(host: mac, guest: phone)
+_ = await settled(r1)
+let harmless = await r1.host.session.contents.entries.first { $0.host == "login.bank.com" }!
+let r1Count = await r1.host.session.contents.entries.count
+let r1Ids = await r1.host.session.contents.decoy?.ids
+check(r1Ids == [], "the real vault has a decoy with nothing in it yet")
+try await r1.host.setDecoy(harmless.id, true)
+check(await settled(r1), "choosing an item syncs")
+let r1Guest = await r1.guest.session.contents
+check(r1Guest.decoy?.ids == [harmless.id] && r1Guest.entries.count == r1Count,
+      "the linked phone sees the item marked for the decoy; the list itself is unchanged")
+_ = await decoyKept(r1.host); _ = await decoyKept(r1.guest)
+r1.lock()
+// The Mac and the third device open the decoy: the Mac has the copy, the
+// third device gets it over the link.
+let d2 = try await unlock(host: mac, guest: android, vault: "anything else")
+check(await settled(d2), "the decoy vault syncs like any vault")
+let d2Entries = await d2.guest.session.contents.entries
+check(d2Entries.map(\.id) == [harmless.id] && d2Entries[0].host == "login.bank.com"
+      && d2Entries[0].password == harmless.password && !d2Entries[0].quick,
+      "the decoy holds the chosen login and nothing else: \(d2Entries.map(\.host))")
+d2.lock()
+// Changing the login in the real vault changes its decoy copy; taking it out removes it.
+let r2 = try await unlock(host: phone, guest: mac)
+_ = await settled(r2)
+try await r2.host.save(EntryList.edited(harmless, site: harmless.host, username: harmless.username, password: "changed-pw",
+                                        notes: harmless.notes, quick: harmless.quick))
+check(await settled(r2), "an edit in the real vault syncs")
+_ = await decoyKept(r2.host); _ = await decoyKept(r2.guest)
+r2.lock()
+let d3 = try await unlock(host: phone, guest: mac, vault: "nope")
+_ = await settled(d3)
+let d3Password = await d3.host.session.contents.entries.first?.password
+check(d3Password == "changed-pw", "the decoy copy follows an edit made in the real vault")
+// The decoy's own "Show in decoy" works on its screen, and changes nothing real.
+let d3Entry = await d3.host.session.contents.entries[0]
+try await d3.host.setDecoy(d3Entry.id, true)
+_ = await settled(d3)
+let d3Marked = await d3.guest.session.contents.decoy?.ids
+check(d3Marked == [d3Entry.id], "inside the decoy vault, marking an item for the decoy behaves as in a real vault")
+// An edit made inside the decoy is undone by the next real unlock.
+try await d3.host.save(EntryList.new(site: "made-in-decoy.example", username: "x", password: "y"))
+_ = await settled(d3)
+d3.lock()
+let r3 = try await unlock(host: mac, guest: phone)
+_ = await settled(r3)
+_ = await decoyKept(r3.host); _ = await decoyKept(r3.guest)
+try await r3.guest.setDecoy(harmless.id, false)
+check(await settled(r3), "taking the item out syncs")
+_ = await decoyKept(r3.host); _ = await decoyKept(r3.guest)
+let r3Entries = await r3.host.session.contents.entries
+check(r3Entries.contains { $0.id == harmless.id && $0.password == "changed-pw" }
+      && !r3Entries.contains { $0.host == "made-in-decoy.example" },
+      "the real vault keeps the login and never sees what was typed into the decoy")
+r3.lock()
+let d4 = try await unlock(host: mac, guest: phone, vault: "x")
+_ = await settled(d4)
+let d4Entries = await d4.host.session.contents.entries
+check(d4Entries.isEmpty, "the decoy is empty again: \(d4Entries.map(\.host))")
+d4.lock()
+do {
+    // A vault from before the decoy existed gets one at its first unlock.
+    let pre = Device("Pre")
+    let nv = try createVaultUnlocked(share: mac.stored.share)
+    let found = try pre.find("before")
+    let stored = StoredVault(name: "before", slot: found.slot, deviceId: 1, roster: mac.stored.roster, vault: nv.vault,
+                             share: mac.stored.share, log: VaultLog(), decoySlot: found.decoySlot)
+    try pre.store.save(stored)
+    check(try pre.find("other").vault == nil, "before its first unlock such a device has no decoy vault")
+    let u = try await UnlockedDevice.start(stored: stored, unlocked: nv.unlocked, store: pre.store, outcome: nil,
+                                           quick: nil, grant: nil, onState: { _ in })
+    let made = await eventually { (try? pre.find("other").vault?.isDecoy) == true }
+    let preState = await u.session.contents
+    check(made && preState.decoy?.ids == [] && preState.entries.isEmpty, "its first unlock creates the decoy vault")
+    let count = pre.slotFiles.count
+    u.lock()
+    // Delete vault pressed inside the decoy: everything goes.
+    try pre.store.setMain(nv.vault)
+    check(try pre.find("whatever").vault?.isDecoy == true && pre.store.hasMain, "the decoy opens; the device has a main vault")
+    pre.store.deleteEverything()
+    check(try pre.find("before").vault == nil && pre.find("whatever").vault == nil && !pre.store.hasMain
+          && (5...11).contains(pre.slotFiles.count),
+          "Delete vault in the decoy leaves no vault under any name, only new fillers")
+    _ = count
+}
+
 print("-- a second vault, blind")
 try mac.reload(); try phone.reload(); try android.reload()
 let slotsBefore = (mac.slotFiles, phone.slotFiles)
 let quickBefore = (try Data(contentsOf: mac.store.quickURL), try Data(contentsOf: phone.store.quickURL))
-let second = try await setup("Second")
+let second = try await setup("Second", decoy: false)
 check(second.stored.name == "second" && mac.slotFiles.count == slotsBefore.0.count + 1
       && phone.slotFiles.count == slotsBefore.1.count + 1, "the second vault is one more slot on each device")
 check(try second.stored.vault.toBytes() != mac.stored.vault.toBytes() && !mac.store.isMain(second.stored.vault)

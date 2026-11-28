@@ -120,11 +120,8 @@ class DemoActivity : ComponentActivity(), Detached {
         override fun cancel() { back() }
         override fun startScan() = push(Screen.Scan)
         override fun startUnlock() = push(Screen.VaultName)
-        // "main" is the demo's one vault; any other name shows what a wrong name looks like.
-        override fun unlock(name: String, error: (String) -> Unit) {
-            val n = name.trim().lowercase()
-            show(if (n == "main") Screen.ShowCode(DEMO_QR) else Screen.NoSuchVault(n))
-        }
+        // Whatever is typed leads to the code: the vault's name and any other name look the same.
+        override fun unlock(name: String, error: (String) -> Unit) = show(Screen.ShowCode(DEMO_QR))
         override fun get(site: String) {
             val q = site.trim().lowercase()
             val found = fakeEntries().filter { it.host == q || it.host.endsWith(".$q") }
@@ -175,6 +172,10 @@ class DemoActivity : ComponentActivity(), Detached {
         override fun setQuery(q: String) { state = state.copy(query = q) }
         override fun setSort(s: Sort) { state = state.copy(sort = s) }
         override fun setKind(k: Kind) { state = state.copy(kind = k) }
+        override fun setDecoyOnly(on: Boolean) { state = state.copy(decoyOnly = on) }
+        override fun setInDecoy(id: String, on: Boolean) {
+            state = state.copy(decoyIds = if (on) state.decoyIds + id else state.decoyIds - id, openDialog = null)
+        }
         override fun setAutoLock(minutes: Int) { state = state.copy(autoLockMinutes = minutes) }
         override fun setMain(on: Boolean) { state = state.copy(isMain = on, hasMain = on) }
         override fun deleteVault() { stack.clear(); state = demoState(if (state.isMain) "home-novault" else "home") }
@@ -261,6 +262,7 @@ class DemoActivity : ComponentActivity(), Detached {
             screen = Screen.VaultList, entries = fakeEntries(), pending = emptyList(),
             linkedTo = "Sam's MacBook Air", syncedAtMs = System.currentTimeMillis() - 4 * 60_000,
             hasMain = true, vaultName = "main", isMain = true, deviceId = 2, keyStorage = "StrongBox",
+            decoyIds = setOf("e4", "e12"),
         )
 
         fun demoState(name: String): UiState {
@@ -272,7 +274,8 @@ class DemoActivity : ComponentActivity(), Detached {
                 "home-novault" -> UiState(Screen.Home())
                 "home-novault-nowifi" -> UiState(Screen.Home(), onWifi = false)
                 "name" -> UiState(Screen.VaultName)
-                "no-such-vault" -> UiState(Screen.NoSuchVault("holiday"))
+                "no-vault" -> UiState(Screen.NoVault)
+                "no-vault-nowifi" -> UiState(Screen.NoVault, onWifi = false)
                 "scan" -> UiState(Screen.Scan)
                 "scan-nowifi" -> UiState(Screen.Scan, onWifi = false)
                 "finding" -> UiState(Screen.Busy("Finding Mac"))
@@ -287,7 +290,7 @@ class DemoActivity : ComponentActivity(), Detached {
                 "denied" -> UiState(Screen.Result(false, "Denied"))
                 "failed" -> UiState(Screen.Result(false, "Not found. Same Wi-Fi? Vulti open?"))
                 "failed-long" -> UiState(Screen.Result(false, "Mac not found. Same Wi-Fi? Vulti open?"))
-                "failed-novault" -> UiState(Screen.Result(false, "No vault holiday on this phone"))
+                "failed-setup" -> UiState(Screen.Result(false, "Already set up"))
                 "home" -> home
                 "home-nowifi" -> home.copy(onWifi = false)
                 "home-found" -> home.copy(screen = Screen.Home(found = Found("github", listOf(FoundLogin("github.com", "sam.rivera", "correct-horse-battery-staple")))))
@@ -317,6 +320,11 @@ class DemoActivity : ComponentActivity(), Detached {
                 "save-from-browser" -> u.copy(screen = Screen.Edit(null, "shop.example.com", "sam.rivera@example.com", "shop-pass-1"))
                 "pending" -> u.copy(screen = Screen.Pending, pending = fakePending())
                 "pending-one" -> u.copy(screen = Screen.Pending, pending = fakePending().take(1))
+                "list-decoy" -> u.copy(decoyOnly = true)
+                "list-decoy-search" -> u.copy(decoyOnly = true, query = "zoom")
+                "list-decoy-none" -> u.copy(decoyOnly = true, decoyIds = emptySet())
+                "list-row-menu" -> u.copy(openDialog = "row")
+                "detail-decoy" -> u.copy(screen = Screen.Detail("e4"))
                 "settings" -> u.copy(screen = Screen.SettingsPage)
                 "settings-notmain" -> u.copy(screen = Screen.SettingsPage, vaultName = "work", isMain = false)
                 "delete-vault" -> u.copy(screen = Screen.SettingsPage, openDialog = "delete-vault")

@@ -131,6 +131,22 @@ class QuickTier(
     }
 
     /**
+     * A browser's Save while the vault that is unlocked is not the main one
+     * (the decoy vault, which Save never uses): the login also goes into the
+     * main vault's inbox and joins it at its next unlock. Sealing needs only
+     * the vault's public bytes, so no approval and no key; the quick store is
+     * not touched. False when there is no main vault or nothing to save.
+     */
+    fun saveForMain(site: String, username: String, password: String): Boolean {
+        val host = siteToHost(site) ?: return false
+        if (password.isEmpty()) return false
+        val main = vaults.mainVault() ?: return false
+        val t = clockS().toULong()
+        vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(Entry(newEntryId(), host, username, password, "", true, t, t, false)))
+        return true
+    }
+
+    /**
      * After every reconcile while unlocked: remember what the store should
      * hold. [vault] is the unlocked vault's `Vault.toBytes()`: any vault but the
      * main one leaves the quick store alone.

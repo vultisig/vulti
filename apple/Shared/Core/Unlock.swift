@@ -119,18 +119,18 @@ enum UnlockError: Error, LocalizedError, Equatable {
 }
 
 enum VaultNameError: Error, LocalizedError {
-    /// Add vault on the Mac: the name is in use there.
+    /// Add vault on a Mac that already has a vault.
     case taken
-    /// A phone scanned a setup QR for a name it already has a vault under.
+    /// A phone that already has a vault scanned a setup QR.
     case alreadySetUp
-    /// A phone scanned an unlock QR for a vault it does not have.
-    case missing(String)
+    /// A phone with no vault scanned an unlock QR.
+    case missing
 
     var errorDescription: String? {
         switch self {
-        case .taken: return "Already a vault with that name"
+        case .taken: return "This Mac already has a vault"
         case .alreadySetUp: return "Already set up"
-        case .missing(let name): return "No vault \(name) on this phone"
+        case .missing: return "No vault on this phone"
         }
     }
 }

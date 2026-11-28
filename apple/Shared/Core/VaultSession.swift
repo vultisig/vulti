@@ -64,6 +64,26 @@ actor VaultSession {
 
     // MARK: local operations
 
+    /// Completed `keepDecoy` runs (tests).
+    private(set) var decoyRuns = 0
+
+    /// Brings the decoy vault up to date with what was just reconciled. A
+    /// vault without a decoy gets one (one more save, which comes back here).
+    func keepDecoy() {
+        defer { decoyRuns += 1 }
+        guard reconciled, let store else { return }
+        do {
+            if let record = try DecoyOps.keep(contents, unlocked, stored, store: store) { try save(record) }
+        } catch {
+            Log.net("decoy: \(error)")
+        }
+    }
+
+    /// "Show in decoy" for one entry.
+    func setDecoy(_ id: String, _ on: Bool) throws {
+        if let record = try DecoyOps.toggled(contents, id: id, on: on) { try save(record) }
+    }
+
     @discardableResult func save(_ entry: Entry) throws -> VaultContents {
         try mutate { try VaultOps.save(entry, $0, $1, store: $2) }
     }

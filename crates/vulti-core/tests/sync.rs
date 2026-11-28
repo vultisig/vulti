@@ -451,3 +451,45 @@ fn a_file_saved_while_locked_becomes_a_new_entry() {
     let again = u.reconcile(&vault, &mut log, NOW, &mut OsRng).unwrap();
     assert_eq!((again.accepted, again.entries.len()), (0, 2));
 }
+
+#[test]
+fn the_decoy_vault_opens_for_two_devices_and_for_its_real_vault_only() {
+    let s = shares();
+    let group = &s[0].public.group_public;
+    let (real, real_unlocked) = VaultPublic::create_unlocked(group, &mut OsRng).unwrap();
+    let decoy = real_unlocked.create_decoy(group, &mut OsRng).unwrap();
+    assert_ne!(decoy.entry_public, real.entry_public);
+    assert_ne!(decoy.unlock_challenge().unwrap(), real.unlock_challenge().unwrap());
+
+    // The real vault's session writes what the decoy holds.
+    let managed = real_unlocked.open_decoy(&decoy).unwrap();
+    let mut decoy_log = VaultLog::default();
+    save(&decoy, &managed, &mut decoy_log, &entry("1", "harmless.example", "me", "pw", NOW));
+
+    // Any two devices unlock the decoy like any vault, and read it.
+    let ch = decoy.unlock_challenge().unwrap();
+    let partials =
+        [partial_unlock(&s[1], &ch, &mut OsRng).unwrap(), partial_unlock(&s[2], &ch, &mut OsRng).unwrap()];
+    let opened = decoy.unlock(&s[1].public, &partials).unwrap();
+    let got = opened.reconcile(&decoy, &mut decoy_log, NOW, &mut OsRng).unwrap();
+    assert_eq!(got.entries.len(), 1);
+    assert_eq!(got.entries[0].host, "harmless.example");
+
+    // Those partials do not open the real vault, and the decoy's session
+    // cannot read a record of the real vault.
+    assert!(real.unlock(&s[1].public, &partials).is_err());
+    let mut real_log = VaultLog::default();
+    save(&real, &real_unlocked, &mut real_log, &entry("2", "bank.example", "me", "secret", NOW));
+    let seen = opened.reconcile(&real, &mut real_log.clone(), NOW, &mut OsRng).unwrap();
+    assert!(seen.entries.is_empty());
+
+    // Another vault's session cannot open this decoy; a decoy has no decoy
+    // of its own that the real vault did not make.
+    let (_, other) = VaultPublic::create_unlocked(group, &mut OsRng).unwrap();
+    assert_eq!(other.open_decoy(&decoy).err(), Some(Error::Decrypt));
+    assert_eq!(real_unlocked.open_decoy(&real).err(), Some(Error::Decrypt));
+    // Created twice, it is the same key under a different wrapping.
+    let again = real_unlocked.create_decoy(group, &mut OsRng).unwrap();
+    assert_eq!(again.entry_public, decoy.entry_public);
+    assert!(real_unlocked.open_decoy(&again).is_ok());
+}

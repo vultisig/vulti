@@ -74,7 +74,10 @@ final class UnlockedDevice: @unchecked Sendable {
         }
         device.emit()
         // With a link, the first rebuild follows the first reconcile.
-        if outcome == nil { device.scheduleRebuild() }
+        if outcome == nil {
+            device.scheduleRebuild()
+            device.keepDecoy()
+        }
         return device
     }
 
@@ -138,7 +141,17 @@ final class UnlockedDevice: @unchecked Sendable {
         }
         emit()
         if entriesChanged { scheduleRebuild() }
+        keepDecoy()
     }
+
+    /// After every change: the decoy vault follows. The session runs these
+    /// one at a time.
+    private func keepDecoy() {
+        let session = self.session
+        Task.detached { await session.keepDecoy() }
+    }
+
+    func setDecoy(_ id: String, _ on: Bool) async throws { try await session.setDecoy(id, on) }
 
     private func update(_ f: (inout State) -> Void) {
         lock.withLock { f(&_state) }

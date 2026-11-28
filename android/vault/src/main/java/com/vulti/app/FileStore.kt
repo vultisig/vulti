@@ -76,6 +76,15 @@ class FileStore(context: Context) : DeviceStore {
     override fun deleteSlot(tag: String) { File(slots, tag).delete() }
 
     @Synchronized
+    override fun deleteAllSlots() {
+        // Renamed away first, so a cut-short delete leaves no half-empty slots directory
+        // (a leftover *.tmp is removed at the next start).
+        if (!slots.isDirectory) return
+        val tmp = File(dir, randomName() + ".tmp")
+        if (slots.renameTo(tmp)) tmp.deleteRecursively() else slots.deleteRecursively()
+    }
+
+    @Synchronized
     override fun loadMain(): ByteArray? = mainFile.takeIf { it.isFile }?.readBytes()
 
     @Synchronized
@@ -119,6 +128,8 @@ class FileStore(context: Context) : DeviceStore {
     }
 
     override fun deleteBlob(id: String) { blobFile(id).delete() }
+
+    override fun deleteAllBlobs() { blobsDir.listFiles().orEmpty().forEach { it.delete() } }
 
     @Synchronized
     override fun legacyVault(): ByteArray? = if (oldState.exists()) oldVault.readBytes() else null

@@ -2469,6 +2469,28 @@ public func FfiConverterTypeSetupSession_lift(_ handle: UInt64) throws -> SetupS
  */
 public protocol UnlockedVaultProtocol: AnyObject, Sendable {
     
+    /**
+     * Create this vault's decoy vault. Do it once per vault, then save
+     * `decoy_entry` with its bytes so every device gets the same one.
+     */
+    func createDecoy(share: KeyShare) throws  -> Vault
+    
+    /**
+     * Call on the DECOY vault's session (from `open_decoy`), with the decoy
+     * vault and its log: makes the decoy hold exactly `wanted` (the real
+     * vault's entries chosen for it), adding, updating and deleting as
+     * needed. Files, and the quick flag, are never copied; the decoy vault's
+     * own decoy record is kept. Returns true if
+     * the log changed; persist it then.
+     */
+    func mirror(vault: Vault, log: VaultLog, wanted: [Entry], now: UInt64) throws  -> Bool
+    
+    /**
+     * An unlocked session of this vault's decoy vault, with no second
+     * device. Fails if `decoy` belongs to another vault.
+     */
+    func openDecoy(decoy: Vault) throws  -> UnlockedVault
+    
     func openEntry(sealed: Data) throws  -> Entry
     
     /**
@@ -2550,6 +2572,55 @@ open class UnlockedVault: UnlockedVaultProtocol, @unchecked Sendable {
 
     
 
+    
+    /**
+     * Create this vault's decoy vault. Do it once per vault, then save
+     * `decoy_entry` with its bytes so every device gets the same one.
+     */
+open func createDecoy(share: KeyShare)throws  -> Vault  {
+    return try  FfiConverterTypeVault_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_unlockedvault_create_decoy(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeKeyShare_lower(share),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Call on the DECOY vault's session (from `open_decoy`), with the decoy
+     * vault and its log: makes the decoy hold exactly `wanted` (the real
+     * vault's entries chosen for it), adding, updating and deleting as
+     * needed. Files, and the quick flag, are never copied; the decoy vault's
+     * own decoy record is kept. Returns true if
+     * the log changed; persist it then.
+     */
+open func mirror(vault: Vault, log: VaultLog, wanted: [Entry], now: UInt64)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_unlockedvault_mirror(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeVault_lower(vault),
+        FfiConverterTypeVaultLog_lower(log),
+        FfiConverterSequenceTypeEntry.lower(wanted),
+        FfiConverterUInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * An unlocked session of this vault's decoy vault, with no second
+     * device. Fails if `decoy` belongs to another vault.
+     */
+open func openDecoy(decoy: Vault)throws  -> UnlockedVault  {
+    return try  FfiConverterTypeUnlockedVault_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_unlockedvault_open_decoy(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeVault_lower(decoy),uniffiCallStatus
+    )
+})
+}
     
 open func openEntry(sealed: Data)throws  -> Entry  {
     return try  FfiConverterTypeEntry_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
@@ -3198,6 +3269,19 @@ open class VaultSlot: VaultSlotProtocol, @unchecked Sendable {
 
     
     /**
+     * The slot of this device's decoy vault: what opens when the typed
+     * name has no vault here. Not reachable by any name. One key operation.
+     */
+public static func decoy(key: DeviceKeyProvider)throws  -> VaultSlot  {
+    return try  FfiConverterTypeVaultSlot_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_constructor_vaultslot_decoy(
+        FfiConverterTypeDeviceKeyProvider_lower(key),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * `name` is what the user typed; it is normalised here.
      */
 public static func derive(key: DeviceKeyProvider, name: String)throws  -> VaultSlot  {
@@ -3408,6 +3492,86 @@ public func FfiConverterTypeDecoySlot_lift(_ buf: RustBuffer) throws -> DecoySlo
 #endif
 @Sendable public func FfiConverterTypeDecoySlot_lower(_ value: DecoySlot) -> RustBuffer {
     return FfiConverterTypeDecoySlot.lower(value)
+}
+
+
+/**
+ * A vault's decoy: the vault that opens on every device when the name
+ * typed at unlock is not this vault's name. It holds copies of the entries
+ * listed in `ids` and nothing else. The state is kept inside the real
+ * vault (as a record the apps never see as an entry), so it syncs with it.
+ */
+public struct DecoyState: Equatable, Hashable {
+    /**
+     * `Vault.to_bytes()` of the decoy vault: the same on every device.
+     */
+    public var vault: Data
+    /**
+     * Ids of the live entries that also show in the decoy vault.
+     */
+    public var ids: [String]
+    public var createdAt: UInt64
+    public var updatedAt: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * `Vault.to_bytes()` of the decoy vault: the same on every device.
+         */vault: Data, 
+        /**
+         * Ids of the live entries that also show in the decoy vault.
+         */ids: [String], createdAt: UInt64, updatedAt: UInt64) {
+        self.vault = vault
+        self.ids = ids
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DecoyState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDecoyState: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DecoyState {
+        return
+            try DecoyState(
+                vault: FfiConverterData.read(from: &buf), 
+                ids: FfiConverterSequenceString.read(from: &buf), 
+                createdAt: FfiConverterUInt64.read(from: &buf), 
+                updatedAt: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DecoyState, into buf: inout [UInt8]) {
+        FfiConverterData.write(value.vault, into: &buf)
+        FfiConverterSequenceString.write(value.ids, into: &buf)
+        FfiConverterUInt64.write(value.createdAt, into: &buf)
+        FfiConverterUInt64.write(value.updatedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDecoyState_lift(_ buf: RustBuffer) throws -> DecoyState {
+    return try FfiConverterTypeDecoyState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeDecoyState_lower(_ value: DecoyState) -> RustBuffer {
+    return FfiConverterTypeDecoyState.lower(value)
 }
 
 
@@ -4227,6 +4391,11 @@ public struct VaultContents: Equatable, Hashable {
      */
     public var dropped: UInt32
     /**
+     * This vault's decoy vault and which entries show in it. `None` in a
+     * vault that has no decoy yet, and always in the decoy vault itself.
+     */
+    public var decoy: DecoyState?
+    /**
      * Blob ids of the files of live entries: what this device should hold.
      * Ask a linked device for the ones that are missing.
      */
@@ -4253,6 +4422,10 @@ public struct VaultContents: Equatable, Hashable {
          * Records dropped as unreadable, forged or not allowed.
          */dropped: UInt32, 
         /**
+         * This vault's decoy vault and which entries show in it. `None` in a
+         * vault that has no decoy yet, and always in the decoy vault itself.
+         */decoy: DecoyState? = nil, 
+        /**
          * Blob ids of the files of live entries: what this device should hold.
          * Ask a linked device for the ones that are missing.
          */blobs: [String] = [], 
@@ -4264,6 +4437,7 @@ public struct VaultContents: Equatable, Hashable {
         self.pending = pending
         self.accepted = accepted
         self.dropped = dropped
+        self.decoy = decoy
         self.blobs = blobs
         self.goneBlobs = goneBlobs
     }
@@ -4288,6 +4462,7 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
                 pending: FfiConverterSequenceTypePendingSave.read(from: &buf), 
                 accepted: FfiConverterUInt32.read(from: &buf), 
                 dropped: FfiConverterUInt32.read(from: &buf), 
+                decoy: FfiConverterOptionTypeDecoyState.read(from: &buf), 
                 blobs: FfiConverterSequenceString.read(from: &buf), 
                 goneBlobs: FfiConverterSequenceString.read(from: &buf)
         )
@@ -4298,6 +4473,7 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
         FfiConverterSequenceTypePendingSave.write(value.pending, into: &buf)
         FfiConverterUInt32.write(value.accepted, into: &buf)
         FfiConverterUInt32.write(value.dropped, into: &buf)
+        FfiConverterOptionTypeDecoyState.write(value.decoy, into: &buf)
         FfiConverterSequenceString.write(value.blobs, into: &buf)
         FfiConverterSequenceString.write(value.goneBlobs, into: &buf)
     }
@@ -4650,6 +4826,30 @@ public func FfiConverterTypeVultiError_lift(_ buf: RustBuffer) throws -> VultiEr
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeDecoyState: FfiConverterRustBuffer {
+    typealias SwiftType = DecoyState?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDecoyState.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDecoyState.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeFileRef: FfiConverterRustBuffer {
     typealias SwiftType = FileRef?
 
@@ -4883,6 +5083,20 @@ public func createVaultUnlocked(share: KeyShare)throws  -> NewVault  {
 })
 }
 /**
+ * The record that stores `state` in the real vault. Save it like any
+ * edited entry (seal with a newer `updated_at`, add, reconcile): to set up
+ * the decoy (`ids` empty) and whenever the user adds an entry to the decoy
+ * or takes one out.
+ */
+public func decoyEntry(state: DecoyState)throws  -> Entry  {
+    return try  FfiConverterTypeEntry_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_decoy_entry(
+        FfiConverterTypeDecoyState_lower(state),uniffiCallStatus
+    )
+})
+}
+/**
  * Random filler that cannot be told from a real slot. Write some when the
  * storage is first created, and one whenever a real slot is deleted, so the
  * number of slots does not give the number of vaults.
@@ -5078,6 +5292,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_create_vault_unlocked() != 35366) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_decoy_entry() != 36061) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_decoy_vault_slot() != 9819) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5213,6 +5430,15 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_setupsession_share_for() != 23341) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy() != 12240) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() != 10159) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_open_decoy() != 1299) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_open_entry() != 55678) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5298,6 +5524,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_vaultlog_new() != 23508) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_constructor_vaultslot_decoy() != 58029) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_vaultslot_derive() != 56136) {

@@ -39,10 +39,15 @@ struct RootView: View {
             VStack(spacing: 24) {
                 Image(systemName: "questionmark.circle").font(.system(size: 72)).foregroundStyle(.secondary)
                 if model.isMac {
-                    Guide(title: "No vault named \(name)", hint: "Have 2 phones ready, on this Wi-Fi")
-                    Primary("Add vault") { model.createVault(name) }
+                    Guide(title: "No vault on this Mac", hint: "Create one named \(name)? Have 2 phones ready, on this Wi-Fi")
+                    Text("Do not forget this name. It is the only way into the vault and cannot be shown or recovered.")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(.orange)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 320)
+                    Primary("Create vault") { model.createVault(name) }
                 } else {
-                    Guide(title: "No vault named \(name)", hint: wifiHint ?? "Click Add vault on your Mac, then scan it")
+                    Guide(title: "No vault on this phone", hint: wifiHint ?? "Create the vault on your Mac, then scan it")
                     Primary("Scan", systemImage: "qrcode.viewfinder") { model.scan() }
                 }
                 Button("Cancel", role: .cancel) { model.done() }
@@ -112,8 +117,8 @@ struct RootView: View {
     }
 }
 
-/// The vault-name field. An unlock never suggests a name, so nobody at the
-/// screen learns one; Add vault offers the default.
+/// The vault-name field. It never suggests a name, so nobody at the screen
+/// learns one. Add vault warns that the name is the only way in.
 struct VaultNameView: View {
     @ObservedObject var model: AppModel
     let create: Bool
@@ -131,15 +136,19 @@ struct VaultNameView: View {
                 .focused($focused)
                 .onSubmit(submit)
                 .frame(maxWidth: 320)
+            if create {
+                Text("Do not forget this name. It is the only way into the vault and cannot be shown or recovered.")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.orange)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 320)
+            }
             Primary(create ? "Create" : "Unlock", action: submit)
                 .disabled(!valid)
             Button("Cancel", role: .cancel) { model.done() }
         }
         .padding()
-        .onAppear {
-            if create { name = defaultVaultName() }
-            focused = true
-        }
+        .onAppear { focused = true }
     }
 
     private var valid: Bool { (try? normalizeVaultName(name: name)) != nil }
@@ -208,9 +217,6 @@ struct LockedHome: View {
             VStack(spacing: 12) {
                 if model.isMac {
                     Primary("Unlock") { model.askUnlock() }
-                    Button("Add vault") { model.askCreate() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
                     Hint("Needs one of your phones")
                 } else {
                     Primary("Scan", systemImage: "qrcode.viewfinder") { model.scan() }

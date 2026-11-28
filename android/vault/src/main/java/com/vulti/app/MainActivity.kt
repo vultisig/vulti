@@ -167,6 +167,8 @@ class MainActivity : FragmentActivity(), Ui {
             hasMain = controller.hasMain(),
             vaultName = controller.vaultName,
             isMain = controller.isMain,
+            decoyIds = controller.decoyIds(),
+            decoyOnly = controller.decoyOnly,
             deviceId = controller.deviceId,
             keyStorage = keyStorageLabel,
         )
@@ -182,7 +184,7 @@ class MainActivity : FragmentActivity(), Ui {
         // screenshots and recents. Debug builds may be captured, to check the UI on a device.
         val secret = s is Screen.Home || s is Screen.AddLocked || s is Screen.Detail || s is Screen.Edit ||
             s is Screen.Pending || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview ||
-            s == Screen.VaultName || s is Screen.NoSuchVault || s is Screen.Result || s == Screen.SettingsPage
+            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage
         if (secret && !BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (s == Screen.SettingsPage && keyStorageLabel == null) {
@@ -244,6 +246,8 @@ class MainActivity : FragmentActivity(), Ui {
         override fun setQuery(q: String) { c.query = q; render() }
         override fun setSort(s: Sort) { c.sort = s; render() }
         override fun setKind(k: Kind) { c.kind = k; render() }
+        override fun setDecoyOnly(on: Boolean) { c.decoyOnly = on; render() }
+        override fun setInDecoy(id: String, on: Boolean) = c.setInDecoy(id, on)
         override fun setAutoLock(minutes: Int) { c.autoLockMinutes = minutes; render() }
         override fun setMain(on: Boolean) = c.setMain(on)
         override fun deleteVault() = c.deleteVault()

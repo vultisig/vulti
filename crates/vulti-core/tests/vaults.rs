@@ -113,3 +113,16 @@ fn the_vault_name_rides_in_the_qr() {
     assert_eq!(split_qr(&format!("VULTI1:01.{}", hex::encode_upper("MAIN"))), Err(Error::BadVaultName));
     assert_eq!(qr_with_vault("a.b", "main"), Err(Error::Malformed));
 }
+
+#[test]
+fn the_decoy_slot_is_not_reachable_by_any_name() {
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let decoy = VaultSlot::derive_decoy(&device).unwrap();
+    assert_eq!(decoy.tag(), VaultSlot::derive_decoy(&device).unwrap().tag());
+    for name in ["decoy", "\u{0}decoy", " decoy ", "main"] {
+        if let Ok(slot) = VaultSlot::derive(&device, name) {
+            assert_ne!(slot.tag(), decoy.tag(), "{name:?}");
+        }
+    }
+    assert_eq!(VaultSlot::derive(&device, "\u{0}decoy").err(), Some(Error::BadVaultName));
+}

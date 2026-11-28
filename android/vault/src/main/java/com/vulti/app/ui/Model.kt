@@ -39,10 +39,14 @@ data class UiState(
     val vaultName: String? = null,
     /** The unlocked vault is the main vault ("Use for Get and Add"). */
     val isMain: Boolean = false,
+    /** Ids of the logins marked "Show in decoy". (Nothing here says which vault is open: the screens are the same.) */
+    val decoyIds: Set<String> = emptySet(),
+    /** The filter pill is on "decoy": the list shows only what is in the decoy. */
+    val decoyOnly: Boolean = false,
     val deviceId: Int? = null,
     /** "StrongBox" / "TEE" / "Software"; null until known. */
     val keyStorage: String? = null,
-    /** A dialog or menu to show open from the start ("delete", "delete-vault", "sort", "filter", "add"); demo screens only. */
+    /** A dialog or menu to show open from the start ("delete", "delete-vault", "sort", "filter", "add", "row": the first row's menu); demo screens only. */
     val openDialog: String? = null,
 )
 
@@ -55,7 +59,7 @@ interface Actions {
     fun startScan()
     /** Unlock (host): opens the "Vault name" screen. */
     fun startUnlock()
-    /** Host: the typed vault name; then biometrics and the QR, or "No vault named <name>". */
+    /** Host: the typed vault name; then biometrics and the QR, whatever was typed. */
     fun unlock(name: String, error: (String) -> Unit)
 
     fun get(site: String)
@@ -81,6 +85,10 @@ interface Actions {
     fun setQuery(q: String)
     fun setSort(s: Sort)
     fun setKind(k: Kind)
+    /** The filter pill: false = the vault (everything), true = decoy (only what is in the decoy). */
+    fun setDecoyOnly(on: Boolean)
+    /** "Show in decoy" on a login's detail; Add to decoy / Remove from decoy on its row. No confirmation. */
+    fun setInDecoy(id: String, on: Boolean)
     fun setAutoLock(minutes: Int)
     fun setMain(on: Boolean)
     fun deleteVault()

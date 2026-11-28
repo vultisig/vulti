@@ -26,25 +26,48 @@ becomes its main vault.
 
 ## Vault name
 
-Asked whenever this device starts an unlock or adds a vault. One screen: a
-"Vault name" field, one primary button, Cancel.
+A device has one vault. Its name is the way in: the right name opens the
+vault, **any other name opens its decoy vault**, and the two look the same.
+Nothing ever says "wrong name" or "vault not found".
 
-- **Unlock**: the field starts empty, with no suggestions and no history
-  (never prefilled, not even with "main"). Button "Unlock". Then biometrics /
-  device passcode.
-  - A vault with that name is here: the unlock QR, as below.
-  - None here: "No vault named <name>". Mac: button **Add vault** (starts
-    setup with that name). Phone: button **Scan** and the hint "Click Add
-    vault on your Mac, then scan it". The screen for a wrong name and for a
-    name that was never used are the same.
-- **Add vault** (Mac only): the field is prefilled with "main". Button
-  "Create". Then biometrics / device passcode. If a vault with that name is
-  already on the Mac: a cross and "Already a vault with that name".
+Asked whenever this device starts an unlock or adds a vault. One screen: a
+"Vault name" field, one primary button, Cancel. The field always starts
+empty, with no suggestions and no history.
+
+- **Unlock**: button "Unlock". Then biometrics / device passcode, then the
+  unlock QR, whatever was typed.
+- **A device with no vault at all** is the only one that says so. Mac: "No
+  vault on this Mac / Create one named <name>?", the warning "Do not forget
+  this name. It is the only way into the vault and cannot be shown or
+  recovered.", and the button **Create vault**, which starts setup with the
+  name just typed. Phone: "No vault on this phone", **Scan**, hint "Create
+  the vault on your Mac, then scan it". There is no separate "Add vault"
+  button anywhere: a device has one vault.
 - Names are shown as `normalizeVaultName` returns them (lowercase).
+
+## Decoy vault
+
+Managed from inside the real vault. The decoy shows copies of the logins
+the user chose and nothing else. **The decoy vault has every screen and
+control below too**, with nothing in its own "decoy" filter: nothing on any
+screen says which of the two is open.
+
+- **Filter pill** at the top of the list, two segments: `<vault name>` |
+  `decoy`. The first shows everything; the second only what is in the
+  decoy. Search and sort apply within either.
+- **Row label**: an item that is in the decoy has a small "decoy" pill on
+  its row.
+- **Add / remove**: swipe a row (Mac: right-click) for **Add to decoy** /
+  **Remove from decoy**; the same as a switch "Show in decoy" on the item's
+  detail. No confirmation. Files cannot be in the decoy and offer neither.
+- Inside the decoy vault all of this is present and works on what the decoy
+  holds (the pill shows the name as typed). Settings are the same too;
+  Delete vault there removes every vault from the device.
 
 ## Adding a vault
 
-- **Mac**: Add vault, the name, then the QR with "Scan with phone 1", then
+- **Mac**: Unlock, the name, "Create vault" (with the warning not to
+  forget the name), then the QR with "Scan with phone 1", then
   "Now scan with phone 2", then "Creating vault", then straight to the
   **unlocked, empty vault list**. Hint on the name screen: "Have 2 phones
   ready, on this Wi-Fi".
@@ -73,7 +96,7 @@ without one the screen is just the Unlock part.
   locked save: it goes into the vault log as a proposal and into this
   device's quick store, so Get works for it here straight away. After
   saving: "Saved. Joins the vault at next unlock."
-- **Unlock**: Mac: "Unlock" (primary) and "Add vault" (secondary). Phone:
+- **Unlock**: Mac: "Unlock" only. Phone:
   "Scan" (scan another device's QR) as the primary, and "Unlock" (host the
   QR for another phone) as the secondary. Unlock always asks for the vault
   name first; Scan never does, because the QR carries it.
@@ -164,7 +187,7 @@ the same way. Nothing about files is available while locked.
   home shows only Unlock.
 - **Delete vault** (red, confirm by typing DELETE): removes this
   vault from this device only (its slot; and, if it is the main vault, the
-  quick store) and returns to the locked home. The device's identity key
+  quick store), together with its decoy vault, and returns to the locked home. The device's identity key
   and quick key stay: other vaults use them. Line under it: "Your other two devices keep the vault."
 
 ## Unlock
@@ -173,8 +196,8 @@ the same way. Nothing about files is available while locked.
 2. Guest scans: biometrics / passcode ("Unlock <vault>?"), then "Finding
    <device>" and "Unlocking with <name>". No second question.
 3. Both devices open the vault list and show "Linked to <name>".
-4. Denied or failed: a cross with one line saying why, and "Done". A guest
-   with no vault of that name: "No vault <vault> on this phone".
+4. Denied or failed: a cross with one line saying why, and "Done". A name
+   that is not the vault's never fails: both devices open the decoy vault.
 
 ## Open in app (browser to Vulti)
 
