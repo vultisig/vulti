@@ -15,6 +15,7 @@
 
 pub mod blob;
 pub mod error;
+pub mod genpass;
 mod group;
 pub mod pairing;
 pub mod quick;

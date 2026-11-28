@@ -113,6 +113,15 @@ without one the screen is just the Unlock part.
   Password, Notes. New entries have
   `quick = true` and `createdAt = now`. Edit keeps `id` and `createdAt`.
   The form has a "Quick access" switch (default on) for `quick`.
+- **Generate password** (Add, Edit and the locked Change password): a wand
+  beside the password (Apple) or a "Generate password" button under it
+  (Android) fills in `generatePassword(style)` and shows it. The default is
+  four capitalised English words, three digits and one special character
+  from `!@#$%&*?`, e.g. `MapleOtterHarborTulip482!` (about 53 bits). Once
+  used, the options show under the password: the number of words (3 to 8),
+  **Numbers** and **Special character**, each change making a new password,
+  and a line "Strength: about N bits. Turn off what a site does not allow;
+  add a word to make up for it." The options are kept for the next form.
 - Files are in the same list (see "Files" below). When the vault holds at
   least one file, a filter sits beside the sort menu: **All** (default),
   **Logins**, **Files**.

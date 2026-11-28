@@ -222,6 +222,43 @@ pub fn totp_code(totp: Totp, unix_seconds: u64) -> Result<TotpCode> {
     Ok(TotpCode { code, period, seconds_remaining })
 }
 
+// ------------------------------------------------------------ passwords
+
+/// What `generatePassword` makes: `words` capitalised English words, then
+/// three digits if `digits`, then one special character if `special`.
+#[derive(uniffi::Record)]
+pub struct PasswordStyle {
+    pub words: u8,
+    pub digits: bool,
+    pub special: bool,
+}
+
+impl From<PasswordStyle> for vulti_core::genpass::PasswordStyle {
+    fn from(s: PasswordStyle) -> Self {
+        Self { words: s.words, digits: s.digits, special: s.special }
+    }
+}
+
+/// The style the form starts with: 4 words, digits, a special character
+/// (e.g. `MapleOtterHarborTulip482!`).
+#[uniffi::export]
+pub fn default_password_style() -> PasswordStyle {
+    let d = vulti_core::genpass::PasswordStyle::default();
+    PasswordStyle { words: d.words, digits: d.digits, special: d.special }
+}
+
+/// A new random password. `words` must be 3 to 8.
+#[uniffi::export]
+pub fn generate_password(style: PasswordStyle) -> Result<String> {
+    Ok(vulti_core::genpass::generate_password(style.into(), &mut OsRng)?)
+}
+
+/// About how many bits of strength a password of `style` has.
+#[uniffi::export]
+pub fn password_bits(style: PasswordStyle) -> u32 {
+    vulti_core::genpass::password_bits(style.into())
+}
+
 /// One result of `QuickStore.find`: a login and the site it is for.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct FoundLogin {

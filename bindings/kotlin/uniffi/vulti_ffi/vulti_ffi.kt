@@ -789,9 +789,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_decoy_vault_slot(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_default_password_style(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_default_vault_name(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_file_blob_id(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_generate_password(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_is_file_blob_id(
     ): Int
@@ -806,6 +810,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_func_open_file(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_parse_otpauth(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_password_bits(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_qr_with_vault(
     ): Int
@@ -1168,9 +1174,13 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_decoy_vault_slot(uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_default_password_style(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_default_vault_name(uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_file_blob_id(`blob`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_generate_password(`style`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_is_file_blob_id(`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Byte
@@ -1186,6 +1196,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_parse_otpauth(`uri`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_password_bits(`style`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Int
     external fun uniffi_vulti_ffi_fn_func_qr_with_vault(`qr`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_read_offer(`qr`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1330,10 +1342,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_decoy_vault_slot() and 0xFFFF) != 9819) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_default_password_style() and 0xFFFF) != 22203) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_default_vault_name() and 0xFFFF) != 45239) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_file_blob_id() and 0xFFFF) != 50096) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_generate_password() and 0xFFFF) != 35689) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_is_file_blob_id() and 0xFFFF) != 55516) {
@@ -1355,6 +1373,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_parse_otpauth() and 0xFFFF) != 25113) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_password_bits() and 0xFFFF) != 6254) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_qr_with_vault() and 0xFFFF) != 32355) {
@@ -7296,6 +7317,53 @@ public object FfiConverterTypeOfferInfo: FfiConverterRustBuffer<OfferInfo> {
 
 
 /**
+ * What `generatePassword` makes: `words` capitalised English words, then
+ * three digits if `digits`, then one special character if `special`.
+ */
+data class PasswordStyle (
+    var `words`: kotlin.UByte
+    , 
+    var `digits`: kotlin.Boolean
+    , 
+    var `special`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePasswordStyle: FfiConverterRustBuffer<PasswordStyle> {
+    override fun read(buf: ByteBuffer): PasswordStyle {
+        return PasswordStyle(
+            FfiConverterUByte.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PasswordStyle) = (
+            FfiConverterUByte.allocationSize(value.`words`) +
+            FfiConverterBoolean.allocationSize(value.`digits`) +
+            FfiConverterBoolean.allocationSize(value.`special`)
+    )
+
+    override fun write(value: PasswordStyle, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`words`, buf)
+            FfiConverterBoolean.write(value.`digits`, buf)
+            FfiConverterBoolean.write(value.`special`, buf)
+    }
+}
+
+
+
+/**
  * A login saved by a single locked device that would change an existing
  * entry. Show it to the user ("Phone saved a new password for bank.com").
  */
@@ -8551,6 +8619,20 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
 
         /**
+         * The style the form starts with: 4 words, digits, a special character
+         * (e.g. `MapleOtterHarborTulip482!`).
+         */ fun `defaultPasswordStyle`(): PasswordStyle {
+            return FfiConverterTypePasswordStyle.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_default_password_style(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
          * The name offered when a vault is created ("main").
          */ fun `defaultVaultName`(): kotlin.String {
             return FfiConverterString.lift(
@@ -8573,6 +8655,21 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
         
         FfiConverterByteArray.lower(`blob`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A new random password. `words` must be 3 to 8.
+         */
+    @Throws(VultiException::class) fun `generatePassword`(`style`: PasswordStyle): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_generate_password(
+    
+        
+        FfiConverterTypePasswordStyle.lower(`style`),_status)
 }
     )
     }
@@ -8678,6 +8775,20 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
         
         FfiConverterString.lower(`uri`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * About how many bits of strength a password of `style` has.
+         */ fun `passwordBits`(`style`: PasswordStyle): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_password_bits(
+    
+        
+        FfiConverterTypePasswordStyle.lower(`style`),_status)
 }
     )
     }

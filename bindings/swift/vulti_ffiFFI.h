@@ -766,6 +766,12 @@ RustBuffer uniffi_vulti_ffi_fn_func_decoy_vault_slot(RustCallStatus *_Nonnull ou
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEFAULT_PASSWORD_STYLE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEFAULT_PASSWORD_STYLE
+RustBuffer uniffi_vulti_ffi_fn_func_default_password_style(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEFAULT_VAULT_NAME
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEFAULT_VAULT_NAME
 RustBuffer uniffi_vulti_ffi_fn_func_default_vault_name(RustCallStatus *_Nonnull out_status
@@ -775,6 +781,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_default_vault_name(RustCallStatus *_Nonnull 
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_BLOB_ID
 RustBuffer uniffi_vulti_ffi_fn_func_file_blob_id(RustBuffer blob, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_GENERATE_PASSWORD
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_GENERATE_PASSWORD
+RustBuffer uniffi_vulti_ffi_fn_func_generate_password(RustBuffer style, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IS_FILE_BLOB_ID
@@ -812,6 +823,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_open_file(RustBuffer file, RustBuffer blob, 
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PARSE_OTPAUTH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PARSE_OTPAUTH
 RustBuffer uniffi_vulti_ffi_fn_func_parse_otpauth(RustBuffer uri, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSWORD_BITS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSWORD_BITS
+uint32_t uniffi_vulti_ffi_fn_func_password_bits(RustBuffer style, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_QR_WITH_VAULT
@@ -1132,6 +1148,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_decoy_vault_slot(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEFAULT_PASSWORD_STYLE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEFAULT_PASSWORD_STYLE
+uint16_t uniffi_vulti_ffi_checksum_func_default_password_style(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEFAULT_VAULT_NAME
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEFAULT_VAULT_NAME
 uint16_t uniffi_vulti_ffi_checksum_func_default_vault_name(void
@@ -1141,6 +1163,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_default_vault_name(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
 uint16_t uniffi_vulti_ffi_checksum_func_file_blob_id(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_GENERATE_PASSWORD
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_GENERATE_PASSWORD
+uint16_t uniffi_vulti_ffi_checksum_func_generate_password(void
     
 );
 #endif
@@ -1183,6 +1211,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_open_file(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PARSE_OTPAUTH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PARSE_OTPAUTH
 uint16_t uniffi_vulti_ffi_checksum_func_parse_otpauth(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_BITS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_BITS
+uint16_t uniffi_vulti_ffi_checksum_func_password_bits(void
     
 );
 #endif

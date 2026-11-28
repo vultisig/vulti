@@ -133,6 +133,9 @@ import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.Totp
+import uniffi.vulti_ffi.PasswordStyle
+import uniffi.vulti_ffi.generatePassword
+import uniffi.vulti_ffi.passwordBits
 import uniffi.vulti_ffi.parseOtpauth
 import uniffi.vulti_ffi.totpCode
 import uniffi.vulti_ffi.totpFromSecret
@@ -720,6 +723,7 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
                 isError = lockedEdit && error != null,
                 supportingText = if (lockedEdit) { { Text(error ?: "Approve at next unlock.") } } else null,
             )
+            PasswordGenerator(key) { password = it; reveal = true }
             if (!locked) {
                 OutlinedTextField(
                     value = notes, onValueChange = { notes = it },
@@ -1691,4 +1695,41 @@ private fun codeLooksLike(e: Entry, t: Totp): Boolean {
     val name = squash(e.host.substringBefore('.'))
     if (issuer.isNotEmpty() && name.isNotEmpty() && (name in issuer || issuer in name)) return true
     return issuer.isEmpty() && t.account.isNotEmpty() && e.username.equals(t.account, ignoreCase = true)
+}
+
+/// Generate password, under the password field: a button, then (once used)
+/// the number of words, Numbers and Special character. The options are kept
+/// between forms, since a site's rules tend to repeat.
+@Composable
+private fun PasswordGenerator(key: Screen, onPassword: (String) -> Unit) {
+    val prefs = LocalContext.current.getSharedPreferences("generator", android.content.Context.MODE_PRIVATE)
+    var used by rememberSaveable(key) { mutableStateOf(false) }
+    var words by remember { mutableStateOf(prefs.getInt("words", 4).coerceIn(3, 8)) }
+    var digits by remember { mutableStateOf(prefs.getBoolean("digits", true)) }
+    var special by remember { mutableStateOf(prefs.getBoolean("special", true)) }
+    val style = PasswordStyle(words.toUByte(), digits, special)
+    fun make(s: PasswordStyle = style) {
+        runCatching { generatePassword(s) }.onSuccess { onPassword(it); used = true }
+        prefs.edit().putInt("words", s.words.toInt()).putBoolean("digits", s.digits).putBoolean("special", s.special).apply()
+    }
+    TextButton(onClick = { make() }) { Text(if (used) "Generate another" else "Generate password") }
+    if (!used) return
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text("$words words", modifier = Modifier.weight(1f))
+        TextButton(onClick = { if (words > 3) { words--; make(PasswordStyle(words.toUByte(), digits, special)) } }, enabled = words > 3) { Text("−") }
+        TextButton(onClick = { if (words < 8) { words++; make(PasswordStyle(words.toUByte(), digits, special)) } }, enabled = words < 8) { Text("+") }
+    }
+    for ((label, on, set) in listOf<Triple<String, Boolean, (Boolean) -> Unit>>(
+        Triple("Numbers", digits) { digits = it; make(PasswordStyle(words.toUByte(), it, special)) },
+        Triple("Special character", special) { special = it; make(PasswordStyle(words.toUByte(), digits, it)) },
+    )) {
+        ListItem(
+            headlineContent = { Text(label) },
+            trailingContent = { Switch(checked = on, onCheckedChange = null) },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)).selectable(selected = on, role = Role.Switch) { set(!on) },
+        )
+    }
+    Text("Strength: about ${passwordBits(style)} bits. Turn off what a site does not allow; add a word to make up for it.",
+         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

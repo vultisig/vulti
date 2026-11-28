@@ -4148,6 +4148,68 @@ public func FfiConverterTypeOfferInfo_lift(_ buf: RustBuffer) throws -> OfferInf
 
 
 /**
+ * What `generatePassword` makes: `words` capitalised English words, then
+ * three digits if `digits`, then one special character if `special`.
+ */
+public struct PasswordStyle: Equatable, Hashable {
+    public var words: UInt8
+    public var digits: Bool
+    public var special: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(words: UInt8, digits: Bool, special: Bool) {
+        self.words = words
+        self.digits = digits
+        self.special = special
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PasswordStyle: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePasswordStyle: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PasswordStyle {
+        return
+            try PasswordStyle(
+                words: FfiConverterUInt8.read(from: &buf), 
+                digits: FfiConverterBool.read(from: &buf), 
+                special: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PasswordStyle, into buf: inout [UInt8]) {
+        FfiConverterUInt8.write(value.words, into: &buf)
+        FfiConverterBool.write(value.digits, into: &buf)
+        FfiConverterBool.write(value.special, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasswordStyle_lift(_ buf: RustBuffer) throws -> PasswordStyle {
+    return try FfiConverterTypePasswordStyle.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePasswordStyle_lower(_ value: PasswordStyle) -> RustBuffer {
+    return FfiConverterTypePasswordStyle.lower(value)
+}
+
+
+/**
  * A login saved by a single locked device that would change an existing
  * entry. Show it to the user ("Phone saved a new password for bank.com").
  */
@@ -5483,6 +5545,17 @@ public func decoyVaultSlot() -> DecoySlot  {
 })
 }
 /**
+ * The style the form starts with: 4 words, digits, a special character
+ * (e.g. `MapleOtterHarborTulip482!`).
+ */
+public func defaultPasswordStyle() -> PasswordStyle  {
+    return try!  FfiConverterTypePasswordStyle_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_default_password_style(uniffiCallStatus
+    )
+})
+}
+/**
  * The name offered when a vault is created ("main").
  */
 public func defaultVaultName() -> String  {
@@ -5501,6 +5574,17 @@ public func fileBlobId(blob: Data) -> String  {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_file_blob_id(
         FfiConverterData.lower(blob),uniffiCallStatus
+    )
+})
+}
+/**
+ * A new random password. `words` must be 3 to 8.
+ */
+public func generatePassword(style: PasswordStyle)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_generate_password(
+        FfiConverterTypePasswordStyle_lower(style),uniffiCallStatus
     )
 })
 }
@@ -5581,6 +5665,17 @@ public func parseOtpauth(uri: String)throws  -> Totp  {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_parse_otpauth(
         FfiConverterString.lower(uri),uniffiCallStatus
+    )
+})
+}
+/**
+ * About how many bits of strength a password of `style` has.
+ */
+public func passwordBits(style: PasswordStyle) -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_password_bits(
+        FfiConverterTypePasswordStyle_lower(style),uniffiCallStatus
     )
 })
 }
@@ -5711,10 +5806,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_decoy_vault_slot() != 9819) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_default_password_style() != 22203) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_default_vault_name() != 45239) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_file_blob_id() != 50096) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_generate_password() != 35689) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_is_file_blob_id() != 55516) {
@@ -5736,6 +5837,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_parse_otpauth() != 25113) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_password_bits() != 6254) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_qr_with_vault() != 32355) {

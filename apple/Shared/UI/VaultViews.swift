@@ -295,6 +295,23 @@ struct EntryForm: View {
     #if os(iOS)
     @State private var scanning = false
     #endif
+    /// Generate was pressed: show its options under the password.
+    @State private var generated = false
+    // Generator options, kept between forms (a site's rules tend to repeat).
+    @AppStorage("generator.words") private var genWords = 4
+    @AppStorage("generator.digits") private var genDigits = true
+    @AppStorage("generator.special") private var genSpecial = true
+
+    private var genStyle: PasswordStyle {
+        PasswordStyle(words: UInt8(clamping: min(max(genWords, 3), 8)), digits: genDigits, special: genSpecial)
+    }
+
+    private func generate() {
+        guard let p = try? generatePassword(style: genStyle) else { return }
+        password = p
+        reveal = true
+        generated = true
+    }
 
     var body: some View {
         NavigationStack {
@@ -321,6 +338,21 @@ struct EntryForm: View {
                     Button { reveal.toggle() } label: { Image(systemName: reveal ? "eye.slash" : "eye") }
                         .buttonStyle(.borderless)
                         .accessibilityLabel(reveal ? "Hide" : "Reveal")
+                    Button(action: generate) { Image(systemName: "wand.and.stars") }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(generated ? "Generate another" : "Generate password")
+                        .help("Generate password")
+                }
+                if generated {
+                    Stepper("\(genWords) words", value: $genWords, in: 3...8)
+                        .onChange(of: genWords) { _, _ in generate() }
+                    Toggle("Numbers", isOn: $genDigits)
+                        .onChange(of: genDigits) { _, _ in generate() }
+                    Toggle("Special character", isOn: $genSpecial)
+                        .onChange(of: genSpecial) { _, _ in generate() }
+                    Text("Strength: about \(passwordBits(style: genStyle)) bits. Turn off what a site does not allow; add a word to make up for it.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 if !locked {
                     TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...6)
