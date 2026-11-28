@@ -128,6 +128,9 @@ mod tests {
 
     fn login(host: &str, user: &str, pw: &str, notes: &str) -> Entry {
         Entry {
+            password_history: Vec::new(),
+            passkey: None,
+            item: None,
             id: "x".into(),
             host: host.into(),
             username: user.into(),

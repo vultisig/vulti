@@ -391,6 +391,9 @@ mod tests {
 
     fn login(id: &str, host: &str, password: &str, updated_at: u64) -> Entry {
         Entry {
+            password_history: Vec::new(),
+            passkey: None,
+            item: None,
             id: id.into(),
             host: host.into(),
             username: "me".into(),

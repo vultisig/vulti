@@ -273,13 +273,13 @@ enum AddDeviceGuest {
                   let h = roster.first(where: { $0.value == ch.session.peerIdentity() })?.key, h != me
             else { throw ProtocolError.mismatch("roster") }
             let oldPublic = try rosterMsg.bytes("public_shares")
-            join = join.merging(JoinProgress.parse(rosterMsg["names"]).filter { $0.key != me }).with(h, nil).with(other, nil)
-            hooks.progress(join)
             // From a device opened with the emergency key, the key (id 4,
             // in the host's memory) is the other participant: no peer
             // link, and both shares come from the host.
             let withKey = rosterMsg["emergency"] as? Bool == true
             let other = withKey ? emergencyDeviceId() : thirdId(h, me)
+            join = join.merging(JoinProgress.parse(rosterMsg["names"]).filter { $0.key != me }).with(h, nil).with(other, nil)
+            hooks.progress(join)
 
             // 4. Peer link to the other device that has the vault.
             var peer: SecureSession?

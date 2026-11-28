@@ -201,6 +201,7 @@ actor QuickTier {
             try s.upsert(key: key.provider(grant), host: host, credential: credential)
         }
         try save(s, to: at)
+        if !shared { activity?.recordActivity(entry.editOf == nil ? "add" : "edit", site: host) }
     }
 
     // MARK: Passkeys (SPEC 6.13)
@@ -245,7 +246,6 @@ actor QuickTier {
         try await createPasskey(rpId: rpId, userName: userName, userHandle: userHandle, excluded: excluded) {
             try main.addProposal($0)
         }
-        activity?.recordActivity(entry.editOf == nil ? "add" : "edit", site: host)
     }
 
     /// Rebuilds the store from an unlocked vault's entries. Needs one key
