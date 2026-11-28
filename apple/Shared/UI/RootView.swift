@@ -202,6 +202,8 @@ struct LockedHome: View {
     var body: some View {
         VStack(spacing: 20) {
             Spacer(minLength: 0)
+            // What Vulti is, while nothing else is showing.
+            if result == nil { Brand() }
             if model.hasMain {
             VStack(spacing: 12) {
                 // Get is what the home screen is for: the biggest field and the filled button.

@@ -115,6 +115,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.vulti.app.Screen
@@ -443,10 +445,49 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Act
     }
 }
 
+/** The home screen's centre: the logo, the name and what Vulti is for. */
+@Composable
+private fun Brand() {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.padding(bottom = 12.dp).semantics(mergeDescendants = true) {}) {
+        VultiMark(Modifier.size(64.dp))
+        Text("VULTI", style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = 4.sp),
+            color = MaterialTheme.colorScheme.onSurface)
+        Text("A private vault for passwords, files and 2FA codes", style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    }
+}
+
+/** Vulti's logo: the gold shield with its keyhole (as drawn in the help pictures). */
+@Composable
+fun VultiMark(modifier: Modifier = Modifier) {
+    val gold = MaterialTheme.colorScheme.primary
+    val paper = MaterialTheme.colorScheme.surface
+    androidx.compose.foundation.Canvas(modifier) {
+        val k = size.minDimension / 100f
+        val ox = (size.width - 100f * k) / 2f
+        val oy = (size.height - 100f * k) / 2f
+        fun x(v: Float) = ox + v * k
+        fun y(v: Float) = oy + v * k
+        val shield = androidx.compose.ui.graphics.Path().apply {
+            moveTo(x(50f), y(10f)); lineTo(x(84f), y(22f)); lineTo(x(84f), y(46f))
+            cubicTo(x(84f), y(68f), x(70f), y(84f), x(50f), y(92f))
+            cubicTo(x(30f), y(84f), x(16f), y(68f), x(16f), y(46f))
+            lineTo(x(16f), y(22f)); close()
+        }
+        drawPath(shield, gold)
+        drawCircle(paper, radius = 8f * k, center = androidx.compose.ui.geometry.Offset(x(50f), y(48f)))
+        val stem = androidx.compose.ui.graphics.Path().apply {
+            moveTo(x(46f), y(52f)); lineTo(x(54f), y(52f)); lineTo(x(56.5f), y(68f)); lineTo(x(43.5f), y(68f)); close()
+        }
+        drawPath(stem, paper)
+    }
+}
+
 @Composable
 private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions) {
     if (!hasMain) {
-        CenteredPage { UnlockButtons(null, onWifi, a) }
+        CenteredPage { Brand(); UnlockButtons(null, onWifi, a) }
         return
     }
     val asked = s.found?.site ?: s.notFound ?: ""
@@ -471,10 +512,13 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
         // The Get field stays put; results open below it.
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             Column(
-                Modifier.widthIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(top = 72.dp, bottom = 16.dp),
+                Modifier.widthIn(max = 480.dp).verticalScroll(rememberScrollState())
+                    .padding(top = if (showingResult) 72.dp else 120.dp, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                // What Vulti is, while nothing else is showing.
+                if (!showingResult) Brand()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = site,

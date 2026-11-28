@@ -666,3 +666,28 @@ enum Draw {
         s.text("looks real", CGPoint(x: 272, y: 71), size: 10.5, color: s.muted)
     }
 }
+
+/// Vulti's logo, the gold shield with its keyhole, filling its frame.
+struct VultiMark: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let side = min(size.width, size.height)
+            Sketch(ctx: ctx).shield(CGRect(x: (size.width - side) / 2, y: (size.height - side) / 2, width: side, height: side))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The home screen's centre: the logo, the name and what Vulti is for.
+struct Brand: View {
+    var body: some View {
+        VStack(spacing: 10) {
+            VultiMark().frame(width: 64, height: 64)
+            Text("VULTI").font(.largeTitle.weight(.bold)).tracking(4).foregroundStyle(Palette.onSurface)
+            Text("A private vault for passwords, files and 2FA codes")
+                .font(.subheadline).foregroundStyle(Palette.onSurfaceVariant).multilineTextAlignment(.center)
+        }
+        .padding(.bottom, 12)
+        .accessibilityElement(children: .combine)
+    }
+}
