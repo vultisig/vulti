@@ -96,9 +96,6 @@ actor VaultSession {
     /// Mac: the shared folder for "mac" members, and the account name the
     /// packages there show. nil elsewhere.
     private var sharing: ShareContext?
-    /// What was last written for each Mac member this session (so each is
-    /// written once per unlock, then only when it changed).
-    private var macWritten: [String: [String]] = [:]
     private var folderTakenIn = false
     /// The last package `seq`: every package is newer than the one before.
     private var lastSeq: UInt64 = 0
@@ -135,7 +132,6 @@ actor VaultSession {
     func removeMember(_ id: String) throws {
         guard let m = ShareOps.state(contents).members.first(where: { $0.id == id }) else { return }
         try changeShared { $0.members.removeAll { $0.id == id } }
-        macWritten[id] = nil
         if m.kind == "mac", let folder = sharing?.folder {
             folder.removeMember(m.uid, mark: ShareOps.mark(try stored.vault.toBytes()))
         }
@@ -163,16 +159,52 @@ actor VaultSession {
     /// `after`: the `seq` the member says it holds; the package is newer
     /// than that too, so an unlock within the same second still counts.
     func sharePackage(for member: SharedMember, from: String, after: UInt64 = 0) throws -> Data {
+        try sealShare(for: member, from: from, after: after).bytes
+    }
+
+    /// A sealed package with its `seq` and the `sharedDigest` it was built
+    /// from (a member's `synced`, a Mac member's `sent`).
+    struct SealedShare: Sendable {
+        let bytes: Data
+        let seq: UInt64
+        let digest: String
+    }
+
+    /// `sharePackage`, and what the owner records about it: both from the
+    /// same state and entries.
+    func sealShare(for member: SharedMember, from: String, after: UInt64 = 0) throws -> SealedShare {
         let seq = max(VaultOps.now(), lastSeq + 1, after + 1)
         lastSeq = seq
-        return try ShareOps.package(contents, vault: stored.vault, roster: stored.roster, member: member,
-                                    from: from, seq: seq)
+        let bytes = try ShareOps.package(contents, vault: stored.vault, roster: stored.roster, member: member,
+                                         from: from, seq: seq)
+        return SealedShare(bytes: bytes, seq: seq, digest: ShareOps.digest(contents))
+    }
+
+    /// A member's tracking (`lastSeen`, `synced`, `sent`, `sentSeq`), as
+    /// `change` makes it. Saved only when one of them really changes (a
+    /// save after every reconcile would never stop); a member that is gone
+    /// meanwhile is left alone. True if it saved.
+    @discardableResult func trackMember(_ id: String, _ change: (inout SharedMember) -> Void) throws -> Bool {
+        var state = ShareOps.state(contents)
+        guard let i = state.members.firstIndex(where: { $0.id == id }) else { return false }
+        let old = state.members[i]
+        var new = old
+        change(&new)
+        guard new.lastSeen != old.lastSeen || new.synced != old.synced || new.sent != old.sent
+                || new.sentSeq != old.sentSeq else { return false }
+        state.members[i].lastSeen = new.lastSeen
+        state.members[i].synced = new.synced
+        state.members[i].sent = new.sent
+        state.members[i].sentSeq = new.sentSeq
+        try save(ShareOps.record(state))
+        return true
     }
 
     /// Mac: after every change, and once at unlock, each Mac member's
-    /// package is written if its logins or the member list changed (always
-    /// once per unlock), and any `.removed` for it goes; an account that
-    /// is no longer a member (removed on another device too) gets its
+    /// package is written when it is missing or what is shared changed
+    /// since (`sent`), recording `sent` and `sentSeq`; otherwise any
+    /// `.removed` for it goes. Its `.seen` says what it holds. An account
+    /// that is no longer a member (removed on another device too) gets its
     /// `.removed`. The first run also takes in the shared inbox.
     func keepShares() {
         guard reconciled, let ctx = sharing else { return }
@@ -184,16 +216,16 @@ actor VaultSession {
             let mark = ShareOps.mark(try stored.vault.toBytes())
             let state = ShareOps.state(contents)
             let macs = state.members.filter { $0.kind == "mac" }
-            let logins = ShareOps.logins(contents)
-            let what = logins.map { "\($0.id) \($0.host) \($0.username) \($0.password) \(String(describing: $0.totp))" }
-                + state.members.map { "member \($0.id)" }
+            let digest = ShareOps.digest(contents)
             for m in macs {
-                if macWritten[m.id] != what + [Wire.b64(m.key)] {
-                    try ctx.folder.writePackage(try sharePackage(for: m, from: ctx.from), member: m.uid, mark: mark)
-                    macWritten[m.id] = what + [Wire.b64(m.key)]
+                if !ctx.folder.hasPackage(member: m.uid, mark: mark) || m.sent != digest {
+                    let sealed = try sealShare(for: m, from: ctx.from, after: m.sentSeq)
+                    try ctx.folder.writePackage(sealed.bytes, member: m.uid, mark: mark)
+                    try trackMember(m.id) { $0.sent = sealed.digest; $0.sentSeq = sealed.seq }
                 } else {
                     ctx.folder.clearRemoved(member: m.uid, mark: mark)
                 }
+                try readSeen(m.id, mark: mark)
             }
             for uid in ctx.folder.packaged(mark: mark) where !macs.contains(where: { $0.uid == uid }) {
                 ctx.folder.removeMember(uid, mark: mark)
@@ -201,6 +233,27 @@ actor VaultSession {
         } catch {
             Log.net("share: \(error)")
         }
+    }
+
+    /// A Mac member's `.seen`: `synced = sent` when it took the last
+    /// package written; `lastSeen` its time if later, never later than now.
+    private func readSeen(_ id: String, mark: String) throws {
+        guard let ctx = sharing, let m = ShareOps.state(contents).members.first(where: { $0.id == id }),
+              let seen = ctx.folder.seen(member: m.uid, mark: mark) else { return }
+        let now = VaultOps.now()
+        try trackMember(id) { cur in
+            if seen.seq == cur.sentSeq && !cur.sent.isEmpty { cur.synced = cur.sent }
+            cur.lastSeen = max(cur.lastSeen, min(seen.at, now))
+        }
+    }
+
+    /// Mac, when the app comes to the front while unlocked: the shared
+    /// inbox, and what each Mac member says it holds.
+    func cameToFront() throws {
+        guard reconciled, sharing != nil else { return }
+        try takeInFolder()
+        let mark = ShareOps.mark(try stored.vault.toBytes())
+        for m in ShareOps.state(contents).members where m.kind == "mac" { try readSeen(m.id, mark: mark) }
     }
 
     /// Mac, at unlock and when the app comes to the front: every save in

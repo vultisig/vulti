@@ -72,7 +72,8 @@ enum class HelpTopic(val title: String) {
     WhileLocked("While locked"),
     Autofill("Filling in browsers"),
     NewDevice("Replacing a device"),
-    Decoy("The decoy vault");
+    Decoy("The decoy vault"),
+    Sharing("Sharing logins");
 
     val panels: List<HelpPanel>
         get() = when (this) {
@@ -102,6 +103,11 @@ enum class HelpTopic(val title: String) {
             Decoy -> listOf(
                 HelpPanel("Choose what the decoy shows with Add to decoy.", Sketch::decoyRows),
                 HelpPanel("Any other vault name opens the decoy. It looks like a real vault.", Sketch::decoyOpens),
+            )
+            Sharing -> listOf(
+                HelpPanel("Choose what to share with Share. Only those logins go to the people you add.", Sketch::sharedRows),
+                HelpPanel("They can Get and Add them. They can't unlock or see anything else.", Sketch::memberCan),
+                HelpPanel("To add someone, tap Show share code. They scan it with their phone.", Sketch::shareCode),
             )
         }
 }
@@ -163,7 +169,7 @@ fun HelpSheet(topic: HelpTopic, onDismiss: () -> Unit) {
 @Composable
 private fun HelpPicture(draw: (Sketch) -> Unit) {
     val c = MaterialTheme.colorScheme
-    val ink = Ink(c.primary, c.primaryContainer, c.outlineVariant, c.onSurface, c.onSurfaceVariant, c.surface, c.error, reviewAmber, decoyRed)
+    val ink = Ink(c.primary, c.primaryContainer, c.outlineVariant, c.onSurface, c.onSurfaceVariant, c.surface, c.error, reviewAmber, decoyRed, linkedGreen)
     val measurer = rememberTextMeasurer()
     val icons = SketchIcons(rememberVectorPainter(Icons.Lock), rememberVectorPainter(Icons.Delete),
         rememberVectorPainter(Icons.Search), rememberVectorPainter(Icons.Key))
@@ -178,7 +184,7 @@ private fun HelpPicture(draw: (Sketch) -> Unit) {
 }
 
 class Ink(val gold: Color, val soft: Color, val dim: Color, val ink: Color, val muted: Color, val paper: Color,
-          val error: Color, val review: Color, val decoy: Color)
+          val error: Color, val review: Color, val decoy: Color, val shared: Color)
 
 class SketchIcons(val lock: VectorPainter, val trash: VectorPainter, val search: VectorPainter, val key: VectorPainter)
 
@@ -331,17 +337,18 @@ class Sketch(val d: DrawScope, private val measurer: TextMeasurer, val c: Ink, p
         line(seg(x, y + 2 * s, x, y + 9 * s), w = 1.8f * s)
     }
 
-    /** List rows on a screen; [tags] marks rows shown in the decoy. */
-    fun rows(r: Rect, count: Int, tags: Set<Int> = emptySet()) {
+    /** List rows on a screen; [tags] marks rows with a small [tag] pill ("decoy", or "shared" in green). */
+    fun rows(r: Rect, count: Int, tags: Set<Int> = emptySet(), tag: String = "decoy") {
         val h = r.height / count
         for (i in 0 until count) {
             val y = r.top + i * h + h / 2
             rect(Rect(r.left, y - 5, r.left + r.width * 0.42f, y - 1), 2f, fill = c.ink.copy(alpha = 0.7f))
             rect(Rect(r.left, y + 2, r.left + r.width * 0.6f, y + 5), 1.5f, fill = c.dim)
             if (i in tags) {
-                val t = Rect(r.right - 30, y - 6, r.right, y + 6)
-                rect(t, 6f, fill = c.decoy.copy(alpha = 0.18f))
-                text("decoy", t.center.x, t.center.y, size = 7.5f, color = c.decoy, bold = true)
+                val col = if (tag == "shared") c.shared else c.decoy
+                val t = Rect(r.right - 34, y - 6, r.right, y + 6)
+                rect(t, 6f, fill = col.copy(alpha = 0.18f))
+                text(tag, t.center.x, t.center.y, size = 7.5f, color = col, bold = true)
             }
             if (i < count - 1) line(seg(r.left, r.top + (i + 1) * h, r.right, r.top + (i + 1) * h), c.dim, w = 0.75f)
         }
@@ -521,5 +528,35 @@ class Sketch(val d: DrawScope, private val measurer: TextMeasurer, val c: Ink, p
         val p = phone(176f, 20f, 56f)
         rows(Rect(p.left + 1, p.top + 4, p.right - 1, p.bottom - 4), 3)
         text("looks real", 272f, 71f, size = 10.5f)
+    }
+
+    fun sharedRows() {
+        val card = Rect(50f, 18f, 270f, 132f)
+        rect(card, 14f, fill = c.paper)
+        rows(Rect(card.left + 16, card.top + 10, card.right - 16, card.bottom - 10), 4, setOf(0, 2), tag = "shared")
+    }
+
+    /** A member's phone: Get and Add; the vault itself stays locked to them. */
+    fun memberCan() {
+        val p = phone(40f, 18f, 60f)
+        field(Rect(p.left - 3, p.top + 8, p.right + 3, p.top + 30), "Get")
+        field(Rect(p.left - 3, p.top + 38, p.right + 3, p.top + 60), "Add")
+        step(118f, 66f, 150f, 66f)
+        mac(168f, 26f, 104f, on = false)
+        lock(Rect(205f, 38f, 235f, 68f), c.dim)
+        labels("Get and Add" to 70f, "Can't unlock" to 220f, y = 134f)
+    }
+
+    /** The owner shows the share code; the other phone scans it; a tick. */
+    fun shareCode() {
+        val ps = phone(20f, 20f, 56f)
+        qr(ps.center.x - 18, ps.center.y - 18, 36f)
+        step(90f, 66f, 120f, 66f)
+        val other = phone(130f, 20f, 56f)
+        line(seg(other.left + 4, other.center.y, other.right - 4, other.center.y))
+        step(200f, 66f, 230f, 66f)
+        disc(266f, 66f, 22f, c.shared.copy(alpha = 0.18f))
+        line(seg(255f, 66f, 263f, 74f, 277f, 58f), c.shared, 3f)
+        labels("Show share code" to 48f, "They scan" to 158f, "Shared" to 266f, y = 134f)
     }
 }

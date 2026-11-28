@@ -85,9 +85,20 @@ struct VaultList: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            HelpButton(topic: .decoy)
+            // On `shared` the (?) is about sharing.
+            HelpButton(topic: pill == .shared ? .sharing : .decoy).id(pill == .shared)
         }
         .listRowSeparator(.hidden)
+        if pill == .shared {
+            // Where sharing is run from: the share code, and who gets it.
+            Section {
+                Button { model.shareWithPhone() } label: { Label("Show share code", systemImage: "qrcode") }
+                    #if os(iOS)
+                    .buttonStyle(.borderless)
+                    #endif
+            }
+            Section("Shared with") { SharedWithRows(model: model) }
+        }
         if !model.contents.pending.isEmpty {
             Section {
                 NavigationLink(value: "pending") {
@@ -768,7 +779,7 @@ struct SettingsView: View {
                     ForEach(model.devices) { d in
                         LabeledContent(d.name) {
                             Text(d.isThis ? "This device"
-                                 : d.syncedAt.map { "Synced \($0.formatted(.relative(presentation: .named)))" } ?? "Not synced yet")
+                                 : d.syncedAt.map { "Synced \($0.ago)" } ?? "Not synced yet")
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -921,7 +932,7 @@ struct ExtensionBrowser: Identifiable {
 }
 
 /// Settings, Sharing (docs/APP-UI.md "Sharing"): Share all logins, who it
-/// is shared with (Remove), Share with a phone, and on a Mac the other
+/// is shared with (Remove), Show share code, and on a Mac the other
 /// accounts. The same in the decoy vault, on what it holds.
 struct SharingSection: View {
     @ObservedObject var model: AppModel
@@ -932,24 +943,22 @@ struct SharingSection: View {
         // One section: what is shared, who gets it, and how to add someone.
         Section {
             Toggle("Share all logins", isOn: Binding(get: { model.sharedState.all }, set: { model.setShareAll($0) }))
-            ForEach(model.sharedState.members, id: \.id) { m in
-                HStack {
-                    SettingText(title: m.name, detail: m.kind == "mac" ? "Mac account" : "Phone")
-                    Spacer()
-                    Button("Remove", role: .destructive) { removing = m }.vultiDestructive()
-                }
-            }
+            SharedWithRows(model: model) { removing = $0 }
             #if os(macOS)
             // Other accounts on this Mac that have opened Vulti and do not get it yet.
-            ForEach(model.shareAccounts.filter { c in !model.sharedState.members.contains { $0.name == c.name && $0.kind == "mac" } }) { card in
+            let accounts = model.shareAccounts.filter { c in !model.sharedState.members.contains { $0.name == c.name && $0.kind == "mac" } }
+            ForEach(accounts) { card in
                 HStack {
                     SettingText(title: card.name, detail: "Mac account")
                     Spacer()
                     Button("Share") { model.shareWithAccount(card) }.vultiLink()
                 }
             }
+            if accounts.isEmpty {
+                Text("No other account on this Mac has opened Vulti").foregroundStyle(.secondary)
+            }
             #endif
-            Button("Share with a phone", action: sharePhone)
+            Button("Show share code", action: sharePhone)
         } header: {
             Text("Sharing")
         } footer: {
@@ -964,4 +973,44 @@ struct SharingSection: View {
             Text("They keep what they already have. Change those passwords if it matters.")
         }
     }
+}
+
+/// "Shared with" (docs/APP-UI.md "Sharing"): one row per person or device,
+/// from the vault, so every device of the owner shows the same. With
+/// `remove`, each row has Remove (Settings).
+struct SharedWithRows: View {
+    @ObservedObject var model: AppModel
+    var remove: ((SharedMember) -> Void)?
+
+    var body: some View {
+        let members = model.sharedState.members
+        if members.isEmpty {
+            Text("Not shared with anyone yet").foregroundStyle(.secondary)
+        } else {
+            let digest = ShareOps.digest(model.contents)
+            ForEach(members, id: \.id) { m in
+                HStack {
+                    SettingText(title: m.name, detail: Self.detail(m, digest: digest))
+                    Spacer()
+                    if let remove { Button("Remove", role: .destructive) { remove(m) }.vultiDestructive() }
+                }
+            }
+        }
+    }
+
+    /// "Phone · Up to date · Last connected 2 hr. ago". `digest`: what is
+    /// shared now (`sharedDigest`).
+    static func detail(_ m: SharedMember, digest: String) -> String {
+        let kind = m.kind == "mac" ? "Mac account" : "Phone"
+        let status = m.synced.isEmpty ? "Nothing received yet" : m.synced == digest ? "Up to date" : "Update waiting"
+        let seen = m.lastSeen == 0 ? "Never connected"
+            : "Last connected \(Date(timeIntervalSince1970: TimeInterval(m.lastSeen)).ago)"
+        return "\(kind) · \(status) · \(seen)"
+    }
+}
+
+extension Date {
+    /// "2 hr. ago", "yesterday": how Settings says when something last
+    /// happened. Never in the future (another device's clock may be ahead).
+    var ago: String { min(self, Date()).formatted(.relative(presentation: .named)) }
 }

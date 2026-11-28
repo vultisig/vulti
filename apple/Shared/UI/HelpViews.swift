@@ -7,7 +7,7 @@
 import SwiftUI
 
 enum HelpTopic: String, Identifiable, CaseIterable {
-    case howItWorks, unlocking, whileLocked, autofill, chrome, importing, newDevice, decoy
+    case howItWorks, unlocking, whileLocked, autofill, chrome, importing, newDevice, decoy, sharing
     var id: String { rawValue }
 
     var title: String {
@@ -20,6 +20,7 @@ enum HelpTopic: String, Identifiable, CaseIterable {
         case .importing: "Bringing passwords in"
         case .newDevice: "Replacing a device"
         case .decoy: "The decoy vault"
+        case .sharing: "Sharing logins"
         }
     }
 
@@ -60,8 +61,19 @@ enum HelpTopic: String, Identifiable, CaseIterable {
             HelpPanel("Choose what the decoy shows with Add to decoy.", Draw.decoyRows),
             HelpPanel("Any other vault name opens the decoy. It looks like a real vault.", Draw.decoyOpens),
         ]
+        case .sharing: [
+            HelpPanel("Choose what to share with Share. Only those logins go to the people you add.", Draw.shareRows),
+            HelpPanel("They can Get and Add them. They can't unlock or see anything else.", Draw.memberCan),
+            HelpPanel(Self.shareHow, Draw.shareScan),
+        ]
         }
     }
+
+    #if os(macOS)
+    static let shareHow = "To add someone, click Show share code. They scan it with their phone. Or share with a Mac account in Settings."
+    #else
+    static let shareHow = "To add someone, tap Show share code. They scan it with their phone."
+    #endif
 
     #if os(macOS)
     static let autofillSettings = "System Settings › General › AutoFill & Passwords"
@@ -361,7 +373,7 @@ struct Sketch {
     }
 
     /// List rows on a screen: a short gold bar over a longer grey one each.
-    func rows(_ r: CGRect, count: Int, tags: Set<Int> = []) {
+    func rows(_ r: CGRect, count: Int, tags: Set<Int> = [], tag: String = "decoy", tagColor: Color = Palette.decoy) {
         let h = r.height / CGFloat(count)
         for i in 0..<count {
             let y = r.minY + CGFloat(i) * h + h / 2
@@ -369,8 +381,8 @@ struct Sketch {
             fill(Path(roundedRect: CGRect(x: r.minX, y: y + 2, width: r.width * 0.6, height: 3), cornerRadius: 1.5), dim)
             if tags.contains(i) {
                 let t = CGRect(x: r.maxX - 30, y: y - 6, width: 30, height: 12)
-                rect(t, radius: 6, fill: Palette.decoy.opacity(0.18))
-                text("decoy", CGPoint(x: t.midX, y: t.midY), size: 7.5, color: Palette.decoy, weight: .semibold)
+                rect(t, radius: 6, fill: tagColor.opacity(0.18))
+                text(tag, CGPoint(x: t.midX, y: t.midY), size: 7.5, color: tagColor, weight: .semibold)
             }
             if i < count - 1 {
                 var d = Path()
@@ -664,6 +676,47 @@ enum Draw {
         let p = s.phone(CGRect(x: 176, y: 20, width: 56, height: 98))
         s.rows(p.insetBy(dx: 1, dy: 4), count: 3)
         s.text("looks real", CGPoint(x: 272, y: 71), size: 10.5, color: s.muted)
+    }
+
+    // 8. Sharing logins
+
+    /// Your list with some rows marked shared, and the other person's
+    /// phone getting only those.
+    static func shareRows(_ s: Sketch) {
+        let card = CGRect(x: 14, y: 18, width: 170, height: 114)
+        s.rect(card, radius: 14, fill: s.paper)
+        s.rows(card.insetBy(dx: 14, dy: 10), count: 4, tags: [0, 2], tag: "shared", tagColor: Palette.shared)
+        s.step(CGPoint(x: 194, y: 75), CGPoint(x: 222, y: 75))
+        let p = s.phone(CGRect(x: 234, y: 28, width: 54, height: 94))
+        s.rows(p.insetBy(dx: 1, dy: 12), count: 2)
+        s.labels([("Yours", 99), ("Theirs", 261)], y: 144)
+    }
+
+    /// What a member's device can do: Get and Add, not unlock.
+    static func memberCan(_ s: Sketch) {
+        let p = s.phone(CGRect(x: 44, y: 18, width: 56, height: 98))
+        s.field(CGRect(x: p.minX - 4, y: p.minY + 6, width: p.width + 8, height: 22), "Get")
+        s.field(CGRect(x: p.minX - 4, y: p.minY + 36, width: p.width + 8, height: 22), "Add")
+        s.disc(CGPoint(x: 220, y: 66), 28, s.dim.opacity(0.35))
+        s.symbol("lock.fill", CGRect(x: 206, y: 50, width: 28, height: 30), s.dim)
+        var slash = Path()
+        slash.move(to: CGPoint(x: 198, y: 44))
+        slash.addLine(to: CGPoint(x: 242, y: 88))
+        s.line(slash, Palette.error, width: 2.5)
+        s.labels([("Get and Add", 72), ("Can't unlock", 220)], y: 134)
+    }
+
+    /// Show share code; they scan it; shared.
+    static func shareScan(_ s: Sketch) {
+        s.rect(CGRect(x: 22, y: 30, width: 72, height: 72), radius: 12, fill: s.paper)
+        s.qr(CGPoint(x: 35, y: 43), 46)
+        s.step(CGPoint(x: 104, y: 66), CGPoint(x: 130, y: 66))
+        let p = s.phone(CGRect(x: 138, y: 20, width: 50, height: 88))
+        s.symbol("qrcode.viewfinder", p.insetBy(dx: 3, dy: 12))
+        s.step(CGPoint(x: 198, y: 66), CGPoint(x: 224, y: 66))
+        s.disc(CGPoint(x: 262, y: 66), 24, s.gold)
+        s.symbol("checkmark", CGRect(x: 250, y: 54, width: 24, height: 24), s.paper)
+        s.labels([("Show share code", 58), ("They scan", 163), ("Shared", 262)], y: 134)
     }
 }
 

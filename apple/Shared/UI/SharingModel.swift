@@ -165,7 +165,7 @@ extension AppModel {
     func cameToFront() {
         if let device {
             Task {
-                do { try await device.takeInFolder() } catch { Log.net("share: \(error)") }
+                do { try await device.cameToFront() } catch { Log.net("share: \(error)") }
                 self.refreshShareAccounts()
             }
         } else {

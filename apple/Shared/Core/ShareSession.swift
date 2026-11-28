@@ -71,11 +71,19 @@ enum ShareHost {
             }
             // The seq it holds, no further ahead than an hour.
             let held = memberId.isEmpty ? 0 : min((hello["seq"] as? NSNumber)?.uint64Value ?? 0, VaultOps.now() + 3600)
-            let package = try await device.session.sharePackage(for: member, from: from, after: held)
-            try ch.send(["t": "share_package", "package": Wire.b64(package)])
+            let sealed = try await device.session.sealShare(for: member, from: from, after: held)
+            try ch.send(["t": "share_package", "package": Wire.b64(sealed.bytes)])
             // A guest may ask its user only now (Android).
             _ = try await withTimeout(120) { try await ch.next("share_done") }
             ch.closeSoon()
+            // Only after share_done: the member holds what this package was
+            // built from. Recorded in the vault, so every owner device shows it.
+            let now = VaultOps.now(), digest = sealed.digest
+            do {
+                try await device.trackMember(member.id) { $0.lastSeen = now; $0.synced = digest }
+            } catch {
+                Log.net("share: track: \(error)")
+            }
             return Shared(name: member.name, joined: memberId.isEmpty)
         } catch {
             if let e = error as? ShareError, e == .denied || e == .removed || e == .otherVault { throw error }

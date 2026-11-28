@@ -190,6 +190,7 @@ class MainActivity : FragmentActivity(), Ui {
             sharedOnly = controller.sharedOnly,
             shareAll = controller.shareAll(),
             members = controller.members(),
+            sharedDigest = controller.sharedDigest(),
             sharedBy = if (v == null) controller.sharedBy() else null,
             deviceId = controller.deviceId,
             devices = controller.devices(),

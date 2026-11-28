@@ -213,9 +213,15 @@ class DemoActivity : ComponentActivity(), Detached {
         private val DEMO_SHARED = setOf("e3", "e5", "e12")
 
         fun fakeMembers(): List<SharedMember> = listOf(
-            SharedMember("m1", "Pat's Pixel", "phone", ByteArray(65), ByteArray(65), 0u, at(30)),
-            SharedMember("m2", "Alex", "mac", ByteArray(65), ByteArray(0), 502u, at(10)),
+            // Up to date, 2 hours ago; an older set, 3 days ago; added but never connected.
+            SharedMember("m1", "Pat's Pixel", "phone", ByteArray(65), ByteArray(65), 0u, at(30),
+                lastSeen = (System.currentTimeMillis() / 1000 - 2 * 3600).toULong(), synced = DEMO_DIGEST),
+            SharedMember("m2", "Alex", "mac", ByteArray(65), ByteArray(0), 502u, at(10), lastSeen = at(3), synced = "0".repeat(64)),
+            SharedMember("m3", "Jo's phone", "phone", ByteArray(65), ByteArray(65), 0u, at(1)),
         )
+
+        /** The demo's "what is shared now": Pat's Pixel holds it. */
+        private val DEMO_DIGEST = "d".repeat(64)
 
         private fun at(daysAgo: Int): ULong = (System.currentTimeMillis() / 1000 - daysAgo * 86_400L).toULong()
 
@@ -294,7 +300,7 @@ class DemoActivity : ComponentActivity(), Detached {
             linkedTo = "Sam's MacBook Air", syncedAtMs = System.currentTimeMillis() - 4 * 60_000,
             hasMain = true, vaultName = "main", deviceId = 2, keyStorage = "StrongBox",
             decoyIds = setOf("e4", "e12"),
-            sharedIds = DEMO_SHARED, members = fakeMembers(),
+            sharedIds = DEMO_SHARED, members = fakeMembers(), sharedDigest = DEMO_DIGEST,
         )
 
         fun demoState(name: String): UiState {
@@ -387,6 +393,7 @@ class DemoActivity : ComponentActivity(), Detached {
                 // Sharing (APP-UI.md "Sharing"). The owner:
                 "list-shared" -> u.copy(sharedOnly = true)
                 "list-shared-none" -> u.copy(sharedOnly = true, sharedIds = emptySet())
+                "list-shared-nobody" -> u.copy(sharedOnly = true, members = emptyList())
                 "list-shared-all" -> u.copy(sharedOnly = true, shareAll = true, sharedIds = fakeEntries().map { it.id }.toSet())
                 "detail-shared" -> u.copy(screen = Screen.Detail("e12"))
                 "detail-shared-all" -> u.copy(screen = Screen.Detail("e1"), shareAll = true, sharedIds = fakeEntries().map { it.id }.toSet())

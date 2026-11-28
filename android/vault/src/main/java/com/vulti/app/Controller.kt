@@ -621,6 +621,9 @@ class Controller private constructor(context: Context) {
     /** "Shared with": phones and Mac accounts. */
     fun members(): List<SharedMember> = vault?.sharedState()?.members ?: emptyList()
 
+    /** What members get now, as a digest: a member whose `synced` equals it is up to date. "" when locked. */
+    fun sharedDigest(): String = try { vault?.currentSharedDigest() ?: "" } catch (e: Exception) { "" }
+
     /** Share / Stop sharing on a row, the "Shared" switch on the detail. No confirmation. Never for a file. */
     fun setShared(id: String, on: Boolean) {
         val v = vault ?: return
