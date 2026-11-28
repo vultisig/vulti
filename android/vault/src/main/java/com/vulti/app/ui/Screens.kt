@@ -147,6 +147,7 @@ import com.vulti.engine.isBareName
 import com.vulti.engine.updateTarget
 import com.vulti.engine.visibleEntries
 import uniffi.vulti_ffi.Entry
+import uniffi.vulti_ffi.LoginHealth
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.Totp
@@ -202,7 +203,8 @@ fun VultiApp(
                     val e = state.entries.firstOrNull { it.id == s.id }
                     if (e?.file != null) FileDetail(e, e.file!!.blob in state.held, s.note, state.openDialog == "delete", a)
                     else EntryDetail(e, e?.let { it.id in state.decoyIds }, state.openDialog == "delete", a,
-                        shared = e?.let { it.id in state.sharedIds }, shareAll = state.shareAll)
+                        shared = e?.let { it.id in state.sharedIds }, shareAll = state.shareAll,
+                        health = e?.let { x -> state.health?.logins?.firstOrNull { it.id == x.id } })
                 }
                 is Screen.Edit -> {
                     val old = s.id?.let { id -> state.entries.firstOrNull { it.id == id } }
@@ -215,6 +217,7 @@ fun VultiApp(
                 Screen.Pending -> PendingList(state.pending, state.entries, a)
                 is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a)
                 Screen.SettingsPage -> SettingsScreen(state, a)
+                Screen.Health -> HealthScreen(state, a)
             }
             }
         }
@@ -1115,6 +1118,7 @@ private fun VaultList(state: UiState, a: Actions) {
                 empty -> EmptyVault(state.openDialog == "add", a)
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                     if (state.pending.isNotEmpty()) item(key = "pending") { PendingBanner(state.pending.size, a) }
+                    if (!state.decoyOnly && !state.sharedOnly) state.health?.let { h -> if (h.checked > 0u) item(key = "health") { HealthBanner(h, a) } }
                     items(visible, key = { it.id }) { e ->
                         // null: no label and no menu (a file).
                         val inDecoy = if (e.file == null) e.id in state.decoyIds else null
@@ -1405,7 +1409,7 @@ private fun LinkStatus(linkedTo: String?, syncedAtMs: Long) {
 /** [inDecoy]: the "Show in decoy" switch; null only when the entry is gone. */
 @Composable
 private fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: Actions,
-                        shared: Boolean? = null, shareAll: Boolean = false) {
+                        shared: Boolean? = null, shareAll: Boolean = false, health: LoginHealth? = null) {
     var confirm by remember { mutableStateOf(confirmOpen) }
     Scaffold(
         topBar = {
@@ -1446,6 +1450,7 @@ private fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: A
                     TotpRow(code, a)
                 }
             }
+            if (e.password.isNotEmpty()) HealthCard(e, health, a)
             if (e.notes.isNotEmpty()) {
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                     Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
@@ -1823,6 +1828,7 @@ private fun SettingsScreen(state: UiState, a: Actions) {
             }
             SectionHeader("AutoFill")
             AutofillRow()
+            BreachCheckRow(state.breachCheck, a)
             SharingSection(state, a)
             SectionHeader("This vault")
             ListItem(

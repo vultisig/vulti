@@ -10,6 +10,7 @@
 //! * [`blob`] — files: encrypted blobs named by their hash.
 //! * [`vaults`] — blind vault slots: several vaults on one device, none listed.
 //! * [`share`] — sharing chosen logins with other people's devices.
+//! * [`health`] — password health: reused, weak, old, no code, breached.
 //! * [`seal`] — the public-key sealing primitive the tiers build on.
 //!
 //! This code has NOT been independently audited.
@@ -18,6 +19,7 @@ pub mod blob;
 pub mod error;
 pub mod genpass;
 mod group;
+pub mod health;
 pub mod pairing;
 pub mod quick;
 pub mod seal;

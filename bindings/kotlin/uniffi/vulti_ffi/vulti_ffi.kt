@@ -845,6 +845,14 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_totp_from_secret(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_breach_prefixes(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_change_password_url(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_health_old_after_days(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_password_health(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_identitykeyprovider_public_key(
@@ -1250,6 +1258,14 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_totp_from_secret(`secret`: RustBuffer.ByValue,`issuer`: RustBuffer.ByValue,`account`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_breach_prefixes(`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_change_password_url(`host`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_health_old_after_days(uniffi_out_err: Pointer, 
+    ): Int
+    external fun uniffi_vulti_ffi_fn_func_password_health(`entries`: RustBuffer.ByValue,`now`: Long,`ranges`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun ffi_vulti_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun ffi_vulti_ffi_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: Pointer, 
@@ -1460,6 +1476,18 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_totp_from_secret() and 0xFFFF) != 29866) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_breach_prefixes() and 0xFFFF) != 10004) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_change_password_url() and 0xFFFF) != 22157) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_health_old_after_days() and 0xFFFF) != 22037) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_password_health() and 0xFFFF) != 45878) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh() and 0xFFFF) != 11916) {
@@ -7391,6 +7419,86 @@ public object FfiConverterTypeInitiatorResult: FfiConverterRustBuffer<InitiatorR
 
 
 /**
+ * What is wrong with one login.
+ */
+data class LoginHealth (
+    /**
+     * The entry's id.
+     */
+    var `id`: kotlin.String
+    , 
+    /**
+     * How many logins (this one included) share its password; 0 if none.
+     */
+    var `reused`: kotlin.UInt
+    , 
+    /**
+     * Weak: one line saying how long guessing it takes. `None` if not weak.
+     */
+    var `weak`: kotlin.String?
+    , 
+    /**
+     * The login has no one-time code.
+     */
+    var `noTotp`: kotlin.Boolean
+    , 
+    /**
+     * Unchanged for over `health_old_after_days()` days.
+     */
+    var `old`: kotlin.Boolean
+    , 
+    /**
+     * Times the password is in Have I Been Pwned's list (0: not found or not
+     * checked).
+     */
+    var `breaches`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLoginHealth: FfiConverterRustBuffer<LoginHealth> {
+    override fun read(buf: ByteBuffer): LoginHealth {
+        return LoginHealth(
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LoginHealth) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterUInt.allocationSize(value.`reused`) +
+            FfiConverterOptionalString.allocationSize(value.`weak`) +
+            FfiConverterBoolean.allocationSize(value.`noTotp`) +
+            FfiConverterBoolean.allocationSize(value.`old`) +
+            FfiConverterULong.allocationSize(value.`breaches`)
+    )
+
+    override fun write(value: LoginHealth, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterUInt.write(value.`reused`, buf)
+            FfiConverterOptionalString.write(value.`weak`, buf)
+            FfiConverterBoolean.write(value.`noTotp`, buf)
+            FfiConverterBoolean.write(value.`old`, buf)
+            FfiConverterULong.write(value.`breaches`, buf)
+    }
+}
+
+
+
+/**
  * Result of [`create_vault_unlocked`].
  */
 data class NewVault (
@@ -7490,6 +7598,88 @@ public object FfiConverterTypeOfferInfo: FfiConverterRustBuffer<OfferInfo> {
             FfiConverterTypeSessionPurpose.write(value.`purpose`, buf)
             FfiConverterByteArray.write(value.`identity`, buf)
             FfiConverterByteArray.write(value.`sessionId`, buf)
+    }
+}
+
+
+
+/**
+ * `password_health`'s result: the flagged logins and how many have each
+ * issue (a login can have several).
+ */
+data class PasswordHealth (
+    /**
+     * Flagged logins only, in the order the entries were given.
+     */
+    var `logins`: List<LoginHealth>
+    , 
+    var `reused`: kotlin.UInt
+    , 
+    var `weak`: kotlin.UInt
+    , 
+    var `noTotp`: kotlin.UInt
+    , 
+    var `old`: kotlin.UInt
+    , 
+    var `breached`: kotlin.UInt
+    , 
+    /**
+     * Logins looked at (live, not files, with a password).
+     */
+    var `checked`: kotlin.UInt
+    , 
+    /**
+     * Flagged for the password itself (breached, reused, weak or old; not
+     * for a missing code alone): the number beside "Password health".
+     */
+    var `atRisk`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePasswordHealth: FfiConverterRustBuffer<PasswordHealth> {
+    override fun read(buf: ByteBuffer): PasswordHealth {
+        return PasswordHealth(
+            FfiConverterSequenceTypeLoginHealth.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PasswordHealth) = (
+            FfiConverterSequenceTypeLoginHealth.allocationSize(value.`logins`) +
+            FfiConverterUInt.allocationSize(value.`reused`) +
+            FfiConverterUInt.allocationSize(value.`weak`) +
+            FfiConverterUInt.allocationSize(value.`noTotp`) +
+            FfiConverterUInt.allocationSize(value.`old`) +
+            FfiConverterUInt.allocationSize(value.`breached`) +
+            FfiConverterUInt.allocationSize(value.`checked`) +
+            FfiConverterUInt.allocationSize(value.`atRisk`)
+    )
+
+    override fun write(value: PasswordHealth, buf: ByteBuffer) {
+            FfiConverterSequenceTypeLoginHealth.write(value.`logins`, buf)
+            FfiConverterUInt.write(value.`reused`, buf)
+            FfiConverterUInt.write(value.`weak`, buf)
+            FfiConverterUInt.write(value.`noTotp`, buf)
+            FfiConverterUInt.write(value.`old`, buf)
+            FfiConverterUInt.write(value.`breached`, buf)
+            FfiConverterUInt.write(value.`checked`, buf)
+            FfiConverterUInt.write(value.`atRisk`, buf)
     }
 }
 
@@ -9054,6 +9244,34 @@ public object FfiConverterSequenceTypeFoundLogin: FfiConverterRustBuffer<List<Fo
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeLoginHealth: FfiConverterRustBuffer<List<LoginHealth>> {
+    override fun read(buf: ByteBuffer): List<LoginHealth> {
+        val len = buf.getInt()
+        return List<LoginHealth>(len) {
+            FfiConverterTypeLoginHealth.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<LoginHealth>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeLoginHealth.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<LoginHealth>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeLoginHealth.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypePendingSave: FfiConverterRustBuffer<List<PendingSave>> {
     override fun read(buf: ByteBuffer): List<PendingSave> {
         val len = buf.getInt()
@@ -9139,6 +9357,45 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
         value.forEach { (k, v) ->
             FfiConverterUByte.write(k, buf)
             FfiConverterByteArray.write(v, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.String, kotlin.String>> {
+    override fun read(buf: ByteBuffer): Map<kotlin.String, kotlin.String> {
+        val len = buf.getInt()
+        return buildMap<kotlin.String, kotlin.String>(len) {
+            repeat(len) {
+                val k = FfiConverterString.read(buf)
+                val v = FfiConverterString.read(buf)
+                this[k] = v
+            }
+        }
+    }
+
+    override fun allocationSize(value: Map<kotlin.String, kotlin.String>): ULong {
+        val spaceForMapSize = 4UL
+        val spaceForChildren = value.map { (k, v) ->
+            FfiConverterString.allocationSize(k) +
+            FfiConverterString.allocationSize(v)
+        }.sum()
+        return spaceForMapSize + spaceForChildren
+    }
+
+    override fun write(value: Map<kotlin.String, kotlin.String>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        // The parens on `(k, v)` here ensure we're calling the right method,
+        // which is important for compatibility with older android devices.
+        // Ref https://blog.danlew.net/2017/03/16/kotlin-puzzler-whose-line-is-it-anyways/
+        value.forEach { (k, v) ->
+            FfiConverterString.write(k, buf)
+            FfiConverterString.write(v, buf)
         }
     }
 }
@@ -9631,6 +9888,68 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
         FfiConverterString.lower(`secret`),
         FfiConverterString.lower(`issuer`),
         FfiConverterString.lower(`account`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * What the breach check asks Have I Been Pwned for: the first five hex
+         * characters of each distinct password's SHA-1, sorted. Fetch
+         * `https://api.pwnedpasswords.com/range/<prefix>` with `Add-Padding: true`
+         * for each and pass the bodies to `password_health`.
+         */ fun `breachPrefixes`(`entries`: List<Entry>): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_breach_prefixes(
+    
+        
+        FfiConverterSequenceTypeEntry.lower(`entries`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * "Change password on site": `https://<host>/`, or `None` without a host.
+         */ fun `changePasswordUrl`(`host`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_change_password_url(
+    
+        
+        FfiConverterString.lower(`host`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Days after which an unchanged login counts as old (365).
+         */ fun `healthOldAfterDays`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_health_old_after_days(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * The health of the unlocked vault's logins at `now` (Unix seconds).
+         * `ranges`: the breach check's replies by prefix (`breach_prefixes`); empty
+         * when the check is off. A missing prefix counts as not breached.
+         */ fun `passwordHealth`(`entries`: List<Entry>, `now`: kotlin.ULong, `ranges`: Map<kotlin.String, kotlin.String>): PasswordHealth {
+            return FfiConverterTypePasswordHealth.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_password_health(
+    
+        
+        FfiConverterSequenceTypeEntry.lower(`entries`),
+        FfiConverterULong.lower(`now`),
+        FfiConverterMapStringString.lower(`ranges`),_status)
 }
     )
     }

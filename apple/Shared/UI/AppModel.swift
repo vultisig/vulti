@@ -141,6 +141,8 @@ final class AppModel: ObservableObject {
     var shareAnswer: OneShot<Bool>?
     /// Offers answered with Not now (this run only).
     var offersPutOff: Set<String> = []
+    /// Password health of the unlocked vault (HealthViews.swift). Never stored.
+    lazy var health = HealthModel(model: self)
     @Published var autoLockMinutes: Int {
         didSet { UserDefaults.standard.set(autoLockMinutes, forKey: "autoLockMinutes") }
     }

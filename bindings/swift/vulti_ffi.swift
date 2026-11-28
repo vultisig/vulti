@@ -4155,6 +4155,117 @@ public func FfiConverterTypeInitiatorResult_lift(_ buf: RustBuffer) throws -> In
 
 
 /**
+ * What is wrong with one login.
+ */
+public struct LoginHealth: Equatable, Hashable {
+    /**
+     * The entry's id.
+     */
+    public var id: String
+    /**
+     * How many logins (this one included) share its password; 0 if none.
+     */
+    public var reused: UInt32
+    /**
+     * Weak: one line saying how long guessing it takes. `None` if not weak.
+     */
+    public var weak: String?
+    /**
+     * The login has no one-time code.
+     */
+    public var noTotp: Bool
+    /**
+     * Unchanged for over `health_old_after_days()` days.
+     */
+    public var old: Bool
+    /**
+     * Times the password is in Have I Been Pwned's list (0: not found or not
+     * checked).
+     */
+    public var breaches: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The entry's id.
+         */id: String, 
+        /**
+         * How many logins (this one included) share its password; 0 if none.
+         */reused: UInt32, 
+        /**
+         * Weak: one line saying how long guessing it takes. `None` if not weak.
+         */weak: String?, 
+        /**
+         * The login has no one-time code.
+         */noTotp: Bool, 
+        /**
+         * Unchanged for over `health_old_after_days()` days.
+         */old: Bool, 
+        /**
+         * Times the password is in Have I Been Pwned's list (0: not found or not
+         * checked).
+         */breaches: UInt64) {
+        self.id = id
+        self.reused = reused
+        self.weak = weak
+        self.noTotp = noTotp
+        self.old = old
+        self.breaches = breaches
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LoginHealth: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLoginHealth: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LoginHealth {
+        return
+            try LoginHealth(
+                id: FfiConverterString.read(from: &buf), 
+                reused: FfiConverterUInt32.read(from: &buf), 
+                weak: FfiConverterOptionString.read(from: &buf), 
+                noTotp: FfiConverterBool.read(from: &buf), 
+                old: FfiConverterBool.read(from: &buf), 
+                breaches: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LoginHealth, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterUInt32.write(value.reused, into: &buf)
+        FfiConverterOptionString.write(value.weak, into: &buf)
+        FfiConverterBool.write(value.noTotp, into: &buf)
+        FfiConverterBool.write(value.old, into: &buf)
+        FfiConverterUInt64.write(value.breaches, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLoginHealth_lift(_ buf: RustBuffer) throws -> LoginHealth {
+    return try FfiConverterTypeLoginHealth.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLoginHealth_lower(_ value: LoginHealth) -> RustBuffer {
+    return FfiConverterTypeLoginHealth.lower(value)
+}
+
+
+/**
  * Result of [`create_vault_unlocked`].
  */
 public struct NewVault {
@@ -4287,6 +4398,108 @@ public func FfiConverterTypeOfferInfo_lift(_ buf: RustBuffer) throws -> OfferInf
 #endif
 @Sendable public func FfiConverterTypeOfferInfo_lower(_ value: OfferInfo) -> RustBuffer {
     return FfiConverterTypeOfferInfo.lower(value)
+}
+
+
+/**
+ * `password_health`'s result: the flagged logins and how many have each
+ * issue (a login can have several).
+ */
+public struct PasswordHealth: Equatable, Hashable {
+    /**
+     * Flagged logins only, in the order the entries were given.
+     */
+    public var logins: [LoginHealth]
+    public var reused: UInt32
+    public var weak: UInt32
+    public var noTotp: UInt32
+    public var old: UInt32
+    public var breached: UInt32
+    /**
+     * Logins looked at (live, not files, with a password).
+     */
+    public var checked: UInt32
+    /**
+     * Flagged for the password itself (breached, reused, weak or old; not
+     * for a missing code alone): the number beside "Password health".
+     */
+    public var atRisk: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Flagged logins only, in the order the entries were given.
+         */logins: [LoginHealth], reused: UInt32, weak: UInt32, noTotp: UInt32, old: UInt32, breached: UInt32, 
+        /**
+         * Logins looked at (live, not files, with a password).
+         */checked: UInt32, 
+        /**
+         * Flagged for the password itself (breached, reused, weak or old; not
+         * for a missing code alone): the number beside "Password health".
+         */atRisk: UInt32) {
+        self.logins = logins
+        self.reused = reused
+        self.weak = weak
+        self.noTotp = noTotp
+        self.old = old
+        self.breached = breached
+        self.checked = checked
+        self.atRisk = atRisk
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PasswordHealth: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePasswordHealth: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PasswordHealth {
+        return
+            try PasswordHealth(
+                logins: FfiConverterSequenceTypeLoginHealth.read(from: &buf), 
+                reused: FfiConverterUInt32.read(from: &buf), 
+                weak: FfiConverterUInt32.read(from: &buf), 
+                noTotp: FfiConverterUInt32.read(from: &buf), 
+                old: FfiConverterUInt32.read(from: &buf), 
+                breached: FfiConverterUInt32.read(from: &buf), 
+                checked: FfiConverterUInt32.read(from: &buf), 
+                atRisk: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PasswordHealth, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeLoginHealth.write(value.logins, into: &buf)
+        FfiConverterUInt32.write(value.reused, into: &buf)
+        FfiConverterUInt32.write(value.weak, into: &buf)
+        FfiConverterUInt32.write(value.noTotp, into: &buf)
+        FfiConverterUInt32.write(value.old, into: &buf)
+        FfiConverterUInt32.write(value.breached, into: &buf)
+        FfiConverterUInt32.write(value.checked, into: &buf)
+        FfiConverterUInt32.write(value.atRisk, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasswordHealth_lift(_ buf: RustBuffer) throws -> PasswordHealth {
+    return try FfiConverterTypePasswordHealth.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePasswordHealth_lower(_ value: PasswordHealth) -> RustBuffer {
+    return FfiConverterTypePasswordHealth.lower(value)
 }
 
 
@@ -6067,6 +6280,31 @@ fileprivate struct FfiConverterSequenceTypeFoundLogin: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeLoginHealth: FfiConverterRustBuffer {
+    typealias SwiftType = [LoginHealth]
+
+    public static func write(_ value: [LoginHealth], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLoginHealth.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LoginHealth] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LoginHealth]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLoginHealth.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypePendingSave: FfiConverterRustBuffer {
     typealias SwiftType = [PendingSave]
 
@@ -6134,6 +6372,32 @@ fileprivate struct FfiConverterDictionaryUInt8Data: FfiConverterRustBuffer {
         for _ in 0..<len {
             let key = try FfiConverterUInt8.read(from: &buf)
             let value = try FfiConverterData.read(from: &buf)
+            dict[key] = value
+        }
+        return dict
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterDictionaryStringString: FfiConverterRustBuffer {
+    public static func write(_ value: [String: String], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for (key, value) in value {
+            FfiConverterString.write(key, into: &buf)
+            FfiConverterString.write(value, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String: String] {
+        let len: Int32 = try readInt(&buf)
+        var dict = [String: String]()
+        dict.reserveCapacity(Int(len))
+        for _ in 0..<len {
+            let key = try FfiConverterString.read(from: &buf)
+            let value = try FfiConverterString.read(from: &buf)
             dict[key] = value
         }
         return dict
@@ -6522,6 +6786,56 @@ public func totpFromSecret(secret: String, issuer: String, account: String)throw
     )
 })
 }
+/**
+ * What the breach check asks Have I Been Pwned for: the first five hex
+ * characters of each distinct password's SHA-1, sorted. Fetch
+ * `https://api.pwnedpasswords.com/range/<prefix>` with `Add-Padding: true`
+ * for each and pass the bodies to `password_health`.
+ */
+public func breachPrefixes(entries: [Entry]) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_breach_prefixes(
+        FfiConverterSequenceTypeEntry.lower(entries),uniffiCallStatus
+    )
+})
+}
+/**
+ * "Change password on site": `https://<host>/`, or `None` without a host.
+ */
+public func changePasswordUrl(host: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_change_password_url(
+        FfiConverterString.lower(host),uniffiCallStatus
+    )
+})
+}
+/**
+ * Days after which an unchanged login counts as old (365).
+ */
+public func healthOldAfterDays() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_health_old_after_days(uniffiCallStatus
+    )
+})
+}
+/**
+ * The health of the unlocked vault's logins at `now` (Unix seconds).
+ * `ranges`: the breach check's replies by prefix (`breach_prefixes`); empty
+ * when the check is off. A missing prefix counts as not breached.
+ */
+public func passwordHealth(entries: [Entry], now: UInt64, ranges: [String: String]) -> PasswordHealth  {
+    return try!  FfiConverterTypePasswordHealth_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_password_health(
+        FfiConverterSequenceTypeEntry.lower(entries),
+        FfiConverterUInt64.lower(now),
+        FfiConverterDictionaryStringString.lower(ranges),uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -6629,6 +6943,18 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_totp_from_secret() != 29866) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_breach_prefixes() != 10004) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_change_password_url() != 22157) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_health_old_after_days() != 22037) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_password_health() != 45878) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh() != 11916) {

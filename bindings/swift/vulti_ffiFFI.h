@@ -915,6 +915,27 @@ RustBuffer uniffi_vulti_ffi_fn_func_totp_code(RustBuffer totp, uint64_t unix_sec
 RustBuffer uniffi_vulti_ffi_fn_func_totp_from_secret(RustBuffer secret, RustBuffer issuer, RustBuffer account, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_BREACH_PREFIXES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_BREACH_PREFIXES
+RustBuffer uniffi_vulti_ffi_fn_func_breach_prefixes(RustBuffer entries, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CHANGE_PASSWORD_URL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CHANGE_PASSWORD_URL
+RustBuffer uniffi_vulti_ffi_fn_func_change_password_url(RustBuffer host, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_HEALTH_OLD_AFTER_DAYS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_HEALTH_OLD_AFTER_DAYS
+uint32_t uniffi_vulti_ffi_fn_func_health_old_after_days(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSWORD_HEALTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSWORD_HEALTH
+RustBuffer uniffi_vulti_ffi_fn_func_password_health(RustBuffer entries, uint64_t now, RustBuffer ranges, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_FFI_VULTI_FFI_RUSTBUFFER_ALLOC
 #define UNIFFI_FFIDEF_FFI_VULTI_FFI_RUSTBUFFER_ALLOC
 RustBuffer ffi_vulti_ffi_rustbuffer_alloc(uint64_t size, RustCallStatus *_Nonnull out_status
@@ -1358,6 +1379,30 @@ uint16_t uniffi_vulti_ffi_checksum_func_totp_code(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_FROM_SECRET
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_FROM_SECRET
 uint16_t uniffi_vulti_ffi_checksum_func_totp_from_secret(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_BREACH_PREFIXES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_BREACH_PREFIXES
+uint16_t uniffi_vulti_ffi_checksum_func_breach_prefixes(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CHANGE_PASSWORD_URL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CHANGE_PASSWORD_URL
+uint16_t uniffi_vulti_ffi_checksum_func_change_password_url(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_HEALTH_OLD_AFTER_DAYS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_HEALTH_OLD_AFTER_DAYS
+uint16_t uniffi_vulti_ffi_checksum_func_health_old_after_days(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_HEALTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_HEALTH
+uint16_t uniffi_vulti_ffi_checksum_func_password_health(void
     
 );
 #endif

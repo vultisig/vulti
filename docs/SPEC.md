@@ -1003,6 +1003,68 @@ still look alike.
 
 **In the apps.** See section 11 for what is built and tested.
 
+### 6.13 Password health and the breach check
+
+Sources: `crates/vulti-core/src/health.rs`; `crates/vulti-ffi/src/health.rs`
+(`password_health`, `breach_prefixes`, `change_password_url`); the apps'
+`HealthModel.swift` / `BreachCheck.swift` and `engine/Health.kt`. Tests:
+`health::tests`, the Apple harness (`HealthTest.swift`), the Android engine
+test (`healthTest`).
+
+**What it is.** A report over the unlocked entries, computed each time the
+contents change and never stored or synced: which logins are **reused**
+(same password on another login), **weak**, **old** (the entry unchanged
+for over a year) or **breached**, and which have **no one-time code**. Only
+live logins with a password count (not files, notes or a code saved alone).
+It runs only on an unlocked device, in the app; the quick tier, Get, Fill,
+Save and the AutoFill extensions never compute or see it. The decoy vault
+computes it the same way on what it holds.
+
+**Weak.** Guessing it, if a site's password list leaks, takes under a year
+where the site stored it properly (10^5 guesses a second, the generator's
+own measure, `genpass.rs` and docs/APP-UI.md "Generate password"). A password in the generator's shape is
+measured exactly as the generator measures it (default: about 11 years, so
+not weak; three bare words: about 12 hours, weak). Any other password is
+measured by the cheapest way to build it from what attackers try first:
+BIP-39 and common-password words (capitalised or with digits for letters),
+years, runs, sequences and keyboard rows, then single characters. A year is
+longer than a leak usually goes unnoticed, so a password that holds out
+that long is still unguessed when the site asks for a change.
+
+**Old.** Unchanged for 365 days (`updated_at`, so any edit counts as a
+change). Regular rotation is no longer advised (NIST SP 800-63B), so this is
+a nudge; a year is long enough that a leak from back then may have surfaced.
+An import gives its logins the import's time.
+
+**The breach check** (Have I Been Pwned's k-anonymity range API). Off by
+default; a switch in Settings, per device. When on, for each distinct
+password the device sends `GET https://api.pwnedpasswords.com/range/<P>`
+where `P` is the first 5 hex characters (20 bits) of the password's SHA-1,
+with the header `Add-Padding: true`. The reply lists every known suffix
+under that prefix (several hundred, padded with fake zero-count lines to a
+similar size); the core compares the remaining 35 characters locally. So:
+
+- Neither the password nor its full hash leaves the device. A prefix is
+  shared by about a million possible SHA-1 values and, in the list, by
+  several hundred leaked passwords, so it does not say which one.
+- What the service (and the CDN in front of it) does learn: that this IP
+  address uses Vulti's check, when (every unlock while the switch is on),
+  and the set of prefixes, one per distinct password, so roughly how many
+  distinct passwords the vault holds. Padding hides from someone watching
+  the connection which replies contained a match; TLS hides the prefixes.
+- An unsalted SHA-1 prefix narrows an offline guess at that password by 20
+  bits for whoever holds the prefix. That is why the check is opt-in.
+- Requests carry no cookies, no cache and no identifier beyond the
+  connection. Failures are quiet: that prefix counts as not breached and is
+  asked again at the next change. The replies live in memory and are
+  dropped at lock and when the switch is turned off.
+- It never runs while locked, nor from Get, the quick store or AutoFill:
+  the quick tier stays blind (6.7).
+
+**Change password on site** opens `https://<the entry's host>/` in the
+browser; the user edits the entry afterwards as usual. A host with anything
+but letters, digits, dots, hyphens, colons and brackets gets no button.
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.
