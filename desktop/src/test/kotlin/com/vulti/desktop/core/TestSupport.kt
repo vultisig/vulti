@@ -91,6 +91,15 @@ class MemoryStore : DeviceStore {
     private var membership: ByteArray? = null
     @Synchronized override fun loadMembership() = membership
     @Synchronized override fun saveMembership(bytes: ByteArray?) { membership = bytes }
+    private var shared: ByteArray? = null
+    private var sharedQuick: ByteArray? = null
+    private var pkg: ByteArray? = null
+    @Synchronized override fun loadShared() = shared
+    @Synchronized override fun saveShared(vault: ByteArray?) { shared = vault }
+    @Synchronized override fun loadSharedQuick() = sharedQuick
+    @Synchronized override fun saveSharedQuick(bytes: ByteArray?) { sharedQuick = bytes }
+    @Synchronized override fun loadPackage() = pkg
+    @Synchronized override fun savePackage(bytes: ByteArray?) { pkg = bytes }
     @Synchronized override fun inbox(): Map<String, ByteArray> = items.toMap()
     @Synchronized override fun addInbox(item: ByteArray) { items["item${next++}"] = item }
     @Synchronized override fun removeInbox(id: String) { items.remove(id) }

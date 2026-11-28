@@ -418,10 +418,10 @@ class DesktopLoopbackTest {
         assertTrue(d.state.members.isEmpty())
         d.model.back()
 
-        // A phone with its own vault is refused before it reaches the owner.
+        // One of the vault's own phones is refused: its own vault is not shared with it.
         d.model.openSettings()
         val ownQr = showCode(d)
-        assertEquals("own vault", (a.joinShare(ownQr).next() as Outcome.Failed).reason)
+        assertEquals(Outcome.NotShared, a.joinShare(ownQr).next())
         d.model.done()
 
         // Don't: nothing is shared, nobody is added.
@@ -689,7 +689,7 @@ class DesktopLoopbackTest {
         other.model.saveLocked("other-new.example", "o", "o-pw")
         other.screen<Screen.Home>("saved") { it.note == "Saved. Scan Phone A's code to send it." }
 
-        // A computer with its own vault is refused before anything starts.
+        // A computer of the same vault is refused: its own vault is not shared with it.
         a.qrs.clear()
         val again = a.hostShare()
         d.model.lock()
@@ -697,9 +697,8 @@ class DesktopLoopbackTest {
         d.model.startScan()
         d.screen<Screen.Scan>("scan")
         d.model.scanned(a.qrs.next())
-        assertEquals(OWN_VAULT, d.screen<Screen.Result>("own vault") { !it.ok }.title)
-        a.engine.cancel()
-        again.next()
+        assertEquals("Not shared", d.screen<Screen.Result>("own vault") { !it.ok }.title)
+        assertEquals(Outcome.Failed("own vault"), again.next())
 
         // Leave: the shared logins go.
         other.model.leaveSharing()

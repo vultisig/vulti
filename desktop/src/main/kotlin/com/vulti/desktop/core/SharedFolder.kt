@@ -344,28 +344,29 @@ class FolderMember(val folder: SharedFolder, private val vaults: Vaults, private
     /** SHA-256 of the package last opened, so the next Get opens it again only when it changed. */
     @Volatile private var opened: String? = null
 
-    /** At launch and when the app comes to the front: the card while the account has no vault of its own; removed once it has. */
+    /** At launch and when the app comes to the front: the card, so an owner on this computer can share with the account (it may have a vault of its own too). */
     fun publishCard(name: String, key: ByteArray) {
         try {
-            if (vaults.hasOwnVault()) folder.removeCard() else folder.writeCard(name, key)
+            folder.writeCard(name, key)
         } catch (e: Exception) {
             log.warning("share: card: ${e::class.java.simpleName}")
         }
     }
 
-    /** What may be offered: only while not a member and with no vault of its own. */
-    fun offers(): List<SharedFolder.Offer> = if (vaults.isMember() || vaults.hasMain()) emptyList() else folder.offers()
+    /** What may be offered: only while not a member. A vault of its own stays beside what is shared. */
+    fun offers(): List<SharedFolder.Offer> = if (vaults.isMember()) emptyList() else folder.offers()
 
     /**
      * Use, inside the approval: open the package, accept it, pin the file's
      * owner. Returns the owner's name as the package says ("Shared by").
      */
     fun use(offer: SharedFolder.Offer, ownKey: ByteArray): String {
-        if (vaults.isMember() || vaults.hasMain()) throw ProtocolException("own vault")
+        if (vaults.isMember()) throw ProtocolException("already a member")
         val sealed = folder.packageFrom(offer.mark, offer.owner) ?: throw ProtocolException("removed")
         val pkg = quick.openShare(ownKey, sealed)
         if (vaultMark(pkg.vault) != offer.mark) throw ProtocolException("bad package")
-        vaults.acceptShare(pkg, quick.buildShared(pkg.logins), ownKey, offer.owner)
+        if (vaults.mainVault()?.contentEquals(pkg.vault) == true) throw ProtocolException("own vault")
+        vaults.acceptShare(pkg, sealed, quick.buildShared(pkg.logins), ownKey, offer.owner)
         opened = sha(sealed)
         seen(offer.mark, pkg.seq.toLong())
         return pkg.from
@@ -404,7 +405,7 @@ class FolderMember(val folder: SharedFolder, private val vaults: Vaults, private
         val pkg = quick.openShare(m.key, sealed)
         // Another vault's, another member's, or not newer: keep what it has.
         if (vaultMark(pkg.vault) == m.mark && pkg.member == m.member && pkg.seq.toLong() > m.seq) {
-            vaults.acceptShare(pkg, quick.buildShared(pkg.logins), m.key, owner)
+            vaults.acceptShare(pkg, sealed, quick.buildShared(pkg.logins), m.key, owner)
             seen(m.mark, pkg.seq.toLong())
         }
         opened = hash
