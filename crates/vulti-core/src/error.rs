@@ -50,6 +50,8 @@ pub enum Error {
     BackupVersion,
     #[error("this backup is from another vault, or it was changed")]
     OtherVault,
+    #[error("the passphrase is too short")]
+    BadPassphrase,
     #[error("device key operation failed: {0}")]
     DeviceKey(String),
 }

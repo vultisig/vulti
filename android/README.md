@@ -20,7 +20,8 @@ imports, tested on the desktop JVM:
 | File | What |
 |---|---|
 | `Wire.kt`, `Json.kt` | frames, base64, `Channel` (sealed send + reader thread), `HubFinder` / `Advertiser` interfaces |
-| `Engine.kt` | `readScan` (QR to offer, vault name, purpose), setup (guest; also saves the decoy vault the Mac sends), unlock as guest (`join`) and host (`host`) of whatever the name found (`Located`); both end unlocked. Rename vault (`rename`) as guest of the Mac; Add device as host (`hostAddDevice`), as the other device that has the vault (`survive`) and as the new device (`addAsNewPhone`); the phones' `share` session as owner (`hostShare`) and member (`joinShare`) |
+| `Engine.kt` | `readScan` (QR to offer, vault name, purpose), setup (guest; also saves the decoy vault the Mac sends), unlock as guest (`join`) and host (`host`) of whatever the name found (`Located`); both end unlocked. Rename vault (`rename`) as guest of the Mac; Add device as host (`hostAddDevice`), as the other device that has the vault (`survive`) and as the new device (`addAsNewPhone`); the phones' `share` session as owner (`hostShare`) and member (`joinShare`); Export emergency key as host (`exportEmergencyKey`) and as one of the other devices (`emergency_request` in `join`); Add device with the emergency key (`addDeviceWithKey`, and `"emergency": true` on the new device) |
+| `Emergency.kt` | the emergency key without the network: `isKey`, `open` (wrong passphrase), `recover` (this device's share and the key's, unlocked here alone, no link) |
 | `Link.kt` | the open link: `summary` / `delta` / `changed`, `ping`, 50 s loss, `bye`; `blob_want` / `blob` / `blob_none` (one 262144-byte piece per loop turn) |
 | `VaultSession.kt` | the unlocked vault: add / edit / delete / resolve, items (`addItem`, `editItem`), files (add, edit, open, missing blobs, `goneBlobs` deleted after every reconcile), reconcile, `changed` detection; in the real vault also the decoy: `keepDecoy` after every reconcile, `setInDecoy`; sharing: the shared state (`setShared`, `setShareAll`, members), taking in a member's saves, the sealed package |
 | `Quick.kt` | quick tier of the main vault: Get, locked Add (into the inbox), rebuild policy; site-field parsing; a member's package opened and its quick store built under the scan's one approval |
@@ -111,6 +112,19 @@ with "Could not add the device" and nothing is saved; for real, the two
 phones replace the lost Mac, the new device takes id 1, all three hold the
 new roster and shares at the next epoch with the same vault key, the
 replacement unlocks with a phone and gets the entries, and the old Mac can
+no longer unlock.
+For the emergency key (`docs/APP-PROTOCOL.md` "The emergency key"), on three
+phones: a key that cannot be sealed (passphrase too short) fails on all three
+before anything is saved; an export hosted by a phone gives a 172-character
+`VULTIK1` key and moves every share (vault and decoy slot) to the next epoch
+with the same vault key; the key, its passphrase and either other phone open
+the vault with its entries; a wrong passphrase fails, and the key alone does
+not open the vault; an export from the decoy vault runs the same steps on all
+three, saves nothing, and gives a key of the same length that opens with its
+passphrase but opens no vault, while the real key still works; a second
+export makes the first key stale on every phone; Add device with the key
+(no first code) gives the new device the lower free id, it unlocks with the
+survivor and gets the entries, the key is spent, and the replaced phone can
 no longer unlock.
 
 For sharing (`docs/APP-PROTOCOL.md` "Sharing"), with the test Mac written from

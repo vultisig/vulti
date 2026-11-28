@@ -173,6 +173,17 @@ class MainActivity : FragmentActivity(), Ui {
         pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)); true
     } catch (e: ActivityNotFoundException) { false }
 
+    /** The emergency key's Save image: a PNG in the cache, offered through the share sheet (deleted when its screen goes). */
+    override fun shareImage(png: ByteArray): Boolean = try {
+        val dir = java.io.File(cacheDir, "share").apply { mkdirs() }
+        val f = java.io.File(dir, "emergency-key.png").apply { writeBytes(png) }
+        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.share", f)
+        val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(Intent.createChooser(send, null))
+        true
+    } catch (e: Exception) { false }
+
     override fun exportFile(name: String, mime: String): Boolean {
         exportMime = mime
         return try { createDocument.launch(name); true } catch (e: ActivityNotFoundException) { false }
@@ -221,6 +232,8 @@ class MainActivity : FragmentActivity(), Ui {
             exportNote = controller.exportNote,
             exportBusy = controller.exportBusy,
             csvSaved = controller.savedCsv != null,
+            openedWithKey = controller.openedWithKey,
+            minPassphrase = controller.minPassphrase,
         )
     }
 
@@ -236,7 +249,8 @@ class MainActivity : FragmentActivity(), Ui {
         // (the lists of logins, in the vault and in Settings, are).
         val secret = s is Screen.Home || s is Screen.AddLocked || s is Screen.Detail || s is Screen.Edit ||
             s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview || s == Screen.Camera ||
-            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.Health || (s is Screen.Busy && s.hint != null)
+            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.Health || (s is Screen.Busy && s.hint != null) ||
+            s == Screen.ExportKey || s is Screen.EmergencyKeyCode || s is Screen.OpenKey
         if (secret && !BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (s == Screen.SettingsPage && keyStorageLabel == null) {
@@ -363,6 +377,11 @@ class MainActivity : FragmentActivity(), Ui {
         override fun restoreBackup() = c.restoreBackup()
         override fun exportCsv() = c.exportCsv()
         override fun doneWithCsv(delete: Boolean) = c.doneWithCsv(delete)
+        override fun openExportKey() = c.openExportKey()
+        override fun exportKey(passphrase: String, repeat: String, error: (String) -> Unit) = c.exportKey(passphrase, repeat, error)
+        override fun openWithKey(text: String, passphrase: String, vaultName: String, error: (String) -> Unit) =
+            c.openWithKey(text, passphrase, vaultName, error)
+        override fun saveKeyImage() = c.saveKeyImage()
         override fun copy(text: String, secret: Boolean) = Clip.copy(this@MainActivity, text, secret)
         override fun openHealth() = c.openHealth()
         override fun setBreachCheck(on: Boolean) { c.breachCheck = on; render() }

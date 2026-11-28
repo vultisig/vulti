@@ -166,6 +166,10 @@ struct RootView: View {
                 Primary("Done") { model.done() }
             }
             .padding()
+        case .emergencyKey(let qr):
+            EmergencyKeyScreen(qr: qr) { model.done() }
+        case .emergencyOpen(let text):
+            EmergencyOpenView(model: model, text: text)
         case .locked:
             LockedHome(model: model)
         case .unlocked:
@@ -228,6 +232,8 @@ extension AppModel.Screen {
         case .finished: "finished"
         case .sharing: "sharing"
         case .shareAsk: "shareask"
+        case .emergencyKey: "emergencykey"
+        case .emergencyOpen: "emergencyopen"
         case .locked: "locked"
         case .unlocked: "unlocked"
         }

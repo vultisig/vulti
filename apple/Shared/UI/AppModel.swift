@@ -94,6 +94,10 @@ final class AppModel: ObservableObject {
         case sharing(qr: String)
         /// Owner: a phone that is not a member scanned: "Share with <name>?".
         case shareAsk(name: String)
+        /// The emergency key just made (EmergencyModel.swift).
+        case emergencyKey(qr: String)
+        /// A scanned emergency key: its passphrase and the vault name.
+        case emergencyOpen(text: String)
         case locked
         case unlocked
     }
@@ -153,6 +157,10 @@ final class AppModel: ObservableObject {
     var offersPutOff: Set<String> = []
     /// Password health of the unlocked vault (HealthViews.swift). Never stored.
     lazy var health = HealthModel(model: self)
+    /// Opened with the emergency key: its share, in memory until lock
+    /// (EmergencyModel.swift).
+    var emergencyShare: KeyShare?
+    @Published var openedWithEmergency = false
     @Published var autoLockMinutes: Int {
         didSet { UserDefaults.standard.set(autoLockMinutes, forKey: "autoLockMinutes") }
     }
@@ -229,7 +237,7 @@ final class AppModel: ObservableObject {
     /// One user check, then what `name` opens here: the vault with that
     /// name, or the decoy vault for any other name, or nothing on a device
     /// with no vault.
-    private func open(_ name: String, reason: String) async throws -> (AuthGrant, VaultStore.Found) {
+    func open(_ name: String, reason: String) async throws -> (AuthGrant, VaultStore.Found) {
         guard let key = quickKey else { throw StorageError(message: "No device key") }
         let grant = try await auth.authenticate(reason: reason)
         let store = self.store
@@ -368,6 +376,10 @@ final class AppModel: ObservableObject {
     func scanned(_ text: String) {
         guard screen == .scanning, let identity else { return }
         let id = begin()
+        if isEmergencyKey(text: text) {
+            screen = .emergencyOpen(text: text)
+            return
+        }
         // A share QR carries no vault name: `splitQr` fails on it.
         if (try? splitQr(text: text)) == nil, let info = try? readOffer(qr: text), info.purpose == .share {
             scannedShare(text, id)
@@ -514,7 +526,9 @@ final class AppModel: ObservableObject {
             Task { @MainActor in
                 self.show(.working(title: "Adding a device", hint: "Now scan \(host) with the new device", done: false), id)
             }
-        }, name: platform.deviceName, progress: joinHook(id)))
+        }, name: platform.deviceName, progress: joinHook(id)), emergency: EmergencyGuest.Hooks(store: store, making: { _ in
+            Task { @MainActor in self.show(.working(title: "Making an emergency key", hint: nil, done: false), id) }
+        }))
         switch answer {
         case .unlocked(let outcome):
             try await enterUnlocked(stored, outcome.unlocked, outcome: outcome, grant: grant, id)
@@ -526,10 +540,14 @@ final class AppModel: ObservableObject {
             grant.invalidate()
             if id == flow { task = nil }
             show(.finished(title: "Device added", hint: "Your lost device can no longer unlock the vault"), id)
+        case .emergencyMade:
+            grant.invalidate()
+            if id == flow { task = nil }
+            show(.finished(title: "Emergency key made", hint: ""), id)
         }
     }
 
-    private func enterUnlocked(_ stored: StoredVault, _ unlocked: UnlockedVault, outcome: UnlockOutcome?,
+    func enterUnlocked(_ stored: StoredVault, _ unlocked: UnlockedVault, outcome: UnlockOutcome?,
                                grant: AuthGrant?, _ id: Int) async throws {
         let store = self.store
         // Only the main vault feeds the quick store, and takes the saves
@@ -603,6 +621,8 @@ final class AppModel: ObservableObject {
         linkedTo = nil
         lastSync = nil
         cancelDraft()
+        emergencyShare = nil
+        openedWithEmergency = false
         screen = resting
     }
 
@@ -633,7 +653,7 @@ final class AppModel: ObservableObject {
         if device != nil { lock() }
         switch screen {
         case .scanning, .hosting, .approve, .working, .setupQR, .showQR, .failed, .finished, .vaultName, .noSuchVault,
-             .sharing, .shareAsk: done()
+             .sharing, .shareAsk, .emergencyOpen: done()
         default: break
         }
     }
@@ -1058,6 +1078,7 @@ final class AppModel: ObservableObject {
     /// a lost one: the other device that still has the vault scans, then
     /// the new device. This device locks when it is done.
     func addDevice() {
+        if emergencyShare != nil { addDeviceWithEmergencyKey(); return }
         guard let identity, let stored, device != nil else { return }
         let id = begin()
         let store = self.store

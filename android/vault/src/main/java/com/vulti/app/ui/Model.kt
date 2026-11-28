@@ -84,6 +84,10 @@ data class UiState(
     val exportBusy: Boolean = false,
     /** A CSV was just saved: ask whether to delete it. */
     val csvSaved: Boolean = false,
+    /** Opened with the emergency key: the list's line "Opened with your emergency key" with Add device. No link. */
+    val openedWithKey: Boolean = false,
+    /** Export emergency key: Export is enabled from this many characters. */
+    val minPassphrase: Int = 8,
     /** A dialog or menu to show open from the start ("delete", "delete-vault", "sort", "filter", "add", "row": the first row's menu, "remove-member": the first member's, "leave"); demo screens only. */
     val openDialog: String? = null,
 )
@@ -169,6 +173,14 @@ interface Actions {
     fun exportCsv() {}
     /** After a CSV export: Delete CSV (true) or Keep. */
     fun doneWithCsv(delete: Boolean) {}
+    /** Settings, Export emergency key: the passphrase form. */
+    fun openExportKey() {}
+    /** The form's Export: biometrics, then the codes for the two other devices. */
+    fun exportKey(passphrase: String, repeat: String, error: (String) -> Unit) {}
+    /** Open on the "Emergency key" screen: the scanned key [text], its passphrase and the vault name. */
+    fun openWithKey(text: String, passphrase: String, vaultName: String, error: (String) -> Unit) {}
+    /** Save image on the emergency key screen: the share sheet. */
+    fun saveKeyImage() {}
     fun copy(text: String, secret: Boolean)
     /** The list's "Password health". */
     fun openHealth() {}

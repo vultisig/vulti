@@ -955,6 +955,110 @@ pub fn reshare_finalize(
     Ok(Arc::new(KeyShare(share)))
 }
 
+// ------------------------------------------------------------ emergency key
+
+/// The id of the emergency key's share (docs/SPEC.md 6.13): 4.
+#[uniffi::export]
+pub fn emergency_device_id() -> u8 {
+    vulti_core::emergency::EMERGENCY_ID
+}
+
+/// The shortest emergency-key passphrase, in characters after trimming.
+#[uniffi::export]
+pub fn min_passphrase_length() -> u32 {
+    vulti_core::emergency::MIN_PASSPHRASE as u32
+}
+
+/// Export emergency key: like `reshare_finalize`, but the new set is the
+/// three devices and the emergency key (ids 1, 2, 3 and 4). Every device of
+/// the export calls it for its own id; the host also calls it for id 4,
+/// whose share it then passes to `seal_emergency_key`.
+#[uniffi::export]
+pub fn emergency_finalize(
+    device_id: u8,
+    old_public_shares: Vec<u8>,
+    participants: Vec<u8>,
+    dealings: Vec<Vec<u8>>,
+    shares_for_me: HashMap<u8, Vec<u8>>,
+) -> Result<Arc<KeyShare>> {
+    let share = sharing::reshare_finalize(
+        device_id,
+        &from_blob::<PublicShares>(&old_public_shares)?,
+        &participants,
+        THRESHOLD,
+        &vulti_core::emergency::EXPORT_MEMBERS,
+        &parse_all::<Dealing>(&dealings)?,
+        &parse_shares(shares_for_me)?,
+    )?;
+    Ok(Arc::new(KeyShare(share)))
+}
+
+fn passphrase_ok(passphrase: &str, vault_name: &str) -> Result<()> {
+    if passphrase.trim().chars().count() < vulti_core::emergency::MIN_PASSPHRASE {
+        return Err(VultiError::Other { reason: "passphrase too short".into() });
+    }
+    // The QR can be attacked offline; it must never be a way to test names.
+    let same = vulti_core::vaults::normalize_vault_name(passphrase).ok()
+        == vulti_core::vaults::normalize_vault_name(vault_name).ok();
+    if same {
+        return Err(VultiError::Other { reason: "passphrase is the vault name".into() });
+    }
+    Ok(())
+}
+
+/// The QR text of the emergency share (id 4) under `passphrase`. Refuses a
+/// passphrase shorter than `min_passphrase_length()` or equal to the
+/// vault's name.
+#[uniffi::export]
+pub fn seal_emergency_key(share: &KeyShare, passphrase: String, vault_name: String) -> Result<String> {
+    passphrase_ok(&passphrase, &vault_name)?;
+    Ok(vulti_core::emergency::seal_emergency_key(&share.0, &passphrase, &mut OsRng)?)
+}
+
+/// What Export emergency key shows in the decoy vault: the same kind of
+/// text, under the same rules, holding a share of nothing. `epoch` is the
+/// epoch a real export would have given (the current one + 1).
+#[uniffi::export]
+pub fn decoy_emergency_key(epoch: u32, passphrase: String, vault_name: String) -> Result<String> {
+    passphrase_ok(&passphrase, &vault_name)?;
+    Ok(vulti_core::emergency::decoy_emergency_key(epoch, &passphrase, &mut OsRng)?)
+}
+
+/// Whether scanned text is an emergency key.
+#[uniffi::export]
+pub fn is_emergency_key(text: String) -> bool {
+    vulti_core::emergency::is_emergency_key(&text)
+}
+
+/// A scanned emergency key, opened with its passphrase.
+#[derive(uniffi::Object)]
+pub struct EmergencyKey(vulti_core::emergency::OpenedKey);
+
+#[uniffi::export]
+impl EmergencyKey {
+    /// `Malformed` if `text` is not an emergency key; `Other` ("wrong
+    /// passphrase") if the passphrase does not open it.
+    #[uniffi::constructor]
+    pub fn open(text: String, passphrase: String) -> Result<Arc<Self>> {
+        match vulti_core::emergency::open_emergency_key(&text, &passphrase) {
+            Ok(k) => Ok(Arc::new(Self(k))),
+            Err(vulti_core::Error::Decrypt) => Err(VultiError::Other { reason: "wrong passphrase".into() }),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn epoch(&self) -> u32 {
+        self.0.epoch
+    }
+
+    /// The emergency share, as a `KeyShare` of the vault `own` belongs to.
+    /// `StaleShare` if the key was replaced (a later export, Add device) or
+    /// is another vault's.
+    pub fn share_for(&self, own: &KeyShare) -> Result<Arc<KeyShare>> {
+        Ok(Arc::new(KeyShare(self.0.share_for(&own.0)?)))
+    }
+}
+
 // ---------------------------------------------------------------- full tier
 
 /// Public vault material. Not secret; store and sync it freely.

@@ -1690,6 +1690,9 @@ do {
     }
 }
 
+// The emergency key, with its own three devices (EmergencyTest.swift).
+try await EmergencyTest.run()
+
 print("-- Get rate limit")
 do {
     // GetThrottle.swift: 5 misses then one every 10 minutes; 30 finds then

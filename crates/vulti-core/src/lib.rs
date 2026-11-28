@@ -12,6 +12,7 @@
 //! * [`blob`] — files: encrypted blobs named by their hash.
 //! * [`backup`] — encrypted backups of a whole vault; [`csv`] — plain export.
 //! * [`vaults`] — blind vault slots: several vaults on one device, none listed.
+//! * [`emergency`] — the emergency key: a fourth share, kept offline.
 //! * [`share`] — sharing chosen logins with other people's devices.
 //! * [`health`] — password health: reused, weak, old, no code, breached.
 //! * [`seal`] — the public-key sealing primitive the tiers build on.
@@ -21,6 +22,7 @@
 pub mod backup;
 pub mod blob;
 pub mod csv;
+pub mod emergency;
 pub mod error;
 pub mod genpass;
 mod group;
