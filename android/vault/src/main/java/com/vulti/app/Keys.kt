@@ -165,6 +165,16 @@ object QuickKey : DeviceKeyProvider {
     /** Create the key now (needs a secure lock screen), so its level can be shown. */
     fun ensure() { privateKey() }
 
+    /**
+     * The public half as X9.63 (65 bytes), from the keystore's certificate:
+     * no user authentication. What a share package is sealed to (APP-PROTOCOL.md "Sharing").
+     */
+    fun publicKey(): ByteArray {
+        privateKey()
+        val cert = keyStore().getCertificate(QUICK_ALIAS) ?: throw VultiException.DeviceKey("no quick key")
+        return toX963(cert.publicKey as ECPublicKey)
+    }
+
     override fun ecdh(peerPublicKey: ByteArray): ByteArray {
         try {
             return KeyAgreement.getInstance("ECDH", KEYSTORE).run {

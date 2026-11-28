@@ -20,13 +20,13 @@ imports, tested on the desktop JVM:
 | File | What |
 |---|---|
 | `Wire.kt`, `Json.kt` | frames, base64, `Channel` (sealed send + reader thread), `HubFinder` / `Advertiser` interfaces |
-| `Engine.kt` | `readScan` (QR to offer, vault name, purpose), setup (guest; also saves the decoy vault the Mac sends), unlock as guest (`join`) and host (`host`) of whatever the name found (`Located`); both end unlocked. Rename vault (`rename`) as guest of the Mac; Add device as host (`hostAddDevice`), as the other device that has the vault (`survive`) and as the new device (`addAsNewPhone`) |
+| `Engine.kt` | `readScan` (QR to offer, vault name, purpose), setup (guest; also saves the decoy vault the Mac sends), unlock as guest (`join`) and host (`host`) of whatever the name found (`Located`); both end unlocked. Rename vault (`rename`) as guest of the Mac; Add device as host (`hostAddDevice`), as the other device that has the vault (`survive`) and as the new device (`addAsNewPhone`); the phones' `share` session as owner (`hostShare`) and member (`joinShare`) |
 | `Link.kt` | the open link: `summary` / `delta` / `changed`, `ping`, 50 s loss, `bye`; `blob_want` / `blob` / `blob_none` (one 262144-byte piece per loop turn) |
-| `VaultSession.kt` | the unlocked vault: add / edit / delete / resolve, files (add, edit, open, missing blobs, `goneBlobs` deleted after every reconcile), reconcile, `changed` detection; in the real vault also the decoy: `keepDecoy` after every reconcile, `setInDecoy` |
-| `Quick.kt` | quick tier of the main vault: Get, locked Add (into the inbox), rebuild policy; site-field parsing |
+| `VaultSession.kt` | the unlocked vault: add / edit / delete / resolve, files (add, edit, open, missing blobs, `goneBlobs` deleted after every reconcile), reconcile, `changed` detection; in the real vault also the decoy: `keepDecoy` after every reconcile, `setInDecoy`; sharing: the shared state (`setShared`, `setShareAll`, members), taking in a member's saves, the sealed package |
+| `Quick.kt` | quick tier of the main vault: Get, locked Add (into the inbox), rebuild policy; site-field parsing; a member's package opened and its quick store built under the scan's one approval |
 | `ListModel.kt` | list search, sort, the All / Logins / Files filter and the decoy pill's filter, a file's row text ("PDF · 1.2 MB"), which files Open can show, pending-save banner |
 | `AutofillPolicy.kt` | which site an autofill request is for |
-| `Store.kt` | what is persisted: `Slot` (one vault's sealed blob, found by name), `Located` (what a name finds: the vault, or else the decoy vault), `Vaults` (`locate`, fillers, main vault, inbox, delete, migration), `BlobStore` (files by blob id, checked with `isFileBlobId`), `DeviceStore` (the files) |
+| `Store.kt` | what is persisted: `Slot` (one vault's sealed blob, found by name), `Located` (what a name finds: the vault, or else the decoy vault), `Vaults` (`locate`, fillers, main vault, inbox, delete, migration, membership: accept, leave, saves to send), `BlobStore` (files by blob id, checked with `isFileBlobId`), `DeviceStore` (the files) |
 
 `vault/src/main/java/com/vulti/app/` is the Android side: `ui/` (every
 screen in Jetpack Compose with Material 3: `Screens.kt`, plus `Model.kt` for
@@ -102,6 +102,23 @@ phones replace the lost Mac, the new device takes id 1, all three hold the
 new roster and shares at the next epoch with the same vault key, the
 replacement unlocks with a phone and gets the entries, and the old Mac can
 no longer unlock.
+
+For sharing (`docs/APP-PROTOCOL.md` "Sharing"), with the test Mac written from
+the document as host and as guest, and a member phone written from the
+document: Share / Stop sharing and Share all, files refused; a new phone asked
+about and added, Don't refused with `share_denied`, a known member answered with
+no question, a removed one sent `share_removed` and left; the membership's
+fields; a member's Get finds only what is shared, its Add is a locked save
+delivered on the next scan (a new login becomes an entry that is shared, a
+change a pending save), at most 256 saves at a time and none over 65536 bytes;
+a package opens only with the member's own device key, an older `seq` is
+ignored; the owner answering after the guest's approval window still
+shares, and a lapsed approval is asked again; a real member scanning the owner
+in its decoy vault (or a decoy member the real vault) is denied by the vault
+mark and keeps its membership, quick store and inbox, then updates normally
+from the right vault; a phone with its own vault cannot join, a member cannot set up and
+reaches only its own owner; and the decoy vault's sharing never touches the
+real vault's.
 For the decoy vault it checks: after setup both phones hold the decoy vault the
 Mac sent, in the decoy slot; a wrong name unlocks it on host and guest (also as
 guest of the Mac) with the QR carrying the name as typed, and the right name
@@ -129,6 +146,7 @@ Everything is under `noBackupFilesDir/vulti` (`FileStore`), laid out as
 | `main.vault` | the main vault's public `Vault.toBytes()`; absent when the phone has no main vault |
 | `quick.bin` | the main vault's quick store |
 | `inbox/<random>` | locked saves: 8 bytes of SHA-256(`Vault.toBytes()`), then the sealed entry |
+| `member.json` | a member's membership (`Membership`, the JSON of `docs/APP-PROTOCOL.md` "Sharing"), beside the main vault's files and never in a slot; absent when the phone is not a member. A member's `main.vault` is the owner's published vault |
 | `blobs/<blob id>` | the encrypted files of every vault on the phone (`sealFile`), named by blob id; a name that fails `isFileBlobId` is never used as a path. Deleted when a reconcile lists the id in `goneBlobs`, and with Delete vault (that vault's last `blobs` list) |
 
 A decrypted file is never written to storage by Vulti: Open decodes an image
@@ -255,6 +273,35 @@ The lost device's old share no longer combines with the new ones, and its
 identity key is no longer in the roster. Neither outcome's text (which is
 logged) holds the vault's name.
 
+## Sharing
+
+`docs/APP-PROTOCOL.md` "Sharing", `docs/APP-UI.md` "Sharing".
+
+- **Owner** (unlocked, real or decoy vault, each on its own state): the pill
+  `<name>` | `shared` | `decoy`, a "shared" label on rows, Share / Stop
+  sharing in a login's long-press menu and the "Shared" switch on its detail
+  (disabled while Share all logins is on; files offer neither), and Settings,
+  Sharing: Share all logins, Shared with (Phone / Mac account, Remove), Share
+  with a phone. Share with a phone runs `Engine.hostShare` with its own
+  listener: the share QR, then "Share with <name>?" (Share / Don't) for a new
+  phone, then "Shared with <name>". It needs no approval.
+- **Member** (locked): Scan of a share QR. A phone with its own vault gets
+  "This phone has its own vault" with no prompt. Otherwise it connects, and
+  when the package arrives (`EngineListener.onShareApproval`, so the owner's
+  answer can take its time) one BiometricPrompt ("Get shared logins?") covers
+  opening the package (one key operation) and rebuilding the quick store
+  (inside the 14 s window); a lapsed approval is asked for again. Then
+  "Shared by <name>" or "Updated". `share_hello` carries the membership's
+  vault mark: an owner whose unlocked vault has another mark (its decoy, say)
+  answers `share_denied`, and the member keeps everything ("Not shared").
+  The owner waits up to 120 s for `share_done`. Saves waiting in the inbox go with each scan and are removed
+  when the package arrives. Get, Fill and Add then work as with any main vault;
+  Add says "Saved. Scan <name>'s code to send it." The locked home shows
+  "Shared by <name>" with Leave. A member cannot set up a vault ("Already set
+  up") until it leaves.
+- The share QR names no vault and holds no secret, so its screen and "Share
+  with <name>?" are not `FLAG_SECURE`; the vault list, details and Settings are.
+
 ## Install and launch
 
 ```sh
@@ -298,6 +345,8 @@ Screens (`--es demo <name>`):
 | Entry | `detail`, `detail-long`, `detail-note`, `detail-delete`, `detail-gone`, `add`, `edit`, `save-from-browser` |
 | Files | `list-files` (logins and files, filter shown), `list-filter` (filter menu open), `list-only-files`, `list-search-file`, `add-menu` (+ offers Login and File), `list-empty-menu`, `add-file`, `add-file-toolarge`, `file` (On this device), `file-missing` (Not on this device yet), `file-nopreview`, `file-delete`, `edit-file`, `preview-image`, `preview-text`, `preview-pdf` |
 | Decoy | `list` and the other list screens show the pill and the "decoy" labels, `list-decoy` (the pill on decoy), `list-decoy-search`, `list-decoy-none`, `list-row-menu` (the long-press menu: Add to decoy), `detail-decoy` (the switch on), `detail` (off). The decoy vault has no screens of its own: it looks the same |
+| Sharing, owner | `list` shows the "shared" labels, `list-shared` (the pill on shared), `list-shared-none`, `list-shared-all`, `list-row-menu` (also Share / Stop sharing), `detail-shared` (the switch on), `detail-shared-all` (on and disabled), `settings-sharing` (a phone and a Mac account), `settings-sharing-none`, `settings-remove-member`, `share-code`, `share-code-nowifi`, `share-ask`, `shared-with` |
+| Sharing, member | `share-finding`, `shared-by`, `shared-updated`, `share-own-vault`, `share-denied` ("Not shared"), `share-removed` ("No longer shared"), `home-member`, `home-member-saved`, `home-member-leave` |
 | Other | `pending`, `pending-one`, `settings`, `settings-notmain`, `delete-vault`, `fill-none` (the autofill "None found") |
 
 Buttons work inside the demo on the made-up data (open a login, sort, search,

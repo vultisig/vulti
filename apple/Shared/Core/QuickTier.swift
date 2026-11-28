@@ -63,7 +63,11 @@ actor QuickTier {
 
     /// The locked home screen's Get: `find`, plus files whose label is the
     /// typed name (`Tax return`), as names only. Not for AutoFill.
-    func findWithFiles(site: String) async throws -> [FoundLogin]? {
+    /// `refresh` runs first under the Get's own check (a Mac member account
+    /// opening a changed share package); what it returns replaces the
+    /// store before the lookup.
+    func findWithFiles(site: String,
+                       refresh: (@Sendable (DeviceKeyProvider) throws -> QuickRefresh?)? = nil) async throws -> [FoundLogin]? {
         let query = Sites.isBareName(site)
             ? Sites.clean(site)
             : Sites.lookupHost(site)
@@ -71,10 +75,25 @@ actor QuickTier {
         try throttle?.check()
         let grant = try await auth.authenticate(reason: "Get \(query)")
         defer { grant.invalidate() }
+        if let refresh {
+            do {
+                if let r = try refresh(key.provider(grant)) {
+                    try rebuild(r.entries, grant)
+                    try r.commit()
+                }
+            } catch {
+                // What the store holds still answers the Get.
+                Log.net("quick refresh: \(error)")
+            }
+        }
         let found = try load().findWithFiles(key: key.provider(grant), query: query)
         throttle?.record(found: !found.isEmpty)
         return found
     }
+
+    /// Replaces the store with `entries` under a check the caller already
+    /// holds (a member accepting a share package).
+    func rebuild(entries: [Entry], grant: AuthGrant) throws { try rebuild(entries, grant) }
 
     /// AutoFill's lookup for the site the system names, under one user
     /// check. `exact`: logins saved for this site (any host with the same
@@ -199,6 +218,13 @@ final class SessionGrant: @unchecked Sendable {
         }
         g?.invalidate()
     }
+}
+
+/// New contents for the quick store, found under a Get's check: written
+/// first, then `commit` records that they were taken.
+struct QuickRefresh: @unchecked Sendable {
+    let entries: [Entry]
+    let commit: () throws -> Void
 }
 
 struct SiteError: Error, LocalizedError {

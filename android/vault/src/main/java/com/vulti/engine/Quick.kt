@@ -176,6 +176,31 @@ class QuickTier(
     }
 
     /**
+     * A member's share package (APP-PROTOCOL.md "The package"): one key
+     * operation, under the approval given right after the scan. Throws
+     * [NotApprovedException] without one.
+     */
+    fun openShare(ownKey: ByteArray, sealed: ByteArray): SharePackage {
+        synchronized(this) { takeApproval() }
+        return openSharePackage(Limited(key, 1), ownKey, sealed)
+    }
+
+    /**
+     * The member's quick store from a package's logins (`QuickStore.rebuild`),
+     * under the same approval as [openShare]: like any rebuild, only inside
+     * its window. Returns `QuickStore.toBytes()` for [Vaults.acceptShare].
+     */
+    fun buildShared(logins: List<Entry>): ByteArray {
+        synchronized(this) { if (approvedAt == 0L || clockMs() - approvedAt > authWindowMs) throw NotApprovedException() }
+        val sites = logins.filter { it.quick && !it.deleted && inQuick(it) }.mapNotNull { siteKey(it.host) }.toSet().size
+        return try {
+            QuickStore.rebuild(key, logins, decoysFor(sites).toUInt()).toBytes()
+        } catch (e: VultiException.DeviceKey) {
+            throw NotApprovedException()
+        }
+    }
+
+    /**
      * After every reconcile while unlocked: remember what the store should
      * hold. [vault] is the unlocked vault's `Vault.toBytes()`: any vault but the
      * main one leaves the quick store alone.

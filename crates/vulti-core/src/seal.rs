@@ -72,6 +72,23 @@ pub fn open_with_shared(
         .map_err(|_| Error::Decrypt)
 }
 
+/// Open with only the x-coordinate of the Diffie-Hellman point, which is
+/// all a hardware key-agreement key gives back. The point is one of the two
+/// with that x; the wrong one fails authentication.
+pub fn open_with_x(x: &[u8; 32], recipient: &PublicKey, sealed: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
+    for sign in [2u8, 3u8] {
+        let mut point = [0u8; EPH_LEN];
+        point[0] = sign;
+        point[1..].copy_from_slice(x);
+        let opened = dec(&point).and_then(|shared| open_with_shared(&shared, recipient, sealed, aad));
+        point.zeroize();
+        if opened.is_ok() {
+            return opened;
+        }
+    }
+    Err(Error::Decrypt)
+}
+
 /// Open with the private scalar.
 pub fn open_with_secret(secret: &Scalar, sealed: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
     let ephemeral = ephemeral_of(sealed)?;

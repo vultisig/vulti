@@ -271,6 +271,8 @@ func view(_ c: VaultContents?) -> [String] {
 
 func settled(_ p: Pair) async -> Bool {
     await eventually {
+        // Both empty before the first sync is not settled.
+        guard await p.host.session.reconciled, await p.guest.session.reconciled else { return false }
         let a = await p.host.session.contents, b = await p.guest.session.contents
         let la = try? await p.host.session.summary(), lb = try? await p.guest.session.summary()
         return view(a) == view(b) && la == lb && a.pending == b.pending
@@ -1261,6 +1263,9 @@ check(EntryList.edited(f1, site: "", username: "", password: "", notes: "", quic
 // Framing limits.
 check((try? Wire.bodyLength(Data([0x00, 0x10, 0x00, 0x01]))) == nil, "frames over 1 MiB are rejected")
 check(try Wire.bodyLength(Data([0x00, 0x10, 0x00, 0x00])) == 1 << 20, "a 1 MiB frame is accepted")
+
+// Sharing with other people's phones and other Mac accounts (ShareTest.swift).
+try await ShareTest.run()
 
 // Last, because the Android device is "lost" in it.
 print("-- add device: a new phone takes the lost phone's place")

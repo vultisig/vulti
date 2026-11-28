@@ -9,6 +9,7 @@
 //! * [`pairing`] — device identities, QR handshake, encrypted sessions.
 //! * [`blob`] — files: encrypted blobs named by their hash.
 //! * [`vaults`] — blind vault slots: several vaults on one device, none listed.
+//! * [`share`] — sharing chosen logins with other people's devices.
 //! * [`seal`] — the public-key sealing primitive the tiers build on.
 //!
 //! This code has NOT been independently audited.
@@ -20,6 +21,7 @@ mod group;
 pub mod pairing;
 pub mod quick;
 pub mod seal;
+pub mod share;
 pub mod sharing;
 pub mod sync;
 pub mod totp;

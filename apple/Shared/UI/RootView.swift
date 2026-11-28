@@ -122,6 +122,21 @@ struct RootView: View {
                 Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
             }
             .padding(32)
+        case .sharing(let qr):
+            VStack(spacing: 24) {
+                Guide(title: "Scan with their phone", hint: wifiHint ?? "A phone that already shares scans it again to update")
+                QRImage(text: qr)
+                Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
+            }
+            .padding(32)
+        case .shareAsk(let name):
+            VStack(spacing: 24) {
+                Badge(systemImage: "person.2.fill")
+                Guide(title: "Share with \(name)?")
+                Primary("Share") { model.answerShare(true) }
+                Button("Don't", role: .cancel) { model.answerShare(false) }.buttonStyle(SecondaryStyle())
+            }
+            .padding()
         case .approve(let name):
             VStack(spacing: 24) {
                 ProgressView().controlSize(.large)
@@ -132,7 +147,7 @@ struct RootView: View {
         case .finished(let title, let hint):
             VStack(spacing: 24) {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundStyle(.green).popIn()
-                Guide(title: title, hint: hint)
+                Guide(title: title, hint: hint.isEmpty ? nil : hint)
                 Primary("Done") { model.done() }
             }
             .padding()
@@ -203,6 +218,8 @@ extension AppModel.Screen {
         case .approve: "approve"
         case .failed: "failed"
         case .finished: "finished"
+        case .sharing: "sharing"
+        case .shareAsk: "shareask"
         case .locked: "locked"
         case .unlocked: "unlocked"
         }
@@ -350,6 +367,7 @@ struct LockedHome: View {
             if !hideButtons {
             Group {
             if let notice = model.notice { Hint(notice) }
+            ShareLines(model: model)
             VStack(spacing: 12) {
                 if model.isMac {
                     HStack(spacing: 12) {
@@ -615,5 +633,45 @@ private struct TotpCardRow: View {
         guard s.count == 6 || s.count == 8 else { return s }
         let mid = s.index(s.startIndex, offsetBy: s.count / 2)
         return "\(s[s.startIndex..<mid]) \(s[mid...])"
+    }
+}
+
+/// The locked home's sharing lines (docs/APP-UI.md "On the other person's
+/// device"): a member's "Shared by <name>" with Leave, and on a Mac
+/// account the packages other accounts offer, with Use and Not now.
+struct ShareLines: View {
+    @ObservedObject var model: AppModel
+    @State private var leaving = false
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if let m = model.membership {
+                HStack(spacing: 8) {
+                    Hint("Shared by \(m.from)")
+                    Button("Leave") { leaving = true }
+                        .buttonStyle(.plain)
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(Palette.primary)
+                }
+                .confirmationDialog("Remove the shared logins from this device?", isPresented: $leaving,
+                                    titleVisibility: .visible) {
+                    Button("Leave", role: .destructive) { model.leaveSharing() }
+                }
+            }
+            ForEach(model.shareOffers) { offer in
+                VStack(spacing: 10) {
+                    Text("\(offer.ownerName) shared logins with you")
+                        .font(.headline)
+                        .multilineTextAlignment(.center)
+                    Button("Use") { model.useOffer(offer) }.buttonStyle(SecondaryStyle())
+                    Button("Not now") { model.putOff(offer) }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Palette.primary)
+                }
+                .padding(16)
+                .frame(maxWidth: 480)
+                .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16))
+            }
+        }
     }
 }
