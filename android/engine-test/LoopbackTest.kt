@@ -885,12 +885,20 @@ fun runAll() {
     check(a.quick.lookup("www.shop.example").map { it.password } == listOf("sh0p"), "locked Add: Get finds it on this phone straight away")
     check(a.key.uses - usesBefore == 1, "Get costs exactly one key operation")
     check(throws<NotApprovedException> { a.quick.lookup("shop.example") }, "Get needs a fresh approval every time")
+    // Locked Edit: a new password for the same login keeps its one-time code.
+    val code = parseOtpauth("otpauth://totp/Shop:bob?secret=JBSWY3DPEHPK3PXP&issuer=Shop")
+    a.biometrics()
+    a.quick.saveLocked("shop.example", "bob", "sh0p2", code)
+    a.biometrics()
+    val edited = a.quick.find("shop")
+    check(edited.size == 1 && edited[0].password == "sh0p2" && edited[0].totp == code,
+        "locked Edit: Get shows the new password at once and keeps the code")
     a.biometrics()
     check(a.quick.lookup("nothing.example").isEmpty(), "Get for an unknown site: None found")
     a.biometrics()
     a.quick.saveLocked("bank.com", "alice", "locked-pw") // would change the Mac's entry: becomes a pending save
-    check(a.store.inboxCount == 2 && VaultLog.fromBytes(a.stored("main")!!.log).count() == 0uL,
-        "both locked Adds are in the inbox; the vault's blob is untouched while locked")
+    check(a.store.inboxCount == 3 && VaultLog.fromBytes(a.stored("main")!!.log).count() == 0uL,
+        "all three locked saves are in the inbox; the vault's blob is untouched while locked")
 
     // ---- engine as host (A) with engine as guest (B) ----
     val (hA, gB) = hostAndJoin(a, b) // a phone host asks for biometrics before showing the QR

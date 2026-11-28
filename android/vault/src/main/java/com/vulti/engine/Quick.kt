@@ -128,17 +128,17 @@ class QuickTier(
      * (joins the vault's log at its next unlock) and an upsert into this
      * device's quick store, so Get finds it here straight away. One approval.
      */
-    fun saveLocked(site: String, username: String, password: String): Entry {
+    fun saveLocked(site: String, username: String, password: String, totp: Totp? = null): Entry {
         val host = siteToHost(site) ?: throw ProtocolException("not a site")
         if (password.isEmpty()) throw ProtocolException("empty password")
         val main = vaults.mainVault() ?: throw ProtocolException("no vault")
         synchronized(this) { takeApproval() }
         val t = clockS().toULong()
-        val entry = Entry(newEntryId(), host, username, password, "", true, t, t, false)
+        val entry = Entry(newEntryId(), host, username, password, "", true, t, t, false, totp = totp)
         vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(entry))
         val quick = loadStore()
         // Two operations: the site's slot and its name slot.
-        quick.upsert(Limited(key, 2), host, Credential(username, password))
+        quick.upsert(Limited(key, 2), host, Credential(username, password, totp))
         vaults.saveQuick(quick.toBytes())
         return entry
     }

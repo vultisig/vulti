@@ -244,7 +244,7 @@ struct LockedHome: View {
                                 if let name = c.file {
                                     FileCard(label: c.site, fileName: name) { model.askUnlock() }
                                 } else {
-                                    LoginCard(login: c)
+                                    LoginCard(login: c) { openEdit(c) }
                                 }
                             }
                         }
@@ -325,6 +325,15 @@ struct LockedHome: View {
         Task { _ = await model.requestAdd(AddDraft(site: site)) }
     }
 
+    /// Locked Edit: a new password, saved here now and held for approval
+    /// at the next unlock. The shown result is stale after it, so it clears.
+    private func openEdit(_ c: FoundLogin) {
+        Task {
+            let d = AddDraft(site: c.site, username: c.username, password: c.password, totp: c.totp, editing: true)
+            if await model.requestAdd(d) { clear() }
+        }
+    }
+
     /// Found logins are cleared when leaving the screen.
     private func clear() {
         result = nil
@@ -333,8 +342,6 @@ struct LockedHome: View {
     }
 }
 
-/// One Get result, as on Android: the site, then username and password,
-/// each a small label over its value with icon buttons on the right.
 /// A file found by Get on the locked screen: its name only. Opening it needs
 /// a full unlock.
 struct FileCard: View {
@@ -370,18 +377,31 @@ struct FileCard: View {
     }
 }
 
+/// One Get result, as on Android: the site, then username and password,
+/// each a small label over its value with icon buttons on the right.
+/// Change password (locked) proposes a new password; it joins the vault once approved.
 struct LoginCard: View {
     let login: FoundLogin
+    var onEdit: (() -> Void)?
     @State private var reveal = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(login.site)
-                .font(.headline)
-                .foregroundStyle(Palette.primary)
-                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 2)
             // A standalone code has no username/password; show only the code.
             let standalone = login.username.isEmpty && login.password.isEmpty && login.totp != nil
+            HStack {
+                Text(login.site)
+                    .font(.headline)
+                    .foregroundStyle(Palette.primary)
+                Spacer()
+                if let onEdit, !standalone {
+                    Button("Change password", action: onEdit)
+                        .buttonStyle(.plain)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Palette.primary)
+                }
+            }
+            .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 2)
             if !standalone {
                 row("Username", login.username) {
                     copy(login.username, secret: false, label: "Copy username")

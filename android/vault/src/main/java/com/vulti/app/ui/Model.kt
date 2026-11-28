@@ -10,6 +10,7 @@ import com.vulti.app.Screen
 import com.vulti.engine.Kind
 import com.vulti.engine.Sort
 import uniffi.vulti_ffi.Entry
+import uniffi.vulti_ffi.FoundLogin
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.Totp
@@ -63,6 +64,8 @@ interface Actions {
 
     fun get(site: String)
     fun openAddLocked(site: String)
+    /** Locked Edit of a Get result: a new password, held for approval at the next unlock. */
+    fun editLocked(login: FoundLogin)
     fun saveLocked(site: String, username: String, password: String, error: (String) -> Unit)
 
     fun openDetail(id: String)

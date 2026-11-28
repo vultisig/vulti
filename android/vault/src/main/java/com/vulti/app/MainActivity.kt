@@ -42,6 +42,7 @@ import com.vulti.engine.Sort
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.Totp
+import uniffi.vulti_ffi.FoundLogin
 import java.util.concurrent.Executors
 
 const val EXTRA_SAVE_TOKEN = "com.vulti.app.SAVE_TOKEN"
@@ -277,6 +278,8 @@ class MainActivity : FragmentActivity(), Ui {
         override fun unlock(name: String, error: (String) -> Unit) = c.unlock(name, error)
         override fun get(site: String) = c.get(site)
         override fun openAddLocked(site: String) = c.openAddLocked(site)
+        override fun editLocked(login: FoundLogin) =
+            c.openAddLocked(login.site, login.username, login.password, edit = true, totp = login.totp)
         override fun saveLocked(site: String, username: String, password: String, error: (String) -> Unit) =
             c.saveLocked(site, username, password, error)
         override fun openDetail(id: String) = c.openDetail(id)
