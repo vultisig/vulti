@@ -1,0 +1,133 @@
+// The Windows platform (Windows 10 1803+ / 11, x64). See Platform.kt for the
+// contract, and the files beside this one for each part:
+//   WindowsKeys    device + identity keys: TPM (Platform Crypto Provider),
+//                  else the software KSP (DPAPI at rest)
+//   WindowsHello   UserCheck: Windows Hello via UserConsentVerifier
+//   WindowsAccounts  the shared folder C:\Users\Public\Vulti
+//   WindowsSession   lock on screen lock, user switch, logoff, sleep
+// The constructor touches no native code: keys open on first use, and a
+// machine without a TPM or Windows Hello still constructs (keyProtection /
+// userCheck.available() say what is missing).
+//
+// Written on a Mac: nothing in platform/windows has run on Windows yet.
+// desktop/PLATFORM-TESTING.md is the checklist for a real machine.
+package com.vulti.desktop.platform.windows
+
+import com.sun.jna.platform.win32.Advapi32Util
+import com.sun.jna.platform.win32.Crypt32Util
+import com.sun.jna.platform.win32.Shell32
+import com.sun.jna.platform.win32.WinReg
+import com.sun.jna.platform.win32.WinUser
+import com.vulti.desktop.platform.Accounts
+import com.vulti.desktop.platform.BrowserTarget
+import com.vulti.desktop.platform.DeviceKey
+import com.vulti.desktop.platform.Platform
+import com.vulti.desktop.platform.SecretStore
+import com.vulti.desktop.platform.UserCheck
+import com.vulti.desktop.platform.common.GatedUserCheck
+import com.vulti.desktop.platform.common.KeyWindow
+import com.vulti.desktop.platform.common.LazyDeviceKey
+import com.vulti.desktop.platform.common.LazyIdentityKey
+import com.vulti.desktop.platform.common.NativeHost
+import com.vulti.desktop.platform.common.OpenTarget
+import com.vulti.desktop.platform.common.OwnerFiles
+import com.vulti.desktop.platform.common.SecretFiles
+import com.vulti.desktop.platform.common.UserCheckGate
+import uniffi.vulti_ffi.IdentityKeyProvider
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+
+class WindowsPlatform : Platform {
+    override val name: String get() = "Windows"
+
+    private val localAppData: Path =
+        (System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }?.let { Paths.get(it) }
+            ?: Paths.get(System.getProperty("user.home"), "AppData", "Local"))
+
+    override val dataDir: Path = localAppData.resolve("Vulti").also {
+        // %LOCALAPPDATA% is already owner-only (the user, SYSTEM, Administrators).
+        try { Files.createDirectories(it) } catch (e: Exception) {}
+    }
+
+    override val sharedDir: Path? =
+        (System.getenv("PUBLIC")?.takeIf { it.isNotBlank() }?.let { Paths.get(it) } ?: Paths.get("C:\\Users\\Public"))
+            .takeIf { Files.isDirectory(it) }
+            ?.resolve("Vulti")
+
+    /** DPAPI (CryptProtectData, current user, no UI), one file per secret, bound to its name by the entropy. */
+    override val secrets: SecretStore = SecretFiles(
+        dataDir.resolve("secrets"),
+        seal = { name, plain -> Crypt32Util.cryptProtectData(plain, entropy(name), CRYPTPROTECT_UI_FORBIDDEN, "Vulti", null) },
+        open = { name, sealed -> Crypt32Util.cryptUnprotectData(sealed, entropy(name), CRYPTPROTECT_UI_FORBIDDEN, null) },
+    )
+
+    private val gate = UserCheckGate()
+    private val window = KeyWindow(gate)
+    private val hello = WindowsHello()
+
+    override val userCheck: UserCheck = object : GatedUserCheck(gate, { hello.available() }, { hello.verify(it) }) {
+        override fun attachWindow(window: java.awt.Window) = hello.attach(window)
+    }
+
+    private val lazyDeviceKey = LazyDeviceKey(window) { WindowsKeys.device(secrets, window) }
+    override val deviceKey: DeviceKey get() = lazyDeviceKey
+
+    override val identityKey: IdentityKeyProvider = LazyIdentityKey { WindowsKeys.identity(secrets) }
+
+    override val accounts: Accounts = WindowsAccounts()
+
+    override fun onSessionLock(onLock: () -> Unit): AutoCloseable = WindowsSessionWatcher {
+        // Close the key window first, whatever the app does next.
+        lazyDeviceKey.revoke()
+        onLock()
+    }
+
+    override val browserSocket: Path get() = dataDir.resolve("browser.sock")
+
+    /**
+     * Writes %LOCALAPPDATA%\Vulti\com.vulti.host.json and points
+     * HKCU\Software\<browser>\NativeMessagingHosts\com.vulti.host at it, for
+     * all four browsers: the registry value is harmless where a browser is
+     * absent and makes a browser installed later work at once. `installed`
+     * reports whether the browser's User Data folder exists.
+     */
+    override fun registerBrowserHost(relay: Path, extensionId: String): List<BrowserTarget> {
+        val manifestFile = dataDir.resolve("${NativeHost.NAME}.json")
+        val manifest = NativeHost.manifest(relay.toAbsolutePath().toString(), extensionId).toByteArray(Charsets.UTF_8)
+        val current = try { Files.readAllBytes(manifestFile) } catch (e: Exception) { null }
+        if (current == null || !current.contentEquals(manifest)) OwnerFiles.writeAtomic(manifestFile, manifest)
+        return NativeHost.windowsBrowsers.map { b ->
+            try {
+                Advapi32Util.registryCreateKey(WinReg.HKEY_CURRENT_USER, b.registryKey)
+                Advapi32Util.registrySetStringValue(WinReg.HKEY_CURRENT_USER, b.registryKey, "", manifestFile.toString())
+            } catch (e: Exception) {
+                // Reported through `installed` only; nothing secret in the failure.
+            }
+            BrowserTarget(b.name, Files.isDirectory(localAppData.resolve(b.userData)))
+        }
+    }
+
+    override fun open(target: String) {
+        val refused = OpenTarget.refuse(target) { p ->
+            try { Files.exists(Paths.get(p)) && Paths.get(p).isAbsolute } catch (e: Exception) { false }
+        }
+        if (refused != null) return
+        try {
+            Shell32.INSTANCE.ShellExecute(null, "open", target, null, null, WinUser.SW_SHOWNORMAL)
+        } catch (e: Exception) {}
+    }
+
+    override fun copyToClipboard(text: String, secret: Boolean) {
+        if (secret) {
+            val ok = try { WindowsClipboard.copySecret(text) } catch (e: Throwable) { false }
+            if (ok) return
+        }
+        super.copyToClipboard(text, secret)
+    }
+
+    private companion object {
+        const val CRYPTPROTECT_UI_FORBIDDEN = 0x1
+        fun entropy(name: String) = ("vulti/secret/v1\u0000$name").toByteArray(Charsets.UTF_8)
+    }
+}

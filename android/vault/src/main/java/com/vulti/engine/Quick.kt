@@ -187,7 +187,8 @@ class QuickTier(
     fun rebuildIfApproved(): Boolean {
         val entries = synchronized(this) {
             val w = wanted ?: return false
-            if (approvedAt == 0L || clockMs() - approvedAt > authWindowMs) return false
+            // A store with nothing to seal (a new, empty vault) needs no key: it is built at any time.
+            if (needsKey(w) && (approvedAt == 0L || clockMs() - approvedAt > authWindowMs)) return false
             w
         }
         val sites = entries.filter { it.quick && !it.deleted && inQuick(it) }
@@ -219,6 +220,10 @@ class QuickTier(
 
     /** What the core's rebuild writes: a login, or a one-time code alone. */
     private fun inQuick(e: Entry) = e.password.isNotEmpty() || e.totp != null
+
+    /** The rebuild of [entries] seals at least one site or file label with the key. */
+    private fun needsKey(entries: List<Entry>) =
+        entries.any { !it.deleted && ((it.quick && inQuick(it) && siteKey(it.host) != null) || it.file != null) }
 
     /**
      * Everything the quick store holds per site, so adding or changing a code

@@ -198,6 +198,16 @@ class VaultSession(
         return e
     }
 
+    /**
+     * Import (APP-UI.md "Importing passwords"): every entry in one change, so
+     * one reconcile, one save of the log and one `changed` for the lot. The
+     * entries are new (their own ids, `createdAt` set by the importer).
+     */
+    fun addAll(entries: List<Entry>) {
+        if (entries.isEmpty()) return
+        mutate { entries.forEach { log.add(unlocked.sealEntry(vault, it)) } }
+    }
+
     /** Edit keeps id and createdAt. */
     fun edit(old: Entry, host: String, username: String, password: String, notes: String, quick: Boolean,
              totp: Totp? = null): Entry {

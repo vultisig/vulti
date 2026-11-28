@@ -1,0 +1,1332 @@
+// The desktop app's state machine between the screens and the engine, in
+// the Mac's role (docs/APP-UI.md; apple/Shared/UI/AppModel.swift): device 1,
+// the setup host, always the host of an unlock, Rename vault, Add device in
+// every role, files, locked Get and Add, password import and the browser
+// extension's host.
+//
+// Threads: every state change happens on one model thread ("vulti-model"),
+// like a UI main thread. User checks and the key operations right after them
+// run on the auth thread, one at a time (an approval is good for one key
+// operation, so a check and its operation must not interleave with another's).
+// Protocol runs, which wait on other devices, run on the worker thread;
+// vault edits, the quick store and files on the io thread.
+//
+// Flows: every flow (unlock, scan, setup, rename, Add device, Get) gets an
+// id when it starts; Cancel, Lock and a new flow move the id on, and the late
+// results of an older flow are dropped (AppModel.begin / show(_:_:)).
+//
+// Secrets: a vault name exists only on the screens that need it and with the
+// unlocked vault; it is never logged or saved, and nothing is ever logged but
+// an exception's class. Whether the open vault is the decoy is known only to
+// VaultSession.isDecoy; no state differs by it (see deleteVault and saveEntry
+// for the two places that act on it).
+package com.vulti.desktop.core
+
+import com.vulti.desktop.platform.Platform
+import com.vulti.engine.Advertiser
+import com.vulti.engine.Engine
+import com.vulti.engine.EngineConfig
+import com.vulti.engine.EngineListener
+import com.vulti.engine.GetThrottle
+import com.vulti.engine.GetThrottledException
+import com.vulti.engine.HubFinder
+import com.vulti.engine.Kind
+import com.vulti.engine.Link
+import com.vulti.engine.LinkListener
+import com.vulti.engine.Located
+import com.vulti.engine.NotApprovedException
+import com.vulti.engine.Outcome
+import com.vulti.engine.Preview
+import com.vulti.engine.QuickTier
+import com.vulti.engine.Sort
+import com.vulti.engine.Stage
+import com.vulti.engine.VaultSession
+import com.vulti.engine.Vaults
+import com.vulti.engine.fullSite
+import com.vulti.engine.getQuery
+import com.vulti.engine.hasFiles
+import com.vulti.engine.previewOf
+import com.vulti.engine.readScan
+import com.vulti.engine.siteToHost
+import com.vulti.engine.tooManyTries
+import com.vulti.engine.visibleEntries
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import uniffi.vulti_ffi.Credential
+import uniffi.vulti_ffi.FoundLogin
+import uniffi.vulti_ffi.PendingSave
+import uniffi.vulti_ffi.SaveResolution
+import uniffi.vulti_ffi.SessionPurpose
+import uniffi.vulti_ffi.Totp
+import uniffi.vulti_ffi.VaultContents
+import uniffi.vulti_ffi.VultiException
+import uniffi.vulti_ffi.maxFileSize
+import uniffi.vulti_ffi.normalizeVaultName
+import uniffi.vulti_ffi.parseOtpauth
+import java.awt.image.BufferedImage
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.TimeUnit
+import java.util.logging.Logger
+
+/** How the model reaches the network and how long things last. The app uses the defaults; tests shorten and localise them. */
+class ModelConfig(
+    /** Finds the device that showed a scanned code. */
+    val finder: HubFinder = JmdnsHubFinder(),
+    /** A new advertiser for each run that shows a code. */
+    val advertiser: () -> Advertiser = { JmdnsAdvertiser() },
+    /** Timeouts, ping and the listening address for every run (the engine's and the setup and rename hosts'). */
+    val engine: EngineConfig = EngineConfig(),
+    /** How long the device key works after a user check (DeviceKey.authorize). */
+    val keyWindowMs: Long = 15_000,
+    /** A copied password or code is cleared after this long. */
+    val clipboardClearMs: Long = 60_000,
+    /** How often the idle time is checked against the auto-lock time. */
+    val idleCheckMs: Long = 10_000,
+    /** Without an initial delta from the linked device, the list shows this long after the unlock anyway. */
+    val firstContentsMs: Long = 5_000,
+    /** Serve the browser relay's socket (Platform.browserSocket). */
+    val browserBridge: Boolean = true,
+    /** Register the native-messaging host with the installed browsers at start. */
+    val registerBrowsers: Boolean = true,
+    /** The bundled vulti-relay; null: found next to the app ([bundledRelay]). */
+    val relay: Path? = null,
+    /** Milliseconds now, for the idle time. */
+    val clock: () -> Long = System::currentTimeMillis,
+    /** Move CSV to Trash: true when the file is gone. */
+    val trash: (Path) -> Boolean = ::moveToTrash,
+)
+
+/** The system's trash where it has one (Desktop.moveToTrash), otherwise deleted. */
+fun moveToTrash(file: Path): Boolean {
+    val d = if (java.awt.Desktop.isDesktopSupported()) java.awt.Desktop.getDesktop() else null
+    if (d != null && d.isSupported(java.awt.Desktop.Action.MOVE_TO_TRASH) && d.moveToTrash(file.toFile())) return true
+    Files.deleteIfExists(file)
+    return true
+}
+
+/**
+ * The app's state ([state]) and everything the screens can ask for
+ * ([DesktopActions]). Make one per process, call [start], and [close] at exit.
+ */
+class DesktopModel(
+    private val platform: Platform,
+    private val config: ModelConfig = ModelConfig(),
+) : DesktopActions, AutoCloseable {
+    private val log = Logger.getLogger("vulti")
+
+    private fun named(name: String) = ThreadFactory { r -> Thread(r, name).apply { isDaemon = true } }
+    private val main = Executors.newSingleThreadScheduledExecutor(named("vulti-model"))
+    private val auth = Executors.newSingleThreadExecutor(named("vulti-auth"))
+    private val worker = Executors.newSingleThreadExecutor(named("vulti-worker"))
+    private val io = Executors.newSingleThreadExecutor(named("vulti-io"))
+    private val timers: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor(named("vulti-timer"))
+
+    private val store = DesktopStore(platform.dataDir.resolve("store"))
+    private val prefs = Prefs(platform.dataDir.resolve("settings.json"))
+    /** Vault slots are derived with the device key, so always right after an approval. */
+    val vaults = Vaults(store, platform.deviceKey)
+    /** The approval lasts a little less than the key's window, so the model never asks the key outside it. */
+    val quick = QuickTier(vaults, platform.deviceKey, config.keyWindowMs - 1_000,
+        throttle = GetThrottle(load = { prefs.string("get") }, save = { prefs.set("get", it) }, clock = BootClock::seconds))
+
+    private val _state = MutableStateFlow(UiState())
+    /** Everything the window shows. */
+    val state: StateFlow<UiState> = _state.asStateFlow()
+    private val _camera = MutableStateFlow<BufferedImage?>(null)
+    /** The camera's latest frame while [Screen.Scan] has one; null otherwise. */
+    val cameraFrames: StateFlow<BufferedImage?> = _camera.asStateFlow()
+
+    // ---- model-thread state; vault and link are also read by io and auth
+    private var screen: Screen = Screen.Loading
+    private val stack = ArrayDeque<Screen>()
+    @Volatile private var vault: VaultSession? = null
+    @Volatile private var link: Link? = null
+    @Volatile private var hasMain = false
+    private var query = ""
+    private var sort = Sort.NAME
+    private var kind = Kind.ALL
+    private var decoyOnly = false
+    @Volatile private var held: Set<String> = emptySet()
+    private var preview: FilePreview? = null
+    private var help: Help? = null
+    private var importSheet: ImportSheet? = null
+    private var error: String? = null
+    private var formError: String? = null
+    private var raise = 0
+    private var browsers: List<BrowserRow> = emptyList()
+    private var keyStorage: String? = null
+    private var keyProblem: String? = null
+    /** The reason of the user check now open (polkit cannot show it, so the window does). */
+    private var asking: String? = null
+
+    /** The name typed on Unlock when it found no vault at all: Create vault uses it. Memory only, gone with [Screen.NoVault]. */
+    @Volatile private var noVaultName: String? = null
+    /** The file picked for the Add form. Plaintext, in memory only while the form is up. */
+    private class Picked(val name: String, val mime: String, val bytes: ByteArray)
+    private var picked: Picked? = null
+    /** An otpauth:// code that arrived while locked. Memory only. */
+    private var pendingCode: Totp? = null
+    /** A browser's Save waits for the form on screen to be saved (true) or closed (false). */
+    private var browserAnswer: CompletableFuture<Boolean>? = null
+    /** The form from a browser is up while the decoy vault is unlocked: Save also goes to the main vault's inbox. */
+    private var saveToMain = false
+
+    // ---- flows
+    @Volatile private var flow = 0
+    /** Stops the running flow's protocol run (Engine.cancel, GuestHost.cancel). */
+    @Volatile private var cancelRun: (() -> Unit)? = null
+    @Volatile private var lastActivity = 0L
+
+    private var bridge: BrowserBridge? = null
+    private var sessionLock: AutoCloseable? = null
+    private var idleTimer: ScheduledFuture<*>? = null
+    private var cameraThread: Thread? = null
+    @Volatile private var closed = false
+
+    // ------------------------------------------------------------------ start
+
+    /**
+     * Loads what the locked home needs (slots, the main vault, the device
+     * key), registers and serves the browser host, and hooks the session
+     * lock and the idle timer. The intro sheet opens by itself the first time.
+     */
+    fun start() {
+        io.execute {
+            try { vaults.ensureSlots() } catch (e: Exception) { warn("slots", e) }
+            val main = try { vaults.hasMain() } catch (e: Exception) { false }
+            val (storage, problem) = try {
+                platform.deviceKey.unavailableReason?.let { null to it } ?: (platform.deviceKey.protection.label to null)
+            } catch (e: Exception) {
+                null to "This computer cannot keep a device key"
+            }
+            onMain {
+                hasMain = main
+                keyStorage = storage
+                keyProblem = problem
+                if (!prefs.bool("help.intro")) { prefs.set("help.intro", true); help = Help.INTRO }
+                show(Screen.Home())
+            }
+        }
+        sessionLock = platform.onSessionLock { onMain { sessionLocked() } }
+        idleTimer = timers.scheduleWithFixedDelay({ onMain { checkIdle() } }, config.idleCheckMs, config.idleCheckMs, TimeUnit.MILLISECONDS)
+        if (config.browserBridge) io.execute { startBrowser() }
+    }
+
+    private fun startBrowser() {
+        val relay = config.relay ?: bundledRelay()
+        if (config.registerBrowsers && relay != null) {
+            val rows = try {
+                platform.registerBrowserHost(relay, EXTENSION_ID).map { BrowserRow(it.name, it.installed) }
+            } catch (e: Exception) {
+                warn("browser host", e)
+                emptyList()
+            }
+            onMain { browsers = rows; publish() }
+        }
+        val uid = try { platform.accounts.currentUid } catch (e: Exception) { null }
+        val b = BrowserBridge(platform.browserSocket, PeerCheck(uid, relay), browserActions)
+        try {
+            b.start()
+            bridge = b
+        } catch (e: Exception) {
+            warn("browser socket", e)
+        }
+    }
+
+    /** Locks, stops serving the browser and every thread. */
+    override fun close() {
+        if (closed) return
+        closed = true
+        val done = CompletableFuture<Unit>()
+        main.execute { try { closeVault(); stopFlow() } finally { done.complete(Unit) } }
+        try { done.get(5, TimeUnit.SECONDS) } catch (_: Exception) {}
+        bridge?.close()
+        sessionLock?.close()
+        idleTimer?.cancel(false)
+        stopCamera()
+        listOf(main, auth, worker, io, timers).forEach { it.shutdownNow() }
+    }
+
+    /** A second launch of the app: bring the window forward, and take its otpauth:// argument if any. */
+    fun raise(args: List<String> = emptyList()) = onMain {
+        raise++
+        publish()
+        args.firstOrNull { it.lowercase().startsWith("otpauth://") }?.let { receiveOtpauth(it) }
+    }
+
+    // ------------------------------------------------------------ plumbing
+
+    private fun onMain(body: () -> Unit) {
+        if (closed && Thread.currentThread().name != "vulti-model") return
+        try {
+            main.execute {
+                try { body() } catch (e: Exception) { warn("model", e) }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {}
+    }
+
+    /** The class only: a message could carry a vault name or a site. */
+    private fun warn(what: String, e: Throwable) = log.warning("$what: ${e::class.java.simpleName}")
+
+    private fun publish() {
+        val v = vault
+        val contents = v?.contents ?: VaultContents(emptyList(), emptyList(), 0u, 0u)
+        val decoyIds = v?.decoyIds() ?: emptySet()
+        val entries = contents.entries
+        val l = link
+        _state.value = UiState(
+            screen = screen,
+            hasMain = hasMain,
+            unlocked = v != null,
+            entries = entries,
+            visible = visibleEntries(entries, query, sort, kind, if (decoyOnly) decoyIds else null),
+            pending = contents.pending,
+            ready = v?.ready ?: true,
+            linkedTo = l?.takeIf { it.linked }?.peerName,
+            syncedAtMs = l?.syncedAtMs ?: 0,
+            query = query,
+            sort = sort,
+            kind = kind,
+            hasFiles = hasFiles(entries),
+            decoyOnly = decoyOnly,
+            decoyIds = decoyIds,
+            held = held,
+            preview = preview,
+            autoLockMinutes = autoLockMinutes(),
+            vaultName = v?.slot?.name,
+            deviceId = v?.slot?.state?.deviceId,
+            keyStorage = keyStorage,
+            keyProblem = keyProblem,
+            browsers = browsers,
+            help = help,
+            importSheet = importSheet,
+            error = error,
+            formError = formError,
+            raise = raise,
+            asking = asking,
+        )
+    }
+
+    private fun show(s: Screen) {
+        // What belongs to a screen goes with it: a decrypted preview, a picked file, a typed name.
+        if (s !is Screen.Preview) preview = null
+        if (s !is Screen.AddFile) picked = null
+        if (s !is Screen.NoVault) noVaultName = null
+        if (s !is Screen.Scan) stopCamera()
+        val form = screen
+        if (browserAnswer != null && s != form && (form is Screen.Edit && form.fromBrowser || form is Screen.AddLocked && form.fromBrowser)) {
+            answerBrowser(false)
+        }
+        if (s !is Screen.Edit) saveToMain = false
+        formError = null
+        screen = s
+        publish()
+    }
+
+    /** Shows [s] if flow [id] is still the current one. */
+    private fun show(s: Screen, id: Int) = onMain { if (id == flow) show(s) }
+
+    private fun push(s: Screen) { stack.addLast(screen); show(s) }
+
+    private fun resting(): Screen = if (vault != null) Screen.VaultList else Screen.Home()
+
+    private fun home() { stack.clear(); show(resting()) }
+
+    private fun stopFlow() {
+        flow++
+        cancelRun?.invoke()
+        cancelRun = null
+    }
+
+    /** Starts a new flow; returns its id. */
+    private fun begin(): Int { stopFlow(); return flow }
+
+    private fun formError(line: String) = onMain { formError = line; publish() }
+
+    /**
+     * The user check for [reason]; on yes the device key's window opens and
+     * the quick tier counts it as an approval, then [then] runs on the auth
+     * thread, inside the window (derive slots there, or do the one lookup).
+     * On no: back to the resting screen if the flow is still current.
+     */
+    private fun approve(reason: String, id: Int?, then: () -> Unit) {
+        auth.execute {
+            if (id != null && id != flow) return@execute
+            val problem = keyProblem
+            if (problem != null) { onMain { if (id == null || id == flow) { stack.clear(); show(Screen.Result(false, problem)) } }; return@execute }
+            val ok = verify(reason)
+            if (!ok) { onMain { if (id == null || id == flow) home() }; return@execute }
+            try {
+                platform.deviceKey.authorize(config.keyWindowMs)
+                quick.approved()
+                then()
+            } catch (e: Exception) {
+                warn("approved", e)
+                onMain { if (id == null || id == flow) { stack.clear(); show(Screen.Result(false, "Not approved")) } }
+            }
+        }
+    }
+
+    /**
+     * The system's user check for [reason], blocking. The window shows
+     * [reason] meanwhile (UiState.asking): polkit's dialog cannot. Each yes
+     * is followed by exactly one DeviceKey.authorize, by the caller, at once.
+     */
+    private fun verify(reason: String): Boolean {
+        onMain { asking = reason; publish() }
+        return try {
+            platform.userCheck.verify(reason)
+        } catch (e: Exception) {
+            warn("user check", e)
+            false
+        } finally {
+            onMain { asking = null; publish() }
+        }
+    }
+
+    private fun newEngine(id: Int) = Engine(platform.identityKey, vaults, config.finder, config.advertiser(), platform.deviceName,
+        engineListener(id), config.engine).also { e -> cancelRun = e::cancel }
+
+    private fun newGuestHost() = GuestHost(platform.identityKey, config.advertiser(), platform.deviceName,
+        config.engine.bindAddress, config.engine.helloTimeoutMs).also { h -> cancelRun = h::cancel }
+
+    // ------------------------------------------------------------ navigation
+
+    override fun back() = onMain {
+        when (val s = screen) {
+            Screen.VaultList, Screen.Loading -> {}
+            is Screen.Home -> if (s.found != null || s.notFound != null || s.note != null) show(Screen.Home())
+            is Screen.Scan, is Screen.Busy, is Screen.ShowCode -> done()
+            Screen.VaultName, Screen.NoVault, is Screen.Result -> done()
+            else -> {
+                val prev = stack.removeLastOrNull()
+                if (prev == null || (prev is Screen.Detail && vault?.entry(prev.id) == null)) home()
+                else show(if (prev is Screen.Detail) prev.copy(note = null) else prev)
+            }
+        }
+    }
+
+    override fun done() = onMain {
+        stopFlow()
+        home()
+    }
+
+    override fun touch() { lastActivity = config.clock() }
+
+    // ------------------------------------------------- unlock: this computer hosts
+
+    override fun startUnlock() = onMain {
+        if (vault != null) return@onMain
+        begin()
+        stack.clear()
+        show(Screen.VaultName)
+    }
+
+    /**
+     * The typed name, the user check, then the unlock code, whatever was
+     * typed: the vault's name shows the vault's code, any other name the
+     * decoy vault's. Only a computer with no vault at all says so (NoVault).
+     */
+    override fun unlock(typed: String) = onMain {
+        if (vault != null) return@onMain
+        val name = try { normalizeVaultName(typed) } catch (e: Exception) { formError("Not a vault name"); return@onMain }
+        val id = begin()
+        show(Screen.Busy())
+        approve("Unlock vault", id) {
+            val at = vaults.locate(name)
+            if (!at.hasVault) {
+                at.close()
+                onMain { if (id == flow) { noVaultName = name; show(Screen.NoVault) } }
+                return@approve
+            }
+            runEngine(id, at) { e -> e.host(at) }
+        }
+    }
+
+    override fun matchesTypedName(again: String): Boolean {
+        val n = noVaultName ?: return false
+        return try { normalizeVaultName(again) == n } catch (e: Exception) { false }
+    }
+
+    // ------------------------------------------------------------ setup: host
+
+    /** Create vault: a new user check finds the (empty) slots again, then both phones scan in turn. */
+    override fun createVault(again: String) = onMain {
+        val name = noVaultName ?: return@onMain
+        if (!matchesTypedName(again)) { formError("Not the name you typed before"); return@onMain }
+        val id = begin()
+        show(Screen.Busy())
+        approve("Add vault", id) {
+            val at = vaults.locate(name)
+            if (!at.isEmpty) { at.close(); show(Screen.Result(false, "Already set up"), id); return@approve }
+            worker.execute {
+                if (id != flow) { at.close(); return@execute }
+                val host = newGuestHost()
+                val listener = object : SetupListener {
+                    override fun onSetupQr(phone: Int, qr: String) =
+                        show(Screen.ShowCode(if (phone == 1) "Scan with phone 1" else "Now scan with phone 2", qr), id)
+                    override fun onCreating() = show(Screen.Busy("Creating vault"), id)
+                }
+                val session = try {
+                    SetupHost(platform.identityKey, vaults, host, listener).run(at)
+                } catch (e: Throwable) {
+                    warn("setup", e)
+                    cancelRun = null
+                    onMain {
+                        hasMain = try { vaults.hasMain() } catch (_: Exception) { hasMain }
+                        if (id == flow) {
+                            if (e is CancelledException) home() else { stack.clear(); show(Screen.Result(false, failureLine(reason(e)))) }
+                        }
+                    }
+                    return@execute
+                }
+                cancelRun = null
+                // Saved: the vault exists now, and this computer opens it at once (it holds the entry key anyway).
+                onMain { hasMain = true; enterUnlocked(session, null, id) }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ scan: guest
+
+    override fun startScan() = onMain {
+        begin()
+        stack.clear()
+        val cam = try { platform.openCamera() } catch (e: Exception) { warn("camera", e); null }
+        show(Screen.Scan(cam != null))
+        if (cam != null) startCamera(cam)
+    }
+
+    private fun startCamera(cam: com.vulti.desktop.platform.Camera) {
+        val t = Thread({
+            var n = 0
+            try {
+                while (!Thread.currentThread().isInterrupted) {
+                    val f = cam.frame() ?: continue
+                    _camera.value = f
+                    // Decoding every frame costs more than it finds.
+                    if (n++ % 3 == 0) QrCodes.decode(f)?.let { text -> scanned(text); break }
+                }
+            } catch (_: InterruptedException) {
+            } catch (e: Exception) {
+                warn("camera", e)
+            } finally {
+                try { cam.close() } catch (_: Exception) {}
+                _camera.value = null
+            }
+        }, "vulti-camera").apply { isDaemon = true }
+        cameraThread = t
+        t.start()
+    }
+
+    private fun stopCamera() {
+        cameraThread?.interrupt()
+        cameraThread = null
+    }
+
+    override fun scanImage(file: Path) {
+        io.execute {
+            val text = QrCodes.decode(file)
+            if (text == null) onMain { if (screen is Screen.Scan) { formError = "No code in that picture"; publish() } }
+            else scanned(text)
+        }
+    }
+
+    override fun scanClipboard() {
+        io.execute {
+            val text = platform.clipboardText()?.trim()?.takeIf { it.isNotEmpty() }
+            val image = if (text == null) try {
+                java.awt.Toolkit.getDefaultToolkit().systemClipboard.getData(java.awt.datatransfer.DataFlavor.imageFlavor) as? java.awt.Image
+            } catch (e: Exception) { null } else null
+            val decoded = text ?: image?.let { QrCodes.decode(toBuffered(it)) }
+            if (decoded == null) onMain { if (screen is Screen.Scan) { formError = "No code on the clipboard"; publish() } }
+            else scanned(decoded)
+        }
+    }
+
+    private fun toBuffered(img: java.awt.Image): BufferedImage {
+        if (img is BufferedImage) return img
+        val b = BufferedImage(img.getWidth(null).coerceAtLeast(1), img.getHeight(null).coerceAtLeast(1), BufferedImage.TYPE_INT_RGB)
+        b.createGraphics().apply { drawImage(img, 0, 0, null); dispose() }
+        return b
+    }
+
+    /**
+     * A code was read. It carries the vault's name; one user check ("Unlock
+     * <vault>?", "Add vault <vault>?", "Add this computer to <vault>?") finds
+     * what that name opens here, and is the only question of the run.
+     */
+    override fun scanned(text: String) = onMain {
+        if (screen !is Screen.Scan) return@onMain
+        val scan = try { readScan(text) } catch (e: Exception) { null }
+        val setup = scan?.purpose == SessionPurpose.PAIR
+        val joining = scan?.purpose == SessionPurpose.RESHARE
+        val id = begin()
+        stopCamera()
+        if (scan == null) { show(Screen.Result(false, "Not a Vulti code")); return@onMain }
+        val question = when {
+            setup -> "Add vault ${scan.vaultName}?"
+            joining -> "Add this computer to ${scan.vaultName}?"
+            else -> "Unlock ${scan.vaultName}?"
+        }
+        show(Screen.Busy(question))
+        approve(question, id) {
+            val at = vaults.locate(scan.vaultName)
+            when {
+                // One vault per computer: a new one only when it has neither a vault nor a decoy vault.
+                (setup || joining) && !at.isEmpty -> { at.close(); show(Screen.Result(false, "Already set up"), id) }
+                !setup && !joining && !at.hasVault -> { at.close(); show(Screen.Result(false, "No vault on this computer"), id) }
+                else -> {
+                    if (setup) show(Screen.Busy("Finding the other computer"), id)
+                    if (joining) show(Screen.Busy("Finding your device"), id)
+                    runEngine(id, at) { e -> e.answer(scan, at) }
+                }
+            }
+        }
+    }
+
+    private fun engineListener(id: Int) = object : EngineListener {
+        override fun onStage(stage: Stage) = show(when (stage) {
+            Stage.WAITING_FOR_OTHER_PHONE -> Screen.Busy("Paired", "Now scan the other computer with your other phone", done = true)
+            Stage.CREATING_VAULT -> Screen.Busy("Creating vault")
+        }, id)
+        override fun onFinding(device: String) = show(Screen.Busy("Finding $device"), id)
+        override fun onUnlocking(peerName: String) = show(Screen.Busy("Unlocking with $peerName"), id)
+        override fun onRenaming(newName: String) = show(Screen.Busy("Renaming vault", "New name: $newName"), id)
+        override fun onAdding(hostName: String) = show(Screen.Busy("Adding a device", "Now scan $hostName with the new device"), id)
+        override fun onAddingThisPhone() = show(Screen.Busy("Adding this computer"), id)
+        override fun onAddQr(step: Int, qr: String) =
+            show(Screen.ShowCode(if (step == 1) "Scan with your other device" else "Now scan with the new device", qr), id)
+        override fun onAddWorking() = show(Screen.Busy("Adding the new device"), id)
+        override fun onQr(qr: String) = show(Screen.ShowCode("Scan with your other device", qr), id)
+        override fun onGuestConnected() = show(Screen.Busy("Approve on your phone"), id)
+    }
+
+    /** An engine run of flow [id] on the worker thread, and what its outcome shows. [at] is the engine's from here. */
+    private fun runEngine(id: Int, at: Located, body: (Engine) -> Outcome) {
+        worker.execute {
+            val outcome = if (id != flow) { at.close(); Outcome.Cancelled } else try {
+                body(newEngine(id))
+            } catch (t: Throwable) {
+                warn("engine", t)
+                at.close()
+                Outcome.Failed(if (t is VultiException.DeviceKey) "not approved" else "failed")
+            } finally {
+                cancelRun = null
+            }
+            log.info("outcome: $outcome")
+            onMain {
+                hasMain = try { vaults.hasMain() } catch (_: Exception) { hasMain }
+                if (id != flow) {
+                    // Cancelled or moved on meanwhile: nothing stays unlocked.
+                    if (outcome is Outcome.Unlocked) { outcome.link.bye(); outcome.vault.lock() }
+                    publish()
+                    return@onMain
+                }
+                stack.clear()
+                when (outcome) {
+                    is Outcome.Unlocked -> enterUnlocked(outcome.vault, outcome.link, id)
+                    is Outcome.SetupDone -> show(Screen.Home())
+                    // This computer stays locked; the new name is on this screen only, until Done.
+                    is Outcome.Renamed -> show(Screen.Result(true, "Renamed", "Unlock with ${outcome.newName} from now on"))
+                    is Outcome.Added, is Outcome.AddedDevice -> show(Screen.Result(true, "Device added", "Your lost device can no longer unlock the vault"))
+                    is Outcome.AddedHere -> show(Screen.Result(true, "Computer added", "Unlock with one of your devices to bring your passwords over"))
+                    is Outcome.Denied -> show(Screen.Result(false, "Denied"))
+                    is Outcome.Cancelled -> show(resting())
+                    is Outcome.Failed -> show(Screen.Result(false, failureLine(outcome.reason)))
+                }
+            }
+        }
+    }
+
+    private fun reason(e: Throwable): String = when (e) {
+        is VultiException.UnknownDevice -> "unknown device"
+        is VultiException.DeviceKey -> "not approved"
+        is com.vulti.engine.RemoteError -> e.reason
+        is com.vulti.engine.ProtocolException -> e.message ?: "failed"
+        is java.io.IOException -> "connection closed"
+        else -> "failed"
+    }
+
+    /** The one line a failed run shows. */
+    fun failureLine(reason: String): String = when (reason) {
+        "no hub found" -> "Not found. Same Wi-Fi? Vulti open?"
+        "no vault" -> "No vault on this computer"
+        "name in use", "not a vault name" -> "Not renamed"
+        "unknown device" -> "Not one of this vault's devices"
+        "same phone twice" -> "Scan with your other phone"
+        "challenge does not match this vault" -> "A different vault"
+        "hub did not answer" -> "No answer"
+        "connection closed" -> "Connection lost"
+        "not approved" -> "Not approved"
+        "not a Vulti code", "not an unlock code", "wrong code type" -> "Not a Vulti code"
+        else -> if (reason.startsWith("network")) "Connection lost" else reason.replaceFirstChar { it.uppercase() }
+    }
+
+    // ------------------------------------------------------------ unlocked
+
+    /** The vault is open here: as the unlock host with [link], or straight after setup without one. */
+    private fun enterUnlocked(session: VaultSession, l: Link?, id: Int) {
+        if (id != flow || closed) { l?.bye(); session.lock(); return }
+        vault = session
+        link = l
+        decoyOnly = false
+        held = emptySet()
+        // A computer has one real vault, and it is the one Get, Add and the browser use.
+        // Set before the first contents arrive, so the quick store is built from it.
+        if (!session.isDecoy) try { if (!vaults.isMain(session.vaultBytes)) vaults.setMain(session.vaultBytes) } catch (e: Exception) { warn("main", e) }
+        hasMain = try { vaults.hasMain() } catch (_: Exception) { hasMain }
+        // Every unlock, real or decoy, leaves the same trace in the files.
+        io.execute { try { vaults.level() } catch (e: Exception) { warn("level", e) } }
+        session.listeners.add(object : VaultSession.Listener {
+            override fun onContents(contents: VaultContents) {
+                if (vault !== session) return
+                refreshQuick(session)
+                held = session.heldBlobs()
+                onMain { publish() }
+            }
+            override fun onBlobStored(id: String) {
+                if (vault !== session) return
+                held = session.heldBlobs()
+                onMain { publish() }
+            }
+        })
+        if (l != null) {
+            l.listeners.add(object : LinkListener {
+                override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) = onMain { publish() }
+            })
+            l.start()
+            // No initial delta (the link dropped at once): show the list anyway.
+            timers.schedule({ io.execute { if (vault === session) session.ensureReady() } }, config.firstContentsMs, TimeUnit.MILLISECONDS)
+        } else {
+            io.execute { if (vault === session) session.ensureReady() }
+        }
+        lastActivity = config.clock()
+        stack.clear()
+        show(Screen.VaultList)
+        if (!prefs.bool("help.browsers")) { prefs.set("help.browsers", true); help = Help.BROWSERS; publish() }
+        pendingCode?.let { pendingCode = null; push(Screen.AddCode(it)) }
+    }
+
+    /** After every reconcile: what the quick store should hold, and the rebuild if an approval allows it. */
+    private fun refreshQuick(session: VaultSession) {
+        if (!session.ready || session.isDecoy) return
+        // Only the main vault feeds the quick store; QuickTier ignores any other.
+        try { quick.noteEntries(session.vaultBytes, session.contents.entries) } catch (e: Exception) { return }
+        io.execute { try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) } }
+    }
+
+    override fun openDetail(id: String) = onMain { if (vault != null) push(Screen.Detail(id)) }
+    override fun openEdit(id: String?) = onMain { if (vault != null) push(Screen.Edit(id)) }
+    override fun openPending() = onMain { if (vault != null) push(Screen.Pending) }
+    override fun openSettings() = onMain { if (vault != null) push(Screen.Settings) }
+    override fun openRename() = onMain { if (vault != null) push(Screen.Rename) }
+
+    override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?) = onMain {
+        val v = vault ?: return@onMain
+        val host = siteToHost(site) ?: run { formError("Not a site"); return@onMain }
+        val form = screen as? Screen.Edit
+        val fromBrowser = form?.fromBrowser == true && form.id == null
+        val alsoForMain = id == null && saveToMain
+        io.execute {
+            try {
+                // Save never uses the decoy vault: the login also waits for the main vault (no key needed).
+                if (alsoForMain) try { this.quick.saveForMain(host, username, password) } catch (e: Exception) {}
+                val old = id?.let { v.entry(it) }
+                val saved = if (old != null) v.edit(old, host, username, password, notes, quick, totp)
+                else v.add(host, username, password, notes, quick, totp)
+                onMain {
+                    if (vault !== v) return@onMain
+                    if (fromBrowser) answerBrowser(true)
+                    stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id))
+                }
+            } catch (e: Exception) {
+                warn("save", e)
+                formError("Not saved")
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- files
+
+    override fun filePicked(file: Path) {
+        val v = vault ?: return
+        io.execute {
+            val name = file.fileName?.toString()?.takeIf { it.isNotBlank() } ?: "file"
+            val max = maxFileSize().toLong()
+            val size = try { Files.size(file) } catch (e: Exception) { null }
+            if (size != null && size > max) { onMain { if (vault === v) push(Screen.AddFile(name, size, tooLarge = true)) }; return@execute }
+            val bytes = try {
+                Files.newInputStream(file).use { input ->
+                    // Read at most one byte more than allowed: the size may have changed since.
+                    val out = java.io.ByteArrayOutputStream((size ?: 65536L).toInt().coerceIn(0, max.toInt()))
+                    val buf = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (total <= max) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        total += n
+                    }
+                    out.toByteArray()
+                }
+            } catch (e: Exception) {
+                warn("pick", e)
+                null
+            }
+            val mime = java.net.URLConnection.guessContentTypeFromName(name) ?: try { Files.probeContentType(file) } catch (e: Exception) { null } ?: ""
+            onMain {
+                if (vault !== v) return@onMain
+                when {
+                    bytes == null -> { error = "That file could not be read"; publish() }
+                    bytes.size > max -> push(Screen.AddFile(name, bytes.size.toLong(), tooLarge = true))
+                    else -> { push(Screen.AddFile(name, bytes.size.toLong())); picked = Picked(name, mime, bytes) }
+                }
+            }
+        }
+    }
+
+    override fun saveFile(id: String?, label: String, notes: String) = onMain {
+        val v = vault ?: return@onMain
+        val p = picked
+        if (id == null && p == null) { formError("Not saved"); return@onMain }
+        io.execute {
+            try {
+                val saved = if (id != null) v.editFile(v.entry(id) ?: throw IllegalStateException("gone"), label, notes)
+                else v.addFile(label, p!!.name, p.mime, p.bytes, notes)
+                // The list has it at once (onContents); its detail opens.
+                onMain { if (vault === v) { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id)) } }
+            } catch (e: Exception) {
+                warn("save file", e)
+                formError("Not saved")
+            }
+        }
+    }
+
+    /**
+     * Open: images and text inside Vulti, from memory. A PDF and anything else:
+     * "No preview. Use Export" (the Mac uses Quick Look on a temporary
+     * decrypted copy; no decrypted copy is written here).
+     */
+    override fun openFile(id: String) = onMain {
+        val v = vault ?: return@onMain
+        val e = v.entry(id) ?: return@onMain
+        val f = e.file ?: return@onMain
+        val kind = previewOf(f)
+        if (kind != Preview.IMAGE && kind != Preview.TEXT) { show(Screen.Detail(id, NO_PREVIEW)); return@onMain }
+        io.execute {
+            val p = try {
+                v.readFile(e)?.let { bytes ->
+                    if (kind == Preview.IMAGE) FilePreview.Image(bytes) else FilePreview.Text(String(bytes, Charsets.UTF_8))
+                }
+            } catch (t: Exception) { null }
+            onMain {
+                val s = screen
+                when {
+                    vault !== v || s !is Screen.Detail || s.id != id -> {} // locked or moved on meanwhile
+                    p == null -> show(Screen.Detail(id, NO_PREVIEW))
+                    else -> { push(Screen.Preview(id)); preview = p; publish() }
+                }
+            }
+        }
+    }
+
+    /** Export: the only way a file leaves the app, decrypted, to where the user chose. */
+    override fun exportFile(id: String, target: Path) {
+        val v = vault ?: return
+        io.execute {
+            val ok = try {
+                val bytes = v.entry(id)?.let { v.readFile(it) } ?: throw IllegalStateException("not here")
+                Files.write(target, bytes)
+                true
+            } catch (e: Exception) {
+                warn("export", e)
+                false
+            }
+            if (!ok) onMain { val s = screen; if (vault === v && s is Screen.Detail && s.id == id) show(Screen.Detail(id, "Not exported")) }
+        }
+    }
+
+    override fun delete(id: String) {
+        val v = vault ?: return
+        io.execute {
+            try { v.entry(id)?.let { v.delete(it) } } catch (e: Exception) { warn("delete", e) }
+            onMain { if (vault === v) home() }
+        }
+    }
+
+    override fun resolve(p: PendingSave, r: SaveResolution) {
+        val v = vault ?: return
+        io.execute {
+            try { v.resolve(p, r) } catch (e: Exception) { warn("resolve", e) }
+            onMain { if (vault === v) { if (v.contents.pending.isEmpty()) home() else publish() } }
+        }
+    }
+
+    // ------------------------------------------------------------- lock
+
+    /** Lock. If the quick store missed changes, one user check brings it up to date first. */
+    override fun lock() = onMain {
+        if (vault == null) return@onMain
+        if (!quick.isDirty) { lockNow(); return@onMain }
+        val id = begin()
+        auth.execute {
+            val ok = verify("Update quick access")
+            if (ok) {
+                platform.deviceKey.authorize(config.keyWindowMs)
+                quick.approved()
+                try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) }
+            }
+            onMain { if (id == flow) lockNow() }
+        }
+    }
+
+    private fun lockNow() {
+        stopFlow()
+        closeVault()
+        home()
+    }
+
+    /**
+     * Forget the vault: `bye` to the linked device, the key, the slots, and
+     * everything shown from it. [revoke]: close the device key's window too
+     * (not when the same user check still has to find the vault again).
+     */
+    private fun closeVault(revoke: Boolean = true) {
+        link?.bye()
+        vault?.lock()
+        quick.locked()
+        if (revoke) try { platform.deviceKey.revoke() } catch (_: Exception) {}
+        vault = null
+        link = null
+        decoyOnly = false
+        saveToMain = false
+        held = emptySet()
+        preview = null
+        picked = null
+        importSheet = null
+        query = ""
+        answerBrowser(false)
+    }
+
+    private fun autoLockMinutes() = prefs.int("autoLock", 5).takeIf { it in listOf(1, 5, 15) } ?: 5
+
+    override fun setAutoLock(minutes: Int) = onMain {
+        if (minutes !in listOf(1, 5, 15)) return@onMain
+        prefs.set("autoLock", minutes)
+        lastActivity = config.clock()
+        publish()
+    }
+
+    private fun checkIdle() {
+        if (vault != null && config.clock() - lastActivity > autoLockMinutes() * 60_000L) lockNow()
+    }
+
+    /**
+     * The session locked (screen lock, sleep, user switch): lock the vault,
+     * stop any flow (a code on screen carries the vault's name), and clear
+     * Get's results.
+     */
+    private fun sessionLocked() {
+        if (vault != null) { lockNow(); return }
+        when (screen) {
+            Screen.Loading -> {}
+            is Screen.Home -> show(Screen.Home())
+            else -> { stopFlow(); home() }
+        }
+    }
+
+    /** Tests: as if the idle time had run out now. */
+    internal fun idleCheckNow() = onMain { checkIdle() }
+
+    // ------------------------------------------------------------ list
+
+    override fun setQuery(q: String) = onMain { query = q; publish() }
+    override fun setSort(s: Sort) = onMain { sort = s; publish() }
+    override fun setKind(k: Kind) = onMain { kind = k; publish() }
+    override fun setDecoyOnly(on: Boolean) = onMain { decoyOnly = on; publish() }
+
+    override fun setInDecoy(id: String, on: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try {
+                val e = v.entry(id) ?: return@execute
+                if (e.file == null) v.setInDecoy(e, on)
+            } catch (e: Exception) {
+                warn("decoy", e)
+            }
+            onMain { publish() }
+        }
+    }
+
+    // ------------------------------------------------- one-time-code setup links
+
+    override fun receiveOtpauth(uri: String) = onMain {
+        val t = try { parseOtpauth(uri) } catch (e: Exception) { null }
+        if (t == null) { error = "That link isn't a one-time-code setup link."; publish(); return@onMain }
+        if (vault != null) {
+            stack.clear(); stack.addLast(Screen.VaultList); show(Screen.AddCode(t))
+        } else {
+            pendingCode = t
+            if (screen is Screen.Home) show(Screen.Home(note = "Unlock to finish adding the code."))
+        }
+    }
+
+    override fun addCode(id: String, totp: Totp) = onMain {
+        val old = vault?.entry(id) ?: return@onMain
+        saveEntry(id, old.host, old.username, old.password, old.notes, old.quick, totp)
+    }
+
+    override fun newLoginWithCode(totp: Totp) = onMain {
+        val name = totp.issuer.lowercase().filter { !it.isWhitespace() }
+        val site = if (name.isEmpty() || name.contains('.')) name else "$name.com"
+        stack.clear(); stack.addLast(Screen.VaultList)
+        show(Screen.Edit(null, site, totp.account, "", totp))
+    }
+
+    // ------------------------------------------------------- password import
+
+    override fun importPicked(file: Path) {
+        val v = vault ?: return
+        val existing = v.contents.entries
+        io.execute {
+            val sheet = try {
+                if (Files.size(file) > PasswordImport.MAX_BYTES) throw ImportException.tooLarge
+                ImportSheet(file.fileName.toString(), PasswordImport.plan(Files.readAllBytes(file), existing), file = file)
+            } catch (e: ImportException) {
+                onMain { error = e.message; publish() }
+                return@execute
+            } catch (e: Exception) {
+                warn("import", e)
+                onMain { error = "That file could not be read"; publish() }
+                return@execute
+            }
+            onMain { if (vault === v) { importSheet = sheet; publish() } }
+        }
+    }
+
+    /** Import: every new entry in one save, minus any that reached the vault since the sheet opened. */
+    override fun confirmImport() = onMain {
+        val v = vault ?: return@onMain
+        val sheet = importSheet ?: return@onMain
+        if (sheet.imported != null) return@onMain
+        io.execute {
+            try {
+                val fresh = PasswordImport.notIn(v.contents.entries, sheet.plan.entries)
+                v.addAll(fresh)
+                onMain { if (importSheet === sheet) { importSheet = sheet.copy(imported = fresh.size); publish() } }
+            } catch (e: Exception) {
+                warn("import", e)
+                onMain { error = "Not imported"; publish() }
+            }
+        }
+    }
+
+    /** The plain-text CSV to the Trash where the system has one, otherwise deleted. */
+    override fun discardImportFile() = onMain {
+        val sheet = importSheet ?: return@onMain
+        val file = sheet.file ?: return@onMain
+        io.execute {
+            val gone = try {
+                config.trash(file)
+            } catch (e: Exception) {
+                warn("discard", e)
+                false
+            }
+            onMain {
+                if (gone) { if (importSheet === sheet) importSheet = sheet.copy(discarded = true) } else error = "The CSV could not be removed"
+                publish()
+            }
+        }
+    }
+
+    override fun closeImport() = onMain { importSheet = null; publish() }
+
+    // ------------------------------------------------------------ rename: host
+
+    /**
+     * Rename vault: one user check derives the new name's slot, then both
+     * phones scan in turn, and all three move the vault together. This
+     * computer locks when it is done; on failure it is back on the list with
+     * the reason, unless the move had already started (then locked).
+     */
+    override fun renameVault(typed: String, again: String) = onMain {
+        val session = vault ?: return@onMain
+        val newName = try { normalizeVaultName(typed) } catch (e: Exception) { formError("Not a vault name"); return@onMain }
+        val same = try { normalizeVaultName(again) == newName } catch (e: Exception) { false }
+        if (!same) { formError("The two names are not the same"); return@onMain }
+        val id = begin()
+        show(Screen.Busy())
+        approve("Rename vault", id) {
+            val newSlot = vaults.slot(newName)
+            worker.execute {
+                if (id != flow || vault !== session) { newSlot.close(); return@execute }
+                val host = newGuestHost()
+                val oldSlot = session.slot
+                val move = moves(session, newSlot)
+                val listener = object : RenameListener {
+                    override fun onRenameQr(phone: Int, qr: String) =
+                        show(Screen.ShowCode(if (phone == 1) "Scan with phone 1" else "Now scan with phone 2", qr), id)
+                    override fun onCommitting() = show(Screen.Busy("Renaming vault"), id)
+                }
+                val failure = try {
+                    RenameHost(host, platform.deviceName, listener).run(session, newSlot, newName) {
+                        // Locked first, so nothing is saved into the old slot after the copy.
+                        val st = oldSlot.state ?: throw com.vulti.engine.ProtocolException("no vault")
+                        link?.bye()
+                        session.lock()
+                        if (move) newSlot.save(st)
+                    }
+                    if (move) vaults.retire(oldSlot)
+                    null
+                } catch (e: Throwable) {
+                    warn("rename", e)
+                    e
+                } finally {
+                    newSlot.close()
+                    cancelRun = null
+                }
+                onMain {
+                    val stillOpen = vault === session && !session.isLocked
+                    if (failure == null || !stillOpen) {
+                        if (vault === session) closeVault()
+                        if (id != flow) { publish(); return@onMain }
+                        stack.clear()
+                        if (failure == null) show(Screen.Result(true, "Renamed", "Unlock with $newName from now on"))
+                        else show(Screen.Result(false, failureLine(reason(failure))))
+                        return@onMain
+                    }
+                    if (id != flow) return@onMain
+                    // Back to the vault list with a line saying why.
+                    stack.clear()
+                    show(Screen.VaultList)
+                    if (failure !is CancelledException) { error = failureLine(reason(failure)); publish() }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------ add device: host
+
+    /**
+     * Settings, Add device: a new device takes the place of a lost one. The
+     * other device that has the vault scans the first code, the new device
+     * the second. As on Android, the vault locks as the codes show (its key
+     * share is about to change) and is found again under its name, under the
+     * same user check.
+     */
+    override fun addDevice() = onMain {
+        val session = vault ?: return@onMain
+        val name = session.slot.name
+        val id = begin()
+        show(Screen.Busy())
+        approve("Add a device", id) {
+            val done = CompletableFuture<Unit>()
+            onMain { if (vault === session) closeVault(revoke = false); publish(); done.complete(Unit) }
+            done.get()
+            val at = vaults.locate(name)
+            if (!at.hasVault) { at.close(); show(Screen.Result(false, "No vault on this computer"), id); return@approve }
+            runEngine(id, at) { e -> e.addDevice(at) }
+        }
+    }
+
+    // ------------------------------------------------------------ delete vault
+
+    /**
+     * Delete vault (typed "DELETE"): this vault's slot on this computer, with
+     * its decoy vault and, as the main vault, its quick store and inbox. Asked
+     * for in the decoy vault, where the real vault's slot cannot be found
+     * without its name, every vault file goes instead; either way the computer
+     * then has no vault.
+     */
+    override fun deleteVault(confirm: String) = onMain {
+        val v = vault ?: return@onMain
+        if (confirm != "DELETE") { formError("Type DELETE"); return@onMain }
+        val wipe = v.isDecoy
+        val slot = v.slot
+        val decoySlot = v.decoySlot
+        val blobs = v.contents.blobs // its files go with it; known only while it is unlocked
+        lockNow()
+        show(Screen.Loading)
+        io.execute {
+            try { if (wipe) vaults.wipe(slot) else vaults.delete(slot, blobs, decoySlot) } catch (e: Exception) { warn("delete vault", e) }
+            val main = try { vaults.hasMain() } catch (_: Exception) { false }
+            onMain { hasMain = main; home() }
+        }
+    }
+
+    // ------------------------------------------------------------ locked home
+
+    /** Get: refused before the user check when too many lately; then one lookup. */
+    override fun get(site: String) = onMain {
+        val host = getQuery(site) ?: run { show(Screen.Home(notFound = site.trim())); return@onMain }
+        val wait = quick.waitSeconds()
+        if (wait > 0) { show(Screen.Home(note = tooManyTries(wait))); return@onMain }
+        val id = begin()
+        approve("Get $host", id) {
+            val result = try {
+                quick.find(host)
+            } catch (e: GetThrottledException) {
+                show(Screen.Home(note = tooManyTries(e.seconds)), id); return@approve
+            } catch (e: NotApprovedException) {
+                null
+            } catch (e: Exception) {
+                warn("get", e)
+                null
+            }
+            show(when {
+                result == null -> Screen.Result(false, "Not approved")
+                result.isEmpty() -> Screen.Home(notFound = host)
+                else -> Screen.Home(found = Found(host, result))
+            }, id)
+        }
+    }
+
+    override fun openAddLocked(site: String) = onMain {
+        if (vault != null) return@onMain
+        stack.clear(); stack.addLast(Screen.Home())
+        show(Screen.AddLocked(site = fullSite(site.trim())))
+    }
+
+    override fun editLocked(login: FoundLogin) = onMain {
+        if (vault != null || login.file != null) return@onMain
+        stack.clear(); stack.addLast(Screen.Home())
+        show(Screen.AddLocked(login.site, login.username, "", edit = true, totp = login.totp))
+    }
+
+    /** Locked Add: into the main vault's inbox plus this computer's quick store. One user check. */
+    override fun saveLocked(site: String, username: String, password: String) = onMain {
+        val host = siteToHost(site) ?: run { formError("Not a site"); return@onMain }
+        if (password.isEmpty()) { formError("Password needed"); return@onMain }
+        val form = screen as? Screen.AddLocked
+        val edit = form?.edit == true
+        val id = begin()
+        approve("Save $host", id) {
+            try {
+                quick.saveLocked(host, username, password, if (edit) form?.totp else null)
+                val note = if (edit) "Saved. Approve it at next unlock." else "Saved. Joins the vault at next unlock."
+                onMain {
+                    if (form?.fromBrowser == true) answerBrowser(true)
+                    if (id == flow) { stack.clear(); show(Screen.Home(note = note)) }
+                }
+            } catch (e: Exception) {
+                warn("locked save", e)
+                onMain { if (id == flow) { show(form ?: Screen.Home()); formError = "Not saved"; publish() } }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ browser
+
+    private fun answerBrowser(saved: Boolean) {
+        browserAnswer?.complete(saved)
+        browserAnswer = null
+    }
+
+    /** The extension's requests, from the bridge's threads. */
+    private val browserActions = object : BrowserActions {
+        /** Fill: the Get flow for exactly this host. One user check, one lookup; first the quick store's rebuild if it is behind. */
+        override fun query(host: String): Result<List<Credential>> {
+            if (!hasMain && vault == null) return Result.failure(BrowserFailure("No vault"))
+            val site = siteToHost(host) ?: return Result.failure(BrowserFailure("Not a site"))
+            val wait = quick.waitSeconds()
+            if (wait > 0) return Result.failure(BrowserFailure(tooManyTries(wait)))
+            val answer = CompletableFuture<Result<List<Credential>>>()
+            auth.execute {
+                answer.complete(try {
+                    if (keyProblem != null) Result.failure(BrowserFailure(keyProblem!!))
+                    else if (!verify("Get $site")) Result.failure(BrowserFailure("Cancelled"))
+                    else {
+                        platform.deviceKey.authorize(config.keyWindowMs)
+                        quick.approved()
+                        if (quick.isDirty) try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) }
+                        Result.success(quick.lookup(site))
+                    }
+                } catch (e: GetThrottledException) {
+                    Result.failure(BrowserFailure(tooManyTries(e.seconds)))
+                } catch (e: NotApprovedException) {
+                    Result.failure(BrowserFailure("Not approved"))
+                } catch (e: Exception) {
+                    warn("browser get", e)
+                    Result.failure(BrowserFailure("Failed"))
+                })
+            }
+            return try { answer.get() } catch (e: Exception) { Result.failure(BrowserFailure("Vulti is closing")) }
+        }
+
+        /** Save: the Add flow prefilled, in front; the answer comes when the form is saved or closed. True: saved while locked. */
+        override fun save(host: String, username: String, password: String): Result<Boolean> {
+            val opened = CompletableFuture<Pair<CompletableFuture<Boolean>, Boolean>?>()
+            onMain {
+                val busy = screen !is Screen.Home && screen != Screen.VaultList && screen !is Screen.Detail
+                when {
+                    !hasMain && vault == null -> { opened.complete(null) }
+                    busy -> opened.complete(null)
+                    else -> {
+                        answerBrowser(false)
+                        val f = CompletableFuture<Boolean>()
+                        val locked = vault == null
+                        stack.clear()
+                        if (locked) {
+                            stack.addLast(Screen.Home())
+                            show(Screen.AddLocked(host, username, password, fromBrowser = true))
+                        } else {
+                            stack.addLast(Screen.VaultList)
+                            show(Screen.Edit(null, host, username, password, fromBrowser = true))
+                            saveToMain = vault?.isDecoy == true
+                        }
+                        browserAnswer = f
+                        raise++
+                        publish()
+                        opened.complete(f to locked)
+                    }
+                }
+            }
+            val pair = (try { opened.get(10, TimeUnit.SECONDS) } catch (e: Exception) { null })
+                ?: return Result.failure(BrowserFailure(if (!hasMain && vault == null) "No vault" else "Vulti is busy"))
+            val (f, locked) = pair
+            val saved = try { f.get() } catch (e: Exception) { false }
+            return if (saved) Result.success(locked) else Result.failure(BrowserFailure("Not saved"))
+        }
+    }
+
+    // ------------------------------------------------------------ everywhere
+
+    override fun copy(text: String, secret: Boolean) {
+        try { platform.copyToClipboard(text, secret) } catch (e: Exception) { warn("copy", e); return }
+        if (secret) timers.schedule({
+            // Only what Vulti put there: something copied since stays.
+            try { if (platform.clipboardText() == text) platform.clearClipboard() } catch (e: Exception) { warn("clipboard", e) }
+        }, config.clipboardClearMs, TimeUnit.MILLISECONDS)
+    }
+
+    override fun showHelp(h: Help) = onMain { help = h; publish() }
+    override fun closeHelp() = onMain { help = null; publish() }
+    override fun dismissError() = onMain { error = null; publish() }
+
+    companion object {
+        /** The extension's id, fixed by the `key` in extension/manifest.json (apple/Mac/BrowserService.swift). */
+        const val EXTENSION_ID = "cdjidhmjomifpbpcpkfaafcplpjeffge"
+
+        /**
+         * The vulti-relay bundled with the app: the `vulti.relay` property
+         * (development, tests), else the packaged app's resources folder
+         * (compose.application.resources.dir). Null when there is none.
+         */
+        fun bundledRelay(): Path? {
+            val exe = if (System.getProperty("os.name").orEmpty().lowercase().startsWith("windows")) "vulti-relay.exe" else "vulti-relay"
+            val candidates = listOfNotNull(
+                System.getProperty("vulti.relay")?.let { Path.of(it) },
+                System.getProperty("compose.application.resources.dir")?.let { Path.of(it, exe) },
+            )
+            return candidates.firstOrNull { Files.isRegularFile(it) }?.toAbsolutePath()
+        }
+    }
+}

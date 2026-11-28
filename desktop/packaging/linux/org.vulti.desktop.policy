@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+  Vulti's user check (desktop/src/main/kotlin/com/vulti/desktop/platform/linux/Polkit.kt).
+  Installed to /usr/share/polkit-1/actions/ by the package (postinst).
+
+  auth_self: the session's polkit agent asks for this account's own
+  password (or fingerprint, as PAM allows), never an administrator's.
+  Not auth_self_keep: nothing is retained, every check asks again.
+  Only an active local session may ask; remote and inactive sessions are
+  refused. polkit does not let an unprivileged caller change the message,
+  so it is fixed here; the app shows what is being approved in its window.
+-->
+<policyconfig>
+  <vendor>Vulti</vendor>
+  <icon_name>vulti</icon_name>
+
+  <action id="org.vulti.desktop.verify">
+    <description>Confirm it is you to use Vulti</description>
+    <message>Vulti needs to confirm it is you. The Vulti window shows what you are approving.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
+</policyconfig>
