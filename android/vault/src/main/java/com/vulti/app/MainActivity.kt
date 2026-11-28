@@ -225,6 +225,7 @@ class MainActivity : FragmentActivity(), Ui {
             sharedBy = controller.sharedBy(),
             deviceId = controller.deviceId,
             devices = controller.devices(),
+            activity = controller.activity(),
             keyStorage = keyStorageLabel,
             health = if (v != null) controller.healthReport else null,
             breachCheck = controller.breachCheck,
@@ -249,7 +250,7 @@ class MainActivity : FragmentActivity(), Ui {
         // (the lists of logins, in the vault and in Settings, are).
         val secret = s is Screen.Home || s is Screen.AddLocked || s is Screen.Detail || s is Screen.Edit ||
             s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview || s == Screen.Camera ||
-            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.Health || (s is Screen.Busy && s.hint != null) ||
+            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.Health || s == Screen.ActivityPage || (s is Screen.Busy && s.hint != null) ||
             s == Screen.ExportKey || s is Screen.EmergencyKeyCode || s is Screen.OpenKey
         if (secret && !BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -337,6 +338,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun openEdit(id: String?) = c.openEdit(id)
         override fun openPending() = c.openPending()
         override fun openSettings() = c.openSettings()
+        override fun openActivity() = c.openActivity()
         override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?, error: (String) -> Unit) =
             c.saveEntry(id, site, username, password, notes, quick, totp, error)
         override fun openNewItem(kind: String) = c.openNewItem(kind)

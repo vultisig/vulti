@@ -82,6 +82,13 @@ final class UnlockedDevice: @unchecked Sendable {
                 Task.detached { try? await session.reconcileIfNeeded() }
             })
         }
+        // The activity list: who this unlock was with. Written at the first
+        // reconcile, with what the box holds.
+        if let outcome {
+            await session.note(activityEvent(kind: "unlock", site: "", name: outcome.peerName, count: 0, at: VaultOps.now()))
+        } else {
+            await session.keepActivity()
+        }
         device.emit()
         // With a link, the first rebuild follows the first reconcile.
         if outcome == nil {
@@ -130,6 +137,7 @@ final class UnlockedDevice: @unchecked Sendable {
 
     /// Lock: `bye` to the linked device, forget the session's user check.
     func lock(sendBye: Bool = true) {
+        session.closed.set()
         let l: Link? = lock.withLock {
             locked = true
             onState = nil
@@ -159,6 +167,7 @@ final class UnlockedDevice: @unchecked Sendable {
     private func keepDecoy() {
         let session = self.session
         Task.detached {
+            await session.keepActivity()
             await session.keepDecoy()
             await session.keepShares()
         }
@@ -188,7 +197,7 @@ final class UnlockedDevice: @unchecked Sendable {
     func setShareAll(_ on: Bool) async throws { try await session.setShareAll(on) }
     @discardableResult func addMember(_ m: SharedMember) async throws -> SharedMember { try await session.addMember(m) }
     func removeMember(_ id: String) async throws { try await session.removeMember(id) }
-    func takeIn(_ saves: [Data]) async throws { try await session.takeIn(saves) }
+    func takeIn(_ saves: [Data], from member: String = "") async throws { try await session.takeIn(saves, from: member) }
     /// Mac: the shared inbox, when the app comes to the front.
     @discardableResult func takeInFolder() async throws -> Int { try await session.takeInFolder() }
     /// Mac, the app came to the front: the inbox, and each Mac member's `.seen`.

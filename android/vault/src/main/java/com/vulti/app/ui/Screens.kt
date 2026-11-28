@@ -166,6 +166,7 @@ import uniffi.vulti_ffi.parseOtpauth
 import uniffi.vulti_ffi.totpCode
 import uniffi.vulti_ffi.totpFromSecret
 import uniffi.vulti_ffi.wifiQr
+import uniffi.vulti_ffi.activityMaxShown
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
@@ -240,6 +241,7 @@ fun VultiApp(
                 Screen.ExportKey -> ExportKeyScreen(state.minPassphrase, a)
                 is Screen.EmergencyKeyCode -> EmergencyKeyScreen(s.qr, a)
                 is Screen.OpenKey -> OpenKeyScreen(s.text, a)
+                Screen.ActivityPage -> ActivityScreen(state, a)
             }
             }
         }
@@ -2328,6 +2330,11 @@ private fun SettingsScreen(state: UiState, a: Actions) {
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
             ListItem(
+                headlineContent = { Text("Activity") },
+                supportingContent = { Text("Unlocks, Gets and changes, on each device") },
+                modifier = Modifier.clickable { a.openActivity() }.padding(horizontal = 8.dp),
+            )
+            ListItem(
                 headlineContent = { Text("Add device", color = MaterialTheme.colorScheme.primary) },
                 supportingContent = { Text("Replaces a lost device. Needs your other device and the new one, on this Wi-Fi. The lost device can no longer unlock the vault.") },
                 trailingContent = { HelpButton(HelpTopic.NewDevice) },
@@ -2351,6 +2358,34 @@ private fun SettingsScreen(state: UiState, a: Actions) {
         }
     }
     if (deleting) DeleteVaultDialog(onDismiss = { deleting = false }, onDelete = { deleting = false; a.deleteVault() })
+}
+
+/** Settings, Activity (APP-UI.md "Activity"): what happened with the vault on each device, newest first. */
+@Composable
+private fun ActivityScreen(state: UiState, a: Actions) {
+    Scaffold(topBar = { TopAppBar(title = { Text("Activity") }, navigationIcon = { BackArrow(a) }) }) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (state.activity.isEmpty()) item {
+                ListItem(headlineContent = { Text("Nothing yet", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    modifier = Modifier.padding(horizontal = 8.dp))
+            }
+            items(state.activity, key = { it.id }) { row ->
+                val time = android.text.format.DateUtils.formatDateTime(LocalContext.current, row.atMs,
+                    android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_SHOW_TIME or
+                        android.text.format.DateUtils.FORMAT_ABBREV_MONTH)
+                ListItem(
+                    headlineContent = { Text(row.text) },
+                    supportingContent = { Text("${row.device} · $time") },
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+            }
+            item {
+                Text("The last ${activityMaxShown()} events. Something you did not do here may mean someone else has one of your devices.",
+                    Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
 }
 
 /** Settings, Sharing (APP-UI.md "Sharing"): the same in the decoy vault, on what the decoy holds. */

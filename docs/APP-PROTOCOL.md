@@ -69,8 +69,8 @@ name. Nothing on the device lists the vaults or their names.
   nothing is offered or remembered, when creating a vault or unlocking.
 - **Main vault.** At most one vault per device is the main vault: the one
   Get, Add, Fill and Save use while locked. For it the device also keeps,
-  outside the slots: `Vault.toBytes()` (public), the quick store, and an
-  inbox of locked saves. Each inbox item is the first 8 bytes of
+  outside the slots: `Vault.toBytes()` (public), the quick store, an
+  inbox of locked saves, and the activity box ("Activity"). Each inbox item is the first 8 bytes of
   SHA-256(`Vault.toBytes()`) followed by `Vault.sealEntry(...)`. When a vault
   is unlocked, inbox items with its prefix are added to its log (before the
   first reconcile) and removed. The quick store is rebuilt only from the main
@@ -117,6 +117,7 @@ answer once a device has a vault.
   3. `openDecoy(...).mirror(decoyVault, decoyLog, wanted, now)` with
      `wanted` = the real entries whose ids are in `contents.decoy.ids`. If it
      returns true, save the decoy slot.
+  4. Its activity, and the activity box's decoy key (see "Activity").
   Files are never in the decoy (`mirror` skips them); items are, like
   logins. No password history: every decoy copy has an empty
   `passwordHistory`. A device that is not
@@ -137,6 +138,65 @@ answer once a device has a vault.
   real slot cannot be found, so Delete vault there removes every slot (and
   writes new fillers), the main vault's files and the blob store: the device
   is left with no vault either way.
+
+## Activity
+
+What happened with the vault, on each device, for Settings, Activity
+(`docs/APP-UI.md`). The core does the sealing, padding and merging
+(`docs/SPEC.md` 6.13); the apps record events and call it at fixed points.
+
+- **The box.** Beside the main vault's files the device keeps one more file,
+  `activity.bin`: `ActivityBox.toBytes()`, always `activityBoxSize()` bytes.
+  Write a new `ActivityBox()` when a vault becomes the main vault, so the
+  file is there from the start. Remove it with the main vault's other files
+  (no main vault, Delete vault, wipe). Level it with the slots and the quick
+  store at every unlock (`level`).
+- **Recording while locked** (no key, no approval):
+  `box.record(mainVault, kind, site, name, found, now)`, then save the box.
+  The kinds and when to record them:
+  - After a lookup that ran: `get` (Get on the home screen) or `fill`
+    (AutoFill, a browser's Get), with the site looked up and `found` = what
+    it returned. A lookup that found nothing is recorded as `get_none`, with
+    no site.
+  - A lookup refused by the rate limit: `get_refused`, at most once per 10
+    minutes. The rate limit's saved state remembers when one was last
+    recorded.
+  - A locked Add or Edit: `add` or `edit`, with its site.
+  - Add device, on the devices that hold the vault, once the new share is
+    saved: `device_added`.
+  Recording must never fail or delay what it records, and records nothing
+  for a member (its main vault is a published vault, whose owner never reads
+  this device's box).
+- **While unlocked**, events go into the vault's own activity record:
+  `unlocked.addActivity(vault, log, deviceId, events, now)`, then reconcile
+  and save as after any change. It returns false when nothing new was added.
+  Events are made with `activityEvent(kind, site, name, count, at)`:
+  - `unlock` with the other device's name, at every unlock (real or decoy).
+  - `decoy` with the number of logins the decoy shows, after Show in decoy
+    changed.
+  - `shared` and `unshared` with the member's name.
+  - `saves_taken` with the member's name and how many saves were taken in.
+  Write them at the first reconcile, not before: the vault's activity is in
+  the log the peer sends first.
+- **Reading the box.** At every reconcile, if the box's bytes differ from
+  what this session last read, open it with
+  `unlocked.openActivityBox(box, deviceId)` and add what it returns, as
+  above. Do this off the link's thread: it is one key operation per cell.
+  The real and the decoy vault both do this, and neither changes the box.
+- **Keeping the decoy up to date**, a fourth step after `mirror` (in the
+  real vault only), whenever the decoy's vault, the vault's activity ids or
+  the logins it shows have changed since this session last ran it:
+  1. `unlocked.keepDecoyActivity(vault, log, decoyVault, decoyLog, deviceId,
+     wanted, now)`, with `wanted` as for `mirror`. If `decoyChanged`, save
+     the decoy slot. If `realChanged`, reconcile and save the real vault:
+     what happened inside the decoy has come in.
+  2. If the vault is the main vault: `unlocked.setActivityDecoy(box,
+     decoyVault, wanted)`; save the box only if it returns true.
+- **Showing it.** `VaultContents.activity` is the list, newest first, at
+  most `activityMaxShown()`. `activityLine(event)` is the row's text; the
+  device is `event.device`, shown by its name from the devices list. Events
+  never appear among `entries`, and `mirror` leaves the activity records
+  alone.
 
 ## Renaming the vault
 

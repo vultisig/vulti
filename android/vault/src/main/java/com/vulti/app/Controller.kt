@@ -26,6 +26,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import com.vulti.app.ui.ActivityRow
 import com.vulti.app.ui.DeviceRow
 import com.vulti.app.ui.FilePreview
 import com.vulti.app.ui.NO_PREVIEW
@@ -68,6 +69,7 @@ import uniffi.vulti_ffi.SharedMember
 import uniffi.vulti_ffi.Totp
 import uniffi.vulti_ffi.VaultContents
 import uniffi.vulti_ffi.VultiException
+import uniffi.vulti_ffi.activityLine
 import uniffi.vulti_ffi.maxFileSize
 import uniffi.vulti_ffi.parseOtpauth
 import uniffi.vulti_ffi.normalizeVaultName
@@ -133,6 +135,8 @@ sealed class Screen {
     class EmergencyKeyCode(val qr: String) : Screen() { override fun toString() = "EmergencyKeyCode" }
     /** A scanned emergency key: Passphrase, Vault name, Open. Not a data class: the key must never be logged. */
     class OpenKey(val text: String) : Screen() { override fun toString() = "OpenKey" }
+    /** Settings, Activity (APP-UI.md "Activity"). */
+    object ActivityPage : Screen()
 }
 
 /** What Get was asked for and what it found, each login with its own site. */
@@ -759,6 +763,7 @@ class Controller private constructor(context: Context) {
             if (health.check(entries) && vault === v) { healthReport = health.report(entries); data() }
         }
     }
+    fun openActivity() = push(Screen.ActivityPage)
 
     /** Save from the entry form ("+" or Edit). */
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quickAccess: Boolean, totp: Totp?, error: (String) -> Unit) {
@@ -1552,6 +1557,15 @@ class Controller private constructor(context: Context) {
                 seen?.syncedAt?.toLong()?.times(1000), id == me)
         }
     }
+    /** Settings, Activity: what happened, newest first, and on which device. Gone at lock. */
+    fun activity(): List<ActivityRow> {
+        val v = vault ?: return emptyList()
+        val names = devices().associate { it.id to it.name }
+        return v.contents.activity.map { e ->
+            ActivityRow(e.id, activityLine(e), names[e.device.toInt()] ?: "Device ${e.device}", e.at.toLong() * 1000)
+        }
+    }
+
     /**
      * Delete vault: this vault's slot on this phone only (and what belongs to
      * it as the main vault), together with its decoy vault's slot. The

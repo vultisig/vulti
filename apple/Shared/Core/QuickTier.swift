@@ -11,13 +11,33 @@ actor QuickTier {
     let auth: Authenticator
     /// The rate limit on lookups (GetThrottle.swift); nil in tests.
     let throttle: GetThrottle?
+    /// Where Get, Fill and locked Add are recorded (the main vault's
+    /// activity box, docs/SPEC.md 6.13); nil records nothing.
+    let activity: SharedContainer?
 
-    init(url: URL, sharedURL: URL? = nil, key: QuickKey, auth: Authenticator, throttle: GetThrottle? = nil) {
+    init(url: URL, sharedURL: URL? = nil, key: QuickKey, auth: Authenticator, throttle: GetThrottle? = nil,
+         activity: SharedContainer? = nil) {
         self.url = url
         self.sharedURL = sharedURL
         self.key = key
         self.auth = auth
         self.throttle = throttle
+        self.activity = activity
+    }
+
+    /// The rate limit, before the user check. A refusal is recorded too.
+    private func allowed() throws {
+        do { try throttle?.check() } catch {
+            if throttle?.shouldLogRefusal() == true { activity?.recordActivity("get_refused") }
+            throw error
+        }
+    }
+
+    /// A lookup that ran: "get" (or "fill") with what it found, or a Get
+    /// that found nothing, whose site is not kept.
+    private func note(_ kind: String, _ site: String, _ found: [FoundLogin]) {
+        guard let activity else { return }
+        if found.isEmpty { activity.recordActivity("get_none") } else { activity.recordActivity(kind, site: site, found: found) }
     }
 
     nonisolated var storage: KeyStorage { key.storage }
@@ -60,13 +80,14 @@ actor QuickTier {
     /// ever gets the logins of its own site.
     func get(site: String, rebuildFirst: [Entry]? = nil) async throws -> [Credential]? {
         guard let host = Sites.lookupHost(site) else { return nil }
-        try throttle?.check()
+        try allowed()
         let grant = try await auth.authenticate(reason: "Get \(host)")
         defer { grant.invalidate() }
         if let entries = rebuildFirst { try rebuild(entries, grant) }
         let k = key.provider(grant)
         let found = try loadAll().flatMap { try $0.get(key: k, host: host) }
         throttle?.record(found: !found.isEmpty)
+        note("fill", host, found.map { FoundLogin(site: host, username: $0.username, password: $0.password) })
         return found
     }
 
@@ -75,12 +96,13 @@ actor QuickTier {
     /// is that site only. A fresh user check, then one lookup.
     func find(site: String) async throws -> [FoundLogin]? {
         guard let host = Sites.lookupHost(site) else { return nil }
-        try throttle?.check()
+        try allowed()
         let grant = try await auth.authenticate(reason: "Get \(host)")
         defer { grant.invalidate() }
         let k = key.provider(grant)
         let found = try tagged { try $0.find(key: k, query: host) }
         throttle?.record(found: !found.isEmpty)
+        note("get", host, found)
         return found
     }
 
@@ -95,7 +117,7 @@ actor QuickTier {
             ? Sites.clean(site)
             : Sites.lookupHost(site)
         guard let query, !query.isEmpty else { return nil }
-        try throttle?.check()
+        try allowed()
         let grant = try await auth.authenticate(reason: "Get \(query)")
         defer { grant.invalidate() }
         if let refresh {
@@ -112,6 +134,7 @@ actor QuickTier {
         let k = key.provider(grant)
         let found = try tagged { try $0.findWithFiles(key: k, query: query) }
         throttle?.record(found: !found.isEmpty)
+        note("get", query, found)
         return found
     }
 
@@ -128,7 +151,7 @@ actor QuickTier {
     /// the person picks it, never at once.
     func fill(site: String) async throws -> FillMatches? {
         guard let host = Sites.lookupHost(site) else { return nil }
-        try throttle?.check()
+        try allowed()
         let grant = try await auth.authenticate(reason: "Get \(host)")
         defer { grant.invalidate() }
         let stores = loadAll()
@@ -137,10 +160,12 @@ actor QuickTier {
         let exact = host.contains(".") || host.contains(":") ? try stores.flatMap { try $0.find(key: k, query: host) } : []
         guard exact.isEmpty, let name = Sites.siteName(host) else {
             throttle?.record(found: !exact.isEmpty)
+            note("fill", host, exact)
             return FillMatches(exact: exact, similar: [])
         }
         let similar = try stores.flatMap { try $0.find(key: k, query: name) }.filter { $0.site != host }
         throttle?.record(found: !similar.isEmpty)
+        note("fill", host, similar)
         return FillMatches(exact: [], similar: similar)
     }
 
@@ -220,6 +245,7 @@ actor QuickTier {
         try await createPasskey(rpId: rpId, userName: userName, userHandle: userHandle, excluded: excluded) {
             try main.addProposal($0)
         }
+        activity?.recordActivity(entry.editOf == nil ? "add" : "edit", site: host)
     }
 
     /// Rebuilds the store from an unlocked vault's entries. Needs one key

@@ -185,7 +185,7 @@ struct ExtensionEnvironment {
         let secrets = KeychainStore(service: "com.vulti.shared", accessGroup: group)
         if let shared, let key = QuickKeyLoader.load(secrets, create: false) {
             quick = QuickTier(url: shared.quickURL, sharedURL: shared.member.quickURL, key: key, auth: DeviceOwnerAuthenticator(),
-                              throttle: GetThrottle(secrets: secrets))
+                              throttle: GetThrottle(secrets: secrets), activity: shared)
         } else {
             quick = nil
         }

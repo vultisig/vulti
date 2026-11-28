@@ -140,6 +140,7 @@ enum AddDeviceHost {
             try store.reshared(stored, share: share, roster: roster)
             if let n = join.heard(except: h)[lost] { store.saveName(n, for: lost, in: (try? store.load(stored.slot, name: stored.name)) ?? stored) }
             progress(join.completed())
+            store.main.recordActivity("device_added")
             try chS.send(["t": "add_commit"])
             _ = try await chS.next("saved")
 
@@ -220,6 +221,7 @@ enum AddDeviceGuest {
         _ = try await ch.next("add_commit")
         if !stored.isDecoy {
             try s.store.reshared(stored, share: share, roster: roster)
+            s.store.main.recordActivity("device_added")
             if let n = join.heard(except: me)[lost], let v = try? s.store.load(stored.slot, name: stored.name) {
                 s.store.saveName(n, for: lost, in: v)
             }

@@ -828,7 +828,7 @@ its decoy vault's in one copy, and say when each was last used. The apps
 therefore level them (`VaultStore.level`, `FileStore.level`): after any
 change to a slot, after a quick-store rebuild, and at every unlock (real or
 decoy), every slot file is written again in a random order and all get one
-creation and modification time, the quick store with them. One copy then
+creation and modification time, the quick store and the activity box (6.13) with them. One copy then
 shows only when the device last unlocked or saved anything. The main-vault
 file, the inbox and the blobs keep their own times. Someone who can pass the device's approval can test names one at a
 time (issue 20).
@@ -1515,6 +1515,82 @@ Limits:
   two other devices, through the Android engine, but does not offer Export
   emergency key or opening with the key itself. Not tested there.
 
+### 6.13 Activity
+
+Sources: `crates/vulti-core/src/activity.rs`; `vulti-ffi` (`ActivityBox`,
+`UnlockedVault.add_activity`, `open_activity_box`, `set_activity_decoy`,
+`keep_decoy_activity`, `VaultContents.activity`). App rules:
+`docs/APP-PROTOCOL.md`, "Activity". Tests: `tests/activity.rs`, the
+"activity" sections of the Apple harness and the Android engine test.
+
+The owner reads, while unlocked, what happened with the vault on each device
+(unlocks and with which device, Gets, refused Gets, locked Adds and Edits,
+AutoFill, Add device, sharing, members' saves taken in, what the decoy
+shows), to spot a stolen or misused device. Nothing of it is readable while
+locked, and nothing in it records which name was typed or whether it was
+right.
+
+**Two stores, each of a fixed size.**
+
+- **The box** holds what happens while the device is locked. A locked device
+  has no vault key, so each event is sealed with ECIES (6.1, AAD
+  `vulti/activity/v1`) to the main vault's entry key `E`, as a locked save
+  is. It is one file per device beside the main vault's files, always
+  `activity_box_size()` bytes (80,181): a header and 128 cells. A new event
+  goes into the newest cell and pushes the oldest out. The file is there
+  from the moment a device has a main vault, so its being there says nothing.
+  Each cell has two halves, each a 256-byte padded plaintext sealed to a
+  key. The first half is sealed to `E`. The second is sealed to the decoy's
+  `E'` and repeats the event only when the decoy may show it; otherwise it is
+  random filler of the same size. The decoy may show a Get that found
+  nothing, a refused Get, and a Get or fill whose result matches one of the
+  decoy's logins. The header holds the decoy's public key, a salt, and 64
+  marks (SHA-256 of salt, site, username and password of each decoy login,
+  then fillers). Until the first real unlock after the feature arrived, the
+  decoy key in the header is a random point.
+- **Activity records** hold what the owner reads. Each device writes one
+  authenticated record (id `vulti-activity-<device>`) holding the newest
+  events of everything it knows, as many as fit. The record is padded to
+  one length (a 3,072-byte body, about 35 events), so its ciphertext says
+  nothing about how much happened. `reconcile` returns their union, newest
+  first and at most 100 (`activity_max_shown()`), as
+  `VaultContents.activity`, never as entries. Only an unlocked session can
+  write a record; a locked save can never become one.
+
+**Unlocking reads the box and never changes it.** Both the real and the
+decoy unlock open their own half of every cell and add what they read to
+their own record. A decoy unlock therefore leaves the box byte for byte as it
+was. The one write a real unlock may make is `set_activity_decoy`, and only
+when the decoy's logins changed: it updates the header's key and marks.
+
+**The decoy looks the same.** At every real unlock the real vault writes the
+decoy vault the same number of activity records, all of the same size
+(`keep_decoy_activity`). They hold the decoy's own events plus copies of
+those real events the decoy may show: unlocks, Add device, Gets that found
+nothing, refused Gets, a rename, and Gets or fills for a site the decoy
+holds. Copies get ids from a key only the real vault has, so the real vault
+recognises its own copies when it reads the decoy's records back. What
+happened inside the decoy vault comes back into the real vault, shown as
+"In the decoy vault: ...". Events of the box's kinds are never brought back,
+since the real vault already has them from the box.
+
+**Bounds.** The box has 128 cells and never grows. Each record has a fixed
+size, there is one per device, and the list shows at most 100 events. A
+refused Get is recorded at most once per 10 minutes (the rate limit's state
+remembers when), so pressing Get again and again cannot push the older
+events out.
+
+**Sync.** Records sync like any entry, so every device shows every device's
+events, each with the device it happened on. That is the point: the device
+that was misused may be the one the owner does not have. The box does not
+sync; it is read on the device that wrote it, at that device's next unlock.
+
+**What it does not do.** Someone who holds a device and can pass its
+approval can still push old locked events out of the box with 128 new ones
+(locked Adds or Gets) before the next unlock. Anyone with a copy of the files
+can see that the box changed, and when. Issue 31 lists what still differs
+between the real vault and the decoy.
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.
@@ -1529,6 +1605,8 @@ All serialised objects are JSON via serde unless stated.
 | Sealed record | `R (33) || ChaCha20-Poly1305 ciphertext` of the entry JSON | No | In the vault log | Yes |
 | Entry JSON (inside a record) | id, host, username, password, notes, quick, created_at, updated_at, deleted, for a file `file` = {label, name, mime, size, blob, key}, for an item `item` = {kind, title, fields: {key: value}} | Yes | Only inside a sealed record, or in memory while unlocked | Only as ciphertext |
 | Blob | `nonce (24) || XChaCha20-Poly1305 ciphertext` of one file | No without its entry | One file per blob, named by blob id, in a directory shared by the device's vaults | Yes, by blob id over the link |
+| `ActivityBox` | magic `VAB1`, decoy key, salt, 64 marks, 128 cells of two ECIES halves (6.13); always 80,181 bytes | No without the vault key | Plain file beside the main vault's files (iPhone: in the App Group container) | No |
+| Activity record | an entry (id `vulti-activity-<device>`) whose notes hold the newest events, padded to one length | Yes | Inside a sealed record in the vault log | Only as ciphertext |
 | `QuickStore` | tag (hex) → nonce‖ciphertext (hex), for host slots, name slots and decoys alike | No without the device key | Plain file on one device (iPhone: in the App Group container shared with AutoFill) | No |
 | Offer / QR | see 6.2 | The QR secret is meant to be seen only by the scanning device | Screen | n/a |
 | Dealing | dealer id, commitments, optional proof | No | Transient | Broadcast |
@@ -2191,4 +2269,22 @@ judgement. Issues 17 to 19 were added on 2026-11-28.
     "Phones".) First contact is unpinned, as in setup. The control is the
     owner's answer to "Share with <name>?", and the name shown is whatever
     the scanning phone says it is.
-
+31. **What activity still lets someone tell the real vault from the decoy,
+    or learn.** (Section 6.13.)
+    - Until the first real unlock after the feature arrived, the box has no
+      decoy key, so the decoy shows none of the locked events from before
+      then; the real vault does.
+    - With two copies of the files from different times: the box's header
+      changes at a real unlock when the decoy's logins changed, never at a
+      decoy unlock. The box also changes at every locked Get, Add, fill or
+      refusal, which says when the device was used while locked (not for
+      what).
+    - Activity records make every vault's slot about 3 KiB per device
+      larger, the decoy's as much as the real one's. The slot fillers from
+      section 6.9 are not made larger to match, so a filler is easier to
+      tell from a used slot than before.
+    - Someone who holds the device and can pass its approval can push older
+      locked events out of the box with 128 locked Adds or Gets before the
+      owner next unlocks. Refused Gets do not count toward this.
+    - Not recorded yet: a rename, and anything on the Windows and Linux
+      apps (they keep no box and write no events).

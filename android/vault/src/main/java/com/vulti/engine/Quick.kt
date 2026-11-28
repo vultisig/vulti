@@ -79,9 +79,23 @@ class QuickTier(
     /** Seconds until a lookup may run; 0 = now. Ask before the user check, so a refused Get never prompts. */
     fun waitSeconds(): Int = throttle?.waitSeconds() ?: 0
 
+    /** The rate limit, before the user check. A refusal goes into the activity box (at most one per 10 minutes). */
     private fun allowed() {
         val wait = waitSeconds()
-        if (wait > 0) throw GetThrottledException(wait)
+        if (wait > 0) {
+            if (throttle?.shouldLogRefusal() == true) vaults.recordActivity("get_refused", now = clockS())
+            throw GetThrottledException(wait)
+        }
+    }
+
+    /**
+     * A lookup that ran, into the activity box (SPEC.md 6.13): [kind] ("get"
+     * or "fill") with what it found, or a Get that found nothing, whose site
+     * is not kept.
+     */
+    private fun note(kind: String, site: String, found: List<FoundLogin>) {
+        if (found.isEmpty()) vaults.recordActivity("get_none", now = clockS())
+        else vaults.recordActivity(kind, site, found = found, now = clockS())
     }
 
     private var approvedAt = 0L
@@ -129,7 +143,10 @@ class QuickTier(
         allowed()
         synchronized(this) { takeApproval() }
         val stores = loadAll()
-        return stores.flatMap { it.get(Limited(key, 1), host) }.also { throttle?.record(it.isNotEmpty()) }
+        return stores.flatMap { it.get(Limited(key, 1), host) }.also { found ->
+            throttle?.record(found.isNotEmpty())
+            note("fill", host, found.map { FoundLogin(host, it.username, it.password) })
+        }
     }
 
     /**
@@ -147,7 +164,10 @@ class QuickTier(
         // Each result says whether it is from the shared logins: a locked Edit of one goes to the owner.
         val own = loadStore().findWithFiles(Limited(key, 1), query)
         val shared = loadShared()?.findWithFiles(Limited(key, 1), query)?.map { it.copy(shared = true) }.orEmpty()
-        return (own + shared).also { throttle?.record(it.isNotEmpty()) }
+        return (own + shared).also {
+            throttle?.record(it.isNotEmpty())
+            note("get", query, it)
+        }
     }
 
     /**
@@ -176,7 +196,10 @@ class QuickTier(
         // Two operations: the site's slot and its name slot.
         if (editOf != null) quick.upsertEdit(Limited(key, 2), host, editOf, Credential(username, password, totp, notes))
         else quick.upsert(Limited(key, 2), host, Credential(username, password, totp, notes))
-        if (shared) vaults.saveSharedQuick(quick.toBytes()) else vaults.saveQuick(quick.toBytes())
+        if (shared) vaults.saveSharedQuick(quick.toBytes()) else {
+            vaults.saveQuick(quick.toBytes())
+            vaults.recordActivity(if (editOf == null) "add" else "edit", host, now = t.toLong())
+        }
         return entry
     }
 

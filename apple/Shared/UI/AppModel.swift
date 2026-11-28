@@ -226,7 +226,7 @@ final class AppModel: ObservableObject {
         self.quickKey = quickKey
         if let quickKey {
             quick = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: quickKey, auth: auth,
-                              throttle: GetThrottle(secrets: store.quickSecrets))
+                              throttle: GetThrottle(secrets: store.quickSecrets), activity: store.main)
         }
         keyStorage = idKind == .software || quickKey?.storage != .secureEnclave ? .software : .secureEnclave
         self.hasMain = hasMain
@@ -1010,6 +1010,24 @@ final class AppModel: ObservableObject {
             let name = seen?.name ?? stored?.names[id] ?? (id == deviceId ? platform.deviceName : "Device \(id)")
             return DeviceRow(id: id, name: name, syncedAt: seen.map { Date(timeIntervalSince1970: TimeInterval($0.syncedAt)) },
                              isThis: id == deviceId)
+        }
+    }
+
+    /// Settings, Activity: what happened, newest first, and on which device
+    /// (docs/APP-UI.md "Activity"). The same in the decoy vault, on what it
+    /// holds.
+    struct ActivityRow: Identifiable {
+        let id: String
+        let text: String
+        let device: String
+        let at: Date
+    }
+
+    var activityRows: [ActivityRow] {
+        let names = Dictionary(devices.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        return contents.activity.map { e in
+            ActivityRow(id: e.id, text: activityLine(event: e), device: names[e.device] ?? "Device \(e.device)",
+                        at: Date(timeIntervalSince1970: TimeInterval(e.at)))
         }
     }
 

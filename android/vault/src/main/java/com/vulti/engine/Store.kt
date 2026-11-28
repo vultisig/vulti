@@ -169,6 +169,13 @@ interface DeviceStore {
     fun saveSharedQuick(bytes: ByteArray?)
     fun loadPackage(): ByteArray?
     fun savePackage(bytes: ByteArray?)
+    /**
+     * The main vault's activity box (`ActivityBox.toBytes()`, SPEC.md 6.13):
+     * one file of a fixed size beside the main vault's files, written while
+     * locked too. Null when there is none. A store without one records nothing.
+     */
+    fun loadActivity(): ByteArray? = null
+    fun saveActivity(bytes: ByteArray?) {}
 
     // Blobs (APP-PROTOCOL.md "Files"): one directory per device, outside the
     // slots, shared by every vault; a blob is named by its blob id. Callers go
@@ -380,6 +387,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             files.saveMain(null)
             files.saveQuick(null)
             files.savePasskeys(null)
+            files.saveActivity(null)
             files.inbox().keys.forEach { files.removeInbox(it) }
             files.deleteLegacy()
             // What someone shared is not a vault of this device's: it stays.
@@ -411,6 +419,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         val real = at.slot.state ?: throw ProtocolException("no vault")
         at.slot.save(real.reshared(share, roster))
         at.decoy?.let { d -> d.state?.let { d.save(it.reshared(share, roster)) } }
+        if (isMain(real.vault)) recordActivity("device_added")
     }
 
     // ------------------------------------------------------------ main vault
@@ -432,6 +441,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             files.saveQuick(null)
             files.savePasskeys(null)
             files.saveMain(vault)
+            // There from the start, so its being there says nothing.
+            if (files.loadActivity() == null) files.saveActivity(ActivityBox().toBytes())
         }
     }
 
@@ -440,6 +451,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.saveMain(null)
         files.saveQuick(null)
         files.savePasskeys(null)
+        files.saveActivity(null)
     }
 
     /** The first vault set up on a device becomes its main vault. */
@@ -469,6 +481,37 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     /** One passkey made while locked, listed at once (replacing one with its id). */
     fun addPasskey(p: PasskeyIdentity) = synchronized(files) {
         savePasskeys(passkeys().filterNot { it.credentialId.contentEquals(p.credentialId) } + p)
+    }
+
+    // -------------------------------------------------------------- activity
+
+    /** The main vault's activity box, or null: none yet, or not readable. */
+    fun activityBox(): ActivityBox? = files.loadActivity()?.let { try { ActivityBox.fromBytes(it) } catch (e: VultiException) { null } }
+
+    /** What the box holds now, to tell whether it changed (null: none). */
+    fun activityBytes(): ByteArray? = files.loadActivity()
+
+    fun saveActivity(box: ActivityBox) = synchronized(files) { files.saveActivity(box.toBytes()) }
+
+    /**
+     * A locked event for the main vault (Get, a refused Get, locked Add,
+     * autofill), sealed to its public key: no key needed, and only an
+     * unlocked vault reads it. [found]: what the lookup returned, which
+     * decides whether the decoy vault may see it. Does nothing without a main
+     * vault, and never fails the action it records.
+     */
+    fun recordActivity(kind: String, site: String = "", name: String = "", found: List<FoundLogin> = emptyList(),
+                       now: Long = nowSeconds()) {
+        try {
+            synchronized(files) {
+                val main = mainVault() ?: return
+                if (isMember()) return // a published vault: its owner never reads this device's box
+                val box = activityBox() ?: ActivityBox()
+                box.record(Vault.fromBytes(main), kind, site, name, found, maxOf(0L, now).toULong())
+                files.saveActivity(box.toBytes())
+            }
+        } catch (e: VultiException) {
+        }
     }
 
     // ----------------------------------------------------------------- inbox

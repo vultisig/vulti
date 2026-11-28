@@ -70,6 +70,8 @@ data class UiState(
     val deviceId: Int? = null,
     /** Settings: each device of the vault and when it last synced. */
     val devices: List<DeviceRow> = emptyList(),
+    /** Settings, Activity: newest first. */
+    val activity: List<ActivityRow> = emptyList(),
     /** "StrongBox" / "TEE" / "Software"; null until known. */
     val keyStorage: String? = null,
     /** Password health of the unlocked vault (HealthScreens.kt); null while locked. */
@@ -115,6 +117,8 @@ interface Actions {
     fun openEdit(id: String?)
     fun openPending()
     fun openSettings()
+    /** Settings, Activity. */
+    fun openActivity() {}
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?, error: (String) -> Unit)
     /** "+", Card / ID / Wi-Fi / Secure note / SSH key: the item form for [kind]. */
     fun openNewItem(kind: String) {}
@@ -236,6 +240,9 @@ const val NOT_SHARED_YET = "Not shared with anyone yet"
 fun memberLine(m: SharedMember, digest: String, ago: (Long) -> String): String =
     (if (m.kind == "mac") "Mac account" else "Phone") + " · " + ShareStatus.of(m, digest).label + " · " +
         if (m.lastSeen == 0uL) "Never connected" else "Last connected " + ago(m.lastSeen.toLong() * 1000)
+
+/** One row of Settings, Activity: what happened ([activityLine]), on which device, when. */
+data class ActivityRow(val id: String, val text: String, val device: String, val atMs: Long)
 
 /** A device of the vault in Settings. [syncedAtMs]: its last sync, null if it never recorded one. */
 data class DeviceRow(val id: Int, val name: String, val syncedAtMs: Long?, val isThis: Boolean)

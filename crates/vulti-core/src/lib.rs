@@ -9,6 +9,7 @@
 //! * [`passkey`] — passkeys (WebAuthn) carried as an entry field.
 //! * [`pairing`] — device identities, QR handshake, encrypted sessions.
 //! * [`item`] — typed items (cards, IDs, Wi-Fi, notes, SSH keys) on an entry.
+//! * [`activity`] — what happened with the vault, sealed so only an unlocked vault reads it.
 //! * [`blob`] — files: encrypted blobs named by their hash.
 //! * [`backup`] — encrypted backups of a whole vault; [`csv`] — plain export.
 //! * [`vaults`] — blind vault slots: several vaults on one device, none listed.
@@ -20,6 +21,7 @@
 //! This code has NOT been independently audited.
 
 pub mod backup;
+pub mod activity;
 pub mod blob;
 pub mod csv;
 pub mod emergency;

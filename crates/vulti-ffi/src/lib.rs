@@ -18,7 +18,7 @@ use vulti_core::pairing::{self, IdentityKey};
 use vulti_core::quick::DeviceKey;
 use vulti_core::sharing::{self, DealerSecret, Dealing, PublicShares};
 use vulti_core::unlock::PartialUnlock;
-use vulti_core::{vault, PublicKey, Scalar};
+use vulti_core::{activity, vault, PublicKey, Scalar};
 
 uniffi::setup_scaffolding!();
 
@@ -1104,7 +1104,7 @@ impl Vault {
             &from_blob::<PublicShares>(&public_shares)?,
             &parse_all::<PartialUnlock>(&partials)?,
         )?;
-        Ok(Arc::new(UnlockedVault(unlocked)))
+        Ok(Arc::new(UnlockedVault::new(unlocked)))
     }
 }
 
@@ -1122,13 +1122,49 @@ pub struct NewVault {
 #[uniffi::export]
 pub fn create_vault_unlocked(share: &KeyShare) -> Result<NewVault> {
     let (vault, unlocked) = vault::VaultPublic::create_unlocked(&share.0.public.group_public, &mut OsRng)?;
-    Ok(NewVault { vault: Arc::new(Vault(vault)), unlocked: Arc::new(UnlockedVault(unlocked)) })
+    Ok(NewVault { vault: Arc::new(Vault(vault)), unlocked: Arc::new(UnlockedVault::new(unlocked)) })
 }
 
 /// An unlocked session. Holds the entry key in memory; release the object to
 /// lock again.
 #[derive(uniffi::Object)]
-pub struct UnlockedVault(vault::UnlockedVault);
+pub struct UnlockedVault(vault::UnlockedVault, ActivityMemo);
+
+/// The activity records of each vault this session last reconciled, by
+/// `Vault.to_bytes()`. Reading a vault opens every record in its log, so
+/// the activity calls start from these instead of reconciling again.
+type ActivityMemo = Mutex<HashMap<Vec<u8>, Vec<vault::Entry>>>;
+
+impl UnlockedVault {
+    fn new(inner: vault::UnlockedVault) -> Self {
+        Self(inner, Mutex::new(HashMap::new()))
+    }
+
+    /// `vault`'s activity records as of its last reconcile here, or by
+    /// reconciling now when there is none.
+    fn activity_records(&self, vault: &Vault, log: &mut vulti_core::sync::VaultLog, now: u64) -> Result<Vec<vault::Entry>> {
+        if let Some(r) = self.1.lock().expect("not poisoned").get(&vault.to_bytes().unwrap_or_default()) {
+            return Ok(r.clone());
+        }
+        let entries = self.0.reconcile(&vault.0, log, now, &mut OsRng)?.entries;
+        Ok(self.remember(vault, &entries))
+    }
+
+    /// Keeps the activity records among a vault's reconciled entries.
+    fn remember(&self, vault: &Vault, entries: &[vault::Entry]) -> Vec<vault::Entry> {
+        let r: Vec<vault::Entry> = entries.iter().filter(|e| activity::record_device(&e.id).is_some()).cloned().collect();
+        self.1.lock().expect("not poisoned").insert(vault.to_bytes().unwrap_or_default(), r.clone());
+        r
+    }
+
+    /// A record just written by this session replaces the one it had.
+    fn wrote(&self, vault: &Vault, entry: vault::Entry) {
+        let mut memo = self.1.lock().expect("not poisoned");
+        let r = memo.entry(vault.to_bytes().unwrap_or_default()).or_default();
+        r.retain(|e| e.id != entry.id);
+        r.push(entry);
+    }
+}
 
 #[uniffi::export]
 impl UnlockedVault {
@@ -1141,7 +1177,7 @@ impl UnlockedVault {
     /// An unlocked session of this vault's decoy vault, with no second
     /// device. Fails if `decoy` belongs to another vault.
     pub fn open_decoy(&self, decoy: &Vault) -> Result<Arc<UnlockedVault>> {
-        Ok(Arc::new(UnlockedVault(self.0.open_decoy(&decoy.0)?)))
+        Ok(Arc::new(UnlockedVault::new(self.0.open_decoy(&decoy.0)?)))
     }
 
     /// Call on the DECOY vault's session (from `open_decoy`), with the decoy
@@ -1163,7 +1199,10 @@ impl UnlockedVault {
             // The decoy vault's own decoy record (what makes it look like any
             // vault) is not a copy of anything and is left alone.
             let mut have = self.0.reconcile(&vault.0, &mut log, now, &mut OsRng)?.entries;
-            have.retain(|e| e.id != DECOY_ENTRY_ID && e.id != SHARED_ENTRY_ID);
+            // Activity records are kept by `keep_decoy_activity`, not here.
+            have.retain(|e| {
+                e.id != DECOY_ENTRY_ID && e.id != SHARED_ENTRY_ID && activity::record_device(&e.id).is_none()
+            });
             let mut writes: Vec<vault::Entry> = Vec::new();
             // Device records (from `device_entry`): the decoy shows the same
             // devices and sync times as the real vault. Only ever moved
@@ -1248,6 +1287,65 @@ impl UnlockedVault {
         Ok(changed)
     }
 
+    /// Adds `events` to this device's activity record in `log` (`device`:
+    /// this device's id; an event with device 0 gets it). Writes only when
+    /// something is new; returns true then. Reconcile and persist the log
+    /// afterwards, as after any save.
+    pub fn add_activity(&self, vault: &Vault, log: &VaultLog, device: u8, events: Vec<ActivityEvent>, now: u64) -> Result<bool> {
+        let events = events.into_iter().map(activity::Event::from).collect();
+        let mut log = log.lock();
+        let records = self.activity_records(vault, &mut log, now)?;
+        let written = activity::add_to(&self.0, &vault.0, &mut log, &records, device, events, now, &mut OsRng)?;
+        let changed = written.is_some();
+        if let Some(e) = written {
+            self.wrote(vault, e);
+        }
+        Ok(changed)
+    }
+
+    /// The locked events in this device's box that this vault can read
+    /// (the real vault reads its own, the decoy vault those it may show).
+    /// Pass them to `add_activity` at every unlock; the box is not changed.
+    pub fn open_activity_box(&self, activity_box: &ActivityBox, device: u8) -> Vec<ActivityEvent> {
+        activity_box.lock().open(&self.0, device).into_iter().map(ActivityEvent::from).collect()
+    }
+
+    /// Real vault only, when it keeps its decoy up to date: tells the box
+    /// the decoy vault's key and which logins it shows (`wanted`, as for
+    /// `mirror`). Returns true if the box changed; save it then.
+    pub fn set_activity_decoy(&self, activity_box: &ActivityBox, decoy: &Vault, wanted: Vec<Entry>) -> Result<bool> {
+        let wanted: Vec<vault::Entry> = wanted.into_iter().map(Into::into).collect();
+        Ok(activity_box.lock().set_decoy(&self.0, &decoy.0, &activity::logins_of(&wanted))?)
+    }
+
+    /// Real vault only, after `mirror`: the decoy vault's activity (its own
+    /// events, and copies of the real events it may show, in as many
+    /// records of the same size as this vault has), and the events that
+    /// happened inside the decoy into this device's record, marked
+    /// `in_decoy`. Save each log the result says changed (the real one
+    /// through a reconcile).
+    pub fn keep_decoy_activity(
+        &self,
+        vault: &Vault,
+        log: &VaultLog,
+        decoy: &Vault,
+        decoy_log: &VaultLog,
+        device: u8,
+        wanted: Vec<Entry>,
+        now: u64,
+    ) -> Result<DecoyActivity> {
+        let wanted: Vec<vault::Entry> = wanted.into_iter().map(Into::into).collect();
+        let mut log = log.lock();
+        let records = self.activity_records(vault, &mut log, now)?;
+        let (got, written) = activity::keep_decoy_with(
+            &self.0, &vault.0, &mut log, &records, &decoy.0, &mut decoy_log.lock(), device, &wanted, now, &mut OsRng,
+        )?;
+        if let Some(e) = written {
+            self.wrote(vault, e);
+        }
+        Ok(DecoyActivity { decoy_changed: got.decoy_changed, real_changed: got.real_changed })
+    }
+
     pub fn open_entry(&self, sealed: Vec<u8>) -> Result<Entry> {
         Ok(self.0.open_entry(&sealed)?.into())
     }
@@ -1287,6 +1385,7 @@ impl UnlockedVault {
     /// `pending` and change nothing until `resolve` is called.
     pub fn reconcile(&self, vault: &Vault, log: &VaultLog, now: u64) -> Result<VaultContents> {
         let mut got = self.0.reconcile(&vault.0, &mut log.lock(), now, &mut OsRng)?;
+        self.remember(vault, &got.entries);
         // The decoy record is the vault's own bookkeeping, never a login.
         let decoy = got.entries.iter().position(|e| e.id == DECOY_ENTRY_ID).map(|i| got.entries.remove(i));
         // Device records too: which device last synced when, never logins.
@@ -1297,6 +1396,9 @@ impl UnlockedVault {
             .collect();
         devices.sort_by_key(|d| d.id);
         got.entries.retain(|e| device_of(&e.id).is_none());
+        // Activity records: what happened, never logins.
+        let activity = activity::events_of(&got.entries).into_iter().map(ActivityEvent::from).collect();
+        got.entries.retain(|e| activity::record_device(&e.id).is_none());
         let decoy = decoy.and_then(|e| {
             let note: DecoyNote = serde_json::from_str(&e.notes).ok()?;
             let live: std::collections::BTreeSet<&str> = got.entries.iter().map(|e| e.id.as_str()).collect();
@@ -1320,6 +1422,7 @@ impl UnlockedVault {
             })
         });
         Ok(VaultContents {
+            activity,
             decoy,
             devices,
             shared,
@@ -1503,6 +1606,129 @@ pub fn decoy_entry(state: DecoyState) -> Result<Entry> {
         password_history: Vec::new(),
         item: None,
     })
+}
+
+// ----------------------------------------------------------------- activity
+
+/// One thing that happened, for the Activity list (`VaultContents.activity`).
+/// Show `activity_line(event)`, the time `at` and the device named by
+/// `device`.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ActivityEvent {
+    pub id: String,
+    /// Unix seconds, from the clock of the device it happened on.
+    pub at: u64,
+    /// The device it happened on (1 to 3); 0 until it is recorded.
+    pub device: u8,
+    /// "unlock", "get", "get_none", "get_refused", "fill", "add", "edit",
+    /// "device_added", "shared", "unshared", "saves_taken", "decoy",
+    /// "renamed"; a newer app may add others.
+    pub kind: String,
+    pub site: String,
+    pub name: String,
+    pub count: u32,
+    /// Only in the real vault: this happened inside its decoy vault.
+    pub in_decoy: bool,
+}
+
+impl From<activity::Event> for ActivityEvent {
+    fn from(e: activity::Event) -> Self {
+        Self { id: e.id, at: e.at, device: e.device, kind: e.kind, site: e.site, name: e.name, count: e.count, in_decoy: e.in_decoy }
+    }
+}
+
+impl From<ActivityEvent> for activity::Event {
+    fn from(e: ActivityEvent) -> Self {
+        Self { id: e.id, at: e.at, device: e.device, kind: e.kind, site: e.site, name: e.name, count: e.count, in_decoy: e.in_decoy }
+    }
+}
+
+/// A new event (random id) for something that happened while unlocked;
+/// record it with `UnlockedVault.add_activity`.
+#[uniffi::export]
+pub fn activity_event(kind: String, site: String, name: String, count: u32, at: u64) -> ActivityEvent {
+    activity::Event::new(&kind, &site, &name, count, at, &mut OsRng).into()
+}
+
+/// The row text, without time or device: "Get for westpac.com.au",
+/// "Unlocked with Test Phone", "In the decoy vault: ...".
+#[uniffi::export]
+pub fn activity_line(event: ActivityEvent) -> String {
+    activity::Event::from(event).line()
+}
+
+/// The most events `VaultContents.activity` holds.
+#[uniffi::export]
+pub fn activity_max_shown() -> u32 {
+    activity::MAX_SHOWN as u32
+}
+
+/// Result of `UnlockedVault.keep_decoy_activity`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DecoyActivity {
+    /// The decoy vault's log changed: save the decoy slot.
+    pub decoy_changed: bool,
+    /// This vault's log changed: reconcile and save.
+    pub real_changed: bool,
+}
+
+/// This device's locked events (docs/SPEC.md "Activity"): one file of a
+/// fixed size beside the main vault's files, sealed to the main vault's
+/// public key, so recording needs no key and no approval and only an
+/// unlocked vault reads it. Persist `to_bytes()` after `record` and after
+/// `set_activity_decoy` returns true; nothing else changes it.
+#[derive(uniffi::Object)]
+pub struct ActivityBox(Mutex<activity::ActivityBox>);
+
+impl ActivityBox {
+    fn lock(&self) -> std::sync::MutexGuard<'_, activity::ActivityBox> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+#[uniffi::export]
+impl ActivityBox {
+    /// A box of filler only, the size of any box.
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self(Mutex::new(activity::ActivityBox::new(&mut OsRng))))
+    }
+
+    #[uniffi::constructor]
+    pub fn from_bytes(bytes: Vec<u8>) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self(Mutex::new(activity::ActivityBox::from_bytes(&bytes)?))))
+    }
+
+    /// Always `activity_box_size()` bytes.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.lock().to_bytes()
+    }
+
+    /// Records a locked event for the main vault `vault`: `kind` as in
+    /// `ActivityEvent`, `site` what was looked up or saved, `name` as in
+    /// `ActivityEvent` (usually empty), `found` what a Get or AutoFill
+    /// returned (as `FoundLogin`s; `site` of each is its site). The oldest
+    /// cell is pushed out.
+    pub fn record(&self, vault: &Vault, kind: String, site: String, name: String, found: Vec<FoundLogin>, now: u64) -> Result<()> {
+        let event = activity::Event::new(&kind, &site, &name, 0, now, &mut OsRng);
+        let logins: Vec<activity::Login> = found
+            .into_iter()
+            .map(|f| (if f.site.is_empty() { site.clone() } else { f.site }, f.username, f.password))
+            .collect();
+        Ok(self.lock().record(&vault.0, &event, &logins, &mut OsRng)?)
+    }
+}
+
+/// The size of every activity box file.
+#[uniffi::export]
+pub fn activity_box_size() -> u64 {
+    activity::BOX_SIZE as u64
+}
+
+/// How many locked events a box keeps.
+#[uniffi::export]
+pub fn activity_box_cells() -> u32 {
+    activity::BOX_CELLS as u32
 }
 
 // ------------------------------------------------------------------ sharing
@@ -1859,6 +2085,10 @@ pub struct VaultContents {
     /// shared for the first time.
     #[uniffi(default = None)]
     pub shared: Option<SharedState>,
+    /// What happened with this vault on every device, newest first, at most
+    /// `activity_max_shown()` events (`ActivityEvent`).
+    #[uniffi(default = [])]
+    pub activity: Vec<ActivityEvent>,
     /// Blob ids of the files of live entries: what this device should hold.
     /// Ask a linked device for the ones that are missing.
     #[uniffi(default = [])]

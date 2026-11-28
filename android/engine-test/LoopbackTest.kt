@@ -132,6 +132,9 @@ class MemoryStore : DeviceStore {
     override fun saveSharedQuick(bytes: ByteArray?) { sharedQuick = bytes }
     override fun loadPackage() = pkg
     override fun savePackage(bytes: ByteArray?) { pkg = bytes }
+    @Volatile var activity: ByteArray? = null
+    override fun loadActivity() = activity
+    override fun saveActivity(bytes: ByteArray?) { activity = bytes }
     override fun legacyVault() = legacy?.vault
     override fun loadLegacy() = legacy
     override fun deleteLegacy() { legacy = null }
@@ -1334,6 +1337,7 @@ fun runAll() {
     filesTest(hub, a, b)
     itemsTest(hub, a, b)
     decoyTest(net, hub, a, b, bank.id)
+    activityTest(a, b)
     renameTest(net)
     addDeviceTest(net)
     vaultsTest(net, a, b)
@@ -1837,6 +1841,93 @@ fun decoyTest(net: LocalNet, hub: TestHub, a: Device, b: Device, bankId: String)
     f.biometrics()
     check(f.quick.lookup("old.example").isEmpty() && f.vaults.locate("fresh").let { l -> l.isEmpty.also { l.close() } },
         "wipe: Get finds nothing, and the phone can be set up again")
+}
+
+/**
+ * SPEC.md 6.13: locked events go sealed into the activity box and only an
+ * unlocked vault reads them; the decoy vault shows the same kind of rows and
+ * no real site, and a decoy unlock leaves the box as it was.
+ */
+fun activityTest(a: Device, b: Device) {
+    val size = activityBoxSize().toInt()
+    check(a.store.activity?.size == size && b.store.activity?.size == size,
+        "activity: every phone with a main vault has an activity box, all of one size")
+    // Locked on B: a Get that finds, a Get that finds nothing, a locked Add, a refused Get.
+    var t = 1000.0
+    var state: String? = null
+    val tier = QuickTier(b.vaults, b.key, authWindowMs = 2_000, throttle = GetThrottle({ state }, { state = it }, { t }))
+    fun approve() { b.approvals++; b.key.authenticate(); tier.approved() }
+    approve(); val found = tier.find("bank.com")
+    approve(); tier.find("nowhere-at-all.example")
+    approve(); tier.saveLocked("activity-add.example", "act", "act-pw")
+    for (i in 0 until 4) { approve(); tier.find("miss$i.example") }
+    val refused = throws<GetThrottledException> { tier.find("one-more.example") }
+    try { tier.find("and-another.example") } catch (e: GetThrottledException) {} // refused again at once: not recorded twice
+    val locked = b.store.activity!!
+    val text = String(locked, Charsets.ISO_8859_1)
+    check(found.isNotEmpty() && refused && locked.size == size && "bank.com" !in text && "activity-add" !in text,
+        "activity: locked events go into the box sealed: the same size, nothing readable")
+
+    fun lines(d: Device) = d.vault?.contents?.activity.orEmpty().map { activityLine(it) }
+    fun count(l: List<String>, s: String) = l.count { it == s }
+
+    val (hR, gR) = hostAndJoin(a, b)
+    check(a.adopt(hR) && b.adopt(gR) && !b.vault!!.isDecoy, "activity: the real vault unlocks ($hR / $gR)")
+    val want = listOf("Get for bank.com", "Get found nothing", "Locked Add for activity-add.example", "Get refused (too many tries)", "Unlocked with Pixel A")
+    check(eventually { lines(b).containsAll(want) }, "activity: the phone's unlock reads what happened while it was locked: ${lines(b)}")
+    check(eventually { lines(a).containsAll(want) && "Unlocked with Pixel B" in lines(a) },
+        "activity: the other phone shows those events too (synced), and its own unlock")
+    val events = a.vault!!.contents.activity
+    check(events.count { it.kind == "get_refused" } == 1, "activity: a refusal is recorded once per 10 minutes")
+    check(events.filter { it.kind == "add" && it.site == "activity-add.example" }.map { it.device.toInt() } == listOf(3) && events.any { it.kind == "unlock" && it.device.toInt() == 2 },
+        "activity: each event says which device it happened on")
+    check(events.zipWithNext().all { (x, y) -> x.at >= y.at }, "activity: newest first")
+    check(eventually { a.vault!!.contents.activity.map { it.id }.toSet() == b.vault!!.contents.activity.map { it.id }.toSet() },
+        "activity: both phones show the same list")
+    Thread.sleep(500)
+    a.lock(); b.lock()
+    val afterReal = b.store.activity!!.copyOf()
+
+    // A wrong name: the decoy vault, which leaves the box exactly as it was.
+    val (hD, gD) = hostAndJoin(a, b, "a wrong name")
+    check(a.adopt(hD) && b.adopt(gD) && b.vault!!.isDecoy, "activity: a wrong name opens the decoy vault")
+    check(eventually { "Unlocked with Pixel A" in lines(b) && "Get refused (too many tries)" in lines(b) },
+        "activity: the decoy vault records its own unlock, and has the refusal: ${lines(b)}")
+    val dl = lines(b)
+    check(dl.none { "bank.com" in it || "activity-add" in it || "Locked" in it || "decoy" in it } && "Get found nothing" in dl,
+        "activity: inside the decoy the list has the same kind of rows, and no real site: $dl")
+    Thread.sleep(500)
+    a.lock(); b.lock()
+    check(b.store.activity!!.contentEquals(afterReal), "activity: a decoy unlock does not change the box")
+
+    // A refusal made now reaches the decoy straight from the box, as the real vault's.
+    t += 700
+    try { approve(); tier.find("late-miss.example") } catch (e: GetThrottledException) {}
+    try { tier.find("late.example") } catch (e: GetThrottledException) {}
+    val (hD2, gD2) = hostAndJoin(a, b, "another wrong name")
+    check(a.adopt(hD2) && b.adopt(gD2) && eventually { count(lines(b), "Get refused (too many tries)") == 2 },
+        "activity: the decoy reads the new refusal from the box itself: ${lines(b)}")
+    Thread.sleep(300)
+    a.lock(); b.lock()
+    val (hR2, gR2) = hostAndJoin(a, b)
+    check(a.adopt(hR2) && b.adopt(gR2) && eventually { count(lines(b), "Get refused (too many tries)") == 2 },
+        "activity: the real vault shows the same refusals")
+    check(eventually { "In the decoy vault: Unlocked with Pixel A" in lines(a) },
+        "activity: the owner sees that the decoy vault was opened, and with which device")
+    Thread.sleep(500)
+    a.lock(); b.lock()
+
+    // The bound: the box keeps its size, the list its length.
+    // Each a second apart (events alike to the second are one), and newer than anything before.
+    val base = nowSeconds()
+    repeat(activityBoxCells().toInt() + 30) { b.vaults.recordActivity("get_none", now = base + 1 + it) }
+    check(b.store.activity!!.size == size, "activity: the box keeps its size however much happens")
+    val (hR3, gR3) = hostAndJoin(a, b)
+    check(a.adopt(hR3) && b.adopt(gR3) && eventually { count(lines(b), "Get found nothing") > 20 }, "activity: the new events are read")
+    val shown = b.vault!!.contents.activity.size
+    check(shown <= activityMaxShown().toInt(), "activity: at most ${activityMaxShown()} events are kept ($shown)")
+    Thread.sleep(300)
+    a.lock(); b.lock()
 }
 
 /**
