@@ -178,8 +178,7 @@ class DemoActivity : ComponentActivity(), Detached {
             state = state.copy(decoyIds = if (on) state.decoyIds + id else state.decoyIds - id, openDialog = null)
         }
         override fun setAutoLock(minutes: Int) { state = state.copy(autoLockMinutes = minutes) }
-        override fun setMain(on: Boolean) { state = state.copy(isMain = on, hasMain = on) }
-        override fun deleteVault() { stack.clear(); state = demoState(if (state.isMain) "home-novault" else "home") }
+        override fun deleteVault() { stack.clear(); state = demoState(if (state.hasMain) "home-novault" else "home") }
         override fun copy(text: String, secret: Boolean) {}
     }
 
@@ -262,7 +261,7 @@ class DemoActivity : ComponentActivity(), Detached {
         fun unlocked(): UiState = UiState(
             screen = Screen.VaultList, entries = fakeEntries(), pending = emptyList(),
             linkedTo = "Sam's MacBook Air", syncedAtMs = System.currentTimeMillis() - 4 * 60_000,
-            hasMain = true, vaultName = "main", isMain = true, deviceId = 2, keyStorage = "StrongBox",
+            hasMain = true, vaultName = "main", deviceId = 2, keyStorage = "StrongBox",
             decoyIds = setOf("e4", "e12"),
         )
 
@@ -329,7 +328,7 @@ class DemoActivity : ComponentActivity(), Detached {
                 "list-row-menu" -> u.copy(openDialog = "row")
                 "detail-decoy" -> u.copy(screen = Screen.Detail("e4"))
                 "settings" -> u.copy(screen = Screen.SettingsPage)
-                "settings-notmain" -> u.copy(screen = Screen.SettingsPage, vaultName = "work", isMain = false)
+                "settings-notmain" -> u.copy(screen = Screen.SettingsPage, vaultName = "work")
                 "delete-vault" -> u.copy(screen = Screen.SettingsPage, openDialog = "delete-vault")
                 "fill-none" -> home
                 "list-files" -> files

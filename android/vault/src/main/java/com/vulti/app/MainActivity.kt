@@ -174,7 +174,6 @@ class MainActivity : FragmentActivity(), Ui {
             autoLockMinutes = controller.autoLockMinutes,
             hasMain = controller.hasMain(),
             vaultName = controller.vaultName,
-            isMain = controller.isMain,
             decoyIds = controller.decoyIds(),
             decoyOnly = controller.decoyOnly,
             deviceId = controller.deviceId,
@@ -290,7 +289,6 @@ class MainActivity : FragmentActivity(), Ui {
         override fun setDecoyOnly(on: Boolean) { c.decoyOnly = on; render() }
         override fun setInDecoy(id: String, on: Boolean) = c.setInDecoy(id, on)
         override fun setAutoLock(minutes: Int) { c.autoLockMinutes = minutes; render() }
-        override fun setMain(on: Boolean) = c.setMain(on)
         override fun deleteVault() = c.deleteVault()
         override fun copy(text: String, secret: Boolean) = Clip.copy(this@MainActivity, text, secret)
     }

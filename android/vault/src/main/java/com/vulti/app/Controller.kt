@@ -14,8 +14,8 @@
 // is the decoy is known only from VaultSession.isDecoy, in memory while it is
 // unlocked: it is never logged, saved, put in an Intent or in saved instance
 // state, and it is not part of what the screens are given (UiState). It only
-// decides what a few controls do behind the same look: "Use for Get and Add"
-// and Delete vault (see setMain, deleteVault), and where a browser's Save goes.
+// decides what Delete vault does behind the same look (see deleteVault), and
+// where a browser's Save goes.
 package com.vulti.app
 
 import android.content.Context
@@ -379,9 +379,11 @@ class Controller private constructor(context: Context) {
     private fun adopt(u: Outcome.Unlocked) {
         vault = u.vault
         link = u.link
-        isMain = false
         decoyOnly = false
-        io.execute { mainChanged(u.vault) }
+        // A phone has one real vault, and it is the one Get and Add use.
+        // Done here, before the first contents arrive, so the quick store is built from it.
+        if (!u.vault.isDecoy) try { vaults.setMain(u.vault.vaultBytes) } catch (e: Exception) { Log.w(TAG, "main: ${e::class.java.simpleName}") }
+        hasMainCache = null
         held = emptySet()
         u.vault.listeners.add(object : VaultSession.Listener {
             // Both run on the thread that made the change (io or the link), never on main.
@@ -634,7 +636,6 @@ class Controller private constructor(context: Context) {
         quick.locked()
         vault = null
         link = null
-        isMain = false
         decoyOnly = false
         saveToMain = false
         held = emptySet()
@@ -753,57 +754,6 @@ class Controller private constructor(context: Context) {
     // What Settings shows about the unlocked vault. All of it is gone at lock.
     val vaultName: String? get() = vault?.slot?.name
     val deviceId: Int? get() = vault?.slot?.state?.deviceId
-    @Volatile var isMain = false
-        private set
-
-    /**
-     * "Use for Get and Add". On: this vault becomes the main vault and the
-     * quick store is rebuilt from it, which needs the key, so one approval.
-     * Off: the quick store goes and the locked home shows only Scan and Unlock.
-     */
-    fun setMain(on: Boolean) {
-        val v = vault ?: return
-        if (v.isDecoy) {
-            // The decoy vault is never the main vault. The switch looks and asks the same, and
-            // changes only what this unlocked session shows: no main vault or quick store is touched.
-            if (!on) { isMain = false; data(); return }
-            val u = ui ?: return
-            u.authenticate("Use for Get and Add") { ok -> if (ok && vault === v) { isMain = true; data() } }
-            return
-        }
-        if (!on) {
-            io.execute {
-                try { vaults.clearMain() } catch (e: Exception) { Log.w(TAG, "main: ${e::class.java.simpleName}") }
-                quick.locked()
-                mainChanged(v)
-            }
-            return
-        }
-        val u = ui ?: return
-        u.authenticate("Use for Get and Add") { ok ->
-            if (!ok) return@authenticate
-            quick.approved()
-            io.execute {
-                try {
-                    vaults.setMain(v.vaultBytes)
-                    quick.locked() // what it was built from belongs to the old main vault
-                    quick.noteEntries(v.vaultBytes, v.contents.entries)
-                    quick.rebuildIfApproved()
-                } catch (e: Exception) {
-                    Log.w(TAG, "main: ${e::class.java.simpleName}")
-                }
-                mainChanged(v)
-            }
-        }
-    }
-
-    private fun mainChanged(v: VaultSession) {
-        hasMainCache = null
-        // In the decoy vault the switch starts as the real vault's would: on when the phone has a main vault.
-        val main = try { if (v.isDecoy) vaults.hasMain() else vaults.isMain(v.vaultBytes) } catch (e: Exception) { false }
-        onMain { if (vault === v) isMain = main; data() }
-    }
-
     /**
      * Delete vault: this vault's slot on this phone only (and what belongs to
      * it as the main vault), together with its decoy vault's slot. The

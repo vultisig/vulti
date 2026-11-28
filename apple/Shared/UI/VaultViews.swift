@@ -596,11 +596,6 @@ struct SettingsView: View {
                     Text("Device \(model.deviceId) of 3")
                     LabeledContent("Key storage", value: model.keyStorage.rawValue)
                 }
-                Section {
-                    Toggle("Use for Get and Add", isOn: Binding(get: { model.isMainVault }, set: { model.setMain($0) }))
-                } footer: {
-                    Text("Get and Add on the locked screen use this vault.")
-                }
                 if model.isMac {
                     Section {
                         TextField("New name", text: $newName).plainEntry()

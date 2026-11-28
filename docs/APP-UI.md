@@ -192,10 +192,6 @@ the same way. Nothing about files is available while locked.
 - Auto-lock: 1 / 5 (default) / 15 minutes.
 - This vault: its name, "Device N of 3", key storage ("Secure Enclave" /
   "StrongBox" / "Software").
-- **Use for Get and Add**: a switch, on for the main vault. Turning it on
-  makes this vault the main vault (replacing any other) and rebuilds the
-  quick store from it. Turning it off removes the quick store, so the locked
-  home shows only Unlock.
 - **Rename vault** (Mac only): a "New name" field, the warning "Do not
   forget this name. It is the only way into the vault and cannot be shown or
   recovered.", and the button "Rename". Then biometrics / device passcode,

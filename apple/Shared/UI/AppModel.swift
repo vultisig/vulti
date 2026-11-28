@@ -92,9 +92,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var lastSync: Date?
     @Published private(set) var keyStorage: KeyStorage = .secureEnclave
     @Published private(set) var deviceId: UInt8 = 0
-    /// The unlocked vault's name, and whether it is this device's main vault.
+    /// The unlocked vault's name.
     @Published private(set) var vaultName = ""
-    @Published private(set) var isMainVault = false
     /// The unlocked vault is the decoy (the typed name was not the vault's).
     /// Never shown: every screen is the same in both.
     @Published private(set) var isDecoyVault = false
@@ -429,7 +428,10 @@ final class AppModel: ObservableObject {
         let store = self.store
         // Only the main vault feeds the quick store, and takes the saves
         // made while locked.
+        // A device has one real vault, and it is the one Get and Add use.
+        if !stored.isDecoy, !store.isMain(stored.vault) { try? store.setMain(stored.vault) }
         let isMain = store.isMain(stored.vault)
+        hasMain = store.hasMain
         let quick = isMain ? self.quick : nil
         if isMain {
             await Task.detached {
@@ -455,8 +457,6 @@ final class AppModel: ObservableObject {
         self.stored = stored
         deviceId = stored.deviceId
         vaultName = stored.name
-        // The decoy shows the device's setting, like the vault it stands in for.
-        isMainVault = isMain || (stored.isDecoy && store.hasMain)
         isDecoyVault = stored.isDecoy
         notice = nil
         lastActivity = Date()
@@ -481,7 +481,6 @@ final class AppModel: ObservableObject {
         device = nil
         stored = nil
         vaultName = ""
-        isMainVault = false
         isDecoyVault = false
         deviceId = 0
         stopLinkServer()
@@ -837,23 +836,6 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: settings
-
-    /// "Use for Get and Add": makes the unlocked vault this device's main
-    /// vault (its quick store is rebuilt from it), or stops it being one.
-    func setMain(_ on: Bool) {
-        guard let device, let stored, on != isMainVault else { return }
-        // In the decoy vault the switch moves and nothing else happens.
-        if isDecoyVault { isMainVault = on; return }
-        if on {
-            do { try store.setMain(stored.vault) } catch { self.error = FailureText.describe(error); return }
-            device.useQuick(quick)
-        } else {
-            device.useQuick(nil)
-            store.clearMain()
-        }
-        isMainVault = on
-        hasMain = store.hasMain
-    }
 
     /// Delete vault: removes the unlocked vault from this device only.
     func deleteVault() {

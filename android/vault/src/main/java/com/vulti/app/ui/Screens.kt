@@ -1474,12 +1474,6 @@ private fun SettingsScreen(state: UiState, a: Actions) {
                 trailingContent = { Text(state.keyStorage ?: "", style = MaterialTheme.typography.bodyLarge) },
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
-            ListItem(
-                headlineContent = { Text("Use for Get and Add") },
-                trailingContent = { Switch(checked = state.isMain, onCheckedChange = null) },
-                modifier = Modifier.selectable(selected = state.isMain, role = Role.Switch) { a.setMain(!state.isMain) }
-                    .padding(horizontal = 8.dp),
-            )
             Spacer(Modifier.height(32.dp))
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Button(

@@ -161,11 +161,9 @@ second phone.
   (`decoyEntry` with an empty `vault` and no ids); "Show in decoy" there changes
   that state's ids and nothing else: no `createDecoy`, `openDecoy`, `mirror` or
   write to another slot. Behind the same look (`Controller`):
-  - "Use for Get and Add" starts as on when the phone has a main vault; turning
-    it on shows the same BiometricPrompt and then, like turning it off, changes
-    only what this unlocked session shows. The main vault and the quick store
-    are not touched. The decoy vault is never the main vault: no quick-store
-    rebuild, no inbox.
+  - The decoy vault is never the main vault: no quick-store rebuild, no inbox.
+    (There is no "Use for Get and Add" setting: a phone's one real vault is
+    always the one Get and Add use.)
   - **Delete vault** (same confirmation) removes every Vulti vault file on the
     phone (`Vaults.wipe`): the real vault's slot cannot be found without its
     name, so all of `slots` goes and starts again with fresh fillers, with the
@@ -274,7 +272,7 @@ name, and on the file screens (Add, detail, preview).
   reconcile while that vault is unlocked (never from another vault), but only
   inside the 14 s after an approval: the unlock approval itself (guest: the
   prompt after the scan; host: the prompt after the vault name), a Fill,
-  turning on "Use for Get and Add", or, if changes arrived later, one "Update
+  or, if changes arrived later, one "Update
   quick access" prompt when Lock is tapped.
   If the app locks by itself (background, idle) with changes not yet in the
   quick store, Get keeps returning the older contents until the next unlock.

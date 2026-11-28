@@ -44,8 +44,9 @@ name. Nothing on the device lists the vaults or their names.
   is unlocked, inbox items with its prefix are added to its log (before the
   first reconcile) and removed. The quick store is rebuilt only from the main
   vault. A vault is the main vault if its `Vault.toBytes()` equals the stored
-  one. The first vault set up on a device becomes its main vault; the user
-  can change that in Settings while unlocked. This marker shows that a vault
+  one. A device's one real vault is its main vault: it is marked at setup,
+  and again whenever a real vault that is not marked is unlocked. There is
+  no setting for it. This marker shows that a vault
   exists, not its name and not how many others there are.
 
 ## The decoy vault
@@ -95,9 +96,8 @@ answer once a device has a vault.
   then works there as it does in the real vault (it saves `decoyEntry` with
   the new ids into the decoy vault's log); `mirror` leaves that record alone.
   None of the three steps above runs in the decoy vault. It is never the
-  main vault, so Get, Add, Fill and Save and the quick store never use it;
-  its "Use for Get and Add" switch shows whether the device has a main vault
-  and changing it changes nothing stored. Other edits made in the decoy are
+  main vault, so Get, Add, Fill and Save and the quick store never use it.
+  Other edits made in the decoy are
   allowed and are overwritten by the next real unlock.
 - **Deleting the vault** from the real vault removes the real slot and the
   decoy slot, and writes a filler slot for each. From the decoy vault the

@@ -38,8 +38,6 @@ data class UiState(
     val hasMain: Boolean = false,
     /** The unlocked vault's name (Settings). Never saved: it is gone at lock. */
     val vaultName: String? = null,
-    /** The unlocked vault is the main vault ("Use for Get and Add"). */
-    val isMain: Boolean = false,
     /** Ids of the logins marked "Show in decoy". (Nothing here says which vault is open: the screens are the same.) */
     val decoyIds: Set<String> = emptySet(),
     /** The filter pill is on "decoy": the list shows only what is in the decoy. */
@@ -91,7 +89,6 @@ interface Actions {
     /** "Show in decoy" on a login's detail; Add to decoy / Remove from decoy on its row. No confirmation. */
     fun setInDecoy(id: String, on: Boolean)
     fun setAutoLock(minutes: Int)
-    fun setMain(on: Boolean)
     fun deleteVault()
     fun copy(text: String, secret: Boolean)
 }
