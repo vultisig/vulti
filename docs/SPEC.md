@@ -778,7 +778,17 @@ vault exists (but not its name); an upper bound on the number of vaults (the
 number of slot files); the size of each slot in 4 KiB steps. With two copies
 from different times: which slots changed, which marks them as real. It does
 not show names, and no name can be tested without the device key and an
-approval. Someone who can pass the device's approval can test names one at a
+approval.
+
+**File times.** Fillers are written once and a vault's slot on every change,
+so file times and file ids alone would single out the real vault's slot and
+its decoy vault's in one copy, and say when each was last used. The apps
+therefore level them (`VaultStore.level`, `FileStore.level`): after any
+change to a slot, after a quick-store rebuild, and at every unlock (real or
+decoy), every slot file is written again in a random order and all get one
+creation and modification time, the quick store with them. One copy then
+shows only when the device last unlocked or saved anything. The main-vault
+file, the inbox and the blobs keep their own times. Someone who can pass the device's approval can test names one at a
 time (issue 20).
 
 ### 6.10 Files

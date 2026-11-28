@@ -247,6 +247,34 @@ final class VaultStore: @unchecked Sendable {
     }
 
     private var slotsURL: URL { dir.appendingPathComponent("slots", isDirectory: true) }
+    /// One writer in `slots/` at a time: `levelLocked` reads and rewrites
+    /// every file, and must not put back a slot that was saved meanwhile.
+    private let io = NSLock()
+
+    /// Makes every slot file look equally recent. Fillers are written once
+    /// and a vault's slot on every change, so times (and file ids, which
+    /// count up) would single out the real vault's slot and its decoy
+    /// vault's, and say when each was last used. So after any change, and at
+    /// every unlock (real or decoy), each file is written again in a random
+    /// order, and all get one creation and modification time. The quick
+    /// store's times follow, so it does not show which kind of unlock was
+    /// the last. What a second copy from another time shows is unchanged
+    /// (docs/SPEC.md issue 20).
+    func level() { io.withLock { levelLocked() } }
+
+    private func levelLocked() {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(at: slotsURL, includingPropertiesForKeys: [.isRegularFileKey])
+            .filter({ (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }) else { return }
+        for f in files.shuffled() {
+            if let d = try? Data(contentsOf: f) { try? d.write(to: f, options: .atomic) }
+        }
+        let now = Date()
+        let same: [FileAttributeKey: Any] = [.creationDate: now, .modificationDate: now]
+        for f in files + [slotsURL] { try? fm.setAttributes(same, ofItemAtPath: f.path) }
+        // Times only: the quick store has its own writers (QuickTier, AutoFill).
+        if fm.fileExists(atPath: main.quickURL.path) { try? fm.setAttributes(same, ofItemAtPath: main.quickURL.path) }
+    }
     private func url(_ slot: VaultSlot) -> URL { slotsURL.appendingPathComponent(slot.tag()) }
 
     /// Creates `slots/` with its decoys the first time it is needed.
@@ -347,7 +375,11 @@ final class VaultStore: @unchecked Sendable {
             "roster": Wire.idMap(v.roster),
             "names": Dictionary(uniqueKeysWithValues: v.names.all.map { (String($0.key), $0.value) }),
         ]
-        try v.slot.seal(plaintext: try Wire.json(j)).write(to: url(v.slot), options: .atomic)
+        let sealed = try v.slot.seal(plaintext: try Wire.json(j))
+        try io.withLock {
+            try sealed.write(to: url(v.slot), options: .atomic)
+            levelLocked()
+        }
     }
 
     /// The log changed. The slot is one blob, so this writes all of it.
@@ -365,9 +397,12 @@ final class VaultStore: @unchecked Sendable {
     func delete(_ v: StoredVault, blobs ids: [String] = []) {
         ids.forEach { blobs.delete($0) }
         if isMain(v.vault) { clearMain() }
-        for slot in [v.slot, v.decoySlot].compactMap({ $0 }) where FileManager.default.fileExists(atPath: url(slot).path) {
-            try? FileManager.default.removeItem(at: url(slot))
-            try? writeDecoy(in: slotsURL)
+        io.withLock {
+            for slot in [v.slot, v.decoySlot].compactMap({ $0 }) where FileManager.default.fileExists(atPath: url(slot).path) {
+                try? FileManager.default.removeItem(at: url(slot))
+                try? writeDecoy(in: slotsURL)
+            }
+            levelLocked()
         }
     }
 
@@ -407,7 +442,10 @@ final class VaultStore: @unchecked Sendable {
         guard !v.isDecoy, newSlot.tag() != v.slot.tag(),
               FileManager.default.fileExists(atPath: url(newSlot).path),
               FileManager.default.fileExists(atPath: url(v.slot).path) else { return }
-        try? FileManager.default.removeItem(at: url(v.slot))
+        io.withLock {
+            try? FileManager.default.removeItem(at: url(v.slot))
+            levelLocked()
+        }
     }
 
     /// Delete vault, pressed in the decoy vault: the real vault's slot

@@ -548,6 +548,32 @@ do {
           "both phones have held the decoy vault since setup")
     check(try !mac.store.isMain(wrong.vault!.vault), "the decoy vault is never the main vault")
 }
+do {
+    // Fillers are written once, a vault's slot often: times and file ids
+    // must not single out the live slots (VaultStore.level).
+    let fm = FileManager.default
+    let slots = mac.dir.appendingPathComponent("slots")
+    func look() throws -> (times: Set<[Date?]>, ids: Set<Int>) {
+        let attrs = try fm.contentsOfDirectory(at: slots, includingPropertiesForKeys: nil)
+            .map { try fm.attributesOfItem(atPath: $0.path) }
+        return (Set(attrs.map { [$0[.modificationDate] as? Date, $0[.creationDate] as? Date] }),
+                Set(attrs.compactMap { ($0[.systemFileNumber] as? NSNumber)?.intValue }))
+    }
+    let before = try look()
+    try await Task.sleep(nanoseconds: 1_100_000_000)
+    try mac.store.save(mac.stored)
+    let saved = try look()
+    check(saved.times.count == 1 && saved.ids.count == mac.slotFiles.count && saved.ids.isDisjoint(with: before.ids),
+          "after a save every slot file is new and has the same creation and modification time")
+    let quickWas = try? Data(contentsOf: mac.store.quickURL)
+    try (quickWas ?? Data([1])).write(to: mac.store.quickURL)
+    try await Task.sleep(nanoseconds: 1_100_000_000)
+    mac.store.level()
+    let q = try fm.attributesOfItem(atPath: mac.store.quickURL.path)
+    check(try look().times == [[q[.modificationDate] as? Date, q[.creationDate] as? Date]],
+          "an unlock gives the quick store the slots' times")
+    if quickWas == nil { try fm.removeItem(at: mac.store.quickURL) }
+}
 // A wrong name on the host: the QR carries it, so the guest opens its decoy too.
 let dq = try await unlock(host: mac, guest: phone, vault: "wrong name")
 check(await settled(dq), "a wrong name unlocks like any name")
