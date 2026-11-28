@@ -66,6 +66,13 @@ struct RootView: View {
                 Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
             }
             .padding(32)
+        case .showQR(let title, let qr):
+            VStack(spacing: 24) {
+                Guide(title: title)
+                QRImage(text: qr)
+                Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
+            }
+            .padding(32)
         case .working(let title, let hint, let done):
             VStack(spacing: 24) {
                 if done {

@@ -126,7 +126,7 @@ enum SetupHost {
         }
     }
 
-    private static func relay(from: UInt8, _ src: SecureChannel, to: UInt8, _ dst: SecureChannel) -> Task<Void, Never> {
+    static func relay(from: UInt8, _ src: SecureChannel, to: UInt8, _ dst: SecureChannel) -> Task<Void, Never> {
         Task.detached {
             while !Task.isCancelled {
                 do {
@@ -147,7 +147,7 @@ enum SetupHost {
 /// Fails every channel's mailbox (and the open offer) when one fails, so
 /// the main flow never waits on a device that is still fine for a message
 /// that will never come because the other one dropped.
-private final class Abort: @unchecked Sendable {
+final class Abort: @unchecked Sendable {
     let server: HostServer
     private let lock = NSLock()
     private var channels: [SecureChannel] = []
@@ -271,7 +271,7 @@ enum SetupGuest {
         }
     }
 
-    private static func peerLink(_ ch: SecureChannel, me: UInt8, other: UInt8, roster: [UInt8: Data],
+    static func peerLink(_ ch: SecureChannel, me: UInt8, other: UInt8, roster: [UInt8: Data],
                                  identity: IdentityKeyProvider) async throws -> SecureSession {
         if me == 2 {
             let initiator = try SessionInitiator(purpose: .pair, identity: identity)
@@ -291,24 +291,24 @@ enum SetupGuest {
         }
     }
 
-    private static func relay(_ ch: SecureChannel, to: UInt8, _ m: JSON) throws {
+    static func relay(_ ch: SecureChannel, to: UInt8, _ m: JSON) throws {
         try ch.send(["t": "relay", "to": Int(to), "m": m])
     }
 
     /// Takes the next relayed message of `type` from `from`; returns `m`.
-    private static func nextRelay(_ ch: SecureChannel, from: UInt8, type: String) async throws -> JSON {
+    static func nextRelay(_ ch: SecureChannel, from: UInt8, type: String) async throws -> JSON {
         let env = try await ch.next { env in
             env.t == "relay" && (try? env.deviceId("from")) == from && (env["m"] as? JSON)?.t == type
         }
         return try env.object("m")
     }
 
-    private static func sendPeer(_ ch: SecureChannel, to: UInt8, peer: SecureSession, _ inner: JSON) throws {
+    static func sendPeer(_ ch: SecureChannel, to: UInt8, peer: SecureSession, _ inner: JSON) throws {
         let c = try peer.seal(plaintext: try Wire.json(inner))
         try relay(ch, to: to, ["t": "peer", "c": Wire.b64(c)])
     }
 
-    private static func nextPeer(_ ch: SecureChannel, from: UInt8, peer: SecureSession) async throws -> JSON {
+    static func nextPeer(_ ch: SecureChannel, from: UInt8, peer: SecureSession) async throws -> JSON {
         let m = try await nextRelay(ch, from: from, type: "peer")
         return try Wire.parse(try peer.open(ciphertext: try m.bytes("c")))
     }

@@ -60,6 +60,8 @@ final class AppModel: ObservableObject {
         case noSuchVault(name: String)
         /// Mac: setup QR for phone slot 2 or 3.
         case setupQR(slot: UInt8, qr: String)
+        /// Mac: a QR with what to scan it with (Add device).
+        case showQR(title: String, qr: String)
         /// A spinner (or a tick when `done`), a title and an optional hint.
         case working(title: String, hint: String?, done: Bool)
         /// Phone: the camera.
@@ -304,10 +306,11 @@ final class AppModel: ObservableObject {
         guard screen == .scanning, let identity else { return }
         let id = begin()
         guard let parts = try? splitQr(text: text), let info = try? readOffer(qr: parts.qr),
-              info.purpose == .pair || info.purpose == .unlock else { screen = .failed("Not a Vulti code"); return }
+              [.pair, .unlock, .reshare].contains(info.purpose) else { screen = .failed("Not a Vulti code"); return }
         let name = parts.vaultName
         let adding = info.purpose == .pair
-        let question = adding ? "Add vault \(name)?" : "Unlock \(name)?"
+        let joining = info.purpose == .reshare
+        let question = adding ? "Add vault \(name)?" : joining ? "Add this phone to \(name)?" : "Unlock \(name)?"
         screen = .working(title: question, hint: nil, done: false)
         task = Task {
             var grant: AuthGrant?
@@ -315,7 +318,11 @@ final class AppModel: ObservableObject {
                 let (g, found) = try await self.open(name, reason: question)
                 grant = g
                 try Task.checkCancellation()
-                if adding {
+                if joining {
+                    guard found.vault == nil else { throw VaultNameError.alreadySetUp }
+                    g.invalidate()
+                    try await self.joinAsNewPhone(parts.qr, name, found, identity, id)
+                } else if adding {
                     guard found.vault == nil else { throw VaultNameError.alreadySetUp }
                     g.invalidate() // setup needs no more key operations
                     try await self.join(parts.qr, name, found, identity, id)
@@ -349,6 +356,23 @@ final class AppModel: ObservableObject {
         adoptFirstVault(r.stored)
         if id == flow { task = nil }
         show(.locked, id)
+    }
+
+    /// The new phone in Add device: the Mac's second QR.
+    private func joinAsNewPhone(_ qr: String, _ name: String, _ found: VaultStore.Found,
+                                _ identity: IdentityKeyProvider, _ id: Int) async throws {
+        let store = self.store
+        show(.working(title: "Finding Mac", hint: nil, done: false), id)
+        var hooks = AddDeviceGuest.NewPhoneHooks()
+        hooks.assigned = { _ in
+            Task { @MainActor in self.show(.working(title: "Adding this phone", hint: nil, done: false), id) }
+        }
+        let stored = try await AddDeviceGuest.join(qr: qr, name: name, slot: found.slot, decoySlot: found.decoySlot,
+                                                   store: store, identity: identity, locator: BonjourHosts(),
+                                                   hooks: hooks)
+        adoptFirstVault(stored)
+        if id == flow { task = nil }
+        show(.finished(title: "Phone added", hint: "Unlock with your Mac to bring your passwords over"), id)
     }
 
     // MARK: unlock
@@ -412,7 +436,11 @@ final class AppModel: ObservableObject {
             await MainActor.run { self.show(.approve(name: host), id) }
             try Task.checkCancellation()
             return true
-        }, rename: rename)
+        }, rename: rename, add: AddDeviceGuest.Survivor(store: store, identity: identity, adding: {
+            Task { @MainActor in
+                self.show(.working(title: "Adding a phone", hint: "Now scan the Mac with the new phone", done: false), id)
+            }
+        }))
         switch answer {
         case .unlocked(let outcome):
             try await enterUnlocked(stored, outcome.unlocked, outcome: outcome, grant: grant, id)
@@ -420,6 +448,10 @@ final class AppModel: ObservableObject {
             grant.invalidate()
             if id == flow { task = nil }
             show(.finished(title: "Renamed", hint: "Unlock with \(new) from now on"), id)
+        case .added:
+            grant.invalidate()
+            if id == flow { task = nil }
+            show(.finished(title: "Phone added", hint: "Your lost phone can no longer unlock the vault"), id)
         }
     }
 
@@ -519,7 +551,7 @@ final class AppModel: ObservableObject {
     func backgrounded() {
         if device != nil { lock() }
         switch screen {
-        case .scanning, .hosting, .approve, .working, .setupQR, .failed, .finished, .vaultName, .noSuchVault: done()
+        case .scanning, .hosting, .approve, .working, .setupQR, .showQR, .failed, .finished, .vaultName, .noSuchVault: done()
         default: break
         }
     }
@@ -833,6 +865,52 @@ final class AppModel: ObservableObject {
             }
         }
         return true
+    }
+
+    // MARK: add device
+
+    /// Mac, unlocked: Add device. A new phone takes the place of a lost
+    /// one: the phone that still has the vault scans, then the new phone.
+    /// The Mac locks when it is done.
+    func addDevice() {
+        guard isMac, let identity, let stored, device != nil else { return }
+        let id = begin()
+        let store = self.store
+        let deviceName = platform.deviceName
+        let auth = self.auth
+        let decoyVault = contents.decoy?.vault
+        screen = .working(title: "", hint: nil, done: false)
+        task = Task {
+            do {
+                let g = try await auth.authenticate(reason: "Add a device")
+                g.invalidate()
+                let server = try HostServer(bonjourName: deviceName)
+                self.server = server
+                _ = try await server.start()
+                _ = try await AddDeviceHost.run(
+                    server: server, identity: identity, stored: stored, store: store,
+                    decoyVault: decoyVault, name: deviceName,
+                    showQR: { step, qr in
+                        let title = step == 1 ? "Scan with the phone you still have" : "Now scan with the new phone"
+                        Task { @MainActor in self.show(.showQR(title: title, qr: qr), id) }
+                    },
+                    working: { title in
+                        Task { @MainActor in self.show(.working(title: title, hint: nil, done: false), id) }
+                    })
+                guard id == self.flow else { return }
+                // The Mac's key share changed: lock, and say so.
+                self.lock()
+                self.screen = .finished(title: "Phone added", hint: "Your lost phone can no longer unlock the vault")
+            } catch {
+                if id == self.flow {
+                    self.stopFlow()
+                    self.screen = self.resting
+                    if !(error is AuthCancelled || error is CancellationError || (error as? ProtocolError) == .cancelled) {
+                        self.error = FailureText.describe(error)
+                    }
+                }
+            }
+        }
     }
 
     // MARK: settings

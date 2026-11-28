@@ -201,6 +201,18 @@ the same way. Nothing about files is available while locked.
   <new name>" with a spinner until both phones have scanned, then the same
   tick. All three devices are needed; cancelling before the second phone
   has scanned changes nothing anywhere.
+- **Add device** (Mac only), with the line "Replaces a lost phone. Needs
+  the phone you still have and the new phone, on this Wi-Fi. The lost phone
+  can no longer unlock the vault." Then biometrics / device passcode, the QR
+  with "Scan with the phone you still have", then "Now scan with the new
+  phone", then "Adding the new phone" and a tick: "Phone added / Your lost
+  phone can no longer unlock the vault", and the Mac locks. The phone that
+  has the vault scans as for an unlock; after its approval it shows "Adding
+  a phone / Now scan the Mac with the new phone", then the same tick. The new
+  phone (with no vault) scans from its home screen, is asked "Add this phone
+  to <name>?", shows "Adding this phone", then "Phone added / Unlock with
+  your Mac to bring your passwords over". In the decoy vault the same
+  screens end with "Could not add the device".
 - **Delete vault** (red, confirm by typing DELETE): removes this
   vault from this device only (its slot; and, if it is the main vault, the
   quick store), together with its decoy vault, and returns to the locked home. The device's identity key

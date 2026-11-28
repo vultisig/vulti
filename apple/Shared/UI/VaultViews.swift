@@ -603,6 +603,16 @@ struct SettingsView: View {
                     Text("Device \(model.deviceId) of 3")
                     LabeledContent("Key storage", value: model.keyStorage.rawValue)
                 }
+                if model.isMac {
+                    Section {
+                        Button("Add device") {
+                            dismiss()
+                            model.addDevice()
+                        }
+                    } footer: {
+                        Text("Replaces a lost phone. Needs the phone you still have and the new phone, on this Wi-Fi. The lost phone can no longer unlock the vault.")
+                    }
+                }
                 Section {
                     if deleting {
                         TextField("Type DELETE", text: $typed).plainEntry()

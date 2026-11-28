@@ -1207,6 +1207,109 @@ check(EntryList.edited(f1, site: "", username: "", password: "", notes: "", quic
 check((try? Wire.bodyLength(Data([0x00, 0x10, 0x00, 0x01]))) == nil, "frames over 1 MiB are rejected")
 check(try Wire.bodyLength(Data([0x00, 0x10, 0x00, 0x00])) == 1 << 20, "a 1 MiB frame is accepted")
 
+// Last, because the Android device is "lost" in it.
+print("-- add device: a new phone takes the lost phone's place")
+/// The Mac adds `newPhone` with `survivor`, from the vault opened as `typed`.
+func addDevice(typed: String, survivor: Device, newPhone: Device) async throws -> UInt8 {
+    let server = try HostServer(bonjourName: nil, loopbackOnly: true)
+    let p = try await server.start()
+    defer { server.stop() }
+    let loc = FixedHosts(hosts: [("mac", ep(p))])
+    let stored = try mac.find(typed).vault!
+    // The decoy vault's public material, as the unlocked Mac has it.
+    let peek = try await unlock(host: mac, guest: survivor, vault: typed)
+    let decoyVault = await peek.host.session.contents.decoy?.vault
+    peek.lock()
+    let qrs = [UInt8(1): OneShot<String>(), 2: OneShot<String>()]
+    let host = Task { try await AddDeviceHost.run(server: server, identity: mac.identity, stored: stored, store: mac.store,
+                                                  decoyVault: decoyVault, name: mac.name,
+                                                  showQR: { n, q in qrs[n]!.resolve(q) }) }
+    let s = Task {
+        let scanned = try splitQr(text: try await qrs[1]!.wait())
+        guard let st = try survivor.find(scanned.vaultName).vault else { throw VaultNameError.missing }
+        let add = AddDeviceGuest.Survivor(store: survivor.store, identity: survivor.identity, adding: {})
+        let answer = try await UnlockGuest.answer(qr: scanned.qr, identity: survivor.identity, stored: st,
+                                                  name: survivor.name, locator: loc, approve: { _ in true },
+                                                  rename: nil, add: add)
+        guard case .added = answer else { throw ProtocolError.unexpected("unlocked") }
+    }
+    let n = Task {
+        let scanned = try splitQr(text: try await qrs[2]!.wait())
+        let found = try newPhone.find(scanned.vaultName)
+        guard found.vault == nil else { throw VaultNameError.alreadySetUp }
+        let v = try await AddDeviceGuest.join(qr: scanned.qr, name: scanned.vaultName, slot: found.slot,
+                                              decoySlot: found.decoySlot, store: newPhone.store,
+                                              identity: newPhone.identity, locator: loc)
+        if !newPhone.store.hasMain { try newPhone.store.setMain(v.vault) }
+    }
+    do {
+        let id = try await withTimeout(30) { try await host.value }
+        try await withTimeout(10) { try await s.value }
+        try await withTimeout(10) { try await n.value }
+        return id
+    } catch {
+        _ = try? await withTimeout(10) { try await s.value }
+        _ = try? await withTimeout(10) { try await n.value }
+        throw error
+    }
+}
+do {
+    try mac.reload(); try phone.reload()
+    // An earlier section deleted the vault on the Android device; it comes
+    // back as the lost phone, holding what it had.
+    let lostCopy = android.stored!
+    // Deleting the second vault above took the Mac's decoy slot with it; a
+    // real unlock makes it again.
+    let warm = try await unlock(host: mac, guest: phone)
+    let warmed = await settled(warm)
+    let decoyBack = await eventually { (try? mac.find("not the name").vault?.isDecoy) == true }
+    check(warmed && decoyBack,
+          "a real unlock gives the Mac its decoy vault back")
+    warm.lock()
+    try mac.reload(); try phone.reload()
+    let epoch = mac.stored.share.epoch()
+    let key = mac.stored.vaultPublicKey
+    let spare = Device("Test Spare Phone")
+    // From the decoy vault: the same steps, then a failure, and nothing changes.
+    do { _ = try await addDevice(typed: "not the name", survivor: phone, newPhone: spare); check(false, "an add from the decoy must fail") } catch {
+        check((error as? AddDeviceError) == .failed && FailureText.describe(error) == "Could not add the device",
+              "Add device from the decoy vault ends with \"Could not add the device\"")
+        check(try spare.find("main").vault == nil && spare.slotFiles.isEmpty && mac.load("main")!.share.epoch() == epoch
+              && phone.load("main")!.share.epoch() == epoch, "and nothing was saved on any device")
+    }
+    let newPhone = Device("Test New Phone")
+    let id = try await addDevice(typed: "main", survivor: phone, newPhone: newPhone)
+    try mac.reload(); try phone.reload()
+    let added = try newPhone.load("main")!
+    check(id == 3 && added.deviceId == 3, "the new phone took the lost phone's id")
+    check(try mac.stored.roster == phone.stored.roster && mac.stored.roster == added.roster
+          && mac.stored.roster[3] == (try newPhone.identity.publicKey()), "all three hold the new roster")
+    check(try [mac.stored, phone.stored, added].allSatisfy { $0.share.epoch() == epoch + 1 && $0.vaultPublicKey == key },
+          "the key shares moved to the next epoch; the vault key is the same")
+    check(try added.vault.toBytes() == mac.stored.vault.toBytes() && newPhone.store.isMain(added.vault),
+          "the new phone holds the same vault, as its main vault")
+    check(try mac.find("not the name").vault?.share.epoch() == epoch + 1, "the decoy slot took the new share too")
+    let fresh = try await unlock(host: mac, guest: newPhone)
+    check(await settled(fresh), "the Mac and the new phone unlock together, and the entries reach the new phone")
+    check(await !fresh.guest.session.contents.entries.isEmpty, "the new phone has the vault's entries")
+    fresh.lock()
+    let other = try await unlock(host: newPhone, guest: phone)
+    check(await settled(other), "the other phone and the new phone unlock together")
+    other.lock()
+    let decoyRun = try await unlock(host: mac, guest: newPhone, vault: "not the name")
+    check(decoyRun.host.session.stored.isDecoy && decoyRun.guest.session.stored.isDecoy,
+          "the decoy vault opens with the new phone too")
+    decoyRun.lock()
+    try android.store.save(lostCopy)
+    check(try android.load("main")?.share.epoch() == epoch, "the lost phone still holds its old share")
+    do { _ = try await unlock(host: mac, guest: android); check(false, "the lost phone must not unlock") } catch {
+        check(true, "the lost phone can no longer unlock with the Mac (\(FailureText.describe(error)))")
+    }
+    do { _ = try await unlock(host: phone, guest: android); check(false, "the lost phone must not unlock") } catch {
+        check(true, "nor with the other phone")
+    }
+}
+
 if let i = CommandLine.arguments.firstIndex(of: "--helper"), i + 1 < CommandLine.arguments.count {
     try await BrowserRelayTest.run(helper: CommandLine.arguments[i + 1], dir: tmp)
 }

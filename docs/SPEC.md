@@ -686,8 +686,10 @@ Sources: `sharing.rs` `reshare_deal`, `reshare_finalize`;
 `vulti-ffi/src/lib.rs` `ReshareSession`, `reshare_finalize`. Tests:
 `tests/flow.rs` `reshare_*`, both smoke tests.
 
-The reshare exists in the core and the bindings only. No app has a
-lost-device flow, and the app protocol has no reshare messages (10.6).
+The apps run it as Add device (`docs/APP-PROTOCOL.md` "Adding a device"):
+the Mac and the phone that still has the vault are the participants, and
+the new phone takes the lost phone's id. A lost Mac cannot be replaced yet
+(10.6). Each device overwrites its old share when it saves the new one.
 
 Example: device 3 is lost; devices 1 and 2 are the participants; the
 replacement device takes id 3 (the bindings fix the member set to 1, 2, 3).
@@ -723,7 +725,8 @@ After the reshare:
 - A partial from the lost device's old share fails against new shares: by
   epoch, and if it lies about its epoch, by its DLEQ proof (tested).
 - Old shares still combine with each other under the old public shares. The
-  code does not delete the survivors' old shares; the app must (issue 7).
+  core does not delete the survivors' old shares; the Apple apps overwrite
+  them when they save the new ones (issue 7).
 - The lost device keeps its quick store and its device key. Those cannot be
   revoked remotely (section 10.3).
 
@@ -1153,10 +1156,8 @@ independently audited.
 
 ### 10.6 Not built
 
-- **The lost-device flow.** The reshare is in the core and the bindings, but
-  no app runs it and the app protocol has no messages for it. Requirement 4
-  is not met by the apps. With it are missing: replacing a lost device's
-  identity key in the roster, and deleting old key shares after a reshare.
+- **Replacing a lost Mac.** Add device replaces a lost phone only (6.8);
+  the Mac hosts it. Android has no Add device flow yet.
 - Any transport other than the local network: no relay server, no Bluetooth.
   Two devices that are not on the same Wi-Fi cannot unlock or sync.
 - Sync between locked devices. Records move only over the link that follows
@@ -1245,8 +1246,9 @@ local network during setup; a name slot left stale by `put`.
 13. **Name lookup.** One approval can return several sites' logins, and the
     result does not say which site each login is for (issue 18). Keep as is,
     show the site, or ask the user to pick a site first?
-14. **Lost device.** The apps have no reshare flow (10.6). Build it before
-    the vault holds anything that matters?
+14. **Lost device.** Add device replaces a lost phone (6.8); a lost Mac
+    cannot be replaced yet, and Android has no Add device flow (10.6).
+    Build those before the vault holds anything that matters?
 15. **File size limit.** 16 MiB, because a file is encrypted and held in
     memory in one piece. Enough, or build chunked encryption for larger
     files?
@@ -1318,7 +1320,8 @@ judgement. Issues 17 to 19 were added on 2026-11-28.
 7. **A reshare does not retire old shares or rotate the entry key.**
    (`sharing.rs`, `vault.rs`.) `P`, `e` and the wrapped `e` are unchanged, and
    old-epoch shares still combine with each other under the old public shares.
-   No code deletes a survivor's old share. If any old share survives anywhere
+   Add device overwrites each survivor's slot with the new share (the Apple
+   apps; not Android yet). If any old share survives anywhere
    (an un-deleted keychain item, a backup, a synced keychain), it combines with
    the lost device's share. Anyone who ever obtained `e` keeps access, and
    there is no operation to change `e`.

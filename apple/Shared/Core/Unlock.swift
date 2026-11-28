@@ -85,6 +85,8 @@ enum UnlockGuest {
         case unlocked(UnlockOutcome)
         /// The Mac renamed the vault; this is the new name.
         case renamed(String)
+        /// The Mac added a new phone in place of a lost one.
+        case added
     }
 
     /// What this device needs to take part in a rename
@@ -104,7 +106,7 @@ enum UnlockGuest {
     static func answer(qr: String, identity: IdentityKeyProvider, stored: StoredVault, name: String,
                        locator: HostLocator,
                        approve: @escaping @Sendable (_ hostName: String) async throws -> Bool,
-                       rename: Rename?) async throws -> Answer {
+                       rename: Rename?, add: AddDeviceGuest.Survivor? = nil) async throws -> Answer {
         let hostId = try host(of: qr, stored: stored)
         let info = try readOffer(qr: qr)
         let responder = try SessionResponder(qr: qr, identity: identity, allowedPeers: stored.peers(except: stored.deviceId))
@@ -113,10 +115,15 @@ enum UnlockGuest {
                                                  complete: { try responder.complete(finishMessage: $0) })
         do {
             guard ch.session.peerIdentity() == info.identity else { throw ProtocolError.mismatch("host identity") }
-            let request = try await ch.next { $0.t == "unlock_request" || $0.t == "rename_request" }
+            let request = try await ch.next { ["unlock_request", "rename_request", "add_request"].contains($0.t) }
             let challenge = try request.bytes("challenge")
             // 2. Must be our own vault's challenge.
             guard challenge == (try stored.vault.unlockChallenge()) else { throw UnlockError.wrongVault }
+            if request.t == "add_request" {
+                guard let add else { throw ProtocolError.unexpected("add device") }
+                try await AddDeviceGuest.survive(ch, stored: stored, add)
+                return .added
+            }
             if request.t == "rename_request" {
                 guard let rename else { throw ProtocolError.unexpected("rename") }
                 let newName = try normalizeVaultName(name: try request.string("name"))

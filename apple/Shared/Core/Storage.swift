@@ -371,6 +371,22 @@ final class VaultStore: @unchecked Sendable {
         }
     }
 
+    /// Add device: the vault's new key share and roster, in its slot and
+    /// its decoy vault's slot (which keeps a copy of both). The old share is
+    /// overwritten, so it is gone from this device.
+    func reshared(_ v: StoredVault, share: KeyShare, roster: [UInt8: Data]) throws {
+        guard !v.isDecoy else { return }
+        var real = v
+        real.share = share
+        real.roster = roster
+        try save(real)
+        if let slot = v.decoySlot, var decoy = try? load(slot, name: v.name) {
+            decoy.share = share
+            decoy.roster = roster
+            try save(decoy)
+        }
+    }
+
     /// Rename, step 1: the vault is also written into the slot of its new
     /// name. Nothing happens for the decoy vault (every name opens it) or
     /// when the new name is the vault's name.
