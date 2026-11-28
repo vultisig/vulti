@@ -2428,6 +2428,32 @@ fun shareTest(net: LocalNet) {
     o.biometrics()
     o.quick.saveLocked("mine2.example", "me", "m2")
     check(o.store.inboxCount == inboxBefore + 1 && o.vaults.sharedSaves().isEmpty(), "share: Add goes to its own vault, not to the owner")
+    // Get says which results are shared; Add can choose the shared logins; an Edit of a shared login goes to the owner.
+    o.biometrics()
+    val oFound = o.quick.find(sharedHost)
+    o.biometrics()
+    check(oFound.isNotEmpty() && oFound.all { it.shared } && o.quick.find("mine.example").none { it.shared },
+        "share: Get marks the results that are shared")
+    val sharedLogin = a.entries().first { it.host == sharedHost && it.id in a.vault!!.sharedIds() }
+    val unshared = a.entries().first { it.id !in a.vault!!.sharedIds() && it.password.isNotEmpty() && it.file == null && siteKey(it.host) != null }
+    o.biometrics()
+    o.quick.saveLocked("toowner.example", "me", "t1", toShared = true)
+    o.biometrics()
+    o.quick.saveLocked(sharedHost, sharedLogin.username, "edited-by-o", editOf = sharedLogin.username, toShared = true)
+    o.biometrics()
+    // Not shared with it, so it can't see it; a save naming it anyway is dropped by the owner.
+    o.quick.saveLocked(unshared.host, unshared.username, "sneaky", editOf = unshared.username, toShared = true)
+    check(o.vaults.sharedSaves().size == 3 && o.store.inboxCount == inboxBefore + 4, "share: Save to shared and a shared Edit go to the owner, not its own vault")
+    val pendingBefore = a.vault!!.contents.pending.size
+    val (hO3, gO3, _) = shareWith(a, o, answer = null)
+    check(hO3 is Outcome.SharedWith && gO3 is Outcome.SharedBy && o.vaults.sharedSaves().isEmpty() &&
+        eventually { a.entries().any { it.host == "toowner.example" && it.id in a.vault!!.sharedIds() } },
+        "share: the owner takes in the member's new login, shared at once ($hO3 / $gO3)")
+    val pend = a.vault!!.contents.pending
+    check(pend.size == pendingBefore + 1 && pend.any { it.host == sharedHost && it.password == "edited-by-o" && it.editOf == sharedLogin.username } &&
+        pend.none { it.password == "sneaky" } && a.entries().first { it.id == unshared.id }.password == unshared.password,
+        "share: the member's Edit of a shared login is a pending save; one naming a login not shared is dropped")
+    a.vault!!.contents.pending.filter { it.password == "edited-by-o" }.forEach { a.vault!!.resolve(it, SaveResolution.Reject) }
     o.biometrics()
     val oSites = o.quick.sharedSites()
     check(oSites != null && sharedHost in oSites && "mine.example" !in oSites, "share: the unlocked vault lists the shared sites only (${oSites?.size} sites)")

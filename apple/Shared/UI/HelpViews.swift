@@ -64,7 +64,7 @@ enum HelpTopic: String, Identifiable, CaseIterable {
         case .sharing: [
             HelpPanel("Choose what to share with Share, or Share all in Settings.", Draw.sharedRows),
             HelpPanel(Self.shareHow, Draw.shareScan),
-            HelpPanel("They can look up and add. They can't unlock or see anything else.", Draw.shareLimits),
+            HelpPanel("They can look up, update and add to what you share. They can't unlock or see anything else.", Draw.shareLimits),
         ]
         }
     }
@@ -691,13 +691,13 @@ enum Draw {
         s.rows(card.insetBy(dx: 16, dy: 10), count: 4, tags: [0, 2], tag: "shared", tagColor: Palette.shared)
     }
 
-    /// Look up and add: yes. Unlock and the rest of the vault: no.
+    /// Look up, update and add: yes. Unlock and the rest of the vault: no.
     static func shareLimits(_ s: Sketch) {
-        for (x, name) in [(64.0, "magnifyingglass"), (128.0, "plus")] {
+        for (x, name) in [(40.0, "magnifyingglass"), (100.0, "pencil"), (160.0, "plus")] {
             s.disc(CGPoint(x: x, y: 62), 22, s.soft)
             s.symbol(name, CGRect(x: x - 11, y: 51, width: 22, height: 22))
         }
-        for (x, name) in [(208.0, "lock.open"), (272.0, "eye")] {
+        for (x, name) in [(224.0, "lock.open"), (284.0, "eye")] {
             s.disc(CGPoint(x: x, y: 62), 22, s.dim.opacity(0.35))
             s.symbol(name, CGRect(x: x - 11, y: 51, width: 22, height: 22), s.dim)
             var slash = Path()
@@ -705,7 +705,7 @@ enum Draw {
             slash.addLine(to: CGPoint(x: x + 15, y: 47))
             s.line(slash, Palette.error, width: 2.5)
         }
-        s.labels([("Look up", 64), ("Add", 128), ("Unlock", 208), ("The rest", 272)], y: 112)
+        s.labels([("Look up", 40), ("Update", 100), ("Add", 160), ("Unlock", 224), ("The rest", 284)], y: 112)
     }
 
     /// Show share code; they scan it; shared.

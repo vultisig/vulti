@@ -252,7 +252,7 @@ fn proposable(e: &Entry) -> bool {
 /// The login a proposal is for: an edit names the username it had. A new
 /// passkey is for no existing login: like a file, it stands alone and is
 /// always added as a new entry.
-fn proposal_key(entry: &Entry) -> Option<(String, String)> {
+pub fn proposal_key(entry: &Entry) -> Option<(String, String)> {
     if entry.passkey.is_some() {
         return None;
     }

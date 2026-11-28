@@ -73,6 +73,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -199,7 +200,9 @@ fun VultiApp(
                 is Screen.Result -> ResultScreen(s, a, state.join)
                 is Screen.Home -> LockedHome(s, state.hasMain, state.onWifi, a, state.sharedBy, state.openDialog == "leave",
                     state.hasOwnVault)
-                is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp)
+                is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp,
+                    // Add on a device with its own vault and shared logins: where to save it.
+                    saveToChoice = if (!s.edit && state.hasOwnVault) state.sharedBy else null)
                 Screen.VaultList -> VaultList(state, a)
                 is Screen.Detail -> {
                     val e = state.entries.firstOrNull { it.id == s.id }
@@ -675,8 +678,11 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                             val standalone = c.username.isEmpty() && c.password.isEmpty() && c.totp != null
                             Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Text(c.site, Modifier.weight(1f).padding(top = 8.dp),
+                                Text(c.site, Modifier.weight(1f, fill = false).padding(top = 8.dp),
                                     style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                                // From the logins someone shared: an Edit goes to them.
+                                if (c.shared) Box(Modifier.padding(start = 8.dp, top = 8.dp)) { SharedLabel() }
+                                Spacer(Modifier.weight(1f))
                                 if (!standalone) {
                                     TextButton(onClick = { a.editLocked(c) }) {
                                         Text("Edit", style = MaterialTheme.typography.titleSmall)
@@ -832,7 +838,10 @@ private fun ValueRow(label: String, value: String, secret: Boolean, a: Actions) 
  */
 @Composable
 private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, user0: String, pass0: String, a: Actions,
-                      scanTotp: @Composable ((Totp?) -> Unit) -> Unit = {}) {
+                      scanTotp: @Composable ((Totp?) -> Unit) -> Unit = {}, saveToChoice: String? = null) {
+    // "Save to": My vault, or the logins <name> shared (their owner gets it). The last choice is kept.
+    val savePrefs = LocalContext.current.getSharedPreferences("saveTo", android.content.Context.MODE_PRIVATE)
+    var toShared by remember(key) { mutableStateOf(savePrefs.getBoolean("shared", false)) }
     var site by rememberSaveable(key) { mutableStateOf(old?.host ?: site0) }
     var username by rememberSaveable(key) { mutableStateOf(old?.username ?: user0) }
     var password by rememberSaveable(key) { mutableStateOf(old?.password ?: pass0) }
@@ -853,7 +862,10 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
     val save = {
         if (canSave) {
             error = null
-            if (locked) a.saveLocked(site, username, password, notes) { error = it }
+            if (locked) {
+                if (saveToChoice != null) savePrefs.edit().putBoolean("shared", toShared).apply()
+                a.saveLocked(site, username, password, notes, if (saveToChoice != null) toShared else null) { error = it }
+            }
             else a.saveEntry((key as? Screen.Edit)?.id, site, username, password, notes, quick, totp) { error = it }
         }
     }
@@ -876,6 +888,7 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val plain = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next)
+            if (saveToChoice != null) SaveToChoice(saveToChoice, toShared) { toShared = it }
             if (lockedEdit) {
                 FixedRow("Site", site)
                 OutlinedTextField(
@@ -1241,6 +1254,21 @@ private fun SharedWithMe(state: UiState, a: Actions) {
             }
         }
         item { Box(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) { SharedByLine(from, state.openDialog == "leave", a) } }
+    }
+}
+
+/**
+ * Add's "Save to" on a device with its own vault and logins [from] shared
+ * with it: My vault, or theirs (they get it when they next connect).
+ */
+@Composable
+private fun SaveToChoice(from: String, toShared: Boolean, set: (Boolean) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Save to", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !toShared, onClick = { set(false) }, label = { Text("My vault") })
+            FilterChip(selected = toShared, onClick = { set(true) }, label = { Text("Shared by $from") })
+        }
     }
 }
 
@@ -1950,7 +1978,7 @@ private fun SharingSection(state: UiState, a: Actions) {
     // One list: what is shared, who gets it, and how to add someone.
     MemberRows(state.members, state.sharedDigest) { m -> removing = m }
     ShowShareCode(a)
-    Text("They can look up and add. They can't unlock or see anything else.",
+    Text("They can look up, update and add to what you share. They can't unlock or see anything else.",
         Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     removing?.let { m ->

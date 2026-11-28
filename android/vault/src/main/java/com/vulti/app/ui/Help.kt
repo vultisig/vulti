@@ -107,7 +107,7 @@ enum class HelpTopic(val title: String) {
             Sharing -> listOf(
                 HelpPanel("Choose what to share with Share, or Share all in Settings.", Sketch::sharedRows),
                 HelpPanel("To add someone, tap Show share code. They scan it with their phone.", Sketch::shareCode),
-                HelpPanel("They can look up and add. They can't unlock or see anything else.", Sketch::shareLimits),
+                HelpPanel("They can look up, update and add to what you share. They can't unlock or see anything else.", Sketch::shareLimits),
             )
         }
 }
@@ -540,22 +540,25 @@ class Sketch(val d: DrawScope, private val measurer: TextMeasurer, val c: Ink, p
         rows(Rect(card.left + 16, card.top + 10, card.right - 16, card.bottom - 10), 4, setOf(0, 2), "shared", c.shared)
     }
 
-    /** Look up and add: yes. Unlock and the rest of the vault: no. */
+    /** Look up, update and add: yes. Unlock and the rest of the vault: no. */
     fun shareLimits() {
-        disc(64f, 62f, 22f, c.soft)
-        icon(icons.search, Rect(53f, 51f, 75f, 73f))
-        disc(128f, 62f, 22f, c.soft)
-        line(seg(118f, 62f, 138f, 62f), w = 3f); line(seg(128f, 52f, 128f, 72f), w = 3f)
-        for (x in listOf(208f, 272f)) {
+        disc(40f, 62f, 22f, c.soft)
+        icon(icons.search, Rect(29f, 51f, 51f, 73f))
+        // A pencil: its body and tip.
+        disc(100f, 62f, 22f, c.soft)
+        line(seg(93f, 69f, 106f, 56f), w = 4f); line(seg(90f, 72f, 92f, 70f), w = 2f)
+        disc(160f, 62f, 22f, c.soft)
+        line(seg(150f, 62f, 170f, 62f), w = 3f); line(seg(160f, 52f, 160f, 72f), w = 3f)
+        for (x in listOf(224f, 284f)) {
             disc(x, 62f, 22f, c.dim.copy(alpha = 0.35f))
-            if (x == 208f) lock(Rect(x - 10, 52f, x + 10, 72f), c.dim)
+            if (x == 224f) lock(Rect(x - 10, 52f, x + 10, 72f), c.dim)
             else {
                 d.drawOval(c.dim, Offset(x - 12, 55f), Size(24f, 14f), style = stroke(2f))
                 disc(x, 62f, 3.5f, c.dim)
             }
             line(seg(x - 15, 77f, x + 15, 47f), c.error)
         }
-        labels("Look up" to 64f, "Add" to 128f, "Unlock" to 208f, "The rest" to 272f, y = 112f)
+        labels("Look up" to 40f, "Update" to 100f, "Add" to 160f, "Unlock" to 224f, "The rest" to 284f, y = 112f)
     }
 
     /** The owner shows the share code; the other phone scans it; a tick. */

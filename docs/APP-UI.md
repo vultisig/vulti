@@ -75,9 +75,9 @@ screen says which of the two is open.
 
 The owner chooses logins to share and people to share them with
 (docs/APP-PROTOCOL.md, "Sharing"). Those people can Get the shared logins
-on their own device and Add new ones. They cannot unlock, list, edit or
-delete, and they never see anything that is not shared. Files are never
-shared.
+on their own device, Edit them and Add new ones; every change reaches the
+owner, who takes it in. They cannot unlock, list or delete, and they never
+see anything that is not shared. Files are never shared.
 
 **In the owner's vault (unlocked):**
 
@@ -111,8 +111,8 @@ shared.
     Mac that have opened Vulti, each with
     **Share**. None: "No other account on this Mac has opened Vulti".
     An account with a vault of its own can be shared with too.
-- One line under the section: "They can look up and add. They can't
-  unlock or see anything else."
+- One line under the section: "They can look up, update and add to what
+  you share. They can't unlock or see anything else."
 - The decoy vault has all of this, on what the decoy holds.
 
 **On the other person's device:**
@@ -126,12 +126,17 @@ shared.
   below.
 - A device with a vault of its own can take shared logins too; they sit
   beside its own. One of the shared vault's own devices gets "Not shared".
-- **Locked home**: nothing says that logins are shared. Get finds them with
-  the device's own, and AutoFill fills them. Add goes to the device's own
-  vault; on a device with no vault of its own it goes to the owner: "Saved.
-  <name> gets it at their next unlock." on a Mac account and "Saved. Scan
-  <name>'s code to send it." on a phone. A phone member updates by
-  scanning the owner's QR again: "Updated".
+- **Locked home**: Get finds the shared logins with the device's own, and
+  AutoFill fills them. A shared result has the small green "shared" pill
+  beside its site.
+  - **Edit** on a shared result goes to the owner; on one of the device's
+    own, to its own vault, as on any device.
+  - **Add** on a device with its own vault and shared logins starts with
+    **Save to**: **My vault** or **Shared by <name>** (the last choice is
+    kept). With no vault of its own, Add goes to the owner, with no choice.
+  - A save to the owner says "Saved. <name> gets it at their next unlock."
+    on a Mac account and "Saved. Scan <name>'s code to send it." on a phone.
+  - A phone member updates by scanning the owner's QR again: "Updated".
 - **`with me`** (unlocked): one row per shared site, names only, nothing to
   open. Under them "Shared by <name>" and a red **Leave** (confirm: "Remove
   the shared logins from this device?"). A device with no vault of its own

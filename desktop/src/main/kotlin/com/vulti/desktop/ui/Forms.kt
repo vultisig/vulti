@@ -3,6 +3,7 @@
 // one-time code typed in by hand.
 package com.vulti.desktop.ui
 
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,11 +65,14 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
     var addingCode by remember(key) { mutableStateOf(false) }
     // Locked Edit: username, password and notes; the site stays (another site would be another login).
     val lockedEdit = lockedForm?.edit == true
+    // Locked Add with a vault of its own and shared logins: "Save to" My vault or theirs.
+    val saveToChoice = if (lockedForm != null && !lockedEdit && state.hasOwnVault) state.sharedBy else null
+    var toShared by remember(key) { mutableStateOf(state.saveToShared) }
     val canSave = site.isNotBlank() && (!locked || password.isNotEmpty()) &&
         (!lockedEdit || password != pass0 || username != user0 || notes != notes0)
     val save = {
         if (canSave) {
-            if (locked) a.saveLocked(site, username, password, notes)
+            if (locked) a.saveLocked(site, username, password, notes, if (saveToChoice != null) toShared else null)
             else a.saveEntry(editForm?.id, site, username, password, notes, quick, totp)
         }
     }
@@ -79,6 +83,15 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
         actions = { Small("Save", save, Modifier.padding(end = 4.dp).testTag("save"), enabled = canSave) },
     ) {
         ScrollBody {
+            if (saveToChoice != null) {
+                Text("Save to", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !toShared, onClick = { toShared = false }, label = { Text("My vault") },
+                        modifier = Modifier.testTag("saveto-mine"))
+                    FilterChip(selected = toShared, onClick = { toShared = true }, label = { Text("Shared by $saveToChoice") },
+                        modifier = Modifier.testTag("saveto-shared"))
+                }
+            }
             if (lockedEdit) {
                 VCard { InfoRow("Site", site) }
             } else {

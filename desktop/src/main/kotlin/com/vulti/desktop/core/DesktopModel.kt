@@ -172,6 +172,9 @@ class DesktopModel(
     private var asking: String? = null
     /** Read by generatePassword from the UI's thread. */
     @Volatile private var genStyle = GenStyle()
+    /** A vault of this computer's own (beside any shared logins); kept by [anyVault]. */
+    @Volatile private var ownVault = false
+    @Volatile private var saveToShared = false
 
     // ---- sharing
     /** The folder shared between this computer's accounts; null where the system has none. */
@@ -237,6 +240,7 @@ class DesktopModel(
             }
             val style = GenStyle(prefs.int("generator.words", 3).coerceIn(2, 5),
                 prefs.bool("generator.digits", true), prefs.bool("generator.special", true))
+            saveToShared = prefs.bool("saveTo.shared", false)
             onMain {
                 hasMain = main
                 keyStorage = storage
@@ -345,6 +349,8 @@ class DesktopModel(
             offers = if (v == null && membership == null) offers else emptyList(),
             devices = v?.let { devicesOf(it) } ?: emptyList(),
             genStyle = genStyle,
+            hasOwnVault = ownVault,
+            saveToShared = saveToShared,
             decoyIds = decoyIds,
             held = held,
             preview = preview,
@@ -1289,8 +1295,11 @@ class DesktopModel(
      * any vault of its own.
      */
     /** The locked home offers Get with a vault of its own or one shared with it. */
-    private fun anyVault(fallback: Boolean = false): Boolean =
-        try { vaults.hasMain() || vaults.sharedVault() != null } catch (_: Exception) { fallback }
+    private fun anyVault(fallback: Boolean = false): Boolean = try {
+        val own = vaults.hasMain()
+        ownVault = own
+        own || vaults.sharedVault() != null
+    } catch (_: Exception) { fallback }
 
     private fun joinShare(qr: String, id: Int) {
         show(Screen.Busy())
@@ -1561,7 +1570,8 @@ class DesktopModel(
     override fun editLocked(login: FoundLogin) = onMain {
         if (vault != null || login.file != null) return@onMain
         stack.clear(); stack.addLast(Screen.Home())
-        show(Screen.AddLocked(login.site, login.username, login.password, edit = true, totp = login.totp, notes = login.notes))
+        show(Screen.AddLocked(login.site, login.username, login.password, edit = true, totp = login.totp, notes = login.notes,
+            shared = login.shared))
     }
 
     /**
@@ -1570,19 +1580,23 @@ class DesktopModel(
      * username before (`editOf`). On a member the save also goes to its owner:
      * at once into the shared folder (an account here), or at the next scan (a phone's way).
      */
-    override fun saveLocked(site: String, username: String, password: String, notes: String) = onMain {
+    override fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?) = onMain {
         val form = screen as? Screen.AddLocked
         val edit = form?.edit == true
         val host = (if (edit) form?.site else null)?.let { siteToHost(it) } ?: siteToHost(site) ?: run { formError("Not a site"); return@onMain }
         if (password.isEmpty()) { formError("Password needed"); return@onMain }
         if (edit && form != null && username == form.username && password == form.password && notes == form.notes) { formError("Nothing changed"); return@onMain }
+        if (toShared != null) { saveToShared = toShared; io.execute { prefs.set("saveTo.shared", toShared) } }
+        // An Edit goes where the login came from; Add where "Save to" says, or its own vault if it has one.
+        val shared = if (edit) form?.shared == true else (toShared ?: !ownVault)
         val id = begin()
         val fm = folderMember
         approve("Save $host", id) {
             try {
-                quick.saveLocked(host, username, password, if (edit) form?.totp else null, notes, if (edit) form?.username else null)
-                // With a vault of its own, Add goes there; otherwise to the owner.
-                val m = try { if (vaults.hasMain()) null else vaults.membership() } catch (e: Exception) { null }
+                quick.saveLocked(host, username, password, if (edit) form?.totp else null, notes, if (edit) form?.username else null,
+                    toShared = shared)
+                // Into the shared logins: their owner gets it.
+                val m = try { if (shared) vaults.membership() else null } catch (e: Exception) { null }
                 val note = when {
                     m != null && m.owner != null -> {
                         try { fm?.deliver() } catch (e: Exception) { warn("share deliver", e) }

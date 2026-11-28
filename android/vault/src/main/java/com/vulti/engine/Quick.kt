@@ -141,23 +141,28 @@ class QuickTier(
         allowed()
         synchronized(this) { takeApproval() }
         // Files come back too, as names only ("Unlock to open").
-        return loadAll().flatMap { it.findWithFiles(Limited(key, 1), query) }.also { throttle?.record(it.isNotEmpty()) }
+        // Each result says whether it is from the shared logins: a locked Edit of one goes to the owner.
+        val own = loadStore().findWithFiles(Limited(key, 1), query)
+        val shared = loadShared()?.findWithFiles(Limited(key, 1), query)?.map { it.copy(shared = true) }.orEmpty()
+        return (own + shared).also { throttle?.record(it.isNotEmpty()) }
     }
 
     /**
      * Locked Add: sealed with the main vault's public bytes into the inbox
      * (joins the vault's log at its next unlock) and an upsert into this
      * device's quick store, so Get finds it here straight away. One approval.
-     * A device with no vault of its own but shared logins adds to those: the
-     * owner gets it.
+     * [toShared]: into the logins someone shared with this device (the
+     * owner gets it) instead of its own vault. Null: its own vault when it
+     * has one, otherwise the shared logins. A locked Edit of a shared login
+     * passes true.
      */
     fun saveLocked(site: String, username: String, password: String, totp: Totp? = null,
-                   notes: String = "", editOf: String? = null): Entry {
+                   notes: String = "", editOf: String? = null, toShared: Boolean? = null): Entry {
         val host = siteToHost(site) ?: throw ProtocolException("not a site")
         if (password.isEmpty()) throw ProtocolException("empty password")
         val own = vaults.mainVault()
-        val shared = own == null
-        val main = own ?: vaults.sharedVault() ?: throw ProtocolException("no vault")
+        val shared = toShared ?: (own == null)
+        val main = (if (shared) vaults.sharedVault() else own) ?: throw ProtocolException("no vault")
         synchronized(this) { takeApproval() }
         val t = clockS().toULong()
         // A locked Edit ([editOf]: the login's username before) may change

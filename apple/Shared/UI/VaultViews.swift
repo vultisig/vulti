@@ -434,6 +434,8 @@ struct EntryForm: View {
     @State private var generated = false
     // Generator options, kept between forms (a site's rules tend to repeat).
     @AppStorage("generator.words") private var genWords = 3
+    /// Add's "Save to": the shared logins rather than this device's own vault. Kept for the next Add.
+    @AppStorage("saveTo.shared") private var saveToShared = false
     @AppStorage("generator.digits") private var genDigits = true
     @AppStorage("generator.special") private var genSpecial = true
 
@@ -451,6 +453,12 @@ struct EntryForm: View {
     var body: some View {
         NavigationStack {
             Form { Group {
+                if let from = saveToChoice {
+                    Picker("Save to", selection: $saveToShared) {
+                        Text("My vault").tag(false)
+                        Text("Shared by \(from)").tag(true)
+                    }
+                }
                 if lockedEdit {
                     // A locked Edit stays on its site: changing the site
                     // would be a different login.
@@ -558,6 +566,13 @@ struct EntryForm: View {
     /// Locked Edit of a found login (not a new one).
     private var lockedEdit: Bool { locked && draft?.editing == true }
 
+    /// Locked Add on a device with its own vault and logins someone shared
+    /// with it: their name, for "Save to". Nil: no choice.
+    private var saveToChoice: String? {
+        guard locked, !lockedEdit, model.hasMain, let m = model.membership else { return nil }
+        return m.from
+    }
+
     private var canSave: Bool {
         if lockedEdit, let d = draft {
             let changed = password != d.password || username != d.username || notes != d.notes
@@ -588,7 +603,8 @@ struct EntryForm: View {
             let ok = await model.add(site: site, username: username, password: password,
                                      notes: notes, quick: locked ? true : quick,
                                      totp: locked ? (lockedEdit ? totp : nil) : totp,
-                                     editOf: lockedEdit ? draft?.username : nil)
+                                     editOf: lockedEdit ? draft?.username : nil,
+                                     toShared: lockedEdit ? draft?.shared == true : (saveToChoice != nil ? saveToShared : nil))
             saving = false
             if ok { close(saved: true) }
         }
@@ -1039,7 +1055,7 @@ struct SharingSection: View {
         } header: {
             Text("Sharing")
         } footer: {
-            Text("They can look up and add. They can't unlock or see anything else.")
+            Text("They can look up, update and add to what you share. They can't unlock or see anything else.")
         }
         .onAppear { model.refreshShareAccounts() }
         .confirmationDialog(removing.map { "Stop sharing with \($0.name)?" } ?? "",
