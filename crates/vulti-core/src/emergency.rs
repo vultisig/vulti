@@ -1,6 +1,6 @@
 //! The emergency key: a fourth key share, kept offline as a QR code, so that
 //! a person who loses two of their three devices can still open the vault
-//! with the one they have left (docs/SPEC.md 6.13).
+//! with the one they have left (docs/SPEC.md 6.18).
 //!
 //! * **What it is.** The share for id [`EMERGENCY_ID`] (4) of the vault's
 //!   threshold key. It is made by a reshare of all three devices to the

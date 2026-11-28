@@ -39,7 +39,7 @@ is in the quick tier.
 
 **Revised 2026-11-28, emergency key.** A fourth key share, kept offline as
 a QR under a passphrase, lets one remaining device open the vault and add
-new devices after two are lost (6.13, decision 14, issue 21).
+new devices after two are lost (6.18, decision 14, issue 21).
 
 ---
 
@@ -50,13 +50,13 @@ share.
 
 **Revised 2026-11-28, typed items.** Besides logins and files the vault
 holds payment cards, IDs, Wi-Fi networks, secure notes and SSH keys, as one
-optional field `item` on the entry (6.13). Like files they are full tier
+optional field `item` on the entry (6.16). Like files they are full tier
 only: never in the quick tier, never shared; they can be in the decoy.
 
 **Revised 2026-11-28, export.** Settings can save an encrypted backup of
 the open vault (its sealed log and file blobs, under a header sealed to the
 entry key), restore one into the same vault through the sync path, and
-export the logins as a plain CSV (6.13).
+export the logins as a plain CSV (6.17).
 
 **Revised 2026-11-28, Windows and Linux.** A desktop app for Windows and
 Linux (`desktop/`, Kotlin with Compose Multiplatform) takes the Mac's role:
@@ -191,7 +191,7 @@ These words are used with one meaning throughout.
 | Add an entry | Yes (seal to `E`) | n/a | Yes |
 | Read, list or open a file | No | No | Yes |
 | Add a file | The core allows it as a proposal; no app offers it (6.10) | n/a | Yes |
-| Read or add a card, ID, Wi-Fi network, note or SSH key | No; a proposal carrying one is dropped (6.13) | No | Yes |
+| Read or add a card, ID, Wi-Fi network, note or SSH key | No; a proposal carrying one is dropped (6.16) | No | Yes |
 | Sync records with another device | Yes | n/a | Yes |
 | Remove a record from the log (sign a retirement) | No | No | Yes |
 | Change or delete an entry's content | No; it can only propose a save (6.6) | No | Yes |
@@ -584,7 +584,7 @@ coded:
    markers are left out of the result but the marker record stays in the log,
    so a delete still beats an older edit that arrives later.
 3. **Proposals.** A proposal that is a deletion marker, carries an item
-   (6.13) or has an empty password and no file is counted in `dropped` and
+   (6.16) or has an empty password and no file is counted in `dropped` and
    retired. The rest are grouped by
    `(normalize_host(host), username)`; a proposal whose host is not a valid
    host stands alone.
@@ -608,7 +608,7 @@ coded:
 - `Update { entry_id }` writes a new authenticated version of that entry in
   which only the password changes; id, host, notes and the quick flag stay.
   Its `updated_at` is `max(now, current + 1)`. The replaced password goes
-  into the entry's password history (6.13).
+  into the entry's password history (6.15).
 - `AddAsNew` writes it as a separate entry (derived id, `updated_at = now`).
 - `Reject` only retires it.
 
@@ -828,7 +828,7 @@ its decoy vault's in one copy, and say when each was last used. The apps
 therefore level them (`VaultStore.level`, `FileStore.level`): after any
 change to a slot, after a quick-store rebuild, and at every unlock (real or
 decoy), every slot file is written again in a random order and all get one
-creation and modification time, the quick store and the activity box (6.13) with them. One copy then
+creation and modification time, the quick store and the activity box (6.19) with them. One copy then
 shows only when the device last unlocked or saved anything. The main-vault
 file, the inbox and the blobs keep their own times. Someone who can pass the device's approval can test names one at a
 time (issue 20).
@@ -969,7 +969,7 @@ real vault; every other name opens the decoy, through the same unlock.
   with the decoy's public material and the ids chosen for it; `reconcile`
   returns it as `VaultContents.decoy`, never as an entry. Each device copies
   the chosen entries into its decoy vault whenever the real vault is
-  unlocked there. Files are not copied; items (6.13) are.
+  unlocked there. Files are not copied; items (6.16) are.
 
 What this changes for someone holding a device and able to pass its
 approval: they can always open a vault (the decoy) with a second device, and
@@ -1128,7 +1128,7 @@ Shared switch.
 Not built yet: the extension route, sharing
 passkeys (share packages leave them out), and importing passkeys from
 Credential Exchange. Not yet tried against a real site on a device.
-### 6.13 Password health and the breach check
+### 6.14 Password health and the breach check
 
 Sources: `crates/vulti-core/src/health.rs`; `crates/vulti-ffi/src/health.rs`
 (`password_health`, `breach_prefixes`, `change_password_url`); the apps'
@@ -1189,7 +1189,7 @@ similar size); the core compares the remaining 35 characters locally. So:
 **Change password on site** opens `https://<the entry's host>/` in the
 browser; the user edits the entry afterwards as usual. A host with anything
 but letters, digits, dots, hyphens, colons and brackets gets no button.
-### 6.13 Password history
+### 6.15 Password history
 
 Sources: `vault.rs` (`Entry.password_history`, `PastPassword`,
 `Entry::carry_password_history`, `PASSWORD_HISTORY`), `sync.rs`
@@ -1238,7 +1238,7 @@ earlier passwords would be the real vault's.
 away; opened, each earlier password is masked until revealed, with Copy and
 "Replaced <date>" (`docs/APP-UI.md`). Nothing is filled from it.
 
-### 6.13 Typed items: cards, IDs, Wi-Fi, notes, SSH keys
+### 6.16 Typed items: cards, IDs, Wi-Fi, notes, SSH keys
 
 Sources: `crates/vulti-core/src/item.rs`, `vault.rs` (`Entry.item`),
 `quick.rs` (`rebuild`), `sync.rs` (`scan`), `vulti-ffi` (`Item`,
@@ -1301,7 +1301,7 @@ keep syncing its record unchanged. If one edits it, it writes it back
 without the item and the fields are lost on every device (the edit is
 newer). Update every device before using items.
 
-### 6.13 Backup and export
+### 6.17 Backup and export
 
 Sources: `crates/vulti-core/src/backup.rs`, `csv.rs`, `vault.rs`
 (`seal_authored`, `open_authored`); `vulti-ffi` (`backup_header`,
@@ -1412,7 +1412,7 @@ file of that name there when the dialog closes **[unverified]**. Apple
 builds the whole backup in memory before saving, so a vault with many large
 files needs that much memory; Android holds one blob at a time.
 
-### 6.13 The emergency key
+### 6.18 The emergency key
 
 Sources: `crates/vulti-core/src/emergency.rs`; `vulti-ffi/src/lib.rs`
 (`emergency_finalize`, `seal_emergency_key`, `decoy_emergency_key`,
@@ -1515,7 +1515,7 @@ Limits:
   two other devices, through the Android engine, but does not offer Export
   emergency key or opening with the key itself. Not tested there.
 
-### 6.13 Activity
+### 6.19 Activity
 
 Sources: `crates/vulti-core/src/activity.rs`; `vulti-ffi` (`ActivityBox`,
 `UnlockedVault.add_activity`, `open_activity_box`, `set_activity_decoy`,
@@ -1598,14 +1598,14 @@ All serialised objects are JSON via serde unless stated.
 | Object | Contents | Secret | Where it lives | May be synced |
 |---|---|---|---|---|
 | `KeyShare` | id, share scalar, public shares | Yes | Apple: keychain, device-only. Android: file encrypted with a keystore key, excluded from backup (5.1) | No |
-| Emergency key (QR) | `VULTIK1:` + hex of version, iterations, salt, nonce, sealed (epoch, share 4 scalar), tag (6.13) | Yes, under its passphrase | Offline: a printout or a picture, never on a device by design | No |
+| Emergency key (QR) | `VULTIK1:` + hex of version, iterations, salt, nonce, sealed (epoch, share 4 scalar), tag (6.18) | Yes, under its passphrase | Offline: a printout or a picture, never on a device by design | No |
 | `PublicShares` | epoch, threshold, `P`, verification shares | No | Any | Yes |
 | `Vault` (`VaultPublic`) | `E`, wrapped `e`, retire public key | No | Any; created once, copied to all devices | Yes |
 | `VaultLog` | record id → sealed record (hex); record id → retirement signature (hex, 64-byte r‖s) | No (ciphertext only) | Plain file | Yes, via summary/delta |
 | Sealed record | `R (33) || ChaCha20-Poly1305 ciphertext` of the entry JSON | No | In the vault log | Yes |
 | Entry JSON (inside a record) | id, host, username, password, notes, quick, created_at, updated_at, deleted, for a file `file` = {label, name, mime, size, blob, key}, for an item `item` = {kind, title, fields: {key: value}} | Yes | Only inside a sealed record, or in memory while unlocked | Only as ciphertext |
 | Blob | `nonce (24) || XChaCha20-Poly1305 ciphertext` of one file | No without its entry | One file per blob, named by blob id, in a directory shared by the device's vaults | Yes, by blob id over the link |
-| `ActivityBox` | magic `VAB1`, decoy key, salt, 64 marks, 128 cells of two ECIES halves (6.13); always 80,181 bytes | No without the vault key | Plain file beside the main vault's files (iPhone: in the App Group container) | No |
+| `ActivityBox` | magic `VAB1`, decoy key, salt, 64 marks, 128 cells of two ECIES halves (6.19); always 80,181 bytes | No without the vault key | Plain file beside the main vault's files (iPhone: in the App Group container) | No |
 | Activity record | an entry (id `vulti-activity-<device>`) whose notes hold the newest events, padded to one length | Yes | Inside a sealed record in the vault log | Only as ciphertext |
 | `QuickStore` | tag (hex) → nonce‖ciphertext (hex), for host slots, name slots and decoys alike | No without the device key | Plain file on one device (iPhone: in the App Group container shared with AutoFill) | No |
 | Offer / QR | see 6.2 | The QR secret is meant to be seen only by the scanning device | Screen | n/a |
@@ -1613,7 +1613,7 @@ All serialised objects are JSON via serde unless stated.
 | Private DKG/reshare share | one scalar | Yes | Transient, inside a session | Only to its recipient |
 | Partial unlock | id, epoch, point, proof | Lets the holder of another valid partial decrypt (issue 3) | Transient, inside a session | Only to the requester |
 | Roster | id → identity key | No | Plain file on each device, written at setup | Sent from the Mac at setup; never updated afterwards |
-| Backup file | `VULTIBAK`, version, header length; header sealed to `E` with the author tag (public vault, log, blob list); the blobs (6.13) | No without `e` | Wherever the user saves it | n/a (restored into the same vault through the sync path) |
+| Backup file | `VULTIBAK`, version, header length; header sealed to `E` with the author tag (public vault, log, blob list); the blobs (6.17) | No without `e` | Wherever the user saves it | n/a (restored into the same vault through the sync path) |
 | CSV export | Title, URL, Username, Password, Notes, OTPAuth | **Yes, plain text** | Wherever the user saves it | n/a |
 
 Entry ids are chosen by the app; the dev host uses 16 random bytes as hex.
@@ -1909,7 +1909,7 @@ independently audited.
 - Showing the pairing code or the roster fingerprint (issue 19).
 - Files in the quick tier, and adding a file while locked (6.10).
 - Items in the quick tier or added while locked; card AutoFill on iOS or
-  Android; sharing items (6.13). The Windows and Linux app lists items as
+  Android; sharing items (6.16). The Windows and Linux app lists items as
   empty logins and has no screens for them; it keeps their fields when it
   edits and clears them when it deletes. CSV and credential-exchange import
   still skip cards and IDs.
@@ -1920,7 +1920,7 @@ independently audited.
 - Files over 16 MiB, and replacing a stored file's contents (an edit
   changes the label and notes only).
 - Restoring a backup into a different vault, and export on the Windows and
-  Linux app (its engine has the calls; no screen offers them) (6.13).
+  Linux app (its engine has the calls; no screen offers them) (6.17).
 
 ## 11. Build and test status
 
@@ -2015,7 +2015,7 @@ local network during setup; a name slot left stale by `put`.
     show the site, or ask the user to pick a site first?
 14. **Resolved: lost devices.** Add device replaces any one lost device,
     the Mac included, from either device that remains (6.8). For two lost
-    devices there is now the emergency key (6.13): a fourth share kept
+    devices there is now the emergency key (6.18): a fourth share kept
     offline under a required passphrase. Open: whether 8 characters and
     PBKDF2 at 2^20 are enough, or a stronger KDF (Argon2) and a strength
     check should be required.
@@ -2229,7 +2229,7 @@ judgement. Issues 17 to 19 were added on 2026-11-28.
     slot directory holds two slots that change. The decoy hides which name is
     right and what the real vault holds, not that a real vault exists.
     Delete vault pressed in the decoy removes every vault from that device.
-    An emergency key exported from the decoy (6.13) opens nothing when
+    An emergency key exported from the decoy (6.18) opens nothing when
     tried with one of the owner's devices; it says "This key no longer
     opens the vault", as a revoked key does. A forced export from the decoy
     leaves the real key, if any, working.
@@ -2270,7 +2270,7 @@ judgement. Issues 17 to 19 were added on 2026-11-28.
     owner's answer to "Share with <name>?", and the name shown is whatever
     the scanning phone says it is.
 31. **What activity still lets someone tell the real vault from the decoy,
-    or learn.** (Section 6.13.)
+    or learn.** (Section 6.19.)
     - Until the first real unlock after the feature arrived, the box has no
       decoy key, so the decoy shows none of the locked events from before
       then; the real vault does.

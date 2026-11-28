@@ -298,7 +298,7 @@ never see it). The decoy vault shows the same on what it holds.
   passwords**, off by default, with the one line "Sends Have I Been Pwned
   the first 5 characters of each password's SHA-1 hash, never the password,
   and compares the rest here." A setting of the device, the same in every
-  vault on it. See docs/SPEC.md 6.13 for what it sends.
+  vault on it. See docs/SPEC.md 6.14 for what it sends.
 
 ## Files (unlocked only)
 
@@ -455,7 +455,7 @@ never show them, and they are never in the quick store.
   "Nothing yet". Footer: "The last 100 events. Something you did not do here
   may mean someone else has one of your devices." The list is read only and
   is gone at lock. In the decoy vault the page looks the same and holds what
-  the decoy may show (`docs/SPEC.md` 6.13): no site it does not hold, no
+  the decoy may show (`docs/SPEC.md` 6.19): no site it does not hold, no
   locked Add, nothing about the real vault's settings.
 - **Rename vault** (Mac only): a "New name" field, the warning "Do not
   forget this name. It is the only way into the vault and cannot be shown or
@@ -481,7 +481,7 @@ never show them, and they are never in the quick store.
   Mac) to <name>?", shows "Adding this phone (Mac)", then "Phone (Mac) added
   / Unlock with one of your devices to bring your passwords over". In the
   decoy vault the same screens end with "Could not add the device".
-- **Backup and export** (every device; `docs/SPEC.md` 6.13), on the vault
+- **Backup and export** (every device; `docs/SPEC.md` 6.17), on the vault
   that is open (the decoy vault: on what it holds, with the same screens).
   Footer: "A backup is encrypted. It opens only in this vault, unlocked with
   two of your devices. Restoring adds what is missing and never undoes a

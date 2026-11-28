@@ -725,7 +725,7 @@ do {
 
 print("-- activity")
 do {
-    // docs/SPEC.md 6.13: locked events sealed into the box, read only by an
+    // docs/SPEC.md 6.19: locked events sealed into the box, read only by an
     // unlocked vault; the decoy shows only what it may, and looks the same.
     try phone.reload()
     final class ActivityClock: @unchecked Sendable { var t = 1000.0 }

@@ -957,7 +957,7 @@ pub fn reshare_finalize(
 
 // ------------------------------------------------------------ emergency key
 
-/// The id of the emergency key's share (docs/SPEC.md 6.13): 4.
+/// The id of the emergency key's share (docs/SPEC.md 6.18): 4.
 #[uniffi::export]
 pub fn emergency_device_id() -> u8 {
     vulti_core::emergency::EMERGENCY_ID
@@ -2666,7 +2666,7 @@ pub fn split_qr(text: String) -> Result<ScannedQr> {
 }
 
 // ---------------------------------------------------------------------------
-// Export: encrypted backups and the plain CSV (docs/SPEC.md 6.13).
+// Export: encrypted backups and the plain CSV (docs/SPEC.md 6.17).
 
 /// One blob of a backup file, in the order they follow the header.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]

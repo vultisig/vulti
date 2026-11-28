@@ -17,7 +17,7 @@ struct SharedContainer: Sendable {
     /// Locked saves made in the extension, waiting for the app to add them
     /// to its vault log.
     var inboxURL: URL { dir.appendingPathComponent("inbox", isDirectory: true) }
-    /// This device's locked events (`ActivityBox`, docs/SPEC.md 6.13): one
+    /// This device's locked events (`ActivityBox`, docs/SPEC.md 6.19): one
     /// file of a fixed size, sealed to the main vault's public key, so
     /// recording needs no key and only an unlocked vault reads it. The
     /// AutoFill extension writes it too.

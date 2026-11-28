@@ -170,7 +170,7 @@ interface DeviceStore {
     fun loadPackage(): ByteArray?
     fun savePackage(bytes: ByteArray?)
     /**
-     * The main vault's activity box (`ActivityBox.toBytes()`, SPEC.md 6.13):
+     * The main vault's activity box (`ActivityBox.toBytes()`, SPEC.md 6.19):
      * one file of a fixed size beside the main vault's files, written while
      * locked too. Null when there is none. A store without one records nothing.
      */

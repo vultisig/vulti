@@ -117,7 +117,7 @@ actor VaultSession {
         }
     }
 
-    // MARK: activity (docs/SPEC.md 6.13)
+    // MARK: activity (docs/SPEC.md 6.19)
 
     /// Events of this unlock waiting for the first reconcile.
     private var pendingActivity: [ActivityEvent] = []
@@ -389,7 +389,7 @@ actor VaultSession {
 
     // MARK: backup (Backup.swift)
 
-    /// Restore (docs/SPEC.md 6.13): the backup's log is merged like a
+    /// Restore (docs/SPEC.md 6.17): the backup's log is merged like a
     /// peer's delta and reconciled, so nothing newer is overwritten. Throws,
     /// changing nothing, for a backup of another vault. The blobs that
     /// follow the header are the caller's (`store(blob:id:)`).

@@ -1,4 +1,4 @@
-// Export (docs/APP-UI.md "Settings", docs/SPEC.md 6.13): the encrypted
+// Export (docs/APP-UI.md "Settings", docs/SPEC.md 6.17): the encrypted
 // backup of the open vault, restoring one into it, and the plain CSV of its
 // logins. The backup is the core's format: a sealed header holding the
 // vault log, then the file blobs as they are stored. Nothing decrypted is

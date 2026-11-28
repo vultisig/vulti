@@ -89,7 +89,7 @@ class QuickTier(
     }
 
     /**
-     * A lookup that ran, into the activity box (SPEC.md 6.13): [kind] ("get"
+     * A lookup that ran, into the activity box (SPEC.md 6.19): [kind] ("get"
      * or "fill") with what it found, or a Get that found nothing, whose site
      * is not kept.
      */

@@ -14,7 +14,7 @@
 //! and no file. Its notes are the entry's notes; a secure note's text is
 //! the entry's notes. Items are full tier only: they never reach the quick
 //! store, cannot be saved by a locked device and are never shared with
-//! members (see `SPEC.md` 6.13).
+//! members (see `SPEC.md` 6.16).
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

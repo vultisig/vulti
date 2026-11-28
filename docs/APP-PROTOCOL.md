@@ -23,7 +23,7 @@ and ignores the new field): **password history**. Every unlocked edit of a
 login is `withPasswordHistory(previous: <the version shown>, edited:
 <the edit>, now)` before `sealEntry`, on every platform, so the entry
 carries its earlier passwords (`passwordHistory`, newest first, at most
-10) and they sync with it (docs/SPEC.md 6.13). Never write
+10) and they sync with it (docs/SPEC.md 6.15). Never write
 `passwordHistory` any other way. A delete marker carries none. And
 **photos**: file entries made from the camera or the photo library, see
 "Files".
@@ -143,7 +143,7 @@ answer once a device has a vault.
 
 What happened with the vault, on each device, for Settings, Activity
 (`docs/APP-UI.md`). The core does the sealing, padding and merging
-(`docs/SPEC.md` 6.13); the apps record events and call it at fixed points.
+(`docs/SPEC.md` 6.19); the apps record events and call it at fixed points.
 
 - **The box.** Beside the main vault's files the device keeps one more file,
   `activity.bin`: `ActivityBox.toBytes()`, always `activityBoxSize()` bytes.
@@ -320,7 +320,7 @@ Rules:
 ## The emergency key
 
 A fourth key share, id `4`, kept offline as a QR code under a passphrase
-the user picks (SPEC 6.13). With it, any one of the three devices opens
+the user picks (SPEC 6.18). With it, any one of the three devices opens
 the vault and can then add new devices; on its own it opens nothing.
 
 ### Exporting (all three devices)
@@ -528,7 +528,7 @@ a login, and needs no new message.
 
 ## Backup and export
 
-Unlocked only, on the vault that is open (`docs/SPEC.md` 6.13). The decoy
+Unlocked only, on the vault that is open (`docs/SPEC.md` 6.17). The decoy
 vault backs up and exports what it holds, through the same calls, and its
 files look the same as a real vault's.
 

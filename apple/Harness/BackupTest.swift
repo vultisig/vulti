@@ -1,4 +1,4 @@
-// Export (docs/APP-UI.md "Settings", docs/SPEC.md 6.13), with the real
+// Export (docs/APP-UI.md "Settings", docs/SPEC.md 6.17), with the real
 // engines: an encrypted backup of the open vault, restoring it after
 // changes and after a blob was lost, refusals (another vault, a changed or
 // foreign file), the decoy vault, and the CSV read back by the importer.

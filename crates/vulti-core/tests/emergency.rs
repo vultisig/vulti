@@ -1,4 +1,4 @@
-//! The emergency key (docs/SPEC.md 6.13): a fourth share made by a reshare
+//! The emergency key (docs/SPEC.md 6.18): a fourth share made by a reshare
 //! of all three devices, kept offline under a passphrase.
 
 use rand_core::OsRng;

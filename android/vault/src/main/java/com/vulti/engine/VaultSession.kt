@@ -40,7 +40,7 @@ class VaultSession(
     val decoySlot: Slot?,
     private val clock: () -> Long = ::nowSeconds,
     /**
-     * Where the main vault's activity box is (SPEC.md 6.13): read at every
+     * Where the main vault's activity box is (SPEC.md 6.19): read at every
      * reconcile when it changed; the real vault also tells it the decoy's key.
      * Null: no activity is kept beyond what the log already holds.
      */
@@ -181,7 +181,7 @@ class VaultSession(
     }
 
     // ------------------------------------------------------------- activity
-    // SPEC.md 6.13: this device's record of what happened, in the log so it
+    // SPEC.md 6.19: this device's record of what happened, in the log so it
     // syncs; what happened while locked comes from the activity box.
 
     private val me: UByte get() = slot.state!!.deviceId.toUByte()
@@ -590,7 +590,7 @@ class VaultSession(
     }
 
     /**
-     * Restores the backup in [input] (SPEC.md 6.13): its log is merged like a
+     * Restores the backup in [input] (SPEC.md 6.17): its log is merged like a
      * peer's delta and reconciled, so nothing newer is overwritten and a
      * delete made since stands. A backup of another vault, or a changed one,
      * throws before anything changes. Then each blob is read and kept if it

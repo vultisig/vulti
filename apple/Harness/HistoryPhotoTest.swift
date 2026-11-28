@@ -1,5 +1,5 @@
 // Password history across two devices, and photos: metadata stripped
-// before sealing (docs/APP-UI.md "Photos", SPEC.md 6.13). A photo with GPS
+// before sealing (docs/APP-UI.md "Photos", SPEC.md 6.15). A photo with GPS
 // and camera EXIF is made here and fed through `Photos.clean`, the code path
 // the camera and the photo picker use.
 import CoreGraphics

@@ -1844,7 +1844,7 @@ fun decoyTest(net: LocalNet, hub: TestHub, a: Device, b: Device, bankId: String)
 }
 
 /**
- * SPEC.md 6.13: locked events go sealed into the activity box and only an
+ * SPEC.md 6.19: locked events go sealed into the activity box and only an
  * unlocked vault reads them; the decoy vault shows the same kind of rows and
  * no real site, and a decoy unlock leaves the box as it was.
  */
@@ -2981,7 +2981,7 @@ fun parseCsv(text: String): List<List<String>> {
     return rows
 }
 
-/** Export (SPEC.md 6.13, APP-UI.md "Settings"): the encrypted backup, restore, refusals, the decoy, the CSV. */
+/** Export (SPEC.md 6.17, APP-UI.md "Settings"): the encrypted backup, restore, refusals, the decoy, the CSV. */
 fun backupTest(net: LocalNet) {
     val hub = TestHub("Backup Mac")
     net.fixed += HubCandidate(hub.name, hub.address)

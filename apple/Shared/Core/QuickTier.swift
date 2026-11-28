@@ -12,7 +12,7 @@ actor QuickTier {
     /// The rate limit on lookups (GetThrottle.swift); nil in tests.
     let throttle: GetThrottle?
     /// Where Get, Fill and locked Add are recorded (the main vault's
-    /// activity box, docs/SPEC.md 6.13); nil records nothing.
+    /// activity box, docs/SPEC.md 6.19); nil records nothing.
     let activity: SharedContainer?
 
     init(url: URL, sharedURL: URL? = nil, key: QuickKey, auth: Authenticator, throttle: GetThrottle? = nil,

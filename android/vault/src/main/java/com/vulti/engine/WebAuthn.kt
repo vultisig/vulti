@@ -1,5 +1,5 @@
 // What a browser sends through Android's Credential Manager for a passkey, and
-// what goes back (docs/SPEC.md 6.13): the WebAuthn JSON, read and written here
+// what goes back (docs/SPEC.md 6.14): the WebAuthn JSON, read and written here
 // so the provider only moves bytes. Plain Kotlin, tested on the JVM.
 package com.vulti.engine
 
