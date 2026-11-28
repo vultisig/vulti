@@ -232,6 +232,21 @@ name as the issuer, or the same account), "New login with this code" (the
 code on it; one that has a code says "Replaces its code". While locked the
 code waits in memory and the home says "Unlock to finish adding the code".
 
+## Vault name entry, and the Get limit
+
+A vault name is typed like a password: dots, with an eye button to show
+it. Where a slip would name a vault something nobody knows, it is typed
+twice: Add vault, Rename vault, and the Mac's "No vault on this Mac"
+(which no longer shows the name, and asks for it again before Create
+vault).
+
+Locked lookups (Get on the home screen, AutoFill, the browser) are
+rate-limited per device: 5 that find nothing, then one more every 10
+minutes; 30 that find a login, then one more every 2 minutes. A refused
+lookup says "Too many tries. Wait N minutes." and does not ask for
+biometrics. An unlock does not reset it (`GetThrottle.swift`,
+`GetThrottle.kt`).
+
 ## Help sheets (?)
 
 A (?) opens a sheet of two or three simple pictures, one line each, then

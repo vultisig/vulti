@@ -289,6 +289,8 @@ private const val DECOY = "decoy"
 private fun VaultNameScreen(a: Actions) = CenteredPage {
     var name by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    // Typed as dots, like a password, so nobody looking at the screen reads it.
+    var reveal by remember { mutableStateOf(false) }
     val go = { if (name.isNotBlank()) a.unlock(name) { error = it } }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Badge(Icons.Lock)
@@ -301,9 +303,12 @@ private fun VaultNameScreen(a: Actions) = CenteredPage {
         textStyle = MaterialTheme.typography.titleMedium,
         placeholder = { Text("Vault name", style = MaterialTheme.typography.titleMedium) },
         leadingIcon = { Icon(Icons.Key, contentDescription = null, Modifier.size(24.dp)) },
-        trailingIcon = if (name.isEmpty()) null else {
-            { IconButton(onClick = { name = ""; error = null }) { Icon(Icons.Close, contentDescription = "Clear") } }
+        trailingIcon = {
+            IconButton(onClick = { reveal = !reveal }) {
+                Icon(if (reveal) Icons.VisibilityOff else Icons.Visibility, contentDescription = if (reveal) "Hide" else "Show")
+            }
         },
+        visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
         colors = OutlinedTextFieldDefaults.colors(
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1607,11 +1612,11 @@ fun DeleteVaultDialog(onDismiss: () -> Unit, onDelete: () -> Unit) {
 
 /** Fill found nothing for the site: nothing is filled. */
 @Composable
-fun NoneFoundDialog(onDone: () -> Unit) {
+fun NoneFoundDialog(onDone: () -> Unit, title: String = "None found") {
     VultiTheme {
         AlertDialog(
             onDismissRequest = onDone,
-            title = { Text("None found") },
+            title = { Text(title) },
             confirmButton = { TextButton(onClick = onDone) { Text("Done") } },
         )
     }

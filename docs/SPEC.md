@@ -672,6 +672,15 @@ allows one key operation per Get, two per locked Add, and rebuilds only
 inside that window (`android/README.md`). Section 10.1 says what this does
 and does not guarantee.
 
+**Rate limit in the apps.** The device key has no limit of its own, so the
+apps count lookups (`GetThrottle`): 5 that find nothing, then one per 10
+minutes; 30 that find something, then one per 2 minutes; refused before the
+user check. Time is the boot clock including sleep, so the date does not
+matter and a restart starts the wait again. Nothing resets the counts, an
+unlock included, so the limit cannot tell a right vault name from a wrong
+one. This binds the app, its AutoFill extension and the browser path. It
+does not bind code that runs as the app on the device.
+
 **Decoys in the apps.** Apple adds `16 - sites mod 16` decoys; Android pads
 `sites + 4` up to a multiple of 16. Both count registrable domains only, not
 name slots (issue 17).

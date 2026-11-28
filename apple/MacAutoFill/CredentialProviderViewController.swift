@@ -14,7 +14,8 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     private lazy var quick: QuickTier? = {
         guard let shared = MacShared.container(), let secrets = MacShared.quickSecrets(),
               let key = QuickKeyLoader.load(secrets, create: false) else { return nil }
-        return QuickTier(url: shared.quickURL, key: key, auth: DeviceOwnerAuthenticator())
+        return QuickTier(url: shared.quickURL, key: key, auth: DeviceOwnerAuthenticator(),
+                         throttle: GetThrottle(secrets: secrets))
     }()
 
     override func loadView() { view = NSView(frame: NSRect(x: 0, y: 0, width: 380, height: 300)) }
@@ -84,6 +85,8 @@ private struct MacFillView: View {
     /// The site the system asked about, for the warning.
     @State private var asked = ""
     @State private var busy = false
+    /// "Too many tries. Wait ...": the rate limit refused the lookup.
+    @State private var blocked: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -102,6 +105,7 @@ private struct MacFillView: View {
                     Button("Get", action: search).disabled(site.isEmpty || busy)
                 }
                 if busy { ProgressView().controlSize(.small) }
+                if let blocked { Text(blocked).foregroundStyle(.orange) }
                 if let found {
                     if found.isEmpty {
                         Text(codes ? "No one-time code found. Try the site's name, e.g. westpac."
@@ -142,6 +146,7 @@ private struct MacFillView: View {
     private func lookUpAsked() {
         guard let quick, !busy else { return }
         busy = true
+        blocked = nil
         let s = site
         Task {
             do {
@@ -156,6 +161,7 @@ private struct MacFillView: View {
                 }
             } catch {
                 busy = false
+                blocked = (error as? GetThrottled)?.errorDescription
             }
         }
     }
@@ -164,6 +170,7 @@ private struct MacFillView: View {
     private func search() {
         guard let quick, !site.isEmpty, !busy else { return }
         busy = true
+        blocked = nil
         let s = site
         Task {
             do {
@@ -174,6 +181,7 @@ private struct MacFillView: View {
             } catch {
                 // Cancelled or failed: stay, the user can press Get again.
                 busy = false
+                blocked = (error as? GetThrottled)?.errorDescription
             }
         }
     }

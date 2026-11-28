@@ -332,18 +332,36 @@ struct CapsuleField: View {
     let prompt: String
     @Binding var text: String
     var focused: FocusState<Bool>.Binding
+    /// A vault name: typed as dots like a password, so nobody looking at
+    /// the screen reads it. The eye shows it while it is held open.
+    var secure = false
+    @State private var reveal = false
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: icon)
                 .font(.title3)
                 .foregroundStyle(Palette.onSurfaceVariant)
-            TextField(prompt, text: $text)
-                .textFieldStyle(.plain)
-                .font(.title3)
-                .plainEntry()
-                .focused(focused)
-            if !text.isEmpty {
+            Group {
+                if secure && !reveal { SecureField(prompt, text: $text) } else { TextField(prompt, text: $text) }
+            }
+            .textFieldStyle(.plain)
+            .font(.title3)
+            .plainEntry()
+            .focused(focused)
+            if secure {
+                Button {
+                    reveal.toggle()
+                    // The field was swapped: keep typing in it.
+                    DispatchQueue.main.async { focused.wrappedValue = true }
+                } label: {
+                    Image(systemName: reveal ? "eye.slash" : "eye")
+                        .font(.title3)
+                        .foregroundStyle(Palette.onSurfaceVariant)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(reveal ? "Hide" : "Show")
+            } else if !text.isEmpty {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.title3)

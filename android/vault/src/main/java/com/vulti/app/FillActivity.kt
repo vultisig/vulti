@@ -3,6 +3,7 @@
 // filled and the user sees "None found".
 package com.vulti.app
 
+import com.vulti.engine.tooManyTries
 import android.app.Activity
 import android.app.assist.AssistStructure
 import android.content.Intent
@@ -38,6 +39,9 @@ class FillActivity : FragmentActivity() {
     }
 
     private fun ask(controller: Controller, form: FormInfo, site: String) {
+        // Refused before the user check: too many lookups lately.
+        val wait = controller.quick.waitSeconds()
+        if (wait > 0) { setContent { NoneFoundDialog(onDone = ::finish, title = tooManyTries(wait)) }; return }
         Biometrics.prompt(this, "Get $site") { ok ->
             if (!ok) { finish(); return@prompt }
             controller.quick.approved()

@@ -70,7 +70,17 @@ class QuickTier(
     private val authWindowMs: Long,
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val clockS: () -> Long = ::nowSeconds,
+    /** The rate limit on lookups (GetThrottle.kt); null in tests that do not want one. */
+    private val throttle: GetThrottle? = null,
 ) {
+    /** Seconds until a lookup may run; 0 = now. Ask before the user check, so a refused Get never prompts. */
+    fun waitSeconds(): Int = throttle?.waitSeconds() ?: 0
+
+    private fun allowed() {
+        val wait = waitSeconds()
+        if (wait > 0) throw GetThrottledException(wait)
+    }
+
     private var approvedAt = 0L
     private var approvalUnused = false
     /** What the store was last built from during this unlock; null = not built since unlock. */
@@ -105,8 +115,9 @@ class QuickTier(
     fun lookup(site: String): List<Credential> {
         val host = siteToHost(site) ?: return emptyList()
         if (!vaults.hasMain()) return emptyList()
+        allowed()
         synchronized(this) { takeApproval() }
-        return loadStore().get(Limited(key, 1), host)
+        return loadStore().get(Limited(key, 1), host).also { throttle?.record(it.isNotEmpty()) }
     }
 
     /**
@@ -118,9 +129,10 @@ class QuickTier(
     fun find(site: String): List<FoundLogin> {
         val query = getQuery(site) ?: return emptyList()
         if (!vaults.hasMain()) return emptyList()
+        allowed()
         synchronized(this) { takeApproval() }
         // Files come back too, as names only ("Unlock to open").
-        return loadStore().findWithFiles(Limited(key, 1), query)
+        return loadStore().findWithFiles(Limited(key, 1), query).also { throttle?.record(it.isNotEmpty()) }
     }
 
     /**

@@ -101,7 +101,8 @@ struct ExtensionEnvironment {
         let group = Bundle.main.object(forInfoDictionaryKey: "VultiSharedKeychainGroup") as? String
         let secrets = KeychainStore(service: "com.vulti.shared", accessGroup: group)
         if let shared, let key = QuickKeyLoader.load(secrets, create: false) {
-            quick = QuickTier(url: shared.quickURL, key: key, auth: DeviceOwnerAuthenticator())
+            quick = QuickTier(url: shared.quickURL, key: key, auth: DeviceOwnerAuthenticator(),
+                              throttle: GetThrottle(secrets: secrets))
         } else {
             quick = nil
         }
@@ -124,6 +125,8 @@ private struct FillView: View {
     /// The site the system asked about, for the warning.
     @State private var asked = ""
     @State private var busy = false
+    /// "Too many tries. Wait ...": the rate limit refused the lookup.
+    @State private var blocked: String?
 
     var body: some View {
         NavigationStack {
@@ -138,6 +141,7 @@ private struct FillView: View {
                         Button("Get", action: search).disabled(site.isEmpty || busy || quick == nil)
                     }
                 }
+                if let blocked { Text(blocked).foregroundStyle(.orange) }
                 if quick == nil {
                     Text("No vault on this phone").foregroundStyle(.secondary)
                 } else if let found {
@@ -178,6 +182,7 @@ private struct FillView: View {
     private func lookUpAsked() {
         guard let quick, !busy else { return }
         busy = true
+        blocked = nil
         let s = site
         Task {
             do {
@@ -192,6 +197,7 @@ private struct FillView: View {
                 }
             } catch {
                 busy = false
+                blocked = (error as? GetThrottled)?.errorDescription
             }
         }
     }
@@ -200,6 +206,7 @@ private struct FillView: View {
     private func search() {
         guard let quick, !site.isEmpty, !busy else { return }
         busy = true
+        blocked = nil
         let s = site
         Task {
             do {
@@ -210,6 +217,7 @@ private struct FillView: View {
             } catch {
                 // Cancelled or failed: stay, the user can press Get again.
                 busy = false
+                blocked = (error as? GetThrottled)?.errorDescription
             }
         }
     }

@@ -1,0 +1,75 @@
+// A rate limit on locked lookups (Get on the home screen, autofill): someone
+// who can pass the device check on one phone must not be able to try site
+// after site against the quick store. The same rule as the Apple apps
+// (apple/Shared/Core/GetThrottle.swift):
+//   misses  5, one more every 10 minutes   (a lookup that finds nothing)
+//   finds  30, one more every 2 minutes    (a lookup that finds a login)
+// A lookup runs only while both have one left; otherwise it is refused
+// before the user check, with how long to wait. Nothing resets them: not a
+// find, and not an unlock (that would tell a right vault name from a wrong one).
+//
+// Time is the boot clock that keeps running in sleep, so changing the date
+// does nothing; after a restart the wait starts again. It limits the app,
+// not the device key: code running as the app could skip it.
+package com.vulti.engine
+
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+
+class GetThrottledException(val seconds: Int) : ProtocolException("too many tries")
+
+/** "Too many tries. Wait 3 minutes." */
+fun tooManyTries(seconds: Int): String =
+    if (seconds < 90) "Too many tries. Wait a minute." else "Too many tries. Wait ${ceil(seconds / 60.0).toInt()} minutes."
+
+class GetThrottle(
+    /** The saved state, or null; and how to save it. */
+    private val load: () -> String?,
+    private val save: (String) -> Unit,
+    /** Seconds since boot, counting sleep. */
+    private val clock: () -> Double,
+) {
+    companion object {
+        const val MISS_CAP = 5.0
+        const val MISS_EVERY = 600.0
+        const val FIND_CAP = 30.0
+        const val FIND_EVERY = 120.0
+    }
+
+    private class State(var misses: Double, var finds: Double, var at: Double)
+
+    /** The allowances as of now. A boot clock that went backwards is a restart: no refill for the time before it. */
+    private fun current(): State {
+        val now = clock()
+        val parts = load()?.split(' ')?.mapNotNull { it.toDoubleOrNull() }
+        if (parts == null || parts.size != 3) return State(MISS_CAP, FIND_CAP, now)
+        val s = State(parts[0], parts[1], parts[2])
+        if (now >= s.at) {
+            s.misses = min(MISS_CAP, s.misses + (now - s.at) / MISS_EVERY)
+            s.finds = min(FIND_CAP, s.finds + (now - s.at) / FIND_EVERY)
+        }
+        s.at = now
+        return s
+    }
+
+    private fun store(s: State) = save("${s.misses} ${s.finds} ${s.at}")
+
+    /** Seconds until a lookup may run; 0 = now. Ask before the user check. */
+    @Synchronized
+    fun waitSeconds(): Int {
+        val s = current()
+        store(s) // so a restart cannot be used to refill
+        val wait = max(if (s.misses >= 1) 0.0 else (1 - s.misses) * MISS_EVERY,
+                       if (s.finds >= 1) 0.0 else (1 - s.finds) * FIND_EVERY)
+        return ceil(wait).toInt()
+    }
+
+    /** After a lookup: it found something, or nothing. */
+    @Synchronized
+    fun record(found: Boolean) {
+        val s = current()
+        if (found) s.finds = max(0.0, s.finds - 1) else s.misses = max(0.0, s.misses - 1)
+        store(s)
+    }
+}

@@ -184,7 +184,7 @@ final class AppModel: ObservableObject {
         }.value
         self.identity = identity
         self.quickKey = quickKey
-        if let quickKey { quick = QuickTier(url: store.quickURL, key: quickKey, auth: auth) }
+        if let quickKey { quick = QuickTier(url: store.quickURL, key: quickKey, auth: auth, throttle: GetThrottle(secrets: store.quickSecrets)) }
         keyStorage = idKind == .software || quickKey?.storage != .secureEnclave ? .software : .secureEnclave
         self.hasMain = hasMain
         screen = resting

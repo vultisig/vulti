@@ -1408,6 +1408,44 @@ do {
     }
 }
 
+print("-- Get rate limit")
+do {
+    // GetThrottle.swift: 5 misses then one every 10 minutes; 30 finds then
+    // one every 2 minutes; the boot clock, so a restart refills nothing.
+    final class FakeClock: @unchecked Sendable { var t = 1000.0 }
+    let clock = FakeClock()
+    let secrets = MemorySecrets()
+    let limit = GetThrottle(secrets: secrets, clock: { clock.t })
+    func refused() -> Int? { do { try limit.check(); return nil } catch { return (error as? GetThrottled)?.seconds } }
+    for _ in 0..<5 { try limit.check(); limit.record(found: false) }
+    check(refused() == 600, "after 5 lookups that found nothing, Get is refused for 10 minutes")
+    limit.record(found: true)
+    check(refused() != nil, "a find does not give the misses back")
+    clock.t += 599
+    check((1...2).contains(refused() ?? 0), "the wait counts down")
+    clock.t += 1
+    check(refused() == nil, "after 10 minutes one more lookup may run")
+    limit.record(found: false)
+    clock.t = 5 // the boot clock starts again: a restart
+    check(refused() == 600, "a restart refills nothing: the wait starts again")
+    check(GetThrottle(secrets: secrets, clock: { clock.t }).isRefused, "the app and its extension count together")
+    clock.t += 86_400
+    for _ in 0..<30 { try limit.check(); limit.record(found: true) }
+    check(refused() == 120, "after 30 finds, Get is refused for 2 minutes")
+    check(GetThrottled(seconds: 30).errorDescription == "Too many tries. Wait a minute."
+          && GetThrottled(seconds: 541).errorDescription == "Too many tries. Wait 10 minutes.", "the refusal says how long")
+
+    // Through the quick tier: refused before the user check.
+    let auth = CountingAuth()
+    let tier = QuickTier(url: tmp.appendingPathComponent("limit-quick.bin"), key: SoftwareQuickKey(), auth: auth,
+                         throttle: GetThrottle(secrets: MemorySecrets(), clock: { 0 }))
+    for i in 0..<5 { _ = try await tier.find(site: "nothing\(i).example") }
+    let asked = auth.count
+    var stopped = false
+    do { _ = try await tier.find(site: "nothing6.example") } catch is GetThrottled { stopped = true }
+    check(stopped && auth.count == asked, "the sixth miss in a row is refused without asking for Face ID")
+}
+
 if let i = CommandLine.arguments.firstIndex(of: "--helper"), i + 1 < CommandLine.arguments.count {
     try await BrowserRelayTest.run(helper: CommandLine.arguments[i + 1], dir: tmp)
 }

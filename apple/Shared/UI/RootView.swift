@@ -49,13 +49,7 @@ struct RootView: View {
             VStack(spacing: 24) {
                 Image(systemName: "questionmark.circle").font(.system(size: 72)).foregroundStyle(.secondary)
                 if model.isMac {
-                    Guide(title: "No vault on this Mac", hint: "Create one named \(name)? Have 2 phones ready, on this Wi-Fi")
-                    Text("Do not forget this name. It is the only way into the vault and cannot be shown or recovered.")
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(Palette.review)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 320)
-                    Primary("Create vault") { model.createVault(name) }
+                    CreateVaultConfirm(name: name) { model.createVault(name) }
                     Button { model.scan() } label: { Label("Scan instead", systemImage: "qrcode.viewfinder") }
                         .buttonStyle(SecondaryStyle())
                     Hint("To replace a lost Mac: Add device on another of your devices, then scan its code")
@@ -151,6 +145,43 @@ struct RootView: View {
     }
 }
 
+/// Vault names as typed: valid, and whether two typings are the same vault.
+enum VaultNames {
+    static func valid(_ s: String) -> Bool { (try? normalizeVaultName(name: s)) != nil }
+    static func same(_ a: String, _ b: String) -> Bool {
+        guard let x = try? normalizeVaultName(name: a), let y = try? normalizeVaultName(name: b) else { return false }
+        return x == y
+    }
+    /// Both typed, and not the same: worth saying so.
+    static func differ(_ a: String, _ b: String) -> Bool { !b.isEmpty && !same(a, b) }
+}
+
+/// Mac, after Unlock found no vault: create one with the name just typed.
+/// The name is not shown; it is typed once more, unseen, so a slip is caught.
+struct CreateVaultConfirm: View {
+    let name: String
+    let create: () -> Void
+    @State private var again = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Guide(title: "No vault on this Mac", hint: "Create one with that name? Have 2 phones ready, on this Wi-Fi")
+        VStack(spacing: 14) {
+            CapsuleField(icon: "key", prompt: "Vault name again", text: $again, focused: $focused, secure: true)
+                .onSubmit { if VaultNames.same(name, again) { create() } }
+            if VaultNames.differ(name, again) { Hint("Not the name you typed before") }
+        }
+        .frame(maxWidth: 400)
+        .onAppear { focused = true }
+        Text("Do not forget this name. It is the only way into the vault and cannot be shown or recovered.")
+            .font(.callout.weight(.medium))
+            .foregroundStyle(Palette.review)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 320)
+        Primary("Create vault", action: create).disabled(!VaultNames.same(name, again))
+    }
+}
+
 /// The vault-name field. It never suggests a name, so nobody at the screen
 /// learns one. Add vault warns that the name is the only way in.
 struct VaultNameView: View {
@@ -158,7 +189,11 @@ struct VaultNameView: View {
     let create: Bool
     let wifiHint: String?
     @State private var name = ""
+    /// Add vault: the name again, since it is typed unseen and a slip
+    /// would name the vault something nobody knows.
+    @State private var again = ""
     @FocusState private var focused: Bool
+    @FocusState private var focusedAgain: Bool
 
     var body: some View {
         VStack(spacing: 28) {
@@ -168,9 +203,12 @@ struct VaultNameView: View {
                       hint: wifiHint ?? (create ? "Have 2 phones ready, on this Wi-Fi" : "Enter your vault name"))
             }
             VStack(spacing: 14) {
-                CapsuleField(icon: "key", prompt: "Vault name", text: $name, focused: $focused)
-                    .onSubmit(submit)
+                CapsuleField(icon: "key", prompt: "Vault name", text: $name, focused: $focused, secure: true)
+                    .onSubmit { if create { focusedAgain = true } else { submit() } }
                 if create {
+                    CapsuleField(icon: "key", prompt: "Vault name again", text: $again, focused: $focusedAgain, secure: true)
+                        .onSubmit(submit)
+                    if VaultNames.differ(name, again) { Hint("The two names are not the same") }
                     Label("Do not forget this name. It is the only way in and cannot be recovered.",
                           systemImage: "exclamationmark.triangle.fill")
                         .font(.callout.weight(.medium))
@@ -196,7 +234,7 @@ struct VaultNameView: View {
         .onAppear { focused = true }
     }
 
-    private var valid: Bool { (try? normalizeVaultName(name: name)) != nil }
+    private var valid: Bool { VaultNames.valid(name) && (!create || VaultNames.same(name, again)) }
 
     private func submit() {
         guard valid else { return }

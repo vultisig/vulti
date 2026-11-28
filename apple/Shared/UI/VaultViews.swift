@@ -695,7 +695,9 @@ struct RenameVaultView: View {
     let cancel: () -> Void
     let rename: (String) -> Void
     @State private var name = ""
+    @State private var again = ""
     @FocusState private var focused: Bool
+    @FocusState private var focusedAgain: Bool
 
     var body: some View {
         VStack(spacing: 28) {
@@ -704,8 +706,11 @@ struct RenameVaultView: View {
                 Guide(title: "Rename vault", hint: "Needs both phones, on this Wi-Fi")
             }
             VStack(spacing: 14) {
-                CapsuleField(icon: "key", prompt: "New name", text: $name, focused: $focused)
+                CapsuleField(icon: "key", prompt: "New name", text: $name, focused: $focused, secure: true)
+                    .onSubmit { focusedAgain = true }
+                CapsuleField(icon: "key", prompt: "New name again", text: $again, focused: $focusedAgain, secure: true)
                     .onSubmit(submit)
+                if VaultNames.differ(name, again) { Hint("The two names are not the same") }
                 Label("Do not forget the new name. It is the only way in and cannot be recovered.",
                       systemImage: "exclamationmark.triangle.fill")
                     .font(.callout.weight(.medium))
@@ -729,7 +734,7 @@ struct RenameVaultView: View {
         .onAppear { focused = true }
     }
 
-    private var valid: Bool { (try? normalizeVaultName(name: name)) != nil }
+    private var valid: Bool { VaultNames.same(name, again) }
 
     private func submit() {
         guard valid else { return }

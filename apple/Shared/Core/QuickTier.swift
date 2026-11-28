@@ -6,11 +6,14 @@ actor QuickTier {
     let url: URL
     let key: QuickKey
     let auth: Authenticator
+    /// The rate limit on lookups (GetThrottle.swift); nil in tests.
+    let throttle: GetThrottle?
 
-    init(url: URL, key: QuickKey, auth: Authenticator) {
+    init(url: URL, key: QuickKey, auth: Authenticator, throttle: GetThrottle? = nil) {
         self.url = url
         self.key = key
         self.auth = auth
+        self.throttle = throttle
     }
 
     nonisolated var storage: KeyStorage { key.storage }
@@ -36,10 +39,13 @@ actor QuickTier {
     /// ever gets the logins of its own site.
     func get(site: String, rebuildFirst: [Entry]? = nil) async throws -> [Credential]? {
         guard let host = Sites.lookupHost(site) else { return nil }
+        try throttle?.check()
         let grant = try await auth.authenticate(reason: "Get \(host)")
         defer { grant.invalidate() }
         if let entries = rebuildFirst { try rebuild(entries, grant) }
-        return try load().get(key: key.provider(grant), host: host)
+        let found = try load().get(key: key.provider(grant), host: host)
+        throttle?.record(found: !found.isEmpty)
+        return found
     }
 
     /// Get for what a person types on the home screen: "github" finds every
@@ -47,9 +53,12 @@ actor QuickTier {
     /// is that site only. A fresh user check, then one lookup.
     func find(site: String) async throws -> [FoundLogin]? {
         guard let host = Sites.lookupHost(site) else { return nil }
+        try throttle?.check()
         let grant = try await auth.authenticate(reason: "Get \(host)")
         defer { grant.invalidate() }
-        return try load().find(key: key.provider(grant), query: host)
+        let found = try load().find(key: key.provider(grant), query: host)
+        throttle?.record(found: !found.isEmpty)
+        return found
     }
 
     /// The locked home screen's Get: `find`, plus files whose label is the
@@ -59,9 +68,12 @@ actor QuickTier {
             ? Sites.clean(site)
             : Sites.lookupHost(site)
         guard let query, !query.isEmpty else { return nil }
+        try throttle?.check()
         let grant = try await auth.authenticate(reason: "Get \(query)")
         defer { grant.invalidate() }
-        return try load().findWithFiles(key: key.provider(grant), query: query)
+        let found = try load().findWithFiles(key: key.provider(grant), query: query)
+        throttle?.record(found: !found.isEmpty)
+        return found
     }
 
     /// AutoFill's lookup for the site the system names, under one user
@@ -73,14 +85,19 @@ actor QuickTier {
     /// the person picks it, never at once.
     func fill(site: String) async throws -> FillMatches? {
         guard let host = Sites.lookupHost(site) else { return nil }
+        try throttle?.check()
         let grant = try await auth.authenticate(reason: "Get \(host)")
         defer { grant.invalidate() }
         let store = load()
         let k = key.provider(grant)
         // A bare host ("intranet") is already a name lookup: nothing is exact.
         let exact = host.contains(".") || host.contains(":") ? try store.find(key: k, query: host) : []
-        guard exact.isEmpty, let name = Sites.siteName(host) else { return FillMatches(exact: exact, similar: []) }
+        guard exact.isEmpty, let name = Sites.siteName(host) else {
+            throttle?.record(found: !exact.isEmpty)
+            return FillMatches(exact: exact, similar: [])
+        }
         let similar = try store.find(key: k, query: name).filter { $0.site != host }
+        throttle?.record(found: !similar.isEmpty)
         return FillMatches(exact: [], similar: similar)
     }
 

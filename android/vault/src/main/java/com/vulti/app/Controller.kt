@@ -29,6 +29,8 @@ import android.util.Log
 import com.vulti.app.ui.FilePreview
 import com.vulti.app.ui.NO_PREVIEW
 import com.vulti.engine.Engine
+import com.vulti.engine.GetThrottle
+import com.vulti.engine.tooManyTries
 import com.vulti.engine.Kind
 import com.vulti.engine.Preview
 import com.vulti.engine.EngineListener
@@ -118,7 +120,12 @@ class Controller private constructor(context: Context) {
     private val vaults = Vaults(FileStore(app), QuickKey)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     /** Approval lasts a little less than the key's own window, so the app never asks the key outside it. */
-    val quick = QuickTier(vaults, QuickKey, (QuickKey.WINDOW_S - 1) * 1000L)
+    private val throttlePrefs = app.getSharedPreferences("throttle", Context.MODE_PRIVATE)
+    val quick = QuickTier(vaults, QuickKey, (QuickKey.WINDOW_S - 1) * 1000L,
+        throttle = GetThrottle(
+            load = { throttlePrefs.getString("get", null) },
+            save = { throttlePrefs.edit().putString("get", it).commit() },
+            clock = { android.os.SystemClock.elapsedRealtime() / 1000.0 }))
 
     @Volatile private var engine: Engine? = null
     @Volatile private var hasMainCache: Boolean? = null
@@ -766,6 +773,9 @@ class Controller private constructor(context: Context) {
     fun get(site: String) {
         val host = getQuery(site)
         if (host == null) { show(Screen.Home(notFound = site.trim())); return }
+        // Refused before the user check: too many lookups lately.
+        val wait = quick.waitSeconds()
+        if (wait > 0) { show(Screen.Home(note = tooManyTries(wait))); return }
         val u = ui ?: return
         u.authenticate("Get $host") { ok ->
             if (!ok) return@authenticate
