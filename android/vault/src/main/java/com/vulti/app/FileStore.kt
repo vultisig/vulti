@@ -50,6 +50,30 @@ class FileStore(context: Context) : DeviceStore {
         if (!tmp.renameTo(file)) { tmp.delete(); throw IOException("rename") }
     }
 
+    /**
+     * Makes every slot file look equally recent. Fillers are written once and a
+     * vault's slot on every change, so times (and inode numbers, which count up)
+     * would single out the real vault's slot and its decoy vault's, and say when
+     * each was last used. So after any change, and at every unlock (real or
+     * decoy), each file is written again in a random order and all get one
+     * modification time, the quick store with them. What a second copy from
+     * another time shows is unchanged (docs/SPEC.md issue 20).
+     */
+    private fun levelLocked() {
+        val files = slots.listFiles().orEmpty().filter { it.isFile }
+        for (f in files.shuffled(SecureRandom())) try { write(f, f.readBytes()) } catch (e: IOException) {}
+        val now = System.currentTimeMillis()
+        files.forEach { it.setLastModified(now) }
+        slots.setLastModified(now)
+        if (quickFile.isFile) {
+            try { write(quickFile, quickFile.readBytes()) } catch (e: IOException) {}
+            quickFile.setLastModified(now)
+        }
+    }
+
+    @Synchronized
+    override fun level() = levelLocked()
+
     private fun put(file: File, bytes: ByteArray?) {
         if (bytes == null) file.delete() else write(file, bytes)
     }
@@ -70,10 +94,13 @@ class FileStore(context: Context) : DeviceStore {
     override fun readSlot(tag: String): ByteArray? = File(slots, tag).takeIf { it.isFile }?.readBytes()
 
     @Synchronized
-    override fun writeSlot(tag: String, blob: ByteArray) = write(File(slots, tag), blob)
+    override fun writeSlot(tag: String, blob: ByteArray) {
+        write(File(slots, tag), blob)
+        levelLocked()
+    }
 
     @Synchronized
-    override fun deleteSlot(tag: String) { File(slots, tag).delete() }
+    override fun deleteSlot(tag: String) { File(slots, tag).delete(); levelLocked() }
 
     @Synchronized
     override fun deleteAllSlots() {
@@ -94,7 +121,10 @@ class FileStore(context: Context) : DeviceStore {
     override fun loadQuick(): ByteArray? = quickFile.takeIf { it.isFile }?.readBytes()
 
     @Synchronized
-    override fun saveQuick(bytes: ByteArray?) = put(quickFile, bytes)
+    override fun saveQuick(bytes: ByteArray?) {
+        put(quickFile, bytes)
+        levelLocked()
+    }
 
     @Synchronized
     override fun inbox(): Map<String, ByteArray> =

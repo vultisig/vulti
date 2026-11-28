@@ -33,6 +33,8 @@ final class UnlockedDevice: @unchecked Sendable {
     private var locked = false
     /// Contents have been reported at least once (the first reconcile).
     private var firstContents = false
+    /// For `VaultStore.level` after a quick-store rebuild.
+    private var store: VaultStore?
 
     private init(session: VaultSession, contents: VaultContents, missing: Set<String>, quick: QuickTier?,
                  grant: SessionGrant) {
@@ -56,6 +58,7 @@ final class UnlockedDevice: @unchecked Sendable {
         let device = UnlockedDevice(session: session, contents: await session.contents,
                                     missing: await session.missing, quick: quick, grant: SessionGrant(grant))
         device.onState = onState
+        device.store = store
         device.firstContents = outcome == nil
         await session.setOnContents { [weak device] c, missing in device?.contentsChanged(c, missing) }
         if let outcome {
@@ -180,6 +183,9 @@ final class UnlockedDevice: @unchecked Sendable {
                     try await quick.rebuild(entries: entries, session: self.grant)
                     // No longer the main vault: what was just written goes.
                     if self.quick == nil { await quick.erase() }
+                    // The store was just written: its times go back in
+                    // line with the slots' (VaultStore.level).
+                    self.store?.level()
                     self.update { $0.rebuilds += 1 }
                 } catch {
                     // Never ask again on our own (no prompts twice in a row):
