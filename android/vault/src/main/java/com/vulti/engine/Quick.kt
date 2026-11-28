@@ -140,17 +140,21 @@ class QuickTier(
      * (joins the vault's log at its next unlock) and an upsert into this
      * device's quick store, so Get finds it here straight away. One approval.
      */
-    fun saveLocked(site: String, username: String, password: String, totp: Totp? = null): Entry {
+    fun saveLocked(site: String, username: String, password: String, totp: Totp? = null,
+                   notes: String = "", editOf: String? = null): Entry {
         val host = siteToHost(site) ?: throw ProtocolException("not a site")
         if (password.isEmpty()) throw ProtocolException("empty password")
         val main = vaults.mainVault() ?: throw ProtocolException("no vault")
         synchronized(this) { takeApproval() }
         val t = clockS().toULong()
-        val entry = Entry(newEntryId(), host, username, password, "", true, t, t, false, totp = totp)
+        // A locked Edit ([editOf]: the login's username before) may change
+        // the username and notes too, once approved at the next unlock.
+        val entry = Entry(newEntryId(), host, username, password, notes, true, t, t, false, totp = totp, editOf = editOf)
         vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(entry))
         val quick = loadStore()
         // Two operations: the site's slot and its name slot.
-        quick.upsert(Limited(key, 2), host, Credential(username, password, totp))
+        if (editOf != null) quick.upsertEdit(Limited(key, 2), host, editOf, Credential(username, password, totp, notes))
+        else quick.upsert(Limited(key, 2), host, Credential(username, password, totp, notes))
         vaults.saveQuick(quick.toBytes())
         return entry
     }
@@ -169,6 +173,31 @@ class QuickTier(
         val t = clockS().toULong()
         vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(Entry(newEntryId(), host, username, password, "", true, t, t, false)))
         return true
+    }
+
+    /**
+     * A member's share package (APP-PROTOCOL.md "The package"): one key
+     * operation, under the approval given right after the scan. Throws
+     * [NotApprovedException] without one.
+     */
+    fun openShare(ownKey: ByteArray, sealed: ByteArray): SharePackage {
+        synchronized(this) { takeApproval() }
+        return openSharePackage(Limited(key, 1), ownKey, sealed)
+    }
+
+    /**
+     * The member's quick store from a package's logins (`QuickStore.rebuild`),
+     * under the same approval as [openShare]: like any rebuild, only inside
+     * its window. Returns `QuickStore.toBytes()` for [Vaults.acceptShare].
+     */
+    fun buildShared(logins: List<Entry>): ByteArray {
+        synchronized(this) { if (approvedAt == 0L || clockMs() - approvedAt > authWindowMs) throw NotApprovedException() }
+        val sites = logins.filter { it.quick && !it.deleted && inQuick(it) }.mapNotNull { siteKey(it.host) }.toSet().size
+        return try {
+            QuickStore.rebuild(key, logins, decoysFor(sites).toUInt()).toBytes()
+        } catch (e: VultiException.DeviceKey) {
+            throw NotApprovedException()
+        }
     }
 
     /**

@@ -127,7 +127,8 @@ class Link internal constructor(
                 }
                 if (!linked) return
                 val now = System.currentTimeMillis()
-                if (now - lastReceived >= deadMs) { end("timeout"); return }
+                // By arrival, not handling: frames queued behind a long reconcile are not silence.
+                if (now - maxOf(lastReceived, channel.lastReceived) >= deadMs) { end("timeout"); return }
                 if (now - channel.lastSent >= pingMs) send(mapOf("t" to "ping"))
             }
         } catch (e: RemoteError) {

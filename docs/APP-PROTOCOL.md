@@ -15,6 +15,9 @@ scanning device asks for its approval once, right after the scan.
 Added to v3 (compatible: a device that does not know them ignores the new
 messages): files. See "Files" and the `blob_*` messages of the link.
 
+Added to v3 (compatible): sharing chosen logins with other people. See
+"Sharing". It adds the session purpose `share`.
+
 ## Vaults on a device
 
 A device stores each vault as one encrypted blob, found only by the vault's
@@ -249,6 +252,187 @@ like any other and syncs with it. The blob is not in the log.
   exactly the one the entry names.
 - **Delete vault** also deletes the blobs in that vault's last `blobs`
   list.
+
+## Sharing
+
+The vault's **owner** (the person with the three devices) marks logins as
+shared and names **members**: other people's phones, or other accounts on
+the owner's Mac. A member's device gets the shared logins, builds its own
+quick store from them under its own device key, and can then Get them (and
+Fill) and Add new ones. A member never has a key share: it cannot unlock,
+list, edit or delete, and it never sees a login that is not shared.
+
+### State
+
+`VaultContents.shared` is the vault's `SharedState`: `all` (share every
+login), `ids` (the entries marked as shared) and `members`. It is stored
+in the vault's log by saving `sharedEntry(state)` like an edited entry
+(`updatedAt = max(now, old + 1)`), so it syncs between the owner's devices.
+`reconcile` never returns it among `entries`. A vault that has never shared
+has `shared == null`; treat that as `all = false`, no ids, no members, and
+create it (`createdAt = now`) on the first change.
+
+- **What is shared** is always `sharedLogins(state, contents.entries)`: no
+  files, and nothing without a password or a one-time code.
+- **Marking** an entry adds its id to `ids`; unmarking removes it. `ids`
+  may name entries that do not exist; never prune it.
+- A **member** is `SharedMember(id, name, kind, key, identity, uid,
+  addedAt)`: `id` is 16 random bytes as lowercase hex; `kind` is `"phone"`
+  or `"mac"`; `key` is the public half (X9.63) of the member device's quick
+  device key; `identity` is a phone's identity key (empty for `"mac"`);
+  `uid` is a Mac account's user id (0 for `"phone"`).
+- **Tracking.** Each member also carries what the owner knows about its
+  device, kept in the same record so every device of the owner shows the
+  same: `lastSeen` (Unix seconds when the member's device last took a
+  package; 0 = never) and `synced` (the `sharedDigest` of the logins it is
+  known to hold; empty = nothing yet). `sharedDigest(state,
+  contents.entries)` changes exactly when what members are given changes.
+  A member is **up to date** when `synced` equals the current digest. For
+  `"mac"` members there are also `sent` and `sentSeq`: the digest and `seq`
+  of the package last written for it. Save the state only when one of
+  these values really changes.
+- **The decoy vault** has all of this too, on what the decoy holds, with
+  its own state in its own log. Nothing may differ on screen.
+
+### The package
+
+What a member receives is `sealSharePackage(member.key, SharePackage(vault:
+Vault.toBytes(), roster: <the vault's three identity keys>, from: <owner's
+device or account name>, member: member.id, seq: <now, Unix seconds; above the `seq` its `share_hello` gave (at most an hour ahead), so a package made in the same second still counts>,
+logins: sharedLogins(...)))`. Only the member's device opens it:
+`openSharePackage(deviceKey, ownPublicKey, sealed)`, one device-key
+operation, so under a user approval.
+
+A member device, on a package it accepts:
+
+1. Checks `package.member` is its own member id (when it has one) and that
+   `package.seq` is greater than the `seq` it last stored. Otherwise it
+   keeps what it has.
+2. Publishes `package.vault` as its main vault (the public `Vault` bytes
+   that Add seals with) and rebuilds its quick store from `package.logins`
+   with `QuickStore.rebuild`, under the same approval.
+3. Stores its **membership**, beside the main vault's files (never in a
+   slot): `{"v":1,"member":"<id>","from":"<package.from>","seq":<seq>,"key":"<b64 own public key>","roster":{"1":"<b64>",...},"owner":<owner's uid, Mac only>,"mark":"<vault mark>"}`.
+   The **vault mark** is the first 8 bytes of SHA-256(`Vault.toBytes()`) as
+   16 lowercase hex characters.
+
+A device is a member exactly when it has a membership. Then:
+
+- **Get and Fill** work as on any device with a main vault.
+- **Add** is a locked save, as on any locked device: `Vault.sealEntry`
+  with the published vault, queued in the inbox, and upserted into the
+  member's own quick store. The queued saves are delivered to the owner as
+  described below and removed from the inbox once delivered.
+- A device that has a vault of its own (a main vault and no membership)
+  cannot become a member, and a member cannot set up a vault, until it
+  leaves. **Leaving** removes the membership, the published vault, the
+  quick store and the inbox.
+
+### The owner taking in a member's saves
+
+For each delivered save (the bytes of `Vault.sealEntry`, at most 65536
+bytes): `VaultLog.add` it and, unless `state.all`, add
+`acceptedEntryId(save)` to `state.ids` and save the state; then reconcile.
+A save for a new login becomes an entry and is shared at once. A save that
+would change an existing login is a pending save like any other.
+
+### Phones: the `share` session
+
+The owner's device must be unlocked. It shows a QR that is exactly
+`SessionInitiator(.share).qr()`: no vault name is appended. A scanner whose
+`splitQr` fails tries `readOffer` on the whole text; purpose `share` starts
+this flow. Transport, `hello` and `finish` are as for every session.
+
+- **Pinning.** The host passes `allowedPeers = null`. A guest that is a
+  member passes the identity keys of its stored `roster`; a guest that is
+  not passes `null`. So a member can only reach its own owner's devices.
+- The guest asks for biometrics / device passcode once ("Get shared
+  logins?"). The only thing that needs it is opening the package and
+  rebuilding the quick store in step 4, and the owner may take a while to
+  answer in step 2. So a guest whose approval only lasts a short time
+  (Android) asks when the package arrives, not after the scan; either way
+  the package MUST be opened under an approval that is still valid, asking
+  again if it is not. The host waits up to 120 s for `share_done`.
+
+1. G→H `{"t":"share_hello","name":"<guest device name>","key":"<b64 X9.63 of the guest's device key>","member":"<member id, or empty>","mark":"<vault mark of the guest's membership, or empty>","seq":<stored seq, or 0>,"saves":["<b64 save>",...]}`.
+   `saves` is the guest's inbox, at most 256 items; a non-member sends none.
+2. If `member` is not empty and `mark` is not the vault mark of the vault
+   the host has unlocked (for example the host is in its decoy vault, or
+   the guest is a member of the other one): H→G `{"t":"share_denied"}`,
+   close. The guest keeps its membership and everything it holds, and
+   shows "Not shared". Nothing is taken in. Otherwise the host looks for a
+   member whose `id` is `member`:
+   - **Found**, with `identity` equal to `SecureSession.peerIdentity()` and
+     `key` equal to the message's `key`: take in the saves (above), then go
+     to step 3. No question is asked.
+   - **`member` empty**: show "Share with <name>?" with **Share** and
+     **Don't**. Don't: H→G `{"t":"share_denied"}`, close. Share: add
+     `SharedMember(new id, name, "phone", key, peerIdentity, 0, now)` to the
+     state (a member with the same `identity` is replaced), save it, go to
+     step 3. Any `saves` are ignored.
+   - **Anything else** (an id that is not a member, or one whose identity
+     or key differ): H→G `{"t":"share_removed"}`, close. The guest leaves
+     (see "Leaving") and shows "No longer shared".
+3. H→G `{"t":"share_package","package":"<b64 sealSharePackage(...)>"}`.
+4. The guest opens and accepts the package (above), deletes the inbox items
+   it sent, and answers `{"t":"share_done"}`. Both close. On `share_done`
+   the host sets the member's `lastSeen = now` and `synced` to the
+   `sharedDigest` the package was built from, saves the state, and shows
+   "Shared with <name>". Without `share_done` neither value changes.
+
+A phone member gets changes, and delivers its saves, only by scanning the
+owner's share QR again.
+
+### Mac accounts: the shared folder
+
+Other accounts on the owner's Mac are reached through
+`/Users/Shared/Vulti`. Everything in it is public or sealed. Every
+directory the app creates there gets mode 0777 and every file 0644, set
+explicitly after creating it; files there are written without any
+data-protection option. Because any account can write there, **who owns a
+file** (its user id from `lstat`) is the only thing trusted about it: a
+file is used only if it is a regular file, not a link, at most 1 MiB, and
+owned by the account it must come from.
+
+- `people/<uid>.json`, owned by `<uid>`: a **card**,
+  `{"v":1,"uid":<uid>,"name":"<account's full name>","key":"<b64 X9.63 of that account's device key>"}`.
+  The app writes its account's card at launch when the account has no vault
+  of its own, and keeps it current.
+- `shares/<uid>/<vault mark>.bin`, owned by the owner's account: the
+  package for the member account `<uid>`.
+- `shares/<uid>/<vault mark>.removed`, owned by the owner's account, empty:
+  the member was removed.
+- `shares/<uid>/<vault mark>.seen`, owned by the member account `<uid>`:
+  `{"v":1,"seq":<seq of the package it last accepted>,"at":<Unix seconds>}`.
+- `inbox/<vault mark>/<random>.bin`, owned by a member's account: one save.
+
+**Owner (Mac, unlocked).** Sharing lists the accounts that have a valid
+card and are not members. Choosing one adds
+`SharedMember(new id, card.name, "mac", card.key, <empty>, card.uid, now)`.
+On every unlock and after every change to the contents or the state, for
+each `"mac"` member: if its package file is missing or the current
+`sharedDigest` differs from the member's `sent`, write the package and set
+`sent` to that digest and `sentSeq` to the package's `seq`; and remove any
+`.removed` file. At the same times, and when the app comes to the front
+while unlocked, read the member's `.seen` file: if its `seq` equals
+`sentSeq`, set `synced = sent`; set `lastSeen` to its `at` if that is later
+(never later than now). When a member is removed: delete its package and
+write the `.removed` file. On every unlock, and when the app comes to the
+front while unlocked: take in every file in `inbox/<vault mark>/` that is
+owned by a current `"mac"` member's `uid`, then delete it.
+
+**Member account (Mac).** While it is not a member and has no vault of its
+own, the app looks in `shares/<own uid>/` for packages. For one, it shows
+"<owner account's full name> shared logins with you" with **Use** and
+**Not now**; the name comes from the system for the file's owner, never
+from the file. Use: one approval, open the package, accept it, and store
+the file's owner as `owner` in the membership. From then on only
+`shares/<own uid>/<mark>.bin` owned by `owner` counts. When that file
+changes, the next Get opens it and rebuilds the quick store under the
+Get's own approval, before the lookup. Every time the account accepts a
+package it writes its `.seen` file. A `.removed` file owned by `owner`
+makes the account leave and show "No longer shared". A missing package
+changes nothing. Every Add also writes the save to `inbox/<mark>/`.
 
 ## Roles and transport
 

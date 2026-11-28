@@ -13,6 +13,7 @@ import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.FoundLogin
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
+import uniffi.vulti_ffi.SharedMember
 import uniffi.vulti_ffi.Totp
 
 @Immutable
@@ -43,10 +44,22 @@ data class UiState(
     val decoyIds: Set<String> = emptySet(),
     /** The filter pill is on "decoy": the list shows only what is in the decoy. */
     val decoyOnly: Boolean = false,
+    /** Ids of the logins other people get (APP-UI.md "Sharing"): the "shared" row label, the switch, the filter. */
+    val sharedIds: Set<String> = emptySet(),
+    /** The filter pill is on "shared". Never together with [decoyOnly]. */
+    val sharedOnly: Boolean = false,
+    /** "Share all logins" is on: every login is shared and the per-item controls are disabled. */
+    val shareAll: Boolean = false,
+    /** Settings, "Shared with". */
+    val members: List<SharedMember> = emptyList(),
+    /** This phone is a member: the locked home's "Shared by <name>" with Leave. */
+    val sharedBy: String? = null,
     val deviceId: Int? = null,
+    /** Settings: each device of the vault and when it last synced. */
+    val devices: List<DeviceRow> = emptyList(),
     /** "StrongBox" / "TEE" / "Software"; null until known. */
     val keyStorage: String? = null,
-    /** A dialog or menu to show open from the start ("delete", "delete-vault", "sort", "filter", "add", "row": the first row's menu); demo screens only. */
+    /** A dialog or menu to show open from the start ("delete", "delete-vault", "sort", "filter", "add", "row": the first row's menu, "remove-member": the first member's, "leave"); demo screens only. */
     val openDialog: String? = null,
 )
 
@@ -64,9 +77,9 @@ interface Actions {
 
     fun get(site: String)
     fun openAddLocked(site: String)
-    /** Locked Edit of a Get result: a new password, held for approval at the next unlock. */
+    /** Locked Edit of a Get result: username, password and notes, held for approval at the next unlock. */
     fun editLocked(login: FoundLogin)
-    fun saveLocked(site: String, username: String, password: String, error: (String) -> Unit)
+    fun saveLocked(site: String, username: String, password: String, notes: String, error: (String) -> Unit)
 
     fun openDetail(id: String)
     fun openEdit(id: String?)
@@ -91,6 +104,19 @@ interface Actions {
     fun setDecoyOnly(on: Boolean)
     /** "Show in decoy" on a login's detail; Add to decoy / Remove from decoy on its row. No confirmation. */
     fun setInDecoy(id: String, on: Boolean)
+    /** The filter pill's "shared" segment (true), or back to the vault (false). */
+    fun setSharedOnly(on: Boolean) {}
+    /** Share / Stop sharing on a login's row; the "Shared" switch on its detail. No confirmation. */
+    fun setShared(id: String, on: Boolean) {}
+    fun setShareAll(on: Boolean) {}
+    /** Remove from "Shared with", after its confirmation. */
+    fun removeMember(id: String) {}
+    /** "Share with a phone": the share QR. */
+    fun startShare() {}
+    /** "Share with <name>?": Share (true) or Don't. */
+    fun answerShare(share: Boolean) {}
+    /** A member's Leave, after its confirmation. */
+    fun leave() {}
     /** An otpauth:// link's code onto login [id] (replacing any code it had). */
     fun addCode(id: String, totp: Totp) {}
     /** The + form, prefilled from an otpauth:// link. */
@@ -121,3 +147,6 @@ sealed class FilePreview {
 /** Shown under a file that is too large, instead of the form. */
 const val TOO_LARGE = "Too large. 16 MB at most"
 const val NO_PREVIEW = "No preview. Use Export"
+
+/** A device of the vault in Settings. [syncedAtMs]: its last sync, null if it never recorded one. */
+data class DeviceRow(val id: Int, val name: String, val syncedAtMs: Long?, val isThis: Boolean)

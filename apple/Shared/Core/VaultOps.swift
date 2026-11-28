@@ -35,7 +35,10 @@ enum DecoyOps {
         guard let decoy = existing ?? store.newDecoy(of: stored, vault: vault) else { return nil }
         let ids = Set(state.ids)
         let changed = try unlocked.openDecoy(decoy: vault)
-            .mirror(vault: vault, log: decoy.log, wanted: contents.entries.filter { ids.contains($0.id) }, now: now)
+            .mirror(vault: vault, log: decoy.log,
+                    // The same devices and sync times as here: the decoy looks like any vault.
+                    wanted: contents.entries.filter { ids.contains($0.id) } + contents.devices.map { deviceEntry(seen: $0) },
+                    now: now)
         if changed || existing == nil { try store.save(decoy) }
         return nil
     }

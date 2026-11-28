@@ -4,6 +4,21 @@
 
 package com.vulti.app.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateDpAsState
 import android.app.Activity
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
@@ -115,6 +130,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.vulti.app.Screen
@@ -133,6 +150,9 @@ import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.Totp
+import uniffi.vulti_ffi.PasswordStyle
+import uniffi.vulti_ffi.generatePassword
+import uniffi.vulti_ffi.passwordBits
 import uniffi.vulti_ffi.parseOtpauth
 import uniffi.vulti_ffi.totpCode
 import uniffi.vulti_ffi.totpFromSecret
@@ -155,20 +175,34 @@ fun VultiApp(
     VultiTheme {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             val wifiHint = if (state.onWifi) null else NO_WIFI
-            when (val s = state.screen) {
+            // A new screen fades through with a slight zoom; updates to the
+            // same screen (progress, results) do not animate here.
+            AnimatedContent(
+                targetState = state.screen,
+                contentKey = ::screenKey,
+                transitionSpec = {
+                    (fadeIn(tween(260, delayMillis = 60)) + scaleIn(tween(260, delayMillis = 60), initialScale = 0.97f))
+                        .togetherWith(fadeOut(tween(120)))
+                },
+                label = "screen",
+            ) { s ->
+            when (s) {
                 Screen.Scan -> ScanScreen(wifiHint, camera, a)
                 Screen.VaultName -> VaultNameScreen(a)
                 Screen.NoVault -> NoVaultScreen(wifiHint, a)
                 is Screen.Busy -> BusyScreen(s, wifiHint, a)
                 is Screen.ShowCode -> ShowCodeScreen(s.qr, s.title, wifiHint, a)
+                is Screen.ShareCode -> ShareCodeScreen(s.qr, wifiHint, a)
+                is Screen.ShareAsk -> ShareAskScreen(s.name, a)
                 is Screen.Result -> ResultScreen(s, a)
-                is Screen.Home -> LockedHome(s, state.hasMain, state.onWifi, a)
+                is Screen.Home -> LockedHome(s, state.hasMain, state.onWifi, a, state.sharedBy, state.openDialog == "leave")
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp)
                 Screen.VaultList -> VaultList(state, a)
                 is Screen.Detail -> {
                     val e = state.entries.firstOrNull { it.id == s.id }
                     if (e?.file != null) FileDetail(e, e.file!!.blob in state.held, s.note, state.openDialog == "delete", a)
-                    else EntryDetail(e, e?.let { it.id in state.decoyIds }, state.openDialog == "delete", a)
+                    else EntryDetail(e, e?.let { it.id in state.decoyIds }, state.openDialog == "delete", a,
+                        shared = e?.let { it.id in state.sharedIds }, shareAll = state.shareAll)
                 }
                 is Screen.Edit -> {
                     val old = s.id?.let { id -> state.entries.firstOrNull { it.id == id } }
@@ -178,12 +212,20 @@ fun VultiApp(
                 }
                 is Screen.AddFile -> FileForm(s, null, s.name, s.size, s.tooLarge, a)
                 is Screen.Preview -> PreviewScreen(state.entries.firstOrNull { it.id == s.id }, state.preview, a)
-                Screen.Pending -> PendingList(state.pending, a)
+                Screen.Pending -> PendingList(state.pending, state.entries, a)
                 is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a)
                 Screen.SettingsPage -> SettingsScreen(state, a)
             }
+            }
         }
     }
+}
+
+/** Which screen this is, ignoring what it shows (Busy's steps, Home's result). */
+private fun screenKey(s: Screen): Any = when (s) {
+    is Screen.Detail -> "detail:${s.id}"
+    is Screen.Edit -> "edit:${s.id}"
+    else -> s::class
 }
 
 // ------------------------------------------------------------------ pieces
@@ -252,12 +294,25 @@ private fun CancelButton(onClick: () -> Unit) {
 @Composable
 private fun Secondary(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
                       icon: ImageVector? = null) {
-    OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.then(PageButton)) {
+    // A plain word, no outline: an outline would echo the rounded fields and clash with them.
+    TextButton(onClick = onClick, enabled = enabled, modifier = modifier.then(PageButton)) {
         if (icon != null) {
             Icon(icon, contentDescription = null, Modifier.size(22.dp))
             Spacer(Modifier.width(10.dp))
         }
         Text(text, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+/** A word in gold with no outline (the home screen's Scan and Unlock). */
+@Composable
+private fun Word(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) {
+    TextButton(onClick = onClick, modifier = modifier.heightIn(min = 48.dp).widthIn(min = 120.dp)) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, Modifier.size(22.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
     }
 }
 
@@ -268,13 +323,18 @@ private fun BackArrow(a: Actions) {
 
 @Composable
 private fun StatusIcon(icon: ImageVector, tint: Color) {
-    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(80.dp))
+    // Pops in: a tick or cross is news.
+    val scale = remember(icon) { Animatable(0.5f) }
+    LaunchedEffect(icon) { scale.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 380f)) }
+    Icon(icon, contentDescription = null, tint = tint,
+        modifier = Modifier.size(80.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value })
 }
 
 private val dash = "—"
 
 /** The second segment of the filter pill and the label on a row. */
 private const val DECOY = "decoy"
+private const val SHARED = "shared"
 
 // -------------------------------------------------------------- vault name
 
@@ -412,6 +472,22 @@ private fun ShowCodeScreen(qr: String, title: String, wifiHint: String?, a: Acti
     CancelButton { a.cancel() }
 }
 
+/** Owner: the share QR (APP-UI.md "Sharing", "Share with a phone"). */
+@Composable
+private fun ShareCodeScreen(qr: String, wifiHint: String?, a: Actions) = CenteredPage {
+    Guide("Scan with their phone", wifiHint ?: "A phone that already shares scans it again to update")
+    QrCard(qr)
+    CancelButton { a.cancel() }
+}
+
+/** Owner: a new phone scanned the share QR. */
+@Composable
+private fun ShareAskScreen(name: String, a: Actions) = CenteredPage {
+    Guide("Share with $name?")
+    Primary("Share", { a.answerShare(true) })
+    Secondary("Don't", { a.answerShare(false) })
+}
+
 /** Large, centred, black on a white rounded card in both themes (a light quiet zone for any camera). */
 @Composable
 private fun QrCard(text: String) {
@@ -439,19 +515,63 @@ private fun ResultScreen(s: Screen.Result, a: Actions) = CenteredPage {
 
 /** Get and Add belong to the main vault; a phone without one shows only Scan and Unlock. */
 @Composable
-private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions) {
+private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions,
+                       sharedBy: String? = null, leaveOpen: Boolean = false) {
     // How Vulti works: opens by itself the first time, then from the (?).
     HelpOnce(HelpTopic.HowItWorks)
     Box(Modifier.fillMaxSize()) {
-        LockedHomeContent(s, hasMain, onWifi, a)
-        HelpButton(HelpTopic.HowItWorks, Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(4.dp))
+        LockedHomeContent(s, hasMain, onWifi, a, sharedBy, leaveOpen)
+    }
+}
+
+/** The top of the home screen: the logo, the name and what Vulti is for, with How Vulti works beside it. */
+@Composable
+private fun Brand(modifier: Modifier = Modifier) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier) {
+        VultiMark(Modifier.size(64.dp))
+        Text("VULTI", style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = 4.sp),
+            color = MaterialTheme.colorScheme.onSurface)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("A private vault for passwords, files and 2FA codes", style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f, fill = false))
+            HelpButton(HelpTopic.HowItWorks)
+        }
+    }
+}
+
+/** Vulti's logo: the gold shield with its keyhole (as drawn in the help pictures). */
+@Composable
+fun VultiMark(modifier: Modifier = Modifier) {
+    val gold = MaterialTheme.colorScheme.primary
+    val paper = MaterialTheme.colorScheme.surface
+    androidx.compose.foundation.Canvas(modifier) {
+        val k = size.minDimension / 100f
+        val ox = (size.width - 100f * k) / 2f
+        val oy = (size.height - 100f * k) / 2f
+        fun x(v: Float) = ox + v * k
+        fun y(v: Float) = oy + v * k
+        val shield = androidx.compose.ui.graphics.Path().apply {
+            moveTo(x(50f), y(10f)); lineTo(x(84f), y(22f)); lineTo(x(84f), y(46f))
+            cubicTo(x(84f), y(68f), x(70f), y(84f), x(50f), y(92f))
+            cubicTo(x(30f), y(84f), x(16f), y(68f), x(16f), y(46f))
+            lineTo(x(16f), y(22f)); close()
+        }
+        drawPath(shield, gold)
+        drawCircle(paper, radius = 8f * k, center = androidx.compose.ui.geometry.Offset(x(50f), y(48f)))
+        val stem = androidx.compose.ui.graphics.Path().apply {
+            moveTo(x(46f), y(52f)); lineTo(x(54f), y(52f)); lineTo(x(56.5f), y(68f)); lineTo(x(43.5f), y(68f)); close()
+        }
+        drawPath(stem, paper)
     }
 }
 
 @Composable
-private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions) {
+private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions,
+                              sharedBy: String?, leaveOpen: Boolean) {
     if (!hasMain) {
-        CenteredPage { UnlockButtons(null, onWifi, a) }
+        CenteredPage { Brand(); UnlockButtons(null, onWifi, a) }
         return
     }
     val asked = s.found?.site ?: s.notFound ?: ""
@@ -473,13 +593,29 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
             }
             .safeDrawingPadding().padding(horizontal = Gutter),
     ) {
+        // Get and dismiss: the logo and buttons step aside, the result rises in.
+        val topPad by animateDpAsState(if (showingResult) 72.dp else 28.dp, tween(320), label = "top")
+        val shownFound = s.found?.takeIf { current }
+        val shownNone = s.notFound?.takeIf { current }
+        // Kept while a result fades out.
+        var lastFound by remember { mutableStateOf(shownFound) }
+        var lastNone by remember { mutableStateOf(shownNone) }
+        if (shownFound != null) lastFound = shownFound
+        if (shownNone != null) lastNone = shownNone
         // The Get field stays put; results open below it.
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             Column(
-                Modifier.widthIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(top = 72.dp, bottom = 16.dp),
+                Modifier.widthIn(max = 480.dp).verticalScroll(rememberScrollState())
+                    .padding(top = topPad, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                // What Vulti is, while nothing else is showing.
+                AnimatedVisibility(!showingResult,
+                    enter = fadeIn(tween(320)) + expandVertically(tween(320)),
+                    exit = fadeOut(tween(200)) + shrinkVertically(tween(320))) {
+                    Brand(Modifier.padding(bottom = 56.dp))
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = site,
@@ -512,8 +648,12 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                     }
                     HelpButton(HelpTopic.WhileLocked)
                 }
-                val found = s.found
-                if (found != null && current) {
+                if (sharedBy != null && !showingResult) SharedByLine(sharedBy, leaveOpen, a)
+                AnimatedVisibility(shownFound != null,
+                    enter = fadeIn(tween(320, delayMillis = 80)) + slideInVertically(tween(320, delayMillis = 80)) { it / 8 },
+                    exit = fadeOut(tween(180))) {
+                  Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    val found = lastFound ?: return@Column
                     found.logins.forEach { c ->
                         val fileName = c.file
                         if (fileName != null) {
@@ -531,7 +671,7 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                                     style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                                 if (!standalone) {
                                     TextButton(onClick = { a.editLocked(c) }) {
-                                        Text("Change password", style = MaterialTheme.typography.titleSmall)
+                                        Text("Edit", style = MaterialTheme.typography.titleSmall)
                                     }
                                 }
                             }
@@ -539,6 +679,10 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                                 ValueRow("Username", c.username, secret = false, a)
                                 HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
                                 ValueRow("Password", c.password, secret = true, a)
+                                if (c.notes.isNotEmpty()) {
+                                    HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
+                                    ValueRow("Notes", c.notes, secret = false, a)
+                                }
                             }
                             c.totp?.let { code ->
                                 if (!standalone) HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
@@ -546,23 +690,51 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                             }
                         }
                     }
+                  }
                 }
-                if (s.notFound != null && current) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("None found", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (isBareName(s.notFound)) {
-                            Hint("Try the full site, e.g. ${fullSite(s.notFound)}", Modifier.padding(top = 4.dp))
+                AnimatedVisibility(shownNone != null,
+                    enter = fadeIn(tween(320, delayMillis = 80)) + slideInVertically(tween(320, delayMillis = 80)) { it / 4 },
+                    exit = fadeOut(tween(180))) {
+                    val none = lastNone ?: ""
+                    // Room under the field, two quiet lines, then Add as a word (like Unlock).
+                    Column(Modifier.padding(top = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("None found", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                        if (isBareName(none)) {
+                            Hint("Try the full site, e.g. ${fullSite(none)}", Modifier.padding(top = 4.dp))
                         }
-                        Secondary("Add", { a.openAddLocked(fullSite(s.notFound)) }, Modifier.padding(top = 12.dp))
+                        Word("Add", { a.openAddLocked(fullSite(none)) }, Modifier.padding(top = 12.dp), icon = Icons.Add)
                     }
                 }
             }
         }
-        if (!searching && !showingResult && !WindowInsets.isImeVisible) {
+        AnimatedVisibility(!searching && !showingResult && !WindowInsets.isImeVisible,
+            enter = fadeIn(tween(250)) + slideInVertically(tween(250)) { it / 4 },
+            exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 4 }) {
             Box(Modifier.fillMaxWidth().padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
                 UnlockButtons(s.note, onWifi, a)
             }
         }
+    }
+}
+
+/** A member's locked home: "Shared by <name>" and a small Leave, confirmed. */
+@Composable
+private fun SharedByLine(from: String, openAtStart: Boolean, a: Actions) {
+    var confirm by remember { mutableStateOf(openAtStart) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Shared by $from", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = { confirm = true }) { Text("Leave", style = MaterialTheme.typography.labelLarge) }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Remove the shared logins from this device?") },
+            confirmButton = {
+                TextButton(onClick = { confirm = false; a.leave() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Leave") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -603,8 +775,9 @@ private fun UnlockButtons(note: String?, onWifi: Boolean, a: Actions) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         note?.let { Hint(it, Modifier.padding(bottom = 24.dp)) }
         // Get above is the lead; unlocking is the way to the full list.
-        Secondary("Scan", { a.startScan() }, icon = Icons.QrScan)
-        Secondary("Unlock", { a.startUnlock() }, Modifier.padding(top = 12.dp))
+        // Plain gold words, no outline: they sit quietly under the search field.
+        Word("Scan", { a.startScan() }, icon = Icons.QrScan)
+        Word("Unlock", { a.startUnlock() }, Modifier.padding(top = 4.dp))
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Hint(if (onWifi) "Scan a Vulti code, or Unlock to show one" else NO_WIFI)
             HelpButton(HelpTopic.Unlocking)
@@ -642,7 +815,7 @@ private fun ValueRow(label: String, value: String, secret: Boolean, a: Actions) 
 // ----------------------------------------------------------- entry form
 
 /**
- * Add (locked: Site, Username, Password; unlocked: also Notes and Quick
+ * Add (locked: Site, Username, Password, Notes; unlocked: also Quick
  * access) and Edit. A full-screen form: Cancel at the top left, Save at the
  * top right, so both stay in reach with the keyboard up.
  */
@@ -652,7 +825,7 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
     var site by rememberSaveable(key) { mutableStateOf(old?.host ?: site0) }
     var username by rememberSaveable(key) { mutableStateOf(old?.username ?: user0) }
     var password by rememberSaveable(key) { mutableStateOf(old?.password ?: pass0) }
-    var notes by rememberSaveable(key) { mutableStateOf(old?.notes ?: "") }
+    var notes by rememberSaveable(key) { mutableStateOf(old?.notes ?: (key as? Screen.AddLocked)?.notes ?: "") }
     var quick by rememberSaveable(key) { mutableStateOf(old?.quick ?: true) }
     var reveal by rememberSaveable(key) { mutableStateOf(false) }
     var error by remember(key) { mutableStateOf<String?>(null) }
@@ -660,20 +833,23 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
     var totp by remember(key) { mutableStateOf(old?.totp ?: (key as? Screen.Edit)?.totp) }
     var addingCode by remember(key) { mutableStateOf(false) }
     var scanning by remember(key) { mutableStateOf(false) }
-    // Locked Edit: a single device can only propose a new password.
+    // Locked Edit: username, password and notes; the site stays (another
+    // site would be another login).
     val lockedEdit = locked && (key as? Screen.AddLocked)?.edit == true
-    val canSave = site.isNotBlank() && (!locked || password.isNotEmpty()) && (!lockedEdit || password != pass0)
+    val notes0 = (key as? Screen.AddLocked)?.notes ?: ""
+    val canSave = site.isNotBlank() && (!locked || password.isNotEmpty()) &&
+        (!lockedEdit || password != pass0 || username != user0 || notes != notes0)
     val save = {
         if (canSave) {
             error = null
-            if (locked) a.saveLocked(site, username, password) { error = it }
+            if (locked) a.saveLocked(site, username, password, notes) { error = it }
             else a.saveEntry((key as? Screen.Edit)?.id, site, username, password, notes, quick, totp) { error = it }
         }
     }
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (lockedEdit) "Change password" else if (old != null) "Edit" else "Add") },
+                title = { Text(if (old != null || lockedEdit) "Edit" else "Add") },
                 navigationIcon = { IconButton(onClick = { a.back() }) { Icon(Icons.Close, contentDescription = "Cancel") } },
                 actions = {
                     TextButton(onClick = save, enabled = canSave, modifier = Modifier.padding(end = 4.dp)) {
@@ -691,7 +867,11 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
             val plain = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next)
             if (lockedEdit) {
                 FixedRow("Site", site)
-                FixedRow("Username", username)
+                OutlinedTextField(
+                    value = username, onValueChange = { username = it },
+                    label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = plain.copy(keyboardType = KeyboardType.Email),
+                )
             } else {
             OutlinedTextField(
                 value = site, onValueChange = { site = it; error = null },
@@ -715,17 +895,20 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
                         Icon(if (reveal) Icons.VisibilityOff else Icons.Visibility, contentDescription = if (reveal) "Hide" else "Reveal")
                     }
                 },
-                keyboardOptions = plain.copy(keyboardType = KeyboardType.Password, imeAction = if (locked) ImeAction.Done else ImeAction.Next),
+                keyboardOptions = plain.copy(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onDone = { save() }),
                 isError = lockedEdit && error != null,
                 supportingText = if (lockedEdit) { { Text(error ?: "Approve at next unlock.") } } else null,
             )
-            if (!locked) {
+            PasswordGenerator(key) { password = it; reveal = true }
+            run {
                 OutlinedTextField(
                     value = notes, onValueChange = { notes = it },
                     label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
+            }
+            if (!locked) {
                 ListItem(
                     headlineContent = { Text("Quick access") },
                     trailingContent = { Switch(checked = quick, onCheckedChange = null) },
@@ -757,8 +940,8 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
                     TextButton(onClick = { scanning = false }) { Text("Cancel scan") }
                 } else {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { scanning = true }, modifier = Modifier.weight(1f)) { Text("Scan QR") }
-                        OutlinedButton(onClick = { addingCode = true }, modifier = Modifier.weight(1f)) { Text("Enter key") }
+                        TextButton(onClick = { scanning = true }, modifier = Modifier.weight(1f)) { Text("Scan QR") }
+                        TextButton(onClick = { addingCode = true }, modifier = Modifier.weight(1f)) { Text("Enter key") }
                     }
                 }
             }
@@ -889,7 +1072,11 @@ private fun VaultList(state: UiState, a: Actions) {
     // The filter is there only while the vault holds a file; without one it is All.
     val withFiles = remember(all) { hasFiles(all) }
     val kind = if (withFiles) state.kind else Kind.ALL
-    val only = if (state.decoyOnly) state.decoyIds else null
+    val only = when {
+        state.decoyOnly -> state.decoyIds
+        state.sharedOnly -> state.sharedIds
+        else -> null
+    }
     val visible = remember(all, state.query, state.sort, kind, only) { visibleEntries(all, state.query, state.sort, kind, only) }
     val empty = state.ready && all.isEmpty()
     // Filling in browsers: once, after the first unlock on this device.
@@ -906,7 +1093,8 @@ private fun VaultList(state: UiState, a: Actions) {
                     }
                 },
                 actions = {
-                    if (withFiles) KindMenu(kind, state.openDialog == "filter", a)
+                    if (withFiles) KindMenu(kind, Kind.entries.associateWith { k -> all.count { k.matches(it) && (only == null || it.id in only) } },
+                        state.openDialog == "filter", a)
                     SortMenu(state.sort, state.openDialog == "sort", a)
                     IconButton(onClick = { a.openSettings() }) { Icon(Icons.Settings, contentDescription = "Settings") }
                 },
@@ -920,7 +1108,7 @@ private fun VaultList(state: UiState, a: Actions) {
         bottomBar = { LinkStatus(state.linkedTo, state.syncedAtMs) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
-            if (state.ready && !empty) DecoyPill(state.vaultName ?: "", state.decoyOnly, a)
+            if (state.ready && !empty) DecoyPill(state.vaultName ?: "", state.decoyOnly, state.sharedOnly, a)
             if (!empty) SearchField(state.query, a)
             when {
                 !state.ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -931,7 +1119,9 @@ private fun VaultList(state: UiState, a: Actions) {
                         // null: no label and no menu (a file).
                         val inDecoy = if (e.file == null) e.id in state.decoyIds else null
                         EntryRow(e, inDecoy, state.openDialog == "row" && e.id == visible.firstOrNull()?.id,
-                            onToggle = { on -> a.setInDecoy(e.id, on) }) { a.openDetail(e.id) }
+                            onToggle = { on -> a.setInDecoy(e.id, on) },
+                            shared = if (e.file == null) e.id in state.sharedIds else null, shareAll = state.shareAll,
+                            onShare = { on -> a.setShared(e.id, on) }) { a.openDetail(e.id) }
                     }
                     if (visible.isEmpty()) item(key = "none") {
                         Text("None found", Modifier.fillMaxWidth().padding(top = 48.dp), textAlign = TextAlign.Center,
@@ -945,27 +1135,35 @@ private fun VaultList(state: UiState, a: Actions) {
 
 /**
  * The filter pill at the top of the list: `<vault name as typed>` shows
- * everything, `decoy` only what is marked for the decoy. Search and sort apply within
- * either.
+ * everything, `shared` only what other people get, `decoy` only what is
+ * marked for the decoy. Search and sort apply within each.
  */
 @Composable
-private fun DecoyPill(vaultName: String, decoyOnly: Boolean, a: Actions) {
+private fun DecoyPill(vaultName: String, decoyOnly: Boolean, sharedOnly: Boolean, a: Actions) {
+    val current = if (decoyOnly) 2 else if (sharedOnly) 1 else 0
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.width(48.dp))
         Surface(shape = CircleShape, color = colors.surfaceContainerHigh) {
             Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                for ((label, value) in listOf(vaultName to false, DECOY to true)) {
-                    val selected = decoyOnly == value
+                for ((label, value) in listOf(vaultName to 0, SHARED to 1, DECOY to 2)) {
+                    val selected = current == value
                     Surface(
                         shape = CircleShape,
                         color = if (selected) colors.secondaryContainer else Color.Transparent,
                         contentColor = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
                         modifier = Modifier.clip(CircleShape)
-                            .selectable(selected = selected, role = Role.Tab) { a.setDecoyOnly(value) },
+                            .selectable(selected = selected, role = Role.Tab) {
+                                when (value) {
+                                    0 -> { a.setDecoyOnly(false); a.setSharedOnly(false) }
+                                    1 -> a.setSharedOnly(true)
+                                    else -> a.setDecoyOnly(true)
+                                }
+                            },
                     ) {
-                        Box(Modifier.heightIn(min = 40.dp).widthIn(min = 96.dp, max = 180.dp).padding(horizontal = 16.dp),
+                        // Three segments fit a narrow phone: the name gives way first.
+                        Box(Modifier.heightIn(min = 40.dp).widthIn(min = 72.dp, max = 140.dp).padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center) {
                             Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -975,6 +1173,14 @@ private fun DecoyPill(vaultName: String, decoyOnly: Boolean, a: Actions) {
             }
         }
         HelpButton(HelpTopic.Decoy)
+    }
+}
+
+/** The small "shared" pill on a row that other people get. */
+@Composable
+private fun SharedLabel() {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
+        Text(SHARED, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
     }
 }
 
@@ -1003,7 +1209,7 @@ private fun AddMenu(openAtStart: Boolean, a: Actions, button: @Composable (open:
 
 /** All / Logins / Files, beside the sort menu. Its button names the current choice. */
 @Composable
-private fun KindMenu(kind: Kind, openAtStart: Boolean, a: Actions) {
+private fun KindMenu(kind: Kind, counts: Map<Kind, Int>, openAtStart: Boolean, a: Actions) {
     var open by remember { mutableStateOf(openAtStart) }
     Box {
         TextButton(onClick = { open = true }, modifier = Modifier.semantics { contentDescription = "Show ${kind.label}" }) {
@@ -1012,7 +1218,8 @@ private fun KindMenu(kind: Kind, openAtStart: Boolean, a: Actions) {
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             Kind.entries.forEach { k ->
                 DropdownMenuItem(
-                    text = { Text(k.label) },
+                    // What each option would show (the decoy segment applies; the search does not).
+                    text = { Text("${k.label} (${counts[k] ?: 0})") },
                     onClick = { a.setKind(k); open = false },
                     trailingIcon = { if (k == kind) Icon(Icons.Check, contentDescription = "Selected") },
                 )
@@ -1104,12 +1311,14 @@ private fun FileIcon() {
 
 /**
  * [inDecoy]: whether a login is marked "Show in decoy"; null for a file,
- * which cannot be. A long press on a
- * login opens its one quick action: Add to decoy / Remove from decoy.
+ * which cannot be. [shared]: whether other people get it; null for a file.
+ * A long press on a login opens its quick actions: Add to decoy / Remove
+ * from decoy, and Share / Stop sharing (disabled while [shareAll]).
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (Boolean) -> Unit, onClick: () -> Unit) {
+private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (Boolean) -> Unit,
+                     shared: Boolean? = null, shareAll: Boolean = false, onShare: (Boolean) -> Unit = {}, onClick: () -> Unit) {
     val f = e.file
     if (f != null) {
         // The label, and under it the type and size: "PDF · 1.2 MB".
@@ -1137,13 +1346,22 @@ private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (
             headlineContent = { Text(e.host.ifEmpty { dash }) },
             supportingContent = if (e.username.isEmpty()) null else ({ Text(e.username) }),
             leadingContent = { Monogram(e.host) },
-            trailingContent = if (inDecoy) ({ DecoyLabel() }) else null,
+            trailingContent = if (inDecoy || shared == true) ({
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (shared == true) SharedLabel()
+                    if (inDecoy) DecoyLabel()
+                }
+            }) else null,
             modifier = Modifier
                 .combinedClickable(onClick = onClick, onLongClick = { menu = true }, onLongClickLabel = action)
                 .padding(horizontal = 4.dp),
         )
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text(action) }, onClick = { menu = false; onToggle(!inDecoy) })
+            if (shared != null) {
+                DropdownMenuItem(text = { Text(if (shared) "Stop sharing" else "Share") }, enabled = !shareAll,
+                    onClick = { menu = false; onShare(!shared) })
+            }
         }
     }
 }
@@ -1185,7 +1403,8 @@ private fun LinkStatus(linkedTo: String?, syncedAtMs: Long) {
 
 /** [inDecoy]: the "Show in decoy" switch; null only when the entry is gone. */
 @Composable
-private fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: Actions) {
+private fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: Actions,
+                        shared: Boolean? = null, shareAll: Boolean = false) {
     var confirm by remember { mutableStateOf(confirmOpen) }
     Scaffold(
         topBar = {
@@ -1242,6 +1461,17 @@ private fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: A
                         trailingContent = { Switch(checked = inDecoy, onCheckedChange = null) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.selectable(selected = inDecoy, role = Role.Switch) { a.setInDecoy(e.id, !inDecoy) },
+                    )
+                }
+            }
+            if (shared != null) {
+                // Disabled while "Share all logins" is on.
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    ListItem(
+                        headlineContent = { Text("Shared") },
+                        trailingContent = { Switch(checked = shared, onCheckedChange = null, enabled = !shareAll) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.selectable(selected = shared, enabled = !shareAll, role = Role.Switch) { a.setShared(e.id, !shared) },
                     )
                 }
             }
@@ -1490,7 +1720,9 @@ private fun PdfPage(pdf: FilePreview.Pdf, page: Int, widthPx: Int) {
 // ----------------------------------------------------------------- pending
 
 @Composable
-private fun PendingList(pending: List<PendingSave>, a: Actions) {
+private fun PendingList(pending: List<PendingSave>, entries: List<Entry>, a: Actions) {
+    // Nothing left to review: back to the list.
+    LaunchedEffect(pending.isEmpty()) { if (pending.isEmpty()) a.back() }
     Scaffold(topBar = { TopAppBar(title = { Text(pendingTitle(pending.size)) }, navigationIcon = { BackArrow(a) }) }) { padding ->
         if (pending.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { Hint("None") }
@@ -1502,11 +1734,12 @@ private fun PendingList(pending: List<PendingSave>, a: Actions) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(pending, key = { it.record }) { p ->
-                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                // Resolved rows slide away; the rest close the gap.
+                Card(Modifier.fillMaxWidth().animateItem(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                     Column(Modifier.padding(16.dp)) {
                         Text(p.host.ifEmpty { dash }, style = MaterialTheme.typography.titleMedium)
-                        if (p.username.isNotEmpty()) {
-                            Text(p.username, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        pendingChanges(p, entries.firstOrNull { it.id == updateTarget(p.matches) }).forEach { line ->
+                            Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
                         }
                         Spacer(Modifier.height(12.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1524,7 +1757,54 @@ private fun PendingList(pending: List<PendingSave>, a: Actions) {
     }
 }
 
+/** What a held save shows: for a locked Edit, what it changes in the login it matches. */
+private fun pendingChanges(p: PendingSave, current: Entry?): List<String> {
+    if (current == null || p.editOf == null) return listOfNotNull(p.username.ifEmpty { null })
+    val lines = mutableListOf(if (current.username == p.username) p.username else "${current.username} → ${p.username}")
+    if (current.password != p.password) lines += "New password"
+    if (current.notes != p.notes) lines += if (p.notes.isEmpty()) "Notes removed" else "Notes: ${p.notes}"
+    return lines.filter { it.isNotEmpty() }
+}
+
 // ---------------------------------------------------------------- settings
+
+/**
+ * Browsers and apps: says whether Vulti is the autofill service and opens
+ * Android's picker for it (the same row as the Mac's Safari row).
+ */
+@Composable
+private fun AutofillRow() {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(autofillIsVulti(context)) }
+    // Back from the picker: read it again.
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) on = autofillIsVulti(context)
+        }
+        owner.lifecycle.addObserver(o)
+        onDispose { owner.lifecycle.removeObserver(o) }
+    }
+    ListItem(
+        headlineContent = { Text("Browsers and apps") },
+        supportingContent = {
+            Text(if (on) "On. In Chrome or Brave, also choose Autofill using another service."
+                 else "Tap to choose Vulti as the autofill service.")
+        },
+        trailingContent = { HelpButton(HelpTopic.Autofill) },
+        modifier = Modifier.clickable {
+            val intent = android.content.Intent(android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
+                android.net.Uri.parse("package:${context.packageName}"))
+            // Already the service: the picker refuses, so open the general page.
+            try { context.startActivity(intent) } catch (e: android.content.ActivityNotFoundException) {
+                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS))
+            }
+        }.padding(horizontal = 8.dp),
+    )
+}
+
+private fun autofillIsVulti(context: android.content.Context): Boolean =
+    context.getSystemService(android.view.autofill.AutofillManager::class.java)?.hasEnabledAutofillServices() == true
 
 @Composable
 private fun SettingsScreen(state: UiState, a: Actions) {
@@ -1541,19 +1821,30 @@ private fun SettingsScreen(state: UiState, a: Actions) {
                 )
             }
             SectionHeader("AutoFill")
-            ListItem(
-                headlineContent = { Text("Fill in Chrome and apps") },
-                supportingContent = { Text("Choose Vulti as the autofill service in Settings.") },
-                trailingContent = { HelpButton(HelpTopic.Autofill) },
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
+            AutofillRow()
+            SharingSection(state, a)
             SectionHeader("This vault")
             ListItem(
                 headlineContent = { Text("Name") },
                 trailingContent = { Text(state.vaultName ?: "", style = MaterialTheme.typography.bodyLarge) },
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
-            ListItem(headlineContent = { Text("Device ${state.deviceId ?: "?"} of 3") }, modifier = Modifier.padding(horizontal = 8.dp))
+            // Each device, and when it last synced (recorded in the vault).
+            state.devices.forEach { d ->
+                ListItem(
+                    headlineContent = { Text(d.name) },
+                    trailingContent = {
+                        Text(when {
+                            d.isThis -> "This device"
+                            d.syncedAtMs == null -> "Not synced yet"
+                            else -> "Synced " + android.text.format.DateUtils.getRelativeTimeSpanString(
+                                d.syncedAtMs, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)
+                                .toString().replaceFirstChar { it.lowercase() }
+                        }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+            }
             ListItem(
                 headlineContent = { Text("Key storage") },
                 trailingContent = { Text(state.keyStorage ?: "", style = MaterialTheme.typography.bodyLarge) },
@@ -1577,6 +1868,48 @@ private fun SettingsScreen(state: UiState, a: Actions) {
         }
     }
     if (deleting) DeleteVaultDialog(onDismiss = { deleting = false }, onDelete = { deleting = false; a.deleteVault() })
+}
+
+/** Settings, Sharing (APP-UI.md "Sharing"): the same in the decoy vault, on what the decoy holds. */
+@Composable
+private fun SharingSection(state: UiState, a: Actions) {
+    var removing by remember { mutableStateOf(if (state.openDialog == "remove-member") state.members.firstOrNull() else null) }
+    SectionHeader("Sharing")
+    ListItem(
+        headlineContent = { Text("Share all logins") },
+        trailingContent = { Switch(checked = state.shareAll, onCheckedChange = null) },
+        modifier = Modifier.selectable(selected = state.shareAll, role = Role.Switch) { a.setShareAll(!state.shareAll) }.padding(horizontal = 8.dp),
+    )
+    if (state.members.isNotEmpty()) {
+        Text("Shared with", Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp),
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        state.members.forEach { m ->
+            ListItem(
+                headlineContent = { Text(m.name) },
+                supportingContent = { Text(if (m.kind == "mac") "Mac account" else "Phone") },
+                trailingContent = { TextButton(onClick = { removing = m }) { Text("Remove") } },
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+        }
+    }
+    ListItem(
+        headlineContent = { Text("Share with a phone") },
+        leadingContent = { Icon(Icons.QrScan, contentDescription = null) },
+        modifier = Modifier.clickable { a.startShare() }.padding(horizontal = 8.dp),
+    )
+    Hint("They can look up and add. They can't unlock or see anything else.", Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
+    removing?.let { m ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Stop sharing with ${m.name}?") },
+            text = { Text("They keep what they already have. Change those passwords if it matters.") },
+            confirmButton = {
+                TextButton(onClick = { removing = null; a.removeMember(m.id) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        )
+    }
 }
 
 @Composable
@@ -1691,4 +2024,41 @@ private fun codeLooksLike(e: Entry, t: Totp): Boolean {
     val name = squash(e.host.substringBefore('.'))
     if (issuer.isNotEmpty() && name.isNotEmpty() && (name in issuer || issuer in name)) return true
     return issuer.isEmpty() && t.account.isNotEmpty() && e.username.equals(t.account, ignoreCase = true)
+}
+
+/// Generate password, under the password field: a button, then (once used)
+/// the number of words, Numbers and Special character. The options are kept
+/// between forms, since a site's rules tend to repeat.
+@Composable
+private fun PasswordGenerator(key: Screen, onPassword: (String) -> Unit) {
+    val prefs = LocalContext.current.getSharedPreferences("generator", android.content.Context.MODE_PRIVATE)
+    var used by rememberSaveable(key) { mutableStateOf(false) }
+    var words by remember { mutableStateOf(prefs.getInt("words", 4).coerceIn(3, 8)) }
+    var digits by remember { mutableStateOf(prefs.getBoolean("digits", true)) }
+    var special by remember { mutableStateOf(prefs.getBoolean("special", true)) }
+    val style = PasswordStyle(words.toUByte(), digits, special)
+    fun make(s: PasswordStyle = style) {
+        runCatching { generatePassword(s) }.onSuccess { onPassword(it); used = true }
+        prefs.edit().putInt("words", s.words.toInt()).putBoolean("digits", s.digits).putBoolean("special", s.special).apply()
+    }
+    TextButton(onClick = { make() }) { Text(if (used) "Generate another" else "Generate password") }
+    if (!used) return
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text("$words words", modifier = Modifier.weight(1f))
+        TextButton(onClick = { if (words > 3) { words--; make(PasswordStyle(words.toUByte(), digits, special)) } }, enabled = words > 3) { Text("−") }
+        TextButton(onClick = { if (words < 8) { words++; make(PasswordStyle(words.toUByte(), digits, special)) } }, enabled = words < 8) { Text("+") }
+    }
+    for ((label, on, set) in listOf<Triple<String, Boolean, (Boolean) -> Unit>>(
+        Triple("Numbers", digits) { digits = it; make(PasswordStyle(words.toUByte(), it, special)) },
+        Triple("Special character", special) { special = it; make(PasswordStyle(words.toUByte(), digits, it)) },
+    )) {
+        ListItem(
+            headlineContent = { Text(label) },
+            trailingContent = { Switch(checked = on, onCheckedChange = null) },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)).selectable(selected = on, role = Role.Switch) { set(!on) },
+        )
+    }
+    Text("Strength: about ${passwordBits(style)} bits. Turn off what a site does not allow; add a word to make up for it.",
+         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

@@ -89,6 +89,12 @@ pub struct PendingSave {
     pub host: String,
     pub username: String,
     pub password: String,
+    /// The proposed notes. Only an edit (`edit_of`) changes notes.
+    pub notes: String,
+    /// Set when this is a locked Edit: the login's username before it, so
+    /// an Update also sets the username and notes. `None` for a locked Add,
+    /// whose Update changes only the password.
+    pub edit_of: Option<String>,
     /// When the saving device says it was saved (not trusted for ordering).
     pub saved_at: u64,
     /// Ids of the existing entries for the same site and username.
@@ -98,7 +104,8 @@ pub struct PendingSave {
 /// What to do with a [`PendingSave`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Resolution {
-    /// Set the password of this existing entry to the saved one.
+    /// Set the password of this existing entry to the saved one; for an
+    /// edit, its username and notes too.
     Update { entry_id: String },
     /// Keep it as a separate new entry.
     AddAsNew,
@@ -233,6 +240,12 @@ fn login_key(entry: &Entry) -> Option<(String, String)> {
     normalize_host(&entry.host).ok().map(|host| (host, entry.username.clone()))
 }
 
+/// The login a proposal is for: an edit names the username it had.
+fn proposal_key(entry: &Entry) -> Option<(String, String)> {
+    let username = entry.edit_of.clone().unwrap_or_else(|| entry.username.clone());
+    normalize_host(&entry.host).ok().map(|host| (host, username))
+}
+
 /// The entry id given to a locked save when it is accepted. Derived from the
 /// proposal's record id, so two devices accepting the same proposal create
 /// the same entry, and so a locked device cannot choose an id that collides
@@ -240,6 +253,13 @@ fn login_key(entry: &Entry) -> Option<(String, String)> {
 fn accepted_id(record: &str) -> String {
     let d = Sha256::new().chain_update(b"vulti/accepted/v1").chain_update(record.as_bytes()).finalize();
     hex::encode(&d[..16])
+}
+
+/// The id the entry will have if this locked save (a sealed proposal) is
+/// accepted as a new entry by [`UnlockedVault::reconcile`] or kept with
+/// [`Resolution::AddAsNew`].
+pub fn accepted_entry_id(sealed: &[u8]) -> String {
+    accepted_id(&record_id(sealed))
 }
 
 struct Scan {
@@ -330,7 +350,7 @@ impl UnlockedVault {
         // for a website can't match anything and each stand alone.
         let mut groups: BTreeMap<(String, String), Vec<Version>> = BTreeMap::new();
         for (i, p) in proposals.into_iter().enumerate() {
-            let key = login_key(&p.entry).unwrap_or_else(|| (format!("\u{0}{i}"), String::new()));
+            let key = proposal_key(&p.entry).unwrap_or_else(|| (format!("\u{0}{i}"), String::new()));
             groups.entry(key).or_default().push(p);
         }
         for (key, mut group) in groups {
@@ -340,10 +360,12 @@ impl UnlockedVault {
                 // New login: accept the newest proposal, drop the rest.
                 group.sort_by(|a, b| a.rank().cmp(&b.rank()));
                 let chosen = group.last().expect("group is never empty");
+                // An edit whose login is gone is kept as a new login.
                 let entry = Entry {
                     id: accepted_id(&chosen.record),
                     created_at: now,
                     updated_at: now,
+                    edit_of: None,
                     ..chosen.entry.clone()
                 };
                 self.write(vault, log, &entry, rng)?;
@@ -354,14 +376,22 @@ impl UnlockedVault {
             }
             let ids: Vec<String> = matches.iter().map(|e| e.id.clone()).collect();
             for p in group {
-                if matches.iter().any(|e| e.password == p.entry.password) {
-                    drop.push(p.record); // already the stored password
+                // Nothing to change: already the stored password (and, for an
+                // edit, username and notes).
+                let same = |e: &&Entry| {
+                    e.password == p.entry.password
+                        && (p.entry.edit_of.is_none() || (e.username == p.entry.username && e.notes == p.entry.notes))
+                };
+                if matches.iter().any(same) {
+                    drop.push(p.record);
                 } else {
                     out.pending.push(PendingSave {
                         record: p.record,
                         host: p.entry.host,
                         username: p.entry.username,
                         password: p.entry.password,
+                        notes: p.entry.notes,
+                        edit_of: p.entry.edit_of,
                         saved_at: p.entry.updated_at,
                         matches: ids.clone(),
                     });
@@ -405,7 +435,13 @@ impl UnlockedVault {
         match resolution {
             Resolution::Reject => {}
             Resolution::AddAsNew => {
-                let entry = Entry { id: accepted_id(record), created_at: now, updated_at: now, ..proposal.entry.clone() };
+                let entry = Entry {
+                    id: accepted_id(record),
+                    created_at: now,
+                    updated_at: now,
+                    edit_of: None,
+                    ..proposal.entry.clone()
+                };
                 self.write(vault, log, &entry, rng)?;
             }
             Resolution::Update { entry_id } => {
@@ -415,10 +451,14 @@ impl UnlockedVault {
                     .map(|v| &v.entry)
                     .filter(|e| !e.deleted)
                     .ok_or(Error::NoSuchRecord)?;
-                // Only the password changes. The entry keeps its id, host,
-                // notes and quick-tier setting.
+                // The password changes; for an edit, the username and notes
+                // too. The entry keeps its id, host, code and quick-tier
+                // setting.
+                let edit = proposal.entry.edit_of.is_some();
                 let entry = Entry {
                     password: proposal.entry.password.clone(),
+                    username: if edit { proposal.entry.username.clone() } else { current.username.clone() },
+                    notes: if edit { proposal.entry.notes.clone() } else { current.notes.clone() },
                     updated_at: now.max(current.updated_at + 1),
                     ..current.clone()
                 };

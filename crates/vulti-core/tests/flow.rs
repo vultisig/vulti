@@ -38,6 +38,7 @@ fn entry(host: &str) -> Entry {
         deleted: false,
         file: None,
         totp: None,
+        edit_of: None,
     }
 }
 
@@ -200,11 +201,16 @@ fn key_share_round_trips_through_storage() {
 }
 
 fn found(site: &str, u: &str, p: &str) -> vulti_core::quick::Found {
-    vulti_core::quick::Found { site: site.into(), username: u.into(), password: p.into(), totp: None, file: None }
+    vulti_core::quick::Found { site: site.into(), username: u.into(), password: p.into(), totp: None, file: None, notes: String::new() }
+}
+
+/// A Get result for a login built by `rebuild` from `entry()`, which has notes.
+fn noted(site: &str, u: &str, p: &str) -> vulti_core::quick::Found {
+    vulti_core::quick::Found { notes: "recovery: 1234".into(), ..found(site, u, p) }
 }
 
 fn cred(u: &str, p: &str) -> Credential {
-    Credential { username: u.into(), password: p.into(), totp: None }
+    Credential { username: u.into(), password: p.into(), totp: None, notes: String::new() }
 }
 
 #[test]
@@ -309,10 +315,10 @@ fn find_matches_a_bare_site_name_across_domains() {
     let before = device.1.get();
     let hits = store.find(&device, " Google ").unwrap();
     assert_eq!(device.1.get(), before + 1, "one approval");
-    assert_eq!(hits, vec![found("google.com", "alice", "pw-com"), found("google.de", "alice", "pw-de")]);
+    assert_eq!(hits, vec![noted("google.com", "alice", "pw-com"), noted("google.de", "alice", "pw-de")]);
     // With a dot it is an exact host lookup.
-    assert_eq!(store.find(&device, "google.de").unwrap(), vec![found("google.de", "alice", "pw-de")]);
-    assert_eq!(store.find(&device, "192.168.1.10").unwrap(), vec![found("192.168.1.10", "admin", "pw-ip")]);
+    assert_eq!(store.find(&device, "google.de").unwrap(), vec![noted("google.de", "alice", "pw-de")]);
+    assert_eq!(store.find(&device, "192.168.1.10").unwrap(), vec![noted("192.168.1.10", "admin", "pw-ip")]);
     assert_eq!(store.find(&device, "goog").unwrap(), vec![]);
     assert_eq!(store.find(&device, "nothing").unwrap(), vec![]);
     // The exact lookup browsers use never falls back to a name.
@@ -321,8 +327,8 @@ fn find_matches_a_bare_site_name_across_domains() {
     // A locked save shows up under the name at once, keyed by site and user.
     store.upsert(&device, "google.de", cred("alice", "pw-de2"), &mut OsRng).unwrap();
     store.upsert(&device, "github.io", cred("bob", "pw-io"), &mut OsRng).unwrap();
-    assert_eq!(store.find(&device, "google").unwrap(), vec![found("google.com", "alice", "pw-com"), found("google.de", "alice", "pw-de2")]);
-    assert_eq!(store.find(&device, "github").unwrap(), vec![found("github.com", "bob", "pw-gh"), found("github.io", "bob", "pw-io")]);
+    assert_eq!(store.find(&device, "google").unwrap(), vec![noted("google.com", "alice", "pw-com"), noted("google.de", "alice", "pw-de2")]);
+    assert_eq!(store.find(&device, "github").unwrap(), vec![noted("github.com", "bob", "pw-gh"), found("github.io", "bob", "pw-io")]);
 }
 
 #[test]
@@ -354,6 +360,7 @@ fn get_finds_files_by_label_but_autofill_does_not() {
         password: String::new(),
         totp: None,
         file: Some(name.into()),
+        notes: String::new(),
     };
 
     let before = device.1.get();
@@ -363,18 +370,35 @@ fn get_finds_files_by_label_but_autofill_does_not() {
     // A file and a login with the same name come back together.
     assert_eq!(
         store.find_with_files(&device, "github").unwrap(),
-        vec![found("github.com", "bob", "pw-gh"), as_file("GitHub", "keys.txt")]
+        vec![noted("github.com", "bob", "pw-gh"), as_file("GitHub", "keys.txt")]
     );
     assert_eq!(store.find_with_files(&device, "gone").unwrap(), vec![]);
     // Autofill's lookups never see files.
-    assert_eq!(store.find(&device, "github").unwrap(), vec![found("github.com", "bob", "pw-gh")]);
+    assert_eq!(store.find(&device, "github").unwrap(), vec![noted("github.com", "bob", "pw-gh")]);
     assert_eq!(store.find(&device, "slamdamm").unwrap(), vec![]);
     // A locked save keeps the file in the shared name slot.
     store.upsert(&device, "github.io", cred("bob", "pw-io"), &mut OsRng).unwrap();
     assert_eq!(
         store.find_with_files(&device, "github").unwrap(),
-        vec![found("github.com", "bob", "pw-gh"), as_file("GitHub", "keys.txt"), found("github.io", "bob", "pw-io")]
+        vec![noted("github.com", "bob", "pw-gh"), as_file("GitHub", "keys.txt"), found("github.io", "bob", "pw-io")]
     );
+}
+
+#[test]
+fn a_locked_edit_renames_in_both_slots_and_sets_notes() {
+    let device = Counting(SoftwareDeviceKey::generate(&mut OsRng), Default::default());
+    let entries = vec![Entry { id: "1".into(), username: "alice".into(), password: "pw".into(), ..entry("bank.com") }];
+    let mut store = QuickStore::rebuild(&device, &entries, 0, &mut OsRng).unwrap();
+    let before = device.1.get();
+    let edited = Credential { username: "alice.b".into(), password: "pw2".into(), totp: None, notes: "new notes".into() };
+    store.upsert_edit(&device, "bank.com", "alice", edited.clone(), &mut OsRng).unwrap();
+    assert_eq!(device.1.get(), before + 2, "host slot and name slot");
+    assert_eq!(store.get(&device, "bank.com").unwrap(), Some(vec![edited]));
+    let want = vulti_core::quick::Found { notes: "new notes".into(), ..found("bank.com", "alice.b", "pw2") };
+    assert_eq!(store.find(&device, "bank").unwrap(), vec![want]);
+    // A plain upsert keeps the notes.
+    store.upsert(&device, "bank.com", cred("alice.b", "pw3"), &mut OsRng).unwrap();
+    assert_eq!(store.find(&device, "bank").unwrap()[0].notes, "new notes");
 }
 
 #[test]

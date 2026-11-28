@@ -51,7 +51,8 @@ final class UnlockedDevice: @unchecked Sendable {
     /// the unlock approval, if this device asked for one.
     static func start(stored: StoredVault, unlocked: UnlockedVault, store: VaultStore?,
                       outcome: UnlockOutcome?, quick: QuickTier?, grant: AuthGrant?,
-                      linkTiming: Link.Timing = Link.Timing(),
+                      ownName: String? = nil,
+                      linkTiming: Link.Timing = Link.Timing(), sharing: ShareContext? = nil,
                       onState: @escaping @Sendable (State) -> Void) async throws -> UnlockedDevice {
         let session = try VaultSession.open(stored: stored, unlocked: unlocked, store: store,
                                             reconcileNow: outcome == nil)
@@ -59,6 +60,9 @@ final class UnlockedDevice: @unchecked Sendable {
                                     missing: await session.missing, quick: quick, grant: SessionGrant(grant))
         device.onState = onState
         device.store = store
+        device.own = ownName.map { (stored.deviceId, $0) }
+        // Mac: packages for other accounts follow every change.
+        await session.setSharing(sharing)
         device.firstContents = outcome == nil
         await session.setOnContents { [weak device] c, missing in device?.contentsChanged(c, missing) }
         if let outcome {
@@ -69,7 +73,10 @@ final class UnlockedDevice: @unchecked Sendable {
                 device.link = link
                 device._state.linkedTo = outcome.peerName
             }
-            link.start(synced: { [weak device] at in device?.update { $0.lastSync = at } },
+            link.start(synced: { [weak device] at in
+                device?.update { $0.lastSync = at }
+                device?.noteSynced(at)
+            },
                        end: { [weak device] why in
                 device?.update { $0.linkedTo = nil; $0.linkEnd = why }
                 Task.detached { try? await session.reconcileIfNeeded() }
@@ -151,10 +158,39 @@ final class UnlockedDevice: @unchecked Sendable {
     /// one at a time.
     private func keepDecoy() {
         let session = self.session
-        Task.detached { await session.keepDecoy() }
+        Task.detached {
+            await session.keepDecoy()
+            await session.keepShares()
+        }
     }
 
     func setDecoy(_ id: String, _ on: Bool) async throws { try await session.setDecoy(id, on) }
+
+    /// This device's id and name, for its record of when it last synced.
+    private var own: (UInt8, String)?
+
+    /// Writes this device's record (name, last sync) into the vault, so the
+    /// other devices see it. At most every 5 minutes: the write is itself a
+    /// change the link syncs, and must not keep it busy.
+    private func noteSynced(_ at: Date) {
+        guard let own else { return }
+        let (me, name) = own
+        let now = UInt64(at.timeIntervalSince1970)
+        let old = lock.withLock { _state.contents.devices.first { $0.id == me } }
+        if let old, old.name == name, now < old.syncedAt + 300 { return }
+        let seen = DeviceSeen(id: me, name: name, syncedAt: max(now, (old?.syncedAt ?? 0) + 1))
+        Task { try? await session.save(deviceEntry(seen: seen)) }
+    }
+
+    // MARK: sharing
+
+    func setShared(_ id: String, _ on: Bool) async throws { try await session.setShared(id, on) }
+    func setShareAll(_ on: Bool) async throws { try await session.setShareAll(on) }
+    @discardableResult func addMember(_ m: SharedMember) async throws -> SharedMember { try await session.addMember(m) }
+    func removeMember(_ id: String) async throws { try await session.removeMember(id) }
+    func takeIn(_ saves: [Data]) async throws { try await session.takeIn(saves) }
+    /// Mac: the shared inbox, when the app comes to the front.
+    @discardableResult func takeInFolder() async throws -> Int { try await session.takeInFolder() }
 
     private func update(_ f: (inout State) -> Void) {
         lock.withLock { f(&_state) }

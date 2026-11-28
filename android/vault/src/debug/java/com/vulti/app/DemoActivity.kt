@@ -44,6 +44,7 @@ import uniffi.vulti_ffi.FileRef
 import uniffi.vulti_ffi.FoundLogin
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
+import uniffi.vulti_ffi.SharedMember
 import uniffi.vulti_ffi.Totp
 
 class DemoActivity : ComponentActivity(), Detached {
@@ -96,6 +97,7 @@ class DemoActivity : ComponentActivity(), Detached {
         when (val s = state.screen) {
             is Screen.Preview -> { stack.addLast(Screen.VaultList); stack.addLast(Screen.Detail(s.id)) }
             is Screen.Detail, is Screen.Edit, is Screen.AddFile, Screen.Pending, Screen.SettingsPage -> stack.addLast(Screen.VaultList)
+            is Screen.ShareCode, is Screen.ShareAsk -> { stack.addLast(Screen.VaultList); stack.addLast(Screen.SettingsPage) }
             is Screen.AddLocked -> stack.addLast(Screen.Home())
             else -> {}
         }
@@ -131,11 +133,12 @@ class DemoActivity : ComponentActivity(), Detached {
         override fun openAddLocked(site: String) { stack.clear(); stack.addLast(Screen.Home()); show(Screen.AddLocked(site)) }
         override fun editLocked(login: FoundLogin) {
             stack.clear(); stack.addLast(Screen.Home())
-            show(Screen.AddLocked(login.site, login.username, login.password, edit = true, totp = login.totp))
+            show(Screen.AddLocked(login.site, login.username, login.password, edit = true, totp = login.totp, notes = login.notes))
         }
-        override fun saveLocked(site: String, username: String, password: String, error: (String) -> Unit) {
+        override fun saveLocked(site: String, username: String, password: String, notes: String, error: (String) -> Unit) {
             if (!site.contains('.')) return error("Not a site")
-            stack.clear(); show(Screen.Home(note = "Saved. Joins the vault at next unlock."))
+            val from = state.sharedBy
+            stack.clear(); show(Screen.Home(note = if (from != null) "Saved. Scan $from's code to send it." else "Saved. Joins the vault at next unlock."))
         }
         override fun openDetail(id: String) = push(Screen.Detail(id))
         override fun openEdit(id: String?) = push(Screen.Edit(id))
@@ -177,7 +180,21 @@ class DemoActivity : ComponentActivity(), Detached {
         override fun setQuery(q: String) { state = state.copy(query = q) }
         override fun setSort(s: Sort) { state = state.copy(sort = s) }
         override fun setKind(k: Kind) { state = state.copy(kind = k) }
-        override fun setDecoyOnly(on: Boolean) { state = state.copy(decoyOnly = on) }
+        override fun setDecoyOnly(on: Boolean) { state = state.copy(decoyOnly = on, sharedOnly = if (on) false else state.sharedOnly) }
+        override fun setSharedOnly(on: Boolean) { state = state.copy(sharedOnly = on, decoyOnly = if (on) false else state.decoyOnly) }
+        override fun setShared(id: String, on: Boolean) {
+            state = state.copy(sharedIds = if (on) state.sharedIds + id else state.sharedIds - id, openDialog = null)
+        }
+        override fun setShareAll(on: Boolean) {
+            state = state.copy(shareAll = on, sharedIds = if (on) state.entries.filter { it.file == null }.map { it.id }.toSet() else DEMO_SHARED)
+        }
+        override fun removeMember(id: String) { state = state.copy(members = state.members.filter { it.id != id }, openDialog = null) }
+        override fun startShare() = push(Screen.ShareCode(DEMO_SHARE_QR))
+        override fun answerShare(share: Boolean) {
+            stack.clear(); stack.addLast(Screen.VaultList)
+            show(if (share) Screen.Result(true, "Shared with Pat's Pixel") else Screen.SettingsPage)
+        }
+        override fun leave() { stack.clear(); state = demoState("home-novault") }
         override fun setInDecoy(id: String, on: Boolean) {
             state = state.copy(decoyIds = if (on) state.decoyIds + id else state.decoyIds - id, openDialog = null)
         }
@@ -189,6 +206,16 @@ class DemoActivity : ComponentActivity(), Detached {
     companion object {
         /** Looks like a real code; unlocks nothing. */
         private const val DEMO_QR = "VULTI1:demo-not-a-real-code-0123456789abcdef0123456789abcdef0123456789abcdef"
+        /** A share QR carries no vault name; this one reaches nothing either. */
+        private const val DEMO_SHARE_QR = "demo-not-a-real-share-offer-0123456789abcdef0123456789abcdef"
+
+        /** The logins shared in the demo: one also in the decoy. */
+        private val DEMO_SHARED = setOf("e3", "e5", "e12")
+
+        fun fakeMembers(): List<SharedMember> = listOf(
+            SharedMember("m1", "Pat's Pixel", "phone", ByteArray(65), ByteArray(65), 0u, at(30)),
+            SharedMember("m2", "Alex", "mac", ByteArray(65), ByteArray(0), 502u, at(10)),
+        )
 
         private fun at(daysAgo: Int): ULong = (System.currentTimeMillis() / 1000 - daysAgo * 86_400L).toULong()
 
@@ -258,8 +285,8 @@ class DemoActivity : ComponentActivity(), Detached {
         }
 
         fun fakePending(): List<PendingSave> = listOf(
-            PendingSave("p1", "github.com", "sam.rivera", "new-github-pass", at(1), listOf("e1")),
-            PendingSave("p2", "shop.example.com", "sam.rivera@example.com", "shop-pass-1", at(1), emptyList()),
+            PendingSave("p1", "github.com", "sam.rivera", "new-github-pass", notes = "", savedAt = at(1), matches = listOf("e1"), editOf = null),
+            PendingSave("p2", "shop.example.com", "sam.rivera@example.com", "shop-pass-1", notes = "", savedAt = at(1), matches = emptyList(), editOf = null),
         )
 
         fun unlocked(): UiState = UiState(
@@ -267,6 +294,7 @@ class DemoActivity : ComponentActivity(), Detached {
             linkedTo = "Sam's MacBook Air", syncedAtMs = System.currentTimeMillis() - 4 * 60_000,
             hasMain = true, vaultName = "main", deviceId = 2, keyStorage = "StrongBox",
             decoyIds = setOf("e4", "e12"),
+            sharedIds = DEMO_SHARED, members = fakeMembers(),
         )
 
         fun demoState(name: String): UiState {
@@ -356,6 +384,29 @@ class DemoActivity : ComponentActivity(), Detached {
                 "preview-image" -> previewScreen("f3").copy(held = heldFiles + blob(3))
                 "preview-text" -> previewScreen("f2")
                 "preview-pdf" -> previewScreen("f1")
+                // Sharing (APP-UI.md "Sharing"). The owner:
+                "list-shared" -> u.copy(sharedOnly = true)
+                "list-shared-none" -> u.copy(sharedOnly = true, sharedIds = emptySet())
+                "list-shared-all" -> u.copy(sharedOnly = true, shareAll = true, sharedIds = fakeEntries().map { it.id }.toSet())
+                "detail-shared" -> u.copy(screen = Screen.Detail("e12"))
+                "detail-shared-all" -> u.copy(screen = Screen.Detail("e1"), shareAll = true, sharedIds = fakeEntries().map { it.id }.toSet())
+                "settings-sharing" -> u.copy(screen = Screen.SettingsPage)
+                "settings-sharing-none" -> u.copy(screen = Screen.SettingsPage, members = emptyList(), sharedIds = emptySet())
+                "settings-remove-member" -> u.copy(screen = Screen.SettingsPage, openDialog = "remove-member")
+                "share-code" -> u.copy(screen = Screen.ShareCode(DEMO_SHARE_QR))
+                "share-code-nowifi" -> u.copy(screen = Screen.ShareCode(DEMO_SHARE_QR), onWifi = false)
+                "share-ask" -> u.copy(screen = Screen.ShareAsk("Pat's Pixel"))
+                "shared-with" -> u.copy(screen = Screen.Result(true, "Shared with Pat's Pixel"))
+                // The other person's phone:
+                "share-finding" -> UiState(Screen.Busy("Finding Sam's Pixel"))
+                "shared-by" -> UiState(Screen.Result(true, "Shared by Sam's Pixel"))
+                "shared-updated" -> UiState(Screen.Result(true, "Updated"))
+                "share-own-vault" -> home.copy(screen = Screen.Result(false, "This phone has its own vault"))
+                "share-denied" -> UiState(Screen.Result(false, "Not shared"))
+                "share-removed" -> UiState(Screen.Result(false, "No longer shared"))
+                "home-member" -> home.copy(sharedBy = "Sam's Pixel")
+                "home-member-saved" -> home.copy(screen = Screen.Home(note = "Saved. Scan Sam's Pixel's code to send it."), sharedBy = "Sam's Pixel")
+                "home-member-leave" -> home.copy(sharedBy = "Sam's Pixel", openDialog = "leave")
                 else -> u
             }
         }

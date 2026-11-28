@@ -5,6 +5,7 @@
 //   main.vault    the main vault's public Vault.toBytes() (absent: no main vault)
 //   quick.bin     the main vault's quick store (opaque ciphertext)
 //   inbox/<id>    locked saves for the main vault, until its next unlock
+//   member.json   a member's membership (APP-PROTOCOL.md "Sharing"; absent: not a member)
 //   blobs/<id>    encrypted files of every vault, by blob id (APP-PROTOCOL.md "Files")
 //
 // No file lists the vaults and no name or tag is written anywhere else. What
@@ -33,6 +34,7 @@ class FileStore(context: Context) : DeviceStore {
     private val mainFile = File(dir, "main.vault")
     private val quickFile = File(dir, "quick.bin")
     private val inboxDir = File(dir, "inbox")
+    private val memberFile = File(dir, "member.json")
     private val blobsDir = File(dir, "blobs")
 
     // The single vault of earlier versions; state.json was its commit marker.
@@ -125,6 +127,12 @@ class FileStore(context: Context) : DeviceStore {
         put(quickFile, bytes)
         levelLocked()
     }
+
+    @Synchronized
+    override fun loadMembership(): ByteArray? = memberFile.takeIf { it.isFile }?.readBytes()
+
+    @Synchronized
+    override fun saveMembership(bytes: ByteArray?) = put(memberFile, bytes)
 
     @Synchronized
     override fun inbox(): Map<String, ByteArray> =

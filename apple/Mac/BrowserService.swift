@@ -1,5 +1,5 @@
-// Open in app (Mac + Chrome): installs Chrome's native-messaging manifest
-// for the Vulti extension and serves the bundled helper's socket.
+// Open in app (Mac + Chrome or Brave): installs the browsers' native-messaging
+// manifest for the Vulti extension and serves the bundled helper's socket.
 import AppKit
 import Foundation
 
@@ -41,10 +41,18 @@ final class BrowserService {
         bridge = nil
     }
 
-    /// ~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.vulti.host.json
+    /// Where each supported browser looks for native-messaging hosts, under
+    /// ~/Library/Application Support. Chrome's is always written; another
+    /// browser's only when that browser has a profile folder here.
+    private static let browsers: [(folder: String, always: Bool)] = [
+        ("Google/Chrome", true),
+        ("BraveSoftware/Brave-Browser", false),
+    ]
+
+    /// <browser>/NativeMessagingHosts/com.vulti.host.json for each browser.
     private func installChromeManifest() {
-        let dir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Google/Chrome/NativeMessagingHosts", isDirectory: true)
+        let fm = FileManager.default
+        let support = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
         let manifest: [String: Any] = [
             "name": Self.hostName,
             "description": "Vulti",
@@ -52,13 +60,18 @@ final class BrowserService {
             "type": "stdio",
             "allowed_origins": ["chrome-extension://\(Self.extensionId)/"],
         ]
-        do {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-            let url = dir.appendingPathComponent("\(Self.hostName).json")
-            if (try? Data(contentsOf: url)) != data { try data.write(to: url, options: .atomic) }
-        } catch {
-            Log.net("browser: could not install the Chrome manifest: \(error.localizedDescription)")
+        for browser in Self.browsers {
+            let home = support.appendingPathComponent(browser.folder, isDirectory: true)
+            guard browser.always || fm.fileExists(atPath: home.path) else { continue }
+            let dir = home.appendingPathComponent("NativeMessagingHosts", isDirectory: true)
+            do {
+                try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+                let url = dir.appendingPathComponent("\(Self.hostName).json")
+                if (try? Data(contentsOf: url)) != data { try data.write(to: url, options: .atomic) }
+            } catch {
+                Log.net("browser: could not install the manifest for \(browser.folder): \(error.localizedDescription)")
+            }
         }
     }
 }

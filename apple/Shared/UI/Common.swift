@@ -319,10 +319,26 @@ struct SecondaryStyle: ButtonStyle {
             .lineLimit(1)
             .frame(width: PageButton.width, height: PageButton.height)
             .foregroundStyle(filled ? Palette.onSurface : Palette.primary)
+            // A plain word unless filled (over the camera): an outline would
+            // echo the rounded fields and clash with them.
             .background(filled ? Palette.surface : Color.clear, in: Capsule())
-            .overlay(Capsule().strokeBorder(Palette.outline, lineWidth: filled ? 0 : 1))
             .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
             .contentShape(Capsule())
+    }
+}
+
+/// A word in gold with no outline: the home screen's Unlock and Scan, so
+/// they sit quietly under the search field instead of matching its shape.
+struct WordStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.title3.weight(.semibold))
+            .lineLimit(1)
+            .foregroundStyle(Palette.primary)
+            .frame(minWidth: 120, minHeight: 44)
+            .opacity(enabled ? (configuration.isPressed ? 0.5 : 1) : 0.4)
+            .contentShape(Rectangle())
     }
 }
 

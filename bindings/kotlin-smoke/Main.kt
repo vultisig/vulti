@@ -39,6 +39,7 @@ fun fromX963(bytes: ByteArray): java.security.PublicKey {
 
 class SoftwareKey : DeviceKeyProvider {
     private val pair = newKeyPair()
+    val public: ByteArray get() = toX963(pair.public as ECPublicKey)
     var uses = 0
     override fun ecdh(peerPublicKey: ByteArray): ByteArray {
         uses++
@@ -173,5 +174,40 @@ fun main() {
     macLog.add(unlocked.sealEntry(vault, fileEntry.copy(deleted = true, updatedAt = now + 1uL)))
     check(unlocked.reconcile(vault, macLog, now).goneBlobs == listOf(sealedFile.blobId), "a deleted file names its blob")
     check(maxFileSize() == 16uL * 1024uL * 1024uL && maxBlobSize() == maxFileSize() + 40uL, "size limits")
+
+    // Sharing: the owner marks a login and seals a package to a member's key.
+    val memberKey = SoftwareKey()
+    macLog.add(unlocked.sealEntry(vault, Entry("s1", "shop.example", "kim", "pw-shop", "private note", true, now, now + 5uL, false)))
+    macLog.add(unlocked.sealEntry(vault, Entry("s2", "bank.example", "kim", "pw-bank", "", true, now, now + 5uL, false)))
+    val member = SharedMember("m1", "Kim's phone", "phone", memberKey.public, byteArrayOf(4, 1), 0u, now)
+    val sharedState = SharedState(false, listOf("s1", "gone"), listOf(member), now, now + 5uL)
+    macLog.add(unlocked.sealEntry(vault, sharedEntry(sharedState)))
+    val withShared = unlocked.reconcile(vault, macLog, now)
+    val gotState = withShared.shared!!
+    check(gotState.ids == sharedState.ids && !gotState.all && gotState.members.single().let {
+        it.id == "m1" && it.kind == "phone" && it.key.contentEquals(memberKey.public) && it.identity.contentEquals(byteArrayOf(4, 1)) },
+        "the sharing record round-trips through the vault")
+    check(withShared.entries.none { it.id == "vulti-shared" }, "the sharing record is never an entry")
+    val toSend = sharedLogins(gotState, withShared.entries)
+    check(toSend.map { it.id } == listOf("s1"), "only marked logins are shared")
+    check(sharedLogins(gotState.copy(all = true), withShared.entries).map { it.id }.containsAll(listOf("s1", "s2")), "share all shares every login")
+    val sealedPackage = sealSharePackage(memberKey.public, SharePackage(vault.toBytes(), mapOf(1.toUByte() to byteArrayOf(4, 9)), "Test Mac", "m1", now + 9uL, toSend))
+    val usesBefore = memberKey.uses
+    val opened = openSharePackage(memberKey, memberKey.public, sealedPackage)
+    check(memberKey.uses == usesBefore + 1, "opening a package is one key operation")
+    check(opened.from == "Test Mac" && opened.member == "m1" && opened.seq == now + 9uL && opened.vault.contentEquals(vault.toBytes())
+        && opened.roster.getValue(1.toUByte()).contentEquals(byteArrayOf(4, 9)), "the package says who shared it and carries the public vault")
+    check(opened.logins.single().let { it.host == "shop.example" && it.password == "pw-shop" && it.notes.isEmpty() && it.quick },
+        "the member gets the login without its notes")
+    check(throws<VultiException> { openSharePackage(SoftwareKey(), memberKey.public, sealedPackage) }, "another device cannot open it")
+    val memberStore = QuickStore.rebuild(memberKey, opened.logins, 0u)
+    check(memberStore.get(memberKey, "shop.example").map { it.password } == listOf("pw-shop") && memberStore.get(memberKey, "bank.example").isEmpty(),
+        "the member looks up shared logins only")
+    val memberSave = Vault.fromBytes(opened.vault).sealEntry(Entry("x", "new.example", "kim", "pw-new", "", true, now, now, false))
+    val willBe = acceptedEntryId(memberSave)
+    macLog.add(memberSave)
+    check(unlocked.reconcile(vault, macLog, now).entries.any { it.id == willBe && it.host == "new.example" },
+        "a member's save becomes an entry with the id known in advance")
+    check(readOffer(SessionInitiator(SessionPurpose.SHARE, SoftwareIdentity()).qr()).purpose == SessionPurpose.SHARE, "a share QR says share")
     println("all checks passed")
 }

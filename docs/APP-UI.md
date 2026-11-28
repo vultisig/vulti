@@ -52,9 +52,10 @@ the user chose and nothing else. **The decoy vault has every screen and
 control below too**, with nothing in its own "decoy" filter: nothing on any
 screen says which of the two is open.
 
-- **Filter pill** at the top of the list, two segments: `<vault name>` |
-  `decoy`. The first shows everything; the second only what is in the
-  decoy. Search and sort apply within either.
+- **Filter pill** at the top of the list, three segments: `<vault name>` |
+  `shared` | `decoy`. The first shows everything; `shared` only what other
+  people get (see "Sharing"); `decoy` only what is in the decoy. Search and
+  sort apply within each.
 - **Row label**: an item that is in the decoy has a small "decoy" pill on
   its row.
 - **Add / remove**: swipe a row (Mac: right-click) for **Add to decoy** /
@@ -63,6 +64,67 @@ screen says which of the two is open.
 - Inside the decoy vault all of this is present and works on what the decoy
   holds (the pill shows the name as typed). Settings are the same too;
   Delete vault there removes every vault from the device.
+
+## Sharing
+
+The owner chooses logins to share and people to share them with
+(docs/APP-PROTOCOL.md, "Sharing"). Those people can Get the shared logins
+on their own device and Add new ones. They cannot unlock, list, edit or
+delete, and they never see anything that is not shared. Files are never
+shared.
+
+**In the owner's vault (unlocked):**
+
+- **Row label**: a shared item has a small "shared" pill on its row.
+- **Add / remove**: swipe a row (Mac: right-click) for **Share** / **Stop
+  sharing**; the same as a switch "Shared" on the item's detail. No
+  confirmation. Files offer neither.
+- **The `shared` filter** (the middle segment of the pill) is where
+  sharing is run from. Above its list:
+  - the button **Show share code**: a QR with "Scan with their phone" and
+    the hint "A phone that already shares scans it again to update". When
+    a new phone scans: "Share with <name>?", **Share** / **Don't**; then a
+    tick, "Shared with <name>". A phone that already shares gets its
+    update with no question, and the same tick.
+  - **Shared with**: one row per person or device. First line: the name.
+    Second line: "Phone" or "Mac account", then the status, then when it
+    last connected, for example "Phone · Up to date · Last connected 2 h
+    ago". Status is **Up to date**, **Update waiting** (it holds an older
+    set) or **Nothing received yet**. A device that has never connected
+    says "Never connected". With nobody yet: "Not shared with anyone yet".
+  These come from the vault, so every device of the owner shows the same
+  names, status and times.
+- **Settings, Sharing** has the same **Show share code** button and the
+  same rows, and:
+  - a switch **Share all logins**. When it is on, every login is shared,
+    the `shared` filter shows them all and the per-item controls are
+    disabled.
+  - **Remove** on each row (confirm: "Stop sharing with <name>? They
+    keep what they already have. Change those passwords if it matters.").
+  - **Share with a Mac account** (Mac only): the other accounts on this
+    Mac that have opened Vulti and have no vault of their own, each with
+    **Share**. None: "No other account on this Mac has opened Vulti".
+- One line under the section: "They can look up and add. They can't
+  unlock or see anything else."
+- The decoy vault has all of this, on what the decoy holds.
+
+**On the other person's device:**
+
+- **Phone**: **Scan** the owner's QR, biometrics / device passcode ("Get
+  shared logins?"), "Finding <device>", then a tick: "Shared by <name>".
+  A phone that has its own vault: a cross, "This phone has its own vault".
+  The owner chose Don't: a cross, "Not shared".
+- **Mac account**: the locked home shows "<name> shared logins with you",
+  **Use** and **Not now**. Use: biometrics / device passcode, then the home
+  below.
+- **Locked home of a member**: Get and Add as on any device, with one line
+  under them: "Shared by <name>" and a small **Leave** (confirm: "Remove
+  the shared logins from this device?"). Add says "Saved. <name> gets it
+  at their next unlock." on a Mac account and "Saved. Scan <name>'s code to
+  send it." on a phone. A phone member updates by scanning the owner's
+  QR again: "Updated".
+- Removed by the owner: the line "No longer shared" once, and the device
+  is back to having no vault.
 
 ## Adding a vault
 
@@ -113,9 +175,20 @@ without one the screen is just the Unlock part.
   Password, Notes. New entries have
   `quick = true` and `createdAt = now`. Edit keeps `id` and `createdAt`.
   The form has a "Quick access" switch (default on) for `quick`.
-- Files are in the same list (see "Files" below). When the vault holds at
-  least one file, a filter sits beside the sort menu: **All** (default),
-  **Logins**, **Files**.
+- **Generate password** (Add, Edit and the locked Change password): a wand
+  beside the password (Apple) or a "Generate password" button under it
+  (Android) fills in `generatePassword(style)` and shows it. The default is
+  four capitalised words from the BIP-39 English list (Bitcoin's seed-phrase
+  words), three digits and one special character from `!@#$%&*?`, e.g.
+  `BridgeOrbitTigerCanvas482!` (about 56 bits; each word adds 11). Once
+  used, the options show under the password: the number of words (3 to 8),
+  **Numbers** and **Special character**, each change making a new password,
+  and a line "Strength: about N bits. Turn off what a site does not allow;
+  add a word to make up for it." The options are kept for the next form.
+- Files are in the same list (see "Files" below). When the vault holds a
+  file or a one-time code, a filter sits beside the sort menu:
+  **Passwords**, **Files**, **2FA** (anything with a one-time code), **All**
+  (default). A code saved alone is under 2FA only.
 - **Link status**, always visible, small: a green dot and "Linked to
   <device name>", or a grey dot and "Not linked". Under it or on tap:
   "Synced <time>".
@@ -124,7 +197,8 @@ without one the screen is just the Unlock part.
   **Update**, **Keep both**, **Discard** (`SaveResolution.update` /
   `addAsNew` / `reject`).
 - **Lock** button. Auto-lock after the idle time in Settings; phones also
-  lock when the app goes to the background.
+  lock when the app goes to the background, and the Mac when its screen
+  locks, it sleeps, or another account is switched to.
 - An empty vault shows "Nothing here yet" and a prominent **+**.
 
 ## Files (unlocked only)
@@ -260,7 +334,7 @@ A (?) opens a sheet of two or three simple pictures, one line each, then
 | While locked | Beside Get. |
 | Filling in browsers | Settings, AutoFill. Opens by itself after the first unlock on each device. |
 | Bringing passwords in | + menu, "How to import" (Apple only, like import). |
-| The decoy vault | Beside the `name` / `decoy` pill. |
+| The decoy vault | Beside the `name` / `shared` / `decoy` pill. |
 | Replacing a device | Settings, beside Add device. |
 
 ## Unlock

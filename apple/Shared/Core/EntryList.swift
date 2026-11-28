@@ -11,10 +11,27 @@ enum EntrySort: String, CaseIterable, Identifiable, Sendable {
 
 /// Shown beside the sort menu once the vault holds a file.
 enum EntryFilter: String, CaseIterable, Identifiable, Sendable {
-    case all = "All"
-    case logins = "Logins"
+    case passwords = "Passwords"
     case files = "Files"
+    case codes = "2FA"
+    case all = "All"
     var id: String { rawValue }
+
+    /// The kind of `e`: a login with a password (a code alone is 2FA only),
+    /// a file, or anything with a one-time code.
+    func matches(_ e: Entry) -> Bool {
+        switch self {
+        case .all: true
+        case .passwords: e.file == nil && !(e.password.isEmpty && e.username.isEmpty && e.totp != nil)
+        case .files: e.file != nil
+        case .codes: e.totp != nil
+        }
+    }
+
+    /// The filter is offered once there is more than one kind to choose from.
+    static func offered(_ entries: [Entry]) -> Bool {
+        entries.contains { $0.file != nil } || entries.contains { $0.totp != nil }
+    }
 }
 
 enum EntryList {
@@ -42,13 +59,7 @@ enum EntryList {
     /// `sort` order. Ties fall back to name order; a file's name is its label.
     static func visible(_ entries: [Entry], query: String, sort: EntrySort, filter: EntryFilter = .all) -> [Entry] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let kind = entries.filter {
-            switch filter {
-            case .all: return true
-            case .logins: return $0.file == nil
-            case .files: return $0.file != nil
-            }
-        }
+        let kind = entries.filter(filter.matches)
         let matching = q.isEmpty ? kind : kind.filter {
             $0.host.lowercased().contains(q) || $0.username.lowercased().contains(q) || $0.notes.lowercased().contains(q)
                 || ($0.file.map { $0.label.lowercased().contains(q) || $0.name.lowercased().contains(q) } ?? false)

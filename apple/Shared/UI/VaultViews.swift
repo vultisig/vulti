@@ -9,8 +9,8 @@ struct VaultList: View {
     @State private var query = ""
     @State private var sort: EntrySort = .name
     @State private var filter: EntryFilter = .all
-    /// The pill: everything, or only what is in the decoy vault.
-    @State private var decoyOnly = false
+    /// The pill: everything, what other people get, or what is in the decoy vault.
+    @State private var pill: ListPill = .all
     @State private var path: [String] = []
     @State private var adding = false
     /// What the one file picker is open for. SwiftUI honours only one
@@ -20,13 +20,28 @@ struct VaultList: View {
     @State private var settings = false
     @State private var help: HelpTopic?
 
-    /// The filter is only offered while the vault holds a file.
-    private var hasFiles: Bool { model.contents.entries.contains { $0.file != nil } }
+    /// The filter is only offered while the vault holds a file or a code.
+    private var hasFiles: Bool { EntryFilter.offered(model.contents.entries) }
+    /// What each filter option would show (the pill applies; the search does not).
+    private func count(_ f: EntryFilter) -> Int {
+        let ids: Set<String>? = switch pill {
+        case .all: nil
+        case .shared: model.sharedIds
+        case .decoy: model.decoyIds
+        }
+        return model.contents.entries.filter { f.matches($0) && (ids?.contains($0.id) ?? true) }.count
+    }
     private var visible: [Entry] {
         let all = EntryList.visible(model.contents.entries, query: query, sort: sort, filter: hasFiles ? filter : .all)
-        guard decoyOnly else { return all }
-        let ids = model.decoyIds
-        return all.filter { ids.contains($0.id) }
+        switch pill {
+        case .all: return all
+        case .shared:
+            let ids = model.sharedIds
+            return all.filter { ids.contains($0.id) }
+        case .decoy:
+            let ids = model.decoyIds
+            return all.filter { ids.contains($0.id) }
+        }
     }
 
     /// "+": Login or File.
@@ -49,13 +64,24 @@ struct VaultList: View {
         }
     }
 
+    /// Share / Stop sharing, for a login. Disabled while every login is shared.
+    @ViewBuilder private func shareButton(_ e: Entry) -> some View {
+        if e.file == nil {
+            let on = model.isMarkedShared(e)
+            Button(on ? "Stop sharing" : "Share") { model.setShared(e, !on) }
+                .disabled(model.sharedState.all)
+        }
+    }
+
     /// What both platforms' lists hold: the pill, pending saves, the rows.
     @ViewBuilder private var rows: some View {
-        // "<vault> | decoy": the whole vault, or what a wrong name would show.
+        // "<vault> | shared | decoy": the whole vault, what other people
+        // get, or what a wrong name would show.
         HStack(spacing: 6) {
-            Picker("Show", selection: $decoyOnly) {
-                Text(model.vaultName).tag(false)
-                Text("decoy").tag(true)
+            Picker("Show", selection: $pill) {
+                Text(model.vaultName).tag(ListPill.all)
+                Text("shared").tag(ListPill.shared)
+                Text("decoy").tag(ListPill.decoy)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -88,12 +114,19 @@ struct VaultList: View {
                                 Text(e.username).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 8)
+                            if model.sharedIds.contains(e.id) { DecoyLabel(text: "shared", spoken: "Shared") }
                             if model.decoyIds.contains(e.id) { DecoyLabel() }
                         }
                     }
                 }
-                .swipeActions(edge: .trailing) { decoyButton(e).tint(Palette.review) }
-                .contextMenu { decoyButton(e) }
+                .swipeActions(edge: .trailing) {
+                    decoyButton(e).tint(Palette.review)
+                    shareButton(e).tint(Palette.primary)
+                }
+                .contextMenu {
+                    shareButton(e)
+                    decoyButton(e)
+                }
             }
         }
     }
@@ -160,7 +193,7 @@ struct VaultList: View {
                     if hasFiles {
                         Menu {
                             Picker("Show", selection: $filter) {
-                                ForEach(EntryFilter.allCases) { Text($0.rawValue).tag($0) }
+                                ForEach(EntryFilter.allCases) { Text("\($0.rawValue) (\(count($0)))").tag($0) }
                             }
                             .pickerStyle(.inline)
                         } label: { Image(systemName: "line.3.horizontal.decrease.circle") }
@@ -204,16 +237,24 @@ struct VaultList: View {
     }
 }
 
-/// Marks a row that also shows in the decoy vault.
+/// Marks a row that also shows in the decoy vault (or, with "shared",
+/// one that other people get).
 struct DecoyLabel: View {
+    var text = "decoy"
+    var spoken = "In decoy"
     var body: some View {
-        Text("decoy")
+        Text(text)
             .font(.caption2.weight(.semibold))
             .padding(.horizontal, 7).padding(.vertical, 2)
             .foregroundStyle(Palette.review)
             .background(Palette.review.opacity(0.15), in: Capsule())
-            .accessibilityLabel("In decoy")
+            .accessibilityLabel(spoken)
     }
+}
+
+/// The list's filter pill.
+enum ListPill: Hashable {
+    case all, shared, decoy
 }
 
 private enum PickTarget {
@@ -240,7 +281,12 @@ struct EntryDetail: View {
                 Section { TotpRow(totp: totp) }
             }
             if !entry.notes.isEmpty {
-                Section { Text(entry.notes).textSelection(.enabled) }
+                Section("Notes") { Text(entry.notes).textSelection(.enabled) }
+            }
+            Section {
+                Toggle("Shared", isOn: Binding(get: { model.isMarkedShared(entry) },
+                                               set: { model.setShared(entry, $0) }))
+                    .disabled(model.sharedState.all)
             }
             Section {
                 Toggle("Show in decoy", isOn: Binding(get: { model.decoyIds.contains(entry.id) },
@@ -295,14 +341,35 @@ struct EntryForm: View {
     #if os(iOS)
     @State private var scanning = false
     #endif
+    /// Generate was pressed: show its options under the password.
+    @State private var generated = false
+    // Generator options, kept between forms (a site's rules tend to repeat).
+    @AppStorage("generator.words") private var genWords = 4
+    @AppStorage("generator.digits") private var genDigits = true
+    @AppStorage("generator.special") private var genSpecial = true
+
+    private var genStyle: PasswordStyle {
+        PasswordStyle(words: UInt8(clamping: min(max(genWords, 3), 8)), digits: genDigits, special: genSpecial)
+    }
+
+    private func generate() {
+        guard let p = try? generatePassword(style: genStyle) else { return }
+        password = p
+        reveal = true
+        generated = true
+    }
 
     var body: some View {
         NavigationStack {
             Form { Group {
                 if lockedEdit {
-                    // A single device can only propose a new password.
+                    // A locked Edit stays on its site: changing the site
+                    // would be a different login.
                     LabeledContent("Site", value: site)
-                    LabeledContent("Username", value: username)
+                    TextField("Username", text: $username).plainEntry()
+                        #if os(iOS)
+                        .textContentType(.username)
+                        #endif
                 } else {
                 TextField("Site", text: $site).plainEntry()
                     #if os(iOS)
@@ -321,9 +388,24 @@ struct EntryForm: View {
                     Button { reveal.toggle() } label: { Image(systemName: reveal ? "eye.slash" : "eye") }
                         .buttonStyle(.borderless)
                         .accessibilityLabel(reveal ? "Hide" : "Reveal")
+                    Button(action: generate) { Image(systemName: "wand.and.stars") }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(generated ? "Generate another" : "Generate password")
+                        .help("Generate password")
                 }
+                if generated {
+                    Stepper("\(genWords) words", value: $genWords, in: 3...8)
+                        .onChange(of: genWords) { _, _ in generate() }
+                    Toggle("Numbers", isOn: $genDigits)
+                        .onChange(of: genDigits) { _, _ in generate() }
+                    Toggle("Special character", isOn: $genSpecial)
+                        .onChange(of: genSpecial) { _, _ in generate() }
+                    Text("Strength: about \(passwordBits(style: genStyle)) bits. Turn off what a site does not allow; add a word to make up for it.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...6)
                 if !locked {
-                    TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...6)
                     Toggle("Quick access", isOn: $quick)
                     Section("One-time code") { oneTimeCodeSection }
                 }
@@ -332,7 +414,7 @@ struct EntryForm: View {
                 }
             }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
             .formStyle(.grouped)
-            .navigationTitle(lockedEdit ? "Change password" : "")
+            .navigationTitle(lockedEdit ? "Edit" : "")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { close(saved: false) }.vultiAction() }
                 ToolbarItem(placement: .confirmationAction) {
@@ -388,7 +470,10 @@ struct EntryForm: View {
     private var lockedEdit: Bool { locked && draft?.editing == true }
 
     private var canSave: Bool {
-        if lockedEdit { return !password.isEmpty && password != draft?.password }
+        if lockedEdit, let d = draft {
+            let changed = password != d.password || username != d.username || notes != d.notes
+            return !password.isEmpty && changed
+        }
         let hasSite = !site.trimmingCharacters(in: .whitespaces).isEmpty
         return locked ? hasSite && !password.isEmpty : hasSite || !notes.isEmpty
     }
@@ -397,7 +482,7 @@ struct EntryForm: View {
         if let e = editing {
             site = e.host; username = e.username; password = e.password; notes = e.notes; quick = e.quick; totp = e.totp
         } else if let d = draft {
-            site = d.site; username = d.username; password = d.password
+            site = d.site; username = d.username; password = d.password; notes = d.notes
             if let t = d.totp { totp = t }
         }
     }
@@ -412,8 +497,9 @@ struct EntryForm: View {
         saving = true
         Task {
             let ok = await model.add(site: site, username: username, password: password,
-                                     notes: locked ? "" : notes, quick: locked ? true : quick,
-                                     totp: locked ? (lockedEdit ? totp : nil) : totp, edit: lockedEdit)
+                                     notes: notes, quick: locked ? true : quick,
+                                     totp: locked ? (lockedEdit ? totp : nil) : totp,
+                                     editOf: lockedEdit ? draft?.username : nil)
             saving = false
             if ok { close(saved: true) }
         }
@@ -429,30 +515,55 @@ struct EntryForm: View {
 /// "N saved logins to review": site, username, Update / Keep both / Discard.
 struct PendingList: View {
     @ObservedObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        List { Group {
+        // One inset card per held save, as on the detail screens.
+        Form { Group {
             ForEach(model.contents.pending, id: \.record) { p in
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(p.host)
-                    Text(p.username).font(.caption).foregroundStyle(.secondary)
-                    HStack {
-                        if let match = p.matches.first {
-                            Button("Update") { model.resolve(p, .update(entryId: match)) }
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(p.host).font(.headline)
+                        ForEach(changes(p), id: \.self) { line in
+                            Text(line).foregroundStyle(.secondary).lineLimit(3)
                         }
-                        Button("Keep both") { model.resolve(p, .addAsNew) }
-                        Button("Discard", role: .destructive) { model.resolve(p, .reject) }
+                        HStack(spacing: 8) {
+                            if let match = p.matches.first {
+                                Button("Update") { model.resolve(p, .update(entryId: match)) }
+                                    .buttonStyle(.borderedProminent)
+                            }
+                            Button("Keep both") { model.resolve(p, .addAsNew) }
+                                .buttonStyle(.bordered)
+                            Button("Discard", role: .destructive) { model.resolve(p, .reject) }
+                                .buttonStyle(.bordered)
+                        }
+                        .padding(.top, 6)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .padding(.vertical, 6)
                 }
-                .padding(.vertical, 4)
             }
-        }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
+        }.listRowBackground(Palette.surfaceContainerHigh) }
+        .formStyle(.grouped)
+        .vultiList()
+        // Resolved rows slide away; the rest close the gap.
+        .animation(.smooth(duration: 0.3), value: model.contents.pending.map(\.record))
         .navigationTitle(EntryList.pendingTitle(model.contents.pending.count))
         .overlay {
             if model.contents.pending.isEmpty { Text("None").foregroundStyle(.secondary) }
         }
+        // Nothing left to review: back to the list.
+        .onChange(of: model.contents.pending.isEmpty) { _, empty in if empty { dismiss() } }
+    }
+
+    /// What a held save would change, against the login it matches.
+    private func changes(_ p: PendingSave) -> [String] {
+        let current = model.contents.entries.first { $0.id == p.matches.first }
+        guard let current, p.editOf != nil else { return [p.username] }
+        var lines: [String] = []
+        lines.append(current.username == p.username ? p.username : "\(current.username) → \(p.username)")
+        if current.password != p.password { lines.append("New password") }
+        if current.notes != p.notes { lines.append(p.notes.isEmpty ? "Notes removed" : "Notes: \(p.notes)") }
+        return lines
     }
 }
 
@@ -615,16 +726,33 @@ struct SettingsView: View {
                     Text("5 minutes").tag(5)
                     Text("15 minutes").tag(15)
                 }
-                Section {
+                Section("AutoFill") {
                     HStack {
-                        Label("Fill in Safari and apps", systemImage: "key.viewfinder")
+                        Label {
+                            SettingText(title: "Safari and apps",
+                                        detail: "Turn on Vulti in \(HelpTopic.autofillSettings).")
+                        } icon: { Image(systemName: "key.viewfinder") }
                         Spacer()
                         HelpButton(topic: .autofill)
                     }
-                } header: {
-                    Text("AutoFill")
-                } footer: {
-                    Text("Turn on Vulti in \(HelpTopic.autofillSettings).")
+                    if model.isMac {
+                        HStack {
+                            Label {
+                                SettingText(title: "Chrome and Brave",
+                                            detail: "Add the Vulti extension. Each fill asks for \(Bio.name).")
+                            } icon: { Image(systemName: "puzzlepiece.extension") }
+                            Spacer()
+                            // Opens the browser's extensions page, for each one installed.
+                            ForEach(ExtensionBrowser.installed) { b in
+                                Button(b.name) { b.openExtensions() }.vultiLink()
+                            }
+                            HelpButton(topic: .chrome)
+                        }
+                    }
+                }
+                SharingSection(model: model) {
+                    dismiss()
+                    model.shareWithPhone()
                 }
                 Section("This vault") {
                     LabeledContent("Name") {
@@ -635,7 +763,14 @@ struct SettingsView: View {
                             }
                         }
                     }
-                    Text("Device \(model.deviceId) of 3")
+                    // Each device, and when it last synced (recorded in the vault).
+                    ForEach(model.devices) { d in
+                        LabeledContent(d.name) {
+                            Text(d.isThis ? "This device"
+                                 : d.syncedAt.map { "Synced \($0.formatted(.relative(presentation: .named)))" } ?? "Not synced yet")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     LabeledContent("Key storage", value: model.keyStorage.rawValue)
                 }
                 Section {
@@ -739,5 +874,106 @@ struct RenameVaultView: View {
     private func submit() {
         guard valid else { return }
         rename(name)
+    }
+}
+
+/// A Settings row's title with a one-line explanation under it.
+struct SettingText: View {
+    let title: String
+    let detail: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(detail).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// A browser that runs the Vulti extension (Mac). Its extensions page opens
+/// only when handed to that browser, not as a web link.
+struct ExtensionBrowser: Identifiable {
+    let name: String
+    let bundleId: String
+    let page: String
+    var id: String { bundleId }
+
+    static let all = [
+        ExtensionBrowser(name: "Chrome", bundleId: "com.google.Chrome", page: "chrome://extensions"),
+        ExtensionBrowser(name: "Brave", bundleId: "com.brave.Browser", page: "brave://extensions"),
+    ]
+
+    static var installed: [ExtensionBrowser] {
+        #if os(macOS)
+        all.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleId) != nil }
+        #else
+        []
+        #endif
+    }
+
+    func openExtensions() {
+        #if os(macOS)
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId),
+              let url = URL(string: page) else { return }
+        NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+        #endif
+    }
+}
+
+/// Settings, Sharing (docs/APP-UI.md "Sharing"): Share all logins, who it
+/// is shared with (Remove), Share with a phone, and on a Mac the other
+/// accounts. The same in the decoy vault, on what it holds.
+struct SharingSection: View {
+    @ObservedObject var model: AppModel
+    let sharePhone: () -> Void
+    @State private var removing: SharedMember?
+
+    var body: some View {
+        Section {
+            Toggle("Share all logins", isOn: Binding(get: { model.sharedState.all }, set: { model.setShareAll($0) }))
+            Button("Share with a phone", action: sharePhone)
+        } header: {
+            Text("Sharing")
+        }
+        if !model.sharedState.members.isEmpty {
+            Section("Shared with") {
+                ForEach(model.sharedState.members, id: \.id) { m in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(m.name)
+                            Text(m.kind == "mac" ? "Mac account" : "Phone").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Remove", role: .destructive) { removing = m }.vultiDestructive()
+                    }
+                }
+            }
+        }
+        #if os(macOS)
+        Section("Share with a Mac account") {
+            if model.shareAccounts.isEmpty {
+                Text("No other account on this Mac has opened Vulti").foregroundStyle(.secondary)
+            }
+            ForEach(model.shareAccounts) { card in
+                HStack {
+                    Text(card.name)
+                    Spacer()
+                    Button("Share") { model.shareWithAccount(card) }.vultiLink()
+                }
+            }
+        }
+        #endif
+        Section {
+            EmptyView()
+        } footer: {
+            Text("They can look up and add. They can't unlock or see anything else.")
+        }
+        .onAppear { model.refreshShareAccounts() }
+        .confirmationDialog(removing.map { "Stop sharing with \($0.name)?" } ?? "",
+                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible, presenting: removing) { m in
+            Button("Remove", role: .destructive) { model.removeMember(m) }
+        } message: { _ in
+            Text("They keep what they already have. Change those passwords if it matters.")
+        }
     }
 }

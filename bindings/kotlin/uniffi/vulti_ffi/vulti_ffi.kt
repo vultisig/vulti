@@ -783,15 +783,23 @@ internal object IntegrityCheckingUniffiLib {
     }
 
     internal fun ensureInitialized() = Unit
+    external fun uniffi_vulti_ffi_checksum_func_accepted_entry_id(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_create_vault_unlocked(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_decoy_entry(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_decoy_vault_slot(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_default_password_style(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_default_vault_name(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_device_entry(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_file_blob_id(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_generate_password(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_is_file_blob_id(
     ): Int
@@ -805,7 +813,11 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_open_file(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_open_share_package(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_parse_otpauth(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_password_bits(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_qr_with_vault(
     ): Int
@@ -816,6 +828,14 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_func_roster_fingerprint(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_seal_file(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_seal_share_package(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_shared_digest(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_shared_entry(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_shared_logins(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_split_qr(
     ): Int
@@ -856,6 +876,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_method_quickstore_to_bytes(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_quickstore_upsert(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_quickstore_upsert_edit(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_resharesession_dealing(
     ): Int
@@ -1038,6 +1060,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_quickstore_upsert(`ptr`: Long,`key`: Long,`host`: RustBuffer.ByValue,`credential`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_vulti_ffi_fn_method_quickstore_upsert_edit(`ptr`: Long,`key`: Long,`host`: RustBuffer.ByValue,`wasUsername`: RustBuffer.ByValue,`credential`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_vulti_ffi_fn_clone_resharesession(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_free_resharesession(`handle`: Long,uniffi_out_err: Pointer, 
@@ -1162,15 +1186,23 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_vaultslot_tag(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_accepted_entry_id(`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_create_vault_unlocked(`share`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_decoy_entry(`state`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_decoy_vault_slot(uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_default_password_style(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_default_vault_name(uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_device_entry(`seen`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_file_blob_id(`blob`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_generate_password(`style`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_is_file_blob_id(`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Byte
@@ -1184,8 +1216,12 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_open_file(`file`: RustBuffer.ByValue,`blob`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_open_share_package(`key`: Long,`ownKey`: RustBuffer.ByValue,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_parse_otpauth(`uri`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_password_bits(`style`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Int
     external fun uniffi_vulti_ffi_fn_func_qr_with_vault(`qr`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_read_offer(`qr`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1195,6 +1231,14 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_func_roster_fingerprint(`devices`: RustBuffer.ByValue,`vaultPublicKey`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_seal_file(`plaintext`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_seal_share_package(`memberKey`: RustBuffer.ByValue,`package`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_shared_digest(`state`: RustBuffer.ByValue,`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_shared_entry(`state`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_shared_logins(`state`: RustBuffer.ByValue,`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_split_qr(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1321,6 +1365,9 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_accepted_entry_id() and 0xFFFF) != 247) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_create_vault_unlocked() and 0xFFFF) != 35366) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1330,10 +1377,19 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_decoy_vault_slot() and 0xFFFF) != 9819) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_default_password_style() and 0xFFFF) != 24733) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_default_vault_name() and 0xFFFF) != 45239) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_device_entry() and 0xFFFF) != 1563) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_file_blob_id() and 0xFFFF) != 50096) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_generate_password() and 0xFFFF) != 35689) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_is_file_blob_id() and 0xFFFF) != 55516) {
@@ -1354,7 +1410,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_open_file() and 0xFFFF) != 21268) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_open_share_package() and 0xFFFF) != 60027) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_parse_otpauth() and 0xFFFF) != 25113) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_password_bits() and 0xFFFF) != 6254) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_qr_with_vault() and 0xFFFF) != 32355) {
@@ -1370,6 +1432,18 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_seal_file() and 0xFFFF) != 50727) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_seal_share_package() and 0xFFFF) != 7903) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_shared_digest() and 0xFFFF) != 43467) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_shared_entry() and 0xFFFF) != 20570) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_shared_logins() and 0xFFFF) != 18456) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_split_qr() and 0xFFFF) != 64726) {
@@ -1432,6 +1506,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_quickstore_upsert() and 0xFFFF) != 28109) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_method_quickstore_upsert_edit() and 0xFFFF) != 23430) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_method_resharesession_dealing() and 0xFFFF) != 24931) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1477,7 +1554,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy() and 0xFFFF) != 12240) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() and 0xFFFF) != 10159) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() and 0xFFFF) != 35701) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_open_decoy() and 0xFFFF) != 1299) {
@@ -3198,6 +3275,13 @@ public interface QuickStoreInterface {
      */
     fun `upsert`(`key`: DeviceKeyProvider, `host`: kotlin.String, `credential`: Credential)
     
+    /**
+     * A locked Edit: the login saved as `was_username` becomes
+     * `credential` (username, password, notes and code). Two key
+     * operations under one approval, like `upsert`.
+     */
+    fun `upsertEdit`(`key`: DeviceKeyProvider, `host`: kotlin.String, `wasUsername`: kotlin.String, `credential`: Credential)
+    
     companion object
 }
 
@@ -3460,6 +3544,28 @@ open class QuickStore: Disposable, AutoCloseable, QuickStoreInterface
         
         FfiConverterTypeDeviceKeyProvider.lower(`key`),
         FfiConverterString.lower(`host`),
+        FfiConverterTypeCredential.lower(`credential`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * A locked Edit: the login saved as `was_username` becomes
+     * `credential` (username, password, notes and code). Two key
+     * operations under one approval, like `upsert`.
+     */
+    @Throws(VultiException::class)override fun `upsertEdit`(`key`: DeviceKeyProvider, `host`: kotlin.String, `wasUsername`: kotlin.String, `credential`: Credential)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_quickstore_upsert_edit(
+        it,
+        
+        FfiConverterTypeDeviceKeyProvider.lower(`key`),
+        FfiConverterString.lower(`host`),
+        FfiConverterString.lower(`wasUsername`),
         FfiConverterTypeCredential.lower(`credential`),_status)
 }
     }
@@ -5257,8 +5363,10 @@ public interface UnlockedVaultInterface {
      * vault and its log: makes the decoy hold exactly `wanted` (the real
      * vault's entries chosen for it), adding, updating and deleting as
      * needed. Files, and the quick flag, are never copied; the decoy vault's
-     * own decoy record is kept. Returns true if
-     * the log changed; persist it then.
+     * own decoy record is kept. Pass the real vault's device records too
+     * (`device_entry` of each `VaultContents.devices`), so the decoy shows
+     * the same devices and sync times. Returns true if the log changed;
+     * persist it then.
      */
     fun `mirror`(`vault`: Vault, `log`: VaultLog, `wanted`: List<Entry>, `now`: kotlin.ULong): kotlin.Boolean
     
@@ -5430,8 +5538,10 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
      * vault and its log: makes the decoy hold exactly `wanted` (the real
      * vault's entries chosen for it), adding, updating and deleting as
      * needed. Files, and the quick flag, are never copied; the decoy vault's
-     * own decoy record is kept. Returns true if
-     * the log changed; persist it then.
+     * own decoy record is kept. Pass the real vault's device records too
+     * (`device_entry` of each `VaultContents.devices`), so the decoy shows
+     * the same devices and sync times. Returns true if the log changed;
+     * persist it then.
      */
     @Throws(VultiException::class)override fun `mirror`(`vault`: Vault, `log`: VaultLog, `wanted`: List<Entry>, `now`: kotlin.ULong): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -6746,6 +6856,11 @@ data class Credential (
      * show the live code next to the login.
      */
     var `totp`: Totp? = null 
+    , 
+    /**
+     * The login's notes, so a locked device can show and edit them.
+     */
+    var `notes`: kotlin.String = "" 
     
 ){
     
@@ -6765,19 +6880,22 @@ public object FfiConverterTypeCredential: FfiConverterRustBuffer<Credential> {
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalTypeTotp.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
     override fun allocationSize(value: Credential) = (
             FfiConverterString.allocationSize(value.`username`) +
             FfiConverterString.allocationSize(value.`password`) +
-            FfiConverterOptionalTypeTotp.allocationSize(value.`totp`)
+            FfiConverterOptionalTypeTotp.allocationSize(value.`totp`) +
+            FfiConverterString.allocationSize(value.`notes`)
     )
 
     override fun write(value: Credential, buf: ByteBuffer) {
             FfiConverterString.write(value.`username`, buf)
             FfiConverterString.write(value.`password`, buf)
             FfiConverterOptionalTypeTotp.write(value.`totp`, buf)
+            FfiConverterString.write(value.`notes`, buf)
     }
 }
 
@@ -6884,6 +7002,63 @@ public object FfiConverterTypeDecoyState: FfiConverterRustBuffer<DecoyState> {
 
 
 
+/**
+ * When a device of the vault last synced, as it recorded itself. Kept in
+ * the vault (as a record the apps never see as an entry), so every device
+ * sees every device's, the newest one winning.
+ */
+data class DeviceSeen (
+    /**
+     * The device's id in the roster, 1 to 3.
+     */
+    var `id`: kotlin.UByte
+    , 
+    /**
+     * The name it gives itself, as shown when linking.
+     */
+    var `name`: kotlin.String
+    , 
+    /**
+     * Unix seconds of its last sync.
+     */
+    var `syncedAt`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDeviceSeen: FfiConverterRustBuffer<DeviceSeen> {
+    override fun read(buf: ByteBuffer): DeviceSeen {
+        return DeviceSeen(
+            FfiConverterUByte.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DeviceSeen) = (
+            FfiConverterUByte.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterULong.allocationSize(value.`syncedAt`)
+    )
+
+    override fun write(value: DeviceSeen, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterULong.write(value.`syncedAt`, buf)
+    }
+}
+
+
+
 data class Entry (
     /**
      * Random unique id, stable across edits. Used to merge on sync.
@@ -6935,6 +7110,13 @@ data class Entry (
      * or on its own as a standalone code entry (empty password).
      */
     var `totp`: Totp? = null 
+    , 
+    /**
+     * Only on a locked save: an edit of the login with this username on the
+     * same site (`QuickStore.upsert_edit` goes with it). Never on an entry
+     * read from an unlocked vault.
+     */
+    var `editOf`: kotlin.String? = null 
     
 ){
     
@@ -6962,6 +7144,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalTypeFileRef.read(buf),
             FfiConverterOptionalTypeTotp.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -6976,7 +7159,8 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterULong.allocationSize(value.`updatedAt`) +
             FfiConverterBoolean.allocationSize(value.`deleted`) +
             FfiConverterOptionalTypeFileRef.allocationSize(value.`file`) +
-            FfiConverterOptionalTypeTotp.allocationSize(value.`totp`)
+            FfiConverterOptionalTypeTotp.allocationSize(value.`totp`) +
+            FfiConverterOptionalString.allocationSize(value.`editOf`)
     )
 
     override fun write(value: Entry, buf: ByteBuffer) {
@@ -6991,6 +7175,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterBoolean.write(value.`deleted`, buf)
             FfiConverterOptionalTypeFileRef.write(value.`file`, buf)
             FfiConverterOptionalTypeTotp.write(value.`totp`, buf)
+            FfiConverterOptionalString.write(value.`editOf`, buf)
     }
 }
 
@@ -7094,6 +7279,11 @@ data class FoundLogin (
      * opening it needs a full unlock.
      */
     var `file`: kotlin.String? = null 
+    , 
+    /**
+     * The login's notes.
+     */
+    var `notes`: kotlin.String = "" 
     
 ){
     
@@ -7115,6 +7305,7 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterString.read(buf),
             FfiConverterOptionalTypeTotp.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
@@ -7123,7 +7314,8 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterString.allocationSize(value.`username`) +
             FfiConverterString.allocationSize(value.`password`) +
             FfiConverterOptionalTypeTotp.allocationSize(value.`totp`) +
-            FfiConverterOptionalString.allocationSize(value.`file`)
+            FfiConverterOptionalString.allocationSize(value.`file`) +
+            FfiConverterString.allocationSize(value.`notes`)
     )
 
     override fun write(value: FoundLogin, buf: ByteBuffer) {
@@ -7132,6 +7324,7 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterString.write(value.`password`, buf)
             FfiConverterOptionalTypeTotp.write(value.`totp`, buf)
             FfiConverterOptionalString.write(value.`file`, buf)
+            FfiConverterString.write(value.`notes`, buf)
     }
 }
 
@@ -7296,6 +7489,53 @@ public object FfiConverterTypeOfferInfo: FfiConverterRustBuffer<OfferInfo> {
 
 
 /**
+ * What `generatePassword` makes: `words` capitalised English words, then
+ * three digits if `digits`, then one special character if `special`.
+ */
+data class PasswordStyle (
+    var `words`: kotlin.UByte
+    , 
+    var `digits`: kotlin.Boolean
+    , 
+    var `special`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePasswordStyle: FfiConverterRustBuffer<PasswordStyle> {
+    override fun read(buf: ByteBuffer): PasswordStyle {
+        return PasswordStyle(
+            FfiConverterUByte.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PasswordStyle) = (
+            FfiConverterUByte.allocationSize(value.`words`) +
+            FfiConverterBoolean.allocationSize(value.`digits`) +
+            FfiConverterBoolean.allocationSize(value.`special`)
+    )
+
+    override fun write(value: PasswordStyle, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`words`, buf)
+            FfiConverterBoolean.write(value.`digits`, buf)
+            FfiConverterBoolean.write(value.`special`, buf)
+    }
+}
+
+
+
+/**
  * A login saved by a single locked device that would change an existing
  * entry. Show it to the user ("Phone saved a new password for bank.com").
  */
@@ -7310,6 +7550,17 @@ data class PendingSave (
     var `username`: kotlin.String
     , 
     var `password`: kotlin.String
+    , 
+    /**
+     * The proposed notes; an Update sets them only for an edit.
+     */
+    var `notes`: kotlin.String
+    , 
+    /**
+     * A locked Edit: the login's username before it. Then Update also
+     * sets the username and notes. `None` for a locked Add.
+     */
+    var `editOf`: kotlin.String?
     , 
     /**
      * When the saving device says it was saved.
@@ -7340,6 +7591,8 @@ public object FfiConverterTypePendingSave: FfiConverterRustBuffer<PendingSave> {
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterSequenceString.read(buf),
         )
@@ -7350,6 +7603,8 @@ public object FfiConverterTypePendingSave: FfiConverterRustBuffer<PendingSave> {
             FfiConverterString.allocationSize(value.`host`) +
             FfiConverterString.allocationSize(value.`username`) +
             FfiConverterString.allocationSize(value.`password`) +
+            FfiConverterString.allocationSize(value.`notes`) +
+            FfiConverterOptionalString.allocationSize(value.`editOf`) +
             FfiConverterULong.allocationSize(value.`savedAt`) +
             FfiConverterSequenceString.allocationSize(value.`matches`)
     )
@@ -7359,6 +7614,8 @@ public object FfiConverterTypePendingSave: FfiConverterRustBuffer<PendingSave> {
             FfiConverterString.write(value.`host`, buf)
             FfiConverterString.write(value.`username`, buf)
             FfiConverterString.write(value.`password`, buf)
+            FfiConverterString.write(value.`notes`, buf)
+            FfiConverterOptionalString.write(value.`editOf`, buf)
             FfiConverterULong.write(value.`savedAt`, buf)
             FfiConverterSequenceString.write(value.`matches`, buf)
     }
@@ -7459,6 +7716,273 @@ public object FfiConverterTypeSealedFile: FfiConverterRustBuffer<SealedFile> {
             FfiConverterByteArray.write(value.`blob`, buf)
             FfiConverterString.write(value.`blobId`, buf)
             FfiConverterString.write(value.`key`, buf)
+    }
+}
+
+
+
+/**
+ * What a member receives: enough to look the shared logins up and to save
+ * new ones, and nothing that can unlock.
+ */
+data class SharePackage (
+    /**
+     * `Vault.to_bytes()` of the owner's vault: public. The member seals
+     * its own saves with it.
+     */
+    var `vault`: kotlin.ByteArray
+    , 
+    /**
+     * Identity keys (X9.63) of the owner's three devices, by device id. A
+     * phone member pins them for later `share` sessions.
+     */
+    var `roster`: Map<kotlin.UByte, kotlin.ByteArray>
+    , 
+    /**
+     * What to show as "Shared by": the owner's device or account name.
+     */
+    var `from`: kotlin.String
+    , 
+    /**
+     * The receiving member's id.
+     */
+    var `member`: kotlin.String
+    , 
+    /**
+     * Unix seconds when the package was made. A member ignores a package
+     * that is not newer than the one it has.
+     */
+    var `seq`: kotlin.ULong
+    , 
+    /**
+     * The shared logins: `id`, `host`, `username`, `password` and `totp`
+     * are carried; everything else is blank, `quick` is true.
+     */
+    var `logins`: List<Entry>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSharePackage: FfiConverterRustBuffer<SharePackage> {
+    override fun read(buf: ByteBuffer): SharePackage {
+        return SharePackage(
+            FfiConverterByteArray.read(buf),
+            FfiConverterMapUByteByteArray.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterSequenceTypeEntry.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SharePackage) = (
+            FfiConverterByteArray.allocationSize(value.`vault`) +
+            FfiConverterMapUByteByteArray.allocationSize(value.`roster`) +
+            FfiConverterString.allocationSize(value.`from`) +
+            FfiConverterString.allocationSize(value.`member`) +
+            FfiConverterULong.allocationSize(value.`seq`) +
+            FfiConverterSequenceTypeEntry.allocationSize(value.`logins`)
+    )
+
+    override fun write(value: SharePackage, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`vault`, buf)
+            FfiConverterMapUByteByteArray.write(value.`roster`, buf)
+            FfiConverterString.write(value.`from`, buf)
+            FfiConverterString.write(value.`member`, buf)
+            FfiConverterULong.write(value.`seq`, buf)
+            FfiConverterSequenceTypeEntry.write(value.`logins`, buf)
+    }
+}
+
+
+
+/**
+ * Someone the vault's logins are shared with: one device (a phone) or one
+ * account on the owner's Mac.
+ */
+data class SharedMember (
+    /**
+     * Random, 32 hex characters. Chosen when the member is added.
+     */
+    var `id`: kotlin.String
+    , 
+    /**
+     * What to show: the phone's device name, or the Mac account's name.
+     */
+    var `name`: kotlin.String
+    , 
+    /**
+     * "phone" or "mac".
+     */
+    var `kind`: kotlin.String
+    , 
+    /**
+     * The member's device key, public half (X9.63): packages are sealed to it.
+     */
+    var `key`: kotlin.ByteArray
+    , 
+    /**
+     * A phone's identity key (X9.63), pinned for later sessions. Empty for
+     * a Mac account.
+     */
+    var `identity`: kotlin.ByteArray
+    , 
+    /**
+     * A Mac account's numeric user id. 0 for a phone.
+     */
+    var `uid`: kotlin.UInt
+    , 
+    var `addedAt`: kotlin.ULong
+    , 
+    /**
+     * Unix seconds when this member's device last took a package from one
+     * of the owner's devices. 0 = never.
+     */
+    var `lastSeen`: kotlin.ULong = 0uL 
+    , 
+    /**
+     * `shared_digest` of the logins the member's device is known to hold.
+     * Empty = it has nothing yet. The member is up to date exactly when
+     * this equals the current `shared_digest`.
+     */
+    var `synced`: kotlin.String = "" 
+    , 
+    /**
+     * Mac accounts only: `shared_digest` of the package last written for
+     * this member, and that package's `seq`.
+     */
+    var `sent`: kotlin.String = "" 
+    , 
+    var `sentSeq`: kotlin.ULong = 0uL 
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSharedMember: FfiConverterRustBuffer<SharedMember> {
+    override fun read(buf: ByteBuffer): SharedMember {
+        return SharedMember(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SharedMember) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterByteArray.allocationSize(value.`key`) +
+            FfiConverterByteArray.allocationSize(value.`identity`) +
+            FfiConverterUInt.allocationSize(value.`uid`) +
+            FfiConverterULong.allocationSize(value.`addedAt`) +
+            FfiConverterULong.allocationSize(value.`lastSeen`) +
+            FfiConverterString.allocationSize(value.`synced`) +
+            FfiConverterString.allocationSize(value.`sent`) +
+            FfiConverterULong.allocationSize(value.`sentSeq`)
+    )
+
+    override fun write(value: SharedMember, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterByteArray.write(value.`key`, buf)
+            FfiConverterByteArray.write(value.`identity`, buf)
+            FfiConverterUInt.write(value.`uid`, buf)
+            FfiConverterULong.write(value.`addedAt`, buf)
+            FfiConverterULong.write(value.`lastSeen`, buf)
+            FfiConverterString.write(value.`synced`, buf)
+            FfiConverterString.write(value.`sent`, buf)
+            FfiConverterULong.write(value.`sentSeq`, buf)
+    }
+}
+
+
+
+/**
+ * What a vault shares and with whom. Kept inside the vault (as a record
+ * the apps never see as an entry), so it syncs between the owner's devices.
+ */
+data class SharedState (
+    /**
+     * Share every login, now and later, whatever `ids` says.
+     */
+    var `all`: kotlin.Boolean
+    , 
+    /**
+     * Ids of the entries marked as shared. May name entries that do not
+     * exist (deleted, or a member's save that has not been accepted yet).
+     */
+    var `ids`: List<kotlin.String>
+    , 
+    var `members`: List<SharedMember>
+    , 
+    var `createdAt`: kotlin.ULong
+    , 
+    var `updatedAt`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSharedState: FfiConverterRustBuffer<SharedState> {
+    override fun read(buf: ByteBuffer): SharedState {
+        return SharedState(
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeSharedMember.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SharedState) = (
+            FfiConverterBoolean.allocationSize(value.`all`) +
+            FfiConverterSequenceString.allocationSize(value.`ids`) +
+            FfiConverterSequenceTypeSharedMember.allocationSize(value.`members`) +
+            FfiConverterULong.allocationSize(value.`createdAt`) +
+            FfiConverterULong.allocationSize(value.`updatedAt`)
+    )
+
+    override fun write(value: SharedState, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`all`, buf)
+            FfiConverterSequenceString.write(value.`ids`, buf)
+            FfiConverterSequenceTypeSharedMember.write(value.`members`, buf)
+            FfiConverterULong.write(value.`createdAt`, buf)
+            FfiConverterULong.write(value.`updatedAt`, buf)
     }
 }
 
@@ -7670,6 +8194,18 @@ data class VaultContents (
     var `decoy`: DecoyState? = null 
     , 
     /**
+     * When each device last synced, by id; a device that never wrote one
+     * is missing.
+     */
+    var `devices`: List<DeviceSeen> = listOf() 
+    , 
+    /**
+     * What this vault shares and with whom. `None` until something is
+     * shared for the first time.
+     */
+    var `shared`: SharedState? = null 
+    , 
+    /**
      * Blob ids of the files of live entries: what this device should hold.
      * Ask a linked device for the ones that are missing.
      */
@@ -7701,6 +8237,8 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterOptionalTypeDecoyState.read(buf),
+            FfiConverterSequenceTypeDeviceSeen.read(buf),
+            FfiConverterOptionalTypeSharedState.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterSequenceString.read(buf),
         )
@@ -7712,6 +8250,8 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterUInt.allocationSize(value.`accepted`) +
             FfiConverterUInt.allocationSize(value.`dropped`) +
             FfiConverterOptionalTypeDecoyState.allocationSize(value.`decoy`) +
+            FfiConverterSequenceTypeDeviceSeen.allocationSize(value.`devices`) +
+            FfiConverterOptionalTypeSharedState.allocationSize(value.`shared`) +
             FfiConverterSequenceString.allocationSize(value.`blobs`) +
             FfiConverterSequenceString.allocationSize(value.`goneBlobs`)
     )
@@ -7722,6 +8262,8 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterUInt.write(value.`accepted`, buf)
             FfiConverterUInt.write(value.`dropped`, buf)
             FfiConverterOptionalTypeDecoyState.write(value.`decoy`, buf)
+            FfiConverterSequenceTypeDeviceSeen.write(value.`devices`, buf)
+            FfiConverterOptionalTypeSharedState.write(value.`shared`, buf)
             FfiConverterSequenceString.write(value.`blobs`, buf)
             FfiConverterSequenceString.write(value.`goneBlobs`, buf)
     }
@@ -7840,7 +8382,11 @@ enum class SessionPurpose {
     /**
      * Replace a lost device.
      */
-    RESHARE;
+    RESHARE,
+    /**
+     * Hand shared logins to someone else's device, or refresh them.
+     */
+    SHARE;
 
     
 
@@ -8237,6 +8783,38 @@ public object FfiConverterOptionalTypeFileRef: FfiConverterRustBuffer<FileRef?> 
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeSharedState: FfiConverterRustBuffer<SharedState?> {
+    override fun read(buf: ByteBuffer): SharedState? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeSharedState.read(buf)
+    }
+
+    override fun allocationSize(value: SharedState?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeSharedState.allocationSize(value)
+        }
+    }
+
+    override fun write(value: SharedState?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeSharedState.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeTotp: FfiConverterRustBuffer<Totp?> {
     override fun read(buf: ByteBuffer): Totp? {
         if (buf.get().toInt() == 0) {
@@ -8385,6 +8963,34 @@ public object FfiConverterSequenceTypeCredential: FfiConverterRustBuffer<List<Cr
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeDeviceSeen: FfiConverterRustBuffer<List<DeviceSeen>> {
+    override fun read(buf: ByteBuffer): List<DeviceSeen> {
+        val len = buf.getInt()
+        return List<DeviceSeen>(len) {
+            FfiConverterTypeDeviceSeen.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DeviceSeen>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDeviceSeen.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DeviceSeen>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDeviceSeen.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeEntry: FfiConverterRustBuffer<List<Entry>> {
     override fun read(buf: ByteBuffer): List<Entry> {
         val len = buf.getInt()
@@ -8469,6 +9075,34 @@ public object FfiConverterSequenceTypePendingSave: FfiConverterRustBuffer<List<P
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeSharedMember: FfiConverterRustBuffer<List<SharedMember>> {
+    override fun read(buf: ByteBuffer): List<SharedMember> {
+        val len = buf.getInt()
+        return List<SharedMember>(len) {
+            FfiConverterTypeSharedMember.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SharedMember>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSharedMember.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SharedMember>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSharedMember.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.UByte, kotlin.ByteArray>> {
     override fun read(buf: ByteBuffer): Map<kotlin.UByte, kotlin.ByteArray> {
         val len = buf.getInt()
@@ -8501,6 +9135,23 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
         }
     }
 }
+        /**
+         * The id an entry will have if `sealed` (a login a member or a locked
+         * device saved with `Vault.seal_entry`) is accepted as a new entry. Add it
+         * to `SharedState.ids` when taking in a member's save, so the login is
+         * shared as soon as it exists.
+         */ fun `acceptedEntryId`(`sealed`: kotlin.ByteArray): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_accepted_entry_id(
+    
+        
+        FfiConverterByteArray.lower(`sealed`),_status)
+}
+    )
+    }
+    
+
         /**
          * Create the vault and return it already unlocked, so the device that runs
          * setup can open the vault straight away. Later unlocks need two devices.
@@ -8551,6 +9202,20 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
 
         /**
+         * The style the form starts with: 4 words, digits, a special character
+         * (e.g. `BridgeOrbitTigerCanvas482!`).
+         */ fun `defaultPasswordStyle`(): PasswordStyle {
+            return FfiConverterTypePasswordStyle.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_default_password_style(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
          * The name offered when a vault is created ("main").
          */ fun `defaultVaultName`(): kotlin.String {
             return FfiConverterString.lift(
@@ -8558,6 +9223,22 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     UniffiLib.uniffi_vulti_ffi_fn_func_default_vault_name(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * The record that stores `seen` in the vault. Each device writes its own
+         * after a sync: `synced_at` must be newer than its last one. Save it like
+         * any edited entry (seal, add, reconcile).
+         */ fun `deviceEntry`(`seen`: DeviceSeen): Entry {
+            return FfiConverterTypeEntry.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_device_entry(
+    
+        
+        FfiConverterTypeDeviceSeen.lower(`seen`),_status)
 }
     )
     }
@@ -8573,6 +9254,21 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
         
         FfiConverterByteArray.lower(`blob`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A new random password. `words` must be 3 to 8.
+         */
+    @Throws(VultiException::class) fun `generatePassword`(`style`: PasswordStyle): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_generate_password(
+    
+        
+        FfiConverterTypePasswordStyle.lower(`style`),_status)
 }
     )
     }
@@ -8668,6 +9364,25 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
 
         /**
+         * Open a package sealed to this device's key. One device-key operation,
+         * so call it under a user check. `own_key` is that key's public half, as
+         * the member gave it when it joined.
+         */
+    @Throws(VultiException::class) fun `openSharePackage`(`key`: DeviceKeyProvider, `ownKey`: kotlin.ByteArray, `sealed`: kotlin.ByteArray): SharePackage {
+            return FfiConverterTypeSharePackage.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_open_share_package(
+    
+        
+        FfiConverterTypeDeviceKeyProvider.lower(`key`),
+        FfiConverterByteArray.lower(`ownKey`),
+        FfiConverterByteArray.lower(`sealed`),_status)
+}
+    )
+    }
+    
+
+        /**
          * Parse a scanned `otpauth://totp/...` QR into a code generator. Rejects
          * HOTP URIs and anything without a valid base32 secret.
          */
@@ -8678,6 +9393,20 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
         
         FfiConverterString.lower(`uri`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * About how many bits of strength a password of `style` has.
+         */ fun `passwordBits`(`style`: PasswordStyle): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_password_bits(
+    
+        
+        FfiConverterTypePasswordStyle.lower(`style`),_status)
 }
     )
     }
@@ -8765,6 +9494,74 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
         
         FfiConverterByteArray.lower(`plaintext`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Seal a package to a member's device key (`SharedMember.key`). Fails if
+         * the package is too large to send in one piece.
+         */
+    @Throws(VultiException::class) fun `sealSharePackage`(`memberKey`: kotlin.ByteArray, `package`: SharePackage): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_seal_share_package(
+    
+        
+        FfiConverterByteArray.lower(`memberKey`),
+        FfiConverterTypeSharePackage.lower(`package`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A fingerprint of exactly what members are given: it changes when a
+         * shared login is added, removed or changed, and at no other time. Compare
+         * it with `SharedMember.synced` to say whether a member is up to date.
+         * 64 lowercase hex characters.
+         */ fun `sharedDigest`(`state`: SharedState, `entries`: List<Entry>): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_shared_digest(
+    
+        
+        FfiConverterTypeSharedState.lower(`state`),
+        FfiConverterSequenceTypeEntry.lower(`entries`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The record that stores `state` in the vault. Save it like any edited
+         * entry (seal with a newer `updated_at`, add, reconcile).
+         */
+    @Throws(VultiException::class) fun `sharedEntry`(`state`: SharedState): Entry {
+            return FfiConverterTypeEntry.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_shared_entry(
+    
+        
+        FfiConverterTypeSharedState.lower(`state`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The logins that go to members: every login when `state.all`, otherwise
+         * those in `state.ids`. Never a file, and never an entry with neither a
+         * password nor a one-time code. Sorted by id. Every platform must use this.
+         */ fun `sharedLogins`(`state`: SharedState, `entries`: List<Entry>): List<Entry> {
+            return FfiConverterSequenceTypeEntry.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_shared_logins(
+    
+        
+        FfiConverterTypeSharedState.lower(`state`),
+        FfiConverterSequenceTypeEntry.lower(`entries`),_status)
 }
     )
     }

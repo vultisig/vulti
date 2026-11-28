@@ -26,8 +26,10 @@ struct AddDraft: Identifiable, Equatable {
     /// A one-time code from an otpauth:// setup link, for a new login; for a
     /// locked Edit, the login's own code, kept as it is.
     var totp: Totp?
-    /// Locked Edit of a found login: only the password can change.
+    /// Locked Edit of a found login: username, password and notes can change.
     var editing = false
+    /// A locked Edit's current notes.
+    var notes = ""
 }
 
 /// An otpauth:// setup link, waiting for the person to pick the login it
@@ -86,11 +88,15 @@ final class AppModel: ObservableObject {
         case failed(String)
         /// A tick with a title and one line, and Done (after a rename).
         case finished(title: String, hint: String)
+        /// Owner: the share QR, "Scan with their phone".
+        case sharing(qr: String)
+        /// Owner: a phone that is not a member scanned: "Share with <name>?".
+        case shareAsk(name: String)
         case locked
         case unlocked
     }
 
-    @Published private(set) var screen: Screen = .loading
+    @Published var screen: Screen = .loading
     @Published private(set) var contents = VaultContents(entries: [], pending: [], accepted: 0, dropped: 0)
     /// Blob ids of files that have not reached this device yet.
     @Published private(set) var missingBlobs: Set<String> = []
@@ -115,13 +121,26 @@ final class AppModel: ObservableObject {
     /// Never shown: every screen is the same in both.
     @Published private(set) var isDecoyVault = false
     /// This device has a main vault, so Get and Add work while locked.
-    @Published private(set) var hasMain = false
+    @Published var hasMain = false
     @Published private(set) var onWifi = true
     /// One line under the locked home after a locked Add.
     @Published var notice: String?
     /// An Add form to show (prefilled).
     @Published var draft: AddDraft?
     @Published var error: String?
+    // Sharing (SharingModel.swift).
+    /// This device is a member: whose shared logins it holds.
+    @Published var membership: Membership?
+    /// Mac account, not a member: packages other accounts offer it.
+    @Published var shareOffers: [SharedFolder.Offer] = []
+    /// Mac owner: the other accounts that could be shared with.
+    @Published var shareAccounts: [SharedFolder.Card] = []
+    /// Mac: this account's side of the shared folder.
+    var macMember: MacMember?
+    /// The owner's answer to "Share with <name>?".
+    var shareAnswer: OneShot<Bool>?
+    /// Offers answered with Not now (this run only).
+    var offersPutOff: Set<String> = []
     @Published var autoLockMinutes: Int {
         didSet { UserDefaults.standard.set(autoLockMinutes, forKey: "autoLockMinutes") }
     }
@@ -130,19 +149,19 @@ final class AppModel: ObservableObject {
     var isMac: Bool { platform.isMac }
     /// "Mac" or "phone", in "Add this phone to <vault>?" and the like.
     var thisDevice: String { isMac ? "Mac" : "phone" }
-    private var store: VaultStore { platform.store }
-    private let auth = DeviceOwnerAuthenticator()
-    private var identity: IdentityKeyProvider?
-    private var quick: QuickTier?
-    private var quickKey: QuickKey?
+    var store: VaultStore { platform.store }
+    let auth = DeviceOwnerAuthenticator()
+    var identity: IdentityKeyProvider?
+    var quick: QuickTier?
+    var quickKey: QuickKey?
     /// The unlocked vault. Nothing about any vault is held while locked.
-    private var stored: StoredVault?
-    private var device: UnlockedDevice?
-    private var task: Task<Void, Never>?
+    var stored: StoredVault?
+    var device: UnlockedDevice?
+    var task: Task<Void, Never>?
     /// Bumped whenever a flow starts or stops; late results of an older
     /// flow are dropped.
-    private var flow = 0
-    private var server: HostServer?
+    var flow = 0
+    var server: HostServer?
     /// The unlock host keeps listening (and advertising) while its link is
     /// open, so a second scanner gets "unknown session".
     private var linkServer: HostServer?
@@ -187,6 +206,7 @@ final class AppModel: ObservableObject {
         if let quickKey { quick = QuickTier(url: store.quickURL, key: quickKey, auth: auth, throttle: GetThrottle(secrets: store.quickSecrets)) }
         keyStorage = idKind == .software || quickKey?.storage != .secureEnclave ? .software : .secureEnclave
         self.hasMain = hasMain
+        setUpSharing()
         screen = resting
     }
 
@@ -213,7 +233,7 @@ final class AppModel: ObservableObject {
     }
 
     /// There is no "no vault" state: a device cannot know what it holds.
-    private var resting: Screen { device == nil ? .locked : .unlocked }
+    var resting: Screen { device == nil ? .locked : .unlocked }
 
     /// Done on the cross, Cancel anywhere: back to the home screen.
     func done() {
@@ -221,8 +241,10 @@ final class AppModel: ObservableObject {
         screen = resting
     }
 
-    private func stopFlow() {
+    func stopFlow() {
         flow += 1
+        shareAnswer?.fail(ProtocolError.cancelled)
+        shareAnswer = nil
         task?.cancel()
         task = nil
         server?.stop()
@@ -230,17 +252,17 @@ final class AppModel: ObservableObject {
     }
 
     /// Starts a new flow; returns its id.
-    private func begin() -> Int {
+    func begin() -> Int {
         stopFlow()
         return flow
     }
 
     /// Shows `s` if flow `id` is still the current one.
-    private func show(_ s: Screen, _ id: Int) {
+    func show(_ s: Screen, _ id: Int) {
         if id == flow { screen = s }
     }
 
-    private func fail(_ e: Error, _ id: Int) {
+    func fail(_ e: Error, _ id: Int) {
         guard id == flow else { return }
         stopFlow()
         if e is CancellationError || e is AuthCancelled || (e as? ProtocolError) == .cancelled { screen = resting; return }
@@ -272,6 +294,8 @@ final class AppModel: ObservableObject {
         guard isMac, let identity, device == nil else { return }
         let id = begin()
         let store = self.store
+        // A member cannot set up a vault until it leaves.
+        if store.main.membership() != nil { screen = .failed(FailureText.describe(ShareError.member)); return }
         screen = .working(title: "", hint: nil, done: false) // until the first QR
         task = Task {
             var grant: AuthGrant?
@@ -322,11 +346,18 @@ final class AppModel: ObservableObject {
     func scanned(_ text: String) {
         guard screen == .scanning, let identity else { return }
         let id = begin()
+        // A share QR carries no vault name: `splitQr` fails on it.
+        if (try? splitQr(text: text)) == nil, let info = try? readOffer(qr: text), info.purpose == .share {
+            scannedShare(text, id)
+            return
+        }
         guard let parts = try? splitQr(text: text), let info = try? readOffer(qr: parts.qr),
               [.pair, .unlock, .reshare].contains(info.purpose) else { screen = .failed("Not a Vulti code"); return }
         let name = parts.vaultName
         let adding = info.purpose == .pair
         let joining = info.purpose == .reshare
+        // A member cannot set up a vault, or join one as a new device, until it leaves.
+        if (adding || joining) && membership != nil { screen = .failed(FailureText.describe(ShareError.member)); return }
         let question = adding ? "Add vault \(name)?" : joining ? "Add this \(thisDevice) to \(name)?" : "Unlock \(name)?"
         screen = .working(title: question, hint: nil, done: false)
         task = Task {
@@ -492,7 +523,7 @@ final class AppModel: ObservableObject {
             }.value
         }
         let d = try await UnlockedDevice.start(stored: stored, unlocked: unlocked, store: store, outcome: outcome,
-                                               quick: quick, grant: grant,
+                                               quick: quick, grant: grant, ownName: platform.deviceName, sharing: shareContext,
                                                onState: { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         })
@@ -517,6 +548,7 @@ final class AppModel: ObservableObject {
         screen = .unlocked
         if let t = pendingExchange { fetchExchange(t) }
         if let t = pendingCode { pendingCode = nil; codeDraft = CodeDraft(totp: t) }
+        refreshShareAccounts()
     }
 
     private func refresh() {
@@ -573,7 +605,8 @@ final class AppModel: ObservableObject {
     func backgrounded() {
         if device != nil { lock() }
         switch screen {
-        case .scanning, .hosting, .approve, .working, .setupQR, .showQR, .failed, .finished, .vaultName, .noSuchVault: done()
+        case .scanning, .hosting, .approve, .working, .setupQR, .showQR, .failed, .finished, .vaultName, .noSuchVault,
+             .sharing, .shareAsk: done()
         default: break
         }
     }
@@ -583,8 +616,13 @@ final class AppModel: ObservableObject {
     /// Get: biometrics, then one quick-store lookup.
     func get(_ site: String) async -> GetOutcome? {
         guard let quick else { return GetOutcome.none }
+        // Mac member account: removed, or a changed package to open first.
+        if leftIfRemoved() { return nil }
+        let refresh = memberRefresh
         do {
-            guard let found = try await quick.findWithFiles(site: site), !found.isEmpty else { return GetOutcome.none }
+            guard let found = try await quick.findWithFiles(site: site, refresh: refresh), !found.isEmpty else {
+                return GetOutcome.none
+            }
             return .found(found)
         } catch is AuthCancelled {
             return nil
@@ -596,8 +634,8 @@ final class AppModel: ObservableObject {
 
     /// Locked Add, or a normal save when unlocked. Returns true when saved.
     func add(site: String, username: String, password: String, notes: String = "", quick isQuick: Bool = true,
-             totp: Totp? = nil, edit: Bool = false) async -> Bool {
-        let entry = EntryList.new(site: site, username: username, password: password, notes: notes, quick: isQuick, totp: totp)
+             totp: Totp? = nil, editOf: String? = nil) async -> Bool {
+        var entry = EntryList.new(site: site, username: username, password: password, notes: notes, quick: isQuick, totp: totp)
         if let device {
             do { try await device.save(entry); return true } catch {
                 self.error = FailureText.describe(error)
@@ -605,9 +643,12 @@ final class AppModel: ObservableObject {
             }
         }
         guard let quick, hasMain else { return false }
+        // A locked Edit names the login it changes (its username before).
+        entry.editOf = editOf
         do {
             try await quick.lockedAdd(entry, main: store.main)
-            notice = edit ? "Saved. Approve it at next unlock." : "Saved. Joins the vault at next unlock."
+            notice = editOf != nil ? "Saved. Approve it at next unlock." : "Saved. Joins the vault at next unlock."
+            memberSaved()
             return true
         } catch is AuthCancelled {
             return false
@@ -854,6 +895,24 @@ final class AppModel: ObservableObject {
 
     /// Ids of the entries that also show in the decoy vault.
     var decoyIds: Set<String> { Set(contents.decoy?.ids ?? []) }
+
+    /// The vault's devices for Settings: name, and when each last synced
+    /// (as it recorded in the vault; nil if it never has).
+    struct DeviceRow: Identifiable {
+        let id: UInt8
+        let name: String
+        let syncedAt: Date?
+        let isThis: Bool
+    }
+
+    var devices: [DeviceRow] {
+        (1...3).map { (id: UInt8) in
+            let seen = contents.devices.first { $0.id == id }
+            let name = seen?.name ?? stored?.names[id] ?? (id == deviceId ? platform.deviceName : "Device \(id)")
+            return DeviceRow(id: id, name: name, syncedAt: seen.map { Date(timeIntervalSince1970: TimeInterval($0.syncedAt)) },
+                             isThis: id == deviceId)
+        }
+    }
 
     /// The real vault decides what the decoy vault shows.
     func setDecoy(_ e: Entry, _ on: Bool) {

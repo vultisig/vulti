@@ -439,6 +439,11 @@ RustBuffer uniffi_vulti_ffi_fn_method_quickstore_to_bytes(uint64_t ptr, RustCall
 void uniffi_vulti_ffi_fn_method_quickstore_upsert(uint64_t ptr, uint64_t key, RustBuffer host, RustBuffer credential, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKSTORE_UPSERT_EDIT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKSTORE_UPSERT_EDIT
+void uniffi_vulti_ffi_fn_method_quickstore_upsert_edit(uint64_t ptr, uint64_t key, RustBuffer host, RustBuffer was_username, RustBuffer credential, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_RESHARESESSION
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_RESHARESESSION
 uint64_t uniffi_vulti_ffi_fn_clone_resharesession(uint64_t handle, RustCallStatus *_Nonnull out_status
@@ -750,6 +755,11 @@ RustBuffer uniffi_vulti_ffi_fn_method_vaultslot_seal(uint64_t ptr, RustBuffer pl
 RustBuffer uniffi_vulti_ffi_fn_method_vaultslot_tag(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACCEPTED_ENTRY_ID
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACCEPTED_ENTRY_ID
+RustBuffer uniffi_vulti_ffi_fn_func_accepted_entry_id(RustBuffer sealed, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CREATE_VAULT_UNLOCKED
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CREATE_VAULT_UNLOCKED
 RustBuffer uniffi_vulti_ffi_fn_func_create_vault_unlocked(uint64_t share, RustCallStatus *_Nonnull out_status
@@ -766,15 +776,31 @@ RustBuffer uniffi_vulti_ffi_fn_func_decoy_vault_slot(RustCallStatus *_Nonnull ou
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEFAULT_PASSWORD_STYLE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEFAULT_PASSWORD_STYLE
+RustBuffer uniffi_vulti_ffi_fn_func_default_password_style(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEFAULT_VAULT_NAME
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEFAULT_VAULT_NAME
 RustBuffer uniffi_vulti_ffi_fn_func_default_vault_name(RustCallStatus *_Nonnull out_status
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEVICE_ENTRY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEVICE_ENTRY
+RustBuffer uniffi_vulti_ffi_fn_func_device_entry(RustBuffer seen, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_BLOB_ID
 RustBuffer uniffi_vulti_ffi_fn_func_file_blob_id(RustBuffer blob, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_GENERATE_PASSWORD
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_GENERATE_PASSWORD
+RustBuffer uniffi_vulti_ffi_fn_func_generate_password(RustBuffer style, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IS_FILE_BLOB_ID
@@ -809,9 +835,19 @@ RustBuffer uniffi_vulti_ffi_fn_func_normalize_vault_name(RustBuffer name, RustCa
 RustBuffer uniffi_vulti_ffi_fn_func_open_file(RustBuffer file, RustBuffer blob, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_SHARE_PACKAGE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_SHARE_PACKAGE
+RustBuffer uniffi_vulti_ffi_fn_func_open_share_package(uint64_t key, RustBuffer own_key, RustBuffer sealed, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PARSE_OTPAUTH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PARSE_OTPAUTH
 RustBuffer uniffi_vulti_ffi_fn_func_parse_otpauth(RustBuffer uri, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSWORD_BITS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSWORD_BITS
+uint32_t uniffi_vulti_ffi_fn_func_password_bits(RustBuffer style, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_QR_WITH_VAULT
@@ -837,6 +873,26 @@ RustBuffer uniffi_vulti_ffi_fn_func_roster_fingerprint(RustBuffer devices, RustB
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_FILE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_FILE
 RustBuffer uniffi_vulti_ffi_fn_func_seal_file(RustBuffer plaintext, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_SHARE_PACKAGE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_SHARE_PACKAGE
+RustBuffer uniffi_vulti_ffi_fn_func_seal_share_package(RustBuffer member_key, RustBuffer package, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARED_DIGEST
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARED_DIGEST
+RustBuffer uniffi_vulti_ffi_fn_func_shared_digest(RustBuffer state, RustBuffer entries, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARED_ENTRY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARED_ENTRY
+RustBuffer uniffi_vulti_ffi_fn_func_shared_entry(RustBuffer state, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARED_LOGINS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARED_LOGINS
+RustBuffer uniffi_vulti_ffi_fn_func_shared_logins(RustBuffer state, RustBuffer entries, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SPLIT_QR
@@ -1114,6 +1170,12 @@ void ffi_vulti_ffi_rust_future_free_void(uint64_t handle
 void ffi_vulti_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACCEPTED_ENTRY_ID
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACCEPTED_ENTRY_ID
+uint16_t uniffi_vulti_ffi_checksum_func_accepted_entry_id(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CREATE_VAULT_UNLOCKED
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CREATE_VAULT_UNLOCKED
 uint16_t uniffi_vulti_ffi_checksum_func_create_vault_unlocked(void
@@ -1132,15 +1194,33 @@ uint16_t uniffi_vulti_ffi_checksum_func_decoy_vault_slot(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEFAULT_PASSWORD_STYLE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEFAULT_PASSWORD_STYLE
+uint16_t uniffi_vulti_ffi_checksum_func_default_password_style(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEFAULT_VAULT_NAME
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEFAULT_VAULT_NAME
 uint16_t uniffi_vulti_ffi_checksum_func_default_vault_name(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEVICE_ENTRY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEVICE_ENTRY
+uint16_t uniffi_vulti_ffi_checksum_func_device_entry(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
 uint16_t uniffi_vulti_ffi_checksum_func_file_blob_id(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_GENERATE_PASSWORD
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_GENERATE_PASSWORD
+uint16_t uniffi_vulti_ffi_checksum_func_generate_password(void
     
 );
 #endif
@@ -1180,9 +1260,21 @@ uint16_t uniffi_vulti_ffi_checksum_func_open_file(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_SHARE_PACKAGE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_SHARE_PACKAGE
+uint16_t uniffi_vulti_ffi_checksum_func_open_share_package(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PARSE_OTPAUTH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PARSE_OTPAUTH
 uint16_t uniffi_vulti_ffi_checksum_func_parse_otpauth(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_BITS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_BITS
+uint16_t uniffi_vulti_ffi_checksum_func_password_bits(void
     
 );
 #endif
@@ -1213,6 +1305,30 @@ uint16_t uniffi_vulti_ffi_checksum_func_roster_fingerprint(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_FILE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_FILE
 uint16_t uniffi_vulti_ffi_checksum_func_seal_file(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_SHARE_PACKAGE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_SHARE_PACKAGE
+uint16_t uniffi_vulti_ffi_checksum_func_seal_share_package(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARED_DIGEST
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARED_DIGEST
+uint16_t uniffi_vulti_ffi_checksum_func_shared_digest(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARED_ENTRY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARED_ENTRY
+uint16_t uniffi_vulti_ffi_checksum_func_shared_entry(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARED_LOGINS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARED_LOGINS
+uint16_t uniffi_vulti_ffi_checksum_func_shared_logins(void
     
 );
 #endif
@@ -1333,6 +1449,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_quickstore_to_bytes(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_UPSERT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_UPSERT
 uint16_t uniffi_vulti_ffi_checksum_method_quickstore_upsert(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_UPSERT_EDIT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_UPSERT_EDIT
+uint16_t uniffi_vulti_ffi_checksum_method_quickstore_upsert_edit(void
     
 );
 #endif

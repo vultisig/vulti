@@ -145,7 +145,8 @@ class VaultSession(
             val dlog = decoyLog ?: VaultLog.fromBytes(held.log).also { decoyLog = it }
             // 3. It shows exactly the entries chosen for it. Files are never in the decoy.
             val ids = state.ids.toSet()
-            val wanted = c.entries.filter { it.id in ids && it.file == null }
+            // The same devices and sync times as here: the decoy looks like any vault.
+            val wanted = c.entries.filter { it.id in ids && it.file == null } + c.devices.map { deviceEntry(it) }
             if (decoyKey!!.mirror(decoyVault!!, dlog, wanted, now())) d.saveLog(dlog.toBytes())
         } catch (e: VultiException) {
         } catch (e: ProtocolException) {
@@ -314,6 +315,105 @@ class VaultSession(
                 log.add(unlocked.sealEntry(vault, decoyEntry(old.copy(ids = ids, updatedAt = maxOf(now(), old.updatedAt + 1u)))))
             }
         }
+    }
+
+    // ------------------------------------------------------------- devices
+
+    /**
+     * After a sync: this device's record of its name and last sync, in the
+     * vault so the other devices see it. At most every 5 minutes: the write is
+     * itself a change the link syncs, and must not keep it busy. [atS] is
+     * Unix seconds. Returns true if it wrote one.
+     */
+    fun noteSynced(me: Int, name: String, atS: Long): Boolean {
+        val old = contents.devices.firstOrNull { it.id.toInt() == me }
+        if (old != null && old.name == name && atS.toULong() < old.syncedAt + 300u) return false
+        return mutate {
+            val t = maxOf(atS.toULong(), (old?.syncedAt ?: 0u) + 1u)
+            log.add(unlocked.sealEntry(vault, deviceEntry(DeviceSeen(me.toUByte(), name, t))))
+        }
+    }
+
+    // ------------------------------------------------------------- sharing
+    // APP-PROTOCOL.md "Sharing": the vault's SharedState, stored in its log as
+    // `sharedEntry(state)`. The decoy vault has one of its own, in its own log,
+    // and every call here works there the same way.
+
+    /** What this vault shares and with whom; a vault that never shared shares nothing. */
+    fun sharedState(): SharedState = contents.shared ?: SharedState(false, emptyList(), emptyList(), 0u, 0u)
+
+    /** Ids of what members get: always `sharedLogins` (no files, nothing without a password or a code). */
+    fun sharedIds(): Set<String> = sharedLogins(sharedState(), contents.entries).map { it.id }.toSet()
+
+    /**
+     * Save a changed state like an edited entry (`updatedAt = max(now, old + 1)`);
+     * a vault that never shared gets one with `createdAt = now`. Call inside [mutate].
+     */
+    private fun saveShared(next: (SharedState) -> SharedState?) {
+        val old = contents.shared
+        val t = now()
+        val changed = next(old ?: SharedState(false, emptyList(), emptyList(), t, t)) ?: return
+        val at = maxOf(t, (old?.updatedAt ?: 0u) + 1u)
+        log.add(unlocked.sealEntry(vault, sharedEntry(changed.copy(updatedAt = at))))
+    }
+
+    /** Share / Stop sharing, the "Shared" switch. `ids` may name entries that do not exist; it is never pruned. Not for files. */
+    fun setShared(e: Entry, on: Boolean): Boolean {
+        if (e.file != null) throw ProtocolException("a file cannot be shared")
+        return mutate {
+            saveShared { s ->
+                val ids = if (on) (s.ids + e.id).distinct() else s.ids - e.id
+                if (ids == s.ids) null else s.copy(ids = ids)
+            }
+        }
+    }
+
+    /** Share all logins. */
+    fun setShareAll(on: Boolean): Boolean = mutate { saveShared { s -> if (s.all == on) null else s.copy(all = on) } }
+
+    /** A new phone after Share: a member with the same identity is replaced. Members of every kind stay otherwise. */
+    fun addMember(m: SharedMember): Boolean = mutate {
+        saveShared { s -> s.copy(members = s.members.filter { m.identity.isEmpty() || !it.identity.contentEquals(m.identity) } + m) }
+    }
+
+    /** Remove, in Settings, Sharing: a phone or a Mac account. */
+    fun removeMember(id: String): Boolean = mutate {
+        saveShared { s -> if (s.members.none { it.id == id }) null else s.copy(members = s.members.filter { it.id != id }) }
+    }
+
+    /**
+     * "The owner taking in a member's saves": each one into the log and,
+     * unless `all`, its accepted id into `ids`; then one reconcile. A new
+     * login becomes an entry that is shared at once; a change to an existing
+     * one is a pending save. A save the log refuses, or one over
+     * [MAX_SHARE_SAVE] bytes, is not taken.
+     */
+    fun takeIn(saves: List<ByteArray>): Boolean {
+        if (saves.isEmpty()) return false
+        return mutate {
+            val added = saves.take(MAX_SHARE_SAVES).filter { s ->
+                s.size <= MAX_SHARE_SAVE && try { log.add(s); true } catch (e: VultiException) { false }
+            }
+            if (added.isNotEmpty()) saveShared { s ->
+                if (s.all) null else (s.ids + added.map { acceptedEntryId(it) }).distinct().let { ids -> if (ids == s.ids) null else s.copy(ids = ids) }
+            }
+        }
+    }
+
+    /**
+     * What [member] receives: this vault's public bytes, its roster, the
+     * shared logins, and `seq` = now, sealed to the member's device key.
+     * [after]: the `seq` the member says it holds; the package is newer
+     * than that too, so an unlock within the same second still counts.
+     */
+    fun sharePackage(member: SharedMember, from: String, after: Long = 0): ByteArray {
+        val (state, entries) = synchronized(lock) {
+            if (isLocked) throw LockedException()
+            sharedState() to contents.entries
+        }
+        val roster = slot.state!!.roster.map { (id, key) -> id.toUByte() to key }.toMap()
+        val pkg = SharePackage(vaultBytes, roster, from, member.id, maxOf(clock(), after + 1).toULong(), sharedLogins(state, entries))
+        return sealSharePackage(member.key, pkg)
     }
 
     // ------------------------------------------------------------- sync

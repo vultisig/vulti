@@ -71,6 +71,10 @@ impl SoftwareDeviceKey {
         use p256::elliptic_curve::PrimeField;
         self.0.to_repr().into()
     }
+    /// The public half: what others seal to (see [`crate::share`]).
+    pub fn public_key(&self) -> Result<PublicKey> {
+        pk(p256::ProjectivePoint::GENERATOR * self.0)
+    }
 }
 
 impl DeviceKey for SoftwareDeviceKey {
@@ -139,6 +143,8 @@ struct NamedCred {
     totp: Option<Totp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     file: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    notes: String,
 }
 
 /// The name-slot key for something a person types without a dot: a site
@@ -163,6 +169,8 @@ pub struct Found {
     pub password: String,
     pub totp: Option<Totp>,
     pub file: Option<String>,
+    /// The login's notes (empty for a file).
+    pub notes: String,
 }
 
 /// One hardware operation (one user approval) per call.
@@ -268,7 +276,14 @@ impl QuickStore {
             let found = self.get(device, &q)?.unwrap_or_default();
             return Ok(found
                 .into_iter()
-                .map(|c| Found { site: site.clone(), username: c.username, password: c.password, totp: c.totp, file: None })
+                .map(|c| Found {
+                    site: site.clone(),
+                    username: c.username.clone(),
+                    password: c.password.clone(),
+                    totp: c.totp.clone(),
+                    file: None,
+                    notes: c.notes.clone(),
+                })
                 .collect());
         }
         let name = normalize_host(&q)?;
@@ -300,6 +315,7 @@ impl QuickStore {
                 password: c.password.clone(),
                 totp: c.totp.clone(),
                 file: c.file.clone(),
+                notes: c.notes.clone(),
             })
             .collect())
     }
@@ -317,8 +333,9 @@ impl QuickStore {
     }
 
     /// Add a login for this host, or update the password if the username
-    /// already exists. Two key operations (the host slot and the name slot;
-    /// one for an IP address), which the platform covers with one approval.
+    /// already exists (keeping its notes). Two key operations (the host slot
+    /// and the name slot; one for an IP address), which the platform covers
+    /// with one approval.
     pub fn upsert(
         &mut self,
         device: &dyn DeviceKey,
@@ -326,9 +343,37 @@ impl QuickStore {
         cred: Credential,
         rng: &mut impl CryptoRngCore,
     ) -> Result<()> {
+        let replacing = cred.username.clone();
+        self.save(device, host, &replacing, cred, false, rng)
+    }
+
+    /// A locked Edit: the login saved as `was_username` becomes `cred`
+    /// (username, password, notes and code), or is added if it is not here.
+    /// Two key operations, like `upsert`.
+    pub fn upsert_edit(
+        &mut self,
+        device: &dyn DeviceKey,
+        host: &str,
+        was_username: &str,
+        cred: Credential,
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<()> {
+        self.save(device, host, was_username, cred, true, rng)
+    }
+
+    fn save(
+        &mut self,
+        device: &dyn DeviceKey,
+        host: &str,
+        replacing: &str,
+        cred: Credential,
+        whole: bool,
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<()> {
         let slot = derive(device, host)?;
         let mut creds: Vec<Credential> = self.read(&slot)?.unwrap_or_default();
-        match creds.iter_mut().find(|c| c.username == cred.username) {
+        match creds.iter_mut().find(|c| c.username == replacing) {
+            Some(existing) if whole => *existing = cred.clone(),
             Some(existing) => {
                 existing.password = cred.password.clone();
                 existing.totp = cred.totp.clone();
@@ -340,10 +385,14 @@ impl QuickStore {
         let Some(name) = site_name(&host) else { return Ok(()) };
         let slot = derive_name(device, &name)?;
         let mut named: Vec<NamedCred> = self.read(&slot)?.unwrap_or_default();
-        match named.iter_mut().find(|c| c.file.is_none() && c.host == host && c.username == cred.username) {
+        match named.iter_mut().find(|c| c.file.is_none() && c.host == host && c.username == replacing) {
             Some(existing) => {
+                existing.username = if whole { cred.username.clone() } else { existing.username.clone() };
                 existing.password = cred.password.clone();
                 existing.totp = cred.totp.clone();
+                if whole {
+                    existing.notes = cred.notes.clone();
+                }
             }
             None => named.push(NamedCred {
                 host,
@@ -351,6 +400,7 @@ impl QuickStore {
                 password: cred.password.clone(),
                 totp: cred.totp.clone(),
                 file: None,
+                notes: cred.notes.clone(),
             }),
         }
         self.write(&slot, &named, rng)
@@ -379,6 +429,7 @@ impl QuickStore {
                     username: e.username.clone(),
                     password: e.password.clone(),
                     totp: e.totp.clone(),
+                    notes: e.notes.clone(),
                 });
             }
         }
@@ -393,6 +444,7 @@ impl QuickStore {
                     password: c.password.clone(),
                     totp: c.totp.clone(),
                     file: None,
+                    notes: c.notes.clone(),
                 }));
             }
         }
@@ -409,6 +461,7 @@ impl QuickStore {
                 password: String::new(),
                 totp: None,
                 file: Some(f.name.clone()),
+                notes: String::new(),
             });
         }
         for (name, creds) in &by_name {
