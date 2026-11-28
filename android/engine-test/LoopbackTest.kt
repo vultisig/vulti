@@ -1910,6 +1910,27 @@ fun addDeviceTest(net: LocalNet) {
     check(a.adopt(h2) && newPhone.adopt(g2) && a.vault!!.isDecoy && newPhone.vault!!.isDecoy, "add device: the decoy vault opens with the new phone too ($h2 / $g2)")
     a.lock(); newPhone.lock()
 
+    // ---- Tailscale: addresses learned during an unlock ----
+    check(Tailnet.isTailnet("100.64.0.1") && Tailnet.isTailnet("100.127.255.254") && !Tailnet.isTailnet("100.128.0.1") &&
+        !Tailnet.isTailnet("192.168.1.2") && Tailnet.isTailnet("fd7a:115c:a1e0::1") && !Tailnet.isTailnet("fd00::1") &&
+        !Tailnet.isTailnet("example.com"), "tailscale: only Tailscale's address ranges count")
+    check(Tailnet.parse(listOf("100.64.0.1", "10.0.0.1", 5, "100.64.0.1", "100.64.0.2", "100.64.0.3", "100.64.0.4", "100.64.0.5")) ==
+        listOf("100.64.0.1", "100.64.0.2", "100.64.0.3", "100.64.0.4"), "tailscale: received addresses are Tailscale only, no repeats, at most 4")
+    check(a.stored("main")!!.addrs.isEmpty(), "tailscale: without it no addresses are kept")
+    Tailnet.testAddresses = listOf("100.100.1.2", "fd7a:115c:a1e0::12")
+    val (t1, u1) = hostAndJoin(a, newPhone)
+    check(a.adopt(t1) && newPhone.adopt(u1), "tailscale: the phones unlock together ($t1 / $u1)")
+    a.lock(); newPhone.lock()
+    Tailnet.testAddresses = null
+    val want = listOf("100.100.1.2", "fd7a:115c:a1e0::12")
+    check(eventually { a.stored("main")!!.addrs[3] == want && newPhone.stored("main")!!.addrs[2] == want },
+        "tailscale: each keeps the other's addresses, inside the slot")
+    val (t2, u2) = hostAndJoin(a, newPhone)
+    check(a.adopt(t2) && newPhone.adopt(u2), "tailscale: and again without Tailscale")
+    a.lock(); newPhone.lock()
+    check(a.stored("main")!!.addrs[3] == want && Tailnet.hubs(want, "x").all { it.address.port == Tailnet.PORT },
+        "tailscale: the known addresses stay, tried on port ${Tailnet.PORT}")
+
     // ---- the lost phone can no longer unlock ----
     check(lostPhone.stored("main")!!.share.contentEquals(lostState.share) && KeyShare.fromBytes(lostState.share).epoch() == epoch,
         "add device: the lost phone still holds its old share")

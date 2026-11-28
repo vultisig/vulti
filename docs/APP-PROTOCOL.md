@@ -476,7 +476,8 @@ changes nothing. Every Add also writes the save to `inbox/<mark>/`.
 - **Guest**: the device that scans the QR. It browses for `_vulti._tcp` and
   connects. If several hosts are visible it tries each: a host answers
   `error` for a session id it does not own.
-- All devices must be on the same Wi-Fi network.
+- The devices are on the same Wi-Fi network, or reach each other over
+  Tailscale (below).
 - **Setup** is always hosted by the Mac, which is device id `1`. The two
   phones become ids `2` and `3` in the order they scan.
 - **Unlock** can be hosted by any device and scanned by any other device:
@@ -493,6 +494,32 @@ changes nothing. Every Add also writes the save to `inbox/<mark>/`.
   it, or failing that its decoy vault. For `unlock` a device with neither
   says "No vault on this phone"; for `pair` the device must have neither
   ("Already set up").
+
+### Over Tailscale
+
+Bonjour does not cross a tailnet, so devices that know each other learn
+where to look instead. Nothing here is needed on one Wi-Fi, and an app
+without it works as before.
+
+- **Addresses.** A device's Tailscale addresses are those on a tunnel
+  interface (`utun*`, `tun*`) in 100.64.0.0/10 or fd7a:115c:a1e0::/48, at
+  most 4. Only addresses in those ranges are sent, kept or tried.
+- **Sent during an unlock.** `unlock_request` (host) and the guest's
+  `partial` carry `"addrs":["100.x.y.z", ...]` when the device has any.
+  Each device keeps the other's in the vault's slot (`"addrs":{"<id>":[...]}`
+  beside `names`), replaced by a newer non-empty list, kept when the peer
+  sends none, and dropped with the device's name when Add device replaces
+  it.
+- **Fixed port.** An app's host listens on TCP **47823** when it is free
+  (one host per app at a time), else on any port as before. Bonjour still
+  advertises whichever it got.
+- **Guest.** After a scan, the guest knows which of the vault's devices
+  showed the code (the offer's identity key). It browses Bonjour as usual;
+  if nothing answers within about 2 seconds, it also tries that device's
+  known addresses on port 47823, after any Bonjour hosts. The session is
+  the same pinned, encrypted one either way.
+- Setup and Add device stay on the local network: a new device knows no
+  addresses yet.
 
 ## Opening a session (every connection)
 
@@ -585,12 +612,13 @@ key). The device unlocks the vault found for that name: the real one, or
 the decoy for any other name (see "The decoy vault"). The guest scans, approves (see "After a scan") and opens a session
 with the pinned peers of that vault. Then:
 
-1. H→G `{"t":"unlock_request","challenge":"<b64 Vault.unlockChallenge()>","name":"<host device name>"}`.
+1. H→G `{"t":"unlock_request","challenge":"<b64 Vault.unlockChallenge()>","name":"<host device name>","addrs":[...]}`
+   (`addrs` and the guest's in step 3 are optional; see "Over Tailscale").
 2. The guest MUST check that `challenge` equals the `unlockChallenge()` of
    the vault it opened for the QR's name. It has already been approved by
    its user for this scan and does not ask again; it shows "Unlocking with
    <name>".
-3. G→H `{"t":"partial","partial":"<b64 KeyShare.partialUnlock(challenge)>","name":"<guest device name>"}`
+3. G→H `{"t":"partial","partial":"<b64 KeyShare.partialUnlock(challenge)>","name":"<guest device name>","addrs":[...]}`
    or `{"t":"denied"}` (then both close; a host must still accept it).
 4. H→G `{"t":"partial","partial":"<b64 host's own partialUnlock(challenge)>"}`.
 5. Each side calls `Vault.unlock(publicShares, [own partial, peer's partial])`.

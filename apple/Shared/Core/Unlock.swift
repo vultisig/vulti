@@ -10,6 +10,8 @@ struct UnlockOutcome: @unchecked Sendable {
     let channel: SecureChannel
     let peerId: UInt8
     let peerName: String
+    /// The peer's Tailscale addresses (docs/APP-PROTOCOL.md "Over Tailscale").
+    var peerAddrs: [String] = []
 }
 
 enum UnlockHost {
@@ -30,7 +32,10 @@ enum UnlockHost {
                   peerId != stored.deviceId else { throw VultiError.UnknownDevice }
             // 1. Challenge and name.
             let challenge = try stored.vault.unlockChallenge()
-            try ch.send(["t": "unlock_request", "challenge": Wire.b64(challenge), "name": name])
+            var request: JSON = ["t": "unlock_request", "challenge": Wire.b64(challenge), "name": name]
+            let mine0 = Tailnet.addresses()
+            if !mine0.isEmpty { request["addrs"] = mine0 }
+            try ch.send(request)
             // 3. The guest's answer.
             let answer = try await ch.next { $0.t == "partial" || $0.t == "denied" }
             guard answer.t == "partial" else {
@@ -46,7 +51,8 @@ enum UnlockHost {
             // 4. Our own partial (no `name`: the guest has it from
             // `unlock_request`), so the guest unlocks too.
             try ch.send(["t": "partial", "partial": Wire.b64(mine)])
-            return UnlockOutcome(unlocked: unlocked, channel: ch, peerId: peerId, peerName: peerName)
+            return UnlockOutcome(unlocked: unlocked, channel: ch, peerId: peerId, peerName: peerName,
+                                 peerAddrs: Tailnet.parse(answer["addrs"]))
         } catch {
             if case ProtocolError.denied = error { throw error }
             ch.fail((error as? LocalizedError)?.errorDescription ?? "\(error)")
@@ -156,11 +162,15 @@ enum UnlockGuest {
             }
             // 3. Only now: the step that lets the host decrypt.
             let mine = try stored.share.partialUnlock(challenge: challenge)
-            try ch.send(["t": "partial", "partial": Wire.b64(mine), "name": name])
+            var partial: JSON = ["t": "partial", "partial": Wire.b64(mine), "name": name]
+            let addrs = Tailnet.addresses()
+            if !addrs.isEmpty { partial["addrs"] = addrs }
+            try ch.send(partial)
             // 4-5. The host's partial; unlock here too.
             let theirs = try await ch.next("partial").bytes("partial")
             let unlocked = try stored.vault.unlock(publicShares: try stored.share.publicShares(), partials: [mine, theirs])
-            return .unlocked(UnlockOutcome(unlocked: unlocked, channel: ch, peerId: hostId, peerName: hostName))
+            return .unlocked(UnlockOutcome(unlocked: unlocked, channel: ch, peerId: hostId, peerName: hostName,
+                                           peerAddrs: Tailnet.parse(request["addrs"])))
         } catch {
             if case ProtocolError.denied = error { throw error }
             ch.fail((error as? LocalizedError)?.errorDescription ?? "\(error)")

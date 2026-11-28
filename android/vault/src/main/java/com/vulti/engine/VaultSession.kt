@@ -134,7 +134,7 @@ class VaultSession(
             val real = slot.state!!
             var held = d.state
             if (held == null || !held.vault.contentEquals(state.vault)) {
-                held = VaultState(real.share, real.roster, state.vault, VaultLog().toBytes(), real.names)
+                held = VaultState(real.share, real.roster, state.vault, VaultLog().toBytes(), real.names, addrs = real.addrs)
                 d.save(held)
                 decoyLog = null
             } else if (held.names != real.names) {

@@ -187,9 +187,9 @@ final class AppModel: ObservableObject {
         let saved = UserDefaults.standard.integer(forKey: "autoLockMinutes")
         autoLockMinutes = [1, 5, 15].contains(saved) ? saved : 5
         #if os(iOS)
-        // Other devices are found over the local network; mobile data is no use.
+        // Other devices are found over the local network or Tailscale; mobile data alone is no use.
         pathMonitor.pathUpdateHandler = { [weak self] path in
-            let ok = path.status == .satisfied
+            let ok = path.status == .satisfied || !Tailnet.addresses().isEmpty
             Task { @MainActor in self?.onWifi = ok }
         }
         pathMonitor.start(queue: .global(qos: .utility))
@@ -503,7 +503,8 @@ final class AppModel: ObservableObject {
             })
         // The user approved this unlock right after the scan; no second question.
         let answer = try await UnlockGuest.answer(qr: qr, identity: identity, stored: stored, name: platform.deviceName,
-                                                  locator: BonjourHosts(), approve: { host in
+                                                  locator: BonjourHosts(also: Tailnet.hosts(stored.addrs[hostId], name: hostName)),
+                                                  approve: { host in
             await MainActor.run { self.show(.approve(name: host), id) }
             try Task.checkCancellation()
             return true

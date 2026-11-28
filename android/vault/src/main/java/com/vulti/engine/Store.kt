@@ -22,6 +22,8 @@ class VaultState(
     /** Device names of the other devices, as they gave them in an unlock. */
     val names: Map<Int, String> = emptyMap(),
     val deviceId: Int = KeyShare.fromBytes(share).deviceId().toInt(),
+    /** The other devices' Tailscale addresses, from unlocks (APP-PROTOCOL.md "Over Tailscale"). */
+    val addrs: Map<Int, List<String>> = emptyMap(),
 ) {
     /** Pinned identity keys of the two other devices, sorted by id. */
     fun others(): List<ByteArray> = roster.filterKeys { it != deviceId }.toSortedMap().values.toList()
@@ -29,8 +31,8 @@ class VaultState(
     /** Device id whose identity key is [key], or null. */
     fun idOf(key: ByteArray): Int? = roster.entries.firstOrNull { it.value.contentEquals(key) }?.key
 
-    fun with(log: ByteArray = this.log, names: Map<Int, String> = this.names) =
-        VaultState(share, roster, vault, log, names, deviceId)
+    fun with(log: ByteArray = this.log, names: Map<Int, String> = this.names, addrs: Map<Int, List<String>> = this.addrs) =
+        VaultState(share, roster, vault, log, names, deviceId, addrs)
 
     /**
      * Add device: the new key share and roster. The name of a device whose
@@ -38,7 +40,8 @@ class VaultState(
      * its first unlock.
      */
     fun reshared(share: ByteArray, roster: Map<Int, ByteArray>) =
-        VaultState(share, roster, vault, log, names.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true }, deviceId)
+        VaultState(share, roster, vault, log, names.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true }, deviceId,
+            addrs.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true })
 
     fun toBlob(): ByteArray = Json.write(mapOf(
         "v" to 1,
@@ -47,6 +50,7 @@ class VaultState(
         "log" to B64.encode(log),
         "roster" to roster.toSortedMap().mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) },
         "names" to names.toSortedMap().mapKeys { it.key.toString() },
+        "addrs" to addrs.toSortedMap().mapKeys { it.key.toString() },
     )).toByteArray(Charsets.UTF_8)
 
     companion object {
@@ -59,6 +63,9 @@ class VaultState(
                 j.bytes("share"),
                 j.obj("roster").map { (k, v) -> k.toInt() to B64.decode(v as String) }.toMap(),
                 j.bytes("vault"), j.bytes("log"), names,
+                addrs = (j["addrs"] as? Map<*, *>).orEmpty().mapNotNull { (k, v) ->
+                    (k as? String)?.toIntOrNull()?.takeIf { it in 1..3 }?.let { id -> Tailnet.parse(v).takeIf { it.isNotEmpty() }?.let { id to it } }
+                }.toMap(),
             )
         }
     }
@@ -213,6 +220,15 @@ class Slot internal constructor(
         val s = state ?: return
         val n = deviceName.take(64) // it comes from the other device
         if (s.names[deviceId] != n) save(s.with(names = s.names + (deviceId to n)))
+    }
+
+    /** After an unlock: the name and Tailscale addresses a peer sent. No addresses keeps the known ones. */
+    @Synchronized
+    fun remember(deviceId: Int, deviceName: String, addrs: List<String>) {
+        val s = state ?: return
+        val n = deviceName.take(64)
+        val a = if (addrs.isEmpty()) s.addrs else s.addrs + (deviceId to addrs)
+        if (s.names[deviceId] != n || a != s.addrs) save(s.with(names = s.names + (deviceId to n), addrs = a))
     }
 
     /** Forget the slot key. */

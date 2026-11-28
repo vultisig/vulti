@@ -17,13 +17,24 @@ struct FixedHosts: HostLocator {
     func stop() {}
 }
 
-/// Bonjour browse for `_vulti._tcp`.
+/// Bonjour browse for `_vulti._tcp`. `also`: the scanned device's last
+/// known Tailscale addresses (`Tailnet.hosts`), offered after Bonjour has
+/// had a moment, so a device on the same Wi-Fi is always tried first.
 final class BonjourHosts: HostLocator, @unchecked Sendable {
     private let browser = NWBrowser(for: .bonjour(type: Wire.serviceType, domain: nil), using: .tcp)
     private let lock = NSLock()
     private var found: [(name: String, endpoint: NWEndpoint)] = []
+    private let also: [(name: String, endpoint: NWEndpoint)]
+    private let alsoAfter: TimeInterval
+    private var started = Date()
+
+    init(also: [(name: String, endpoint: NWEndpoint)] = [], after: TimeInterval = 1.5) {
+        self.also = also
+        alsoAfter = after
+    }
 
     func start() {
+        lock.withLock { started = Date() }
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             let list: [(name: String, endpoint: NWEndpoint)] = results.map { r in
                 if case .service(let name, _, _, _) = r.endpoint { return (name, r.endpoint) }
@@ -37,7 +48,7 @@ final class BonjourHosts: HostLocator, @unchecked Sendable {
 
     func current() -> [(name: String, endpoint: NWEndpoint)] {
         lock.lock(); defer { lock.unlock() }
-        return found
+        return Date().timeIntervalSince(started) >= alsoAfter ? found + also : found
     }
 
     func stop() { browser.cancel() }
@@ -62,7 +73,7 @@ enum HostConnector {
                 tried.insert("\(host.endpoint)")
                 let conn = FramedConnection(endpoint: host.endpoint)
                 do {
-                    try await conn.start()
+                    try await conn.start(timeout: 6)
                     try conn.send(hello)
                     let reply = try await withTimeout(15) { try await conn.receive() }
                     switch reply.t {
