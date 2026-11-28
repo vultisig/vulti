@@ -201,6 +201,8 @@ struct StoredVault: @unchecked Sendable {
     var share: KeyShare
     var log: VaultLog
     var names = NameBook()
+    /// The other devices' Tailscale addresses, from unlocks.
+    var addrs = AddressBook()
     /// For the real vault: the slot of its decoy vault on this device.
     var decoySlot: VaultSlot?
     /// This is the decoy vault: what opened because the typed name is not
@@ -316,7 +318,8 @@ final class VaultStore: @unchecked Sendable {
             roster: try Wire.parseIdMap(j["roster"], field: "roster"),
             vault: try Vault.fromBytes(bytes: try j.bytes("vault")), share: share,
             log: try VaultLog.fromBytes(bytes: try j.bytes("log")),
-            names: NameBook(Dictionary(uniqueKeysWithValues: names.compactMap { k, v in UInt8(k).map { ($0, v) } })))
+            names: NameBook(Dictionary(uniqueKeysWithValues: names.compactMap { k, v in UInt8(k).map { ($0, v) } })),
+            addrs: AddressBook.parse(j["addrs"]))
     }
 
     /// What a typed name opens on this device (docs/APP-PROTOCOL.md "The
@@ -357,7 +360,7 @@ final class VaultStore: @unchecked Sendable {
     func newDecoy(of real: StoredVault, vault: Vault) -> StoredVault? {
         guard let slot = real.decoySlot else { return nil }
         return StoredVault(name: real.name, slot: slot, deviceId: real.deviceId, roster: real.roster, vault: vault,
-                           share: real.share, log: VaultLog(), names: real.names, isDecoy: true)
+                           share: real.share, log: VaultLog(), names: real.names, addrs: real.addrs, isDecoy: true)
     }
 
     /// After setup: the vault, and its decoy vault with an empty log.
@@ -376,6 +379,7 @@ final class VaultStore: @unchecked Sendable {
             "log": Wire.b64(try v.log.toBytes()),
             "roster": Wire.idMap(v.roster),
             "names": Dictionary(uniqueKeysWithValues: v.names.all.map { (String($0.key), $0.value) }),
+            "addrs": v.addrs.json(),
         ]
         let sealed = try v.slot.seal(plaintext: try Wire.json(j))
         try io.withLock {
@@ -389,6 +393,13 @@ final class VaultStore: @unchecked Sendable {
 
     func saveName(_ name: String, for id: UInt8, in v: StoredVault) {
         if v.names.set(name, for: id) { try? save(v) }
+    }
+
+    /// After an unlock: the name and Tailscale addresses device `id` sent.
+    func remember(name: String, addrs: [String], for id: UInt8, in v: StoredVault) {
+        let a = v.names.set(name, for: id)
+        let b = v.addrs.set(addrs, for: id)
+        if a || b { try? save(v) }
     }
 
     /// Delete vault: removes this vault from this device (and the main
@@ -415,15 +426,18 @@ final class VaultStore: @unchecked Sendable {
         guard !v.isDecoy else { return }
         // The replaced device's name goes with its key.
         let names = NameBook(v.names.all.filter { roster[$0.key] == v.roster[$0.key] })
+        let addrs = AddressBook(v.addrs.all.filter { roster[$0.key] == v.roster[$0.key] })
         var real = v
         real.share = share
         real.roster = roster
         real.names = names
+        real.addrs = addrs
         try save(real)
         if let slot = v.decoySlot, var decoy = try? load(slot, name: v.name) {
             decoy.share = share
             decoy.roster = roster
             decoy.names = names
+            decoy.addrs = addrs
             try save(decoy)
         }
     }

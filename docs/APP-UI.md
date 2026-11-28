@@ -151,7 +151,8 @@ shared.
   passcode ("Add vault <name>?"), "Finding Mac", then (first phone) a tick
   with "Paired / Now scan the Mac with your other phone", then "Creating
   vault", then the locked home.
-- Not on Wi-Fi: the hint line says "No Wi-Fi. Join the Mac's network".
+- Not on Wi-Fi: the hint line says "No Wi-Fi. Join the Mac's network",
+  unless Tailscale is up on the device.
 
 ## Joining (setup and Add device)
 

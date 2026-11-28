@@ -124,7 +124,9 @@ class MainActivity : FragmentActivity(), Ui {
     @Suppress("DEPRECATION")
     private fun onWifi(): Boolean {
         val cm = connectivity()
-        return cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
+        // Tailscale reaches the vault's other devices without Wi-Fi too.
+        return cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true } ||
+            com.vulti.engine.Tailnet.addresses().isNotEmpty()
     }
 
     override fun onStart() {
