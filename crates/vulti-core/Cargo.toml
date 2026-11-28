@@ -7,7 +7,7 @@ description = "Vulti crypto core: 2-of-3 threshold vault key, sealed entries, bl
 
 [dependencies]
 p256 = { version = "0.13", features = ["arithmetic", "hash2curve", "serde"] }
-sha2 = "0.10"
+sha2 = { version = "0.10", features = ["compress"] }  # compress256: the emergency key's PBKDF2 loop
 sha1 = "0.10"
 hkdf = "0.12"
 hmac = "0.12"

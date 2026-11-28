@@ -36,6 +36,11 @@ log, 6.9 and `docs/APP-PROTOCOL.md` are right.
 21 to 24, decisions 15 to 17). Files are full tier only: nothing about them
 is in the quick tier.
 
+
+**Revised 2026-11-28, emergency key.** A fourth key share, kept offline as
+a QR under a passphrase, lets one remaining device open the vault and add
+new devices after two are lost (6.13, decision 14, issue 21).
+
 ---
 
 **Revised 2026-11-28, sharing.** The owner can share chosen logins with
@@ -1003,6 +1008,106 @@ still look alike.
 
 **In the apps.** See section 11 for what is built and tested.
 
+### 6.13 The emergency key
+
+Sources: `crates/vulti-core/src/emergency.rs`; `vulti-ffi/src/lib.rs`
+(`emergency_finalize`, `seal_emergency_key`, `decoy_emergency_key`,
+`EmergencyKey`). App rules: `docs/APP-PROTOCOL.md` "The emergency key";
+screens: `docs/APP-UI.md` "Export emergency key", "Opening with the
+emergency key". Tests: `tests/emergency.rs`, the emergency sections of both
+smoke tests, `apple/Harness/EmergencyTest.swift` and `emergencyTest` in
+`android/engine-test/LoopbackTest.kt`.
+
+The emergency key is for when two devices are lost (decision 14). It is a
+fourth Shamir share, id 4, of the same 2-of-n polynomial, kept offline as a
+QR code under a passphrase. The threshold stays 2: the key and any one
+device open the vault; the key alone is one share and opens nothing; two
+devices open it as before.
+
+**Export is a reshare with all three devices.** The three devices deal
+(participants `[1, 2, 3]`) to the members `[1, 2, 3, 4]`, as in 6.8 with a
+fourth member. The epoch moves on; `P`, `E`, `e`, the roster and every
+record are unchanged. All three must be present because any reshare
+changes every share: a device left out would hold a stale share. Other
+designs that were weighed and rejected:
+
+- Two devices compute `f(4)` from their current shares with no reshare.
+  Cheaper, but the key is then fixed by the polynomial and can never be
+  revoked short of a reshare anyway.
+- Each device wraps its own share for the key. One device's share is then
+  enough with the passphrase, so the key plus nothing else opens the vault.
+
+**Passphrase: required.** At least 8 characters after trimming, typed
+twice, and not the vault's name (compared after `normalize_vault_name`).
+Without one, the QR is a share in the clear, and a share is half the
+vault. Pictures of a QR end up in photo libraries, cloud photo backups and
+screenshots, often on one of the vault's own devices; a plain QR on a
+phone would make that phone alone enough to open the vault, which is the
+one thing 2-of-3 is there to stop. The passphrase is the only secret that
+is not on a device.
+
+The vault name is never in the QR and is not used as the passphrase or
+mixed into it: the QR would then be an offline test of guesses at the
+vault's name, which 6.9 and 6.12 keep secret.
+
+**Format.** `VULTIK1:` followed by upper-case hex of
+`version (1) || log2 iterations (1) || salt (16) || nonce (12) ||
+ChaCha20-Poly1305(epoch u32 BE (4) || share scalar (32)) || tag (16)`:
+82 bytes, 172 characters, a version 7 QR at level M in alphanumeric mode
+(a full `KeyShare` JSON is over three times longer). The key is
+PBKDF2-HMAC-SHA256 of the trimmed passphrase, 2^20 iterations; the AAD is
+`"vulti/emergency/v1" || version || log2 iterations`. A reader accepts 2^10
+to 2^24 iterations. The QR carries no vault id: `share_for` ties it to a
+vault by checking that its epoch is the device's and that `scalar · G` is
+the device's verification share for id 4.
+
+**Revocation.** Every export deals a new polynomial and moves the epoch
+on, so the previous key's scalar no longer matches verification share 4 of
+any device and fails with `EpochMismatch` ("This key no longer opens the
+vault"). Add device reshares to `[1, 2, 3]` only, which removes id 4 from
+the verification shares, so it revokes the key too. A recovery is
+followed by Add device, so a key is used once.
+
+**Recovery.** On the locked home, Scan reads text for which
+`is_emergency_key` holds; one screen asks for the passphrase and the vault
+name. The passphrase opens the QR before any approval ("Wrong passphrase"
+otherwise). One approval then finds the vault for the name, `share_for`
+checks the key against the device's share, and the two shares unlock the
+vault on that device, with no link. Its list says "Opened with your
+emergency key" and offers Add device: the device hosts a reshare in which
+it and the key (id 4, from memory) deal to `[1, 2, 3]`, the new device
+taking the lower free id. A second Add device, now with two devices,
+brings in the third. Then a new key is exported.
+
+**Decoy.** Export runs the same screens and messages in the decoy vault
+(6.12) on all three devices. Nothing is saved; the host shows
+`decoy_emergency_key(epoch + 1, passphrase)`, a key of the same length that
+opens under the same passphrase and holds a random scalar, a share of
+nothing. The real vault's key is untouched. Settings says nothing about
+whether a key exists, in either vault. So someone who makes the owner open
+the decoy and export a key learns neither whether a real key exists nor
+the real one.
+
+Limits:
+
+- **The passphrase is the only thing between the QR and a device.** With
+  the QR and one stolen device that its approval can be passed on, PBKDF2
+  at 2^20 is all that stands in the way. Each guess costs about a second
+  on a phone but far less on dedicated hardware, so a short or guessable
+  passphrase gives little. The apps ask for 8 characters and say it cannot be
+  recovered; they do not measure its strength. **[inferred]**
+- **Revocation does not reach old shares** (issue 7). A revoked key still
+  combines with any device share of its own epoch. After a device is lost,
+  Add device revokes the key for the devices you have, but the lost
+  device's share and the key it was exported with still open the vault
+  together. Keep the key where a thief of a device would not also find it.
+- **The host sees every share** of the new set while it computes the
+  emergency share (it holds two in any case, since it shows the key).
+- **A decoy key opens nothing** if tested with one of the owner's devices,
+  with the same message as a revoked key (issue 21).
+- Apple and Android have each been tested against their own engines only;
+  no export or recovery has run between an Apple and an Android device.
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.
@@ -1010,6 +1115,7 @@ All serialised objects are JSON via serde unless stated.
 | Object | Contents | Secret | Where it lives | May be synced |
 |---|---|---|---|---|
 | `KeyShare` | id, share scalar, public shares | Yes | Apple: keychain, device-only. Android: file encrypted with a keystore key, excluded from backup (5.1) | No |
+| Emergency key (QR) | `VULTIK1:` + hex of version, iterations, salt, nonce, sealed (epoch, share 4 scalar), tag (6.13) | Yes, under its passphrase | Offline: a printout or a picture, never on a device by design | No |
 | `PublicShares` | epoch, threshold, `P`, verification shares | No | Any | Yes |
 | `Vault` (`VaultPublic`) | `E`, wrapped `e`, retire public key | No | Any; created once, copied to all devices | Yes |
 | `VaultLog` | record id → sealed record (hex); record id → retirement signature (hex, 64-byte r‖s) | No (ciphertext only) | Plain file | Yes, via summary/delta |
@@ -1061,11 +1167,13 @@ Windows and Linux are in 8.6.
 
 ### 8.2 Binding surface (UniFFI)
 
-Objects: `KeyShare`, `SetupSession`, `ReshareSession`, `Vault`,
+Objects: `KeyShare`, `SetupSession`, `ReshareSession`, `EmergencyKey`, `Vault`,
 `UnlockedVault`, `VaultLog`, `QuickStore`, `SessionInitiator`,
 `SessionResponder`, `SecureSession`. Functions: `normalize_host`,
 `reshare_finalize`, `create_vault_unlocked`, `read_offer`,
-`roster_fingerprint`, and for files `seal_file`, `open_file`,
+`roster_fingerprint`, for the emergency key `emergency_device_id`,
+`min_passphrase_length`, `emergency_finalize`, `passphrase_ok`,
+`seal_emergency_key`, `decoy_emergency_key`, `is_emergency_key`, and for files `seal_file`, `open_file`,
 `file_blob_id`, `is_file_blob_id`, `max_file_size`, `max_blob_size`.
 Records: `Entry`, `FileRef`, `SealedFile`, `Credential`, `NewVault`,
 `PendingSave`, `VaultContents`, `SyncResult`, `OfferInfo`, `InitiatorResult`.
@@ -1321,9 +1429,10 @@ independently audited.
 
 ## 11. Build and test status
 
-- **Rust core.** 46 integration tests: 16 in `tests/flow.rs`, 9 in
-  `tests/pairing.rs`, 3 in `tests/share.rs`, 12 in `tests/sync.rs`, 6 in
-  `tests/vaults.rs`, and 8 unit tests inside `src/`. All pass.
+- **Rust core.** 53 integration tests: 5 in `tests/emergency.rs`, 17 in
+  `tests/flow.rs`, 9 in `tests/pairing.rs`, 3 in `tests/share.rs`, 13 in
+  `tests/sync.rs`, 6 in `tests/vaults.rs`, and 15 unit tests inside
+  `src/`. All pass.
 - **Swift and Kotlin.** `scripts/build-bindings.sh` regenerates the bindings
   and runs both smoke tests on the Mac (Kotlin on the desktop JVM against the
   macOS library), using software keys. Both pass.
@@ -1406,9 +1515,12 @@ local network during setup; a name slot left stale by `put`.
 13. **Name lookup.** One approval can return several sites' logins, and the
     result does not say which site each login is for (issue 18). Keep as is,
     show the site, or ask the user to pick a site first?
-14. **Lost device.** Add device replaces any one lost device, the Mac
-    included, from either device that remains (6.8). Losing two devices
-    loses the vault: keep it so, or design a recovery?
+14. **Resolved: lost devices.** Add device replaces any one lost device,
+    the Mac included, from either device that remains (6.8). For two lost
+    devices there is now the emergency key (6.13): a fourth share kept
+    offline under a required passphrase. Open: whether 8 characters and
+    PBKDF2 at 2^20 are enough, or a stronger KDF (Argon2) and a strength
+    check should be required.
 15. **File size limit.** 16 MiB, because a file is encrypted and held in
     memory in one piece. Enough, or build chunked encryption for larger
     files?
@@ -1619,6 +1731,10 @@ judgement. Issues 17 to 19 were added on 2026-11-28.
     slot directory holds two slots that change. The decoy hides which name is
     right and what the real vault holds, not that a real vault exists.
     Delete vault pressed in the decoy removes every vault from that device.
+    An emergency key exported from the decoy (6.13) opens nothing when
+    tried with one of the owner's devices; it says "This key no longer
+    opens the vault", as a revoked key does. A forced export from the decoy
+    leaves the real key, if any, working.
 25. **Shared means given.** (Section 6.11.) A member's device receives the
     shared logins in full to build its quick store, so the person can keep
     them whatever the app does. Removing a member stops updates and asks

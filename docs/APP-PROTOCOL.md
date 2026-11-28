@@ -18,6 +18,12 @@ messages): files. See "Files" and the `blob_*` messages of the link.
 Added to v3 (compatible): sharing chosen logins with other people. See
 "Sharing". It adds the session purpose `share`.
 
+Added to v3: the emergency key, a fourth key share kept offline. See "The
+emergency key". Its messages run inside `unlock` and `reshare` sessions; a
+device that does not know them cannot take part in an export, and a new
+device that does not know `"emergency"` in `roster` cannot be added from
+an emergency key.
+
 **The Mac** in this document is the role, not the brand: a Windows or Linux
 computer running the desktop app (`desktop/`, docs/SPEC.md 8.6) takes it on
 the wire exactly as the Mac does: device id `1`, setup host, always the host
@@ -230,6 +236,129 @@ Rules:
   setup ties an id to a kind of device.
 - The lost device keeps its quick store and device key; they cannot be
   revoked from here (SPEC 10.3).
+- Add device reshares to ids 1, 2 and 3 only, so it also revokes the
+  emergency key (below). Export a new one afterwards.
+
+## The emergency key
+
+A fourth key share, id `4`, kept offline as a QR code under a passphrase
+the user picks (SPEC 6.13). With it, any one of the three devices opens
+the vault and can then add new devices; on its own it opens nothing.
+
+### Exporting (all three devices)
+
+The host (any device, unlocked, id `h`; Settings, Export emergency key)
+asks for the passphrase twice. `sealEmergencyKey` refuses one shorter than
+`minPassphraseLength()` (8) or equal to the vault's name (after
+`normalizeVaultName`); the app checks the same before it starts. Then the
+other two devices scan, one after the other, as for a rename. Each
+connection is an ordinary `unlock` session (QR with the vault name; the
+guest asks for its approval once after the scan and finds its vault for
+that name; peers pinned).
+
+Per guest, after the session opens:
+
+1. H→G `{"t":"emergency_request","challenge":"<b64 Vault.unlockChallenge()>","host":"<host device name>"}`
+   where `unlock_request` would come (a guest accepts it there, like
+   `rename_request` and `add_request`). The guest MUST check the challenge
+   as for an unlock, shows "Making an emergency key" and answers
+   G→H `{"t":"emergency_ready"}`. The host takes the guest's id from its
+   pinned identity; the second guest must be a different device from the
+   first.
+
+When both guests are ready (ids `a` and `b`; all three deal, participants
+`[1,2,3]`):
+
+2. H→both `{"t":"emergency_deal","public_shares":"<b64 host's KeyShare.publicShares()>"}`.
+   Each guest checks that it equals its own `publicShares()`, creates
+   `ReshareSession(share, [1,2,3])` and answers
+   G→H `{"t":"dealing","dealing":"<b64>","shares":{"<id>":"<b64 shareFor(id)>",...}}`
+   with the shares for the other two devices and for `4` (not its own).
+3. The host makes its own `ReshareSession(share, [1,2,3])`. H→each guest
+   `{"t":"dealings","dealings":{"1":"<b64>","2":"...","3":"..."},"shares":{"<from>":"<b64>",...}}`,
+   `shares` being the two shares for that guest from the other two
+   dealers. Each guest calls `emergencyFinalize(me, public_shares,
+   [1,2,3], dealings in id order, shares with its own shareFor(me))` and
+   answers G→H `{"t":"ready","vault_key":"<b64 vaultPublicKey()>"}`. The
+   host checks both against its vault key, and computes its own new share
+   and the emergency share with `emergencyFinalize(h, ...)` and
+   `emergencyFinalize(4, ...)`.
+4. H→both `{"t":"emergency_commit"}`. Each guest saves its new share in its
+   vault's slot and its decoy vault's slot (as `add_commit` does, roster
+   unchanged) and answers `{"t":"saved"}`.
+5. The host saves its new share the same way, then H→both
+   `{"t":"done"}`. Connections close. The host locks (its share changed)
+   and shows `sealEmergencyKey(emergency share, passphrase, vault name)` as
+   a QR. Each guest shows "Emergency key made".
+
+The host holds the emergency share and its own new share, and sees the
+guests' new shares on the way through: it holds two shares of the new set
+in any case, since it shows the key.
+
+Rules:
+
+- Nothing is written before `emergency_commit`. Cancel, an `error` or a
+  lost connection before it leaves every device as it was; the old
+  emergency key, if any, still works.
+- The host saves only after both `saved`. A guest that saved but whose
+  `saved` never arrived holds a share the others do not: it cannot unlock
+  with them, and is replaced with Add device.
+- Every export moves the shares to the next epoch with a new polynomial,
+  so the previous emergency key stops working with every device. So does
+  Add device. Nothing else changes: `P`, the entry key, the roster and
+  every record stay.
+- **In the decoy vault** the same screens and messages run (the guests are
+  in their decoy too, having found it for the QR's name). Guests do not
+  save but still answer `saved`; the host saves nothing, computes no
+  emergency share, and shows `decoyEmergencyKey(epoch + 1, passphrase,
+  name)`: the same kind of text under the same passphrase, holding a share
+  of nothing. The real vault's emergency key, if there is one, is
+  untouched.
+- Nothing on any screen says whether a vault has an emergency key.
+
+### Recovering (one device and the key)
+
+On the locked home, **Scan** reads the key: text for which
+`isEmergencyKey` is true. The device asks for the passphrase and the vault
+name on one screen, then:
+
+1. `EmergencyKey.open(text, passphrase)`; a failure is "Wrong passphrase"
+   (before any approval: no device key is used).
+2. One approval; find the vault for the name (the real vault, or the decoy
+   for any other name, see "The decoy vault"). A device with neither says
+   "No vault on this device".
+3. `key.shareFor(stored.share)`; `StaleShare` is "This key no longer opens
+   the vault" (it was replaced, or is another vault's). The same answer for
+   any name.
+4. Unlock with the two shares on this device alone:
+   `Vault.unlock(publicShares, [share.partialUnlock(challenge),
+   emergency.partialUnlock(challenge)])`. The device is unlocked with no
+   link, keeps the emergency share in memory until it locks, and runs as
+   after any unlock (inbox, reconcile, quick store, decoy upkeep). Its
+   list says "Opened with your emergency key" with **Add device**.
+
+### Add device with the emergency key
+
+Unlocked this way, Add device needs no other device: the emergency key is
+the second participant (`s = 4`), in the host's memory. Step 1 of "Adding
+a device" is skipped: the host shows the reshare QR at once. The new
+device takes `l`, the lower of the two ids that are not `h`. Then, from
+step 2:
+
+- The `roster` message carries `"emergency":true`; `devices` is the old
+  roster with `l` now the new device's key (the third id keeps its lost
+  device's key until it is replaced in turn).
+- No peer link (step 4 is skipped).
+- Step 5: H→N `{"t":"dealings","dealings":{"<h>":...,"4":...}}`, from
+  `ReshareSession(share, [h, 4])` and `ReshareSession(emergency, [h, 4])`.
+- Step 6: H→N `{"t":"share","from":h,...}` and `{"t":"share","from":4,...}`.
+- Step 7: N calls `reshareFinalize(l, public_shares, [h, 4], dealings,
+  shares)`. Steps 8 to 10 are as usual (there is no survivor to commit).
+
+The new set is ids 1, 2 and 3, so the emergency key is spent and the
+third id's old share is dead. Add the third device with the normal Add
+device (the host and the new device), then export a new emergency key. In
+the decoy vault the run ends with "Could not add the device", as always.
 
 ## Files
 

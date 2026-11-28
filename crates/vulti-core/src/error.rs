@@ -42,6 +42,8 @@ pub enum Error {
     BadVaultName,
     #[error("invalid one-time-code secret or otpauth URI")]
     BadOtpauth,
+    #[error("the passphrase is too short")]
+    BadPassphrase,
     #[error("device key operation failed: {0}")]
     DeviceKey(String),
 }

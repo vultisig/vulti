@@ -303,6 +303,31 @@ void uniffi_vulti_ffi_fn_init_callback_vtable_devicekeyprovider(const UniffiVTab
 RustBuffer uniffi_vulti_ffi_fn_method_devicekeyprovider_ecdh(uint64_t ptr, RustBuffer peer_public_key, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_EMERGENCYKEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_EMERGENCYKEY
+uint64_t uniffi_vulti_ffi_fn_clone_emergencykey(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_EMERGENCYKEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_EMERGENCYKEY
+void uniffi_vulti_ffi_fn_free_emergencykey(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYKEY_OPEN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYKEY_OPEN
+uint64_t uniffi_vulti_ffi_fn_constructor_emergencykey_open(RustBuffer text, RustBuffer passphrase, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYKEY_EPOCH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYKEY_EPOCH
+uint32_t uniffi_vulti_ffi_fn_method_emergencykey_epoch(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYKEY_SHARE_FOR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYKEY_SHARE_FOR
+uint64_t uniffi_vulti_ffi_fn_method_emergencykey_share_for(uint64_t ptr, uint64_t own, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_IDENTITYKEYPROVIDER
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_IDENTITYKEYPROVIDER
 uint64_t uniffi_vulti_ffi_fn_clone_identitykeyprovider(uint64_t handle, RustCallStatus *_Nonnull out_status
@@ -765,6 +790,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_accepted_entry_id(RustBuffer sealed, RustCal
 RustBuffer uniffi_vulti_ffi_fn_func_create_vault_unlocked(uint64_t share, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DECOY_EMERGENCY_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DECOY_EMERGENCY_KEY
+RustBuffer uniffi_vulti_ffi_fn_func_decoy_emergency_key(uint32_t epoch, RustBuffer passphrase, RustBuffer vault_name, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DECOY_ENTRY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DECOY_ENTRY
 RustBuffer uniffi_vulti_ffi_fn_func_decoy_entry(RustBuffer state, RustCallStatus *_Nonnull out_status
@@ -793,6 +823,17 @@ RustBuffer uniffi_vulti_ffi_fn_func_default_vault_name(RustCallStatus *_Nonnull 
 RustBuffer uniffi_vulti_ffi_fn_func_device_entry(RustBuffer seen, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_DEVICE_ID
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_DEVICE_ID
+uint8_t uniffi_vulti_ffi_fn_func_emergency_device_id(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_FINALIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_FINALIZE
+uint64_t uniffi_vulti_ffi_fn_func_emergency_finalize(uint8_t device_id, RustBuffer old_public_shares, RustBuffer participants, RustBuffer dealings, RustBuffer shares_for_me, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_BLOB_ID
 RustBuffer uniffi_vulti_ffi_fn_func_file_blob_id(RustBuffer blob, RustCallStatus *_Nonnull out_status
@@ -801,6 +842,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_file_blob_id(RustBuffer blob, RustCallStatus
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_GENERATE_PASSWORD
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_GENERATE_PASSWORD
 RustBuffer uniffi_vulti_ffi_fn_func_generate_password(RustBuffer style, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IS_EMERGENCY_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IS_EMERGENCY_KEY
+int8_t uniffi_vulti_ffi_fn_func_is_emergency_key(RustBuffer text, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IS_FILE_BLOB_ID
@@ -817,6 +863,12 @@ uint64_t uniffi_vulti_ffi_fn_func_max_blob_size(RustCallStatus *_Nonnull out_sta
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MAX_FILE_SIZE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MAX_FILE_SIZE
 uint64_t uniffi_vulti_ffi_fn_func_max_file_size(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MIN_PASSPHRASE_LENGTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MIN_PASSPHRASE_LENGTH
+uint32_t uniffi_vulti_ffi_fn_func_min_passphrase_length(RustCallStatus *_Nonnull out_status
     
 );
 #endif
@@ -873,6 +925,11 @@ uint64_t uniffi_vulti_ffi_fn_func_reshare_finalize(uint8_t device_id, RustBuffer
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ROSTER_FINGERPRINT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ROSTER_FINGERPRINT
 RustBuffer uniffi_vulti_ffi_fn_func_roster_fingerprint(RustBuffer devices, RustBuffer vault_public_key, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_EMERGENCY_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_EMERGENCY_KEY
+RustBuffer uniffi_vulti_ffi_fn_func_seal_emergency_key(uint64_t share, RustBuffer passphrase, RustBuffer vault_name, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_FILE
@@ -1187,6 +1244,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_create_vault_unlocked(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DECOY_EMERGENCY_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DECOY_EMERGENCY_KEY
+uint16_t uniffi_vulti_ffi_checksum_func_decoy_emergency_key(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DECOY_ENTRY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DECOY_ENTRY
 uint16_t uniffi_vulti_ffi_checksum_func_decoy_entry(void
@@ -1217,6 +1280,18 @@ uint16_t uniffi_vulti_ffi_checksum_func_device_entry(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_DEVICE_ID
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_DEVICE_ID
+uint16_t uniffi_vulti_ffi_checksum_func_emergency_device_id(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_FINALIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_FINALIZE
+uint16_t uniffi_vulti_ffi_checksum_func_emergency_finalize(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
 uint16_t uniffi_vulti_ffi_checksum_func_file_blob_id(void
@@ -1226,6 +1301,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_file_blob_id(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_GENERATE_PASSWORD
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_GENERATE_PASSWORD
 uint16_t uniffi_vulti_ffi_checksum_func_generate_password(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_IS_EMERGENCY_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_IS_EMERGENCY_KEY
+uint16_t uniffi_vulti_ffi_checksum_func_is_emergency_key(void
     
 );
 #endif
@@ -1244,6 +1325,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_max_blob_size(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MAX_FILE_SIZE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MAX_FILE_SIZE
 uint16_t uniffi_vulti_ffi_checksum_func_max_file_size(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MIN_PASSPHRASE_LENGTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MIN_PASSPHRASE_LENGTH
+uint16_t uniffi_vulti_ffi_checksum_func_min_passphrase_length(void
     
 );
 #endif
@@ -1313,6 +1400,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_roster_fingerprint(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_EMERGENCY_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_EMERGENCY_KEY
+uint16_t uniffi_vulti_ffi_checksum_func_seal_emergency_key(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_FILE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_FILE
 uint16_t uniffi_vulti_ffi_checksum_func_seal_file(void
@@ -1364,6 +1457,18 @@ uint16_t uniffi_vulti_ffi_checksum_func_totp_from_secret(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_DEVICEKEYPROVIDER_ECDH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_DEVICEKEYPROVIDER_ECDH
 uint16_t uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYKEY_EPOCH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYKEY_EPOCH
+uint16_t uniffi_vulti_ffi_checksum_method_emergencykey_epoch(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYKEY_SHARE_FOR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYKEY_SHARE_FOR
+uint16_t uniffi_vulti_ffi_checksum_method_emergencykey_share_for(void
     
 );
 #endif
@@ -1670,6 +1775,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_vaultslot_seal(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTSLOT_TAG
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTSLOT_TAG
 uint16_t uniffi_vulti_ffi_checksum_method_vaultslot_tag(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYKEY_OPEN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYKEY_OPEN
+uint16_t uniffi_vulti_ffi_checksum_constructor_emergencykey_open(void
     
 );
 #endif

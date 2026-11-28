@@ -25,6 +25,7 @@ startup with a UniFFI checksum error.
   - `Setup.swift`: setup, Mac host (`SetupHost`) and phone guest (`SetupGuest`).
   - `Unlock.swift`: `UnlockHost` / `UnlockGuest` (partials both ways), device names, failure lines.
   - `AddDevice.swift`: Add device in all three roles, from any device: host (`AddDeviceHost`), the other device that has the vault, the new device (`AddDeviceGuest`). A lost Mac is replaced the same way.
+  - `EmergencyKey.swift`: the emergency key: Export as host (`EmergencyHost`) and guest (`EmergencyGuest`, inside the unlock answer), opening a scanned key, and Add device with the key (`AddDeviceHost.runWithEmergencyKey`).
   - `Link.swift`: the open link: `summary`/`delta`/`changed`, `ping` (20 s), lost (50 s), `bye`; files with `blob_want`/`blob`/`blob_none` (pieces of 262144 bytes, sent by their own task so the link keeps reading).
   - `VaultSession.swift`: actor that serialises every log operation of an unlocked device.
   - `UnlockedDevice.swift`: session + link + quick-store rebuilds; what the apps mirror.
@@ -37,10 +38,10 @@ startup with a UniFFI checksum error.
   - `ShareSession.swift`: the `share` session: `ShareHost` (owner, unlocked: Share / Don't, update, `share_removed`, taking in saves) and `ShareGuest` (another person's phone).
   - `SharedFolder.swift`: Mac accounts through `/Users/Shared/Vulti` (cards, packages, `.removed`, the shared inbox; only regular files, not links, at most 1 MiB, owned by the right account); `MacMember` (offer, Use, refresh at Get, deliver, leave). Root and file-owner check are injectable for the harness.
   - `BlobStore.swift`: the `blobs` directory (app's own directory, never the App Group), one file per blob id; `VaultFiles` (seal, edit, open a file entry).
-- `Shared/UI/`: the app's model and every view, shared by Mac and iPhone. `FileViews.swift`: the file form and detail (Quick Look, Export). `SharingModel.swift`: sharing in the model (owner's Settings, Sharing and the share QR; a member's locked home).
+- `Shared/UI/`: the app's model and every view, shared by Mac and iPhone. `FileViews.swift`: the file form and detail (Quick Look, Export). `EmergencyModel.swift`, `EmergencyViews.swift`: Export emergency key, the key's QR and Save image, opening with the key. `SharingModel.swift`: sharing in the model (owner's Settings, Sharing and the share QR; a member's locked home).
 - `Mac/VultiMacApp.swift` also locks the vault when the screen locks, the Mac sleeps or another account is switched to.
 - `Mac/`, `Phone/`: app entry points and platform glue, each with its `QRScanner` (the Mac's uses its camera with Vision). `NativeHost/`: the helper. `AutoFill/`: the extension.
-- `Harness/`: loopback test (`main.swift`), sharing (`ShareTest.swift`: phones over the loopback, Mac accounts through a temp shared folder with simulated file owners) and the browser-relay test.
+- `Harness/`: loopback test (`main.swift`), sharing (`ShareTest.swift`: phones over the loopback, Mac accounts through a temp shared folder with simulated file owners) emergency key (`EmergencyTest.swift`: export, recovery with one device, revocation, the decoy) and the browser-relay test.
 
 ## Build
 

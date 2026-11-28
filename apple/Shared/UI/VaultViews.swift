@@ -88,6 +88,7 @@ struct VaultList: View {
             HelpButton(topic: .decoy)
         }
         .listRowSeparator(.hidden)
+        if model.openedWithEmergency { EmergencyBanner(model: model) }
         if !model.contents.pending.isEmpty {
             Section {
                 NavigationLink(value: "pending") {
@@ -718,6 +719,7 @@ struct SettingsView: View {
     @State private var deleting = false
     @State private var typed = ""
     @State private var renaming = false
+    @State private var exporting = false
 
     var body: some View {
         NavigationStack {
@@ -789,6 +791,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Replaces a lost device. Needs your other device and the new one, on this Wi-Fi. The lost device can no longer unlock the vault.")
                 }
+                EmergencySettingsSection { exporting = true }
                 Section {
                     if deleting {
                         TextField("Type DELETE", text: $typed).plainEntry()
@@ -809,6 +812,14 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.vultiAction() }
+            }
+            .navigationDestination(isPresented: $exporting) {
+                ExportEmergencyView(model: model, cancel: { exporting = false }) { passphrase in
+                    dismiss()
+                    model.exportEmergencyKey(passphrase)
+                }
+                .navigationBarBackButtonHidden()
+                .vultiTheme()
             }
             .navigationDestination(isPresented: $renaming) {
                 RenameVaultView(model: model, cancel: { renaming = false }) { name in

@@ -858,6 +858,165 @@ public func FfiConverterTypeDeviceKeyProvider_lift(_ handle: UInt64) throws -> D
 
 
 /**
+ * A scanned emergency key, opened with its passphrase.
+ */
+public protocol EmergencyKeyProtocol: AnyObject, Sendable {
+    
+    func epoch()  -> UInt32
+    
+    /**
+     * The emergency share, as a `KeyShare` of the vault `own` belongs to.
+     * `StaleShare` if the key was replaced (a later export, Add device) or
+     * is another vault's.
+     */
+    func shareFor(own: KeyShare) throws  -> KeyShare
+    
+}
+/**
+ * A scanned emergency key, opened with its passphrase.
+ */
+open class EmergencyKey: EmergencyKeyProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_vulti_ffi_fn_clone_emergencykey(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_vulti_ffi_fn_free_emergencykey(handle, $0) }
+    }
+
+    
+    /**
+     * `Malformed` if `text` is not an emergency key; `Other` ("wrong
+     * passphrase") if the passphrase does not open it.
+     */
+public static func `open`(text: String, passphrase: String)throws  -> EmergencyKey  {
+    return try  FfiConverterTypeEmergencyKey_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_constructor_emergencykey_open(
+        FfiConverterString.lower(text),
+        FfiConverterString.lower(passphrase),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+open func epoch() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_emergencykey_epoch(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The emergency share, as a `KeyShare` of the vault `own` belongs to.
+     * `StaleShare` if the key was replaced (a later export, Add device) or
+     * is another vault's.
+     */
+open func shareFor(own: KeyShare)throws  -> KeyShare  {
+    return try  FfiConverterTypeKeyShare_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_emergencykey_share_for(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeKeyShare_lower(own),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEmergencyKey: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = EmergencyKey
+
+    public static func lift(_ handle: UInt64) throws -> EmergencyKey {
+        return EmergencyKey(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: EmergencyKey) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EmergencyKey {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: EmergencyKey, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEmergencyKey_lift(_ handle: UInt64) throws -> EmergencyKey {
+    return try FfiConverterTypeEmergencyKey.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeEmergencyKey_lower(_ value: EmergencyKey) -> UInt64 {
+    return FfiConverterTypeEmergencyKey.lower(value)
+}
+
+
+
+
+
+
+/**
  * Implemented by the app on top of a hardware signing key (Secure Enclave
  * `P256.Signing`, or an Android Keystore EC key). Unlike the quick-tier key
  * it should NOT require biometrics per use: approval is asked by the app
@@ -6166,6 +6325,21 @@ public func createVaultUnlocked(share: KeyShare)throws  -> NewVault  {
 })
 }
 /**
+ * What Export emergency key shows in the decoy vault: the same kind of
+ * text, under the same rules, holding a share of nothing. `epoch` is the
+ * epoch a real export would have given (the current one + 1).
+ */
+public func decoyEmergencyKey(epoch: UInt32, passphrase: String, vaultName: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_decoy_emergency_key(
+        FfiConverterUInt32.lower(epoch),
+        FfiConverterString.lower(passphrase),
+        FfiConverterString.lower(vaultName),uniffiCallStatus
+    )
+})
+}
+/**
  * The record that stores `state` in the real vault. Save it like any
  * edited entry (seal with a newer `updated_at`, add, reconcile): to set up
  * the decoy (`ids` empty) and whenever the user adds an entry to the decoy
@@ -6226,6 +6400,34 @@ public func deviceEntry(seen: DeviceSeen) -> Entry  {
 })
 }
 /**
+ * The id of the emergency key's share (docs/SPEC.md 6.13): 4.
+ */
+public func emergencyDeviceId() -> UInt8  {
+    return try!  FfiConverterUInt8.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_emergency_device_id(uniffiCallStatus
+    )
+})
+}
+/**
+ * Export emergency key: like `reshare_finalize`, but the new set is the
+ * three devices and the emergency key (ids 1, 2, 3 and 4). Every device of
+ * the export calls it for its own id; the host also calls it for id 4,
+ * whose share it then passes to `seal_emergency_key`.
+ */
+public func emergencyFinalize(deviceId: UInt8, oldPublicShares: Data, participants: Data, dealings: [Data], sharesForMe: [UInt8: Data])throws  -> KeyShare  {
+    return try  FfiConverterTypeKeyShare_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_emergency_finalize(
+        FfiConverterUInt8.lower(deviceId),
+        FfiConverterData.lower(oldPublicShares),
+        FfiConverterData.lower(participants),
+        FfiConverterSequenceData.lower(dealings),
+        FfiConverterDictionaryUInt8Data.lower(sharesForMe),uniffiCallStatus
+    )
+})
+}
+/**
  * The id of a blob. A blob received from another device is kept only if
  * this equals the id that was asked for.
  */
@@ -6245,6 +6447,17 @@ public func generatePassword(style: PasswordStyle)throws  -> String  {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_generate_password(
         FfiConverterTypePasswordStyle_lower(style),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether scanned text is an emergency key.
+ */
+public func isEmergencyKey(text: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_is_emergency_key(
+        FfiConverterString.lower(text),uniffiCallStatus
     )
 })
 }
@@ -6277,6 +6490,16 @@ public func maxFileSize() -> UInt64  {
     return try!  FfiConverterUInt64.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_max_file_size(uniffiCallStatus
+    )
+})
+}
+/**
+ * The shortest emergency-key passphrase, in characters after trimming.
+ */
+public func minPassphraseLength() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_min_passphrase_length(uniffiCallStatus
     )
 })
 }
@@ -6422,6 +6645,21 @@ public func rosterFingerprint(devices: [UInt8: Data], vaultPublicKey: Data)throw
 })
 }
 /**
+ * The QR text of the emergency share (id 4) under `passphrase`. Refuses a
+ * passphrase shorter than `min_passphrase_length()` or equal to the
+ * vault's name.
+ */
+public func sealEmergencyKey(share: KeyShare, passphrase: String, vaultName: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_seal_emergency_key(
+        FfiConverterTypeKeyShare_lower(share),
+        FfiConverterString.lower(passphrase),
+        FfiConverterString.lower(vaultName),uniffiCallStatus
+    )
+})
+}
+/**
  * Encrypt a file for the vault under a fresh random key. Refuses files
  * over `max_file_size()`.
  */
@@ -6544,6 +6782,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_create_vault_unlocked() != 35366) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_decoy_emergency_key() != 44028) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_decoy_entry() != 36061) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6559,10 +6800,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_device_entry() != 1563) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_emergency_device_id() != 29706) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_emergency_finalize() != 35327) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_file_blob_id() != 50096) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_generate_password() != 1495) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_is_emergency_key() != 21946) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_is_file_blob_id() != 55516) {
@@ -6572,6 +6822,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_max_file_size() != 47553) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_min_passphrase_length() != 237) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_normalize_host() != 3685) {
@@ -6607,6 +6860,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_roster_fingerprint() != 13249) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_seal_emergency_key() != 58775) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_seal_file() != 50727) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6632,6 +6888,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh() != 11916) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_emergencykey_epoch() != 36059) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_emergencykey_share_for() != 38780) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_identitykeyprovider_public_key() != 45599) {
@@ -6785,6 +7047,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_vaultslot_tag() != 42094) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_constructor_emergencykey_open() != 39675) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_keyshare_from_bytes() != 62368) {

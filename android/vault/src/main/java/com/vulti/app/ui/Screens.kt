@@ -215,6 +215,9 @@ fun VultiApp(
                 Screen.Pending -> PendingList(state.pending, state.entries, a)
                 is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a)
                 Screen.SettingsPage -> SettingsScreen(state, a)
+                Screen.ExportKey -> ExportKeyScreen(state.minPassphrase, a)
+                is Screen.EmergencyKeyCode -> EmergencyKeyScreen(s.qr, a)
+                is Screen.OpenKey -> OpenKeyScreen(s.text, a)
             }
             }
         }
@@ -1108,6 +1111,7 @@ private fun VaultList(state: UiState, a: Actions) {
         bottomBar = { LinkStatus(state.linkedTo, state.syncedAtMs) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+            if (state.openedWithKey) OpenedWithKeyLine(a)
             if (state.ready && !empty) DecoyPill(state.vaultName ?: "", state.decoyOnly, state.sharedOnly, a)
             if (!empty) SearchField(state.query, a)
             when {
@@ -1857,6 +1861,11 @@ private fun SettingsScreen(state: UiState, a: Actions) {
                 trailingContent = { HelpButton(HelpTopic.NewDevice) },
                 modifier = Modifier.clickable(role = Role.Button) { a.addDevice() }.padding(horizontal = 8.dp),
             )
+            ListItem(
+                headlineContent = { Text("Export emergency key", color = MaterialTheme.colorScheme.primary) },
+                supportingContent = { Text("For when two of your devices are lost. Needs all three devices, on this Wi-Fi.") },
+                modifier = Modifier.clickable(role = Role.Button) { a.openExportKey() }.padding(horizontal = 8.dp),
+            )
             Spacer(Modifier.height(32.dp))
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Button(
@@ -2064,4 +2073,118 @@ private fun PasswordGenerator(key: Screen, onPassword: (String) -> Unit) {
     }
     Text(passwordStrength(style) + " Turn off what a site does not allow; add a word to make up for it.",
          style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+// ------------------------------------------------------------ emergency key
+
+/**
+ * A field typed like a vault name: dots with an eye, a password keyboard that
+ * suggests, corrects and learns nothing, and `remember` only.
+ */
+@Composable
+private fun SecretField(value: String, onChange: (String) -> Unit, placeholder: String, error: String? = null,
+                        last: Boolean = false, onGo: () -> Unit = {}) {
+    var reveal by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth().heightIn(min = 64.dp),
+        textStyle = MaterialTheme.typography.titleMedium,
+        placeholder = { Text(placeholder, style = MaterialTheme.typography.titleMedium) },
+        trailingIcon = {
+            IconButton(onClick = { reveal = !reveal }) {
+                Icon(if (reveal) Icons.VisibilityOff else Icons.Visibility, contentDescription = if (reveal) "Hide" else "Show")
+            }
+        },
+        visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
+        colors = OutlinedTextFieldDefaults.colors(
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            errorContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+        ),
+        shape = RoundedCornerShape(32.dp),
+        singleLine = true,
+        isError = error != null,
+        supportingText = error?.let { { Text(it) } },
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
+            keyboardType = KeyboardType.Password, imeAction = if (last) ImeAction.Go else ImeAction.Next),
+        keyboardActions = KeyboardActions(onGo = { onGo() }),
+    )
+}
+
+/** Settings, Export emergency key: the passphrase twice, then Export (APP-UI.md "Export emergency key"). */
+@Composable
+private fun ExportKeyScreen(minPassphrase: Int, a: Actions) = CenteredPage {
+    var pass by remember { mutableStateOf("") }
+    var repeat by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val ready = pass == repeat && pass.trim().let { it.codePointCount(0, it.length) } >= minPassphrase
+    val go = { if (ready) a.exportKey(pass, repeat) { error = it } }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Badge(Icons.Key)
+        Guide("Export emergency key",
+            "You need this passphrase to use the key. It cannot be shown or recovered. Do not use the vault's name.")
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SecretField(pass, { pass = it; error = null }, "Passphrase", error)
+        SecretField(repeat, { repeat = it; error = null }, "Repeat passphrase", last = true, onGo = go)
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Primary("Export", go, enabled = ready)
+        CancelButton { a.back() }
+    }
+}
+
+/** The emergency key: shown once, after the device locked. */
+@Composable
+private fun EmergencyKeyScreen(qr: String, a: Actions) = CenteredPage {
+    Guide("Emergency key",
+        "Keep it away from your devices: print it, or keep the picture somewhere safe. The key, its passphrase and any one of your devices open the vault.")
+    QrCard(qr)
+    Hint("Exporting again or adding a device replaces this key.")
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Primary("Done", { a.home() })
+        Secondary("Save image", { a.saveKeyImage() })
+    }
+}
+
+/** A scanned emergency key: "Opening with the emergency key". */
+@Composable
+private fun OpenKeyScreen(text: String, a: Actions) = CenteredPage {
+    var pass by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val ready = pass.isNotEmpty() && name.isNotBlank()
+    val go = { if (ready) a.openWithKey(text, pass, name) { error = it } }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Badge(Icons.Key)
+        Guide("Emergency key")
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SecretField(pass, { pass = it }, "Passphrase")
+        SecretField(name, { name = it; error = null }, "Vault name", error, last = true, onGo = go)
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Primary("Open", go, enabled = ready)
+        CancelButton { a.home() }
+    }
+}
+
+/** The top of the list after "Opening with the emergency key": no link, and Add device. */
+@Composable
+private fun OpenedWithKeyLine(a: Actions) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
+    ) {
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(16.dp))
+            Text("Opened with your emergency key", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            TextButton(onClick = { a.addDevice() }) { Text("Add device") }
+        }
+    }
 }

@@ -89,6 +89,30 @@ do {
     check(true, "lost device's share is rejected as stale")
 }
 
+// --- emergency key: all three deal to 1, 2, 3 and 4; the QR plus any one device opens ---
+let all = Data([1, 2, 3])
+let emPublic = try fresh[0].publicShares()
+let em = try fresh.map { try ReshareSession(current: $0, participants: all) }
+let emDealings = try em.map { try $0.dealing() }
+let emShares = try ([1, 2, 3, emergencyDeviceId()] as [UInt8]).map { me in
+    try emergencyFinalize(deviceId: me, oldPublicShares: emPublic, participants: all, dealings: emDealings,
+                          sharesForMe: Dictionary(uniqueKeysWithValues: try zip(ids, em).map { ($0, try $1.shareFor(recipient: me)) }))
+}
+let emQR = try sealEmergencyKey(share: emShares[3], passphrase: "lantern 42 river", vaultName: "main")
+check(isEmergencyKey(text: emQR) && emQR.count == 172, "the emergency key is a \(emQR.count)-character QR")
+let opened4 = try EmergencyKey.open(text: emQR, passphrase: "lantern 42 river")
+check(try unlock(emShares[1], try opened4.shareFor(own: emShares[1])).openEntry(sealed: sealed) == entry,
+      "the emergency key and one device unlock")
+do { _ = try EmergencyKey.open(text: emQR, passphrase: "lantern 42 rivers"); check(false, "wrong passphrase") } catch {
+    check(true, "a wrong passphrase is refused")
+}
+do { _ = try opened4.shareFor(own: fresh[0]); check(false, "old epoch") } catch VultiError.StaleShare {
+    check(true, "the key does not belong to the shares from before the export")
+}
+do { _ = try sealEmergencyKey(share: emShares[3], passphrase: " Main  Vault one", vaultName: "main vault one"); check(false, "name") } catch {
+    check(true, "the vault's name is refused as the passphrase")
+}
+
 // --- quick tier through a platform key ---
 let key = SoftwareKey()
 let store = QuickStore()

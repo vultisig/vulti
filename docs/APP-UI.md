@@ -298,10 +298,54 @@ the same way. Nothing about files is available while locked.
   Mac) to <name>?", shows "Adding this phone (Mac)", then "Phone (Mac) added
   / Unlock with one of your devices to bring your passwords over". In the
   decoy vault the same screens end with "Could not add the device".
+- **Export emergency key** (every device), with the line "For when two of your devices are lost. Needs all three
+  devices, on this Wi-Fi." A form: **Passphrase** and **Repeat
+  passphrase** (typed like a vault name: dots, with an eye), the warning
+  "You need this passphrase to use the key. It cannot be shown or
+  recovered. Do not use the vault's name.", and the button **Export**
+  (enabled at 8 characters, both fields the same; the vault's name is
+  refused with "Use something other than the vault's name"). Then
+  biometrics / device passcode, the QR with "Scan with your other device",
+  then "Now scan with your third device", then "Making the emergency key",
+  then the **emergency key screen**: the key's QR, "Emergency key", the
+  line "Keep it away from your devices: print it, or keep the picture
+  somewhere safe. The key, its passphrase and any one of your devices open
+  the vault.", the hint "Exporting again or adding a device replaces this
+  key.", **Save image** (Apple: the share sheet, with Save Image and Print;
+  Android: the share sheet) and **Done**. The device locks as the export
+  starts (its key share is about to change; Apple before biometrics,
+  Android right after them); Done returns to the locked home. Each
+  other device, after its scan and approval: "Making an emergency key" with
+  a spinner, then a tick "Emergency key made". Cancelling before the commit
+  changes nothing anywhere. Nothing in Settings says whether a key exists,
+  and the decoy vault shows the same item and the same screens, ending with
+  a key of the same look.
 - **Delete vault** (red, confirm by typing DELETE): removes this
   vault from this device only (its slot; and, if it is the main vault, the
   quick store), together with its decoy vault, and returns to the locked home. The device's identity key
   and quick key stay: other vaults use them. Line under it: "Your other two devices keep the vault."
+
+## Opening with the emergency key
+
+When two devices are lost. On the locked home of the one that is left,
+**Scan** the emergency key (a printout, or the picture shown on another
+screen). Then one screen, "Emergency key": **Passphrase**, **Vault name**
+(both typed like a vault name), the button **Open**, Cancel. Then
+biometrics / device passcode ("Open <vault>?"), then the vault list,
+unlocked, with no link and one line at the top: "Opened with your
+emergency key" and the button **Add device**.
+
+- Wrong passphrase: a cross, "Wrong passphrase" (asked before biometrics).
+- A key that was replaced, or another vault's: a cross, "This key no longer
+  opens the vault". As always, a name that is not the vault's opens the
+  decoy vault, here too.
+- **Add device** (the line's button, or Settings) skips "Scan with your
+  other device": the QR with "Scan with the new device" at once, then
+  "Adding the new device" and the tick "Device added / Add your third
+  device the same way, then export a new emergency key", and this device
+  locks. The new device sees exactly what it sees in Add device. The key is
+  used up by this: the vault now has two devices, and Add device (with the
+  two) brings in the third.
 
 ## One-time-code setup links (otpauth://)
 
