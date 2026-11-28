@@ -626,9 +626,13 @@ struct SettingsView: View {
                 }
                 if model.isMac {
                     Section {
-                        Button("Add device") {
-                            dismiss()
-                            model.addDevice()
+                        HStack {
+                            Button("Add device") {
+                                dismiss()
+                                model.addDevice()
+                            }
+                            Spacer()
+                            HelpButton(topic: .newDevice)
                         }
                     } footer: {
                         Text("Replaces a lost phone. Needs the phone you still have and the new phone, on this Wi-Fi. The lost phone can no longer unlock the vault.")

@@ -243,7 +243,7 @@ A (?) opens a sheet of two or three simple pictures, one line each, then
 | Filling in browsers | Settings, AutoFill. Opens by itself after the first unlock on each device. |
 | Bringing passwords in | + menu, "How to import" (Apple only, like import). |
 | The decoy vault | Beside the `name` / `decoy` pill. |
-| Replacing a device | Drawn, not placed yet: it goes on Settings, New device, once that flow exists. |
+| Replacing a device | Settings, beside Add device (Mac only, like Add device). |
 
 ## Unlock
 
