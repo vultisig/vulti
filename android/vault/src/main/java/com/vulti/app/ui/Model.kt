@@ -76,6 +76,14 @@ data class UiState(
     val health: PasswordHealth? = null,
     /** Settings: the breach check is on. */
     val breachCheck: Boolean = false,
+    /** Settings, Backup and export: the files a backup would hold (how many, bytes). */
+    val backupFiles: Pair<Int, Long> = 0 to 0L,
+    /** The line under Backup and export: what the last backup, restore or CSV did. */
+    val exportNote: String? = null,
+    /** A backup, restore or CSV is being written or read. */
+    val exportBusy: Boolean = false,
+    /** A CSV was just saved: ask whether to delete it. */
+    val csvSaved: Boolean = false,
     /** A dialog or menu to show open from the start ("delete", "delete-vault", "sort", "filter", "add", "row": the first row's menu, "remove-member": the first member's, "leave"); demo screens only. */
     val openDialog: String? = null,
 )
@@ -153,6 +161,14 @@ interface Actions {
     fun deleteVault()
     /** Settings, Add device: replace a lost device. */
     fun addDevice() {}
+    /** Settings, Save encrypted backup: the "save as" dialog, then the backup ([withFiles]: with the files' blobs). */
+    fun saveBackup(withFiles: Boolean) {}
+    /** Settings, Restore from backup: the system picker, then the merge. */
+    fun restoreBackup() {}
+    /** Settings, Export passwords as CSV, after its warning: the "save as" dialog. */
+    fun exportCsv() {}
+    /** After a CSV export: Delete CSV (true) or Keep. */
+    fun doneWithCsv(delete: Boolean) {}
     fun copy(text: String, secret: Boolean)
     /** The list's "Password health". */
     fun openHealth() {}

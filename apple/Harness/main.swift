@@ -1523,6 +1523,8 @@ try await HealthTest.run()
 // Password history across two devices; photos without their metadata (HistoryPhotoTest.swift).
 try await HistoryPhotoTest.run()
 
+try await BackupTest.run()
+
 // Last, because the Android device is "lost" in it.
 print("-- add device: a new phone takes the lost phone's place")
 /// `host` (the Mac unless named) adds `newPhone` with `survivor`, from the

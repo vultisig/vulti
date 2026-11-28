@@ -44,6 +44,12 @@ pub enum Error {
     BadOtpauth,
     #[error("invalid passkey request")]
     BadPasskey,
+    #[error("this file is not a Vulti backup")]
+    NotBackup,
+    #[error("this backup was made by a newer version of Vulti")]
+    BackupVersion,
+    #[error("this backup is from another vault, or it was changed")]
+    OtherVault,
     #[error("device key operation failed: {0}")]
     DeviceKey(String),
 }

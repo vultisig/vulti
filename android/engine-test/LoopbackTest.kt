@@ -1333,6 +1333,7 @@ fun runAll() {
     addDeviceTest(net)
     vaultsTest(net, a, b)
     shareTest(net)
+    backupTest(net)
 }
 
 /** Files: the entry syncs with the log, the blob is asked for and sent in pieces over the link. */
@@ -2857,4 +2858,135 @@ fun photoTests() {
     check(PhotoClean.name(0, 0).startsWith("Photo ") && PhotoClean.name(0, 0).endsWith(".jpg") && PhotoClean.name(0, 2).endsWith("-3.jpg") &&
         previewOf(FileRef("x", PhotoClean.name(0), PhotoClean.MIME, 1u, "0".repeat(64), "k")) == Preview.IMAGE,
         "photo: named \"Photo <date time>.jpg\" (\"-2\", \"-3\" for later ones of a pick) and shown as an image")
+}
+
+/** RFC 4180, as other password managers read the exported CSV. */
+fun parseCsv(text: String): List<List<String>> {
+    val rows = mutableListOf<List<String>>()
+    var row = mutableListOf<String>()
+    val field = StringBuilder()
+    var quoted = false
+    var i = 0
+    while (i < text.length) {
+        val c = text[i]
+        if (quoted) {
+            if (c == '"') { if (i + 1 < text.length && text[i + 1] == '"') { field.append('"'); i++ } else quoted = false }
+            else field.append(c)
+        } else when (c) {
+            '"' -> quoted = true
+            ',' -> { row.add(field.toString()); field.clear() }
+            '\r' -> {}
+            '\n' -> { row.add(field.toString()); field.clear(); rows.add(row); row = mutableListOf() }
+            else -> field.append(c)
+        }
+        i++
+    }
+    return rows
+}
+
+/** Export (SPEC.md 6.13, APP-UI.md "Settings"): the encrypted backup, restore, refusals, the decoy, the CSV. */
+fun backupTest(net: LocalNet) {
+    val hub = TestHub("Backup Mac")
+    net.fixed += HubCandidate(hub.name, hub.address)
+    val a = Device("Backup A", net)
+    val b = Device("Backup B", net)
+    val (sA, sB) = setupVault(hub, a, b, "safe")
+    val (h0, g0) = hostAndJoin(a, b, "safe")
+    check(sA == Outcome.SetupDone(2) && sB == Outcome.SetupDone(3) && a.adopt(h0) && b.adopt(g0), "backup: a vault on two phones, unlocked")
+    val keep = a.vault!!.add("keep.example", "k", "keep-old-secret", "")
+    val gone = a.vault!!.add("gone.example", "g", "gone-secret", "")
+    val doc = "backup me: contract text".toByteArray()
+    val file = a.vault!!.addFile("Contract", "contract.txt", "text/plain", doc, "")
+    val blobId = file.file!!.blob
+    check(eventually { b.entry(file.id) != null && b.store.blobs.containsKey(blobId) && same(a.entries(), b.entries()) },
+        "backup: two logins and a file on both phones")
+
+    val full = java.io.ByteArrayOutputStream().also { out ->
+        val made = a.vault!!.writeBackup(out, true)
+        check(made.files == 1 && made.missing == 0, "backup: it holds the file")
+    }.toByteArray()
+    check(full.copyOf(8).contentEquals("VULTIBAK".toByteArray()), "backup: the file starts with its magic (${full.size} bytes)")
+    check(a.vault!!.backupFiles() == (1 to doc.size.toLong()), "backup: Include files counts 1 file of ${doc.size} bytes")
+    val asText = String(full, Charsets.ISO_8859_1)
+    check(listOf("keep.example", "keep-old-secret", "gone-secret", "contract", "Contract").none { asText.contains(it) },
+        "backup: no site, password or file name is readable in it")
+
+    // After the backup: one login edited, one deleted, one added.
+    a.vault!!.edit(a.entry(keep.id)!!, "keep.example", "k", "keep-new", "", true)
+    a.vault!!.delete(a.entry(gone.id)!!)
+    a.vault!!.add("after.example", "a", "after-pw", "")
+    check(eventually { same(a.entries(), b.entries()) && b.entry(gone.id) == null }, "backup: the changes sync")
+    val before = b.entries()
+    val r = b.vault!!.restoreBackup(java.io.ByteArrayInputStream(full))
+    check(r.added == 0 && r.files == 0 && r.withFiles && same(b.entries(), before), "restore: after newer changes it adds nothing ($r)")
+    check(b.entry(keep.id)?.password == "keep-new" && b.entry(gone.id) == null, "restore: the edit keeps its new password, the deleted login stays gone")
+    check(eventually { same(a.entries(), b.entries()) && a.vault!!.summary().contentEquals(b.vault!!.summary()) }, "restore: the phones stay in step")
+    check(BackupText.restored(r).endsWith("nothing was missing."), "restore: Settings says nothing was missing")
+
+    // The blob is lost on both phones: the backup brings it back.
+    a.store.blobs.remove(blobId); b.store.blobs.remove(blobId)
+    val r2 = b.vault!!.restoreBackup(java.io.ByteArrayInputStream(full))
+    check(r2.files == 1 && b.store.blobs.containsKey(blobId) && b.vault!!.readFile(b.entry(file.id)!!)!!.contentEquals(doc),
+        "restore: a lost file comes back and opens to the same bytes")
+
+    // Files left out.
+    // Phone A still lacks the blob: a backup made there says the file is not on it.
+    val fromA = java.io.ByteArrayOutputStream().let { a.vault!!.writeBackup(it, true) }
+    check(fromA.files == 0 && fromA.missing == 1, "backup: a file not on this phone is counted as missing, not written")
+    val lean = java.io.ByteArrayOutputStream().also { b.vault!!.writeBackup(it, false) }.toByteArray()
+    val now = java.io.ByteArrayOutputStream().also { b.vault!!.writeBackup(it, true) }.toByteArray()
+    val rl = a.vault!!.restoreBackup(java.io.ByteArrayInputStream(lean))
+    check(lean.size < now.size - doc.size && !rl.withFiles && rl.files == 0 && BackupText.restored(rl).endsWith("This backup has no files."),
+        "backup: without files it is smaller (${lean.size} < ${now.size}) and says so when restored ($rl)")
+
+    // Refused, with nothing changed.
+    val summary = b.vault!!.summary()
+    fun refused(bytes: ByteArray): String = try {
+        b.vault!!.restoreBackup(java.io.ByteArrayInputStream(bytes)); "restored"
+    } catch (e: Exception) { BackupText.describe(e) }
+    val changed = full.copyOf().also { it[40] = (it[40].toInt() xor 1).toByte() }
+    check(refused(changed) == "This backup is from another vault, or it was changed.", "restore: a changed byte in the header is refused")
+    check(refused("Title,URL,Username,Password\r\nx,https://x.com,u,p\r\n".toByteArray()) == BackupText.NOT_BACKUP &&
+        refused(full.copyOf(10)) == BackupText.NOT_BACKUP, "restore: a CSV or a stub is not a backup")
+    check(refused(full.copyOf(full.size - 3)) == BackupText.CUT_SHORT, "restore: a backup cut short says its files are damaged")
+    check(b.vault!!.summary().contentEquals(summary), "restore: a refused file changes nothing")
+    val head = full.copyOf(16 + backupHeaderLength(full.copyOf(16)).toInt())
+    val other = TestHub("Other Mac")
+    net.fixed += HubCandidate(other.name, other.address)
+    setupVault(other, Device("Other A", net), Device("Other B", net), "other")
+    check(throws<VultiException.Other> { other.unlocked.openBackup(other.vault, head) } &&
+        throws<VultiException.Other> { other.unlocked.openBackup(hub.vault, head) },
+        "restore: another vault's session cannot open it, even naming this vault")
+    check(hub.unlocked.openBackup(hub.vault, head).log.count() > 0u, "restore: the vault's third device (the Mac) opens it")
+    a.lock(); b.lock()
+
+    // The decoy vault: the same format; only its own backups open in it.
+    val (hD, gD) = hostAndJoin(a, b, "not safe")
+    check(a.adopt(hD) && b.adopt(gD) && a.vault!!.isDecoy && eventually { a.vault!!.ready && b.vault!!.ready }, "backup: the decoy vault unlocks")
+    val decoyFile = java.io.ByteArrayOutputStream().also { a.vault!!.writeBackup(it, true) }.toByteArray()
+    check(decoyFile.copyOf(12).contentEquals(full.copyOf(12)), "backup: a decoy backup has the same preamble as a real one")
+    check(b.vault!!.restoreBackup(java.io.ByteArrayInputStream(decoyFile)).added == 0, "restore: the decoy restores its own backup")
+    check(refused(full) == "This backup is from another vault, or it was changed.", "restore: the real vault's backup does not open in the decoy")
+    a.lock(); b.lock()
+
+    // CSV: every login, with commas, quotes and line breaks, reads back field for field.
+    val (h1, g1) = hostAndJoin(a, b, "safe")
+    check(a.adopt(h1) && b.adopt(g1) && eventually { a.vault!!.ready }, "csv: the vault unlocks again")
+    val code = parseOtpauth("otpauth://totp/Acme%20%26%20Co:me%40x.com?secret=GEZDGNBVGY3TQOJQ&issuer=Acme%20%26%20Co")
+    val awkward = a.vault!!.add("comma.example", "a,b", "p\"w,\"x\" y", "line 1\nline 2, \"quoted\"", totp = code)
+    a.vault!!.add("spaces.example", "s", "  spaced  ", "")
+    a.vault!!.add("crlf.example", "c", "multi\nline", "a\r\nb")
+    a.vault!!.add("", "", "", "a note alone", quick = false)
+    val rows = parseCsv(String(a.vault!!.loginsCsv(), Charsets.UTF_8))
+    check(rows.first() == listOf("Title", "URL", "Username", "Password", "Notes", "OTPAuth"), "csv: Safari's columns")
+    val logins = a.entries().filter { it.file == null && (it.host.isNotEmpty() || it.password.isNotEmpty()) }
+    val back = rows.drop(1).map { listOf(it[1].removePrefix("https://"), it[2], it[3], it[4]) }.toSet()
+    check(back == logins.map { listOf(it.host, it.username, it.password, it.notes) }.toSet() && rows.size == logins.size + 1,
+        "csv: every login reads back unchanged (${rows.size - 1})")
+    val row = rows.first { it[0] == "comma.example" }
+    val t = parseOtpauth(row[5])
+    check(t.secret == "GEZDGNBVGY3TQOJQ" && t.issuer == "Acme & Co" && t.account == "me@x.com" &&
+        totpCode(t, 59u).code == totpCode(awkward.totp!!, 59u).code, "csv: the one-time code reads back as the same code")
+    check(rows.none { r -> r.any { it == "a note alone" } }, "csv: a note alone is not exported")
+    a.lock(); b.lock()
 }

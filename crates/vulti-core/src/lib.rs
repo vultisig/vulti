@@ -10,6 +10,7 @@
 //! * [`pairing`] — device identities, QR handshake, encrypted sessions.
 //! * [`item`] — typed items (cards, IDs, Wi-Fi, notes, SSH keys) on an entry.
 //! * [`blob`] — files: encrypted blobs named by their hash.
+//! * [`backup`] — encrypted backups of a whole vault; [`csv`] — plain export.
 //! * [`vaults`] — blind vault slots: several vaults on one device, none listed.
 //! * [`share`] — sharing chosen logins with other people's devices.
 //! * [`health`] — password health: reused, weak, old, no code, breached.
@@ -17,7 +18,9 @@
 //!
 //! This code has NOT been independently audited.
 
+pub mod backup;
 pub mod blob;
+pub mod csv;
 pub mod error;
 pub mod genpass;
 mod group;

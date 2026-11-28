@@ -318,7 +318,25 @@ actor VaultSession {
         publish()
     }
 
-    private func mutate(_ op: (UnlockedVault, StoredVault, VaultStore?) throws -> VaultContents) throws -> VaultContents {
+    // MARK: backup (Backup.swift)
+
+    /// Restore (docs/SPEC.md 6.13): the backup's log is merged like a
+    /// peer's delta and reconciled, so nothing newer is overwritten. Throws,
+    /// changing nothing, for a backup of another vault. The blobs that
+    /// follow the header are the caller's (`store(blob:id:)`).
+    func restore(head: Data) throws -> BackupRestore {
+        let opened = try unlocked.openBackup(vault: stored.vault, head: head)
+        let had = Set(contents.entries.map(\.id))
+        let result = try mutate { unlocked, stored, store in
+            let delta = try opened.log.deltaFor(theirSummary: try stored.log.summary())
+            _ = try stored.log.apply(vault: stored.vault, delta: delta)
+            return try VaultOps.reconcile(unlocked, stored, store: store)
+        }
+        return BackupRestore(createdAt: opened.createdAt, withFiles: opened.withFiles, blobs: opened.blobs,
+                             added: result.entries.filter { !had.contains($0.id) }.count)
+    }
+
+    private func mutate(_ op:(UnlockedVault, StoredVault, VaultStore?) throws -> VaultContents) throws -> VaultContents {
         let before = try stored.log.summary()
         contents = try op(unlocked, stored, store)
         reconciled = true

@@ -337,6 +337,42 @@ a login, and needs no new message.
   without `item` (its fields are lost); update every device before using
   items.
 
+## Backup and export
+
+Unlocked only, on the vault that is open (`docs/SPEC.md` 6.13). The decoy
+vault backs up and exports what it holds, through the same calls, and its
+files look the same as a real vault's.
+
+- **Backup file** (`.vultibackup`): `"VULTIBAK"` | version (u32 BE, 1) |
+  header length (u32 BE) | sealed header | the blobs, one after another, in
+  the header's order. `backupPreambleLength()` is 16;
+  `backupHeaderLength(preamble)` checks the magic and version and returns
+  the header length.
+- **Writing**: `unlocked.backupHeader(vault, log, blobs, withFiles, now)`
+  with `blobs` the `BackupBlob(id, size)` of each blob in `VaultContents.blobs`
+  that the blob store holds (none when files are left out); write its result,
+  then each blob's bytes in that order. A blob that is missing is left out
+  and counted. Write straight to the place the user picked (save panel,
+  share sheet, Android "save as"); never to a temporary file.
+- **Restoring**: read the preamble and header; `unlocked.openBackup(vault,
+  head)` returns `OpenedBackup(createdAt, withFiles, blobs, log)` or fails
+  ("another vault, or it was changed" / "not a Vulti backup" / "newer
+  version"). Then, as for a sync from another device:
+  `log.apply(vault, opened.log.deltaFor(log.summary()))`, reconcile, and
+  save. Newest-authenticated-wins and deletion markers mean a backup never
+  undoes a newer edit or brings back a deleted entry. Then read the blobs in
+  order; keep one only if `fileBlobId(bytes)` equals its id and the
+  reconciled `blobs` list names it and the store lacks it. A cut-short file
+  keeps what was restored and says the files are damaged.
+- A backup made before devices were replaced opens after the reshare (the
+  entry key stays). A backup of another vault, the decoy's in the real
+  vault or the real one's in the decoy is refused: there is no way to
+  restore into a different vault.
+- **CSV export**: `loginsCsv(entries)` over the reconciled entries: header
+  `Title,URL,Username,Password,Notes,OTPAuth`, CRLF, logins only (not
+  deleted, not a file). Saved only after a plain-text warning, then the
+  app offers to delete the file, as after a CSV import.
+
 ## Sharing
 
 The vault's **owner** (the person with the three devices) marks logins as

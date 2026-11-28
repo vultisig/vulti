@@ -471,6 +471,72 @@ class VaultSession(
         return mutate { saveShared(::tracked) }
     }
 
+    // ------------------------------------------------------------- export (Backup.kt)
+
+    /** Files a backup would hold (Settings' "Include files"): how many, and their bytes. */
+    fun backupFiles(): Pair<Int, Long> {
+        val live = contents.blobs.toSet()
+        val held = contents.entries.mapNotNull { it.file }.filter { it.blob in live && blobs.has(it.blob) }.associate { it.blob to it.size.toLong() }
+        return held.size to held.values.sum()
+    }
+
+    /**
+     * Writes this vault's encrypted backup to [out]: the sealed header, then
+     * each blob of a live file that this device holds, one at a time.
+     * [withFiles] false leaves every blob out (the files' entries stay).
+     */
+    fun writeBackup(out: java.io.OutputStream, withFiles: Boolean): BackupMade {
+        val (ids, missing) = if (withFiles) contents.blobs.partition { blobs.has(it) } else emptyList<String>() to emptyList()
+        // Sizes first, so the header can list them; then the blobs again to write them.
+        val list = ids.mapNotNull { id -> blobs.read(id)?.let { backupBlob(id, it.size) } }
+        val head = synchronized(lock) {
+            if (isLocked) throw LockedException()
+            unlocked.backupHeader(vault, log, list, withFiles, now())
+        }
+        out.write(head)
+        var total = head.size.toLong()
+        for (b in list) {
+            val blob = blobs.read(b.id)?.takeIf { it.size.toULong() == b.size } ?: throw BackupException(BackupText.CHANGED)
+            out.write(blob)
+            total += blob.size
+        }
+        out.flush()
+        return BackupMade(total, list.size, missing.size + (ids.size - list.size))
+    }
+
+    /**
+     * Restores the backup in [input] (SPEC.md 6.13): its log is merged like a
+     * peer's delta and reconciled, so nothing newer is overwritten and a
+     * delete made since stands. A backup of another vault, or a changed one,
+     * throws before anything changes. Then each blob is read and kept if it
+     * is the blob its id names and a live file here still lacks it.
+     */
+    fun restoreBackup(input: java.io.InputStream): BackupRestore {
+        val pre = input.readExactly(backupPreambleLength().toInt()) ?: throw BackupException(BackupText.NOT_BACKUP)
+        val length = backupHeaderLength(pre)
+        val head = input.readExactly(length.toInt()) ?: throw BackupException(BackupText.NOT_BACKUP)
+        val opened = synchronized(lock) {
+            if (isLocked) throw LockedException()
+            unlocked.openBackup(vault, pre + head)
+        }
+        val had = contents.entries.map { it.id }.toSet()
+        try {
+            mutate { log.apply(vault, opened.log.deltaFor(log.summary())) }
+        } finally {
+            opened.log.destroy()
+        }
+        val added = contents.entries.count { it.id !in had }
+        var files = 0
+        for (b in opened.blobs) {
+            val blob = input.readExactly(b.size.toInt())?.takeIf { fileBlobId(it) == b.id } ?: throw BackupException(BackupText.CUT_SHORT)
+            if (!blobs.has(b.id) && storeBlob(b.id, blob)) files++
+        }
+        return BackupRestore(opened.createdAt.toLong(), opened.withFiles, added, files)
+    }
+
+    /** Every login as CSV (plain text: Title, URL, Username, Password, Notes, OTPAuth). */
+    fun loginsCsv(): ByteArray = uniffi.vulti_ffi.loginsCsv(contents.entries).toByteArray(Charsets.UTF_8)
+
     // ------------------------------------------------------------- sync
 
     fun summary(): ByteArray = synchronized(lock) { log.summary() }
