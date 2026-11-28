@@ -716,15 +716,26 @@ fun listTests() {
     check(visibleEntries(m, "", Sort.NEWEST).map { it.id } == listOf("4", "1", "f1", "2", "3", "f2") &&
         visibleEntries(m, "", Sort.RECENT).first().id == "f2", "Newest and Recently changed sort files with logins")
     check(visibleEntries(m, "", Sort.NAME, Kind.FILES).map { it.id } == listOf("f2", "f1") &&
-        visibleEntries(m, "", Sort.NAME, Kind.LOGINS).map { it.id } == listOf("2", "4", "1", "3") &&
-        visibleEntries(m, "", Sort.NAME, Kind.ALL).size == 6, "filter: All, Logins, Files")
+        visibleEntries(m, "", Sort.NAME, Kind.PASSWORDS).map { it.id } == listOf("2", "4", "1", "3") &&
+        visibleEntries(m, "", Sort.NAME, Kind.ALL).size == 6, "filter: Passwords, Files, All")
+    run {
+        val code = parseOtpauth("otpauth://totp/Shop:bob?secret=JBSWY3DPEHPK3PXP&issuer=Shop")
+        val withCode = Entry("c1", "shop.example", "bob", "pw", "", true, 1u, 1u, false, totp = code)
+        val codeOnly = Entry("c2", "auth.example", "", "", "", true, 1u, 1u, false, totp = code)
+        val n = m + withCode + codeOnly
+        check(visibleEntries(n, "", Sort.NAME, Kind.CODES).map { it.id } == listOf("c2", "c1") &&
+            "c1" in visibleEntries(n, "", Sort.NAME, Kind.PASSWORDS).map { it.id } &&
+            "c2" !in visibleEntries(n, "", Sort.NAME, Kind.PASSWORDS).map { it.id } &&
+            hasFiles(listOf(codeOnly)),
+            "filter 2FA: every entry with a code; a code alone is not under Passwords; a code alone offers the filter")
+    }
     check(visibleEntries(m, "scan", Sort.NAME).map { it.id } == listOf("f1") && visibleEntries(m, "PASS", Sort.NAME).map { it.id } == listOf("f1") &&
-        visibleEntries(m, "a.com", Sort.NAME).map { it.id } == listOf("2") && visibleEntries(m, "tax", Sort.NAME, Kind.LOGINS).isEmpty(),
+        visibleEntries(m, "a.com", Sort.NAME).map { it.id } == listOf("2") && visibleEntries(m, "tax", Sort.NAME, Kind.PASSWORDS).isEmpty(),
         "search matches a file's label or file name, a login's site or username")
     check(hasFiles(m) && !hasFiles(e), "the filter is offered only when the vault holds a file")
     val inDecoy = setOf("2", "1", "f1")
     check(visibleEntries(m, "", Sort.NAME, Kind.ALL, inDecoy).map { it.id } == listOf("2", "1", "f1") &&
-        visibleEntries(m, "b.com", Sort.NAME, Kind.LOGINS, inDecoy).map { it.id } == listOf("1") &&
+        visibleEntries(m, "b.com", Sort.NAME, Kind.PASSWORDS, inDecoy).map { it.id } == listOf("1") &&
         visibleEntries(m, "", Sort.NEWEST, Kind.ALL, emptySet()).isEmpty() && visibleEntries(m, "", Sort.NAME, Kind.ALL, null).size == 6,
         "decoy pill: the decoy segment shows only what is in the decoy; search, sort and kind apply within it")
     check(fileLine(pass.file!!) == "PDF · 1.2 MB" && fileLine(tax.file!!) == "TXT · 512 B" &&

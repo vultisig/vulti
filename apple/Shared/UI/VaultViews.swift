@@ -21,7 +21,7 @@ struct VaultList: View {
     @State private var help: HelpTopic?
 
     /// The filter is only offered while the vault holds a file.
-    private var hasFiles: Bool { model.contents.entries.contains { $0.file != nil } }
+    private var hasFiles: Bool { EntryFilter.offered(model.contents.entries) }
     private var visible: [Entry] {
         let all = EntryList.visible(model.contents.entries, query: query, sort: sort, filter: hasFiles ? filter : .all)
         guard decoyOnly else { return all }
