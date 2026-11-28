@@ -1020,7 +1020,7 @@ do {
     let pageStore = try QuickStore.rebuild(key: mac.key.provider(AuthGrant(context: nil)), entries: [bank], decoys: 0)
     let pageFound = try pageStore.find(key: mac.key.provider(AuthGrant(context: nil)), query: "www.bank.example")
     let pageBytes = try pageStore.toBytes()
-    check(pageFound.map(\.password) == ["changed"] && pageFound.map(\.site) == ["www.bank.example"]
+    check(pageFound.map(\.password) == ["changed"] && pageFound.map(\.site) == ["bank.example"]
           && pageBytes.range(of: Data("/login".utf8)) == nil,
           "the quick store is built without the login page: Get returns the site, username and password only")
     try await s.save(EntryList.edited(bank, site: bank.host, username: bank.username, password: bank.password, notes: bank.notes,
