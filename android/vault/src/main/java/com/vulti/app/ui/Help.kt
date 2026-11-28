@@ -72,7 +72,8 @@ enum class HelpTopic(val title: String) {
     WhileLocked("While locked"),
     Autofill("Filling in browsers"),
     NewDevice("Replacing a device"),
-    Decoy("The decoy vault");
+    Decoy("The decoy vault"),
+    Sharing("Sharing");
 
     val panels: List<HelpPanel>
         get() = when (this) {
@@ -103,6 +104,11 @@ enum class HelpTopic(val title: String) {
                 HelpPanel("Choose what the decoy shows with Add to decoy.", Sketch::decoyRows),
                 HelpPanel("Any other vault name opens the decoy. It looks like a real vault.", Sketch::decoyOpens),
             )
+            Sharing -> listOf(
+                HelpPanel("Choose what to share with Share, or Share all in Settings.", Sketch::sharedRows),
+                HelpPanel("In Settings, Share with a phone. They scan your code. Scan again to update.", Sketch::shareScan),
+                HelpPanel("They can look up and add. They can't unlock or see anything else.", Sketch::shareLimits),
+            )
         }
 }
 
@@ -110,12 +116,12 @@ class HelpPanel(val caption: String, val draw: (Sketch) -> Unit)
 
 /** The (?) that opens a help sheet. */
 @Composable
-fun HelpButton(topic: HelpTopic, modifier: Modifier = Modifier) {
+fun HelpButton(topic: HelpTopic, modifier: Modifier = Modifier, extra: (@Composable () -> Unit)? = null) {
     var showing by rememberSaveable { mutableStateOf(false) }
     IconButton(onClick = { showing = true }, modifier = modifier) {
         Icon(Icons.Help, contentDescription = "Help: ${topic.title}", tint = MaterialTheme.colorScheme.primary)
     }
-    if (showing) HelpSheet(topic) { showing = false }
+    if (showing) HelpSheet(topic, extra) { showing = false }
 }
 
 /** Shows [topic] once per device by itself, then never again. */
@@ -135,7 +141,7 @@ fun HelpOnce(topic: HelpTopic) {
 }
 
 @Composable
-fun HelpSheet(topic: HelpTopic, onDismiss: () -> Unit) {
+fun HelpSheet(topic: HelpTopic, extra: (@Composable () -> Unit)? = null, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface) {
         Column(
@@ -152,6 +158,8 @@ fun HelpSheet(topic: HelpTopic, onDismiss: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurface)
                 }
             }
+            // How Vulti works, on a phone whose only logins are shared: Leave.
+            extra?.invoke()
             Button(onClick = onDismiss, modifier = Modifier.padding(top = 4.dp).heightIn(min = 56.dp).widthIn(min = 240.dp)) {
                 Text("Got it", style = MaterialTheme.typography.titleMedium)
             }
@@ -163,7 +171,7 @@ fun HelpSheet(topic: HelpTopic, onDismiss: () -> Unit) {
 @Composable
 private fun HelpPicture(draw: (Sketch) -> Unit) {
     val c = MaterialTheme.colorScheme
-    val ink = Ink(c.primary, c.primaryContainer, c.outlineVariant, c.onSurface, c.onSurfaceVariant, c.surface, c.error, reviewAmber, decoyRed)
+    val ink = Ink(c.primary, c.primaryContainer, c.outlineVariant, c.onSurface, c.onSurfaceVariant, c.surface, c.error, reviewAmber, decoyRed, linkedGreen)
     val measurer = rememberTextMeasurer()
     val icons = SketchIcons(rememberVectorPainter(Icons.Lock), rememberVectorPainter(Icons.Delete),
         rememberVectorPainter(Icons.Search), rememberVectorPainter(Icons.Key))
@@ -178,7 +186,7 @@ private fun HelpPicture(draw: (Sketch) -> Unit) {
 }
 
 class Ink(val gold: Color, val soft: Color, val dim: Color, val ink: Color, val muted: Color, val paper: Color,
-          val error: Color, val review: Color, val decoy: Color)
+          val error: Color, val review: Color, val decoy: Color, val shared: Color)
 
 class SketchIcons(val lock: VectorPainter, val trash: VectorPainter, val search: VectorPainter, val key: VectorPainter)
 
@@ -332,16 +340,17 @@ class Sketch(val d: DrawScope, private val measurer: TextMeasurer, val c: Ink, p
     }
 
     /** List rows on a screen; [tags] marks rows shown in the decoy. */
-    fun rows(r: Rect, count: Int, tags: Set<Int> = emptySet()) {
+    fun rows(r: Rect, count: Int, tags: Set<Int> = emptySet(), tag: String = "decoy", tagColor: Color = c.decoy) {
         val h = r.height / count
         for (i in 0 until count) {
             val y = r.top + i * h + h / 2
             rect(Rect(r.left, y - 5, r.left + r.width * 0.42f, y - 1), 2f, fill = c.ink.copy(alpha = 0.7f))
             rect(Rect(r.left, y + 2, r.left + r.width * 0.6f, y + 5), 1.5f, fill = c.dim)
             if (i in tags) {
-                val t = Rect(r.right - 30, y - 6, r.right, y + 6)
-                rect(t, 6f, fill = c.decoy.copy(alpha = 0.18f))
-                text("decoy", t.center.x, t.center.y, size = 7.5f, color = c.decoy, bold = true)
+                val w = if (tag.length > 5) 34f else 30f
+                val t = Rect(r.right - w, y - 6, r.right, y + 6)
+                rect(t, 6f, fill = tagColor.copy(alpha = 0.18f))
+                text(tag, t.center.x, t.center.y, size = 7.5f, color = tagColor, bold = true)
             }
             if (i < count - 1) line(seg(r.left, r.top + (i + 1) * h, r.right, r.top + (i + 1) * h), c.dim, w = 0.75f)
         }
@@ -521,5 +530,41 @@ class Sketch(val d: DrawScope, private val measurer: TextMeasurer, val c: Ink, p
         val p = phone(176f, 20f, 56f)
         rows(Rect(p.left + 1, p.top + 4, p.right - 1, p.bottom - 4), 3)
         text("looks real", 272f, 71f, size = 10.5f)
+    }
+
+    // 8. Sharing
+
+    fun sharedRows() {
+        val card = Rect(50f, 18f, 270f, 132f)
+        rect(card, 14f, fill = c.paper)
+        rows(Rect(card.left + 16, card.top + 10, card.right - 16, card.bottom - 10), 4, setOf(0, 2), "shared", c.shared)
+    }
+
+    /** Your device shows the share code; their phone scans it. */
+    fun shareScan() {
+        val mine = phone(50f, 22f, 54f)
+        qr(mine.center.x - 16, mine.center.y - 16, 32f)
+        step(120f, 69f, 196f, 69f)
+        val theirs = phone(212f, 22f, 54f)
+        rows(Rect(theirs.left + 1, theirs.top + 8, theirs.right - 1, theirs.bottom - 8), 2)
+        labels("You" to 77f, "Them" to 239f, y = 134f)
+    }
+
+    /** Look up and add: yes. Unlock and the rest of the vault: no. */
+    fun shareLimits() {
+        disc(64f, 62f, 22f, c.soft)
+        icon(icons.search, Rect(53f, 51f, 75f, 73f))
+        disc(128f, 62f, 22f, c.soft)
+        line(seg(118f, 62f, 138f, 62f), w = 3f); line(seg(128f, 52f, 128f, 72f), w = 3f)
+        for (x in listOf(208f, 272f)) {
+            disc(x, 62f, 22f, c.dim.copy(alpha = 0.35f))
+            if (x == 208f) lock(Rect(x - 10, 52f, x + 10, 72f), c.dim)
+            else {
+                d.drawOval(c.dim, Offset(x - 12, 55f), Size(24f, 14f), style = stroke(2f))
+                disc(x, 62f, 3.5f, c.dim)
+            }
+            line(seg(x - 15, 77f, x + 15, 47f), c.error)
+        }
+        labels("Look up" to 64f, "Add" to 128f, "Unlock" to 208f, "The rest" to 272f, y = 112f)
     }
 }

@@ -28,6 +28,7 @@ struct VaultList: View {
         case .all: nil
         case .shared: model.sharedIds
         case .decoy: model.decoyIds
+        case .withMe: []
         }
         return model.contents.entries.filter { f.matches($0) && (ids?.contains($0.id) ?? true) }.count
     }
@@ -41,6 +42,32 @@ struct VaultList: View {
         case .decoy:
             let ids = model.decoyIds
             return all.filter { ids.contains($0.id) }
+        case .withMe: return []
+        }
+    }
+
+    /// The "with me" sites the search leaves.
+    private var sharedSites: [String] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return (model.sharedSites ?? []).filter { q.isEmpty || $0.contains(q) }
+    }
+
+    /// "with me": one row per site, nothing to open; who shared them and
+    /// Leave under them.
+    @ViewBuilder private var sharedWithMe: some View {
+        if let m = model.membership {
+            Section {
+                if model.sharedSitesMissing {
+                    Text("Scan \(m.from)'s code again to see them").foregroundStyle(.secondary)
+                } else if model.sharedSites != nil, sharedSites.isEmpty {
+                    Text(query.isEmpty ? "Nothing shared yet" : "None found").foregroundStyle(.secondary)
+                }
+                ForEach(sharedSites, id: \.self) { Text($0) }
+            } footer: {
+                LeaveSharing(model: model, from: m.from)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 8)
+            }
         }
     }
 
@@ -85,9 +112,17 @@ struct VaultList: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            HelpButton(topic: .decoy)
+            .fixedSize()
+            HelpButton(topic: pill == .shared ? .sharing : .decoy)
+                .id(pill == .shared)
+            // Someone else's logins: apart from this vault's, at the right end.
+            if model.membership != nil {
+                Spacer(minLength: 8)
+                WithMePill(on: pill == .withMe) { pill = pill == .withMe ? .all : .withMe }
+            }
         }
         .listRowSeparator(.hidden)
+        if pill == .withMe { sharedWithMe }
         if !model.contents.pending.isEmpty {
             Section {
                 NavigationLink(value: "pending") {
@@ -147,7 +182,7 @@ struct VaultList: View {
         NavigationStack(path: $path) {
             entryList
             .overlay {
-                if model.contents.entries.isEmpty {
+                if model.contents.entries.isEmpty && pill != .withMe {
                     VStack(spacing: 16) {
                         Text("Nothing here yet").foregroundStyle(.secondary)
                         addMenu { Image(systemName: "plus").font(.title.weight(.semibold)).padding(8) }
@@ -157,6 +192,8 @@ struct VaultList: View {
                 }
             }
             .searchable(text: $query)
+            .onChange(of: pill) { _, p in if p == .withMe && model.sharedSites == nil { model.loadSharedSites() } }
+            .onChange(of: model.membership) { _, m in if m == nil && pill == .withMe { pill = .all } }
             .navigationTitle("Vulti")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -254,8 +291,29 @@ struct DecoyLabel: View {
 }
 
 /// The list's filter pill.
+/// "with me": its own capsule at the right end of the pill row, gold when on.
+struct WithMePill: View {
+    let on: Bool
+    let tap: () -> Void
+    var body: some View {
+        Button(action: tap) {
+            Text("with me")
+                .font(.callout.weight(.medium))
+                .padding(.horizontal, 12).padding(.vertical, 5)
+                .foregroundStyle(on ? Palette.onPrimary : Palette.primary)
+                .background(Capsule().fill(on ? Palette.primary : Color.clear))
+                .overlay(Capsule().stroke(Palette.primary, lineWidth: 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .animation(.smooth(duration: 0.2), value: on)
+    }
+}
+
 enum ListPill: Hashable {
-    case all, shared, decoy
+    /// `withMe`: the sites someone shared with this device (names only).
+    case all, shared, decoy, withMe
 }
 
 private enum PickTarget {

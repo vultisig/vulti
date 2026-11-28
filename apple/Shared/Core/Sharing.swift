@@ -74,10 +74,8 @@ enum ShareOps {
 }
 
 enum ShareError: Error, LocalizedError, Equatable {
-    /// A device with a vault of its own cannot become a member.
+    /// A device of the vault being shared scanned its own share code.
     case ownVault
-    /// A member cannot set up a vault until it leaves.
-    case member
     /// The owner chose Don't.
     case denied
     /// The owner no longer shares with this device.
@@ -87,8 +85,7 @@ enum ShareError: Error, LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .ownVault: return "This phone has its own vault"
-        case .member: return "Leave the shared logins first"
+        case .ownVault: return "This is your own vault"
         case .denied: return "Not shared"
         case .removed: return "No longer shared"
         case .otherVault: return "Not shared"
@@ -130,6 +127,11 @@ struct Membership: Equatable, Sendable {
 
 extension SharedContainer {
     var membershipURL: URL { dir.appendingPathComponent("membership.json") }
+    /// The last package taken, still sealed to this device's key: what the
+    /// unlocked vault opens to list the shared sites.
+    var packageURL: URL { dir.appendingPathComponent("package.bin") }
+
+    func package() -> Data? { try? Data(contentsOf: packageURL) }
 
     /// This device is a member exactly when it has a membership.
     func membership() -> Membership? { (try? Data(contentsOf: membershipURL)).flatMap(Membership.parse) }
@@ -169,6 +171,7 @@ extension SharedContainer {
     func leave() {
         wipe()
         try? FileManager.default.removeItem(at: membershipURL)
+        try? FileManager.default.removeItem(at: packageURL)
     }
 }
 
@@ -178,31 +181,45 @@ enum MemberOps {
         let entries: [Entry]
         let membership: Membership
         let vault: Vault
+        /// The package as it came, kept to list the shared sites later.
+        let sealed: Data
     }
 
     /// Step 1: nil when the device keeps what it has (a package for
     /// another member id, or not newer than the stored one).
-    static func check(_ p: SharePackage, current: Membership?, ownKey: Data, owner: UInt32?) throws -> Accepted? {
+    static func check(_ p: SharePackage, sealed: Data, current: Membership?, ownKey: Data,
+                      owner: UInt32?) throws -> Accepted? {
         if let current {
             guard p.member == current.member, p.seq > current.seq else { return nil }
         }
         let vault = try Vault.fromBytes(bytes: p.vault)
         let m = Membership(member: p.member, from: p.from, seq: p.seq, key: ownKey, roster: p.roster,
                            owner: owner ?? current?.owner, mark: ShareOps.mark(p.vault))
-        return Accepted(entries: p.logins, membership: m, vault: vault)
+        return Accepted(entries: p.logins, membership: m, vault: vault, sealed: sealed)
     }
 
     /// Step 3, after the quick store was rebuilt from `entries` under the
-    /// same approval: publish the vault (Add seals with it) and store the
-    /// membership.
-    static func commit(_ a: Accepted, main: SharedContainer) throws {
-        try main.publish(a.vault)
-        try main.saveMembership(a.membership)
+    /// same approval: publish the vault (Add seals with it), keep the
+    /// package and store the membership, all in the `member` folder.
+    static func commit(_ a: Accepted, member: SharedContainer) throws {
+        try member.publish(a.vault)
+        try a.sealed.write(to: member.packageURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+        try member.saveMembership(a.membership)
     }
 
     /// The whole of it, for a quick tier the caller holds.
-    static func accept(_ a: Accepted, main: SharedContainer, quick: QuickTier, grant: AuthGrant) async throws {
-        try await quick.rebuild(entries: a.entries, grant: grant)
-        try commit(a, main: main)
+    static func accept(_ a: Accepted, member: SharedContainer, quick: QuickTier, grant: AuthGrant) async throws {
+        try await quick.rebuildShared(entries: a.entries, grant: grant)
+        try commit(a, member: member)
+    }
+
+    /// The sites in the last package taken, for the unlocked vault's "with
+    /// me" list: names only, one per site. Opening it is one key operation.
+    static func sites(member: SharedContainer, key: DeviceKeyProvider) throws -> [String]? {
+        guard let m = member.membership(), let sealed = member.package() else { return nil }
+        let p = try openSharePackage(key: key, ownKey: m.key, sealed: sealed)
+        let hosts = p.logins.filter { !$0.deleted && $0.file == nil && !$0.host.isEmpty }
+            .map { (try? normalizeHost(host: $0.host)) ?? $0.host.lowercased() }
+        return Array(Set(hosts)).sorted()
     }
 }

@@ -68,6 +68,7 @@ struct RootView: View {
             .padding()
         case .setupQR(let slot, let qr):
             VStack(spacing: 24) {
+                if let j = model.join { JoinGraph(join: j) }
                 Guide(title: slot == 2 ? "Scan with phone 1" : "Now scan with phone 2")
                 QRImage(text: qr)
                 Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
@@ -75,6 +76,7 @@ struct RootView: View {
             .padding(32)
         case .showQR(let title, let qr):
             VStack(spacing: 24) {
+                if let j = model.join { JoinGraph(join: j) }
                 Guide(title: title)
                 QRImage(text: qr)
                 Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
@@ -82,7 +84,9 @@ struct RootView: View {
             .padding(32)
         case .working(let title, let hint, let done):
             VStack(spacing: 24) {
-                if done {
+                if let j = model.join {
+                    JoinGraph(join: j)
+                } else if done {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundStyle(.green).popIn()
                 } else {
                     ProgressView().controlSize(.large)
@@ -146,7 +150,11 @@ struct RootView: View {
             .padding()
         case .finished(let title, let hint):
             VStack(spacing: 24) {
-                Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundStyle(.green).popIn()
+                if let j = model.join {
+                    JoinGraph(join: j)
+                } else {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundStyle(.green).popIn()
+                }
                 Guide(title: title, hint: hint.isEmpty ? nil : hint)
                 Primary("Done") { model.done() }
             }
@@ -223,6 +231,74 @@ extension AppModel.Screen {
         case .locked: "locked"
         case .unlocked: "unlocked"
         }
+    }
+}
+
+/// Setup and Add device: the three devices as dots in a triangle (1 at the
+/// top, 2 bottom left, 3 bottom right). A dot fills, with its name, when
+/// that device joins; a line fills when both its ends have (the new
+/// device's lines in Add device once the key pieces are handed out).
+struct JoinGraph: View {
+    let join: JoinProgress
+    private let size = CGSize(width: 260, height: 132)
+
+    private func point(_ id: UInt8) -> CGPoint {
+        switch id {
+        case 1: CGPoint(x: size.width / 2, y: 30)
+        case 2: CGPoint(x: 56, y: size.height - 30)
+        default: CGPoint(x: size.width - 56, y: size.height - 30)
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            line(1, 2)
+            line(1, 3)
+            line(2, 3)
+            ForEach([UInt8(1), 2, 3], id: \.self) { dot($0) }
+        }
+        .frame(width: size.width, height: size.height)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(join.joined.count) of 3 joined")
+    }
+
+    private func line(_ a: UInt8, _ b: UInt8) -> some View {
+        let path = Path { p in
+            p.move(to: point(a))
+            p.addLine(to: point(b))
+        }
+        let on = join.edge(a, b)
+        return ZStack {
+            path.stroke(Color.secondary.opacity(0.3), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [3, 4]))
+            path.trim(from: 0, to: on ? 1 : 0)
+                .stroke(Palette.primary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .animation(.easeInOut(duration: 0.5), value: on)
+        }
+    }
+
+    private func dot(_ id: UInt8) -> some View {
+        let name = join.joined[id]
+        let on = name != nil
+        let p = point(id)
+        return ZStack {
+            Circle()
+                .fill(on ? Palette.primary : Color.clear)
+                .overlay(Circle().stroke(on ? Palette.primary : Color.secondary.opacity(0.5), lineWidth: 2))
+                .frame(width: 18, height: 18)
+                .scaleEffect(on ? 1 : 0.75)
+                .animation(.spring(response: 0.4, dampingFraction: 0.45), value: on)
+                .position(p)
+            if let name {
+                Text(name)
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(width: 110)
+                    .position(x: p.x, y: id == 1 ? p.y - 22 : p.y + 22)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.smooth(duration: 0.3), value: name)
     }
 }
 
@@ -317,11 +393,13 @@ struct LockedHome: View {
         VStack(spacing: 20) {
             // What Vulti is, near the top while nothing else is showing.
             if result == nil {
-                Brand().padding(.top, 28)
+                Brand(leave: model.hasMain ? nil : model.membership.map { m in
+                    AnyView(LeaveSharing(model: model, from: m.from))
+                }).padding(.top, 28)
                     .transition(.opacity.combined(with: .move(edge: .top)).combined(with: .scale(scale: 0.96)))
             }
             Spacer(minLength: 0)
-            if model.hasMain {
+            if model.canGet {
             VStack(spacing: 12) {
                 // Get is what the home screen is for: the biggest field and the filled button.
                 HStack(spacing: 10) {
@@ -641,27 +719,14 @@ private struct TotpCardRow: View {
 }
 
 /// The locked home's sharing lines (docs/APP-UI.md "On the other person's
-/// device"): a member's "Shared by <name>" with Leave, and on a Mac
-/// account the packages other accounts offer, with Use and Not now.
+/// device"): on a Mac account, the packages other accounts offer, with Use
+/// and Not now. Shared logins once taken are not named here: Get just finds
+/// them.
 struct ShareLines: View {
     @ObservedObject var model: AppModel
-    @State private var leaving = false
 
     var body: some View {
         VStack(spacing: 12) {
-            if let m = model.membership {
-                HStack(spacing: 8) {
-                    Hint("Shared by \(m.from)")
-                    Button("Leave") { leaving = true }
-                        .buttonStyle(.plain)
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(Palette.primary)
-                }
-                .confirmationDialog("Remove the shared logins from this device?", isPresented: $leaving,
-                                    titleVisibility: .visible) {
-                    Button("Leave", role: .destructive) { model.leaveSharing() }
-                }
-            }
             ForEach(model.shareOffers) { offer in
                 VStack(spacing: 10) {
                     Text("\(offer.ownerName) shared logins with you")
@@ -675,6 +740,32 @@ struct ShareLines: View {
                 .padding(16)
                 .frame(maxWidth: 480)
                 .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16))
+            }
+        }
+    }
+}
+
+/// "Shared by <name>" and Leave (confirmed): in the "with me" list, and on a
+/// device with no vault of its own at the foot of How Vulti works.
+struct LeaveSharing: View {
+    @ObservedObject var model: AppModel
+    let from: String
+    var dismiss: (() -> Void)?
+    @State private var leaving = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Hint("Shared by \(from)")
+            Button("Leave") { leaving = true }
+                .buttonStyle(.plain)
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(Palette.error)
+        }
+        .confirmationDialog("Remove the shared logins from this device?", isPresented: $leaving,
+                            titleVisibility: .visible) {
+            Button("Leave", role: .destructive) {
+                model.leaveSharing()
+                dismiss?()
             }
         }
     }

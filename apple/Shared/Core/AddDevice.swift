@@ -36,7 +36,8 @@ enum AddDeviceHost {
     static func run(server: HostServer, identity: IdentityKeyProvider, stored: StoredVault, store: VaultStore,
                     decoyVault: Data?, name: String,
                     showQR: (_ step: UInt8, _ qr: String) -> Void,
-                    working: @escaping @Sendable (_ title: String) -> Void = { _ in }) async throws -> UInt8 {
+                    working: @escaping @Sendable (_ title: String) -> Void = { _ in },
+                    progress: (_ p: JoinProgress) -> Void = { _ in }) async throws -> UInt8 {
         var channels: [SecureChannel] = []
         var offer: HostServer.Offer?
         var relays: [Task<Void, Never>] = []
@@ -44,6 +45,8 @@ enum AddDeviceHost {
         do {
             let myIdentity = try identity.publicKey()
             let h = stored.deviceId
+            var join = JoinProgress().with(h, name)
+            progress(join)
 
             // 1. The other device that still has the vault: an unlock session.
             let o1 = try server.offer(.unlock, identity: identity, allowedPeers: stored.peers(except: stored.deviceId))
@@ -56,6 +59,9 @@ enum AddDeviceHost {
             guard let s = stored.roster.first(where: { $0.value == chS.session.peerIdentity() })?.key,
                   s != h else { throw VultiError.UnknownDevice }
             let lost = thirdId(h, s)
+            join = join.with(s, stored.names[s])
+            join.newcomer = lost
+            progress(join)
             try chS.send(["t": "add_request", "challenge": Wire.b64(try stored.vault.unlockChallenge()), "host": name])
             _ = try await chS.next("add_ready")
 
@@ -69,17 +75,20 @@ enum AddDeviceHost {
             abort.offer = nil
             channels.append(chN)
             abort.add(chN)
-            _ = try await chN.next("confirmed")
+            let confirmed = try await chN.next("confirmed")
             let newKey = chN.session.peerIdentity()
             guard newKey != myIdentity, newKey != stored.roster[s] else { throw AddDeviceError.notNew }
             try chN.send(["t": "assigned", "device_id": Int(lost)])
             working("Adding the new device")
+            join = join.with(lost, confirmed["name"] as? String)
+            progress(join)
 
             // 3. The new roster, and the key shares as they are now.
             var roster = stored.roster
             roster[lost] = newKey
             let oldPublic = try stored.share.publicShares()
-            let rosterMsg: JSON = ["t": "roster", "devices": Wire.idMap(roster), "public_shares": Wire.b64(oldPublic)]
+            let rosterMsg: JSON = ["t": "roster", "devices": Wire.idMap(roster), "public_shares": Wire.b64(oldPublic),
+                                   "names": JoinProgress.wire(join.joined)]
             try chS.send(rosterMsg)
             try chN.send(rosterMsg)
 
@@ -129,6 +138,8 @@ enum AddDeviceHost {
             // 9. The host, then the other device. From here the host and the
             // new device can unlock together whatever happens next.
             try store.reshared(stored, share: share, roster: roster)
+            if let n = join.heard(except: h)[lost] { store.saveName(n, for: lost, in: (try? store.load(stored.slot, name: stored.name)) ?? stored) }
+            progress(join.completed())
             try chS.send(["t": "add_commit"])
             _ = try await chS.next("saved")
 
@@ -153,6 +164,10 @@ enum AddDeviceGuest {
         let identity: IdentityKeyProvider
         /// "Adding a device", while the host (named) waits for the new device.
         let adding: @Sendable (_ hostName: String) -> Void
+        /// This device's name, for the picture.
+        var name: String? = nil
+        /// Who has joined so far, as the host said.
+        var progress: @Sendable (_ p: JoinProgress) -> Void = { _ in }
     }
 
     /// The other device that still has the vault, after `add_request` from
@@ -162,13 +177,19 @@ enum AddDeviceGuest {
         let me = stored.deviceId
         guard h != me, (1...3).contains(h) else { throw ProtocolError.unexpected("add_request from this device") }
         let lost = thirdId(h, me)
-        s.adding(DeviceNames.clean(request["host"] as? String) ?? stored.names[h] ?? DeviceNames.fallback(h))
+        let hostName = DeviceNames.clean(request["host"] as? String) ?? stored.names[h] ?? DeviceNames.fallback(h)
+        s.adding(hostName)
+        var join = JoinProgress(newcomer: lost).with(h, hostName).with(me, s.name)
+        s.progress(join)
         try ch.send(["t": "add_ready"])
 
         // 3. The roster: only the lost device's key may change.
-        let roster = try Wire.parseIdMap(try await ch.next("roster")["devices"], field: "devices")
+        let rosterMsg = try await ch.next("roster")
+        let roster = try Wire.parseIdMap(rosterMsg["devices"], field: "devices")
         guard Set(roster.keys) == [1, 2, 3], roster[h] == stored.roster[h], roster[me] == stored.roster[me],
               Set(roster.values).count == 3 else { throw ProtocolError.mismatch("roster") }
+        join = join.with(lost, JoinProgress.parse(rosterMsg["names"])[lost])
+        s.progress(join)
 
         // 4. Peer link to the new device.
         let peer = try await SetupGuest.peerLink(ch, me: me, other: lost, roster: roster, identity: s.identity)
@@ -197,7 +218,13 @@ enum AddDeviceGuest {
 
         // 9. Save when the host has.
         _ = try await ch.next("add_commit")
-        if !stored.isDecoy { try s.store.reshared(stored, share: share, roster: roster) }
+        if !stored.isDecoy {
+            try s.store.reshared(stored, share: share, roster: roster)
+            if let n = join.heard(except: me)[lost], let v = try? s.store.load(stored.slot, name: stored.name) {
+                s.store.saveName(n, for: lost, in: v)
+            }
+        }
+        s.progress(join.completed())
         try ch.send(["t": "saved"])
         _ = try await ch.next("done")
         ch.close()
@@ -206,13 +233,15 @@ enum AddDeviceGuest {
     struct NewPhoneHooks {
         /// The host took this device in, as `deviceId`.
         var assigned: (_ deviceId: UInt8) -> Void = { _ in }
+        /// Who has joined so far, as the host said.
+        var progress: (_ p: JoinProgress) -> Void = { _ in }
     }
 
     /// The new device: answers the host's second QR (`qr` and `name` from
     /// `splitQr`; `slot` is this device's empty slot for `name`) and saves
     /// the vault when the host sends it. Returns what it saved.
     static func join(qr: String, name: String, slot: VaultSlot, decoySlot: VaultSlot?, store: VaultStore,
-                     identity: IdentityKeyProvider, locator: HostLocator,
+                     identity: IdentityKeyProvider, locator: HostLocator, deviceName: String? = nil,
                      hooks: NewPhoneHooks = NewPhoneHooks()) async throws -> StoredVault {
         let info = try readOffer(qr: qr)
         guard info.purpose == .reshare else { throw ProtocolError.unexpected("not an add-device QR") }
@@ -223,12 +252,16 @@ enum AddDeviceGuest {
         do {
             let myIdentity = try identity.publicKey()
             guard ch.session.peerIdentity() == info.identity else { throw ProtocolError.mismatch("host identity") }
-            try ch.send(["t": "confirmed"])
+            var confirmed: JSON = ["t": "confirmed"]
+            if let n = DeviceNames.clean(deviceName) { confirmed["name"] = n }
+            try ch.send(confirmed)
 
             // 2. The lost device's id.
             let me = try await ch.next("assigned").deviceId("device_id")
             guard (1...3).contains(me) else { throw ProtocolError.malformed("device id \(me)") }
             hooks.assigned(me)
+            var join = JoinProgress(newcomer: me).with(me, deviceName)
+            hooks.progress(join)
 
             // 3. Roster and the key shares as they are now. The host is
             // whichever id holds the key this session was opened with.
@@ -239,6 +272,8 @@ enum AddDeviceGuest {
             else { throw ProtocolError.mismatch("roster") }
             let other = thirdId(h, me)
             let oldPublic = try rosterMsg.bytes("public_shares")
+            join = join.merging(JoinProgress.parse(rosterMsg["names"]).filter { $0.key != me }).with(h, nil).with(other, nil)
+            hooks.progress(join)
 
             // 4. Peer link to the other device that has the vault.
             let peer = try await SetupGuest.peerLink(ch, me: me, other: other, roster: roster, identity: identity)
@@ -269,8 +304,10 @@ enum AddDeviceGuest {
             let vault = try Vault.fromBytes(bytes: try vaultMsg.bytes("vault"))
             let decoy = vaultMsg["decoy"] == nil ? nil : try Vault.fromBytes(bytes: try vaultMsg.bytes("decoy"))
             let stored = StoredVault(name: try normalizeVaultName(name: name), slot: slot, deviceId: me, roster: roster,
-                                     vault: vault, share: share, log: VaultLog(), decoySlot: decoySlot)
+                                     vault: vault, share: share, log: VaultLog(),
+                                     names: NameBook(join.heard(except: me)), decoySlot: decoySlot)
             try store.saveSetup(stored, decoy: decoy)
+            hooks.progress(join.completed())
             try ch.send(["t": "saved"])
 
             // 10.

@@ -7,7 +7,7 @@
 import SwiftUI
 
 enum HelpTopic: String, Identifiable, CaseIterable {
-    case howItWorks, unlocking, whileLocked, autofill, chrome, importing, newDevice, decoy
+    case howItWorks, unlocking, whileLocked, autofill, chrome, importing, newDevice, decoy, sharing
     var id: String { rawValue }
 
     var title: String {
@@ -20,6 +20,7 @@ enum HelpTopic: String, Identifiable, CaseIterable {
         case .importing: "Bringing passwords in"
         case .newDevice: "Replacing a device"
         case .decoy: "The decoy vault"
+        case .sharing: "Sharing"
         }
     }
 
@@ -60,6 +61,11 @@ enum HelpTopic: String, Identifiable, CaseIterable {
             HelpPanel("Choose what the decoy shows with Add to decoy.", Draw.decoyRows),
             HelpPanel("Any other vault name opens the decoy. It looks like a real vault.", Draw.decoyOpens),
         ]
+        case .sharing: [
+            HelpPanel("Choose what to share with Share, or Share all in Settings.", Draw.sharedRows),
+            HelpPanel("In Settings, Share with a phone. They scan your code. Scan again to update.", Draw.shareScan),
+            HelpPanel("They can look up and add. They can't unlock or see anything else.", Draw.shareLimits),
+        ]
         }
     }
 
@@ -93,6 +99,8 @@ enum Bio {
 /// The (?) that opens a help sheet.
 struct HelpButton: View {
     let topic: HelpTopic
+    /// Shown under the pictures (How Vulti works: Leave shared logins).
+    var extra: AnyView?
     @State private var showing = false
 
     var body: some View {
@@ -105,7 +113,7 @@ struct HelpButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Help: \(topic.title)")
-        .sheet(isPresented: $showing) { HelpSheet(topic: topic).vultiTheme() }
+        .sheet(isPresented: $showing) { HelpSheet(topic: topic, extra: extra).vultiTheme() }
     }
 }
 
@@ -134,6 +142,7 @@ extension View {
 
 struct HelpSheet: View {
     let topic: HelpTopic
+    var extra: AnyView?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -156,6 +165,7 @@ struct HelpSheet: View {
                         }
                         .accessibilityElement(children: .combine)
                     }
+                    if let extra { extra.padding(.top, 6) }
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
@@ -361,16 +371,17 @@ struct Sketch {
     }
 
     /// List rows on a screen: a short gold bar over a longer grey one each.
-    func rows(_ r: CGRect, count: Int, tags: Set<Int> = []) {
+    func rows(_ r: CGRect, count: Int, tags: Set<Int> = [], tag: String = "decoy", tagColor: Color = Palette.decoy) {
         let h = r.height / CGFloat(count)
         for i in 0..<count {
             let y = r.minY + CGFloat(i) * h + h / 2
             fill(Path(roundedRect: CGRect(x: r.minX, y: y - 5, width: r.width * 0.42, height: 4), cornerRadius: 2), ink.opacity(0.7))
             fill(Path(roundedRect: CGRect(x: r.minX, y: y + 2, width: r.width * 0.6, height: 3), cornerRadius: 1.5), dim)
             if tags.contains(i) {
-                let t = CGRect(x: r.maxX - 30, y: y - 6, width: 30, height: 12)
-                rect(t, radius: 6, fill: Palette.decoy.opacity(0.18))
-                text("decoy", CGPoint(x: t.midX, y: t.midY), size: 7.5, color: Palette.decoy, weight: .semibold)
+                let w: CGFloat = tag.count > 5 ? 34 : 30
+                let t = CGRect(x: r.maxX - w, y: y - 6, width: w, height: 12)
+                rect(t, radius: 6, fill: tagColor.opacity(0.18))
+                text(tag, CGPoint(x: t.midX, y: t.midY), size: 7.5, color: tagColor, weight: .semibold)
             }
             if i < count - 1 {
                 var d = Path()
@@ -665,6 +676,41 @@ enum Draw {
         s.rows(p.insetBy(dx: 1, dy: 4), count: 3)
         s.text("looks real", CGPoint(x: 272, y: 71), size: 10.5, color: s.muted)
     }
+
+    // 8. Sharing
+
+    static func sharedRows(_ s: Sketch) {
+        let card = CGRect(x: 50, y: 18, width: 220, height: 114)
+        s.rect(card, radius: 14, fill: s.paper)
+        s.rows(card.insetBy(dx: 16, dy: 10), count: 4, tags: [0, 2], tag: "shared", tagColor: Palette.shared)
+    }
+
+    /// Your device shows the share code; their phone scans it.
+    static func shareScan(_ s: Sketch) {
+        let screen = s.phone(CGRect(x: 50, y: 22, width: 54, height: 94))
+        s.qr(CGPoint(x: screen.midX - 16, y: screen.midY - 16), 32)
+        s.step(CGPoint(x: 120, y: 69), CGPoint(x: 196, y: 69))
+        let theirs = s.phone(CGRect(x: 212, y: 22, width: 54, height: 94))
+        s.rows(theirs.insetBy(dx: 1, dy: 8), count: 2)
+        s.labels([("You", 77), ("Them", 239)], y: 134)
+    }
+
+    /// Look up and add: yes. Unlock and the rest of the vault: no.
+    static func shareLimits(_ s: Sketch) {
+        for (x, name) in [(64.0, "magnifyingglass"), (128.0, "plus")] {
+            s.disc(CGPoint(x: x, y: 62), 22, s.soft)
+            s.symbol(name, CGRect(x: x - 11, y: 51, width: 22, height: 22))
+        }
+        for (x, name) in [(208.0, "lock.open"), (272.0, "eye")] {
+            s.disc(CGPoint(x: x, y: 62), 22, s.dim.opacity(0.35))
+            s.symbol(name, CGRect(x: x - 11, y: 51, width: 22, height: 22), s.dim)
+            var slash = Path()
+            slash.move(to: CGPoint(x: x - 15, y: 77))
+            slash.addLine(to: CGPoint(x: x + 15, y: 47))
+            s.line(slash, Palette.error, width: 2.5)
+        }
+        s.labels([("Look up", 64), ("Add", 128), ("Unlock", 208), ("The rest", 272)], y: 112)
+    }
 }
 
 /// Vulti's logo, the gold shield with its keyhole, filling its frame.
@@ -681,6 +727,8 @@ struct VultiMark: View {
 /// The top of the home screen: the logo, the name and what Vulti is for,
 /// with How Vulti works beside it.
 struct Brand: View {
+    /// Leave, for a device whose only logins are shared ones.
+    var leave: AnyView?
     var body: some View {
         VStack(spacing: 10) {
             VultiMark().frame(width: 64, height: 64).accessibilityHidden(true)
@@ -688,7 +736,7 @@ struct Brand: View {
             HStack(spacing: 2) {
                 Text("A private vault for passwords, files and 2FA codes")
                     .font(.subheadline).foregroundStyle(Palette.onSurfaceVariant).multilineTextAlignment(.center)
-                HelpButton(topic: .howItWorks)
+                HelpButton(topic: .howItWorks, extra: leave)
             }
         }
     }
