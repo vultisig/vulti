@@ -118,6 +118,15 @@ class MemoryStore : DeviceStore {
     @Volatile var membership: ByteArray? = null
     override fun loadMembership() = membership
     override fun saveMembership(bytes: ByteArray?) { membership = bytes }
+    @Volatile var shared: ByteArray? = null
+    @Volatile var sharedQuick: ByteArray? = null
+    @Volatile var pkg: ByteArray? = null
+    override fun loadShared() = shared
+    override fun saveShared(vault: ByteArray?) { shared = vault }
+    override fun loadSharedQuick() = sharedQuick
+    override fun saveSharedQuick(bytes: ByteArray?) { sharedQuick = bytes }
+    override fun loadPackage() = pkg
+    override fun savePackage(bytes: ByteArray?) { pkg = bytes }
     override fun legacyVault() = legacy?.vault
     override fun loadLegacy() = legacy
     override fun deleteLegacy() { legacy = null }
@@ -206,6 +215,8 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000) {
     @Volatile var shareAsks = 0
     /** Share guest: answer this many approvals as if they had lapsed (Yes, but the key's window is over). */
     @Volatile var staleApprovals = 0
+    /** Every join picture this device was given, in order. */
+    val joins = java.util.concurrent.CopyOnWriteArrayList<JoinProgress>()
 
     init {
         vaults.ensureSlots() // the app does this when it starts
@@ -217,6 +228,7 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000) {
             override fun onAdding(hostName: String) { adding = true; addingFor = hostName }
             override fun onAddQr(step: Int, qr: String) { addQrs.put(step to qr) }
             override fun onAddingThisPhone() { addingHere = true }
+            override fun onJoin(progress: JoinProgress) { joins.add(progress) }
             override fun onQr(qr: String) { this@Device.qr = qr; qrs.put(qr) }
             override fun onShareAsk(name: String) { asked.put(name) }
             // "Get shared logins?" when the package arrives; the first [staleApprovals] answers come with a lapsed approval.
@@ -896,6 +908,14 @@ fun runAll() {
     check(resA == Outcome.SetupDone(2) && resB == Outcome.SetupDone(3), "setup: phones become devices 2 and 3 ($resA, $resB)")
     check(a.stages.firstOrNull() == Stage.WAITING_FOR_OTHER_PHONE && b.stages.first() == Stage.CREATING_VAULT,
         "setup: first phone is told to wait for the other phone, second goes straight to creating")
+    check(a.joins.first() == JoinProgress(mapOf(1 to "Mac", 2 to "Pixel A")) &&
+        a.joins.last() == JoinProgress(mapOf(1 to "Mac", 2 to "Pixel A", 3 to "phone"), complete = true) &&
+        b.joins.last() == JoinProgress(mapOf(1 to "Mac", 2 to "phone", 3 to "Pixel B"), complete = true),
+        "setup: the join picture fills in, with fallback names from a Mac that sends none (${a.joins.size} / ${b.joins.size})")
+    check(JoinProgress.parse(mapOf("1" to " Mac ", "4" to "x", "2" to "", "3" to 5)) == mapOf(1 to "Mac") &&
+        !JoinProgress(mapOf(1 to "a", 2 to "b", 3 to "c"), newcomer = 3).edge(1, 3) &&
+        JoinProgress(mapOf(1 to "a", 2 to "b", 3 to "c"), newcomer = 3).edge(1, 2) && !JoinProgress(mapOf(1 to "a")).edge(1, 2),
+        "join picture: received names cleaned; the new device's lines only when complete")
     val mainA = a.stored("Main ")
     val mainB = b.stored("main")
     check(mainA != null && mainB != null && mainA.deviceId == 2 &&
@@ -1860,7 +1880,16 @@ fun addDeviceTest(net: LocalNet) {
         a.stored("main")!!.share.contentEquals(kept2.share) && newPhone.stored("main")!!.share.contentEquals(added.share),
         "add device hosted by a phone, from the decoy vault: \"Could not add the device\" on all three, nothing saved ($hostedDecoy)")
     a.adding = false; a.addingFor = null
+    listOf(newPhone, a, standIn).forEach { it.joins.clear() }
     val (hH, hS, hN) = phoneAddDevice(newPhone, a, standIn, "main")
+    val allJoined = JoinProgress(mapOf(1 to "Pixel Stand-in", 2 to "Pixel Kept", 3 to "Pixel New"), newcomer = 1, complete = true)
+    check(listOf(newPhone, a, standIn).all { it.joins.last() == allJoined } &&
+        listOf(newPhone, a, standIn).all { d -> d.joins.dropLast(1).none { it.complete || it.edge(1, 2) || it.edge(1, 3) } } &&
+        standIn.joins.first() == JoinProgress(mapOf(1 to "Pixel Stand-in"), newcomer = 1),
+        "add device hosted by a phone: the picture ends complete with all three names, the new device's lines last")
+    check(a.stored("main")!!.names[1] == "Pixel Stand-in" && newPhone.stored("main")!!.names[1] == "Pixel Stand-in" &&
+        standIn.stored("main")!!.names == mapOf(2 to "Pixel Kept", 3 to "Pixel New"),
+        "add device: the new device's name is kept, and it learns the others'")
     check(hH == Outcome.AddedDevice(1) && hS == Outcome.Added && hN == Outcome.AddedHere(1) && a.addingFor == "Pixel New",
         "add device hosted by a phone: the new device takes the lost Mac's id 1 ($hH / $hS / $hN)")
     val m = standIn.stored("main")!!
@@ -2113,7 +2142,7 @@ fun shareTest(net: LocalNet) {
         "share: after Share the owner shows Shared with Pixel M, the phone Shared by Owner A ($ho / $go)")
     check(m.approvals == 1 && m.finding == "device", "share: the phone asked once, right after the scan; opening and the quick store ran under it")
     val ms = m.vaults.membership()
-    check(ms != null && m.vaults.isMember() && m.vaults.isMain(hub.vault.toBytes()) && ms.key.contentEquals(m.key.publicKey) &&
+    check(ms != null && m.vaults.isMember() && m.vaults.sharedVault()!!.contentEquals(hub.vault.toBytes()) && !m.vaults.hasMain() && ms.key.contentEquals(m.key.publicKey) &&
         ms.mark == vaultMark(hub.vault.toBytes()) && ms.from == "Owner A" && ms.roster.keys == setOf(1, 2, 3) &&
         ms.roster.getValue(2).contentEquals(a.identity.publicKey()) && ms.roster.getValue(1).contentEquals(hub.identity.publicKey()) &&
         m.store.slotCount == slotsM, "share: the membership is stored beside the main vault's files (published vault, roster, mark), never in a slot")
@@ -2187,16 +2216,13 @@ fun shareTest(net: LocalNet) {
     a.qrs.clear()
     val hv = a.hostShare()
     val qrV = a.qrs.next()
-    check(b.store.main != null && b.shareScan(qrV).next() == Outcome.Failed("own vault") && !b.vaults.isMember(),
-        "share: a phone with a vault of its own cannot become a member")
+    check(b.store.main != null && b.shareScan(qrV).next() == Outcome.NotShared && hv.next() == Outcome.Failed("own vault") &&
+        !b.vaults.isMember(), "share: one of the vault's own phones is refused, nothing asked")
+    a.qrs.clear()
+    val hc = a.hostShare()
+    a.qrs.next()
     a.engine.cancel()
-    check(hv.next() == Outcome.Cancelled, "share: Cancel on the owner's QR stops it")
-
-    // ---- a member cannot set up a vault ----
-    val hubX = TestHub("Other Mac")
-    net.fixed += HubCandidate(hubX.name, hubX.address)
-    check(m.scan(hubX.offer(SessionPurpose.PAIR, null, "mine")).next() == Outcome.Failed("member") && hubX.opened.isEmpty() && m.vaults.isMember(),
-        "share: a member cannot set up a vault until it leaves")
+    check(hc.next() == Outcome.Cancelled, "share: Cancel on the owner's QR stops it")
 
     // ---- pinning: a member only reaches its own owner ----
     val stranger = TestHub("Stranger Mac")
@@ -2210,13 +2236,13 @@ fun shareTest(net: LocalNet) {
     check(eventually { hub.sharedState()?.members?.size == 2 && hub.entries().any { it.id == shopEntry!!.id } }, "share: the Mac catches up with the state and the member's login")
     a.lock()
     check(eventually { link.ended == "bye" || link.ended == "closed" }, "share: the phone locks; the Mac's link has stopped reading (${link.ended})")
-    val heldQuick = m.store.quick
+    val heldQuick = m.store.sharedQuick
     val seqBefore = m.vaults.membership()!!.seq
     hub.changeShared { it.copy(ids = it.ids + mail.id) }
     val outOld = m.shareScan(hub.shareOffer())
     val older = hub.serveShare(hub.opened.next(), seq = seqBefore - 100)
     val oOld = outOld.next()
-    check(older == "shared" && oOld is Outcome.SharedBy && m.store.quick === heldQuick && m.vaults.membership()!!.seq == seqBefore,
+    check(older == "shared" && oOld is Outcome.SharedBy && m.store.sharedQuick === heldQuick && m.vaults.membership()!!.seq == seqBefore,
         "share: a package not newer than the one the member has is ignored ($oOld)")
     m.biometrics()
     check(m.quick.lookup("mail.example").isEmpty(), "share: so the member still has the older logins")
@@ -2233,7 +2259,7 @@ fun shareTest(net: LocalNet) {
         "share: the member's save reached the Mac too, and the Mac's change reached the member")
 
     // ---- more than 256 saves; an oversize save ----
-    val main = m.store.main!!
+    val main = m.store.shared!!
     val mark = Vaults.inboxMark(main)
     repeat(300) { i -> m.store.addInbox(mark + memberSave(main, "bulk$i.example", "u", "p$i")) }
     m.store.addInbox(mark + ByteArray(70_000))
@@ -2282,7 +2308,8 @@ fun shareTest(net: LocalNet) {
     check(a.vault!!.removeMember(phoneMember.id) && a.vault!!.sharedState().members.none { it.id == phoneMember.id }, "share: Remove takes the phone out of the state")
     val (hr, gr, _) = shareWith(a, m, answer = null)
     check(hr == Outcome.Failed("not a member") && gr == Outcome.NoLongerShared, "share: a removed phone gets share_removed ($hr / $gr)")
-    check(!m.vaults.isMember() && !m.vaults.hasMain() && m.store.quick == null && m.store.inboxCount == 0 && m.store.membership == null,
+    check(!m.vaults.isMember() && m.store.shared == null && m.store.sharedQuick == null && m.store.pkg == null &&
+        m.store.inboxCount == 0 && m.store.membership == null,
         "share: and leaves: no membership, published vault, quick store or inbox")
     m.biometrics()
     check(m.quick.lookup("bank.com").isEmpty(), "share: Get finds nothing after leaving")
@@ -2304,7 +2331,7 @@ fun shareTest(net: LocalNet) {
     val n = Device("Pixel N", net)
     val (hn, gn, askedN) = shareWith(a, n)
     val decoyOf2 = decoyOf(a)
-    check(askedN == "Pixel N" && hn is Outcome.SharedWith && gn is Outcome.SharedBy && n.vaults.isMain(decoyOf2), "share: a phone joins the decoy's sharing ($hn / $gn)")
+    check(askedN == "Pixel N" && hn is Outcome.SharedWith && gn is Outcome.SharedBy && n.vaults.sharedVault()!!.contentEquals(decoyOf2), "share: a phone joins the decoy's sharing ($hn / $gn)")
     n.biometrics()
     check(n.quick.lookup("mail.example").map { it.password } == listOf("m41l") && run { n.biometrics(); n.quick.lookup("bank.com").isEmpty() },
         "share: and gets what the decoy shares")
@@ -2335,7 +2362,7 @@ fun shareTest(net: LocalNet) {
     // ---- a real member, for the vault-mark checks below ----
     val r = Device("Pixel R", net)
     val (hR0, gR0, askedR) = shareWith(a, r)
-    check(askedR == "Pixel R" && hR0 is Outcome.SharedWith && gR0 is Outcome.SharedBy && r.vaults.isMain(a.vault!!.vaultBytes) &&
+    check(askedR == "Pixel R" && hR0 is Outcome.SharedWith && gR0 is Outcome.SharedBy && r.vaults.sharedVault()!!.contentEquals(a.vault!!.vaultBytes) &&
         r.vaults.membership()!!.mark == docMark(a.vault!!.vaultBytes), "share: a phone joins the real vault's sharing; its membership holds the vault mark ($hR0 / $gR0)")
     a.lock(); b.lock()
     val (hD2, gD2) = hostAndJoin(a, b, "still not home")
@@ -2344,15 +2371,15 @@ fun shareTest(net: LocalNet) {
 
     // ---- the vault mark: an owner in its decoy vault never removes a real member ----
     val rMember = r.vaults.membership()!!
-    val rMain = r.store.main!!
+    val rMain = r.store.shared!!
     r.store.addInbox(Vaults.inboxMark(rMain) + memberSave(rMain, "rsave.example", "r", "pr"))
-    val rQuick = r.store.quick!!.copyOf()
+    val rQuick = r.store.sharedQuick!!.copyOf()
     val rAsks = r.shareAsks
     val (hx, gx, askedX) = shareWith(a, r, answer = null)
     check(hx == Outcome.Failed("not a member") && gx == Outcome.NotShared && askedX == null && r.shareAsks == rAsks,
         "share: a real member scanning the owner in its decoy vault is denied, with no question on either side ($hx / $gx)")
     check(r.vaults.membership()!!.let { it.member == rMember.member && it.seq == rMember.seq && it.mark == rMember.mark } &&
-        r.store.main!!.contentEquals(rMain) && r.store.quick!!.contentEquals(rQuick) && r.store.inboxCount == 1 &&
+        r.store.shared!!.contentEquals(rMain) && r.store.sharedQuick!!.contentEquals(rQuick) && r.store.inboxCount == 1 &&
         a.vault!!.sharedState().members.map { it.name } == listOf("Pixel N") && a.entries().none { it.host == "rsave.example" },
         "share: it keeps its membership, quick store and inbox; the decoy took nothing in")
     a.lock(); b.lock()
@@ -2364,8 +2391,41 @@ fun shareTest(net: LocalNet) {
         r.vaults.membership()!!.seq > rMember.seq && eventually { a.entries().any { it.host == "rsave.example" } },
         "share: the same member then updates normally from the real vault; its save is taken in ($hU2 / $gU2)")
     val (hn2, gn2, askedN2) = shareWith(a, n, answer = null)
-    check(hn2 == Outcome.Failed("not a member") && gn2 == Outcome.NotShared && askedN2 == null && n.vaults.isMember() && n.vaults.isMain(decoyOf2),
+    check(hn2 == Outcome.Failed("not a member") && gn2 == Outcome.NotShared && askedN2 == null && n.vaults.isMember() && n.vaults.sharedVault()!!.contentEquals(decoyOf2),
         "share: a member of the decoy's sharing is denied by the real vault and keeps its membership ($hn2 / $gn2)")
+
+    // ---- shared logins beside a vault of the phone's own ----
+    val o = Device("Pixel O", net)
+    o.store.main = decoyOf2 // a vault of its own, not the one shared
+    o.biometrics()
+    o.quick.saveLocked("mine.example", "me", "mine-pw")
+    val (ho2, go2, askedO) = shareWith(a, o, answer = true)
+    check(askedO == "Pixel O" && ho2 is Outcome.SharedWith && go2 is Outcome.SharedBy && o.vaults.isMember() &&
+        o.vaults.mainVault()!!.contentEquals(decoyOf2) && o.vaults.sharedVault()!!.contentEquals(a.vault!!.vaultBytes),
+        "share: a phone with a vault of its own joins; its own stays the main vault ($ho2 / $go2)")
+    val sharedHost = a.entries().first { it.id in a.vault!!.sharedIds() && it.password.isNotEmpty() }.host
+    o.biometrics()
+    val oShared = o.quick.lookup(sharedHost)
+    o.biometrics()
+    val oMine = o.quick.lookup("mine.example")
+    check(oShared.isNotEmpty() && oMine.map { it.password } == listOf("mine-pw"), "share: Get finds its own logins and the shared ones")
+    val inboxBefore = o.store.inboxCount
+    o.biometrics()
+    o.quick.saveLocked("mine2.example", "me", "m2")
+    check(o.store.inboxCount == inboxBefore + 1 && o.vaults.sharedSaves().isEmpty(), "share: Add goes to its own vault, not to the owner")
+    o.biometrics()
+    val oSites = o.quick.sharedSites()
+    check(oSites != null && sharedHost in oSites && "mine.example" !in oSites, "share: the unlocked vault lists the shared sites only (${oSites?.size} sites)")
+    o.vaults.leave()
+    o.biometrics()
+    check(o.quick.lookup(sharedHost).isEmpty() && o.vaults.hasMain() && o.store.inboxCount == inboxBefore + 1,
+        "share: Leave removes the shared logins and keeps its own vault and saves")
+    // An earlier version kept a member's files in place of the main vault's.
+    val e = Device("Pixel E", net)
+    e.store.main = n.store.shared; e.store.quick = n.store.sharedQuick; e.store.membership = n.store.membership
+    e.vaults.moveMembershipAside()
+    check(e.store.main == null && e.store.quick == null && e.store.shared!!.contentEquals(n.store.shared!!) &&
+        e.store.sharedQuick != null && e.vaults.isMember() && !e.vaults.hasMain(), "share: an earlier member's files move beside the main vault")
     a.lock(); b.lock()
 }
 

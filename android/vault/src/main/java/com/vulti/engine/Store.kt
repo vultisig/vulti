@@ -143,6 +143,18 @@ interface DeviceStore {
     /** A member's membership ([Membership.toBytes]), beside the main vault's files; null when this device is not a member. */
     fun loadMembership(): ByteArray?
     fun saveMembership(bytes: ByteArray?)
+    /**
+     * What someone shared with this device, beside any vault of its own: the
+     * owner's public `Vault.toBytes()`, its quick store, and the last package
+     * as it came (still sealed to this device's key). Its locked saves are in
+     * the one inbox, marked with the owner's vault.
+     */
+    fun loadShared(): ByteArray?
+    fun saveShared(vault: ByteArray?)
+    fun loadSharedQuick(): ByteArray?
+    fun saveSharedQuick(bytes: ByteArray?)
+    fun loadPackage(): ByteArray?
+    fun savePackage(bytes: ByteArray?)
 
     // Blobs (APP-PROTOCOL.md "Files"): one directory per device, outside the
     // slots, shared by every vault; a blob is named by its blob id. Callers go
@@ -346,7 +358,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             files.saveQuick(null)
             files.inbox().keys.forEach { files.removeInbox(it) }
             files.deleteLegacy()
-            files.saveMembership(null) // never there with a vault; nothing is left either way
+            // What someone shared is not a vault of this device's: it stays.
+            files.inbox().forEach { (id, item) -> if (!isShared(item)) files.removeInbox(id) }
         }
         files.deleteAllBlobs()
         ensureSlots()
@@ -440,30 +453,62 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     /** A device is a member exactly when it has a membership. */
     fun isMember(): Boolean = files.loadMembership() != null
 
-    /** A vault of its own: a main vault and no membership. Such a device cannot become a member. */
-    fun hasOwnVault(): Boolean = synchronized(files) { hasMain() && !isMember() }
+    /** The owner's vault of what is shared with this device, or null. */
+    fun sharedVault(): ByteArray? = if (isMember()) files.loadShared() else null
 
-    /**
-     * An accepted package (step 2-3 of "The package"): [quick] is the quick
-     * store already rebuilt from its logins. The membership is written first
-     * and removed last ([leave]), so a cut-short write never leaves a
-     * published vault that looks like the device's own.
-     */
-    fun acceptShare(pkg: SharePackage, quick: ByteArray, ownKey: ByteArray) = synchronized(files) {
-        if (hasOwnVault()) throw ProtocolException("own vault")
-        files.saveMembership(Membership(pkg.member, pkg.from, pkg.seq.toLong(), ownKey,
-            pkg.roster.mapKeys { it.key.toInt() }, vaultMark(pkg.vault)).toBytes())
-        files.saveMain(pkg.vault)
-        files.saveQuick(quick)
+    fun loadSharedQuick(): ByteArray? = files.loadSharedQuick()
+    fun saveSharedQuick(bytes: ByteArray) = files.saveSharedQuick(bytes)
+
+    /** The last package taken, sealed to this device's key: the unlocked vault lists its sites. */
+    fun sharedPackage(): ByteArray? = if (isMember()) files.loadPackage() else null
+
+    /** An inbox item for the shared vault (a save for its owner). */
+    private fun isShared(item: ByteArray): Boolean {
+        val v = files.loadShared() ?: return false
+        return item.startsWith(inboxMark(v))
     }
 
-    /** Leaving: the membership, the published vault, the quick store and the inbox go. */
+    /**
+     * An earlier version kept a member's files in place of the main vault's
+     * (a member had no vault of its own). They move beside it. Call at start.
+     */
+    fun moveMembershipAside() = synchronized(files) {
+        val m = membership() ?: return@synchronized
+        if (files.loadShared() != null) return@synchronized
+        val main = files.loadMain() ?: return@synchronized
+        if (vaultMark(main) != m.mark) return@synchronized
+        files.saveShared(main)
+        files.loadQuick()?.let { files.saveSharedQuick(it) }
+        files.saveQuick(null)
+        files.saveMain(null)
+    }
+
+    /**
+     * An accepted package (step 2-3 of "The package"): [quick] is the shared
+     * quick store already rebuilt from its logins. All of it sits beside any
+     * vault of the device's own. The membership is written last and removed
+     * first ([leave]).
+     */
+    fun acceptShare(pkg: SharePackage, sealed: ByteArray, quick: ByteArray, ownKey: ByteArray) = synchronized(files) {
+        if (mainVault()?.contentEquals(pkg.vault) == true) throw ProtocolException("own vault")
+        files.saveShared(pkg.vault)
+        files.saveSharedQuick(quick)
+        files.savePackage(sealed)
+        files.saveMembership(Membership(pkg.member, pkg.from, pkg.seq.toLong(), ownKey,
+            pkg.roster.mapKeys { it.key.toInt() }, vaultMark(pkg.vault)).toBytes())
+    }
+
+    /** Leaving: the membership, the shared vault, its quick store, package and saves go. */
     fun leave() = synchronized(files) {
         if (!isMember()) return@synchronized
-        files.saveMain(null)
-        files.saveQuick(null)
-        files.inbox().keys.forEach { files.removeInbox(it) }
         files.saveMembership(null)
+        files.loadShared()?.let { v ->
+            val mark = inboxMark(v)
+            files.inbox().forEach { (id, item) -> if (item.startsWith(mark)) files.removeInbox(id) }
+        }
+        files.saveShared(null)
+        files.saveSharedQuick(null)
+        files.savePackage(null)
     }
 
     /**
@@ -473,8 +518,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * [MAX_SHARE_SAVE] bytes can never be taken in, so it is dropped here.
      */
     fun sharedSaves(maxEncoded: Int = MAX_FRAME / 2): List<Pair<String, ByteArray>> = synchronized(files) {
-        val main = mainVault() ?: return@synchronized emptyList()
-        val mark = inboxMark(main)
+        val shared = sharedVault() ?: return@synchronized emptyList()
+        val mark = inboxMark(shared)
         val out = ArrayList<Pair<String, ByteArray>>()
         var size = 0
         for ((id, item) in files.inbox()) {

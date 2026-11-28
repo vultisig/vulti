@@ -176,9 +176,11 @@ The new device's connection is a session of purpose **reshare**, unpinned,
 like setup; its QR carries the vault name, and the new device must have no
 vault (as for setup):
 
-2. N→H `{"t":"confirmed"}`; the host refuses an identity that is its own or
+2. N→H `{"t":"confirmed","name":"<device name>"}`; the host refuses an identity that is its own or
    the survivor's. H→N `{"t":"assigned","device_id":l}`.
-3. H→S,N `{"t":"roster","devices":{...},"public_shares":"<b64 old KeyShare.publicShares()>"}`:
+3. H→S,N `{"t":"roster","devices":{...},"public_shares":"<b64 old KeyShare.publicShares()>","names":{...}}`
+   (`names` as in setup: the host's, the survivor's as the host knows it,
+   and the new device's; never the lost device's):
    the old roster with `l` now the new device's key. S checks that only `l`
    changed; N checks that `l` is its own key and takes `h` as the id whose
    key is the host it is talking to (not `l`). All three keys must differ.
@@ -308,25 +310,34 @@ A member device, on a package it accepts:
 1. Checks `package.member` is its own member id (when it has one) and that
    `package.seq` is greater than the `seq` it last stored. Otherwise it
    keeps what it has.
-2. Publishes `package.vault` as its main vault (the public `Vault` bytes
-   that Add seals with) and rebuilds its quick store from `package.logins`
-   with `QuickStore.rebuild`, under the same approval.
-3. Stores its **membership**, beside the main vault's files (never in a
-   slot): `{"v":1,"member":"<id>","from":"<package.from>","seq":<seq>,"key":"<b64 own public key>","roster":{"1":"<b64>",...},"owner":<owner's uid, Mac only>,"mark":"<vault mark>"}`.
+   It refuses a package whose `vault` is its own main vault ("This is your
+   own vault").
+2. Keeps what it is given in its own place, beside any vault of the
+   device's own (iPhone and Mac: a `member` folder next to the main vault's
+   files; Android: `member/`): `package.vault` (the public `Vault` bytes
+   that Add seals with), a **shared quick store** rebuilt from
+   `package.logins` with `QuickStore.rebuild` under the same approval, and
+   the sealed package itself (the unlocked vault opens it to list the
+   shared sites).
+3. Stores its **membership** there too (never in a slot): `{"v":1,"member":"<id>","from":"<package.from>","seq":<seq>,"key":"<b64 own public key>","roster":{"1":"<b64>",...},"owner":<owner's uid, Mac only>,"mark":"<vault mark>"}`.
    The **vault mark** is the first 8 bytes of SHA-256(`Vault.toBytes()`) as
    16 lowercase hex characters.
 
 A device is a member exactly when it has a membership. Then:
 
-- **Get and Fill** work as on any device with a main vault.
-- **Add** is a locked save, as on any locked device: `Vault.sealEntry`
-  with the published vault, queued in the inbox, and upserted into the
-  member's own quick store. The queued saves are delivered to the owner as
-  described below and removed from the inbox once delivered.
-- A device that has a vault of its own (a main vault and no membership)
-  cannot become a member, and a member cannot set up a vault, until it
-  leaves. **Leaving** removes the membership, the published vault, the
-  quick store and the inbox.
+- **Get and Fill** search the device's own quick store and the shared one,
+  under the same one approval.
+- **Add** goes to the device's own main vault when it has one. A member
+  with no vault of its own adds for the owner: `Vault.sealEntry` with the
+  shared vault, queued in the inbox (marked with the shared vault), and
+  upserted into the shared quick store. Those saves are delivered to the
+  owner as described below and removed from the inbox once delivered.
+- A device with a vault of its own can become a member, and a member can
+  set up or join a vault, keeping what is shared. One of the shared vault's
+  own devices (its identity is in the vault's roster) is refused by the
+  host with `share_denied`, before anything is asked. **Leaving** removes
+  the membership, the shared vault, the shared quick store, the package and
+  the shared vault's inbox items; the device's own vault is untouched.
 
 ### The owner taking in a member's saves
 
@@ -421,8 +432,9 @@ write the `.removed` file. On every unlock, and when the app comes to the
 front while unlocked: take in every file in `inbox/<vault mark>/` that is
 owned by a current `"mac"` member's `uid`, then delete it.
 
-**Member account (Mac).** While it is not a member and has no vault of its
-own, the app looks in `shares/<own uid>/` for packages. For one, it shows
+**Member account (Mac).** Every account publishes its card. While it is
+not a member, the app looks in `shares/<own uid>/` for packages (never one
+for its own main vault). For one, it shows
 "<owner account's full name> shared logins with you" with **Use** and
 **Not now**; the name comes from the system for the file's owner, never
 from the file. Use: one approval, open the package, accept it, and store
@@ -490,12 +502,19 @@ up in private. The Mac's user chose Add vault and a name (which must not be
 a vault already on the Mac). The Mac shows QR 1; the first phone scans and opens a
 session. Then:
 
-1. G→H `{"t":"confirmed"}`, sent immediately.
-2. H→G `{"t":"assigned","device_id":2,"setup_id":"<b64 16 random bytes>"}`.
+1. G→H `{"t":"confirmed","name":"<device name>"}`, sent immediately.
+2. H→G `{"t":"assigned","device_id":2,"setup_id":"<b64 16 random bytes>","names":{"1":"<Mac name>","2":"..."}}`.
    The connection stays open.
 3. The Mac shows QR 2; the second phone repeats steps 1–2 and gets id `3`
    and the same `setup_id`.
-4. H→both `{"t":"roster","devices":{"1":"<b64 x963>","2":"...","3":"..."}}`.
+4. H→both `{"t":"roster","devices":{"1":"<b64 x963>","2":"...","3":"..."},"names":{"1":"...","2":"...","3":"..."}}`.
+
+`name` and `names` are optional (an older app sends none, and the receiver
+uses "Mac" for id 1 and "phone" otherwise). They are only for the join
+picture (APP-UI.md "Joining") and the vault's `names`: `names` holds the
+devices that have joined so far, by id; a receiver keeps ids 1 to 3 only,
+trims each name and drops empty ones, at most 64 characters. Each device
+keeps the names the others actually sent in its vault state.
 
 **Peer link (2↔3), relayed by the Mac.** Relay envelope, inside the Mac
 session: phone → Mac `{"t":"relay","to":N,"m":{...}}`; Mac → phone

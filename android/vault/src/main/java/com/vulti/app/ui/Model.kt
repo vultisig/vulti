@@ -36,8 +36,10 @@ data class UiState(
     /** What Open shows on the preview screen; in memory only. */
     val preview: FilePreview? = null,
     val autoLockMinutes: Int = 5,
-    /** This phone has a main vault: the locked home offers Get and Add. */
+    /** The locked home offers Get and Add: a main vault, or logins someone shared with this phone. */
     val hasMain: Boolean = false,
+    /** A vault of this phone's own (not only shared logins). */
+    val hasOwnVault: Boolean = false,
     /** The unlocked vault's name (Settings). Never saved: it is gone at lock. */
     val vaultName: String? = null,
     /** Ids of the logins marked "Show in decoy". (Nothing here says which vault is open: the screens are the same.) */
@@ -52,8 +54,16 @@ data class UiState(
     val shareAll: Boolean = false,
     /** Settings, "Shared with". */
     val members: List<SharedMember> = emptyList(),
-    /** This phone is a member: the locked home's "Shared by <name>" with Leave. */
+    /** This phone is a member: whose logins it holds ("with me", and Leave). */
     val sharedBy: String? = null,
+    /** The pill is on "with me": the sites someone shared with this phone. */
+    val withMeOnly: Boolean = false,
+    /** Those sites, names only; null until loaded. */
+    val sharedSites: List<String>? = null,
+    /** No package to list them from: scan the owner's code again. */
+    val sharedSitesMissing: Boolean = false,
+    /** Setup and Add device: who has joined, for the three-dot picture. */
+    val join: com.vulti.engine.JoinProgress? = null,
     val deviceId: Int? = null,
     /** Settings: each device of the vault and when it last synced. */
     val devices: List<DeviceRow> = emptyList(),
@@ -106,6 +116,8 @@ interface Actions {
     fun setInDecoy(id: String, on: Boolean)
     /** The filter pill's "shared" segment (true), or back to the vault (false). */
     fun setSharedOnly(on: Boolean) {}
+    /** The pill's "with me" segment (true), or back to the vault (false). */
+    fun setWithMeOnly(on: Boolean) {}
     /** Share / Stop sharing on a login's row; the "Shared" switch on its detail. No confirmation. */
     fun setShared(id: String, on: Boolean) {}
     fun setShareAll(on: Boolean) {}

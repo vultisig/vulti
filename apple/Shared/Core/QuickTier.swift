@@ -4,13 +4,17 @@ import Foundation
 
 actor QuickTier {
     let url: URL
+    /// The store of logins someone shared with this device (the `member`
+    /// folder), searched with this device's own. nil: none (tests).
+    let sharedURL: URL?
     let key: QuickKey
     let auth: Authenticator
     /// The rate limit on lookups (GetThrottle.swift); nil in tests.
     let throttle: GetThrottle?
 
-    init(url: URL, key: QuickKey, auth: Authenticator, throttle: GetThrottle? = nil) {
+    init(url: URL, sharedURL: URL? = nil, key: QuickKey, auth: Authenticator, throttle: GetThrottle? = nil) {
         self.url = url
+        self.sharedURL = sharedURL
         self.key = key
         self.auth = auth
         self.throttle = throttle
@@ -18,18 +22,27 @@ actor QuickTier {
 
     nonisolated var storage: KeyStorage { key.storage }
 
-    private func load() -> QuickStore {
-        guard let d = try? Data(contentsOf: url), let s = try? QuickStore.fromBytes(bytes: d) else { return QuickStore() }
+    private func load(_ at: URL? = nil) -> QuickStore {
+        guard let d = try? Data(contentsOf: at ?? url), let s = try? QuickStore.fromBytes(bytes: d) else { return QuickStore() }
         return s
     }
 
-    private func save(_ s: QuickStore) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try s.toBytes().write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
+    /// Every store a lookup searches: this device's own, then the shared one.
+    private func loadAll() -> [QuickStore] {
+        [load()] + (sharedURL.flatMap { FileManager.default.fileExists(atPath: $0.path) ? [load($0)] : nil } ?? [])
+    }
+
+    private func save(_ s: QuickStore, to at: URL? = nil) throws {
+        let to = at ?? url
+        try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try s.toBytes().write(to: to, options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 
     /// Removes the store (this device's main vault changed or went).
     func erase() { try? FileManager.default.removeItem(at: url) }
+
+    /// Removes the shared store (the device left, or was removed).
+    func eraseShared() { if let sharedURL { try? FileManager.default.removeItem(at: sharedURL) } }
 
     /// The Get flow: a fresh user check every time, then one lookup.
     /// Returns nil for something that is not a site.
@@ -43,7 +56,8 @@ actor QuickTier {
         let grant = try await auth.authenticate(reason: "Get \(host)")
         defer { grant.invalidate() }
         if let entries = rebuildFirst { try rebuild(entries, grant) }
-        let found = try load().get(key: key.provider(grant), host: host)
+        let k = key.provider(grant)
+        let found = try loadAll().flatMap { try $0.get(key: k, host: host) }
         throttle?.record(found: !found.isEmpty)
         return found
     }
@@ -56,7 +70,8 @@ actor QuickTier {
         try throttle?.check()
         let grant = try await auth.authenticate(reason: "Get \(host)")
         defer { grant.invalidate() }
-        let found = try load().find(key: key.provider(grant), query: host)
+        let k = key.provider(grant)
+        let found = try loadAll().flatMap { try $0.find(key: k, query: host) }
         throttle?.record(found: !found.isEmpty)
         return found
     }
@@ -78,7 +93,7 @@ actor QuickTier {
         if let refresh {
             do {
                 if let r = try refresh(key.provider(grant)) {
-                    try rebuild(r.entries, grant)
+                    try rebuild(r.entries, grant, to: sharedURL)
                     try r.commit()
                 }
             } catch {
@@ -86,14 +101,15 @@ actor QuickTier {
                 Log.net("quick refresh: \(error)")
             }
         }
-        let found = try load().findWithFiles(key: key.provider(grant), query: query)
+        let k = key.provider(grant)
+        let found = try loadAll().flatMap { try $0.findWithFiles(key: k, query: query) }
         throttle?.record(found: !found.isEmpty)
         return found
     }
 
-    /// Replaces the store with `entries` under a check the caller already
-    /// holds (a member accepting a share package).
-    func rebuild(entries: [Entry], grant: AuthGrant) throws { try rebuild(entries, grant) }
+    /// Replaces the shared store with `entries` under a check the caller
+    /// already holds (a member accepting a share package).
+    func rebuildShared(entries: [Entry], grant: AuthGrant) throws { try rebuild(entries, grant, to: sharedURL ?? url) }
 
     /// AutoFill's lookup for the site the system names, under one user
     /// check. `exact`: logins saved for this site (any host with the same
@@ -107,15 +123,15 @@ actor QuickTier {
         try throttle?.check()
         let grant = try await auth.authenticate(reason: "Get \(host)")
         defer { grant.invalidate() }
-        let store = load()
+        let stores = loadAll()
         let k = key.provider(grant)
         // A bare host ("intranet") is already a name lookup: nothing is exact.
-        let exact = host.contains(".") || host.contains(":") ? try store.find(key: k, query: host) : []
+        let exact = host.contains(".") || host.contains(":") ? try stores.flatMap { try $0.find(key: k, query: host) } : []
         guard exact.isEmpty, let name = Sites.siteName(host) else {
             throttle?.record(found: !exact.isEmpty)
             return FillMatches(exact: exact, similar: [])
         }
-        let similar = try store.find(key: k, query: name).filter { $0.site != host }
+        let similar = try stores.flatMap { try $0.find(key: k, query: name) }.filter { $0.site != host }
         throttle?.record(found: !similar.isEmpty)
         return FillMatches(exact: [], similar: similar)
     }
@@ -123,18 +139,25 @@ actor QuickTier {
     /// The locked Add flow: one user check, then the login goes into this
     /// device's quick store (so Get finds it here at once) and into the main
     /// vault's inbox as a proposal. The same in the app and in the AutoFill
-    /// extension.
+    /// extension. A device with no vault of its own but shared logins adds
+    /// to those: the owner gets it.
     func lockedAdd(_ entry: Entry, main: SharedContainer) async throws {
-        try await lockedAdd(entry) { try main.addProposal($0) }
+        if main.vault() == nil, main.member.vault() != nil {
+            let member = main.member
+            try await lockedAdd(entry, shared: true) { try member.addProposal($0) }
+        } else {
+            try await lockedAdd(entry) { try main.addProposal($0) }
+        }
     }
 
-    func lockedAdd(_ entry: Entry, propose: @Sendable (Entry) throws -> Void) async throws {
+    func lockedAdd(_ entry: Entry, shared: Bool = false, propose: @Sendable (Entry) throws -> Void) async throws {
         guard let host = Sites.lookupHost(entry.host) else { throw SiteError() }
         guard !entry.password.isEmpty else { throw SiteError() }
         let grant = try await auth.authenticate(reason: "Add \(host)")
         defer { grant.invalidate() }
         try propose(entry)
-        let s = load()
+        let at = shared ? sharedURL ?? url : url
+        let s = load(at)
         let credential = Credential(username: entry.username, password: entry.password, totp: entry.totp, notes: entry.notes)
         if let was = entry.editOf {
             // A locked Edit: the login saved as `was` becomes this one here.
@@ -142,7 +165,7 @@ actor QuickTier {
         } else {
             try s.upsert(key: key.provider(grant), host: host, credential: credential)
         }
-        try save(s)
+        try save(s, to: at)
     }
 
     /// Rebuilds the store from an unlocked vault's entries. Needs one key
@@ -159,10 +182,10 @@ actor QuickTier {
         try rebuild(entries, grant)
     }
 
-    private func rebuild(_ entries: [Entry], _ grant: AuthGrant) throws {
+    private func rebuild(_ entries: [Entry], _ grant: AuthGrant, to at: URL? = nil) throws {
         let decoys = UInt32(16 - Self.quickSites(entries) % 16)
         let s = try QuickStore.rebuild(key: key.provider(grant), entries: entries, decoys: decoys)
-        try save(s)
+        try save(s, to: at)
     }
 
     /// Distinct registrable domains with a quick, live login or one-time

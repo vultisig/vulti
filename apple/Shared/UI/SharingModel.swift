@@ -1,7 +1,8 @@
 // Sharing in the app model (docs/APP-UI.md "Sharing"; docs/APP-PROTOCOL.md
 // "Sharing"). The owner's side works on whatever vault is unlocked, the
 // decoy vault included, on that vault's own state. The member's side is
-// the locked home: a membership beside the main vault's files.
+// the `member` folder, beside any vault of the device's own: Get, Add and
+// AutoFill use it while locked, and the unlocked vault lists its sites.
 import Foundation
 
 extension AppModel {
@@ -19,7 +20,7 @@ extension AppModel {
     /// Mac: what the shared folder says now (at launch and whenever the app
     /// comes to the front while locked).
     func refreshSharing() {
-        membership = store.main.membership()
+        membership = store.member.membership()
         guard let macMember else { return }
         _ = leftIfRemoved()
         if let key = try? quickKey?.publicKey() { macMember.publishCard(name: Self.accountName, key: key) }
@@ -41,8 +42,9 @@ extension AppModel {
     /// say "No longer shared" once. True if it left.
     func leftIfRemoved() -> Bool {
         guard let macMember, macMember.leaveIfRemoved() else { return false }
-        Task { await quick?.erase() }
+        Task { await quick?.eraseShared() }
         membership = nil
+        sharedSites = nil
         hasMain = store.hasMain
         notice = ShareError.removed.errorDescription
         return true
@@ -69,9 +71,10 @@ extension AppModel {
 
     /// Leave (confirmed): the shared logins go from this device.
     func leaveSharing() {
-        if let macMember { macMember.leave() } else { store.main.leave() }
-        Task { await quick?.erase() }
+        if let macMember { macMember.leave() } else { store.member.leave() }
+        Task { await quick?.eraseShared() }
         membership = nil
+        sharedSites = nil
         hasMain = store.hasMain
         notice = nil
         refreshSharing()
@@ -81,11 +84,6 @@ extension AppModel {
     /// covers the package and the quick-store rebuild.
     func scannedShare(_ qr: String, _ id: Int) {
         guard let identity, let key = quickKey, let quick else { return }
-        // A phone with its own vault: a cross, before anything is asked.
-        if membership == nil && store.main.vault() != nil {
-            screen = .failed(FailureText.describe(ShareError.ownVault))
-            return
-        }
         let question = "Get shared logins?"
         let store = self.store
         let deviceName = platform.deviceName
@@ -109,8 +107,9 @@ extension AppModel {
                     return (key.provider(again), again)
                 })
                 grant?.invalidate()
-                self.membership = store.main.membership()
+                self.membership = store.member.membership()
                 self.hasMain = store.hasMain
+                self.sharedSites = nil
                 if id == self.flow { self.task = nil }
                 switch outcome {
                 case .shared(let name): self.show(.finished(title: "Shared by \(name)", hint: ""), id)
@@ -118,7 +117,7 @@ extension AppModel {
                 }
             } catch {
                 grant?.invalidate()
-                self.membership = store.main.membership()
+                self.membership = store.member.membership()
                 self.hasMain = store.hasMain
                 if (error as? ShareError) == .removed, id == self.flow {
                     // "No longer shared" once; the device has no vault now.
@@ -170,6 +169,26 @@ extension AppModel {
             }
         } else {
             refreshSharing()
+        }
+    }
+
+    /// The unlocked vault's "with me" list: the sites in the last package
+    /// taken, opened under the session's user check. nil until loaded, or
+    /// when there is no package to open (scan the owner's code again).
+    func loadSharedSites() {
+        guard membership != nil, let device, let key = quickKey else { return }
+        let member = store.member
+        let auth = self.auth
+        Task {
+            do {
+                let grant = try await device.grant.grant(auth, reason: "Show shared sites")
+                let sites = try await Task.detached { try MemberOps.sites(member: member, key: key.provider(grant)) }.value
+                self.sharedSites = sites ?? []
+                self.sharedSitesMissing = sites == nil
+            } catch is AuthCancelled {
+            } catch {
+                self.error = FailureText.describe(error)
+            }
         }
     }
 

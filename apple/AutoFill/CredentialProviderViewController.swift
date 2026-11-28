@@ -101,7 +101,7 @@ struct ExtensionEnvironment {
         let group = Bundle.main.object(forInfoDictionaryKey: "VultiSharedKeychainGroup") as? String
         let secrets = KeychainStore(service: "com.vulti.shared", accessGroup: group)
         if let shared, let key = QuickKeyLoader.load(secrets, create: false) {
-            quick = QuickTier(url: shared.quickURL, key: key, auth: DeviceOwnerAuthenticator(),
+            quick = QuickTier(url: shared.quickURL, sharedURL: shared.member.quickURL, key: key, auth: DeviceOwnerAuthenticator(),
                               throttle: GetThrottle(secrets: secrets))
         } else {
             quick = nil
@@ -259,7 +259,7 @@ private struct SaveView: View {
     }
 
     private func save() {
-        guard let quick = env.quick, let shared = env.shared, shared.vault() != nil else {
+        guard let quick = env.quick, let shared = env.shared, shared.vault() != nil || shared.member.vault() != nil else {
             failed = "No vault on this phone"
             return
         }

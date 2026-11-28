@@ -33,11 +33,11 @@ startup with a UniFFI checksum error.
   - `SharedContainer.swift`: the main vault's files (public vault, quick store, inbox of locked saves); on the iPhone in the App Group, shared with AutoFill.
   - `BrowserBridge.swift`: Mac socket server for the native-messaging helper, with the peer check.
   - `Storage.swift`, `VaultOps.swift`: identity key, the blind vault slots (`VaultStore`), the main vault; entry operations.
-  - `Sharing.swift`: sharing chosen logins (`ShareOps`: the vault's `SharedState`, packages, vault mark); a member's `Membership` (`membership.json` beside the main vault's files) and `MemberOps` (accept a package, leave).
+  - `Sharing.swift`: sharing chosen logins (`ShareOps`: the vault's `SharedState`, packages, vault mark); a member's `Membership` (`member/membership.json`, beside the main vault's files) and `MemberOps` (accept a package, list its sites, leave).
   - `ShareSession.swift`: the `share` session: `ShareHost` (owner, unlocked: Share / Don't, update, `share_removed`, taking in saves) and `ShareGuest` (another person's phone).
   - `SharedFolder.swift`: Mac accounts through `/Users/Shared/Vulti` (cards, packages, `.removed`, the shared inbox; only regular files, not links, at most 1 MiB, owned by the right account); `MacMember` (offer, Use, refresh at Get, deliver, leave). Root and file-owner check are injectable for the harness.
   - `BlobStore.swift`: the `blobs` directory (app's own directory, never the App Group), one file per blob id; `VaultFiles` (seal, edit, open a file entry).
-- `Shared/UI/`: the app's model and every view, shared by Mac and iPhone. `FileViews.swift`: the file form and detail (Quick Look, Export). `SharingModel.swift`: sharing in the model (owner's Settings, Sharing and the share QR; a member's locked home).
+- `Shared/UI/`: the app's model and every view, shared by Mac and iPhone. `FileViews.swift`: the file form and detail (Quick Look, Export). `SharingModel.swift`: sharing in the model (owner's Settings, Sharing and the share QR; a member's "with me" list and Leave).
 - `Mac/VultiMacApp.swift` also locks the vault when the screen locks, the Mac sleeps or another account is switched to.
 - `Mac/`, `Phone/`: app entry points and platform glue, each with its `QRScanner` (the Mac's uses its camera with Vision). `NativeHost/`: the helper. `AutoFill/`: the extension.
 - `Harness/`: loopback test (`main.swift`), sharing (`ShareTest.swift`: phones over the loopback, Mac accounts through a temp shared folder with simulated file owners) and the browser-relay test.
@@ -98,7 +98,7 @@ app; the key share stays in the app's own keychain group.
 | Vaults | `slots/` under `~/Library/Application Support/Vulti/` (iOS: the app container): one encrypted file per vault, named by a tag that only the quick device key and the vault's name give, among decoy files. Each holds the key share, roster, vault, log and device names. No list of vaults or names exists anywhere. |
 | File blobs | `blobs/` next to `slots/` (iOS: the app container, not the App Group): one file per blob id, shared by all vaults on the device. Decrypted copies for Quick Look only under the app's temporary directory (`vulti-preview/`), removed on preview close, lock and app start. |
 | Main vault (the one Get and Add use) | Mac: `vault.bin`, `quick.bin`, `inbox/` next to `slots/`. iPhone: the same in the App Group container, for AutoFill. |
-| Membership (a device that others share with) | `membership.json` beside the main vault's files; its `vault.bin` is the owner's public vault. |
+| Membership (a device that others share with) | `member/` beside the main vault's files: `membership.json`, `vault.bin` (the owner's public vault), `quick.bin` (the shared logins), `package.bin` (the last package, sealed to this device) and `inbox/`. |
 | Sharing with other Mac accounts | `/Users/Shared/Vulti/` (`people/`, `shares/`, `inbox/`): public or sealed only, folders 0777, files 0644, no data protection. |
 
 A vault stored by the earlier single-vault version (key share in the

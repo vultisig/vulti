@@ -14,7 +14,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     private lazy var quick: QuickTier? = {
         guard let shared = MacShared.container(), let secrets = MacShared.quickSecrets(),
               let key = QuickKeyLoader.load(secrets, create: false) else { return nil }
-        return QuickTier(url: shared.quickURL, key: key, auth: DeviceOwnerAuthenticator(),
+        return QuickTier(url: shared.quickURL, sharedURL: shared.member.quickURL, key: key, auth: DeviceOwnerAuthenticator(),
                          throttle: GetThrottle(secrets: secrets))
     }()
 

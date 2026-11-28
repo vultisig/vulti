@@ -74,6 +74,8 @@ interface EngineListener {
      * if the approval is no longer valid when the package is opened.
      */
     fun onShareApproval() {}
+    /** Setup and Add device: who has joined so far, for the three-dot picture. */
+    fun onJoin(progress: JoinProgress) {}
 }
 
 sealed class Outcome {
@@ -413,20 +415,22 @@ class Engine(
             // One vault per device: not when it has a vault under any name, or a decoy vault.
             val decoySlot = at.decoy
             if (!at.isEmpty || decoySlot == null) throw ProtocolException("already set up")
-            // A member cannot set up a vault until it leaves ("Sharing").
-            if (vaults.isMember()) throw ProtocolException("member")
             val slot = at.slot
             val hub = open(qr, SessionPurpose.PAIR, null)
             val hubSession = hub.session
-            // v2: nothing to confirm; a new vault is set up in private.
-            send(mapOf("t" to "confirmed"))
+            // v2: nothing to confirm; a new vault is set up in private. The name is for the picture.
+            send(confirmed())
 
             val s = SetupState()
             pump(s) { s.myId != 0 }
             val me = s.myId
             val peerId = 5 - me
+            var join = JoinProgress().with(1, null).merging(s.assignedNames).with(me, myName)
+            listener.onJoin(join)
             pump(s) { s.roster != null }
             val roster = s.roster!!
+            join = join.merging(s.rosterNames).with(me, myName).with(peerId, null)
+            listener.onJoin(join)
             if (!roster.getValue(me).contentEquals(identity.publicKey())) throw ProtocolException("roster has the wrong key for this device")
             if (!roster.getValue(1).contentEquals(hubSession.peerIdentity())) throw ProtocolException("roster has the wrong hub key")
             if (roster.values.map { hex(it) }.toSet().size != 3) throw ProtocolException("roster keys are not distinct")
@@ -464,7 +468,8 @@ class Engine(
             if (decoyBytes != null) Vault.fromBytes(decoyBytes).unlockChallenge()
             pump(s) { s.done }
 
-            slot.save(VaultState(keyShare.toBytes(), roster, vaultBytes, VaultLog().toBytes()))
+            slot.save(VaultState(keyShare.toBytes(), roster, vaultBytes, VaultLog().toBytes(), join.heard(me)))
+            listener.onJoin(join.completed())
             // The decoy vault the Mac made: the same share and roster, its own empty log. A Mac
             // that sends none leaves it to the vault's first unlock (VaultSession).
             if (decoyBytes != null) decoySlot.save(VaultState(keyShare.toBytes(), roster, decoyBytes, VaultLog().toBytes()))
@@ -505,6 +510,10 @@ class Engine(
             return peer
         }
 
+        /** `confirmed`, with this device's name for the others' join picture. */
+        private fun confirmed(): JsonObject =
+            mapOf("t" to "confirmed") + (JoinProgress.clean(myName)?.let { mapOf("name" to it) } ?: emptyMap())
+
         private fun sendVaultKey(keyShare: KeyShare) =
             send(mapOf("t" to "ready", "vault_key" to B64.encode(keyShare.vaultPublicKey())))
 
@@ -516,6 +525,9 @@ class Engine(
             var hostKey: ByteArray? = null
             var setupId: ByteArray? = null
             var roster: Map<Int, ByteArray>? = null
+            /** The names in `assigned` and `roster`, for the join picture. */
+            var assignedNames: Map<Int, String> = emptyMap()
+            var rosterNames: Map<Int, String> = emptyMap()
             /** Add device: `KeyShare.publicShares()` of the shares as they were. */
             var publicShares: ByteArray? = null
             /** Add device: `add_commit` came (the phone that has the vault). */
@@ -538,6 +550,7 @@ class Engine(
                     "assigned" -> {
                         if (myId != 0 || role == Role.SURVIVOR) throw ProtocolException("assigned twice")
                         val id = m.int("device_id")
+                        assignedNames = JoinProgress.parse(m["names"])
                         if (role == Role.NEW_PHONE) {
                             if (id !in 1..3) throw ProtocolException("bad device id $id")
                             myId = id
@@ -553,6 +566,7 @@ class Engine(
                     "roster" -> {
                         if (myId == 0) throw ProtocolException("roster before assigned")
                         if (roster != null) throw ProtocolException("roster twice")
+                        rosterNames = JoinProgress.parse(m["names"])
                         roster = idMap(m.obj("devices")).onEach { (_, k) ->
                             if (k.size != 65 || k[0] != 4.toByte()) throw ProtocolException("bad identity key")
                         }
@@ -724,6 +738,8 @@ class Engine(
             if (h == me || h !in 1..3) throw ProtocolException("add_request from this device")
             val lost = 6 - h - me
             listener.onAdding(hostName)
+            var join = JoinProgress(newcomer = lost).with(h, hostName).with(me, myName)
+            listener.onJoin(join)
             send(mapOf("t" to "add_ready"))
 
             // 3. The roster: only the lost device's key may change.
@@ -732,6 +748,8 @@ class Engine(
             val roster = s.roster!!
             if (!roster.getValue(h).contentEquals(state.roster.getValue(h)) || !roster.getValue(me).contentEquals(state.roster.getValue(me)) ||
                 roster.values.map { hex(it) }.toSet().size != 3) throw ProtocolException("roster mismatch")
+            join = join.with(lost, s.rosterNames[lost])
+            listener.onJoin(join)
 
             // 4. Peer link to the new device.
             val peer = peerLink(s, roster)
@@ -761,7 +779,11 @@ class Engine(
 
             // 9. Save when the host has. Never in the decoy vault (the host fails the run before this anyway).
             pump(s) { s.commit }
-            if (!at.isDecoy) vaults.reshared(at, share.toBytes(), roster)
+            if (!at.isDecoy) {
+                vaults.reshared(at, share.toBytes(), roster)
+                join.heard(me)[lost]?.let { at.slot.setName(lost, it) }
+            }
+            listener.onJoin(join.completed())
             send(mapOf("t" to "saved"))
             pump(s, cancellable = false) { s.done }
             conn?.close()
@@ -783,12 +805,14 @@ class Engine(
             val hub = open(qr, SessionPurpose.RESHARE, null)
             val hubSession = hub.session
             if (!hubSession.peerIdentity().contentEquals(offer.identity)) throw ProtocolException("unknown device")
-            send(mapOf("t" to "confirmed"))
+            send(confirmed())
 
             // 2. The lost device's id.
             val s = SetupState(Role.NEW_PHONE).also { it.hostKey = hubSession.peerIdentity() }
             pump(s) { s.myId != 0 }
             val me = s.myId
+            var join = JoinProgress(newcomer = me).with(me, myName)
+            listener.onJoin(join)
 
             // 3. Roster and the key shares as they are now; the roster says which id the host is.
             pump(s) { s.roster != null }
@@ -798,6 +822,8 @@ class Engine(
             if (!roster.getValue(me).contentEquals(identity.publicKey())) throw ProtocolException("roster has the wrong key for this device")
             if (roster.values.map { hex(it) }.toSet().size != 3) throw ProtocolException("roster keys are not distinct")
             val oldPublic = s.publicShares!!
+            join = join.merging(s.rosterNames - me).with(h, null).with(other, null)
+            listener.onJoin(join)
 
             // 4. Peer link to the other device that has the vault.
             peerLink(s, roster)
@@ -821,7 +847,8 @@ class Engine(
             val decoyBytes = s.decoy
             if (decoyBytes != null) Vault.fromBytes(decoyBytes).unlockChallenge()
             val log = VaultLog().toBytes()
-            slot.save(VaultState(share.toBytes(), roster, vaultBytes, log))
+            slot.save(VaultState(share.toBytes(), roster, vaultBytes, log, join.heard(me)))
+            listener.onJoin(join.completed())
             if (decoyBytes != null) decoySlot.save(VaultState(share.toBytes(), roster, decoyBytes, VaultLog().toBytes()))
             vaults.setMainIfNone(vaultBytes)
             send(mapOf("t" to "saved"))
@@ -967,6 +994,8 @@ class Engine(
         fun hostAddDevice(at: Located): Outcome {
             val state = at.slot.state ?: throw ProtocolException("no vault")
             val h = state.deviceId
+            var join = JoinProgress().with(h, myName)
+            listener.onJoin(join)
             listenForGuests()
 
             // 1. The other device that still has the vault: an unlock session.
@@ -976,6 +1005,8 @@ class Engine(
             if (s == null || s == h) throw ProtocolException("unknown device")
             gS.id = s
             val lost = 6 - h - s
+            join = join.with(s, state.names[s]).copy(newcomer = lost)
+            listener.onJoin(join)
             val vault = Vault.fromBytes(state.vault)
             gS.send(mapOf("t" to "add_request", "challenge" to B64.encode(vault.unlockChallenge()), "host" to myName))
             expect(gS, "add_ready")
@@ -984,7 +1015,7 @@ class Engine(
             listener.onAddQr(2, offer(SessionPurpose.RESHARE, null, at.slot.name))
             val gN = acceptGuest()
             stopHosting()
-            expect(gN, "confirmed")
+            val confirmed = expect(gN, "confirmed")
             val newKey = gN.session.peerIdentity()
             if (newKey.contentEquals(identity.publicKey()) || newKey.contentEquals(state.roster.getValue(s))) {
                 throw ProtocolException("Scan with the new device")
@@ -992,6 +1023,8 @@ class Engine(
             gN.id = lost
             gN.send(mapOf("t" to "assigned", "device_id" to lost))
             listener.onAddWorking()
+            join = join.with(lost, confirmed["name"] as? String)
+            listener.onJoin(join)
 
             // 3. The new roster and the key shares as they are now. From here
             // the guests' relayed messages go straight to each other (step 4).
@@ -1000,7 +1033,8 @@ class Engine(
             val oldPublic = current.publicShares()
             gS.relayTo = gN
             gN.relayTo = gS
-            val rosterMsg = mapOf("t" to "roster", "devices" to idJson(roster), "public_shares" to B64.encode(oldPublic))
+            val rosterMsg = mapOf("t" to "roster", "devices" to idJson(roster), "public_shares" to B64.encode(oldPublic),
+                "names" to JoinProgress.wire(join.joined))
             gS.send(rosterMsg); gN.send(rosterMsg)
 
             // 5. Dealings: the host's and the other device's.
@@ -1038,6 +1072,8 @@ class Engine(
 
             // 9. The host, then the other device. From here the host and the new device unlock together.
             vaults.reshared(at, share.toBytes(), roster)
+            join.heard(h)[lost]?.let { at.slot.setName(lost, it) }
+            listener.onJoin(join.completed())
             gS.send(mapOf("t" to "add_commit"))
             expect(gS, "saved", cancellable = false)
 
@@ -1148,6 +1184,12 @@ class Engine(
             val initiator = SessionInitiator(SessionPurpose.SHARE, identity)
             val ch = listen(initiator, null, initiator.qr())
             val peer = ch.session.peerIdentity()
+            // One of this vault's own devices: it has the vault already.
+            if (session.slot.state?.roster?.values?.any { it.contentEquals(peer) } == true) {
+                send(mapOf("t" to "share_denied"))
+                conn?.close()
+                return Outcome.Failed("own vault")
+            }
 
             // 1. share_hello
             var hello: JsonObject
@@ -1270,8 +1312,6 @@ class Engine(
         fun joinShare(qr: String): Outcome {
             val q = quick ?: throw ProtocolException("no quick tier")
             val own = (deviceKey ?: throw ProtocolException("no device key"))()
-            // A phone with a vault of its own cannot become a member.
-            if (vaults.hasOwnVault()) return Outcome.Failed("own vault")
             val offer = try { readOffer(qr) } catch (e: VultiException) { throw ProtocolException("not a Vulti code") }
             if (offer.purpose != SessionPurpose.SHARE) throw ProtocolException("wrong code type")
             val m = vaults.membership()
@@ -1306,12 +1346,18 @@ class Engine(
             if (roster.keys != setOf(1, 2, 3) || roster.values.any { it.size != 65 || it[0] != 4.toByte() } ||
                 roster.values.none { it.contentEquals(ch.session.peerIdentity()) }) throw ProtocolException("bad package")
             Vault.fromBytes(pkg.vault).unlockChallenge() // parses and is usable
+            // This device's own vault is not shared with it.
+            if (vaults.mainVault()?.contentEquals(pkg.vault) == true) {
+                try { send(mapOf("t" to "share_done")) } catch (_: Exception) {}
+                conn?.close()
+                return Outcome.Failed("own vault")
+            }
             // 4. Accept: its own member id, and newer than what it has; otherwise keep what it has.
             val accept = m == null || (pkg.member == m.member && pkg.seq.toLong() > m.seq)
             if (accept) {
                 // Under the same approval; asked again only if it has lapsed meanwhile.
                 val store = try { q.buildShared(pkg.logins) } catch (e: NotApprovedException) { approved { q.buildShared(pkg.logins) } }
-                vaults.acceptShare(pkg, store, own)
+                vaults.acceptShare(pkg, sealed, store, own)
             }
             // The host may have given up waiting: what was accepted stays.
             try { send(mapOf("t" to "share_done")) } catch (_: Exception) {}

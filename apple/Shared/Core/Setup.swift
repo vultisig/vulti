@@ -9,6 +9,8 @@ struct SetupHostHooks {
     var showQR: (_ slot: UInt8, _ qr: String) -> Void = { _, _ in }
     /// The phone for `slot` is paired (after `assigned`).
     var paired: (_ slot: UInt8) -> Void = { _ in }
+    /// Who has joined so far (the Mac from the start).
+    var progress: (_ p: JoinProgress) -> Void = { _ in }
 }
 
 enum SetupHost {
@@ -22,7 +24,7 @@ enum SetupHost {
     /// (empty) slot on this Mac is `slot`. On success the vault has been
     /// saved to `store` and `done` sent to both phones.
     static func run(server: HostServer, identity: IdentityKeyProvider, store: VaultStore,
-                    name: String, slot: VaultSlot, decoySlot: VaultSlot? = nil,
+                    name: String, slot: VaultSlot, decoySlot: VaultSlot? = nil, deviceName: String? = nil,
                     hooks: SetupHostHooks) async throws -> Result {
         var channels: [UInt8: SecureChannel] = [:]
         var offer: HostServer.Offer?
@@ -35,6 +37,8 @@ enum SetupHost {
 
             // Steps 1-3: pair two phones in turn.
             let name = try normalizeVaultName(name: name)
+            var join = JoinProgress().with(1, deviceName)
+            hooks.progress(join)
             for slot: UInt8 in [2, 3] {
                 let o = try server.offer(.pair, identity: identity, allowedPeers: nil)
                 offer = o
@@ -46,20 +50,23 @@ enum SetupHost {
                 channels[slot] = ch
                 // If any phone drops, abort everything rather than wait.
                 abort.add(ch)
-                _ = try await ch.next("confirmed")
+                let confirmed = try await ch.next("confirmed")
                 let peer = ch.session.peerIdentity()
                 guard peer != myIdentity, !channels.filter({ $0.key != slot }).values
                     .contains(where: { $0.session.peerIdentity() == peer }) else {
                     throw ProtocolError.mismatch("device already paired")
                 }
-                try ch.send(["t": "assigned", "device_id": Int(slot), "setup_id": Wire.b64(setupId)])
+                join = join.with(slot, confirmed["name"] as? String)
+                try ch.send(["t": "assigned", "device_id": Int(slot), "setup_id": Wire.b64(setupId),
+                             "names": JoinProgress.wire(join.joined)])
                 hooks.paired(slot)
+                hooks.progress(join)
             }
             let c2 = channels[2]!, c3 = channels[3]!
 
             // Step 4: roster.
             let roster: [UInt8: Data] = [1: myIdentity, 2: c2.session.peerIdentity(), 3: c3.session.peerIdentity()]
-            let rosterMsg: JSON = ["t": "roster", "devices": Wire.idMap(roster)]
+            let rosterMsg: JSON = ["t": "roster", "devices": Wire.idMap(roster), "names": JoinProgress.wire(join.joined)]
             try c2.send(rosterMsg)
             try c3.send(rosterMsg)
 
@@ -109,13 +116,14 @@ enum SetupHost {
 
             // Step 12: done; save when sent.
             let stored = StoredVault(name: name, slot: slot, deviceId: 1, roster: roster, vault: vault, share: share,
-                                     log: log, decoySlot: decoySlot)
+                                     log: log, names: NameBook(join.heard(except: 1)), decoySlot: decoySlot)
             relays.forEach { $0.cancel() }
             try c2.send(["t": "done"])
             try c3.send(["t": "done"])
             try store.saveSetup(stored, decoy: decoy)
             c2.closeSoon()
             c3.closeSoon()
+            hooks.progress(join.completed())
             return Result(stored: stored, unlocked: created.unlocked)
         } catch {
             if let offer { server.withdraw(offer) }
@@ -179,6 +187,8 @@ struct SetupGuestHooks {
     var assigned: (_ deviceId: UInt8) -> Void = { _ in }
     /// Both phones are paired; the vault is being created.
     var creating: () -> Void = {}
+    /// Who has joined so far, as the Mac said.
+    var progress: (_ p: JoinProgress) -> Void = { _ in }
 }
 
 enum SetupGuest {
@@ -192,7 +202,7 @@ enum SetupGuest {
         let decoy: Vault?
     }
 
-    static func run(qr: String, name: String, slot: VaultSlot, decoySlot: VaultSlot? = nil,
+    static func run(qr: String, name: String, slot: VaultSlot, decoySlot: VaultSlot? = nil, deviceName: String? = nil,
                     identity: IdentityKeyProvider, locator: HostLocator,
                     hooks: SetupGuestHooks) async throws -> Result {
         let info = try readOffer(qr: qr)
@@ -205,8 +215,10 @@ enum SetupGuest {
             let myIdentity = try identity.publicKey()
             guard ch.session.peerIdentity() == info.identity else { throw ProtocolError.mismatch("Mac identity") }
 
-            // Step 1: nothing to confirm.
-            try ch.send(["t": "confirmed"])
+            // Step 1: nothing to confirm; this phone's name for the picture.
+            var confirmed: JSON = ["t": "confirmed"]
+            if let n = DeviceNames.clean(deviceName) { confirmed["name"] = n }
+            try ch.send(confirmed)
 
             // Step 2: id and setup id.
             let assigned = try await ch.next("assigned")
@@ -214,15 +226,20 @@ enum SetupGuest {
             guard me == 2 || me == 3 else { throw ProtocolError.malformed("device id \(me)") }
             let setupId = try assigned.bytes("setup_id")
             hooks.assigned(me)
+            var join = JoinProgress().with(1, nil).merging(JoinProgress.parse(assigned["names"])).with(me, deviceName)
+            hooks.progress(join)
             let other: UInt8 = me == 2 ? 3 : 2
 
             // Step 4: roster.
-            let roster = try Wire.parseIdMap(try await ch.next("roster")["devices"], field: "devices")
+            let rosterMsg = try await ch.next("roster")
+            let roster = try Wire.parseIdMap(rosterMsg["devices"], field: "devices")
             guard Set(roster.keys) == [1, 2, 3] else { throw ProtocolError.malformed("roster ids") }
             guard roster[1] == ch.session.peerIdentity() else { throw ProtocolError.mismatch("roster Mac key") }
             guard roster[me] == myIdentity else { throw ProtocolError.mismatch("roster own key") }
             guard Set(roster.values).count == 3 else { throw ProtocolError.mismatch("duplicate keys in roster") }
+            join = join.merging(JoinProgress.parse(rosterMsg["names"])).with(other, nil)
             hooks.creating()
+            hooks.progress(join)
 
             // Steps 5-7: peer link to the other phone, relayed by the Mac.
             let peer = try await peerLink(ch, me: me, other: other, roster: roster, identity: identity)
@@ -259,11 +276,13 @@ enum SetupGuest {
             let vault = try Vault.fromBytes(bytes: try vaultMsg.bytes("vault"))
             let decoy = vaultMsg["decoy"] == nil ? nil : try Vault.fromBytes(bytes: try vaultMsg.bytes("decoy"))
             let stored = StoredVault(name: try normalizeVaultName(name: name), slot: slot, deviceId: me, roster: roster,
-                                     vault: vault, share: share, log: VaultLog(), decoySlot: decoySlot)
+                                     vault: vault, share: share, log: VaultLog(),
+                                     names: NameBook(join.heard(except: me)), decoySlot: decoySlot)
 
             // Step 12: the Mac's done.
             _ = try await ch.next("done")
             ch.close()
+            hooks.progress(join.completed())
             return Result(stored: stored, decoy: decoy)
         } catch {
             ch.fail((error as? LocalizedError)?.errorDescription ?? "\(error)")

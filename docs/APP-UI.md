@@ -53,9 +53,12 @@ control below too**, with nothing in its own "decoy" filter: nothing on any
 screen says which of the two is open.
 
 - **Filter pill** at the top of the list, three segments: `<vault name>` |
-  `shared` | `decoy`. The first shows everything; `shared` only what other
-  people get (see "Sharing"); `decoy` only what is in the decoy. Search and
-  sort apply within each.
+  `shared` | `decoy`. On a device someone shares with, a separate `with me`
+  capsule sits at the right end of the same row (gold when chosen; tap
+  again for everything), apart from this vault's segments. The first shows everything; `shared` only what other people get
+  (see "Sharing"); `decoy` only what is in the decoy; `with me` the sites
+  shared with this device. Search and sort apply within each. The (?)
+  beside it is The decoy vault, or Sharing while `shared` is chosen.
 - **Row label**: an item that is in the decoy has a small "decoy" pill on
   its row.
 - **Add / remove**: swipe a row (Mac: right-click) for **Add to decoy** /
@@ -102,8 +105,9 @@ shared.
   - **Remove** on each row (confirm: "Stop sharing with <name>? They
     keep what they already have. Change those passwords if it matters.").
   - **Share with a Mac account** (Mac only): the other accounts on this
-    Mac that have opened Vulti and have no vault of their own, each with
+    Mac that have opened Vulti, each with
     **Share**. None: "No other account on this Mac has opened Vulti".
+    An account with a vault of its own can be shared with too.
 - One line under the section: "They can look up and add. They can't
   unlock or see anything else."
 - The decoy vault has all of this, on what the decoy holds.
@@ -112,17 +116,24 @@ shared.
 
 - **Phone**: **Scan** the owner's QR, biometrics / device passcode ("Get
   shared logins?"), "Finding <device>", then a tick: "Shared by <name>".
-  A phone that has its own vault: a cross, "This phone has its own vault".
+  The vault's own devices: a cross, "Not shared".
   The owner chose Don't: a cross, "Not shared".
 - **Mac account**: the locked home shows "<name> shared logins with you",
   **Use** and **Not now**. Use: biometrics / device passcode, then the home
   below.
-- **Locked home of a member**: Get and Add as on any device, with one line
-  under them: "Shared by <name>" and a small **Leave** (confirm: "Remove
-  the shared logins from this device?"). Add says "Saved. <name> gets it
-  at their next unlock." on a Mac account and "Saved. Scan <name>'s code to
-  send it." on a phone. A phone member updates by scanning the owner's
-  QR again: "Updated".
+- A device with a vault of its own can take shared logins too; they sit
+  beside its own. One of the shared vault's own devices gets "Not shared".
+- **Locked home**: nothing says that logins are shared. Get finds them with
+  the device's own, and AutoFill fills them. Add goes to the device's own
+  vault; on a device with no vault of its own it goes to the owner: "Saved.
+  <name> gets it at their next unlock." on a Mac account and "Saved. Scan
+  <name>'s code to send it." on a phone. A phone member updates by
+  scanning the owner's QR again: "Updated".
+- **`with me`** (unlocked): one row per shared site, names only, nothing to
+  open. Under them "Shared by <name>" and a red **Leave** (confirm: "Remove
+  the shared logins from this device?"). A device with no vault of its own
+  has the same line at the foot of How Vulti works. Before the first update
+  from an earlier version: "Scan <name>'s code again to see them".
 - Removed by the owner: the line "No longer shared" once, and the device
   is back to having no vault.
 
@@ -138,6 +149,20 @@ shared.
   with "Paired / Now scan the Mac with your other phone", then "Creating
   vault", then the locked home.
 - Not on Wi-Fi: the hint line says "No Wi-Fi. Join the Mac's network".
+
+## Joining (setup and Add device)
+
+While a vault is set up or a device is added, every device taking part
+shows a small picture above its code or progress line: three dots in a
+triangle (device 1 at the top, 2 bottom left, 3 bottom right) and the lines
+between them. A dot is an empty grey ring until that device joins; then it
+fills gold with a small pop and its name appears beside it. A line fills
+gold when both its ends have joined. In Add device the new device's lines
+fill only once the key pieces are handed out, and the lost device's name is
+never shown. The picture replaces the spinner and the tick on these
+screens, and stays on the "Device added" / "Phone added" result. Names come
+from the devices (APP-PROTOCOL.md, setup steps 1-4); a device that sends
+none shows as "Mac" or "phone".
 
 ## Locked home (all three devices)
 
@@ -335,6 +360,7 @@ A (?) opens a sheet of two or three simple pictures, one line each, then
 | Filling in browsers | Settings, AutoFill. Opens by itself after the first unlock on each device. |
 | Bringing passwords in | + menu, "How to import" (Apple only, like import). |
 | The decoy vault | Beside the `name` / `shared` / `decoy` pill. |
+| Sharing | The same (?), while `shared` is chosen. |
 | Replacing a device | Settings, beside Add device. |
 
 ## Unlock

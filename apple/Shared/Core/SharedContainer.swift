@@ -61,4 +61,24 @@ struct SharedContainer: Sendable {
     func wipe() {
         for u in [quickURL, vaultURL, inboxURL] { try? FileManager.default.removeItem(at: u) }
     }
+
+    /// The logins someone shared with this device (docs/APP-PROTOCOL.md
+    /// "Sharing"): the same files as a main vault's, for the owner's vault,
+    /// in their own folder, so they sit beside a vault of this device's own.
+    var member: SharedContainer { SharedContainer(dir: dir.appendingPathComponent("member", isDirectory: true)) }
+
+    /// An earlier version kept a member's files in place of the main
+    /// vault's (a member had no vault of its own). They move to `member`.
+    func moveMembershipAside() {
+        let fm = FileManager.default
+        let old = dir.appendingPathComponent("membership.json")
+        guard fm.fileExists(atPath: old.path) else { return }
+        let to = member
+        try? fm.createDirectory(at: to.dir, withIntermediateDirectories: true)
+        for (a, b) in [(quickURL, to.quickURL), (vaultURL, to.vaultURL), (inboxURL, to.inboxURL), (old, to.membershipURL)]
+        where fm.fileExists(atPath: a.path) {
+            try? fm.removeItem(at: b)
+            do { try fm.moveItem(at: a, to: b) } catch { Log.net("share: move aside: \(error)") }
+        }
+    }
 }

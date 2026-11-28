@@ -229,6 +229,8 @@ final class VaultStore: @unchecked Sendable {
     /// the AutoFill extension.
     let main: SharedContainer
     var quickURL: URL { main.quickURL }
+    /// What someone shared with this device, beside the main vault.
+    var member: SharedContainer { main.member }
     /// The encrypted files of every vault on this device, by blob id.
     /// Always in the app's own directory, never the shared container.
     let blobs: BlobStore

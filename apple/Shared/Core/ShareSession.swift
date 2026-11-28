@@ -30,6 +30,12 @@ enum ShareHost {
             let key = try hello.bytes("key")
             let memberId = hello["member"] as? String ?? ""
             let peer = ch.session.peerIdentity()
+            // One of this vault's own devices: it has the vault already.
+            if device.session.stored.roster.values.contains(peer) {
+                try? ch.send(["t": "share_denied"])
+                ch.closeSoon()
+                throw ShareError.ownVault
+            }
             // A member of another vault (this device's decoy vault or its
             // real one) is denied, and nothing is taken in: a host in its
             // decoy vault never removes a real member.
@@ -95,8 +101,9 @@ enum ShareGuest {
 
     /// Answers a scanned share QR (the whole text). `key` is the quick
     /// device key under the scan's one approval (`grant`), which also covers
-    /// the quick-store rebuild. Throws `ShareError.ownVault` on a device
-    /// with a vault of its own, `.denied` when the owner chose Don't, and
+    /// the quick-store rebuild. What it takes goes in `main.member`, beside
+    /// any vault of the device's own. Throws `ShareError.ownVault` for this
+    /// device's own vault, `.denied` when the owner chose Don't, and
     /// `.removed` (after leaving) when the owner no longer shares with it.
     static func run(qr: String, identity: IdentityKeyProvider, name: String, locator: HostLocator,
                     main: SharedContainer, quick: QuickTier, key: DeviceKeyProvider, ownKey: Data,
@@ -104,8 +111,8 @@ enum ShareGuest {
                     reapprove: (@Sendable () async throws -> (DeviceKeyProvider, AuthGrant))? = nil) async throws -> Outcome {
         let info = try readOffer(qr: qr)
         guard info.purpose == .share else { throw ProtocolError.unexpected("not a share QR") }
-        let membership = main.membership()
-        guard membership != nil || main.vault() == nil else { throw ShareError.ownVault }
+        let member = main.member
+        let membership = member.membership()
         // A member reaches only its own owner's devices.
         let pinned = membership.map { m in m.roster.sorted { $0.key < $1.key }.map(\.value) }
         if let pinned, !pinned.contains(info.identity) { throw VultiError.UnknownDevice }
@@ -115,7 +122,7 @@ enum ShareGuest {
                                                  complete: { try responder.complete(finishMessage: $0) })
         do {
             guard ch.session.peerIdentity() == info.identity else { throw ProtocolError.mismatch("host identity") }
-            let queued = membership == nil ? [] : main.queuedSaves()
+            let queued = membership == nil ? [] : member.queuedSaves()
             try ch.send(["t": "share_hello", "name": name, "key": Wire.b64(ownKey),
                          "member": membership?.member ?? "", "mark": membership?.mark ?? "",
                          "seq": membership?.seq ?? 0,
@@ -128,8 +135,8 @@ enum ShareGuest {
             case "share_removed":
                 ch.close()
                 if membership != nil {
-                    main.leave()
-                    await quick.erase()
+                    member.leave()
+                    await quick.eraseShared()
                 }
                 throw ShareError.removed
             default: break
@@ -146,16 +153,21 @@ enum ShareGuest {
                 (useKey, useGrant) = try await reapprove()
                 package = try openSharePackage(key: useKey, ownKey: ownKey, sealed: sealed)
             }
-            if let a = try MemberOps.check(package, current: membership, ownKey: ownKey, owner: nil) {
-                try await MemberOps.accept(a, main: main, quick: quick, grant: useGrant)
+            if package.vault == main.vaultBytes() {
+                try? ch.send(["t": "share_done"])
+                ch.closeSoon()
+                throw ShareError.ownVault
+            }
+            if let a = try MemberOps.check(package, sealed: sealed, current: membership, ownKey: ownKey, owner: nil) {
+                try await MemberOps.accept(a, member: member, quick: quick, grant: useGrant)
             }
             // The host took them in before it sent the package.
-            main.removeItems(queued.map(\.url))
+            member.removeItems(queued.map(\.url))
             try ch.send(["t": "share_done"])
             ch.closeSoon()
             return membership == nil ? .shared(from: package.from) : .updated(from: package.from)
         } catch {
-            if let e = error as? ShareError, e == .denied || e == .removed { throw error }
+            if let e = error as? ShareError, e == .denied || e == .removed || e == .ownVault { throw error }
             ch.fail((error as? LocalizedError)?.errorDescription ?? "\(error)")
             throw error
         }

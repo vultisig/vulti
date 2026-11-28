@@ -48,6 +48,17 @@ final class Box<T>: @unchecked Sendable {
     }
 }
 
+/// Every join picture a device was given, in order.
+final class Joins: @unchecked Sendable {
+    private let lock = NSLock()
+    private var all: [JoinProgress] = []
+    func add(_ p: JoinProgress) { lock.withLock { all.append(p) } }
+    var seen: [JoinProgress] { lock.withLock { all } }
+    var last: JoinProgress? { seen.last }
+}
+/// The join pictures of the last `setup` and `addDevice`, by device name.
+let joins = Box<[String: Joins]>()
+
 /// Counts user checks; never prompts.
 final class CountingAuth: Authenticator, @unchecked Sendable {
     private let lock = NSLock()
@@ -88,7 +99,7 @@ final class Device: @unchecked Sendable {
         self.name = name
         dir = tmp.appendingPathComponent(name)
         store = VaultStore(dir: dir, secrets: MemorySecrets())
-        quick = QuickTier(url: store.quickURL, key: key, auth: auth)
+        quick = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: key, auth: auth)
     }
     /// What the app does after a user check: the slot for a typed name.
     func slot(_ vault: String) throws -> VaultSlot { try store.slot(name: vault, key: key.provider(AuthGrant(context: nil))) }
@@ -128,17 +139,23 @@ func setup(_ typed: String, decoy: Bool = true) async throws -> SetupHost.Result
     let setupQR = [UInt8(2): OneShot<String>(), 3: OneShot<String>()]
     var hostHooks = SetupHostHooks()
     hostHooks.showQR = { slot, q in setupQR[slot]!.resolve(q) }
+    let seen = [mac.name: Joins(), phone.name: Joins(), android.name: Joins()]
+    joins.value = seen
+    hostHooks.progress = { seen[mac.name]!.add($0) }
     let macFound = try mac.find(typed)
     let setupTask = Task { try await SetupHost.run(server: loop, identity: mac.identity, store: mac.store,
                                                    name: typed, slot: macFound.slot,
-                                                   decoySlot: decoy ? macFound.decoySlot : nil, hooks: hostHooks) }
+                                                   decoySlot: decoy ? macFound.decoySlot : nil, deviceName: mac.name,
+                                                   hooks: hostHooks) }
     func guest(_ d: Device, _ n: UInt8) -> Task<SetupGuest.Result, Error> {
         Task {
             let scanned = try splitQr(text: try await setupQR[n]!.wait())
             let found = try d.find(scanned.vaultName)
+            var hooks = SetupGuestHooks()
+            hooks.progress = { seen[d.name]!.add($0) }
             return try await SetupGuest.run(qr: scanned.qr, name: scanned.vaultName, slot: found.slot,
-                                            decoySlot: decoy ? found.decoySlot : nil,
-                                            identity: d.identity, locator: locator, hooks: SetupGuestHooks())
+                                            decoySlot: decoy ? found.decoySlot : nil, deviceName: d.name,
+                                            identity: d.identity, locator: locator, hooks: hooks)
         }
     }
     let phoneSetup = guest(phone, 2), androidSetup = guest(android, 3)
@@ -158,6 +175,25 @@ check(try mac.find("main").vault == nil, "a device with no vault opens nothing, 
 let macSetup = try await setup(" Main ")
 try mac.reload(); try phone.reload(); try android.reload()
 check(phone.stored.deviceId == 2 && android.stored.deviceId == 3, "phones got ids 2 and 3 in scan order")
+do {
+    let all: [UInt8: String] = [1: mac.name, 2: phone.name, 3: android.name]
+    let j = joins.value!
+    check([mac.name, phone.name, android.name].allSatisfy { j[$0]!.last == JoinProgress(joined: all, complete: true) },
+          "the join picture ends with all three names on every device")
+    check(j[mac.name]!.seen.first == JoinProgress(joined: [1: mac.name])
+          && j[mac.name]!.seen.map(\.joined.count) == [1, 2, 3, 3],
+          "on the Mac the dots fill one by one, the Mac's first")
+    check(j[phone.name]!.seen.first?.joined == [1: mac.name, 2: phone.name],
+          "the first phone sees the Mac and itself, then the second phone")
+    check(JoinProgress(joined: [1: "a", 2: "b"]).edge(1, 2) && !JoinProgress(joined: [1: "a", 2: "b"]).edge(1, 3)
+          && !JoinProgress(joined: all, newcomer: 3).edge(1, 3) && JoinProgress(joined: all, newcomer: 3).edge(1, 2)
+          && JoinProgress(joined: all, newcomer: 3, complete: true).edge(2, 3),
+          "a line fills when both ends joined, the new device's only when complete")
+    check(JoinProgress.parse(["1": " Mac ", "4": "x", "2": "", "3": 5]) == [1: "Mac"],
+          "received names: ids 1 to 3, trimmed, empty dropped")
+    check(mac.stored.names[2] == phone.name && phone.stored.names[3] == android.name,
+          "setup keeps the names the devices sent")
+}
 check(mac.stored.roster == phone.stored.roster && mac.stored.roster == android.stored.roster, "all three store the same roster")
 check(mac.stored.vaultPublicKey == phone.stored.vaultPublicKey && mac.stored.vaultPublicKey == android.stored.vaultPublicKey,
       "all three derived the same vault key")
@@ -1282,13 +1318,17 @@ func addDevice(host hostDevice: Device = mac, typed: String, survivor: Device, n
     let decoyVault = await peek.host.session.contents.decoy?.vault
     peek.lock()
     let qrs = [UInt8(1): OneShot<String>(), 2: OneShot<String>()]
+    let seen = [hostDevice.name: Joins(), survivor.name: Joins(), newPhone.name: Joins()]
+    joins.value = seen
     let host = Task { try await AddDeviceHost.run(server: server, identity: hostDevice.identity, stored: stored,
                                                   store: hostDevice.store, decoyVault: decoyVault, name: hostDevice.name,
-                                                  showQR: { n, q in qrs[n]!.resolve(q) }) }
+                                                  showQR: { n, q in qrs[n]!.resolve(q) },
+                                                  progress: { seen[hostDevice.name]!.add($0) }) }
     let s = Task {
         let scanned = try splitQr(text: try await qrs[1]!.wait())
         guard let st = try survivor.find(scanned.vaultName).vault else { throw VaultNameError.missing }
-        let add = AddDeviceGuest.Survivor(store: survivor.store, identity: survivor.identity, adding: { _ in })
+        let add = AddDeviceGuest.Survivor(store: survivor.store, identity: survivor.identity, adding: { _ in },
+                                          name: survivor.name, progress: { seen[survivor.name]!.add($0) })
         let answer = try await UnlockGuest.answer(qr: scanned.qr, identity: survivor.identity, stored: st,
                                                   name: survivor.name, locator: loc, approve: { _ in true },
                                                   rename: nil, add: add)
@@ -1300,7 +1340,8 @@ func addDevice(host hostDevice: Device = mac, typed: String, survivor: Device, n
         guard found.vault == nil else { throw VaultNameError.alreadySetUp }
         let v = try await AddDeviceGuest.join(qr: scanned.qr, name: scanned.vaultName, slot: found.slot,
                                               decoySlot: found.decoySlot, store: newPhone.store,
-                                              identity: newPhone.identity, locator: loc)
+                                              identity: newPhone.identity, locator: loc, deviceName: newPhone.name,
+                                              hooks: .init(progress: { seen[newPhone.name]!.add($0) }))
         if !newPhone.store.hasMain { try newPhone.store.setMain(v.vault) }
     }
     do {
@@ -1343,6 +1384,20 @@ do {
     try mac.reload(); try phone.reload()
     let added = try newPhone.load("main")!
     check(id == 3 && added.deviceId == 3, "the new phone took the lost phone's id")
+    do {
+        let j = joins.value!
+        let all: [UInt8: String] = [1: mac.name, 2: phone.name, 3: newPhone.name]
+        check([mac.name, phone.name, newPhone.name].allSatisfy { j[$0]!.last == JoinProgress(joined: all, newcomer: 3, complete: true) },
+              "Add device: the picture ends complete with the new phone's name on all three")
+        check(j.values.allSatisfy { js in js.seen.dropLast().allSatisfy { !$0.complete && !$0.edge(1, 3) && !$0.edge(2, 3) } }
+              && j[newPhone.name]!.seen.first?.joined == [3: newPhone.name],
+              "the new phone's lines stay empty until the key pieces are handed out")
+        check(!(j[mac.name]!.seen.contains { $0.joined[3] != nil && $0.joined[3] != newPhone.name }),
+              "the lost phone's name is never shown")
+        check(try mac.load("main")!.names[3] == newPhone.name && phone.load("main")!.names[3] == newPhone.name
+              && added.names[1] == mac.name && added.names[2] == phone.name,
+              "the new phone's name replaces the lost one's, and it learns the others'")
+    }
     check(try mac.stored.roster == phone.stored.roster && mac.stored.roster == added.roster
           && mac.stored.roster[3] == (try newPhone.identity.publicKey()), "all three hold the new roster")
     check(try [mac.stored, phone.stored, added].allSatisfy { $0.share.epoch() == epoch + 1 && $0.vaultPublicKey == key },
