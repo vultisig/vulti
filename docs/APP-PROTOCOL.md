@@ -18,6 +18,14 @@ messages): files. See "Files" and the `blob_*` messages of the link.
 Added to v3 (compatible): sharing chosen logins with other people. See
 "Sharing". It adds the session purpose `share`.
 
+**The Mac** in this document is the role, not the brand: a Windows or Linux
+computer running the desktop app (`desktop/`, docs/SPEC.md 8.6) takes it on
+the wire exactly as the Mac does: device id `1`, setup host, always the host
+of an unlock. "Mac accounts" are the accounts on that computer, and the
+shared folder is `C:\Users\Public\Vulti` on Windows and
+`/var/lib/vulti/shared` on Linux, with the same layout and the same rule
+that a file is trusted only by who owns it.
+
 ## Vaults on a device
 
 A device stores each vault as one encrypted blob, found only by the vault's
