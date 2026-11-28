@@ -127,7 +127,9 @@ pub fn site_name(normalized: &str) -> Option<String> {
 }
 
 /// One login in a name slot, which can hold several sites (`google.com`,
-/// `google.de`).
+/// `google.de`). A name slot can also hold files with that name: then `host`
+/// is the file's label, `file` its file name, and there is no secret. Only
+/// the name is kept; the file itself needs a full unlock.
 #[derive(Clone, Serialize, Deserialize)]
 struct NamedCred {
     host: String,
@@ -135,21 +137,32 @@ struct NamedCred {
     password: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     totp: Option<Totp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file: Option<String>,
 }
 
-impl Drop for NamedCred {
-    fn drop(&mut self) {
-        self.password.zeroize();
+/// The name-slot key for something a person types without a dot: a site
+/// name (`github`, keyed as `find` keys it) or a file's label (`Tax return`,
+/// lowercase with runs of spaces as one).
+fn name_key(input: &str) -> String {
+    let collapsed = input.trim().to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.contains(' ') {
+        return collapsed;
     }
+    normalize_host(&collapsed).unwrap_or(collapsed)
 }
 
 /// One login returned by [`QuickStore::find`], with the site it belongs to.
+/// From [`QuickStore::find_with_files`] it can also be a file: then `site` is
+/// the file's label, `file` its file name, and username and password are
+/// empty.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
     pub site: String,
     pub username: String,
     pub password: String,
     pub totp: Option<Totp>,
+    pub file: Option<String>,
 }
 
 /// One hardware operation (one user approval) per call.
@@ -255,11 +268,30 @@ impl QuickStore {
             let found = self.get(device, &q)?.unwrap_or_default();
             return Ok(found
                 .into_iter()
-                .map(|c| Found { site: site.clone(), username: c.username, password: c.password, totp: c.totp })
+                .map(|c| Found { site: site.clone(), username: c.username, password: c.password, totp: c.totp, file: None })
                 .collect());
         }
         let name = normalize_host(&q)?;
-        let found: Vec<NamedCred> = self.read(&derive_name(device, &name)?)?.unwrap_or_default();
+        Ok(self.read_name(device, &name)?.into_iter().filter(|f| f.file.is_none()).collect())
+    }
+
+    /// The locked home screen's Get: [`QuickStore::find`], plus, for a query
+    /// without a dot, files whose label is that name (`Tax return`). A file
+    /// comes back as its name only; opening it needs a full unlock. One
+    /// user approval. Not for autofill.
+    pub fn find_with_files(&self, device: &dyn DeviceKey, query: &str) -> Result<Vec<Found>> {
+        let q = query.trim().trim_end_matches('.');
+        if q.is_empty() {
+            return Ok(Vec::new());
+        }
+        if q.contains('.') || q.contains(':') {
+            return self.find(device, q);
+        }
+        self.read_name(device, &name_key(q))
+    }
+
+    fn read_name(&self, device: &dyn DeviceKey, name: &str) -> Result<Vec<Found>> {
+        let found: Vec<NamedCred> = self.read(&derive_name(device, name)?)?.unwrap_or_default();
         Ok(found
             .iter()
             .map(|c| Found {
@@ -267,6 +299,7 @@ impl QuickStore {
                 username: c.username.clone(),
                 password: c.password.clone(),
                 totp: c.totp.clone(),
+                file: c.file.clone(),
             })
             .collect())
     }
@@ -307,7 +340,7 @@ impl QuickStore {
         let Some(name) = site_name(&host) else { return Ok(()) };
         let slot = derive_name(device, &name)?;
         let mut named: Vec<NamedCred> = self.read(&slot)?.unwrap_or_default();
-        match named.iter_mut().find(|c| c.host == host && c.username == cred.username) {
+        match named.iter_mut().find(|c| c.file.is_none() && c.host == host && c.username == cred.username) {
             Some(existing) => {
                 existing.password = cred.password.clone();
                 existing.totp = cred.totp.clone();
@@ -317,6 +350,7 @@ impl QuickStore {
                 username: cred.username.clone(),
                 password: cred.password.clone(),
                 totp: cred.totp.clone(),
+                file: None,
             }),
         }
         self.write(&slot, &named, rng)
@@ -358,8 +392,24 @@ impl QuickStore {
                     username: c.username.clone(),
                     password: c.password.clone(),
                     totp: c.totp.clone(),
+                    file: None,
                 }));
             }
+        }
+        // Files by label, names only, so Get can say "Unlock to open".
+        for e in entries.iter().filter(|e| !e.deleted) {
+            let Some(f) = &e.file else { continue };
+            let key = name_key(&f.label);
+            if key.is_empty() || key.contains('.') {
+                continue;
+            }
+            by_name.entry(key).or_default().push(NamedCred {
+                host: f.label.trim().to_owned(),
+                username: String::new(),
+                password: String::new(),
+                totp: None,
+                file: Some(f.name.clone()),
+            });
         }
         for (name, creds) in &by_name {
             store.write(&derive_name(device, name)?, creds, rng)?;

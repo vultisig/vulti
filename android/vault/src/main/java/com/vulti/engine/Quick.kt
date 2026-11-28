@@ -32,6 +32,17 @@ fun siteToHost(input: String): String? {
     return try { normalizeHost(s); s } catch (e: VultiException) { null }
 }
 
+/**
+ * What Get looks up for what was typed: a bare name as typed ("github",
+ * "tax return", which can also name a file), otherwise the site's host.
+ * Null when it is neither.
+ */
+fun getQuery(input: String): String? {
+    val t = input.trim()
+    if (t.isNotEmpty() && t.none { it in ".:/@?#" }) return t.lowercase()
+    return siteToHost(input)
+}
+
 /** True for a bare site name ("github"), false for a host ("github.com") or an address. */
 fun isBareName(asked: String): Boolean = asked.isNotEmpty() && '.' !in asked && ':' !in asked
 
@@ -100,14 +111,16 @@ class QuickTier(
 
     /**
      * Get for what a person types on the home screen: "github" finds every
-     * login whose site is named github, each with its site; "github.com" is
-     * that site only. One approval, one key operation. Empty = "None found".
+     * login whose site is named github, each with its site, and any file
+     * labelled github; "github.com" is that site only. One approval, one key
+     * operation. Empty = "None found".
      */
     fun find(site: String): List<FoundLogin> {
-        val host = siteToHost(site) ?: return emptyList()
+        val query = getQuery(site) ?: return emptyList()
         if (!vaults.hasMain()) return emptyList()
         synchronized(this) { takeApproval() }
-        return loadStore().find(Limited(key, 1), host)
+        // Files come back too, as names only ("Unlock to open").
+        return loadStore().findWithFiles(Limited(key, 1), query)
     }
 
     /**
@@ -195,10 +208,15 @@ class QuickTier(
     /** What the core's rebuild writes: a login, or a one-time code alone. */
     private fun inQuick(e: Entry) = e.password.isNotEmpty() || e.totp != null
 
-    /** Everything the quick store holds per site, so adding or changing a code also marks it dirty. */
-    private fun signature(entries: List<Entry>) = entries
+    /**
+     * Everything the quick store holds per site, so adding or changing a code
+     * also marks it dirty, and each live file's label and name (Get finds a
+     * file by its label).
+     */
+    private fun signature(entries: List<Entry>) = (entries
         .filter { it.quick && !it.deleted && inQuick(it) && siteKey(it.host) != null }
-        .map { listOf(siteKey(it.host)!!, it.username, it.password, it.totp?.let { t -> "${t.secret}|${t.digits}|${t.period}|${t.algorithm}" } ?: "") }
+        .map { listOf(siteKey(it.host)!!, it.username, it.password, it.totp?.let { t -> "${t.secret}|${t.digits}|${t.period}|${t.algorithm}" } ?: "") } +
+        entries.filter { !it.deleted }.mapNotNull { e -> e.file?.let { listOf("file", it.label, it.name) } })
         .sortedWith { a, b -> a.joinToString("\u0000").compareTo(b.joinToString("\u0000")) }
 
     companion object {

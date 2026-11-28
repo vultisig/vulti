@@ -1363,6 +1363,13 @@ public protocol QuickStoreProtocol: AnyObject, Sendable {
     func find(key: DeviceKeyProvider, query: String) throws  -> [FoundLogin]
     
     /**
+     * The locked home screen's Get: `find`, plus files whose label is the
+     * typed name (`Tax return`), as names only. One approval. Not for
+     * autofill.
+     */
+    func findWithFiles(key: DeviceKeyProvider, query: String) throws  -> [FoundLogin]
+    
+    /**
      * Logins for exactly this host; empty if there are none. One approval.
      */
     func get(key: DeviceKeyProvider, host: String) throws  -> [Credential]
@@ -1508,6 +1515,22 @@ open func find(key: DeviceKeyProvider, query: String)throws  -> [FoundLogin]  {
     return try  FfiConverterSequenceTypeFoundLogin.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_method_quickstore_find(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeDeviceKeyProvider_lower(key),
+        FfiConverterString.lower(query),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The locked home screen's Get: `find`, plus files whose label is the
+     * typed name (`Tax return`), as names only. One approval. Not for
+     * autofill.
+     */
+open func findWithFiles(key: DeviceKeyProvider, query: String)throws  -> [FoundLogin]  {
+    return try  FfiConverterSequenceTypeFoundLogin.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_quickstore_find_with_files(
             self.uniffiCloneHandle(),
         FfiConverterTypeDeviceKeyProvider_lower(key),
         FfiConverterString.lower(query),uniffiCallStatus
@@ -3854,14 +3877,26 @@ public struct FoundLogin: Equatable, Hashable {
     public var username: String
     public var password: String
     public var totp: Totp?
+    /**
+     * Set when this is a file (from `find_with_files`): its file name. Then
+     * `site` is the file's label, there is no username or password, and
+     * opening it needs a full unlock.
+     */
+    public var file: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(site: String, username: String, password: String, totp: Totp? = nil) {
+    public init(site: String, username: String, password: String, totp: Totp? = nil, 
+        /**
+         * Set when this is a file (from `find_with_files`): its file name. Then
+         * `site` is the file's label, there is no username or password, and
+         * opening it needs a full unlock.
+         */file: String? = nil) {
         self.site = site
         self.username = username
         self.password = password
         self.totp = totp
+        self.file = file
     }
 
     
@@ -3883,7 +3918,8 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
                 site: FfiConverterString.read(from: &buf), 
                 username: FfiConverterString.read(from: &buf), 
                 password: FfiConverterString.read(from: &buf), 
-                totp: FfiConverterOptionTypeTotp.read(from: &buf)
+                totp: FfiConverterOptionTypeTotp.read(from: &buf), 
+                file: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -3892,6 +3928,7 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
         FfiConverterString.write(value.username, into: &buf)
         FfiConverterString.write(value.password, into: &buf)
         FfiConverterOptionTypeTotp.write(value.totp, into: &buf)
+        FfiConverterOptionString.write(value.file, into: &buf)
     }
 }
 
@@ -5115,6 +5152,30 @@ public func FfiConverterTypeVultiError_lift(_ buf: RustBuffer) throws -> VultiEr
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
+    typealias SwiftType = String?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterString.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterString.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeDecoyState: FfiConverterRustBuffer {
     typealias SwiftType = DecoyState?
 
@@ -5735,6 +5796,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_quickstore_find() != 21658) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_quickstore_find_with_files() != 39592) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_quickstore_get() != 48214) {

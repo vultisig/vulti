@@ -249,6 +249,15 @@ extension View {
         #endif
     }
 
+    /// An inline Delete in a Form, in red.
+    @ViewBuilder func vultiDestructive() -> some View {
+        #if os(macOS)
+        self.buttonStyle(.borderless).foregroundStyle(Palette.error)
+        #else
+        self
+        #endif
+    }
+
     /// An inline text button in a Form, in gold.
     @ViewBuilder func vultiLink() -> some View {
         #if os(macOS)

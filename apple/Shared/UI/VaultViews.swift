@@ -254,7 +254,7 @@ struct EntryDetail: View {
                 }
             }
             Section {
-                Button("Delete", role: .destructive) { confirmDelete = true }
+                Button("Delete", role: .destructive) { confirmDelete = true }.vultiDestructive()
             }
         }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
         .formStyle(.grouped)
@@ -629,9 +629,10 @@ struct SettingsView: View {
                             dismiss()
                             model.deleteVault()
                         }
+                        .vultiDestructive()
                         .disabled(typed != "DELETE")
                     } else {
-                        Button("Delete vault", role: .destructive) { deleting = true }
+                        Button("Delete vault", role: .destructive) { deleting = true }.vultiDestructive()
                     }
                 } footer: {
                     Text("Your other two devices keep the vault.")

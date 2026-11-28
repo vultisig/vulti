@@ -509,6 +509,11 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                 val found = s.found
                 if (found != null && current) {
                     found.logins.forEach { c ->
+                        val fileName = c.file
+                        if (fileName != null) {
+                            FileCard(c.site, fileName) { a.startUnlock() }
+                            return@forEach
+                        }
                         // Taps on a card stay on the card.
                         Card(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
@@ -534,7 +539,7 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                         if (isBareName(s.notFound)) {
                             Hint("Try the full site, e.g. ${fullSite(s.notFound)}", Modifier.padding(top = 4.dp))
                         }
-                        TextButton(onClick = { a.openAddLocked(fullSite(s.notFound)) }) { Text("Add") }
+                        Secondary("Add", { a.openAddLocked(fullSite(s.notFound)) }, Modifier.padding(top = 12.dp))
                     }
                 }
             }
@@ -543,6 +548,27 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
             Box(Modifier.fillMaxWidth().padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
                 UnlockButtons(s.note, onWifi, a)
             }
+        }
+    }
+}
+
+/** A file found by Get while locked: its name only. Opening it needs a full unlock. */
+@Composable
+private fun FileCard(label: String, fileName: String, unlock: () -> Unit) {
+    Card(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Text(label, Modifier.padding(start = Gutter, end = Gutter, top = 12.dp),
+            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        Row(Modifier.padding(horizontal = Gutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.File, contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(10.dp))
+            Text(fileName, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+        }
+        HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
+        TextButton(onClick = unlock, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Icon(Icons.Lock, contentDescription = null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Unlock to open", style = MaterialTheme.typography.titleSmall)
         }
     }
 }

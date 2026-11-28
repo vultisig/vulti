@@ -45,6 +45,7 @@ import com.vulti.engine.Vaults
 import com.vulti.engine.previewOf
 import com.vulti.engine.readScan
 import com.vulti.engine.siteToHost
+import com.vulti.engine.getQuery
 import uniffi.vulti_ffi.Credential
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.FoundLogin
@@ -676,7 +677,7 @@ class Controller private constructor(context: Context) {
     // ------------------------------------------------------------ locked home
 
     fun get(site: String) {
-        val host = siteToHost(site)
+        val host = getQuery(site)
         if (host == null) { show(Screen.Home(notFound = site.trim())); return }
         val u = ui ?: return
         u.authenticate("Get $host") { ok ->

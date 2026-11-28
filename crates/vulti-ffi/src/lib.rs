@@ -230,6 +230,15 @@ pub struct FoundLogin {
     pub password: String,
     #[uniffi(default = None)]
     pub totp: Option<Totp>,
+    /// Set when this is a file (from `find_with_files`): its file name. Then
+    /// `site` is the file's label, there is no username or password, and
+    /// opening it needs a full unlock.
+    #[uniffi(default = None)]
+    pub file: Option<String>,
+}
+
+fn found_out(c: vulti_core::quick::Found) -> FoundLogin {
+    FoundLogin { site: c.site, username: c.username, password: c.password, totp: c.totp.map(Into::into), file: c.file }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -1052,10 +1061,16 @@ impl QuickStore {
     pub fn find(&self, key: Arc<dyn DeviceKeyProvider>, query: String) -> Result<Vec<FoundLogin>> {
         let snapshot = self.lock().clone();
         let found = snapshot.find(&Adapter(key.as_ref()), &query)?;
-        Ok(found
-            .into_iter()
-            .map(|c| FoundLogin { site: c.site, username: c.username, password: c.password, totp: c.totp.map(Into::into) })
-            .collect())
+        Ok(found.into_iter().map(found_out).collect())
+    }
+
+    /// The locked home screen's Get: `find`, plus files whose label is the
+    /// typed name (`Tax return`), as names only. One approval. Not for
+    /// autofill.
+    pub fn find_with_files(&self, key: Arc<dyn DeviceKeyProvider>, query: String) -> Result<Vec<FoundLogin>> {
+        let snapshot = self.lock().clone();
+        let found = snapshot.find_with_files(&Adapter(key.as_ref()), &query)?;
+        Ok(found.into_iter().map(found_out).collect())
     }
 
     /// Replace all logins for this host; an empty list removes it. One approval.

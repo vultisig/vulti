@@ -530,7 +530,7 @@ final class AppModel: ObservableObject {
     func get(_ site: String) async -> GetOutcome? {
         guard let quick else { return GetOutcome.none }
         do {
-            guard let found = try await quick.find(site: site), !found.isEmpty else { return GetOutcome.none }
+            guard let found = try await quick.findWithFiles(site: site), !found.isEmpty else { return GetOutcome.none }
             return .found(found)
         } catch is AuthCancelled {
             return nil

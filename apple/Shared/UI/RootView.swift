@@ -220,7 +220,11 @@ struct LockedHome: View {
                     case .found(let creds):
                         VStack(spacing: 12) {
                             ForEach(Array(creds.enumerated()), id: \.offset) { _, c in
-                                LoginCard(login: c)
+                                if let name = c.file {
+                                    FileCard(label: c.site, fileName: name) { model.askUnlock() }
+                                } else {
+                                    LoginCard(login: c)
+                                }
                             }
                         }
                         .frame(maxWidth: 480)
@@ -228,7 +232,7 @@ struct LockedHome: View {
                         VStack(spacing: 8) {
                             Text("None found").foregroundStyle(.secondary)
                             if Sites.isBareName(asked) { Hint("Try the full site, e.g. \(Sites.fullSite(asked))") }
-                            Button("Add") { openAdd(site: Sites.fullSite(asked)) }
+                            Button("Add") { openAdd(site: Sites.fullSite(asked)) }.buttonStyle(SecondaryStyle())
                         }
                     }
                 }
@@ -306,6 +310,41 @@ struct LockedHome: View {
 
 /// One Get result, as on Android: the site, then username and password,
 /// each a small label over its value with icon buttons on the right.
+/// A file found by Get on the locked screen: its name only. Opening it needs
+/// a full unlock.
+struct FileCard: View {
+    let label: String
+    let fileName: String
+    let unlock: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(label)
+                .font(.headline)
+                .foregroundStyle(Palette.primary)
+                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 8)
+            Label(fileName, systemImage: "doc")
+                .font(.body)
+                .foregroundStyle(Palette.onSurface)
+                .lineLimit(1)
+                .padding(.horizontal, 18).padding(.bottom, 12)
+            Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18)
+            Button(action: unlock) {
+                Label("Unlock to open", systemImage: "lock.open")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Palette.primary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16))
+        .contentShape(Rectangle())
+        .onTapGesture {}
+    }
+}
+
 struct LoginCard: View {
     let login: FoundLogin
     @State private var reveal = false

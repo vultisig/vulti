@@ -52,6 +52,18 @@ actor QuickTier {
         return try load().find(key: key.provider(grant), query: host)
     }
 
+    /// The locked home screen's Get: `find`, plus files whose label is the
+    /// typed name (`Tax return`), as names only. Not for AutoFill.
+    func findWithFiles(site: String) async throws -> [FoundLogin]? {
+        let query = Sites.isBareName(site)
+            ? Sites.clean(site)
+            : Sites.lookupHost(site)
+        guard let query, !query.isEmpty else { return nil }
+        let grant = try await auth.authenticate(reason: "Get \(query)")
+        defer { grant.invalidate() }
+        return try load().findWithFiles(key: key.provider(grant), query: query)
+    }
+
     /// AutoFill's lookup for the site the system names, under one user
     /// check. `exact`: logins saved for this site (any host with the same
     /// registrable domain). Only when there are none, `similar`: logins for
@@ -113,11 +125,16 @@ actor QuickTier {
     }
 
     /// Distinct registrable domains with a quick, live login or one-time
-    /// code. Must match what the core's rebuild writes (a site with only a
-    /// code still takes a slot and a key operation).
+    /// code, plus distinct live file labels (Get finds a file by its label).
+    /// Must match what the core's rebuild writes (a site with only a code
+    /// still takes a slot and a key operation).
     static func quickSites(_ entries: [Entry]) -> Int {
-        Set(entries.filter { $0.quick && !$0.deleted && (!$0.password.isEmpty || $0.totp != nil) }
-            .compactMap { try? normalizeHost(host: $0.host) }).count
+        let sites = Set(entries.filter { $0.quick && !$0.deleted && (!$0.password.isEmpty || $0.totp != nil) }
+            .compactMap { try? normalizeHost(host: $0.host) })
+        let files = Set(entries.filter { !$0.deleted }.compactMap { $0.file?.label }
+            .map { $0.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+            .filter { !$0.isEmpty && !$0.contains(".") })
+        return sites.count + files.count
     }
 }
 
