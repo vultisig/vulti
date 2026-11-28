@@ -1,12 +1,15 @@
 // Vulti's AutoFill Credential Provider on the Mac (Safari and apps). Fill is
 // the Get flow for the site the system names: Touch ID or the Mac's
 // password, one quick-store lookup, the login goes back to the system.
-// The quick store and its key are shared with the app (MacShared.swift);
-// Vulti never lists sites in the system's credential identity store.
+// The quick store and its key are shared with the app (MacShared.swift).
+// Passkeys: a site's "save a passkey" is the locked Add flow for a new
+// passkey; sign-in is one Touch ID and one lookup for exactly that site.
+// Passkeys are the only thing listed in the system's credential identity
+// store (PasskeyList); passwords and codes stay unlisted.
 //
 // It is also what makes Passwords > Export to app list Vulti; the import
 // itself happens in the app (CredentialExchange.swift). macOS gives
-// third-party providers no Save.
+// third-party providers no password Save (passkey registration is separate).
 import AuthenticationServices
 import SwiftUI
 
@@ -17,6 +20,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         return QuickTier(url: shared.quickURL, sharedURL: shared.member.quickURL, key: key, auth: DeviceOwnerAuthenticator(),
                          throttle: GetThrottle(secrets: secrets))
     }()
+    private lazy var shared: SharedContainer? = MacShared.container()
 
     override func loadView() { view = NSView(frame: NSRect(x: 0, y: 0, width: 380, height: 300)) }
 
@@ -32,6 +36,13 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     }
 
     override func prepareInterfaceToProvideCredential(for credentialRequest: ASCredentialRequest) {
+        // A listed passkey the person picked: that one, for its site.
+        if let r = credentialRequest as? ASPasskeyCredentialRequest,
+           let id = r.credentialIdentity as? ASPasskeyCredentialIdentity {
+            showPasskeySignIn(PasskeySignIn(rpId: id.relyingPartyIdentifier, allow: [id.credentialID],
+                                            clientDataHash: r.clientDataHash), passwordSite: nil)
+            return
+        }
         var codes = false
         if #available(macOS 15.0, *) { codes = credentialRequest.type == .oneTimeCode }
         showFill(site: Sites.clean(credentialRequest.credentialIdentity.serviceIdentifier.identifier), codes: codes)
@@ -60,12 +71,89 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
                     withSelectedCredential: ASPasswordCredential(user: c.username, password: c.password))
             }
         }
-        let host = NSHostingView(rootView: fill)
+        embed(fill)
+    }
+
+    private func embed<V: View>(_ v: V) {
+        let host = NSHostingView(rootView: v)
         host.frame = view.bounds
         host.autoresizingMask = [.width, .height]
         view.subviews.forEach { $0.removeFromSuperview() }
         view.addSubview(host)
         preferredContentSize = NSSize(width: 380, height: 320)
+    }
+
+    // MARK: Passkeys
+
+    /// A sign-in that takes a passkey (or a password): the passkeys for
+    /// the site, with the password list one click away.
+    override func prepareCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier],
+                                        requestParameters: ASPasskeyCredentialRequestParameters) {
+        showPasskeySignIn(PasskeySignIn(rpId: requestParameters.relyingPartyIdentifier,
+                                        allow: requestParameters.allowedCredentials,
+                                        clientDataHash: requestParameters.clientDataHash),
+                          passwordSite: serviceIdentifiers.first.map { Sites.clean($0.identifier) }
+                              ?? requestParameters.relyingPartyIdentifier)
+    }
+
+    private func showPasskeySignIn(_ request: PasskeySignIn, passwordSite: String?) {
+        let v = MacPasskeySignInView(request: request, quick: quick,
+                                     usePassword: passwordSite.map { site in { [weak self] in self?.showFill(site: site, codes: false) } },
+                                     done: { [weak self] pk in
+            guard let self else { return }
+            guard let pk else {
+                self.extensionContext.cancelRequest(withError: ASExtensionError(.userCanceled))
+                return
+            }
+            do {
+                let answer = try PasskeyAnswer.assertion(pk, clientDataHash: request.clientDataHash)
+                self.extensionContext.completeAssertionRequest(using: answer, completionHandler: nil)
+            } catch {
+                self.extensionContext.cancelRequest(withError: ASExtensionError(.failed))
+            }
+        })
+        embed(v)
+    }
+
+    /// A site asks to save a passkey: always with the person confirming.
+    @available(macOS 15.0, *)
+    override func performWithoutUserInteractionIfPossible(passkeyRegistration registrationRequest: ASPasskeyCredentialRequest) {
+        extensionContext.cancelRequest(withError: ASExtensionError(.userInteractionRequired))
+    }
+
+    override func prepareInterface(forPasskeyRegistration registrationRequest: ASCredentialRequest) {
+        guard let r = registrationRequest as? ASPasskeyCredentialRequest,
+              let id = r.credentialIdentity as? ASPasskeyCredentialIdentity,
+              r.supportedAlgorithms.contains(.ES256) else {
+            extensionContext.cancelRequest(withError: ASExtensionError(.failed))
+            return
+        }
+        var excluded: [Data] = []
+        if #available(macOS 15.0, *) { excluded = r.excludedCredentials?.map(\.credentialID) ?? [] }
+        let request = PasskeySave(rpId: id.relyingPartyIdentifier, userName: id.userName, userHandle: id.userHandle,
+                                  clientDataHash: r.clientDataHash, excluded: excluded)
+        let v = MacPasskeySaveView(request: request, quick: quick, shared: shared, done: { [weak self] outcome in
+            guard let self else { return }
+            switch outcome {
+            case .saved(let pk):
+                do {
+                    let answer = try PasskeyAnswer.registration(pk, clientDataHash: request.clientDataHash)
+                    self.extensionContext.completeRegistrationRequest(using: answer, completionHandler: nil)
+                    PasskeyList.add(pk)
+                } catch {
+                    self.extensionContext.cancelRequest(withError: ASExtensionError(.failed))
+                }
+            case .exists:
+                if #available(macOS 15.0, *) {
+                    self.extensionContext.cancelRequest(withError: ASExtensionError(.matchedExcludedCredential))
+                } else {
+                    self.extensionContext.cancelRequest(withError: ASExtensionError(.failed))
+                }
+            case .cancelled:
+                self.extensionContext.cancelRequest(withError: ASExtensionError(.userCanceled))
+            }
+        })
+        embed(v)
     }
 }
 
@@ -180,6 +268,135 @@ private struct MacFillView: View {
                 found = codes ? r.filter { $0.totp != nil } : r
             } catch {
                 // Cancelled or failed: stay, the user can press Get again.
+                busy = false
+                blocked = (error as? GetThrottled)?.errorDescription
+            }
+        }
+    }
+}
+
+private enum PasskeySaveOutcome {
+    case saved(Passkey)
+    /// The site says the account already has one of this Mac's passkeys.
+    case exists
+    case cancelled
+}
+
+/// "Save a passkey for jo at example.com?": the locked Add flow for a new
+/// passkey. Touch ID, then it is usable here at once and goes to the vault.
+private struct MacPasskeySaveView: View {
+    let request: PasskeySave
+    let quick: QuickTier?
+    let shared: SharedContainer?
+    let done: (PasskeySaveOutcome) -> Void
+    @State private var busy = false
+    @State private var failed: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "person.badge.key.fill").foregroundStyle(.blue)
+                Text("Save a passkey").font(.headline)
+            }
+            LabeledContent("Site", value: request.rpId)
+            LabeledContent("Account", value: request.userName.isEmpty ? "—" : request.userName)
+            Text("You sign in to \(request.rpId) with Touch ID, no password. The passkey joins your vault at its next unlock and works on your other devices then.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let failed { Text(failed).foregroundStyle(.red) }
+            Spacer(minLength: 0)
+            HStack {
+                Spacer()
+                Button("Cancel") { done(.cancelled) }.keyboardShortcut(.cancelAction)
+                Button("Save", action: save).keyboardShortcut(.defaultAction).disabled(busy)
+            }
+        }
+        .padding(16)
+        .frame(width: 380, height: 320)
+    }
+
+    private func save() {
+        guard let quick, let shared, shared.vault() != nil else {
+            failed = "No vault on this Mac. Open Vulti and set one up first."
+            return
+        }
+        busy = true
+        failed = nil
+        let r = request
+        Task {
+            do {
+                let pk = try await quick.createPasskey(rpId: r.rpId, userName: r.userName, userHandle: r.userHandle,
+                                                       excluded: r.excluded, main: shared)
+                done(.saved(pk))
+            } catch is AuthCancelled {
+                busy = false
+            } catch is PasskeyExists {
+                done(.exists)
+            } catch {
+                busy = false
+                failed = FailureText.describe(error)
+            }
+        }
+    }
+}
+
+/// Passkey sign-in: Touch ID, one lookup for exactly the site, and the
+/// passkey goes back to the system; with several, the person picks.
+private struct MacPasskeySignInView: View {
+    let request: PasskeySignIn
+    let quick: QuickTier?
+    let usePassword: (() -> Void)?
+    let done: (Passkey?) -> Void
+    @State private var found: [Passkey]?
+    @State private var busy = false
+    @State private var blocked: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "person.badge.key.fill").foregroundStyle(.blue)
+                Text("Sign in to \(request.rpId)").font(.headline)
+            }
+            if quick == nil {
+                Text("No vault on this Mac. Open Vulti and set one up first.").foregroundStyle(.secondary)
+            } else if let found {
+                if found.isEmpty {
+                    Text("No passkey for \(request.rpId) in Vulti.").foregroundStyle(.secondary)
+                } else {
+                    List(found, id: \.credentialId) { pk in
+                        Button(pk.userName.isEmpty ? "Passkey" : pk.userName) { done(pk) }.buttonStyle(.plain)
+                    }
+                    .frame(minHeight: 120)
+                }
+            } else if busy {
+                ProgressView().controlSize(.small)
+            } else {
+                Button("Sign in with Touch ID", action: lookUp)
+            }
+            if let blocked { Text(blocked).foregroundStyle(.orange) }
+            Spacer(minLength: 0)
+            HStack {
+                if let usePassword { Button("Use a password instead", action: usePassword) }
+                Spacer()
+                Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(16)
+        .frame(width: 380, height: 320)
+        .task { if found == nil { lookUp() } }
+    }
+
+    private func lookUp() {
+        guard let quick, !busy else { return }
+        busy = true
+        blocked = nil
+        let r = request
+        Task {
+            do {
+                let pks = try await quick.passkeys(rpId: r.rpId, allow: r.allow)
+                busy = false
+                if pks.count == 1 { done(pks[0]) } else { found = pks }
+            } catch {
                 busy = false
                 blocked = (error as? GetThrottled)?.errorDescription
             }

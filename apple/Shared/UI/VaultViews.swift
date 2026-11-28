@@ -92,8 +92,9 @@ struct VaultList: View {
     }
 
     /// Share / Stop sharing, for a login. Disabled while every login is shared.
+    /// Not for a passkey: shared logins do not carry passkeys.
     @ViewBuilder private func shareButton(_ e: Entry) -> some View {
-        if e.file == nil {
+        if e.file == nil && e.passkey == nil {
             let on = model.isMarkedShared(e)
             Button(on ? "Stop sharing" : "Share") { model.setShared(e, !on) }
                 .disabled(model.sharedState.all)
@@ -159,6 +160,10 @@ struct VaultList: View {
                                 Text(e.username).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 8)
+                            if e.passkey != nil {
+                                Image(systemName: "person.badge.key.fill").foregroundStyle(.secondary)
+                                    .accessibilityLabel("Passkey")
+                            }
                             if model.sharedIds.contains(e.id) { DecoyLabel(text: "shared", spoken: "Shared", color: Palette.shared) }
                             if model.decoyIds.contains(e.id) { DecoyLabel() }
                         }
@@ -340,7 +345,17 @@ struct EntryDetail: View {
 
     var body: some View {
         Form { Group {
-            if !(entry.username.isEmpty && entry.password.isEmpty) {
+            if let pk = entry.passkey {
+                Section {
+                    LabeledContent("Account", value: pk.userName.isEmpty ? "—" : pk.userName)
+                    LabeledContent("Site", value: pk.rpId)
+                } header: {
+                    Label("Passkey", systemImage: "person.badge.key.fill")
+                } footer: {
+                    Text("When \(pk.rpId) asks for a passkey, choose Vulti and confirm it is you. Works while locked, on each device that has synced it.")
+                }
+            }
+            if !(entry.username.isEmpty && entry.password.isEmpty) && !(entry.passkey != nil && entry.password.isEmpty) {
                 Section {
                     CopyRow(label: "Username", value: entry.username)
                     CopyRow(label: "Password", value: entry.password, secret: true)
@@ -352,10 +367,12 @@ struct EntryDetail: View {
             if !entry.notes.isEmpty {
                 Section("Notes") { Text(entry.notes).textSelection(.enabled) }
             }
-            Section {
-                Toggle("Shared", isOn: Binding(get: { model.isMarkedShared(entry) },
-                                               set: { model.setShared(entry, $0) }))
-                    .disabled(model.sharedState.all)
+            if entry.passkey == nil {
+                Section {
+                    Toggle("Shared", isOn: Binding(get: { model.isMarkedShared(entry) },
+                                                   set: { model.setShared(entry, $0) }))
+                        .disabled(model.sharedState.all)
+                }
             }
             Section {
                 Toggle("Show in decoy", isOn: Binding(get: { model.decoyIds.contains(entry.id) },
@@ -376,7 +393,10 @@ struct EntryDetail: View {
         .formStyle(.grouped)
         .navigationTitle(entry.host.isEmpty ? "—" : entry.host)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true }.vultiAction() }
+            // A passkey's site and account are the site's, not for editing.
+            if entry.passkey == nil {
+                ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true }.vultiAction() }
+            }
         }
         .sheet(isPresented: $editing) { EntryForm(model: model, editing: entry, draft: nil, locked: false).vultiTheme() }
         .confirmationDialog("Delete \(entry.host)?", isPresented: $confirmDelete, titleVisibility: .visible) {

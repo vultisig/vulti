@@ -168,6 +168,50 @@ actor QuickTier {
         try save(s, to: at)
     }
 
+    // MARK: Passkeys (SPEC 6.13)
+
+    /// A passkey sign-in: one user check, then the passkeys for exactly
+    /// `rpId` (and only the ids in `allow`, if the site sent any).
+    func passkeys(rpId: String, allow: [Data]) async throws -> [Passkey] {
+        guard Sites.lookupHost(rpId) != nil else { throw SiteError() }
+        try throttle?.check()
+        let grant = try await auth.authenticate(reason: "Sign in to \(rpId)")
+        defer { grant.invalidate() }
+        let found = try load().passkeys(key: key.provider(grant), rpId: rpId, allow: allow)
+        throttle?.record(found: !found.isEmpty)
+        return found
+    }
+
+    /// A site asks to save a passkey: the locked Add flow. One user check;
+    /// the new passkey goes into this device's quick store (usable at once)
+    /// and into the main vault's inbox as a proposal, which the next unlock
+    /// always adds as a new entry. Refused if this device already holds one
+    /// of `excluded` for the site (the site says the account has it).
+    func createPasskey(rpId: String, userName: String, userHandle: Data, excluded: [Data],
+                       propose: @Sendable (Entry) throws -> Void) async throws -> Passkey {
+        let pk = try passkeyCreate(rpId: rpId, userHandle: userHandle, userName: userName,
+                                   userDisplayName: "", now: VaultOps.now())
+        guard let host = Sites.lookupHost(pk.rpId) else { throw SiteError() }
+        let grant = try await auth.authenticate(reason: "Save a passkey for \(pk.rpId)")
+        defer { grant.invalidate() }
+        let s = load()
+        let k = key.provider(grant)
+        if !excluded.isEmpty, !(try s.passkeys(key: k, rpId: pk.rpId, allow: excluded)).isEmpty {
+            throw PasskeyExists()
+        }
+        try propose(EntryList.passkey(pk))
+        try s.upsert(key: k, host: host, credential: Credential(username: pk.userName, password: "", passkey: pk))
+        try save(s)
+        return pk
+    }
+
+    func createPasskey(rpId: String, userName: String, userHandle: Data, excluded: [Data],
+                       main: SharedContainer) async throws -> Passkey {
+        try await createPasskey(rpId: rpId, userName: userName, userHandle: userHandle, excluded: excluded) {
+            try main.addProposal($0)
+        }
+    }
+
     /// Rebuilds the store from an unlocked vault's entries. Needs one key
     /// operation per site; all of them run under the session's one grant,
     /// which is asked for only if there is at least one site to write and
@@ -193,8 +237,8 @@ actor QuickTier {
     /// Must match what the core's rebuild writes (a site with only a code
     /// still takes a slot and a key operation).
     static func quickSites(_ entries: [Entry]) -> Int {
-        let sites = Set(entries.filter { $0.quick && !$0.deleted && (!$0.password.isEmpty || $0.totp != nil) }
-            .compactMap { try? normalizeHost(host: $0.host) })
+        let sites = Set(entries.filter { $0.quick && !$0.deleted && (!$0.password.isEmpty || $0.totp != nil || $0.passkey != nil) }
+            .compactMap { try? normalizeHost(host: $0.passkey?.rpId ?? $0.host) })
         let files = Set(entries.filter { !$0.deleted }.compactMap { $0.file?.label }
             .map { $0.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ") }
             .filter { !$0.isEmpty && !$0.contains(".") })
@@ -248,6 +292,10 @@ final class SessionGrant: @unchecked Sendable {
 struct QuickRefresh: @unchecked Sendable {
     let entries: [Entry]
     let commit: () throws -> Void
+}
+
+struct PasskeyExists: Error, LocalizedError {
+    var errorDescription: String? { "Vulti already has a passkey for this account" }
 }
 
 struct SiteError: Error, LocalizedError {

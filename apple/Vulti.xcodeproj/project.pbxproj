@@ -23,6 +23,7 @@
 		0D3F9F58850F30DB247ED23B /* ShareSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8737E4D123DDBD4B3F50ACFA /* ShareSession.swift */; };
 		114F3A18D2C96BF2D1114021 /* vulti_ffi.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA2698C68B0043FB0D0D1F2E /* vulti_ffi.swift */; };
 		12E908BD50144E619E3974DD /* GetThrottle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39CD10885D84E97E2A227713 /* GetThrottle.swift */; };
+		12EED8ACBB6D0EEEDC654DB5 /* PasskeyList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 478A22B6618593AE41ABF691 /* PasskeyList.swift */; };
 		1492FA2A172CE19BB76B9B93 /* Setup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A0B0B395D905E714F84483F /* Setup.swift */; };
 		15ED89F25A618B670D6F8FE0 /* VultiNativeHost in Embed Dependencies */ = {isa = PBXBuildFile; fileRef = ADD3E6B18277AF079FA2DF94 /* VultiNativeHost */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		1619E53FEABC709203494E3C /* DeviceKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC7854B05139B5EED7800D03 /* DeviceKeys.swift */; };
@@ -45,6 +46,7 @@
 		33B89B35EFDC28E5B7640C94 /* MacShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31F234471BF447B188453951 /* MacShared.swift */; };
 		36879BFF225FF852CC3A4813 /* Unlock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 580901175E04581FAE1074CC /* Unlock.swift */; };
 		379381694A45D6C9EE862E6E /* Connection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 749835E32FE7994C65C32331 /* Connection.swift */; };
+		388178EE0D10D417014136BA /* PasskeyList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 478A22B6618593AE41ABF691 /* PasskeyList.swift */; };
 		3A697AEDFE0D2116D219F6E6 /* Sharing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 477E0A7C8AEA08571777B69C /* Sharing.swift */; };
 		3B4754E87862F53F51E67A27 /* HostLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85883D1D47E66B910EE9E57E /* HostLocator.swift */; };
 		3BED4CF33D6F97FB04133D60 /* Async.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11735F2EC658D8388D53CF18 /* Async.swift */; };
@@ -89,9 +91,11 @@
 		7809F16E7C5E072C65E1D82F /* EntryList.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA5EB5C8B7B55ADE91A52C10 /* EntryList.swift */; };
 		7879907D57C19BCA74A1EC11 /* Setup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A0B0B395D905E714F84483F /* Setup.swift */; };
 		7EEC3C0688CC63D705BB79A2 /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 639816943A1F769C29040007 /* Storage.swift */; };
+		8028655D11A1220341939A5B /* PasskeyList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 478A22B6618593AE41ABF691 /* PasskeyList.swift */; };
 		83CECADDEFC8793F42D7B510 /* ImportViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0D6B4C2F61B9DFF692B3623 /* ImportViews.swift */; };
 		8547401FFE56C364658660EE /* QRScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07EDE915555D1BB3D4FE4028 /* QRScanner.swift */; };
 		85AC7440AAD633454E8B1674 /* ShareTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CCDB9EFD5B9DAFD914999A7 /* ShareTest.swift */; };
+		8844612CB4A7B82AD6F8F1BB /* PasskeyList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 478A22B6618593AE41ABF691 /* PasskeyList.swift */; };
 		88A224AB5BCFFAA942CF9500 /* Setup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A0B0B395D905E714F84483F /* Setup.swift */; };
 		8B89D84B3B0BC63B023D81D7 /* ImportViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0D6B4C2F61B9DFF692B3623 /* ImportViews.swift */; };
 		8C2AB7CC1AAC28EFE13A8300 /* vulti_ffi.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA2698C68B0043FB0D0D1F2E /* vulti_ffi.swift */; };
@@ -155,6 +159,7 @@
 		D354346C7591D5B0AB39C558 /* BlobStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73037266F4B27097C6BC851E /* BlobStore.swift */; };
 		D360BAC3B496048C5F94D25E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 66CE2C5B1C478CC17C1559DB /* Assets.xcassets */; };
 		D382DB73CDC711D3F3EDC904 /* AddDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21C46CA2CAA3C0BB9BEE74BE /* AddDevice.swift */; };
+		D481CE599E4FA25E0D9228EC /* PasskeyList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 478A22B6618593AE41ABF691 /* PasskeyList.swift */; };
 		D5EE110022A757C8FFD55383 /* VaultViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD99D93BF357D02A12DE942C /* VaultViews.swift */; };
 		D67BC7FFD7126D9FA3B594E2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C4194DC97B6C78D2AD3014C3 /* Assets.xcassets */; };
 		D6BDDCE4E1B93D0A42DE9FEA /* Setup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A0B0B395D905E714F84483F /* Setup.swift */; };
@@ -267,6 +272,7 @@
 		43EE7867FEDF37D4622BEA20 /* SharedContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedContainer.swift; sourceTree = "<group>"; };
 		46926F255530D3C2EC320D73 /* VultiMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VultiMacApp.swift; sourceTree = "<group>"; };
 		477E0A7C8AEA08571777B69C /* Sharing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sharing.swift; sourceTree = "<group>"; };
+		478A22B6618593AE41ABF691 /* PasskeyList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasskeyList.swift; sourceTree = "<group>"; };
 		489D0F84C50AFE1063BC2C85 /* HelpViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpViews.swift; sourceTree = "<group>"; };
 		49687410191CDE40C1865752 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		4BE41FE989E10F14D0926E33 /* VultiMacAutoFill.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VultiMacAutoFill.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -453,6 +459,7 @@
 				A0772126D2DDC9E7769EC62C /* JoinProgress.swift */,
 				F1219CA35B50923D25714B43 /* Link.swift */,
 				31F234471BF447B188453951 /* MacShared.swift */,
+				478A22B6618593AE41ABF691 /* PasskeyList.swift */,
 				15D65BE31F4595B150025B8F /* PasswordImport.swift */,
 				195B0AEF748D2E675DB0902E /* QuickTier.swift */,
 				8A0B0B395D905E714F84483F /* Setup.swift */,
@@ -759,6 +766,7 @@
 				42DC144B2053F9D4DF9F67C8 /* JoinProgress.swift in Sources */,
 				9AEDD242FD1E34D75E349E2C /* Link.swift in Sources */,
 				EF03D0B801CC0A4C62727E38 /* MacShared.swift in Sources */,
+				12EED8ACBB6D0EEEDC654DB5 /* PasskeyList.swift in Sources */,
 				249007969B58D3824C164910 /* PasswordImport.swift in Sources */,
 				ED96CE33B3434B5ECB593252 /* QuickTier.swift in Sources */,
 				7879907D57C19BCA74A1EC11 /* Setup.swift in Sources */,
@@ -802,6 +810,7 @@
 				C851AB9594CCF894879EF578 /* JoinProgress.swift in Sources */,
 				2BE9839BE176DE9DFC69C55C /* Link.swift in Sources */,
 				04547AD8FCD39766A34CBA8E /* MacShared.swift in Sources */,
+				8028655D11A1220341939A5B /* PasskeyList.swift in Sources */,
 				44552CAA4AFB5C979231C78A /* PasswordImport.swift in Sources */,
 				3C199E0A2C7A93554180030C /* QRScanner.swift in Sources */,
 				AE85CDB7002BFC424C48E3D1 /* QuickTier.swift in Sources */,
@@ -843,6 +852,7 @@
 				601E303EE67A9B1E0801A1A4 /* JoinProgress.swift in Sources */,
 				697C1F2AD2BD2F2EBFE05E25 /* Link.swift in Sources */,
 				76DFB985F220ECC167A05D0C /* MacShared.swift in Sources */,
+				D481CE599E4FA25E0D9228EC /* PasskeyList.swift in Sources */,
 				96E82105AEB6ED031657E8E7 /* PasswordImport.swift in Sources */,
 				DA9502CF163C4635BD43EB62 /* QuickTier.swift in Sources */,
 				88A224AB5BCFFAA942CF9500 /* Setup.swift in Sources */,
@@ -879,6 +889,7 @@
 				BD99DDB6FEC0E643A49E5655 /* JoinProgress.swift in Sources */,
 				A2BB7EC79C54AD9B17DFFED9 /* Link.swift in Sources */,
 				21EB8AD8C9D1231F3D1B29B7 /* MacShared.swift in Sources */,
+				388178EE0D10D417014136BA /* PasskeyList.swift in Sources */,
 				1BCB4329C013AAB1C1B5761A /* PasswordImport.swift in Sources */,
 				F80ABB1632D241648F2F4481 /* QuickTier.swift in Sources */,
 				1492FA2A172CE19BB76B9B93 /* Setup.swift in Sources */,
@@ -921,6 +932,7 @@
 				16AA8BFEFCB5C4C6B1A41BB8 /* JoinProgress.swift in Sources */,
 				B587ABB54CD7DBFFE2387CF3 /* Link.swift in Sources */,
 				33B89B35EFDC28E5B7640C94 /* MacShared.swift in Sources */,
+				8844612CB4A7B82AD6F8F1BB /* PasskeyList.swift in Sources */,
 				C4D0276BFA5C5FE377277D29 /* PasswordImport.swift in Sources */,
 				8547401FFE56C364658660EE /* QRScanner.swift in Sources */,
 				44CC187E3100EDDC5347FCB3 /* QuickTier.swift in Sources */,
