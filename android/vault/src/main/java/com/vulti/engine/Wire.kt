@@ -117,11 +117,14 @@ class Channel(
     private val sendLock = Any()
     @Volatile var lastSent = System.currentTimeMillis()
         private set
+    /** When the reader last got a frame off the wire: not when it was handled, so a long reconcile is not silence. */
+    @Volatile var lastReceived = System.currentTimeMillis()
+        private set
 
     fun startReader() {
         kotlin.concurrent.thread(name = "vulti-reader", isDaemon = true) {
             try {
-                while (true) events.put(Frame(conn.receive()))
+                while (true) { val f = conn.receive(); lastReceived = System.currentTimeMillis(); events.put(Frame(f)) }
             } catch (e: Throwable) {
                 events.put(Closed(e))
             }
