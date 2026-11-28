@@ -46,6 +46,9 @@ dependencies {
     implementation("com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.2.2")
 
     testImplementation(kotlin("test"))
+    // UI tests (runComposeUiTest) and the offscreen screenshots (ui/ScreenshotTest).
+    @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
+    testImplementation(compose.uiTest)
 }
 
 tasks.test {

@@ -1352,6 +1352,17 @@ independently audited.
   a demo activity that shows every screen from made-up data. Whether the
   `:vault` app has completed a real three-device setup is not recorded in the
   repository. **[unverified]**
+- **Windows and Linux app.** `cd desktop && gradle test` (86 tests) runs on
+  macOS with software keys: the real desktop core against two in-process
+  Android engine phones (setup, unlock, sync with files, inbox, Get and its
+  rate limit, decoy, rename, Add device in every role, import, sharing with a
+  phone and with another account, auto-lock), the browser bridge over a real
+  Unix socket with the real relay, the OS-independent parts of the Windows
+  and Linux layers, UI flows, and every screen rendered light and dark. The
+  core and relay cross-build for Windows x64 and Linux x64/arm64
+  (`scripts/build-desktop.sh`). No Windows or Linux native code has run on
+  those systems, and `.github/workflows/desktop.yml` has never run (the
+  repository has no remote). **[unverified]**
 - **Cross-platform.** Nothing in the repository runs an Apple device against
   an Android device. The two engines were written separately from
   `docs/APP-PROTOCOL.md`.

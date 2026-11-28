@@ -1,0 +1,216 @@
+// The forms: a login (locked Add and Edit; unlocked "+", Edit, a browser's
+// Save), with Generate password and its strength; a file (Label, Notes); the
+// one-time code typed in by hand.
+package com.vulti.desktop.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.vulti.desktop.core.DesktopActions
+import com.vulti.desktop.core.Screen
+import com.vulti.desktop.core.TOO_LARGE
+import com.vulti.desktop.core.UiState
+import com.vulti.engine.defaultLabel
+import com.vulti.engine.fileSize
+import uniffi.vulti_ffi.Entry
+import uniffi.vulti_ffi.Totp
+import uniffi.vulti_ffi.parseOtpauth
+import uniffi.vulti_ffi.totpFromSecret
+
+/**
+ * Add and Edit of a login. Locked ([Screen.AddLocked]): Site, Username,
+ * Password, Notes, Save; a locked Edit shows the site fixed and says
+ * "Approve at next unlock.". Unlocked ([Screen.Edit]): also Quick access
+ * and the one-time code. Cancel at the top left, Save at the top right.
+ */
+@Composable
+fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: DesktopActions) {
+    val lockedForm = key as? Screen.AddLocked
+    val editForm = key as? Screen.Edit
+    val site0 = old?.host ?: lockedForm?.site ?: editForm?.site ?: ""
+    val user0 = old?.username ?: lockedForm?.username ?: editForm?.username ?: ""
+    val pass0 = old?.password ?: lockedForm?.password ?: editForm?.password ?: ""
+    val notes0 = old?.notes ?: lockedForm?.notes ?: ""
+    var site by remember(key) { mutableStateOf(site0) }
+    var username by remember(key) { mutableStateOf(user0) }
+    var password by remember(key) { mutableStateOf(pass0) }
+    var notes by remember(key) { mutableStateOf(notes0) }
+    var quick by remember(key) { mutableStateOf(old?.quick ?: true) }
+    var reveal by remember(key) { mutableStateOf(false) }
+    var totp by remember(key) { mutableStateOf(old?.totp ?: editForm?.totp) }
+    var addingCode by remember(key) { mutableStateOf(false) }
+    // Locked Edit: username, password and notes; the site stays (another site would be another login).
+    val lockedEdit = lockedForm?.edit == true
+    val canSave = site.isNotBlank() && (!locked || password.isNotEmpty()) &&
+        (!lockedEdit || password != pass0 || username != user0 || notes != notes0)
+    val save = {
+        if (canSave) {
+            if (locked) a.saveLocked(site, username, password, notes)
+            else a.saveEntry(editForm?.id, site, username, password, notes, quick, totp)
+        }
+    }
+    val error = state.formError
+    BarPage(
+        title = if (old != null || lockedEdit) "Edit" else "Add",
+        leading = { CloseButton { a.back() } },
+        actions = { Small("Save", save, Modifier.padding(end = 4.dp).testTag("save"), enabled = canSave) },
+    ) {
+        ScrollBody {
+            if (lockedEdit) {
+                VCard { InfoRow("Site", site) }
+            } else {
+                OutlinedTextField(value = site, onValueChange = { site = it }, label = { Text("Site") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("site"), isError = error != null && !lockedEdit,
+                    supportingText = if (!lockedEdit) error?.let { { Text(it) } } else null)
+            }
+            OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Username") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("username"))
+            OutlinedTextField(
+                value = password, onValueChange = { password = it }, label = { Text("Password") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("password"),
+                visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
+                trailingIcon = {
+                    IconButton(onClick = { reveal = !reveal }) {
+                        Icon(if (reveal) Icons.VisibilityOff else Icons.Visibility, contentDescription = if (reveal) "Hide" else "Reveal")
+                    }
+                },
+                isError = lockedEdit && error != null,
+                supportingText = if (lockedEdit) ({ Text(error ?: "Approve at next unlock.") }) else null,
+            )
+            PasswordGenerator(key, state, a) { password = it; reveal = true }
+            OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes") }, minLines = 3, maxLines = 8,
+                modifier = Modifier.fillMaxWidth())
+            if (!locked) {
+                VCard { SwitchRow("Quick access", quick) { quick = it } }
+                Text("One-time code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp))
+                val code = totp
+                if (code != null) {
+                    VCard { TotpRow(code, now = LocalEnv.current::now) }
+                    Small("Remove code", { totp = null }, color = MaterialTheme.colorScheme.error)
+                } else {
+                    Small("Enter key", { addingCode = true })
+                }
+            }
+        }
+    }
+    if (addingCode) TotpKeyDialog(site, username, onDismiss = { addingCode = false }) { t ->
+        totp = t
+        addingCode = false
+        if (site.isBlank() && t.issuer.isNotBlank()) site = t.issuer
+        if (username.isBlank() && t.account.isNotBlank()) username = t.account
+    }
+}
+
+/**
+ * Generate password, under the password field: a button, then (once used)
+ * the number of words (3 to 8), Numbers and Special character, each change
+ * making a new password, and the strength line. The options are kept (the
+ * state's `genStyle`), since a site's rules tend to repeat.
+ */
+@Composable
+private fun PasswordGenerator(key: Screen, state: UiState, a: DesktopActions, onPassword: (String) -> Unit) {
+    var used by remember(key) { mutableStateOf(false) }
+    val style = state.genStyle
+    fun make() { a.generatePassword().takeIf { it.isNotEmpty() }?.let { onPassword(it); used = true } }
+    fun restyle(s: com.vulti.desktop.core.GenStyle) {
+        a.setGenStyle(s)
+        // The model takes the style at once; the next password uses it.
+        make()
+    }
+    TextButton(onClick = { make() }, modifier = Modifier.testTag("generate")) { Text(if (used) "Generate another" else "Generate password") }
+    if (!used) return
+    VCard {
+        SettingRow("${style.words} words") {
+            Small("−", { if (style.words > 3) restyle(style.copy(words = style.words - 1)) }, enabled = style.words > 3)
+            Small("+", { if (style.words < 8) restyle(style.copy(words = style.words + 1)) }, enabled = style.words < 8)
+        }
+        CardDivider()
+        SwitchRow("Numbers", style.digits) { restyle(style.copy(digits = it)) }
+        CardDivider()
+        SwitchRow("Special character", style.special) { restyle(style.copy(special = it)) }
+    }
+    Hint(style.strengthLine, Modifier.padding(horizontal = 4.dp).testTag("strength"), align = TextAlign.Start)
+}
+
+/** A one-time-code setup key typed in, or an otpauth:// link pasted (a site's "can't scan?"). */
+@Composable
+private fun TotpKeyDialog(issuer: String, account: String, onDismiss: () -> Unit, onAdd: (Totp) -> Unit) {
+    var key by remember { mutableStateOf("") }
+    var bad by remember { mutableStateOf(false) }
+    Confirm("One-time code", confirm = "Add", destructive = false, confirmEnabled = key.isNotBlank(), onDismiss = onDismiss,
+        onConfirm = { parseTotp(key, issuer, account)?.let(onAdd) ?: run { bad = true } },
+        body = {
+            OutlinedTextField(value = key, onValueChange = { key = it; bad = false }, label = { Text("Setup key or otpauth:// link") },
+                isError = bad, supportingText = if (bad) ({ Text("That isn't a valid setup key.") }) else null,
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+        })
+}
+
+/** A full otpauth:// link, or a bare base32 setup key (issuer and account fall back to the login's). */
+private fun parseTotp(text: String, issuer: String, account: String): Totp? {
+    val t = text.trim()
+    return try {
+        if (t.startsWith("otpauth://", ignoreCase = true)) parseOtpauth(t) else totpFromSecret(t, issuer.trim(), account.trim())
+    } catch (e: Throwable) {
+        null
+    }
+}
+
+/**
+ * Add a picked file (Label prefilled with its name without the extension;
+ * the name and size shown; Notes) or Edit one (Label and Notes only). Over
+ * 16 MB the form is not shown, only the line saying so.
+ */
+@Composable
+fun FileForm(key: Screen, old: Entry?, name: String, size: Long, tooLarge: Boolean, formError: String?, a: DesktopActions) {
+    var label by remember(key) { mutableStateOf(old?.file?.label ?: defaultLabel(name)) }
+    var notes by remember(key) { mutableStateOf(old?.notes ?: "") }
+    val canSave = !tooLarge && label.isNotBlank()
+    val save = { if (canSave) a.saveFile(old?.id, label, notes) }
+    BarPage(
+        title = if (old != null) "Edit" else "Add",
+        leading = { CloseButton { a.back() } },
+        actions = { if (!tooLarge) Small("Save", save, Modifier.padding(end = 4.dp), enabled = canSave) },
+    ) {
+        if (tooLarge) {
+            Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) { Guide(TOO_LARGE, name) }
+            return@BarPage
+        }
+        ScrollBody {
+            OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Label") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth(), isError = formError != null, supportingText = formError?.let { { Text(it) } })
+            VCard {
+                InfoRow("File", name)
+                CardDivider()
+                InfoRow("Size", fileSize(size))
+            }
+            OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes") }, minLines = 3, maxLines = 8,
+                modifier = Modifier.fillMaxWidth())
+        }
+    }
+}

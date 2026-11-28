@@ -1,0 +1,278 @@
+// The whole window: one screen of UiState at a time, and what sits on top of
+// it (a help sheet, the import sheet, the error alert, the user check's
+// reason). It only draws the state and calls DesktopActions; what needs the
+// desktop itself (file dialogs, the camera's frames, the clock) comes in
+// through UiEnv, so the screenshots and UI tests draw the same code.
+@file:OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
+
+package com.vulti.desktop.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.DragData
+import androidx.compose.ui.draganddrop.dragData
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.vulti.desktop.core.DesktopActions
+import com.vulti.desktop.core.Screen
+import com.vulti.desktop.core.UiState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.awt.image.BufferedImage
+import java.nio.file.Path
+import java.nio.file.Paths
+
+/** What the screens need from the desktop besides the state and the actions. */
+interface UiEnv {
+    /** The system's open dialog for one file; null when cancelled. [csv]: a password export. [picture]: an image. */
+    fun openFile(title: String, csv: Boolean = false, picture: Boolean = false): Path? = null
+    /** The system's "save as" dialog, prefilled with [name]; null when cancelled. */
+    fun saveFile(title: String, name: String): Path? = null
+    /** The camera's latest frame on the Scan screen. */
+    val cameraFrames: StateFlow<BufferedImage?> get() = NoFrames
+    /** Now, in ms (the screenshots fix it). */
+    fun now(): Long = System.currentTimeMillis()
+
+    companion object {
+        val NoFrames: StateFlow<BufferedImage?> = MutableStateFlow(null)
+        /** Nothing from the desktop: previews and tests. */
+        val None: UiEnv = object : UiEnv {}
+    }
+}
+
+/** Requests from the menu bar and the shortcuts that a screen carries out (focus the search field). */
+class UiBus {
+    /** Bumped by Ctrl+F: the list's search field takes the focus. */
+    var focusSearch by mutableIntStateOf(0)
+}
+
+val LocalEnv = staticCompositionLocalOf<UiEnv> { UiEnv.None }
+val LocalBus = staticCompositionLocalOf { UiBus() }
+
+/** "+", File: the picker, then the Add form (or Too large). */
+fun pickFileToAdd(env: UiEnv, a: DesktopActions) { env.openFile("Add file")?.let(a::filePicked) }
+
+/** "+", Import Passwords…: the picker for a CSV, then the import sheet. */
+fun pickPasswordsToImport(env: UiEnv, a: DesktopActions) { env.openFile("Import passwords", csv = true)?.let(a::importPicked) }
+
+/**
+ * The window's content. [dark]: the system's light or dark setting.
+ * Every input restarts the auto-lock idle time ([DesktopActions.touch]).
+ */
+@Composable
+fun VultiApp(state: UiState, a: DesktopActions, env: UiEnv = UiEnv.None, bus: UiBus = remember { UiBus() }, dark: Boolean = false) {
+    VultiTheme(dark) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalEnv provides env, LocalBus provides bus) {
+            Surface(Modifier.fillMaxSize().touches(a).fileDrops(state, a), color = MaterialTheme.colorScheme.surface) {
+                Box(Modifier.fillMaxSize()) {
+                    Screens(state, a)
+                    state.help?.let { HelpSheet(it) { a.closeHelp() } }
+                    state.importSheet?.let { ImportSheetView(it, a) }
+                    state.error?.let { ErrorAlert(it) { a.dismissError() } }
+                    state.asking?.let { AskingOverlay(it) }
+                }
+            }
+        }
+    }
+}
+
+/** Which screen this is, ignoring what it shows (Busy's steps, Home's result): only a new one animates in. */
+private fun screenKey(s: Screen): Any = when (s) {
+    is Screen.Detail -> "detail:${s.id}"
+    is Screen.Edit -> "edit:${s.id}"
+    is Screen.Busy, is Screen.Result -> "status"
+    else -> s::class
+}
+
+@Composable
+private fun Screens(state: UiState, a: DesktopActions) {
+    AnimatedContent(
+        targetState = state.screen,
+        contentKey = ::screenKey,
+        transitionSpec = {
+            (fadeIn(tween(220, delayMillis = 40)) + scaleIn(tween(220, delayMillis = 40), initialScale = 0.98f))
+                .togetherWith(fadeOut(tween(100)))
+        },
+        label = "screen",
+    ) { s ->
+        when (s) {
+            Screen.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            is Screen.Home -> LockedHome(s, state, a)
+            Screen.VaultName -> VaultNameScreen(state.formError, a)
+            Screen.NoVault -> NoVaultScreen(state.formError, a)
+            is Screen.Scan -> ScanScreen(s, state.formError, a)
+            is Screen.ShowCode -> ShowCodeScreen(s, a)
+            is Screen.ShareAsk -> ShareAskScreen(s.name, a)
+            is Screen.Busy -> BusyScreen(s, a)
+            is Screen.Result -> ResultScreen(s, a)
+            is Screen.AddLocked -> EntryForm(s, null, locked = true, state, a)
+            Screen.VaultList -> VaultList(state, a)
+            is Screen.Detail -> {
+                val e = state.entries.firstOrNull { it.id == s.id }
+                if (e?.file != null) FileDetail(e, e.file!!.blob in state.held, s.note, a)
+                else EntryDetail(e, state, a)
+            }
+            is Screen.Edit -> {
+                val old = s.id?.let { id -> state.entries.firstOrNull { it.id == id } }
+                val f = old?.file
+                if (f != null) FileForm(s, old, f.name, f.size.toLong(), tooLarge = false, state.formError, a)
+                else EntryForm(s, old, locked = false, state, a)
+            }
+            is Screen.AddFile -> FileForm(s, null, s.name, s.size, s.tooLarge, state.formError, a)
+            is Screen.Preview -> PreviewScreen(state.entries.firstOrNull { it.id == s.id }, state.preview, a)
+            Screen.Pending -> PendingList(state, a)
+            Screen.Settings -> SettingsScreen(state, a)
+            Screen.Rename -> RenameScreen(state.formError, a)
+            is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a)
+        }
+    }
+}
+
+/** Any mouse input (keys come through the window): the vault stays unlocked while someone is at it. */
+private fun Modifier.touches(a: DesktopActions): Modifier = pointerInput(a) {
+    awaitPointerEventScope {
+        while (true) {
+            awaitPointerEvent(PointerEventPass.Initial)
+            a.touch()
+        }
+    }
+}
+
+/**
+ * A file dropped on the window: on the Scan screen a picture holding a code;
+ * unlocked, a file for the vault ("+", File, without the picker).
+ */
+private fun Modifier.fileDrops(state: UiState, a: DesktopActions): Modifier {
+    val takes = state.screen is Screen.Scan || (state.unlocked && state.ready && state.screen.let { it == Screen.VaultList || it is Screen.Detail })
+    if (!takes) return this
+    return composedDrop(state.screen is Screen.Scan, a)
+}
+
+private fun Modifier.composedDrop(scan: Boolean, a: DesktopActions): Modifier = this.then(
+    Modifier.dragAndDropTarget(
+        shouldStartDragAndDrop = { e -> e.dragData() is DragData.FilesList },
+        target = object : DragAndDropTarget {
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                val files = (event.dragData() as? DragData.FilesList)?.readFiles().orEmpty()
+                val path = files.firstOrNull()?.let { uri ->
+                    try { Paths.get(java.net.URI(uri)) } catch (e: Exception) { null }
+                } ?: return false
+                if (scan) a.scanImage(path) else a.filePicked(path)
+                return true
+            }
+        },
+    ),
+)
+
+/** The alert: one line and OK. */
+@Composable
+private fun ErrorAlert(text: String, onDismiss: () -> Unit) = Overlay(onDismiss, width = 380.dp) {
+    Text(text, Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
+        Small("OK", onDismiss)
+    }
+}
+
+/**
+ * A user check is open (Windows Hello, polkit): its reason, which polkit's
+ * own dialog cannot show. Nothing to press here: the system dialog answers.
+ */
+@Composable
+private fun AskingOverlay(reason: String) {
+    Box(Modifier.fillMaxSize().padding(bottom = 32.dp), contentAlignment = Alignment.BottomCenter) {
+        Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.inverseSurface,
+            contentColor = MaterialTheme.colorScheme.inverseOnSurface, shadowElevation = 8.dp) {
+            Row(Modifier.padding(horizontal = 22.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.inversePrimary, modifier = Modifier.size(20.dp))
+                Text(reason, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            }
+        }
+    }
+}
+
+/**
+ * Ctrl+F: the list's search field. From a detail, Settings or the pending
+ * saves, back to the list first; a form keeps what is typed and ignores it.
+ */
+fun search(state: UiState, a: DesktopActions, bus: UiBus) {
+    when (state.screen) {
+        Screen.VaultList -> {}
+        is Screen.Detail, is Screen.Preview, Screen.Pending, Screen.Settings, is Screen.AddCode -> a.done()
+        else -> return
+    }
+    bus.focusSearch++
+}
+
+/**
+ * Keys the window handles itself (Main passes every unhandled key here). True: handled.
+ * Ctrl+F/N/L/, are the menu bar's accelerators (Main.kt), which is always
+ * shown; handling them here too would act twice on one press.
+ */
+fun shortcut(e: KeyEvent, state: UiState, a: DesktopActions, bus: UiBus): Boolean {
+    if (e.type != KeyEventType.KeyDown) return false
+    return when {
+        e.key == Key.Escape -> {
+            when {
+                state.asking != null -> {}
+                state.help != null -> a.closeHelp()
+                state.importSheet != null -> a.closeImport()
+                state.error != null -> a.dismissError()
+                else -> a.back()
+            }
+            true
+        }
+        else -> false
+    }
+}
+
+/** The column a Screen draws when it has nothing to show yet. */
+@Composable
+fun Waiting(text: String? = null) {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        CircularProgressIndicator()
+        if (text != null) Hint(text, Modifier.padding(top = 16.dp))
+    }
+}
