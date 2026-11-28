@@ -1605,7 +1605,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_device_entry() and 0xFFFF) != 1563) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_emergency_device_id() and 0xFFFF) != 29706) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_emergency_device_id() and 0xFFFF) != 34178) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_emergency_finalize() and 0xFFFF) != 35327) {
@@ -11898,7 +11898,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
-         * The id of the emergency key's share (docs/SPEC.md 6.13): 4.
+         * The id of the emergency key's share (docs/SPEC.md 6.18): 4.
          */ fun `emergencyDeviceId`(): kotlin.UByte {
             return FfiConverterUByte.lift(
     uniffiRustCall() { _status ->

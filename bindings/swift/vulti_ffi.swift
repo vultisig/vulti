@@ -8445,7 +8445,7 @@ public func deviceEntry(seen: DeviceSeen) -> Entry  {
 })
 }
 /**
- * The id of the emergency key's share (docs/SPEC.md 6.13): 4.
+ * The id of the emergency key's share (docs/SPEC.md 6.18): 4.
  */
 public func emergencyDeviceId() -> UInt8  {
     return try!  FfiConverterUInt8.lift(try! rustCall() {
@@ -9077,7 +9077,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_device_entry() != 1563) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_emergency_device_id() != 29706) {
+    if (uniffi_vulti_ffi_checksum_func_emergency_device_id() != 34178) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_emergency_finalize() != 35327) {
