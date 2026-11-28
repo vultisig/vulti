@@ -1,6 +1,7 @@
 // An unlocked device's vault. Every log operation (local edits, a peer's
 // delta, the summaries and deltas the link sends) goes through this actor,
 // so they never interleave and "did my log change?" is well defined.
+import CryptoKit
 import Foundation
 
 /// Mac: where an unlocked vault's packages for other accounts go.
@@ -20,8 +21,8 @@ actor VaultSession {
     /// New contents, or a blob arrived (UI refresh, quick-store rebuild).
     private var onContents: (@Sendable (VaultContents, Set<String>) -> Void)?
     /// The log's summary changed because of a local operation or a
-    /// reconcile (the link sends `changed`).
-    private var onLogChanged: (@Sendable () -> Void)?
+    /// reconcile (each open link sends `changed`). By link.
+    private var onLogChanged: [UUID: @Sendable () -> Void] = [:]
 
     private init(stored: StoredVault, unlocked: UnlockedVault, store: VaultStore?, contents: VaultContents,
                  reconciled: Bool) {
@@ -67,7 +68,12 @@ actor VaultSession {
     }
 
     func setOnContents(_ f: (@Sendable (VaultContents, Set<String>) -> Void)?) { onContents = f }
-    func setOnLogChanged(_ f: (@Sendable () -> Void)?) { onLogChanged = f }
+    /// A link's `changed` hook; nil removes it. Several links may be open
+    /// at once (an unlock, and automatic links with the vault's other
+    /// devices).
+    func setOnLogChanged(_ id: UUID, _ f: (@Sendable () -> Void)?) { onLogChanged[id] = f }
+
+    private func logChanged() { onLogChanged.values.forEach { $0() } }
 
     // MARK: local operations
 
@@ -153,6 +159,23 @@ actor VaultSession {
             }
             return try VaultOps.save(try ShareOps.record(state), unlocked, stored, store: store)
         }
+    }
+
+    /// A locked device's inbox, delivered by automatic sync
+    /// (docs/APP-PROTOCOL.md "A locked device of the vault"): items marked
+    /// with this vault join the log, then one reconcile, as when the inbox
+    /// is merged at an unlock. Others are ignored. Returns how many.
+    @discardableResult func takeInInbox(_ items: [Data]) throws -> Int {
+        let prefix = Data(SHA256.hash(data: try stored.vault.toBytes()).prefix(8))
+        let saves = items.filter { $0.count > prefix.count && $0.prefix(prefix.count) == prefix }
+            .map { Data($0.dropFirst(prefix.count)) }
+            .filter { $0.count <= ShareOps.maxSave }
+        guard !saves.isEmpty else { return 0 }
+        try mutate { unlocked, stored, store in
+            saves.forEach { stored.log.add(sealed: $0) }
+            return try VaultOps.reconcile(unlocked, stored, store: store)
+        }
+        return saves.count
     }
 
     /// The sealed package for `member` from what this vault holds now.
@@ -320,7 +343,7 @@ actor VaultSession {
         reconciled = true
         let changed = try stored.log.summary() != before
         publish()
-        if changed { onLogChanged?() }
+        if changed { logChanged() }
         return contents
     }
 
@@ -330,17 +353,24 @@ actor VaultSession {
 
     func delta(for theirSummary: Data) throws -> Data { try stored.log.deltaFor(theirSummary: theirSummary) }
 
-    /// A peer's delta: apply, reconcile, save, refresh. Reports a log change
-    /// only when the reconcile itself changed the log (the applied records
-    /// came from the peer, who already has them).
-    @discardableResult func receive(delta: Data) throws -> SyncResult {
+    /// A peer's delta: apply, reconcile, save, refresh. The link it came
+    /// on (`from`) hears of a log change only when the reconcile itself
+    /// changed the log (the applied records came from that peer, which
+    /// already has them); any other open link hears of every change, so a
+    /// device linked with both others passes records on.
+    @discardableResult func receive(delta: Data, from: UUID? = nil) throws -> SyncResult {
+        let start = try stored.log.summary()
         let result = try stored.log.apply(vault: stored.vault, delta: delta)
         let before = try stored.log.summary()
         contents = try VaultOps.reconcile(unlocked, stored, store: store)
         reconciled = true
-        let changed = try stored.log.summary() != before
+        let after = try stored.log.summary()
         publish()
-        if changed { onLogChanged?() }
+        if after != before {
+            logChanged()
+        } else if after != start {
+            onLogChanged.filter { $0.key != from }.values.forEach { $0() }
+        }
         return result
     }
 }

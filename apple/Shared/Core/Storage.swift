@@ -382,6 +382,15 @@ final class VaultStore: @unchecked Sendable {
             try sealed.write(to: url(v.slot), options: .atomic)
             levelLocked()
         }
+        noteMain(v)
+    }
+
+    /// The main vault's roster, kept beside its files for automatic sync
+    /// while locked (docs/APP-PROTOCOL.md "Opening an automatic session"):
+    /// written whenever the main vault is saved or becomes the main vault.
+    func noteMain(_ v: StoredVault) {
+        guard !v.isDecoy, isMain(v.vault) else { return }
+        do { try main.saveRoster(device: v.deviceId, roster: v.roster) } catch { Log.net("storage: roster: \(error)") }
     }
 
     /// The log changed. The slot is one blob, so this writes all of it.
@@ -476,12 +485,21 @@ final class VaultStore: @unchecked Sendable {
     func setMain(_ vault: Vault) throws {
         guard !isMain(vault) else { return }
         try? FileManager.default.removeItem(at: main.quickURL)
+        // The roster and packages were the previous main vault's.
+        main.clearSyncFiles()
         try main.publish(vault)
+    }
+
+    /// `setMain`, and the roster beside it.
+    func setMain(_ v: StoredVault) throws {
+        try setMain(v.vault)
+        noteMain(v)
     }
 
     func clearMain() {
         try? FileManager.default.removeItem(at: main.quickURL)
         try? FileManager.default.removeItem(at: main.vaultURL)
+        main.clearSyncFiles()
     }
 
     // MARK: vaults stored before slots existed

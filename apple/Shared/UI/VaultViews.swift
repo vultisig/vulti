@@ -815,6 +815,8 @@ struct SettingsView: View {
                     Text("5 minutes").tag(5)
                     Text("15 minutes").tag(15)
                 }
+                // On this device only, not in the vault.
+                Toggle("Remind me about unsynced passwords", isOn: $model.remindUnsynced)
                 Section("AutoFill") {
                     HStack {
                         Label {

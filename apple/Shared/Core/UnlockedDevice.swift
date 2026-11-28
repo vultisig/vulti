@@ -24,7 +24,12 @@ final class UnlockedDevice: @unchecked Sendable {
     let grant: SessionGrant
     private let lock = NSLock()
     private var _state: State
-    private var link: Link?
+    /// Open links by the other device's id: the unlock's, and automatic
+    /// links with the vault's other unlocked devices.
+    private var links: [UInt8: Link] = [:]
+    /// Called after every change of contents (automatic sync sessions send
+    /// new packages from here).
+    private var watchers: [UUID: @Sendable (VaultContents) -> Void] = [:]
     private var onState: (@Sendable (State) -> Void)?
     private var rebuilding = false
     private var rebuildAgain = false
@@ -67,20 +72,8 @@ final class UnlockedDevice: @unchecked Sendable {
         await session.setOnContents { [weak device] c, missing in device?.contentsChanged(c, missing) }
         if let outcome {
             store?.saveName(outcome.peerName, for: outcome.peerId, in: stored)
-            let link = Link(channel: outcome.channel, session: session, peerId: outcome.peerId,
-                            peerName: outcome.peerName, timing: linkTiming)
-            device.lock.withLock {
-                device.link = link
-                device._state.linkedTo = outcome.peerName
-            }
-            link.start(synced: { [weak device] at in
-                device?.update { $0.lastSync = at }
-                device?.noteSynced(at)
-            },
-                       end: { [weak device] why in
-                device?.update { $0.linkedTo = nil; $0.linkEnd = why }
-                Task.detached { try? await session.reconcileIfNeeded() }
-            })
+            device.attachLink(channel: outcome.channel, peerId: outcome.peerId, peerName: outcome.peerName,
+                              timing: linkTiming, emit: false)
         }
         device.emit()
         // With a link, the first rebuild follows the first reconcile.
@@ -108,8 +101,59 @@ final class UnlockedDevice: @unchecked Sendable {
         if q != nil { scheduleRebuild() } else { PasskeyList.clear() }
     }
 
-    /// The open link (tests).
-    var currentLink: Link? { lock.withLock { link } }
+    /// The open link (tests): the first by device id.
+    var currentLink: Link? { lock.withLock { links.sorted { $0.key < $1.key }.first?.value } }
+
+    /// A link with device `id` is open.
+    func isLinked(to id: UInt8) -> Bool { lock.withLock { links[id]?.isOpen == true } }
+
+    /// Opens a link on `channel` (an unlock, or an automatic sync with an
+    /// unlocked device of the same vault): summary, delta, `changed`,
+    /// blobs, pings, `bye`.
+    func attachLink(channel: SecureChannel, peerId: UInt8, peerName: String, timing: Link.Timing = Link.Timing(),
+                    emit doEmit: Bool = true) {
+        let link = Link(channel: channel, session: session, peerId: peerId, peerName: peerName, timing: timing)
+        let old: Link? = lock.withLock {
+            if locked { return nil }
+            let old = links[peerId]
+            links[peerId] = link
+            _state.linkedTo = Self.linkNames(links)
+            return old
+        }
+        guard !lock.withLock({ locked }) else { channel.close(); return }
+        old?.close()
+        let session = self.session
+        link.start(synced: { [weak self] at in
+            self?.update { $0.lastSync = at }
+            self?.noteSynced(at)
+        }, end: { [weak self, weak link] why in
+            guard let self else { return }
+            self.lock.withLock {
+                if let link, self.links[peerId] === link { self.links[peerId] = nil }
+                self._state.linkedTo = Self.linkNames(self.links)
+                self._state.linkEnd = why
+            }
+            self.emit()
+            Task.detached { try? await session.reconcileIfNeeded() }
+        })
+        if doEmit { emit() }
+    }
+
+    private static func linkNames(_ links: [UInt8: Link]) -> String? {
+        let names = links.sorted { $0.key < $1.key }.map(\.value.peerName)
+        return names.isEmpty ? nil : names.joined(separator: ", ")
+    }
+
+    /// Calls `f` after every change of contents until `unwatch`.
+    func watch(_ f: @escaping @Sendable (VaultContents) -> Void) -> UUID {
+        let id = UUID()
+        lock.withLock { watchers[id] = f }
+        return id
+    }
+
+    func unwatch(_ id: UUID) { _ = lock.withLock { watchers.removeValue(forKey: id) } }
+
+    var isLocked: Bool { lock.withLock { locked } }
 
     // MARK: edits
 
@@ -130,12 +174,13 @@ final class UnlockedDevice: @unchecked Sendable {
 
     /// Lock: `bye` to the linked device, forget the session's user check.
     func lock(sendBye: Bool = true) {
-        let l: Link? = lock.withLock {
+        let all: [Link] = lock.withLock {
             locked = true
             onState = nil
-            return link
+            watchers = [:]
+            return Array(links.values)
         }
-        if sendBye { l?.close() }
+        if sendBye { all.forEach { $0.close() } }
         grant.invalidate()
     }
 
@@ -152,6 +197,7 @@ final class UnlockedDevice: @unchecked Sendable {
         emit()
         if entriesChanged { scheduleRebuild() }
         keepDecoy()
+        lock.withLock { Array(watchers.values) }.forEach { $0(c) }
     }
 
     /// After every change: the decoy vault follows. The session runs these
@@ -174,7 +220,12 @@ final class UnlockedDevice: @unchecked Sendable {
     /// change the link syncs, and must not keep it busy.
     private func noteSynced(_ at: Date) {
         guard let own else { return }
-        let (me, name) = own
+        noteSynced(device: own.0, name: own.1, at: at)
+    }
+
+    /// The record of when device `me` last synced (`noteSynced`): this
+    /// device after a delta, or a locked device that took a device package.
+    func noteSynced(device me: UInt8, name: String, at: Date) {
         let now = UInt64(at.timeIntervalSince1970)
         let old = lock.withLock { _state.contents.devices.first { $0.id == me } }
         if let old, old.name == name, now < old.syncedAt + 300 { return }
@@ -189,6 +240,13 @@ final class UnlockedDevice: @unchecked Sendable {
     @discardableResult func addMember(_ m: SharedMember) async throws -> SharedMember { try await session.addMember(m) }
     func removeMember(_ id: String) async throws { try await session.removeMember(id) }
     func takeIn(_ saves: [Data]) async throws { try await session.takeIn(saves) }
+    /// A locked device's inbox (automatic sync).
+    @discardableResult func takeInInbox(_ items: [Data]) async throws -> Int { try await session.takeInInbox(items) }
+    /// A device's name as this vault knows it.
+    func name(of id: UInt8) -> String {
+        lock.withLock { _state.contents.devices.first { $0.id == id }?.name }
+            ?? session.stored.names[id] ?? DeviceNames.fallback(id)
+    }
     /// Mac: the shared inbox, when the app comes to the front.
     @discardableResult func takeInFolder() async throws -> Int { try await session.takeInFolder() }
     /// Mac, the app came to the front: the inbox, and each Mac member's `.seen`.

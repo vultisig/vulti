@@ -12,8 +12,11 @@ import CryptoKit
 import Foundation
 import Network
 
+// Line-buffered, so a crash shows the last check.
+setvbuf(stdout, nil, _IOLBF, 0)
 // No provider extension here: leave the system's passkey list alone.
 PasskeyList.enabled = false
+UnsyncedReminder.enabled = false
 
 func check(_ ok: Bool, _ what: String) {
     print(ok ? "ok   " : "FAIL ", what)
@@ -42,14 +45,6 @@ if CommandLine.arguments.contains("--probe") {
     exit(found.isEmpty ? 1 : 0)
 }
 
-final class Box<T>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var _value: T?
-    var value: T? {
-        get { lock.withLock { _value } }
-        set { lock.withLock { _value = newValue } }
-    }
-}
 
 /// Every join picture a device was given, in order.
 final class Joins: @unchecked Sendable {
@@ -102,7 +97,7 @@ final class Device: @unchecked Sendable {
         self.name = name
         dir = tmp.appendingPathComponent(name)
         store = VaultStore(dir: dir, secrets: MemorySecrets())
-        quick = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: key, auth: auth)
+        quick = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: key, auth: auth, container: store.main)
     }
     /// What the app does after a user check: the slot for a typed name.
     func slot(_ vault: String) throws -> VaultSlot { try store.slot(name: vault, key: key.provider(AuthGrant(context: nil))) }
@@ -1360,6 +1355,9 @@ check(try Wire.bodyLength(Data([0x00, 0x10, 0x00, 0x00])) == 1 << 20, "a 1 MiB f
 
 // Sharing with other people's phones and other Mac accounts (ShareTest.swift).
 try await ShareTest.run()
+
+// Automatic sync on the local network (AutoSyncTest.swift).
+try await AutoSyncTest.run()
 
 // Last, because the Android device is "lost" in it.
 print("-- add device: a new phone takes the lost phone's place")

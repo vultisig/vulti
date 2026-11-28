@@ -169,7 +169,17 @@ final class AppModel: ObservableObject {
     /// Bumped whenever a flow starts or stops; late results of an older
     /// flow are dropped.
     var flow = 0
-    var server: HostServer?
+    var server: HostServer? {
+        // A QR session on screen comes first (docs/APP-PROTOCOL.md "Who
+        // advertises, who connects").
+        didSet { autoSync.qrShowing = server != nil }
+    }
+    /// Automatic sync (AutoSyncModel.swift).
+    let autoSync = AutoSyncState()
+    /// Locked owner device: when it last synced automatically ("Synced <time>").
+    @Published var lockedSync: Date?
+    /// Member: when its shared logins were last brought up to date ("Updated <time>").
+    @Published var memberUpdated: Date?
     /// The unlock host keeps listening (and advertising) while its link is
     /// open, so a second scanner gets "unknown session".
     private var linkServer: HostServer?
@@ -214,12 +224,35 @@ final class AppModel: ObservableObject {
         self.quickKey = quickKey
         if let quickKey {
             quick = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: quickKey, auth: auth,
-                              throttle: GetThrottle(secrets: store.quickSecrets))
+                              throttle: GetThrottle(secrets: store.quickSecrets), container: store.main)
         }
         keyStorage = idKind == .software || quickKey?.storage != .secureEnclave ? .software : .secureEnclave
         self.hasMain = hasMain
         setUpSharing()
         screen = resting
+        memberUpdated = store.member.lastUpdated()
+        startAutoSync()
+        remindAboutInbox()
+    }
+
+    /// The daily reminder follows the inbox; a save made only in AutoFill
+    /// gets its permission question here.
+    func remindAboutInbox() {
+        let main = store.main
+        Task.detached {
+            UnsyncedReminder.askOnce(main)
+            UnsyncedReminder.reschedule(main)
+        }
+    }
+
+    /// Settings: "Remind me about unsynced passwords" (this device only).
+    var remindUnsynced: Bool {
+        get { UnsyncedReminder.isOn(store.main) }
+        set {
+            objectWillChange.send()
+            UnsyncedReminder.setOn(newValue, main: store.main)
+            if newValue { remindAboutInbox() }
+        }
     }
 
     /// One user check, then what `name` opens here: the vault with that
@@ -348,8 +381,9 @@ final class AppModel: ObservableObject {
 
     /// The first vault set up on a device becomes its main vault.
     private func adoptFirstVault(_ v: StoredVault) {
-        if !store.hasMain { try? store.setMain(v.vault) }
+        if !store.hasMain { try? store.setMain(v) }
         hasMain = store.hasMain
+        startAutoSync()
     }
 
     /// Scan (the Mac with its camera).
@@ -530,8 +564,14 @@ final class AppModel: ObservableObject {
         // Only the main vault feeds the quick store, and takes the saves
         // made while locked.
         // A device has one real vault, and it is the one Get and Add use.
-        if !stored.isDecoy, !store.isMain(stored.vault) { try? store.setMain(stored.vault) }
+        if !stored.isDecoy, !store.isMain(stored.vault) { try? store.setMain(stored) }
         let isMain = store.isMain(stored.vault)
+        if isMain {
+            // Its roster beside it for automatic sync; a device package
+            // waiting is older than what this unlock gives.
+            store.noteMain(stored)
+            store.main.dropDevicePackage()
+        }
         hasMain = store.hasMain
         // Every unlock, real or decoy, leaves the same trace in the files.
         await Task.detached { store.level() }.value
@@ -540,6 +580,7 @@ final class AppModel: ObservableObject {
             await Task.detached {
                 do { try store.main.importProposals(into: stored, store: store) } catch { Log.net("inbox: \(error)") }
             }.value
+            remindAboutInbox()
         }
         let d = try await UnlockedDevice.start(stored: stored, unlocked: unlocked, store: store, outcome: outcome,
                                                quick: quick, grant: grant, ownName: platform.deviceName, sharing: shareContext,
@@ -568,6 +609,7 @@ final class AppModel: ObservableObject {
         if let t = pendingExchange { fetchExchange(t) }
         if let t = pendingCode { pendingCode = nil; codeDraft = CodeDraft(totp: t) }
         refreshShareAccounts()
+        unlockedForAutoSync(d, stored)
     }
 
     private func refresh() {
@@ -582,6 +624,7 @@ final class AppModel: ObservableObject {
     /// Lock: forget the vault key, `bye` to the linked device.
     func lock() {
         stopFlow()
+        lockedForAutoSync()
         device?.lock()
         device = nil
         stored = nil
@@ -626,6 +669,7 @@ final class AppModel: ObservableObject {
     /// (the network does not run in the background).
     func backgrounded() {
         if device != nil { lock() }
+        stopAutoSync()
         switch screen {
         case .scanning, .hosting, .approve, .working, .setupQR, .showQR, .failed, .finished, .vaultName, .noSuchVault,
              .sharing, .shareAsk: done()
