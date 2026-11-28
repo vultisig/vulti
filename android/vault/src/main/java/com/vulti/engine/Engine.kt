@@ -1179,7 +1179,7 @@ class Engine(
                     SharedMember(newEntryId(), name, "phone", key, peer, 0u, nowSeconds().toULong()).also { session.addMember(it) }
                 }
                 known != null && known.identity.contentEquals(peer) && known.key.contentEquals(key) -> {
-                    session.takeIn(savesOf(hello))
+                    session.takeIn(savesOf(hello), from = known.name)
                     known
                 }
                 else -> {
@@ -1334,7 +1334,9 @@ class Engine(
             if (!at.isDecoy) vaults.importInbox(slot, log)
             // With its decoy slot the session is the real vault's and keeps the decoy up to date;
             // without one it is the decoy vault's, which manages nothing.
-            val session = VaultSession(vault, log, unlocked, slot, vaults.blobs, at.decoy)
+            val session = VaultSession(vault, log, unlocked, slot, vaults.blobs, at.decoy, activity = vaults)
+            // The activity list: who this unlock was with; written at the first reconcile, with what the box holds.
+            session.note("unlock", peerName)
             val link = Link(ch, events, peerName, session, config.pingMs, config.deadMs, onEnd)
             return Outcome.Unlocked(session, link)
         }

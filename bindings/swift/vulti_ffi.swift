@@ -630,6 +630,193 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 
 
 /**
+ * This device's locked events (docs/SPEC.md "Activity"): one file of a
+ * fixed size beside the main vault's files, sealed to the main vault's
+ * public key, so recording needs no key and no approval and only an
+ * unlocked vault reads it. Persist `to_bytes()` after `record` and after
+ * `set_activity_decoy` returns true; nothing else changes it.
+ */
+public protocol ActivityBoxProtocol: AnyObject, Sendable {
+    
+    /**
+     * Records a locked event for the main vault `vault`: `kind` as in
+     * `ActivityEvent`, `site` what was looked up or saved, `name` as in
+     * `ActivityEvent` (usually empty), `found` what a Get or AutoFill
+     * returned (as `FoundLogin`s; `site` of each is its site). The oldest
+     * cell is pushed out.
+     */
+    func record(vault: Vault, kind: String, site: String, name: String, found: [FoundLogin], now: UInt64) throws 
+    
+    /**
+     * Always `activity_box_size()` bytes.
+     */
+    func toBytes()  -> Data
+    
+}
+/**
+ * This device's locked events (docs/SPEC.md "Activity"): one file of a
+ * fixed size beside the main vault's files, sealed to the main vault's
+ * public key, so recording needs no key and no approval and only an
+ * unlocked vault reads it. Persist `to_bytes()` after `record` and after
+ * `set_activity_decoy` returns true; nothing else changes it.
+ */
+open class ActivityBox: ActivityBoxProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_vulti_ffi_fn_clone_activitybox(self.handle, $0) }
+    }
+    /**
+     * A box of filler only, the size of any box.
+     */
+public convenience init() {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_constructor_activitybox_new(uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_vulti_ffi_fn_free_activitybox(handle, $0) }
+    }
+
+    
+public static func fromBytes(bytes: Data)throws  -> ActivityBox  {
+    return try  FfiConverterTypeActivityBox_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_constructor_activitybox_from_bytes(
+        FfiConverterData.lower(bytes),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+    /**
+     * Records a locked event for the main vault `vault`: `kind` as in
+     * `ActivityEvent`, `site` what was looked up or saved, `name` as in
+     * `ActivityEvent` (usually empty), `found` what a Get or AutoFill
+     * returned (as `FoundLogin`s; `site` of each is its site). The oldest
+     * cell is pushed out.
+     */
+open func record(vault: Vault, kind: String, site: String, name: String, found: [FoundLogin], now: UInt64)throws   {try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_activitybox_record(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeVault_lower(vault),
+        FfiConverterString.lower(kind),
+        FfiConverterString.lower(site),
+        FfiConverterString.lower(name),
+        FfiConverterSequenceTypeFoundLogin.lower(found),
+        FfiConverterUInt64.lower(now),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Always `activity_box_size()` bytes.
+     */
+open func toBytes() -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_activitybox_to_bytes(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeActivityBox: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = ActivityBox
+
+    public static func lift(_ handle: UInt64) throws -> ActivityBox {
+        return ActivityBox(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: ActivityBox) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ActivityBox {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: ActivityBox, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeActivityBox_lift(_ handle: UInt64) throws -> ActivityBox {
+    return try FfiConverterTypeActivityBox.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeActivityBox_lower(_ value: ActivityBox) -> UInt64 {
+    return FfiConverterTypeActivityBox.lower(value)
+}
+
+
+
+
+
+
+/**
  * Implemented by the app on top of the Secure Enclave (Apple) or the
  * hardware Keystore (Android).
  *
@@ -2517,10 +2704,28 @@ public func FfiConverterTypeSetupSession_lift(_ handle: UInt64) throws -> SetupS
 public protocol UnlockedVaultProtocol: AnyObject, Sendable {
     
     /**
+     * Adds `events` to this device's activity record in `log` (`device`:
+     * this device's id; an event with device 0 gets it). Writes only when
+     * something is new; returns true then. Reconcile and persist the log
+     * afterwards, as after any save.
+     */
+    func addActivity(vault: Vault, log: VaultLog, device: UInt8, events: [ActivityEvent], now: UInt64) throws  -> Bool
+    
+    /**
      * Create this vault's decoy vault. Do it once per vault, then save
      * `decoy_entry` with its bytes so every device gets the same one.
      */
     func createDecoy(share: KeyShare) throws  -> Vault
+    
+    /**
+     * Real vault only, after `mirror`: the decoy vault's activity (its own
+     * events, and copies of the real events it may show, in as many
+     * records of the same size as this vault has), and the events that
+     * happened inside the decoy into this device's record, marked
+     * `in_decoy`. Save each log the result says changed (the real one
+     * through a reconcile).
+     */
+    func keepDecoyActivity(vault: Vault, log: VaultLog, decoy: Vault, decoyLog: VaultLog, device: UInt8, wanted: [Entry], now: UInt64) throws  -> DecoyActivity
     
     /**
      * Call on the DECOY vault's session (from `open_decoy`), with the decoy
@@ -2533,6 +2738,13 @@ public protocol UnlockedVaultProtocol: AnyObject, Sendable {
      * persist it then.
      */
     func mirror(vault: Vault, log: VaultLog, wanted: [Entry], now: UInt64) throws  -> Bool
+    
+    /**
+     * The locked events in this device's box that this vault can read
+     * (the real vault reads its own, the decoy vault those it may show).
+     * Pass them to `add_activity` at every unlock; the box is not changed.
+     */
+    func openActivityBox(activityBox: ActivityBox, device: UInt8)  -> [ActivityEvent]
     
     /**
      * An unlocked session of this vault's decoy vault, with no second
@@ -2563,6 +2775,13 @@ public protocol UnlockedVaultProtocol: AnyObject, Sendable {
      * and delete made while unlocked, then `VaultLog.add` it and reconcile.
      */
     func sealEntry(vault: Vault, entry: Entry) throws  -> Data
+    
+    /**
+     * Real vault only, when it keeps its decoy up to date: tells the box
+     * the decoy vault's key and which logins it shows (`wanted`, as for
+     * `mirror`). Returns true if the box changed; save it then.
+     */
+    func setActivityDecoy(activityBox: ActivityBox, decoy: Vault, wanted: [Entry]) throws  -> Bool
     
 }
 /**
@@ -2623,6 +2842,26 @@ open class UnlockedVault: UnlockedVaultProtocol, @unchecked Sendable {
 
     
     /**
+     * Adds `events` to this device's activity record in `log` (`device`:
+     * this device's id; an event with device 0 gets it). Writes only when
+     * something is new; returns true then. Reconcile and persist the log
+     * afterwards, as after any save.
+     */
+open func addActivity(vault: Vault, log: VaultLog, device: UInt8, events: [ActivityEvent], now: UInt64)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_unlockedvault_add_activity(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeVault_lower(vault),
+        FfiConverterTypeVaultLog_lower(log),
+        FfiConverterUInt8.lower(device),
+        FfiConverterSequenceTypeActivityEvent.lower(events),
+        FfiConverterUInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Create this vault's decoy vault. Do it once per vault, then save
      * `decoy_entry` with its bytes so every device gets the same one.
      */
@@ -2632,6 +2871,30 @@ open func createDecoy(share: KeyShare)throws  -> Vault  {
     uniffi_vulti_ffi_fn_method_unlockedvault_create_decoy(
             self.uniffiCloneHandle(),
         FfiConverterTypeKeyShare_lower(share),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Real vault only, after `mirror`: the decoy vault's activity (its own
+     * events, and copies of the real events it may show, in as many
+     * records of the same size as this vault has), and the events that
+     * happened inside the decoy into this device's record, marked
+     * `in_decoy`. Save each log the result says changed (the real one
+     * through a reconcile).
+     */
+open func keepDecoyActivity(vault: Vault, log: VaultLog, decoy: Vault, decoyLog: VaultLog, device: UInt8, wanted: [Entry], now: UInt64)throws  -> DecoyActivity  {
+    return try  FfiConverterTypeDecoyActivity_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_unlockedvault_keep_decoy_activity(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeVault_lower(vault),
+        FfiConverterTypeVaultLog_lower(log),
+        FfiConverterTypeVault_lower(decoy),
+        FfiConverterTypeVaultLog_lower(decoyLog),
+        FfiConverterUInt8.lower(device),
+        FfiConverterSequenceTypeEntry.lower(wanted),
+        FfiConverterUInt64.lower(now),uniffiCallStatus
     )
 })
 }
@@ -2655,6 +2918,22 @@ open func mirror(vault: Vault, log: VaultLog, wanted: [Entry], now: UInt64)throw
         FfiConverterTypeVaultLog_lower(log),
         FfiConverterSequenceTypeEntry.lower(wanted),
         FfiConverterUInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The locked events in this device's box that this vault can read
+     * (the real vault reads its own, the decoy vault those it may show).
+     * Pass them to `add_activity` at every unlock; the box is not changed.
+     */
+open func openActivityBox(activityBox: ActivityBox, device: UInt8) -> [ActivityEvent]  {
+    return try!  FfiConverterSequenceTypeActivityEvent.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_unlockedvault_open_activity_box(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeActivityBox_lower(activityBox),
+        FfiConverterUInt8.lower(device),uniffiCallStatus
     )
 })
 }
@@ -2731,6 +3010,23 @@ open func sealEntry(vault: Vault, entry: Entry)throws  -> Data  {
             self.uniffiCloneHandle(),
         FfiConverterTypeVault_lower(vault),
         FfiConverterTypeEntry_lower(entry),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Real vault only, when it keeps its decoy up to date: tells the box
+     * the decoy vault's key and which logins it shows (`wanted`, as for
+     * `mirror`). Returns true if the box changed; save it then.
+     */
+open func setActivityDecoy(activityBox: ActivityBox, decoy: Vault, wanted: [Entry])throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_unlockedvault_set_activity_decoy(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeActivityBox_lower(activityBox),
+        FfiConverterTypeVault_lower(decoy),
+        FfiConverterSequenceTypeEntry.lower(wanted),uniffiCallStatus
     )
 })
 }
@@ -3435,6 +3731,117 @@ public func FfiConverterTypeVaultSlot_lift(_ handle: UInt64) throws -> VaultSlot
 
 
 
+/**
+ * One thing that happened, for the Activity list (`VaultContents.activity`).
+ * Show `activity_line(event)`, the time `at` and the device named by
+ * `device`.
+ */
+public struct ActivityEvent: Equatable, Hashable {
+    public var id: String
+    /**
+     * Unix seconds, from the clock of the device it happened on.
+     */
+    public var at: UInt64
+    /**
+     * The device it happened on (1 to 3); 0 until it is recorded.
+     */
+    public var device: UInt8
+    /**
+     * "unlock", "get", "get_none", "get_refused", "fill", "add", "edit",
+     * "device_added", "shared", "unshared", "saves_taken", "decoy",
+     * "renamed"; a newer app may add others.
+     */
+    public var kind: String
+    public var site: String
+    public var name: String
+    public var count: UInt32
+    /**
+     * Only in the real vault: this happened inside its decoy vault.
+     */
+    public var inDecoy: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, 
+        /**
+         * Unix seconds, from the clock of the device it happened on.
+         */at: UInt64, 
+        /**
+         * The device it happened on (1 to 3); 0 until it is recorded.
+         */device: UInt8, 
+        /**
+         * "unlock", "get", "get_none", "get_refused", "fill", "add", "edit",
+         * "device_added", "shared", "unshared", "saves_taken", "decoy",
+         * "renamed"; a newer app may add others.
+         */kind: String, site: String, name: String, count: UInt32, 
+        /**
+         * Only in the real vault: this happened inside its decoy vault.
+         */inDecoy: Bool) {
+        self.id = id
+        self.at = at
+        self.device = device
+        self.kind = kind
+        self.site = site
+        self.name = name
+        self.count = count
+        self.inDecoy = inDecoy
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ActivityEvent: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeActivityEvent: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ActivityEvent {
+        return
+            try ActivityEvent(
+                id: FfiConverterString.read(from: &buf), 
+                at: FfiConverterUInt64.read(from: &buf), 
+                device: FfiConverterUInt8.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf), 
+                site: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                count: FfiConverterUInt32.read(from: &buf), 
+                inDecoy: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ActivityEvent, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterUInt64.write(value.at, into: &buf)
+        FfiConverterUInt8.write(value.device, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterString.write(value.site, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterUInt32.write(value.count, into: &buf)
+        FfiConverterBool.write(value.inDecoy, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeActivityEvent_lift(_ buf: RustBuffer) throws -> ActivityEvent {
+    return try FfiConverterTypeActivityEvent.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeActivityEvent_lower(_ value: ActivityEvent) -> RustBuffer {
+    return FfiConverterTypeActivityEvent.lower(value)
+}
+
+
 public struct Credential: Equatable, Hashable {
     public var username: String
     public var password: String
@@ -3508,6 +3915,75 @@ public func FfiConverterTypeCredential_lift(_ buf: RustBuffer) throws -> Credent
 #endif
 @Sendable public func FfiConverterTypeCredential_lower(_ value: Credential) -> RustBuffer {
     return FfiConverterTypeCredential.lower(value)
+}
+
+
+/**
+ * Result of `UnlockedVault.keep_decoy_activity`.
+ */
+public struct DecoyActivity: Equatable, Hashable {
+    /**
+     * The decoy vault's log changed: save the decoy slot.
+     */
+    public var decoyChanged: Bool
+    /**
+     * This vault's log changed: reconcile and save.
+     */
+    public var realChanged: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The decoy vault's log changed: save the decoy slot.
+         */decoyChanged: Bool, 
+        /**
+         * This vault's log changed: reconcile and save.
+         */realChanged: Bool) {
+        self.decoyChanged = decoyChanged
+        self.realChanged = realChanged
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DecoyActivity: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDecoyActivity: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DecoyActivity {
+        return
+            try DecoyActivity(
+                decoyChanged: FfiConverterBool.read(from: &buf), 
+                realChanged: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DecoyActivity, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.decoyChanged, into: &buf)
+        FfiConverterBool.write(value.realChanged, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDecoyActivity_lift(_ buf: RustBuffer) throws -> DecoyActivity {
+    return try FfiConverterTypeDecoyActivity.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeDecoyActivity_lower(_ value: DecoyActivity) -> RustBuffer {
+    return FfiConverterTypeDecoyActivity.lower(value)
 }
 
 
@@ -5243,6 +5719,11 @@ public struct VaultContents: Equatable, Hashable {
      */
     public var shared: SharedState?
     /**
+     * What happened with this vault on every device, newest first, at most
+     * `activity_max_shown()` events (`ActivityEvent`).
+     */
+    public var activity: [ActivityEvent]
+    /**
      * Blob ids of the files of live entries: what this device should hold.
      * Ask a linked device for the ones that are missing.
      */
@@ -5281,6 +5762,10 @@ public struct VaultContents: Equatable, Hashable {
          * shared for the first time.
          */shared: SharedState? = nil, 
         /**
+         * What happened with this vault on every device, newest first, at most
+         * `activity_max_shown()` events (`ActivityEvent`).
+         */activity: [ActivityEvent] = [], 
+        /**
          * Blob ids of the files of live entries: what this device should hold.
          * Ask a linked device for the ones that are missing.
          */blobs: [String] = [], 
@@ -5295,6 +5780,7 @@ public struct VaultContents: Equatable, Hashable {
         self.decoy = decoy
         self.devices = devices
         self.shared = shared
+        self.activity = activity
         self.blobs = blobs
         self.goneBlobs = goneBlobs
     }
@@ -5322,6 +5808,7 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
                 decoy: FfiConverterOptionTypeDecoyState.read(from: &buf), 
                 devices: FfiConverterSequenceTypeDeviceSeen.read(from: &buf), 
                 shared: FfiConverterOptionTypeSharedState.read(from: &buf), 
+                activity: FfiConverterSequenceTypeActivityEvent.read(from: &buf), 
                 blobs: FfiConverterSequenceString.read(from: &buf), 
                 goneBlobs: FfiConverterSequenceString.read(from: &buf)
         )
@@ -5335,6 +5822,7 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
         FfiConverterOptionTypeDecoyState.write(value.decoy, into: &buf)
         FfiConverterSequenceTypeDeviceSeen.write(value.devices, into: &buf)
         FfiConverterOptionTypeSharedState.write(value.shared, into: &buf)
+        FfiConverterSequenceTypeActivityEvent.write(value.activity, into: &buf)
         FfiConverterSequenceString.write(value.blobs, into: &buf)
         FfiConverterSequenceString.write(value.goneBlobs, into: &buf)
     }
@@ -5967,6 +6455,31 @@ fileprivate struct FfiConverterSequenceData: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeActivityEvent: FfiConverterRustBuffer {
+    typealias SwiftType = [ActivityEvent]
+
+    public static func write(_ value: [ActivityEvent], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeActivityEvent.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ActivityEvent] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ActivityEvent]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeActivityEvent.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeCredential: FfiConverterRustBuffer {
     typealias SwiftType = [Credential]
 
@@ -6150,6 +6663,64 @@ public func acceptedEntryId(sealed: Data) -> String  {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_accepted_entry_id(
         FfiConverterData.lower(sealed),uniffiCallStatus
+    )
+})
+}
+/**
+ * How many locked events a box keeps.
+ */
+public func activityBoxCells() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_activity_box_cells(uniffiCallStatus
+    )
+})
+}
+/**
+ * The size of every activity box file.
+ */
+public func activityBoxSize() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_activity_box_size(uniffiCallStatus
+    )
+})
+}
+/**
+ * A new event (random id) for something that happened while unlocked;
+ * record it with `UnlockedVault.add_activity`.
+ */
+public func activityEvent(kind: String, site: String, name: String, count: UInt32, at: UInt64) -> ActivityEvent  {
+    return try!  FfiConverterTypeActivityEvent_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_activity_event(
+        FfiConverterString.lower(kind),
+        FfiConverterString.lower(site),
+        FfiConverterString.lower(name),
+        FfiConverterUInt32.lower(count),
+        FfiConverterUInt64.lower(at),uniffiCallStatus
+    )
+})
+}
+/**
+ * The row text, without time or device: "Get for westpac.com.au",
+ * "Unlocked with Test Phone", "In the decoy vault: ...".
+ */
+public func activityLine(event: ActivityEvent) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_activity_line(
+        FfiConverterTypeActivityEvent_lower(event),uniffiCallStatus
+    )
+})
+}
+/**
+ * The most events `VaultContents.activity` holds.
+ */
+public func activityMaxShown() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_activity_max_shown(uniffiCallStatus
     )
 })
 }
@@ -6541,6 +7112,21 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_accepted_entry_id() != 247) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_activity_box_cells() != 30625) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_activity_box_size() != 29347) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_activity_event() != 31829) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_activity_line() != 438) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_activity_max_shown() != 25087) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_create_vault_unlocked() != 35366) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6629,6 +7215,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_totp_from_secret() != 29866) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_activitybox_record() != 32472) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_activitybox_to_bytes() != 31577) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh() != 11916) {
@@ -6727,10 +7319,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_setupsession_share_for() != 23341) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_add_activity() != 18377) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy() != 12240) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_keep_decoy_activity() != 19853) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() != 35701) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_open_activity_box() != 52273) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_open_decoy() != 1299) {
@@ -6746,6 +7347,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_seal_entry() != 26686) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_set_activity_decoy() != 62863) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_vault_seal_entry() != 55521) {
@@ -6785,6 +7389,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_vaultslot_tag() != 42094) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_constructor_activitybox_from_bytes() != 6968) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_constructor_activitybox_new() != 28486) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_keyshare_from_bytes() != 62368) {

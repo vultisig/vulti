@@ -39,6 +39,12 @@ class VaultSession(
      */
     val decoySlot: Slot?,
     private val clock: () -> Long = ::nowSeconds,
+    /**
+     * Where the main vault's activity box is (SPEC.md 6.13): read at every
+     * reconcile when it changed; the real vault also tells it the decoy's key.
+     * Null: no activity is kept beyond what the log already holds.
+     */
+    private val activity: Vaults? = null,
 ) {
     interface Listener {
         /** New list contents (after every reconcile). Called on the thread that made the change. */
@@ -78,7 +84,9 @@ class VaultSession(
 
     /** Reconcile and, in the real vault, keep the decoy up to date. Call with [lock] held. */
     private fun reconcile(): VaultContents {
-        val c = unlocked.reconcile(vault, log, now())
+        // What is waiting goes in first, so one reconcile reads it with the rest.
+        keepActivity()
+        var c = unlocked.reconcile(vault, log, now())
         val d = decoySlot ?: return ownState(c)
         return keepDecoy(d, c)
     }
@@ -147,12 +155,85 @@ class VaultSession(
             val ids = state.ids.toSet()
             // The same devices and sync times as here: the decoy looks like any vault.
             val wanted = c.entries.filter { it.id in ids && it.file == null } + c.devices.map { deviceEntry(it) }
-            if (decoyKey!!.mirror(decoyVault!!, dlog, wanted, now())) d.saveLog(dlog.toBytes())
+            var decoyChanged = decoyKey!!.mirror(decoyVault!!, dlog, wanted, now())
+            // 4. Its activity: as many records as here, of the same size, with what it may show;
+            //    and what happened in it comes here. Only when something it is made from changed.
+            val shown = c.entries.filter { it.id in ids && it.file == null }
+            val what = (listOf(hex(state.vault)) + c.activity.map { it.id } +
+                shown.map { "${it.id} ${it.host} ${it.username} ${it.password}" }).joinToString("\n")
+            if (what != decoyActivityDone) {
+                val r = unlocked.keepDecoyActivity(vault, log, decoyVault!!, dlog, me, shown, now())
+                decoyChanged = decoyChanged || r.decoyChanged
+                // The box learns the decoy's key and logins, so the decoy sees the locked Gets
+                // it may see (main vault only; written only when that changes).
+                val a = activity
+                if (a != null && a.isMain(real.vault)) {
+                    (a.activityBox() ?: ActivityBox()).use { box -> if (unlocked.setActivityDecoy(box, decoyVault!!, shown)) a.saveActivity(box) }
+                }
+                decoyActivityDone = what
+                if (r.realChanged) c = unlocked.reconcile(vault, log, now())
+            }
+            if (decoyChanged) d.saveLog(dlog.toBytes())
         } catch (e: VultiException) {
         } catch (e: ProtocolException) {
         }
         return c
     }
+
+    // ------------------------------------------------------------- activity
+    // SPEC.md 6.13: this device's record of what happened, in the log so it
+    // syncs; what happened while locked comes from the activity box.
+
+    private val me: UByte get() = slot.state!!.deviceId.toUByte()
+    /** Events waiting for the next reconcile. Under [lock]. */
+    private val pendingActivity = ArrayList<ActivityEvent>()
+    /** The activity box as last read: it is opened again only when it changed. */
+    private var boxRead: ByteArray? = null
+    /** What the decoy's activity was last kept for ([keepDecoy] step 4). */
+    private var decoyActivityDone: String? = null
+
+    /** Something that happened while unlocked: into this device's activity record at the next reconcile. */
+    fun note(kind: String, name: String = "", count: Int = 0) {
+        synchronized(lock) { if (!isLocked) pendingActivity += activityEvent(kind, "", name, count.toUInt(), now()) }
+    }
+
+    /**
+     * Writes what is waiting. When the box changed since it was last read
+     * (at unlock, or a browser fill meanwhile), it is opened on [worker],
+     * away from the link and the lock: that is one key operation per cell.
+     * The box itself is never changed here, so a real and a decoy unlock
+     * leave it the same. True if the log changed. Call with [lock] held.
+     */
+    private fun keepActivity(): Boolean {
+        val bytes = activity?.activityBytes()
+        if (bytes != null && !bytes.contentEquals(boxRead)) {
+            boxRead = bytes
+            val id = me
+            worker.execute { readBox(bytes, id) }
+        }
+        if (pendingActivity.isEmpty()) return false
+        val events = ArrayList(pendingActivity)
+        pendingActivity.clear()
+        return try { unlocked.addActivity(vault, log, me, events, now()) } catch (e: VultiException) { false }
+    }
+
+    /** What the box holds that this vault can read, into the log (on [worker]). */
+    private fun readBox(bytes: ByteArray, id: UByte) {
+        val events = try {
+            ActivityBox.fromBytes(bytes).use { unlocked.openActivityBox(it, id) }
+        } catch (e: Exception) {
+            return // locked meanwhile, or not a box
+        }
+        if (events.isEmpty()) return
+        synchronized(lock) {
+            if (isLocked) return
+            pendingActivity += events
+        }
+        try { mutate {} } catch (e: LockedException) {} catch (e: VultiException) {} catch (e: ProtocolException) {}
+    }
+
+    /** Opens the activity box, one task at a time. Stopped at lock. */
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "vault-activity").apply { isDaemon = true } }
 
     /** The decoy vault already in the decoy slot, if it is this vault's (the Mac sent it at setup). */
     private fun heldDecoy(d: Slot): ByteArray? {
@@ -313,6 +394,7 @@ class VaultSession(
             val ids = if (on) (old.ids + e.id).distinct() else old.ids - e.id
             if (ids != old.ids) {
                 log.add(unlocked.sealEntry(vault, decoyEntry(old.copy(ids = ids, updatedAt = maxOf(now(), old.updatedAt + 1u)))))
+                pendingActivity += activityEvent("decoy", "", "", ids.size.toUInt(), now())
             }
         }
     }
@@ -374,10 +456,12 @@ class VaultSession(
     /** A new phone after Share: a member with the same identity is replaced. Members of every kind stay otherwise. */
     fun addMember(m: SharedMember): Boolean = mutate {
         saveShared { s -> s.copy(members = s.members.filter { m.identity.isEmpty() || !it.identity.contentEquals(m.identity) } + m) }
+        pendingActivity += activityEvent("shared", "", m.name, 0u, now())
     }
 
     /** Remove, in Settings, Sharing: a phone or a Mac account. */
     fun removeMember(id: String): Boolean = mutate {
+        sharedState().members.firstOrNull { it.id == id }?.let { pendingActivity += activityEvent("unshared", "", it.name, 0u, now()) }
         saveShared { s -> if (s.members.none { it.id == id }) null else s.copy(members = s.members.filter { it.id != id }) }
     }
 
@@ -388,12 +472,13 @@ class VaultSession(
      * one is a pending save. A save the log refuses, or one over
      * [MAX_SHARE_SAVE] bytes, is not taken.
      */
-    fun takeIn(saves: List<ByteArray>): Boolean {
+    fun takeIn(saves: List<ByteArray>, from: String = ""): Boolean {
         if (saves.isEmpty()) return false
         return mutate {
             val added = saves.take(MAX_SHARE_SAVES).filter { s ->
                 s.size <= MAX_SHARE_SAVE && try { log.add(s); true } catch (e: VultiException) { false }
             }
+            if (added.isNotEmpty()) pendingActivity += activityEvent("saves_taken", "", from, added.size.toUInt(), now())
             if (added.isNotEmpty()) saveShared { s ->
                 if (s.all) null else (s.ids + added.map { acceptedEntryId(it) }).distinct().let { ids -> if (ids == s.ids) null else s.copy(ids = ids) }
             }
@@ -478,6 +563,8 @@ class VaultSession(
         synchronized(lock) {
             if (isLocked) return
             isLocked = true
+            pendingActivity.clear()
+            worker.shutdown()
             unlocked.destroy()
             dropDecoy()
             slot.close()

@@ -283,6 +283,18 @@ impl UnlockedVault {
         Ok((entry, authenticated))
     }
 
+    /// Open something sealed to this vault's entry key under `aad` (the
+    /// activity box, `crate::activity`).
+    pub(crate) fn open_sealed(&self, sealed: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
+        seal::open_with_secret(&self.secret, sealed, aad)
+    }
+
+    /// A 32-byte key for `label` that only an unlocked session of this
+    /// vault can compute (derived from the author key, never stored).
+    pub(crate) fn derived_key(&self, label: &[u8]) -> [u8; 32] {
+        Sha256::new().chain_update(label).chain_update(self.author).finalize().into()
+    }
+
     pub fn open_entry(&self, sealed: &[u8]) -> Result<Entry> {
         Ok(self.open_record(sealed)?.0)
     }

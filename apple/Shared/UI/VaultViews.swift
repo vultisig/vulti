@@ -773,6 +773,13 @@ struct SettingsView: View {
                         }
                     }
                     LabeledContent("Key storage", value: model.keyStorage.rawValue)
+                    NavigationLink {
+                        ActivityView(model: model).vultiTheme()
+                    } label: {
+                        Label {
+                            SettingText(title: "Activity", detail: "Unlocks, Gets and changes, on each device")
+                        } icon: { Image(systemName: "clock.arrow.circlepath") }
+                    }
                 }
                 Section {
                     HStack {
@@ -822,6 +829,30 @@ struct SettingsView: View {
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 480)
         #endif
+    }
+}
+
+/// Settings, Activity (docs/APP-UI.md "Activity"): what happened with the
+/// vault on each device, newest first. Readable only while unlocked.
+struct ActivityView: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        Form { Group {
+            Section {
+                if model.activityRows.isEmpty {
+                    Text("Nothing yet").foregroundStyle(.secondary)
+                }
+                ForEach(model.activityRows) { row in
+                    SettingText(title: row.text,
+                                detail: "\(row.device) · \(row.at.formatted(date: .abbreviated, time: .shortened))")
+                }
+            } footer: {
+                Text("The last \(activityMaxShown()) events. Something you did not do here may mean someone else has one of your devices.")
+            }
+        }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
+        .formStyle(.grouped)
+        .navigationTitle("Activity")
     }
 }
 

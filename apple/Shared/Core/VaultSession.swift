@@ -10,7 +10,19 @@ struct ShareContext: Sendable {
     let from: String
 }
 
+/// Set once, from any thread: the vault was locked.
+final class ClosedFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var closed = false
+    var isSet: Bool { lock.withLock { closed } }
+    func set() { lock.withLock { closed = true } }
+}
+
 actor VaultSession {
+    /// Set at lock: the follow-up work still queued (activity, decoy,
+    /// shares) must not write the slot any more, or it could put back what
+    /// a later Add device or rename wrote.
+    nonisolated let closed = ClosedFlag()
     nonisolated let stored: StoredVault
     nonisolated let unlocked: UnlockedVault
     private let store: VaultStore?
@@ -73,14 +85,24 @@ actor VaultSession {
 
     /// Completed `keepDecoy` runs (tests).
     private(set) var decoyRuns = 0
+    /// What the decoy's activity was last kept for (`DecoyOps.keep`).
+    private var decoyActivityDone: String?
 
     /// Brings the decoy vault up to date with what was just reconciled. A
     /// vault without a decoy gets one (one more save, which comes back here).
     func keepDecoy() {
         defer { decoyRuns += 1 }
-        guard reconciled, let store else { return }
+        guard reconciled, !closed.isSet, let store else { return }
         do {
-            if let record = try DecoyOps.keep(contents, unlocked, stored, store: store) { try save(record) }
+            let before = try stored.log.summary()
+            var realChanged = false
+            if let record = try DecoyOps.keep(contents, unlocked, stored, store: store, realChanged: &realChanged,
+                                              activityDone: &decoyActivityDone) {
+                try save(record)
+            } else if realChanged {
+                // What happened in the decoy vault came into this one.
+                try mutate(since: before) { try VaultOps.reconcile($0, $1, store: $2) }
+            }
         } catch {
             Log.net("decoy: \(error)")
         }
@@ -88,7 +110,51 @@ actor VaultSession {
 
     /// "Show in decoy" for one entry.
     func setDecoy(_ id: String, _ on: Bool) throws {
-        if let record = try DecoyOps.toggled(contents, id: id, on: on) { try save(record) }
+        if let record = try DecoyOps.toggled(contents, id: id, on: on) {
+            try save(record)
+            let shown = contents.decoy?.ids.count ?? 0
+            note(activityEvent(kind: "decoy", site: "", name: "", count: UInt32(shown), at: VaultOps.now()))
+        }
+    }
+
+    // MARK: activity (docs/SPEC.md 6.13)
+
+    /// Events of this unlock waiting for the first reconcile.
+    private var pendingActivity: [ActivityEvent] = []
+    /// When the activity box last changed, as last read.
+    private var boxRead: Date?
+    /// Completed `keepActivity` runs that wrote something (tests).
+    private(set) var activityWrites = 0
+
+    /// Something that happened while unlocked: into this device's activity
+    /// record, as soon as the vault is reconciled.
+    func note(_ event: ActivityEvent) {
+        pendingActivity.append(event)
+        keepActivity()
+    }
+
+    /// Writes what is waiting and whatever the box holds that this vault
+    /// can read (at unlock, and again whenever the box changed meanwhile,
+    /// as a Mac's browser fill does). The box itself is never changed here,
+    /// so a real and a decoy unlock leave it the same.
+    func keepActivity() {
+        guard reconciled, !closed.isSet else { return }
+        var events = pendingActivity
+        if let main = store?.main, let changed = main.activityChanged(), changed != boxRead {
+            boxRead = changed
+            if let box = main.activityBox() { events += unlocked.openActivityBox(activityBox: box, device: stored.deviceId) }
+        }
+        pendingActivity = []
+        guard !events.isEmpty else { return }
+        do {
+            let before = try stored.log.summary()
+            guard try unlocked.addActivity(vault: stored.vault, log: stored.log, device: stored.deviceId,
+                                           events: events, now: VaultOps.now()) else { return }
+            activityWrites += 1
+            try mutate(since: before) { try VaultOps.reconcile($0, $1, store: $2) }
+        } catch {
+            Log.net("activity: \(error)")
+        }
     }
 
     // MARK: sharing (docs/APP-PROTOCOL.md "Sharing")
@@ -127,6 +193,7 @@ actor VaultSession {
     /// account, is replaced) and returns it as saved.
     @discardableResult func addMember(_ m: SharedMember) throws -> SharedMember {
         try changeShared { $0 = ShareOps.adding($0, m) }
+        note(activityEvent(kind: "shared", site: "", name: m.name, count: 0, at: VaultOps.now()))
         keepShares()
         return m
     }
@@ -135,6 +202,7 @@ actor VaultSession {
     func removeMember(_ id: String) throws {
         guard let m = ShareOps.state(contents).members.first(where: { $0.id == id }) else { return }
         try changeShared { $0.members.removeAll { $0.id == id } }
+        note(activityEvent(kind: "unshared", site: "", name: m.name, count: 0, at: VaultOps.now()))
         macWritten[id] = nil
         if m.kind == "mac", let folder = sharing?.folder {
             folder.removeMember(m.uid, mark: ShareOps.mark(try stored.vault.toBytes()))
@@ -144,7 +212,7 @@ actor VaultSession {
     /// A member's saves (docs/APP-PROTOCOL.md "The owner taking in a
     /// member's saves"): each joins the log and, unless everything is
     /// shared, its accepted id is marked as shared; then one reconcile.
-    func takeIn(_ saves: [Data]) throws {
+    func takeIn(_ saves: [Data], from member: String = "") throws {
         let saves = saves.filter { !$0.isEmpty && $0.count <= ShareOps.maxSave }
         guard !saves.isEmpty else { return }
         var state = ShareOps.state(contents)
@@ -157,6 +225,7 @@ actor VaultSession {
             }
             return try VaultOps.save(try ShareOps.record(state), unlocked, stored, store: store)
         }
+        note(activityEvent(kind: "saves_taken", site: "", name: member, count: UInt32(saves.count), at: VaultOps.now()))
     }
 
     /// The sealed package for `member` from what this vault holds now.
@@ -175,7 +244,7 @@ actor VaultSession {
     /// is no longer a member (removed on another device too) gets its
     /// `.removed`. The first run also takes in the shared inbox.
     func keepShares() {
-        guard reconciled, let ctx = sharing else { return }
+        guard reconciled, !closed.isSet, let ctx = sharing else { return }
         do {
             if !folderTakenIn {
                 folderTakenIn = true
@@ -261,8 +330,9 @@ actor VaultSession {
         publish()
     }
 
-    private func mutate(_ op: (UnlockedVault, StoredVault, VaultStore?) throws -> VaultContents) throws -> VaultContents {
-        let before = try stored.log.summary()
+    private func mutate(since: Data? = nil,
+                        _ op: (UnlockedVault, StoredVault, VaultStore?) throws -> VaultContents) throws -> VaultContents {
+        let before = try since ?? stored.log.summary()
         contents = try op(unlocked, stored, store)
         reconciled = true
         let changed = try stored.log.summary() != before

@@ -15,7 +15,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         guard let shared = MacShared.container(), let secrets = MacShared.quickSecrets(),
               let key = QuickKeyLoader.load(secrets, create: false) else { return nil }
         return QuickTier(url: shared.quickURL, key: key, auth: DeviceOwnerAuthenticator(),
-                         throttle: GetThrottle(secrets: secrets))
+                         throttle: GetThrottle(secrets: secrets), activity: shared)
     }()
 
     override func loadView() { view = NSView(frame: NSRect(x: 0, y: 0, width: 380, height: 300)) }

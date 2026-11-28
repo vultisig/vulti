@@ -57,6 +57,8 @@ data class UiState(
     val deviceId: Int? = null,
     /** Settings: each device of the vault and when it last synced. */
     val devices: List<DeviceRow> = emptyList(),
+    /** Settings, Activity: newest first. */
+    val activity: List<ActivityRow> = emptyList(),
     /** "StrongBox" / "TEE" / "Software"; null until known. */
     val keyStorage: String? = null,
     /** A dialog or menu to show open from the start ("delete", "delete-vault", "sort", "filter", "add", "row": the first row's menu, "remove-member": the first member's, "leave"); demo screens only. */
@@ -85,6 +87,8 @@ interface Actions {
     fun openEdit(id: String?)
     fun openPending()
     fun openSettings()
+    /** Settings, Activity. */
+    fun openActivity() {}
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?, error: (String) -> Unit)
     /** "+", File: the system file picker; then the Add form (or "Too large. 16 MB at most"). */
     fun pickFile()
@@ -147,6 +151,9 @@ sealed class FilePreview {
 /** Shown under a file that is too large, instead of the form. */
 const val TOO_LARGE = "Too large. 16 MB at most"
 const val NO_PREVIEW = "No preview. Use Export"
+
+/** One row of Settings, Activity: what happened ([activityLine]), on which device, when. */
+data class ActivityRow(val id: String, val text: String, val device: String, val atMs: Long)
 
 /** A device of the vault in Settings. [syncedAtMs]: its last sync, null if it never recorded one. */
 data class DeviceRow(val id: Int, val name: String, val syncedAtMs: Long?, val isThis: Boolean)

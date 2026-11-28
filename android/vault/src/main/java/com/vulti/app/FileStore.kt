@@ -5,6 +5,7 @@
 //   main.vault    the main vault's public Vault.toBytes() (absent: no main vault)
 //   quick.bin     the main vault's quick store (opaque ciphertext)
 //   inbox/<id>    locked saves for the main vault, until its next unlock
+//   activity.bin  the main vault's activity box: locked events, sealed (fixed size)
 //   member.json   a member's membership (APP-PROTOCOL.md "Sharing"; absent: not a member)
 //   blobs/<id>    encrypted files of every vault, by blob id (APP-PROTOCOL.md "Files")
 //
@@ -35,6 +36,7 @@ class FileStore(context: Context) : DeviceStore {
     private val quickFile = File(dir, "quick.bin")
     private val inboxDir = File(dir, "inbox")
     private val memberFile = File(dir, "member.json")
+    private val activityFile = File(dir, "activity.bin")
     private val blobsDir = File(dir, "blobs")
 
     // The single vault of earlier versions; state.json was its commit marker.
@@ -70,6 +72,11 @@ class FileStore(context: Context) : DeviceStore {
         if (quickFile.isFile) {
             try { write(quickFile, quickFile.readBytes()) } catch (e: IOException) {}
             quickFile.setLastModified(now)
+        }
+        // A real unlock may write the box (the decoy's key and logins), a decoy unlock never: so it is levelled too.
+        if (activityFile.isFile) {
+            try { write(activityFile, activityFile.readBytes()) } catch (e: IOException) {}
+            activityFile.setLastModified(now)
         }
     }
 
@@ -127,6 +134,12 @@ class FileStore(context: Context) : DeviceStore {
         put(quickFile, bytes)
         levelLocked()
     }
+
+    @Synchronized
+    override fun loadActivity(): ByteArray? = activityFile.takeIf { it.isFile }?.readBytes()
+
+    @Synchronized
+    override fun saveActivity(bytes: ByteArray?) = put(activityFile, bytes)
 
     @Synchronized
     override fun loadMembership(): ByteArray? = memberFile.takeIf { it.isFile }?.readBytes()

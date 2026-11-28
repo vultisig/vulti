@@ -274,6 +274,20 @@ the same way. Nothing about files is available while locked.
 - Auto-lock: 1 / 5 (default) / 15 minutes.
 - This vault: its name, "Device N of 3", key storage ("Secure Enclave" /
   "StrongBox" / "Software").
+- **Activity** (every device, under This vault): a row "Activity" with the
+  line "Unlocks, Gets and changes, on each device", opening a page titled
+  "Activity". It lists what happened with the vault, newest first. Each row
+  is one line of what happened, for example "Unlocked with Pixel A",
+  "Get for bank.com", "Get found nothing", "Get refused (too many tries)",
+  "Locked Add for shop.example", "AutoFill for bank.com", "Device added",
+  "Shared with Sam", "Sam's saves taken in (2)", "Decoy now shows 3 logins",
+  or "In the decoy vault: Unlocked with Pixel A". Under it is the device it
+  happened on and when ("Pixel B · 28 Nov 2026, 14:05"). With nothing yet:
+  "Nothing yet". Footer: "The last 100 events. Something you did not do here
+  may mean someone else has one of your devices." The list is read only and
+  is gone at lock. In the decoy vault the page looks the same and holds what
+  the decoy may show (`docs/SPEC.md` 6.13): no site it does not hold, no
+  locked Add, nothing about the real vault's settings.
 - **Rename vault** (Mac only): a "New name" field, the warning "Do not
   forget this name. It is the only way into the vault and cannot be shown or
   recovered.", and the button "Rename". Then biometrics / device passcode,

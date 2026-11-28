@@ -283,6 +283,37 @@ typedef struct UniffiVTableCallbackInterfaceIdentityKeyProvider {
 } UniffiVTableCallbackInterfaceIdentityKeyProvider;
 
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_ACTIVITYBOX
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_ACTIVITYBOX
+uint64_t uniffi_vulti_ffi_fn_clone_activitybox(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_ACTIVITYBOX
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_ACTIVITYBOX
+void uniffi_vulti_ffi_fn_free_activitybox(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_ACTIVITYBOX_FROM_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_ACTIVITYBOX_FROM_BYTES
+uint64_t uniffi_vulti_ffi_fn_constructor_activitybox_from_bytes(RustBuffer bytes, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_ACTIVITYBOX_NEW
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_ACTIVITYBOX_NEW
+uint64_t uniffi_vulti_ffi_fn_constructor_activitybox_new(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ACTIVITYBOX_RECORD
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ACTIVITYBOX_RECORD
+void uniffi_vulti_ffi_fn_method_activitybox_record(uint64_t ptr, uint64_t vault, RustBuffer kind, RustBuffer site, RustBuffer name, RustBuffer found, uint64_t now, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ACTIVITYBOX_TO_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ACTIVITYBOX_TO_BYTES
+RustBuffer uniffi_vulti_ffi_fn_method_activitybox_to_bytes(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_DEVICEKEYPROVIDER
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_DEVICEKEYPROVIDER
 uint64_t uniffi_vulti_ffi_fn_clone_devicekeyprovider(uint64_t handle, RustCallStatus *_Nonnull out_status
@@ -594,14 +625,29 @@ uint64_t uniffi_vulti_ffi_fn_clone_unlockedvault(uint64_t handle, RustCallStatus
 void uniffi_vulti_ffi_fn_free_unlockedvault(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_ADD_ACTIVITY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_ADD_ACTIVITY
+int8_t uniffi_vulti_ffi_fn_method_unlockedvault_add_activity(uint64_t ptr, uint64_t vault, uint64_t log, uint8_t device, RustBuffer events, uint64_t now, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_CREATE_DECOY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_CREATE_DECOY
 uint64_t uniffi_vulti_ffi_fn_method_unlockedvault_create_decoy(uint64_t ptr, uint64_t share, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_KEEP_DECOY_ACTIVITY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_KEEP_DECOY_ACTIVITY
+RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_keep_decoy_activity(uint64_t ptr, uint64_t vault, uint64_t log, uint64_t decoy, uint64_t decoy_log, uint8_t device, RustBuffer wanted, uint64_t now, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MIRROR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MIRROR
 int8_t uniffi_vulti_ffi_fn_method_unlockedvault_mirror(uint64_t ptr, uint64_t vault, uint64_t log, RustBuffer wanted, uint64_t now, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_OPEN_ACTIVITY_BOX
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_OPEN_ACTIVITY_BOX
+RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_open_activity_box(uint64_t ptr, uint64_t activity_box, uint8_t device, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_OPEN_DECOY
@@ -627,6 +673,11 @@ void uniffi_vulti_ffi_fn_method_unlockedvault_resolve(uint64_t ptr, uint64_t vau
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_SEAL_ENTRY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_SEAL_ENTRY
 RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_seal_entry(uint64_t ptr, uint64_t vault, RustBuffer entry, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_SET_ACTIVITY_DECOY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_SET_ACTIVITY_DECOY
+int8_t uniffi_vulti_ffi_fn_method_unlockedvault_set_activity_decoy(uint64_t ptr, uint64_t activity_box, uint64_t decoy, RustBuffer wanted, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_VAULT
@@ -758,6 +809,34 @@ RustBuffer uniffi_vulti_ffi_fn_method_vaultslot_tag(uint64_t ptr, RustCallStatus
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACCEPTED_ENTRY_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACCEPTED_ENTRY_ID
 RustBuffer uniffi_vulti_ffi_fn_func_accepted_entry_id(RustBuffer sealed, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_BOX_CELLS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_BOX_CELLS
+uint32_t uniffi_vulti_ffi_fn_func_activity_box_cells(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_BOX_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_BOX_SIZE
+uint64_t uniffi_vulti_ffi_fn_func_activity_box_size(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_EVENT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_EVENT
+RustBuffer uniffi_vulti_ffi_fn_func_activity_event(RustBuffer kind, RustBuffer site, RustBuffer name, uint32_t count, uint64_t at, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_LINE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_LINE
+RustBuffer uniffi_vulti_ffi_fn_func_activity_line(RustBuffer event, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_MAX_SHOWN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_MAX_SHOWN
+uint32_t uniffi_vulti_ffi_fn_func_activity_max_shown(RustCallStatus *_Nonnull out_status
+    
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CREATE_VAULT_UNLOCKED
@@ -1181,6 +1260,36 @@ uint16_t uniffi_vulti_ffi_checksum_func_accepted_entry_id(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_BOX_CELLS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_BOX_CELLS
+uint16_t uniffi_vulti_ffi_checksum_func_activity_box_cells(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_BOX_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_BOX_SIZE
+uint16_t uniffi_vulti_ffi_checksum_func_activity_box_size(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_EVENT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_EVENT
+uint16_t uniffi_vulti_ffi_checksum_func_activity_event(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_LINE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_LINE
+uint16_t uniffi_vulti_ffi_checksum_func_activity_line(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_MAX_SHOWN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_MAX_SHOWN
+uint16_t uniffi_vulti_ffi_checksum_func_activity_max_shown(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CREATE_VAULT_UNLOCKED
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CREATE_VAULT_UNLOCKED
 uint16_t uniffi_vulti_ffi_checksum_func_create_vault_unlocked(void
@@ -1358,6 +1467,18 @@ uint16_t uniffi_vulti_ffi_checksum_func_totp_code(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_FROM_SECRET
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_FROM_SECRET
 uint16_t uniffi_vulti_ffi_checksum_func_totp_from_secret(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ACTIVITYBOX_RECORD
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ACTIVITYBOX_RECORD
+uint16_t uniffi_vulti_ffi_checksum_method_activitybox_record(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ACTIVITYBOX_TO_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ACTIVITYBOX_TO_BYTES
+uint16_t uniffi_vulti_ffi_checksum_method_activitybox_to_bytes(void
     
 );
 #endif
@@ -1553,15 +1674,33 @@ uint16_t uniffi_vulti_ffi_checksum_method_setupsession_share_for(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_ADD_ACTIVITY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_ADD_ACTIVITY
+uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_add_activity(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_CREATE_DECOY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_CREATE_DECOY
 uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_KEEP_DECOY_ACTIVITY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_KEEP_DECOY_ACTIVITY
+uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_keep_decoy_activity(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_MIRROR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_MIRROR
 uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_mirror(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_OPEN_ACTIVITY_BOX
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_OPEN_ACTIVITY_BOX
+uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_open_activity_box(void
     
 );
 #endif
@@ -1592,6 +1731,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_resolve(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_SEAL_ENTRY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_SEAL_ENTRY
 uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_seal_entry(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_SET_ACTIVITY_DECOY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_SET_ACTIVITY_DECOY
+uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_set_activity_decoy(void
     
 );
 #endif
@@ -1670,6 +1815,18 @@ uint16_t uniffi_vulti_ffi_checksum_method_vaultslot_seal(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTSLOT_TAG
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTSLOT_TAG
 uint16_t uniffi_vulti_ffi_checksum_method_vaultslot_tag(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_ACTIVITYBOX_FROM_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_ACTIVITYBOX_FROM_BYTES
+uint16_t uniffi_vulti_ffi_checksum_constructor_activitybox_from_bytes(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_ACTIVITYBOX_NEW
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_ACTIVITYBOX_NEW
+uint16_t uniffi_vulti_ffi_checksum_constructor_activitybox_new(void
     
 );
 #endif

@@ -129,6 +129,7 @@ enum AddDeviceHost {
             // 9. The host, then the other device. From here the host and the
             // new device can unlock together whatever happens next.
             try store.reshared(stored, share: share, roster: roster)
+            store.main.recordActivity("device_added")
             try chS.send(["t": "add_commit"])
             _ = try await chS.next("saved")
 
@@ -197,7 +198,10 @@ enum AddDeviceGuest {
 
         // 9. Save when the host has.
         _ = try await ch.next("add_commit")
-        if !stored.isDecoy { try s.store.reshared(stored, share: share, roster: roster) }
+        if !stored.isDecoy {
+            try s.store.reshared(stored, share: share, roster: roster)
+            s.store.main.recordActivity("device_added")
+        }
         try ch.send(["t": "saved"])
         _ = try await ch.next("done")
         ch.close()
