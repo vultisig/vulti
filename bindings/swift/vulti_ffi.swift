@@ -5546,7 +5546,7 @@ public func decoyVaultSlot() -> DecoySlot  {
 }
 /**
  * The style the form starts with: 4 words, digits, a special character
- * (e.g. `MapleOtterHarborTulip482!`).
+ * (e.g. `BridgeOrbitTigerCanvas482!`).
  */
 public func defaultPasswordStyle() -> PasswordStyle  {
     return try!  FfiConverterTypePasswordStyle_lift(try! rustCall() {
@@ -5806,7 +5806,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_decoy_vault_slot() != 9819) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_default_password_style() != 22203) {
+    if (uniffi_vulti_ffi_checksum_func_default_password_style() != 24733) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_default_vault_name() != 45239) {

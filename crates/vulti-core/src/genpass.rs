@@ -1,16 +1,21 @@
-//! Generated passwords: a few common English words, each capitalised, then
-//! three digits and one special character, e.g. `MapleOtterHarborTulip482!`.
-//! Easy to read out and type on a phone, long enough to be strong.
+//! Generated passwords: a few words from the BIP-39 English list (the one
+//! Bitcoin wallets use for seed phrases), each capitalised, then three digits
+//! and one special character, e.g. `BridgeOrbitTigerCanvas482!`. Easy to read
+//! out and type on a phone, long enough to be strong.
 //!
-//! Strength with the defaults (4 words from 1080, 3 digits, 1 of 8 special
-//! characters): about 4·10.1 + 10 + 3 = 53 bits. Each word adds about 10
-//! bits. Sites that refuse special characters or digits can leave them out;
+//! The list (`words/bip39-english.txt`) is the one in the bitcoin/bips
+//! repository, unchanged: 2048 common words of 3 to 8 letters, each unique
+//! in its first four letters. SHA-256
+//! `2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda`.
+//!
+//! Strength with the defaults (4 words, 3 digits, 1 of 8 special
+//! characters): 4·11 + 10 + 3 = about 56 bits. Each word adds 11 bits. Sites that refuse special characters or digits can leave them out;
 //! add a word to make up for it.
 
 use crate::error::{Error, Result};
 use rand_core::CryptoRngCore;
 
-const WORDS: &str = include_str!("words/english.txt");
+const WORDS: &str = include_str!("words/bip39-english.txt");
 /// The special character is one of these: accepted by nearly every site
 /// that asks for one, and on the first screen of a phone's symbol keyboard.
 pub const SPECIALS: &[u8] = b"!@#$%&*?";
@@ -98,8 +103,10 @@ mod tests {
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), list.len(), "no word twice");
-        assert!(list.len() >= 1024);
-        assert!(list.iter().all(|w| (4..=9).contains(&w.len()) && w.bytes().all(|b| b.is_ascii_lowercase())));
+        assert_eq!(list.len(), 2048, "the whole BIP-39 list");
+        assert_eq!(list.first(), Some(&"abandon"));
+        assert_eq!(list.last(), Some(&"zoo"));
+        assert!(list.iter().all(|w| (3..=8).contains(&w.len()) && w.bytes().all(|b| b.is_ascii_lowercase())));
     }
 
     #[test]
@@ -113,7 +120,7 @@ mod tests {
             assert!(letters.bytes().all(|c| c.is_ascii_alphabetic()), "{p}");
             assert_eq!(letters.bytes().filter(u8::is_ascii_uppercase).count(), 4, "{p}");
             assert!(letters.as_bytes()[0].is_ascii_uppercase());
-            assert!(p.len() >= 4 * 4 + 4);
+            assert!(p.len() >= 4 * 3 + 4);
         }
     }
 
@@ -126,7 +133,8 @@ mod tests {
         assert!(p.as_bytes()[p.len() - 3..].iter().all(u8::is_ascii_digit) && p.bytes().all(|c| c.is_ascii_alphanumeric()));
         assert!(generate_password(PasswordStyle { words: 2, digits: true, special: true }, &mut OsRng).is_err());
         assert!(generate_password(PasswordStyle { words: 9, digits: true, special: true }, &mut OsRng).is_err());
-        assert_eq!(password_bits(PasswordStyle::default()), 53);
+        assert_eq!(password_bits(PasswordStyle::default()), 56);
+        assert_eq!(password_bits(PasswordStyle { words: 5, digits: false, special: false }), 55);
     }
 
     #[test]

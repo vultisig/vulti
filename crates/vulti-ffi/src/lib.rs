@@ -240,7 +240,7 @@ impl From<PasswordStyle> for vulti_core::genpass::PasswordStyle {
 }
 
 /// The style the form starts with: 4 words, digits, a special character
-/// (e.g. `MapleOtterHarborTulip482!`).
+/// (e.g. `BridgeOrbitTigerCanvas482!`).
 #[uniffi::export]
 pub fn default_password_style() -> PasswordStyle {
     let d = vulti_core::genpass::PasswordStyle::default();

@@ -1342,7 +1342,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_decoy_vault_slot() and 0xFFFF) != 9819) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_default_password_style() and 0xFFFF) != 22203) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_default_password_style() and 0xFFFF) != 24733) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_default_vault_name() and 0xFFFF) != 45239) {
@@ -8620,7 +8620,7 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
 
         /**
          * The style the form starts with: 4 words, digits, a special character
-         * (e.g. `MapleOtterHarborTulip482!`).
+         * (e.g. `BridgeOrbitTigerCanvas482!`).
          */ fun `defaultPasswordStyle`(): PasswordStyle {
             return FfiConverterTypePasswordStyle.lift(
     uniffiRustCall() { _status ->
