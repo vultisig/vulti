@@ -52,6 +52,26 @@ actor QuickTier {
         return try load().find(key: key.provider(grant), query: host)
     }
 
+    /// AutoFill's lookup for the site the system names, under one user
+    /// check. `exact`: logins saved for this site (any host with the same
+    /// registrable domain). Only when there are none, `similar`: logins for
+    /// other sites with the same name, so banking.westpac.com.au still
+    /// shows one saved under westpac.com or plain "westpac". A similar login
+    /// is for another site: it is shown with that site and filled only when
+    /// the person picks it, never at once.
+    func fill(site: String) async throws -> FillMatches? {
+        guard let host = Sites.lookupHost(site) else { return nil }
+        let grant = try await auth.authenticate(reason: "Get \(host)")
+        defer { grant.invalidate() }
+        let store = load()
+        let k = key.provider(grant)
+        // A bare host ("intranet") is already a name lookup: nothing is exact.
+        let exact = host.contains(".") || host.contains(":") ? try store.find(key: k, query: host) : []
+        guard exact.isEmpty, let name = Sites.siteName(host) else { return FillMatches(exact: exact, similar: []) }
+        let similar = try store.find(key: k, query: name).filter { $0.site != host }
+        return FillMatches(exact: [], similar: similar)
+    }
+
     /// The locked Add flow: one user check, then the login goes into this
     /// device's quick store (so Get finds it here at once) and into the main
     /// vault's inbox as a proposal. The same in the app and in the AutoFill
@@ -144,7 +164,21 @@ struct SiteError: Error, LocalizedError {
     var errorDescription: String? { "Not a site" }
 }
 
+/// What AutoFill found; see `QuickTier.fill`.
+struct FillMatches: Sendable {
+    var exact: [FoundLogin]
+    var similar: [FoundLogin]
+}
+
 enum Sites {
+    /// The name part of a lookup host, as the core's name slots use it:
+    /// "westpac.com.au" -> "westpac", "westpac" -> "westpac". nil for an IP
+    /// address.
+    static func siteName(_ host: String) -> String? {
+        if host.contains(":") || host.split(separator: ".").allSatisfy({ $0.allSatisfy(\.isNumber) }) { return nil }
+        return host.split(separator: ".").first.map(String.init)
+    }
+
     /// "https://www.Bank.com:443/login" -> "www.bank.com". Keeps the
     /// hostname only; the quick tier reduces it to the registrable domain.
     static func clean(_ input: String) -> String {

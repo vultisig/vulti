@@ -91,42 +91,52 @@ struct ExtensionEnvironment {
     }
 }
 
-/// Site, Get, then the login(s) found; picking one fills it.
+/// Site, Get, then the login(s) found; picking one fills it. The site the
+/// system names is looked up exactly and filled at once if one login is
+/// saved for it; otherwise logins for similar sites (same name) are listed
+/// with their site and a warning. A typed search may be a bare name.
 private struct FillView: View {
     @State var site: String
     let quick: QuickTier?
     let done: (Credential?) -> Void
-    @State private var found: [Credential]?
+    @State private var found: [FoundLogin]?
+    /// The list shows other sites' logins (same name), not this site's.
+    @State private var similar = false
+    /// The site the system asked about, for the warning.
+    @State private var asked = ""
     @State private var busy = false
-    @State private var asked = false
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     HStack {
-                        TextField("Site, e.g. bank.com", text: $site)
+                        TextField("Site or name, e.g. westpac", text: $site)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
-                            .onSubmit(get)
-                        Button("Get", action: get).disabled(site.isEmpty || busy || quick == nil)
+                            .onSubmit(search)
+                        Button("Get", action: search).disabled(site.isEmpty || busy || quick == nil)
                     }
                 }
                 if quick == nil {
                     Text("No vault on this phone").foregroundStyle(.secondary)
                 } else if let found {
                     if found.isEmpty {
-                        Text("None found").foregroundStyle(.secondary)
+                        Text("None found. Try the site's name, e.g. westpac.").foregroundStyle(.secondary)
                     } else {
                         Section {
                             ForEach(Array(found.enumerated()), id: \.offset) { _, c in
-                                Button { done(c) } label: {
+                                Button { done(Credential(username: c.username, password: c.password, totp: nil)) } label: {
                                     VStack(alignment: .leading) {
                                         Text(c.username.isEmpty ? "—" : c.username)
-                                        Text(site).font(.caption).foregroundStyle(.secondary)
+                                        Text(c.site).font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
+                            }
+                        } footer: {
+                            if similar {
+                                Text("Saved for other sites named like \(asked). Check this page really is that site before you fill.")
                             }
                         }
                     }
@@ -140,19 +150,42 @@ private struct FillView: View {
         }
         .task {
             // Straight to Face ID for the site the system asked about.
-            if !asked, !site.isEmpty { asked = true; get() }
+            if asked.isEmpty, !site.isEmpty { asked = site; lookUpAsked() }
         }
     }
 
-    private func get() {
+    /// The system's site: exact, else similar sites (never filled at once).
+    private func lookUpAsked() {
+        guard let quick, !busy else { return }
+        busy = true
+        let s = site
+        Task {
+            do {
+                let m = try await quick.fill(site: s)
+                busy = false
+                if let m, m.exact.count == 1 {
+                    done(Credential(username: m.exact[0].username, password: m.exact[0].password, totp: nil))
+                } else {
+                    similar = m?.exact.isEmpty ?? false
+                    found = (m?.exact.isEmpty ?? true) ? (m?.similar ?? []) : m?.exact
+                }
+            } catch {
+                busy = false
+            }
+        }
+    }
+
+    /// What the person typed: a site, or a bare name ("westpac").
+    private func search() {
         guard let quick, !site.isEmpty, !busy else { return }
         busy = true
         let s = site
         Task {
             do {
-                let creds = try await quick.get(site: s) ?? []
+                let r = try await quick.find(site: s) ?? []
                 busy = false
-                if creds.count == 1 { done(creds[0]) } else { found = creds }
+                similar = false
+                found = r
             } catch {
                 // Cancelled or failed: stay, the user can press Get again.
                 busy = false

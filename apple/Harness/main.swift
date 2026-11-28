@@ -838,6 +838,32 @@ if #available(macOS 26.1, *) {
     check(CredentialExchange.token(act) == tok && CredentialExchange.token(NSUserActivity(activityType: "other")) == nil,
           "the exchange token is read from its launch activity only")
 }
+
+// AutoFill lookup: exact site first; similar sites (same name) only as a
+// fallback, under one user check.
+do {
+    let auth = CountingAuth()
+    let tier = QuickTier(url: tmp.appendingPathComponent("fill-quick.bin"), key: SoftwareQuickKey(), auth: auth)
+    try await tier.rebuild(entries: [
+        EntryList.new(site: "westpac.com.au", username: "jp", password: "wbc"),
+        EntryList.new(site: "github.com", username: "me", password: "gh"),
+        EntryList.new(site: "github.io", username: "pages", password: "ghio"),
+    ], session: SessionGrant(AuthGrant(context: nil)))
+    let before = auth.count
+    let wbc = try await tier.fill(site: "https://banking.westpac.com.au/wbc/banking/handler")
+    check(wbc?.exact.map(\.username) == ["jp"] && wbc?.similar.isEmpty == true && auth.count == before + 1,
+          "fill: banking.westpac.com.au finds the login saved for westpac.com.au, one check")
+    let net = try await tier.fill(site: "westpac.net")
+    check(net?.exact.isEmpty == true && net?.similar.map(\.site) == ["westpac.com.au"] && auth.count == before + 2,
+          "fill: another westpac site gets it only as a similar site, with its site shown")
+    let gh = try await tier.fill(site: "gist.github.com")
+    check(gh?.exact.map(\.username) == ["me"] && gh?.similar.isEmpty == true, "fill: an exact match hides similar sites")
+    let none = try await tier.fill(site: "example.org")
+    check(none?.exact.isEmpty == true && none?.similar.isEmpty == true, "fill: nothing for an unknown site")
+    check(try await tier.find(site: "westpac")?.map(\.site) == ["westpac.com.au"], "a typed bare name finds the site")
+    check(Sites.siteName("westpac.com.au") == "westpac" && Sites.siteName("10.0.0.1") == nil
+          && Sites.siteName("[::1]") == nil, "site names, none for IP addresses")
+}
 check(try phone.load("second")!.log.toBytes() == mac.load("second")!.log.toBytes(), "the second vault's log is saved in its own slot")
 do {
     _ = try await unlock(host: mac, guest: android, vault: "nope")
