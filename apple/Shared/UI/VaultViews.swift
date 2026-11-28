@@ -443,26 +443,33 @@ struct PendingList: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        List { Group {
+        // One inset card per held save, as on the detail screens.
+        Form { Group {
             ForEach(model.contents.pending, id: \.record) { p in
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(p.host)
-                    ForEach(changes(p), id: \.self) { line in
-                        Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(3)
-                    }
-                    HStack {
-                        if let match = p.matches.first {
-                            Button("Update") { model.resolve(p, .update(entryId: match)) }
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(p.host).font(.headline)
+                        ForEach(changes(p), id: \.self) { line in
+                            Text(line).foregroundStyle(.secondary).lineLimit(3)
                         }
-                        Button("Keep both") { model.resolve(p, .addAsNew) }
-                        Button("Discard", role: .destructive) { model.resolve(p, .reject) }
+                        HStack(spacing: 8) {
+                            if let match = p.matches.first {
+                                Button("Update") { model.resolve(p, .update(entryId: match)) }
+                                    .buttonStyle(.borderedProminent)
+                            }
+                            Button("Keep both") { model.resolve(p, .addAsNew) }
+                                .buttonStyle(.bordered)
+                            Button("Discard", role: .destructive) { model.resolve(p, .reject) }
+                                .buttonStyle(.bordered)
+                        }
+                        .padding(.top, 6)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .padding(.vertical, 6)
                 }
-                .padding(.vertical, 4)
             }
-        }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
+        }.listRowBackground(Palette.surfaceContainerHigh) }
+        .formStyle(.grouped)
+        .vultiList()
         .navigationTitle(EntryList.pendingTitle(model.contents.pending.count))
         .overlay {
             if model.contents.pending.isEmpty { Text("None").foregroundStyle(.secondary) }
