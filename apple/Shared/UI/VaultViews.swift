@@ -1,6 +1,7 @@
 // The unlocked vault list, identical on all devices: search, sort, detail,
 // edit, delete, add, pending saves, link status, lock, settings.
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct VaultList: View {
     @ObservedObject var model: AppModel
@@ -9,8 +10,10 @@ struct VaultList: View {
     @State private var filter: EntryFilter = .all
     @State private var path: [String] = []
     @State private var adding = false
+    /// What the one file picker is open for. SwiftUI honours only one
+    /// `fileImporter` per view tree, so File and Import share it.
+    @State private var pickTarget: PickTarget = .file
     @State private var picking = false
-    @State private var importing = false
     @State private var settings = false
 
     /// The filter is only offered while the vault holds a file.
@@ -23,9 +26,9 @@ struct VaultList: View {
     private func addMenu<L: View>(@ViewBuilder label: () -> L) -> some View {
         Menu {
             Button("Login") { adding = true }
-            Button("File") { picking = true }
+            Button("File") { pickTarget = .file; picking = true }
             Divider()
-            Button("Import Passwords…") { importing = true }
+            Button("Import Passwords…") { pickTarget = .passwords; picking = true }
         } label: { label() }
         .accessibilityLabel("Add")
     }
@@ -69,10 +72,6 @@ struct VaultList: View {
                             .fixedSize()
                     }
                 }
-            }
-            // Its own view: two file importers on one view do not both work.
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText, .plainText]) {
-                model.pickedImport($0)
             }
             .searchable(text: $query)
             .navigationTitle("Vulti")
@@ -132,12 +131,22 @@ struct VaultList: View {
         }
         .sheet(isPresented: $settings) { SettingsView(model: model) }
         .sheet(item: $model.importDraft) { d in ImportSheet(model: model, draft: d) }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.item]) { model.pickedFile($0) }
+        .fileImporter(isPresented: $picking, allowedContentTypes: pickTarget.types) { result in
+            switch pickTarget {
+            case .passwords: model.pickedImport(result)
+            case .file: model.pickedFile(result)
+            }
+        }
         .sheet(item: $model.fileDraft) { d in
             // After Save the list shows the file and opens its detail.
             FileForm(model: model, draft: d, editing: nil) { id in path = [id] }
         }
     }
+}
+
+private enum PickTarget {
+    case file, passwords
+    var types: [UTType] { self == .passwords ? [.commaSeparatedText, .plainText] : [.item] }
 }
 
 struct EntryDetail: View {
