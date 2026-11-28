@@ -60,7 +60,7 @@ impl From<vulti_core::Error> for VultiError {
         use vulti_core::Error as E;
         let reason = e.to_string();
         match e {
-            E::Malformed | E::BadPoint | E::BadOtpauth => Self::Malformed { reason },
+            E::Malformed | E::BadPoint | E::BadOtpauth | E::BadPasskey => Self::Malformed { reason },
             E::NotEnoughDevices { .. } => Self::NotEnoughDevices,
             E::BadDealing(device) | E::BadShare(device) | E::BadPartial(device) | E::Missing(device) => {
                 Self::BadPeer { device, reason }
@@ -115,6 +115,172 @@ pub struct Credential {
     /// The login's notes, so a locked device can show and edit them.
     #[uniffi(default = "")]
     pub notes: String,
+    /// A passkey, carried into the quick tier so a locked device can sign
+    /// in with it (`QuickStore.passkeys`).
+    #[uniffi(default = None)]
+    pub passkey: Option<Passkey>,
+}
+
+// ------------------------------------------------------------------ passkeys
+
+/// A passkey (WebAuthn credential) for one site. Stored on an entry like a
+/// password: usually its own entry with `host = rp_id`, `username =
+/// user_name` and an empty password. Hold it only as long as a request
+/// needs it: `private_key` is the secret.
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Passkey {
+    /// The relying party id exactly as the site gave it, lowercased.
+    pub rp_id: String,
+    pub credential_id: Vec<u8>,
+    /// The site's id for the account (1 to 64 bytes).
+    pub user_handle: Vec<u8>,
+    pub user_name: String,
+    #[uniffi(default = "")]
+    pub user_display_name: String,
+    /// The P-256 private key, 32 bytes.
+    pub private_key: Vec<u8>,
+    #[uniffi(default = 0)]
+    pub created_at: u64,
+}
+
+impl std::fmt::Debug for Passkey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Passkey").field("rp_id", &self.rp_id).field("user_name", &self.user_name).finish_non_exhaustive()
+    }
+}
+
+impl From<Passkey> for vulti_core::passkey::Passkey {
+    fn from(p: Passkey) -> Self {
+        Self {
+            rp_id: p.rp_id.clone(),
+            credential_id: p.credential_id.clone(),
+            user_handle: p.user_handle.clone(),
+            user_name: p.user_name.clone(),
+            user_display_name: p.user_display_name.clone(),
+            private_key: p.private_key.clone(),
+            created_at: p.created_at,
+        }
+    }
+}
+
+impl From<vulti_core::passkey::Passkey> for Passkey {
+    fn from(p: vulti_core::passkey::Passkey) -> Self {
+        Self {
+            rp_id: p.rp_id.clone(),
+            credential_id: p.credential_id.clone(),
+            user_handle: p.user_handle.clone(),
+            user_name: p.user_name.clone(),
+            user_display_name: p.user_display_name.clone(),
+            private_key: p.private_key.clone(),
+            created_at: p.created_at,
+        }
+    }
+}
+
+/// The answer to a site's passkey registration. On Apple:
+/// `ASPasskeyRegistrationCredential(relyingParty:clientDataHash:credentialID:attestationObject:)`.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PasskeyRegistration {
+    pub credential_id: Vec<u8>,
+    pub attestation_object: Vec<u8>,
+    pub authenticator_data: Vec<u8>,
+    /// COSE_Key form of the public key.
+    pub public_key_cose: Vec<u8>,
+    /// DER SubjectPublicKeyInfo form (Android's response JSON `publicKey`).
+    pub public_key_spki: Vec<u8>,
+}
+
+/// The answer to a site's passkey sign-in. On Apple:
+/// `ASPasskeyAssertionCredential(userHandle:relyingParty:signature:clientDataHash:authenticatorData:credentialID:)`.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PasskeyAssertion {
+    pub credential_id: Vec<u8>,
+    pub user_handle: Vec<u8>,
+    pub authenticator_data: Vec<u8>,
+    /// DER ECDSA signature.
+    pub signature: Vec<u8>,
+}
+
+/// A passkey as listed with the system (Apple's `ASPasskeyCredentialIdentity`)
+/// so it offers Vulti for that site. No key.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PasskeyIdentity {
+    pub rp_id: String,
+    pub credential_id: Vec<u8>,
+    pub user_handle: Vec<u8>,
+    pub user_name: String,
+}
+
+/// A new passkey for a site's registration request. Save it as an entry
+/// (locked: `QuickStore.upsert` plus a sealed proposal, as for a login),
+/// then answer the site with `passkey_register`.
+#[uniffi::export]
+pub fn passkey_create(
+    rp_id: String,
+    user_handle: Vec<u8>,
+    user_name: String,
+    user_display_name: String,
+    now: u64,
+) -> Result<Passkey> {
+    Ok(vulti_core::passkey::Passkey::create(&rp_id, &user_handle, &user_name, &user_display_name, now, &mut OsRng)?.into())
+}
+
+/// The registration answer for a new passkey. `client_data_hash` is the
+/// 32-byte hash the platform passes with the request.
+#[uniffi::export]
+pub fn passkey_register(passkey: Passkey, client_data_hash: Vec<u8>) -> Result<PasskeyRegistration> {
+    let r = vulti_core::passkey::Passkey::from(passkey).register(&client_data_hash)?;
+    Ok(PasskeyRegistration {
+        credential_id: r.credential_id,
+        attestation_object: r.attestation_object,
+        authenticator_data: r.authenticator_data,
+        public_key_cose: r.public_key_cose,
+        public_key_spki: r.public_key_spki,
+    })
+}
+
+/// The sign-in answer: signs the platform's client data hash.
+#[uniffi::export]
+pub fn passkey_assert(passkey: Passkey, client_data_hash: Vec<u8>) -> Result<PasskeyAssertion> {
+    let a = vulti_core::passkey::Passkey::from(passkey).assert(&client_data_hash)?;
+    Ok(PasskeyAssertion {
+        credential_id: a.credential_id,
+        user_handle: a.user_handle,
+        authenticator_data: a.authenticator_data,
+        signature: a.signature,
+    })
+}
+
+/// What to list with the system after an unlock (replace the whole list):
+/// the vault's live passkeys that are in the quick tier.
+#[uniffi::export]
+pub fn passkey_identities(entries: Vec<Entry>) -> Vec<PasskeyIdentity> {
+    let core: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
+    vulti_core::passkey::identities(&core)
+        .into_iter()
+        .map(|i| PasskeyIdentity { rp_id: i.rp_id, credential_id: i.credential_id, user_handle: i.user_handle, user_name: i.user_name })
+        .collect()
+}
+
+/// The client data JSON for a platform that is not handed a hash (Android
+/// native apps). `kind` is "webauthn.create" or "webauthn.get". Send it to
+/// the site as is and hash it (SHA-256) for `passkey_register` /
+/// `passkey_assert`.
+#[uniffi::export]
+pub fn passkey_client_data_json(kind: String, challenge: Vec<u8>, origin: String) -> String {
+    vulti_core::passkey::client_data_json(&kind, &challenge, &origin)
+}
+
+/// Vulti's AAGUID (authenticator model id), 16 bytes.
+#[uniffi::export]
+pub fn passkey_aaguid() -> Vec<u8> {
+    vulti_core::passkey::AAGUID.to_vec()
+}
+
+/// Base64url without padding, as WebAuthn JSON uses for ids.
+#[uniffi::export]
+pub fn base64url(data: Vec<u8>) -> String {
+    vulti_core::passkey::base64url(&data)
 }
 
 /// The HMAC hash a one-time code uses. SHA-1 is near-universal.
@@ -299,7 +465,13 @@ fn found_out(c: vulti_core::quick::Found) -> FoundLogin {
 }
 
 fn cred_in(c: Credential) -> vault::Credential {
-    vault::Credential { username: c.username, password: c.password, totp: c.totp.map(Into::into), notes: c.notes }
+    vault::Credential {
+        username: c.username,
+        password: c.password,
+        totp: c.totp.map(Into::into),
+        notes: c.notes,
+        passkey: c.passkey.map(Into::into),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -330,6 +502,10 @@ pub struct Entry {
     /// or on its own as a standalone code entry (empty password).
     #[uniffi(default = None)]
     pub totp: Option<Totp>,
+    /// A passkey for this site, usually on its own entry (`host = rp_id`,
+    /// `username = user_name`, empty password).
+    #[uniffi(default = None)]
+    pub passkey: Option<Passkey>,
     /// Only on a locked save: an edit of the login with this username on the
     /// same site (`QuickStore.upsert_edit` goes with it). Never on an entry
     /// read from an unlocked vault.
@@ -433,6 +609,7 @@ impl From<Entry> for vault::Entry {
             deleted: e.deleted,
             file: e.file.map(Into::into),
             totp: e.totp.map(Into::into),
+            passkey: e.passkey.map(Into::into),
             edit_of: e.edit_of,
         }
     }
@@ -452,6 +629,7 @@ impl From<vault::Entry> for Entry {
             deleted: e.deleted,
             file: e.file.map(Into::into),
             totp: e.totp.map(Into::into),
+            passkey: e.passkey.map(Into::into),
             edit_of: e.edit_of,
         }
     }
@@ -751,6 +929,7 @@ impl UnlockedVault {
                         deleted: false,
                         file: None,
                         totp: w.totp.clone().map(Into::into),
+                        passkey: w.passkey.clone().map(Into::into),
                         edit_of: None,
                     });
                 }
@@ -772,6 +951,7 @@ impl UnlockedVault {
                     deleted: true,
                     file: e.file.clone(),
                     totp: None,
+                    passkey: None,
                     edit_of: None,
                 });
             }
@@ -955,6 +1135,7 @@ pub fn device_entry(seen: DeviceSeen) -> Entry {
         deleted: false,
         file: None,
         totp: None,
+        passkey: None,
         edit_of: None,
     }
 }
@@ -1017,6 +1198,7 @@ pub fn decoy_entry(state: DecoyState) -> Result<Entry> {
         deleted: false,
         file: None,
         totp: None,
+        passkey: None,
         edit_of: None,
     })
 }
@@ -1168,6 +1350,7 @@ pub fn shared_entry(state: SharedState) -> Result<Entry> {
         deleted: false,
         file: None,
         totp: None,
+        passkey: None,
         edit_of: None,
     })
 }
@@ -1337,6 +1520,7 @@ pub fn open_share_package(key: Arc<dyn DeviceKeyProvider>, own_key: Vec<u8>, sea
                 deleted: false,
                 file: None,
                 totp: l.totp.map(Into::into),
+                passkey: None,
                 edit_of: None,
             })
             .collect(),
@@ -1537,8 +1721,22 @@ impl QuickStore {
         let found = snapshot.get(&Adapter(key.as_ref()), &host)?.unwrap_or_default();
         Ok(found
             .into_iter()
-            .map(|c| Credential { username: c.username, password: c.password, totp: c.totp.map(Into::into), notes: c.notes })
+            .map(|c| Credential {
+                username: c.username.clone(),
+                password: c.password.clone(),
+                totp: c.totp.clone().map(Into::into),
+                notes: c.notes.clone(),
+                passkey: c.passkey.clone().map(Into::into),
+            })
             .collect())
+    }
+
+    /// The passkeys for a sign-in to exactly `rp_id`; with a non-empty
+    /// `allow` (the site's allow list), only those credential ids. One
+    /// approval. Then answer with `passkey_assert`.
+    pub fn passkeys(&self, key: Arc<dyn DeviceKeyProvider>, rp_id: String, allow: Vec<Vec<u8>>) -> Result<Vec<Passkey>> {
+        let snapshot = self.lock().clone();
+        Ok(snapshot.passkeys(&Adapter(key.as_ref()), &rp_id, &allow)?.into_iter().map(Into::into).collect())
     }
 
     /// For what a person types on the locked home screen: a host

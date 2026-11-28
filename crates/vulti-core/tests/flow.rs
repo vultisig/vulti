@@ -39,6 +39,7 @@ fn entry(host: &str) -> Entry {
         file: None,
         totp: None,
         edit_of: None,
+        passkey: None,
     }
 }
 
@@ -210,7 +211,7 @@ fn noted(site: &str, u: &str, p: &str) -> vulti_core::quick::Found {
 }
 
 fn cred(u: &str, p: &str) -> Credential {
-    Credential { username: u.into(), password: p.into(), totp: None, notes: String::new() }
+    Credential { username: u.into(), password: p.into(), totp: None, notes: String::new(), passkey: None }
 }
 
 #[test]
@@ -390,7 +391,7 @@ fn a_locked_edit_renames_in_both_slots_and_sets_notes() {
     let entries = vec![Entry { id: "1".into(), username: "alice".into(), password: "pw".into(), ..entry("bank.com") }];
     let mut store = QuickStore::rebuild(&device, &entries, 0, &mut OsRng).unwrap();
     let before = device.1.get();
-    let edited = Credential { username: "alice.b".into(), password: "pw2".into(), totp: None, notes: "new notes".into() };
+    let edited = Credential { username: "alice.b".into(), password: "pw2".into(), totp: None, notes: "new notes".into(), passkey: None };
     store.upsert_edit(&device, "bank.com", "alice", edited.clone(), &mut OsRng).unwrap();
     assert_eq!(device.1.get(), before + 2, "host slot and name slot");
     assert_eq!(store.get(&device, "bank.com").unwrap(), Some(vec![edited]));

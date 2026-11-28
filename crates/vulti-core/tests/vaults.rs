@@ -78,7 +78,7 @@ fn a_vault_name_never_collides_with_a_quick_tier_host() {
     let device = SoftwareDeviceKey::generate(&mut OsRng);
     let mut quick = QuickStore::default();
     quick
-        .upsert(&device, "localhost", Credential { username: "u".into(), password: "p".into(), totp: None, notes: String::new() }, &mut OsRng)
+        .upsert(&device, "localhost", Credential { username: "u".into(), password: "p".into(), totp: None, notes: String::new(), passkey: None }, &mut OsRng)
         .unwrap();
     let slot = VaultSlot::derive(&device, "localhost").unwrap();
     let stored = serde_json::to_string(&quick).unwrap();

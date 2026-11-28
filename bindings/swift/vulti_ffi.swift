@@ -1375,6 +1375,13 @@ public protocol QuickStoreProtocol: AnyObject, Sendable {
     func get(key: DeviceKeyProvider, host: String) throws  -> [Credential]
     
     /**
+     * The passkeys for a sign-in to exactly `rp_id`; with a non-empty
+     * `allow` (the site's allow list), only those credential ids. One
+     * approval. Then answer with `passkey_assert`.
+     */
+    func passkeys(key: DeviceKeyProvider, rpId: String, allow: [Data]) throws  -> [Passkey]
+    
+    /**
      * Replace all logins for this host; an empty list removes it. One approval.
      */
     func put(key: DeviceKeyProvider, host: String, credentials: [Credential]) throws 
@@ -1555,6 +1562,23 @@ open func get(key: DeviceKeyProvider, host: String)throws  -> [Credential]  {
             self.uniffiCloneHandle(),
         FfiConverterTypeDeviceKeyProvider_lower(key),
         FfiConverterString.lower(host),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The passkeys for a sign-in to exactly `rp_id`; with a non-empty
+     * `allow` (the site's allow list), only those credential ids. One
+     * approval. Then answer with `passkey_assert`.
+     */
+open func passkeys(key: DeviceKeyProvider, rpId: String, allow: [Data])throws  -> [Passkey]  {
+    return try  FfiConverterSequenceTypePasskey.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_quickstore_passkeys(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeDeviceKeyProvider_lower(key),
+        FfiConverterString.lower(rpId),
+        FfiConverterSequenceData.lower(allow),uniffiCallStatus
     )
 })
 }
@@ -3447,6 +3471,11 @@ public struct Credential: Equatable, Hashable {
      * The login's notes, so a locked device can show and edit them.
      */
     public var notes: String
+    /**
+     * A passkey, carried into the quick tier so a locked device can sign
+     * in with it (`QuickStore.passkeys`).
+     */
+    public var passkey: Passkey?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3457,11 +3486,16 @@ public struct Credential: Equatable, Hashable {
          */totp: Totp? = nil, 
         /**
          * The login's notes, so a locked device can show and edit them.
-         */notes: String = "") {
+         */notes: String = "", 
+        /**
+         * A passkey, carried into the quick tier so a locked device can sign
+         * in with it (`QuickStore.passkeys`).
+         */passkey: Passkey? = nil) {
         self.username = username
         self.password = password
         self.totp = totp
         self.notes = notes
+        self.passkey = passkey
     }
 
     
@@ -3483,7 +3517,8 @@ public struct FfiConverterTypeCredential: FfiConverterRustBuffer {
                 username: FfiConverterString.read(from: &buf), 
                 password: FfiConverterString.read(from: &buf), 
                 totp: FfiConverterOptionTypeTotp.read(from: &buf), 
-                notes: FfiConverterString.read(from: &buf)
+                notes: FfiConverterString.read(from: &buf), 
+                passkey: FfiConverterOptionTypePasskey.read(from: &buf)
         )
     }
 
@@ -3492,6 +3527,7 @@ public struct FfiConverterTypeCredential: FfiConverterRustBuffer {
         FfiConverterString.write(value.password, into: &buf)
         FfiConverterOptionTypeTotp.write(value.totp, into: &buf)
         FfiConverterString.write(value.notes, into: &buf)
+        FfiConverterOptionTypePasskey.write(value.passkey, into: &buf)
     }
 }
 
@@ -3771,6 +3807,11 @@ public struct Entry: Equatable, Hashable {
      */
     public var totp: Totp?
     /**
+     * A passkey for this site, usually on its own entry (`host = rp_id`,
+     * `username = user_name`, empty password).
+     */
+    public var passkey: Passkey?
+    /**
      * Only on a locked save: an edit of the login with this username on the
      * same site (`QuickStore.upsert_edit` goes with it). Never on an entry
      * read from an unlocked vault.
@@ -3810,6 +3851,10 @@ public struct Entry: Equatable, Hashable {
          * or on its own as a standalone code entry (empty password).
          */totp: Totp? = nil, 
         /**
+         * A passkey for this site, usually on its own entry (`host = rp_id`,
+         * `username = user_name`, empty password).
+         */passkey: Passkey? = nil, 
+        /**
          * Only on a locked save: an edit of the login with this username on the
          * same site (`QuickStore.upsert_edit` goes with it). Never on an entry
          * read from an unlocked vault.
@@ -3825,6 +3870,7 @@ public struct Entry: Equatable, Hashable {
         self.deleted = deleted
         self.file = file
         self.totp = totp
+        self.passkey = passkey
         self.editOf = editOf
     }
 
@@ -3855,6 +3901,7 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
                 deleted: FfiConverterBool.read(from: &buf), 
                 file: FfiConverterOptionTypeFileRef.read(from: &buf), 
                 totp: FfiConverterOptionTypeTotp.read(from: &buf), 
+                passkey: FfiConverterOptionTypePasskey.read(from: &buf), 
                 editOf: FfiConverterOptionString.read(from: &buf)
         )
     }
@@ -3871,6 +3918,7 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
         FfiConverterBool.write(value.deleted, into: &buf)
         FfiConverterOptionTypeFileRef.write(value.file, into: &buf)
         FfiConverterOptionTypeTotp.write(value.totp, into: &buf)
+        FfiConverterOptionTypePasskey.write(value.passkey, into: &buf)
         FfiConverterOptionString.write(value.editOf, into: &buf)
     }
 }
@@ -4287,6 +4335,324 @@ public func FfiConverterTypeOfferInfo_lift(_ buf: RustBuffer) throws -> OfferInf
 #endif
 @Sendable public func FfiConverterTypeOfferInfo_lower(_ value: OfferInfo) -> RustBuffer {
     return FfiConverterTypeOfferInfo.lower(value)
+}
+
+
+/**
+ * A passkey (WebAuthn credential) for one site. Stored on an entry like a
+ * password: usually its own entry with `host = rp_id`, `username =
+ * user_name` and an empty password. Hold it only as long as a request
+ * needs it: `private_key` is the secret.
+ */
+public struct Passkey: Equatable, Hashable {
+    /**
+     * The relying party id exactly as the site gave it, lowercased.
+     */
+    public var rpId: String
+    public var credentialId: Data
+    /**
+     * The site's id for the account (1 to 64 bytes).
+     */
+    public var userHandle: Data
+    public var userName: String
+    public var userDisplayName: String
+    /**
+     * The P-256 private key, 32 bytes.
+     */
+    public var privateKey: Data
+    public var createdAt: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The relying party id exactly as the site gave it, lowercased.
+         */rpId: String, credentialId: Data, 
+        /**
+         * The site's id for the account (1 to 64 bytes).
+         */userHandle: Data, userName: String, userDisplayName: String = "", 
+        /**
+         * The P-256 private key, 32 bytes.
+         */privateKey: Data, createdAt: UInt64 = UInt64(0)) {
+        self.rpId = rpId
+        self.credentialId = credentialId
+        self.userHandle = userHandle
+        self.userName = userName
+        self.userDisplayName = userDisplayName
+        self.privateKey = privateKey
+        self.createdAt = createdAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension Passkey: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePasskey: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Passkey {
+        return
+            try Passkey(
+                rpId: FfiConverterString.read(from: &buf), 
+                credentialId: FfiConverterData.read(from: &buf), 
+                userHandle: FfiConverterData.read(from: &buf), 
+                userName: FfiConverterString.read(from: &buf), 
+                userDisplayName: FfiConverterString.read(from: &buf), 
+                privateKey: FfiConverterData.read(from: &buf), 
+                createdAt: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Passkey, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.rpId, into: &buf)
+        FfiConverterData.write(value.credentialId, into: &buf)
+        FfiConverterData.write(value.userHandle, into: &buf)
+        FfiConverterString.write(value.userName, into: &buf)
+        FfiConverterString.write(value.userDisplayName, into: &buf)
+        FfiConverterData.write(value.privateKey, into: &buf)
+        FfiConverterUInt64.write(value.createdAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasskey_lift(_ buf: RustBuffer) throws -> Passkey {
+    return try FfiConverterTypePasskey.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePasskey_lower(_ value: Passkey) -> RustBuffer {
+    return FfiConverterTypePasskey.lower(value)
+}
+
+
+/**
+ * The answer to a site's passkey sign-in. On Apple:
+ * `ASPasskeyAssertionCredential(userHandle:relyingParty:signature:clientDataHash:authenticatorData:credentialID:)`.
+ */
+public struct PasskeyAssertion: Equatable, Hashable {
+    public var credentialId: Data
+    public var userHandle: Data
+    public var authenticatorData: Data
+    /**
+     * DER ECDSA signature.
+     */
+    public var signature: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(credentialId: Data, userHandle: Data, authenticatorData: Data, 
+        /**
+         * DER ECDSA signature.
+         */signature: Data) {
+        self.credentialId = credentialId
+        self.userHandle = userHandle
+        self.authenticatorData = authenticatorData
+        self.signature = signature
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PasskeyAssertion: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePasskeyAssertion: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PasskeyAssertion {
+        return
+            try PasskeyAssertion(
+                credentialId: FfiConverterData.read(from: &buf), 
+                userHandle: FfiConverterData.read(from: &buf), 
+                authenticatorData: FfiConverterData.read(from: &buf), 
+                signature: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PasskeyAssertion, into buf: inout [UInt8]) {
+        FfiConverterData.write(value.credentialId, into: &buf)
+        FfiConverterData.write(value.userHandle, into: &buf)
+        FfiConverterData.write(value.authenticatorData, into: &buf)
+        FfiConverterData.write(value.signature, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasskeyAssertion_lift(_ buf: RustBuffer) throws -> PasskeyAssertion {
+    return try FfiConverterTypePasskeyAssertion.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePasskeyAssertion_lower(_ value: PasskeyAssertion) -> RustBuffer {
+    return FfiConverterTypePasskeyAssertion.lower(value)
+}
+
+
+/**
+ * A passkey as listed with the system (Apple's `ASPasskeyCredentialIdentity`)
+ * so it offers Vulti for that site. No key.
+ */
+public struct PasskeyIdentity: Equatable, Hashable {
+    public var rpId: String
+    public var credentialId: Data
+    public var userHandle: Data
+    public var userName: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(rpId: String, credentialId: Data, userHandle: Data, userName: String) {
+        self.rpId = rpId
+        self.credentialId = credentialId
+        self.userHandle = userHandle
+        self.userName = userName
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PasskeyIdentity: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePasskeyIdentity: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PasskeyIdentity {
+        return
+            try PasskeyIdentity(
+                rpId: FfiConverterString.read(from: &buf), 
+                credentialId: FfiConverterData.read(from: &buf), 
+                userHandle: FfiConverterData.read(from: &buf), 
+                userName: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PasskeyIdentity, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.rpId, into: &buf)
+        FfiConverterData.write(value.credentialId, into: &buf)
+        FfiConverterData.write(value.userHandle, into: &buf)
+        FfiConverterString.write(value.userName, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasskeyIdentity_lift(_ buf: RustBuffer) throws -> PasskeyIdentity {
+    return try FfiConverterTypePasskeyIdentity.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePasskeyIdentity_lower(_ value: PasskeyIdentity) -> RustBuffer {
+    return FfiConverterTypePasskeyIdentity.lower(value)
+}
+
+
+/**
+ * The answer to a site's passkey registration. On Apple:
+ * `ASPasskeyRegistrationCredential(relyingParty:clientDataHash:credentialID:attestationObject:)`.
+ */
+public struct PasskeyRegistration: Equatable, Hashable {
+    public var credentialId: Data
+    public var attestationObject: Data
+    public var authenticatorData: Data
+    /**
+     * COSE_Key form of the public key.
+     */
+    public var publicKeyCose: Data
+    /**
+     * DER SubjectPublicKeyInfo form (Android's response JSON `publicKey`).
+     */
+    public var publicKeySpki: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(credentialId: Data, attestationObject: Data, authenticatorData: Data, 
+        /**
+         * COSE_Key form of the public key.
+         */publicKeyCose: Data, 
+        /**
+         * DER SubjectPublicKeyInfo form (Android's response JSON `publicKey`).
+         */publicKeySpki: Data) {
+        self.credentialId = credentialId
+        self.attestationObject = attestationObject
+        self.authenticatorData = authenticatorData
+        self.publicKeyCose = publicKeyCose
+        self.publicKeySpki = publicKeySpki
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PasskeyRegistration: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePasskeyRegistration: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PasskeyRegistration {
+        return
+            try PasskeyRegistration(
+                credentialId: FfiConverterData.read(from: &buf), 
+                attestationObject: FfiConverterData.read(from: &buf), 
+                authenticatorData: FfiConverterData.read(from: &buf), 
+                publicKeyCose: FfiConverterData.read(from: &buf), 
+                publicKeySpki: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PasskeyRegistration, into buf: inout [UInt8]) {
+        FfiConverterData.write(value.credentialId, into: &buf)
+        FfiConverterData.write(value.attestationObject, into: &buf)
+        FfiConverterData.write(value.authenticatorData, into: &buf)
+        FfiConverterData.write(value.publicKeyCose, into: &buf)
+        FfiConverterData.write(value.publicKeySpki, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasskeyRegistration_lift(_ buf: RustBuffer) throws -> PasskeyRegistration {
+    return try FfiConverterTypePasskeyRegistration.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePasskeyRegistration_lower(_ value: PasskeyRegistration) -> RustBuffer {
+    return FfiConverterTypePasskeyRegistration.lower(value)
 }
 
 
@@ -5845,6 +6211,30 @@ fileprivate struct FfiConverterOptionTypeFileRef: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypePasskey: FfiConverterRustBuffer {
+    typealias SwiftType = Passkey?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypePasskey.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypePasskey.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeSharedState: FfiConverterRustBuffer {
     typealias SwiftType = SharedState?
 
@@ -6067,6 +6457,56 @@ fileprivate struct FfiConverterSequenceTypeFoundLogin: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypePasskey: FfiConverterRustBuffer {
+    typealias SwiftType = [Passkey]
+
+    public static func write(_ value: [Passkey], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePasskey.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Passkey] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Passkey]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePasskey.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePasskeyIdentity: FfiConverterRustBuffer {
+    typealias SwiftType = [PasskeyIdentity]
+
+    public static func write(_ value: [PasskeyIdentity], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePasskeyIdentity.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PasskeyIdentity] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PasskeyIdentity]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePasskeyIdentity.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypePendingSave: FfiConverterRustBuffer {
     typealias SwiftType = [PendingSave]
 
@@ -6150,6 +6590,17 @@ public func acceptedEntryId(sealed: Data) -> String  {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_accepted_entry_id(
         FfiConverterData.lower(sealed),uniffiCallStatus
+    )
+})
+}
+/**
+ * Base64url without padding, as WebAuthn JSON uses for ids.
+ */
+public func base64url(data: Data) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_base64url(
+        FfiConverterData.lower(data),uniffiCallStatus
     )
 })
 }
@@ -6340,6 +6791,86 @@ public func parseOtpauth(uri: String)throws  -> Totp  {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_parse_otpauth(
         FfiConverterString.lower(uri),uniffiCallStatus
+    )
+})
+}
+/**
+ * Vulti's AAGUID (authenticator model id), 16 bytes.
+ */
+public func passkeyAaguid() -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_passkey_aaguid(uniffiCallStatus
+    )
+})
+}
+/**
+ * The sign-in answer: signs the platform's client data hash.
+ */
+public func passkeyAssert(passkey: Passkey, clientDataHash: Data)throws  -> PasskeyAssertion  {
+    return try  FfiConverterTypePasskeyAssertion_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_passkey_assert(
+        FfiConverterTypePasskey_lower(passkey),
+        FfiConverterData.lower(clientDataHash),uniffiCallStatus
+    )
+})
+}
+/**
+ * The client data JSON for a platform that is not handed a hash (Android
+ * native apps). `kind` is "webauthn.create" or "webauthn.get". Send it to
+ * the site as is and hash it (SHA-256) for `passkey_register` /
+ * `passkey_assert`.
+ */
+public func passkeyClientDataJson(kind: String, challenge: Data, origin: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_passkey_client_data_json(
+        FfiConverterString.lower(kind),
+        FfiConverterData.lower(challenge),
+        FfiConverterString.lower(origin),uniffiCallStatus
+    )
+})
+}
+/**
+ * A new passkey for a site's registration request. Save it as an entry
+ * (locked: `QuickStore.upsert` plus a sealed proposal, as for a login),
+ * then answer the site with `passkey_register`.
+ */
+public func passkeyCreate(rpId: String, userHandle: Data, userName: String, userDisplayName: String, now: UInt64)throws  -> Passkey  {
+    return try  FfiConverterTypePasskey_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_passkey_create(
+        FfiConverterString.lower(rpId),
+        FfiConverterData.lower(userHandle),
+        FfiConverterString.lower(userName),
+        FfiConverterString.lower(userDisplayName),
+        FfiConverterUInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+/**
+ * What to list with the system after an unlock (replace the whole list):
+ * the vault's live passkeys that are in the quick tier.
+ */
+public func passkeyIdentities(entries: [Entry]) -> [PasskeyIdentity]  {
+    return try!  FfiConverterSequenceTypePasskeyIdentity.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_passkey_identities(
+        FfiConverterSequenceTypeEntry.lower(entries),uniffiCallStatus
+    )
+})
+}
+/**
+ * The registration answer for a new passkey. `client_data_hash` is the
+ * 32-byte hash the platform passes with the request.
+ */
+public func passkeyRegister(passkey: Passkey, clientDataHash: Data)throws  -> PasskeyRegistration  {
+    return try  FfiConverterTypePasskeyRegistration_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_passkey_register(
+        FfiConverterTypePasskey_lower(passkey),
+        FfiConverterData.lower(clientDataHash),uniffiCallStatus
     )
 })
 }
@@ -6541,6 +7072,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_accepted_entry_id() != 247) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_base64url() != 37430) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_create_vault_unlocked() != 35366) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6587,6 +7121,24 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_parse_otpauth() != 25113) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_passkey_aaguid() != 15241) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_passkey_assert() != 53347) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_passkey_client_data_json() != 43520) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_passkey_create() != 15908) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_passkey_identities() != 2237) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_passkey_register() != 15688) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_password_bits() != 6254) {
@@ -6671,6 +7223,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_quickstore_get() != 48214) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_quickstore_passkeys() != 19569) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_quickstore_put() != 5014) {

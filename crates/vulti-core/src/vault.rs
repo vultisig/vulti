@@ -39,6 +39,10 @@ pub struct Credential {
     /// on older slots.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
+    /// A passkey carried into the quick tier, so a locked device can sign
+    /// in with it. Absent on older slots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passkey: Option<crate::passkey::Passkey>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +76,11 @@ pub struct Entry {
     /// has an empty password). Absent on older records, which open unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub totp: Option<crate::totp::Totp>,
+    /// A passkey for this site. Usually on its own entry (empty password,
+    /// username = the passkey's user name); it may also sit on a login.
+    /// Absent on older records, which open unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passkey: Option<crate::passkey::Passkey>,
     /// Only on a locked save (a proposal): it is an edit of the login with
     /// this username on the same site, so once approved it may change the
     /// username and notes as well as the password. Never on an accepted

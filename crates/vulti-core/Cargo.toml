@@ -6,7 +6,7 @@ license.workspace = true
 description = "Vulti crypto core: 2-of-3 threshold vault key, sealed entries, blind quick tier"
 
 [dependencies]
-p256 = { version = "0.13", features = ["arithmetic", "hash2curve", "serde"] }
+p256 = { version = "0.13", features = ["arithmetic", "ecdsa", "hash2curve", "serde"] }
 sha2 = "0.10"
 sha1 = "0.10"
 hkdf = "0.12"
@@ -20,3 +20,6 @@ serde_json = "1"
 hex = "0.4"
 psl = "2"
 thiserror = "1"
+
+[dev-dependencies]
+ciborium = "0.2"

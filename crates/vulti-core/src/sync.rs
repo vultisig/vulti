@@ -240,8 +240,22 @@ fn login_key(entry: &Entry) -> Option<(String, String)> {
     normalize_host(&entry.host).ok().map(|host| (host, entry.username.clone()))
 }
 
-/// The login a proposal is for: an edit names the username it had.
+/// What a locked device may write: see [`UnlockedVault::scan`].
+fn proposable(e: &Entry) -> bool {
+    !e.deleted
+        && match &e.passkey {
+            Some(_) => e.password.is_empty() && e.edit_of.is_none(),
+            None => !e.password.is_empty() || e.file.is_some(),
+        }
+}
+
+/// The login a proposal is for: an edit names the username it had. A new
+/// passkey is for no existing login: like a file, it stands alone and is
+/// always added as a new entry.
 fn proposal_key(entry: &Entry) -> Option<(String, String)> {
+    if entry.passkey.is_some() {
+        return None;
+    }
     let username = entry.edit_of.clone().unwrap_or_else(|| entry.username.clone());
     normalize_host(&entry.host).ok().map(|host| (host, username))
 }
@@ -279,10 +293,11 @@ impl UnlockedVault {
             let opened = hex::decode(blob).map_err(|_| Error::Malformed).and_then(|b| self.open_record(&b));
             let v = match opened {
                 Ok((entry, true)) => Version { record: record.clone(), entry },
-                // A locked device may only propose a login or a file.
-                // Anything else it writes (a delete marker, an empty
-                // password with no file) is dropped.
-                Ok((entry, false)) if !entry.deleted && (!entry.password.is_empty() || entry.file.is_some()) => {
+                // A locked device may only propose a login, a file or a new
+                // passkey (with no password: it cannot carry a password
+                // change). Anything else it writes (a delete marker, an
+                // empty password with nothing else) is dropped.
+                Ok((entry, false)) if proposable(&entry) => {
                     scan.proposals.push(Version { record: record.clone(), entry });
                     continue;
                 }
@@ -325,6 +340,8 @@ impl UnlockedVault {
     ///   new entries, stamped with `now`.
     /// * A file saved while locked always becomes a new entry: it has no
     ///   site, so it cannot match an existing one.
+    /// * So does a passkey created while locked: it is a new credential, and
+    ///   it carries no password, so it can never change an existing login.
     /// * Locked saves that match an existing entry are returned as
     ///   [`PendingSave`]s and left in the log, unless the entry already has
     ///   that password, in which case they are dropped.
