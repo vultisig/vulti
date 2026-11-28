@@ -484,10 +484,9 @@ and "Share with <name>?".
   instances with `auto=1` and connects to each one it sees, once per
   appearance. **A locked device never advertises**, and neither does a
   member, so on a network only an unlocked owner device can be seen at all.
-- Two unlocked devices of the same vault both host and both browse; only
-  the one with the **lower device id** connects (it learns the other's id
-  from `sync_hello`, below, and closes if it is the higher one and the
-  other has connected too).
+- Two unlocked devices of the same vault both host and both browse; the
+  one with the **lower device id** connects at once, the higher one only
+  after 3 s and only if no link between them exists by then.
 - A QR session (`pair`, `unlock`, `reshare`, `share`) on screen always
   comes first: a device may delay or refuse an automatic connection while
   it hosts one, never the other way round.
@@ -508,7 +507,10 @@ and "Share with <name>?".
    - A guest that is a member: `P` = its membership's `roster`.
    - The host: `P` = the other two devices of the unlocked vault's roster,
      plus the `identity` of every `"phone"` member of its `SharedState`.
-   A handshake that fails closes the connection with nothing shown.
+   A handshake that fails closes the connection with nothing shown. (A
+   real-vault member reaching a host in its decoy ends here, since the
+   decoy's members do not include it; to the guest that looks the same as
+   `sync_none`.)
 3. G→H `{"t":"sync_hello","mark":"<vault mark of its main vault or membership>","device":<its device id, or 0 for a member>,"unlocked":<bool>,"member":"<member id, or empty>"}`.
 4. If `mark` is not the vault mark of H's unlocked vault (the host is in its
    decoy, or the guest belongs to the other vault), H→G `{"t":"sync_none"}`
@@ -531,7 +533,7 @@ cannot merge records. What it can use at once is its quick store, so the
 host sends it what Get needs, and the log itself catches up at the
 device's next unlock, as before.
 
-1. G→H `{"t":"device_hello","key":"<b64 X9.63 of its quick device key>","seq":<seq of the device package it holds, or 0>,"saves":["<b64 inbox item>",...]}`.
+1. G→H `{"t":"device_hello","key":"<b64 X9.63 of its quick device key>","seq":<seq of the last device package a Get used, or 0>,"saves":["<b64 inbox item>",...]}`.
    `saves` is its inbox (at most 256 items).
 2. H takes in the saves (`VaultLog.add`, then reconcile, as when an inbox
    is merged on unlock) and the guest deletes them once H answers.
@@ -542,13 +544,15 @@ device's next unlock, as before.
    only, never into a log), and `seq` is above the guest's `seq` (as for share packages).
    If the guest's `seq` is the seq of the package H last sent it and
    nothing in `entries` changed since, H sends `{"t":"device_same"}`
-   instead.
+   instead. (A guest cannot read the seq of a package still waiting
+   sealed, so a host may resend one it already sent.)
 4. The guest stores the sealed package beside its main vault, replacing
-   the one it had, and answers `{"t":"device_done"}`. The **next Get** (or
-   Fill) opens it and rebuilds the quick store with `QuickStore.rebuild`
-   under that Get's own approval, before the lookup, then deletes it. A
-   package whose `mark` is not the main vault's, or whose `seq` is not
-   above the last one used, is deleted unopened.
+   the one it had, and answers `{"t":"device_done"}` (after `device_same` too). The **next Get** (or
+   Fill, or locked save) opens it and rebuilds the quick store with
+   `QuickStore.rebuild` under that Get's own approval, before the lookup,
+   then deletes it. A package whose `mark` is not the main vault's, or
+   whose `seq` is not above the last one used, is deleted without a
+   rebuild. An unlock of the main vault deletes any waiting package.
 5. H records `noteSynced(device, name, now)` (Settings shows it as the
    device's last sync), keeps the connection open, and sends a new
    `device_package` whenever `entries` changes, until either side locks,
@@ -588,6 +592,24 @@ vault sees no difference.
 - A member shows "Updated <time>" under the shared logins' source, the
   same line whether or not anything changed.
 - No sound, notification or prompt for an automatic sync, ever.
+
+### Daily reminder: saves not synced yet
+
+An owner device (one with a main vault and no membership) whose inbox is
+not empty reminds its user once a day, as a local notification: "<n>
+passwords saved on this <phone|Mac|computer> haven't synced yet. Open Vulti
+near your other devices to sync them." (n = 1: "1 password saved ...
+hasn't"). Nothing in it names the vault, a site or a login.
+
+- It fires at 10:00 local time when the inbox holds a save more than 12
+  hours old, and again each day while it does. It is cancelled as soon as
+  the inbox is empty.
+- The app asks for notification permission the first time a locked save
+  is queued, not before. Declining changes nothing else.
+- Settings: **Remind me about unsynced passwords**, on by default, on the
+  device itself (not in the vault).
+- A member's inbox does not remind; nor does the decoy, which has none.
+- This is the only notification Vulti sends.
 
 ## Roles and transport
 

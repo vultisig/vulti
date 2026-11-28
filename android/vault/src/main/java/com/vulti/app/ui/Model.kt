@@ -58,6 +58,10 @@ data class UiState(
     val sharedDigest: String = "",
     /** This phone is a member: whose logins it holds ("with me", and Leave). */
     val sharedBy: String? = null,
+    /** A member: when its owner's logins last came, by a scan or automatic sync (ms; 0 = not known): "Updated <time>". */
+    val sharedUpdatedMs: Long = 0,
+    /** Settings, "Remind me about unsynced passwords" (this device only). */
+    val remindUnsynced: Boolean = true,
     /** The pill is on "with me": the sites someone shared with this phone. */
     val withMeOnly: Boolean = false,
     /** Those sites, names only; null until loaded. */
@@ -136,6 +140,8 @@ interface Actions {
     /** The + form, prefilled from an otpauth:// link. */
     fun newLoginWithCode(totp: Totp) {}
     fun setAutoLock(minutes: Int)
+    /** Settings, "Remind me about unsynced passwords". */
+    fun setRemindUnsynced(on: Boolean) {}
     fun deleteVault()
     /** Settings, Add device: replace a lost device. */
     fun addDevice() {}

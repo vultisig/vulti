@@ -60,6 +60,13 @@ class MainActivity : FragmentActivity(), Ui {
     }
 
     // "+", File: the system picker, one file of any type.
+    /** The daily reminder: whatever the answer, nothing else changes. */
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    override fun askNotifications() {
+        if (android.os.Build.VERSION.SDK_INT >= 33) try { notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) } catch (_: Exception) {}
+    }
+
     private val openDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> controller.filePicked(uri) }
 
     // Export: the system "save as" dialog with the file's own name and type.
@@ -167,14 +174,13 @@ class MainActivity : FragmentActivity(), Ui {
 
     private fun snapshot(): UiState {
         val v = controller.vault
-        val l = controller.link
         return UiState(
             screen = controller.screen,
             entries = controller.entries(),
             pending = v?.contents?.pending ?: emptyList(),
             ready = v?.ready == true,
-            linkedTo = l?.takeIf { it.linked }?.peerName,
-            syncedAtMs = l?.syncedAtMs ?: 0L,
+            linkedTo = controller.linkedTo(),
+            syncedAtMs = controller.syncedAtMs(),
             onWifi = onWifi(),
             query = controller.query,
             sort = controller.sort,
@@ -197,6 +203,8 @@ class MainActivity : FragmentActivity(), Ui {
             members = controller.members(),
             sharedDigest = controller.sharedDigest(),
             sharedBy = controller.sharedBy(),
+            sharedUpdatedMs = controller.sharedUpdatedMs(),
+            remindUnsynced = controller.remindUnsynced,
             deviceId = controller.deviceId,
             devices = controller.devices(),
             keyStorage = keyStorageLabel,
@@ -329,6 +337,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun addCode(id: String, totp: Totp) = c.addCode(id, totp)
         override fun newLoginWithCode(totp: Totp) = c.newLoginWithCode(totp)
         override fun setAutoLock(minutes: Int) { c.autoLockMinutes = minutes; render() }
+        override fun setRemindUnsynced(on: Boolean) { c.remindUnsynced = on; render() }
         override fun deleteVault() = c.deleteVault()
         override fun addDevice() = c.addDevice()
         override fun copy(text: String, secret: Boolean) = Clip.copy(this@MainActivity, text, secret)
