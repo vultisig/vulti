@@ -664,12 +664,13 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                     enter = fadeIn(tween(320, delayMillis = 80)) + slideInVertically(tween(320, delayMillis = 80)) { it / 4 },
                     exit = fadeOut(tween(180))) {
                     val none = lastNone ?: ""
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("None found", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // Room under the field, two quiet lines, then Add as a word (like Unlock).
+                    Column(Modifier.padding(top = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("None found", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                         if (isBareName(none)) {
                             Hint("Try the full site, e.g. ${fullSite(none)}", Modifier.padding(top = 4.dp))
                         }
-                        Secondary("Add", { a.openAddLocked(fullSite(none)) }, Modifier.padding(top = 12.dp))
+                        Word("Add", { a.openAddLocked(fullSite(none)) }, Modifier.padding(top = 12.dp), icon = Icons.Add)
                     }
                 }
             }
