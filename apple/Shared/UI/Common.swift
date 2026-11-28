@@ -319,8 +319,9 @@ struct SecondaryStyle: ButtonStyle {
             .lineLimit(1)
             .frame(width: PageButton.width, height: PageButton.height)
             .foregroundStyle(filled ? Palette.onSurface : Palette.primary)
+            // A plain word unless filled (over the camera): an outline would
+            // echo the rounded fields and clash with them.
             .background(filled ? Palette.surface : Color.clear, in: Capsule())
-            .overlay(Capsule().strokeBorder(Palette.outline, lineWidth: filled ? 0 : 1))
             .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
             .contentShape(Capsule())
     }
