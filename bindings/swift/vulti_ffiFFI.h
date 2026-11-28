@@ -915,6 +915,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_totp_code(RustBuffer totp, uint64_t unix_sec
 RustBuffer uniffi_vulti_ffi_fn_func_totp_from_secret(RustBuffer secret, RustBuffer issuer, RustBuffer account, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WITH_PASSWORD_HISTORY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WITH_PASSWORD_HISTORY
+RustBuffer uniffi_vulti_ffi_fn_func_with_password_history(RustBuffer previous, RustBuffer edited, uint64_t now, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_FFI_VULTI_FFI_RUSTBUFFER_ALLOC
 #define UNIFFI_FFIDEF_FFI_VULTI_FFI_RUSTBUFFER_ALLOC
 RustBuffer ffi_vulti_ffi_rustbuffer_alloc(uint64_t size, RustCallStatus *_Nonnull out_status
@@ -1358,6 +1363,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_totp_code(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_FROM_SECRET
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_FROM_SECRET
 uint16_t uniffi_vulti_ffi_checksum_func_totp_from_secret(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_WITH_PASSWORD_HISTORY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_WITH_PASSWORD_HISTORY
+uint16_t uniffi_vulti_ffi_checksum_func_with_password_history(void
     
 );
 #endif

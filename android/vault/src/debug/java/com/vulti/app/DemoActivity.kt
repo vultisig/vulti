@@ -154,6 +154,8 @@ class DemoActivity : ComponentActivity(), Detached {
             stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(e.id))
         }
         override fun pickFile() = push(Screen.AddFile(PICKED_NAME, PICKED_SIZE))
+        override fun takePhoto() = push(Screen.AddFile("Photo 2026-11-28 140312.jpg", 1_843_200))
+        override fun pickPhotos() = push(Screen.AddFile("Photo 2026-11-28 140312.jpg", 1_843_200))
         override fun saveFile(id: String?, label: String, notes: String, error: (String) -> Unit) {
             val now = System.currentTimeMillis().toULong() / 1000u
             val old = state.entries.firstOrNull { it.id == id }

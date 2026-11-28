@@ -10,7 +10,9 @@
     <!-- NsdManager needs nothing more: mDNS runs in the system daemon, so no
          multicast lock / CHANGE_WIFI_MULTICAST_STATE, and NEARBY_WIFI_DEVICES
          is only for Wi-Fi Direct / Aware. -->
-    <!-- QR scanning. -->
+    <!-- QR scanning, and "+ Take Photo" (the in-app camera; the photo stays in
+         memory). "Choose from Photos" is the system photo picker, which needs no
+         permission, so there is no READ_MEDIA_IMAGES. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- BiometricPrompt. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />

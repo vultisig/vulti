@@ -24,6 +24,9 @@ struct VultiMacApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            // File > Import from iPhone or iPad (Continuity Camera): Take
+            // Photo on a nearby iPhone adds it to the unlocked vault.
+            ImportFromDevicesCommands()
         }
     }
 }

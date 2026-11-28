@@ -361,11 +361,13 @@ impl UnlockedVault {
                 group.sort_by(|a, b| a.rank().cmp(&b.rank()));
                 let chosen = group.last().expect("group is never empty");
                 // An edit whose login is gone is kept as a new login.
+                // A locked device cannot write history.
                 let entry = Entry {
                     id: accepted_id(&chosen.record),
                     created_at: now,
                     updated_at: now,
                     edit_of: None,
+                    password_history: Vec::new(),
                     ..chosen.entry.clone()
                 };
                 self.write(vault, log, &entry, rng)?;
@@ -440,6 +442,7 @@ impl UnlockedVault {
                     created_at: now,
                     updated_at: now,
                     edit_of: None,
+                    password_history: Vec::new(),
                     ..proposal.entry.clone()
                 };
                 self.write(vault, log, &entry, rng)?;
@@ -455,13 +458,15 @@ impl UnlockedVault {
                 // too. The entry keeps its id, host, code and quick-tier
                 // setting.
                 let edit = proposal.entry.edit_of.is_some();
-                let entry = Entry {
+                let mut entry = Entry {
                     password: proposal.entry.password.clone(),
                     username: if edit { proposal.entry.username.clone() } else { current.username.clone() },
                     notes: if edit { proposal.entry.notes.clone() } else { current.notes.clone() },
                     updated_at: now.max(current.updated_at + 1),
                     ..current.clone()
                 };
+                // The replaced password goes into the history.
+                entry.carry_password_history(current, now);
                 self.write(vault, log, &entry, rng)?;
             }
         }

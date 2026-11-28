@@ -95,6 +95,7 @@ struct FileDetail: View {
     var body: some View {
         Form { Group {
             Section {
+                if Photos.isImage(file) && here { PhotoImage(model: model, entry: entry) }
                 Text(file.label).font(.headline)
                 LabeledContent("File", value: file.name)
                 LabeledContent("Size", value: EntryList.fileSize(file.size))

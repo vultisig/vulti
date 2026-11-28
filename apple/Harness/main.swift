@@ -626,6 +626,8 @@ let d3 = try await unlock(host: phone, guest: mac, vault: "nope")
 _ = await settled(d3)
 let d3Password = await d3.host.session.contents.entries.first?.password
 check(d3Password == "changed-pw", "the decoy copy follows an edit made in the real vault")
+let d3History = await d3.host.session.contents.entries.first?.passwordHistory
+check(d3History?.isEmpty == true, "and has no password history: the real vault's earlier password stays out of the decoy")
 // The decoy's own "Show in decoy" works on its screen, and changes nothing real.
 let d3Entry = await d3.host.session.contents.entries[0]
 try await d3.host.setDecoy(d3Entry.id, true)
@@ -646,6 +648,8 @@ let r3Entries = await r3.host.session.contents.entries
 check(r3Entries.contains { $0.id == harmless.id && $0.password == "changed-pw" }
       && !r3Entries.contains { $0.host == "made-in-decoy.example" },
       "the real vault keeps the login and never sees what was typed into the decoy")
+check(r3Entries.first { $0.id == harmless.id }?.passwordHistory.first?.password == harmless.password,
+      "the real vault keeps the replaced password in the login's history")
 r3.lock()
 let d4 = try await unlock(host: mac, guest: phone, vault: "x")
 _ = await settled(d4)
@@ -1266,6 +1270,9 @@ check(try Wire.bodyLength(Data([0x00, 0x10, 0x00, 0x00])) == 1 << 20, "a 1 MiB f
 
 // Sharing with other people's phones and other Mac accounts (ShareTest.swift).
 try await ShareTest.run()
+
+// Password history across two devices; photos without their metadata (HistoryPhotoTest.swift).
+try await HistoryPhotoTest.run()
 
 // Last, because the Android device is "lost" in it.
 print("-- add device: a new phone takes the lost phone's place")

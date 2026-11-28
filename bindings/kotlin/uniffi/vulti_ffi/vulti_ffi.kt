@@ -845,6 +845,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_totp_from_secret(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_with_password_history(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_identitykeyprovider_public_key(
@@ -1250,6 +1252,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_totp_from_secret(`secret`: RustBuffer.ByValue,`issuer`: RustBuffer.ByValue,`account`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_with_password_history(`previous`: RustBuffer.ByValue,`edited`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun ffi_vulti_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun ffi_vulti_ffi_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: Pointer, 
@@ -1460,6 +1464,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_totp_from_secret() and 0xFFFF) != 29866) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_with_password_history() and 0xFFFF) != 61902) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh() and 0xFFFF) != 11916) {
@@ -7124,6 +7131,13 @@ data class Entry (
      * read from an unlocked vault.
      */
     var `editOf`: kotlin.String? = null 
+    , 
+    /**
+     * A login's earlier passwords, newest first (at most 10). Read-only for
+     * the apps: an edit goes through `with_password_history`, which sets
+     * it. Empty on deletion markers and locked saves.
+     */
+    var `passwordHistory`: List<PastPassword> = listOf() 
     
 ){
     
@@ -7152,6 +7166,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterOptionalTypeFileRef.read(buf),
             FfiConverterOptionalTypeTotp.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceTypePastPassword.read(buf),
         )
     }
 
@@ -7167,7 +7182,8 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterBoolean.allocationSize(value.`deleted`) +
             FfiConverterOptionalTypeFileRef.allocationSize(value.`file`) +
             FfiConverterOptionalTypeTotp.allocationSize(value.`totp`) +
-            FfiConverterOptionalString.allocationSize(value.`editOf`)
+            FfiConverterOptionalString.allocationSize(value.`editOf`) +
+            FfiConverterSequenceTypePastPassword.allocationSize(value.`passwordHistory`)
     )
 
     override fun write(value: Entry, buf: ByteBuffer) {
@@ -7183,6 +7199,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterOptionalTypeFileRef.write(value.`file`, buf)
             FfiConverterOptionalTypeTotp.write(value.`totp`, buf)
             FfiConverterOptionalString.write(value.`editOf`, buf)
+            FfiConverterSequenceTypePastPassword.write(value.`passwordHistory`, buf)
     }
 }
 
@@ -7537,6 +7554,50 @@ public object FfiConverterTypePasswordStyle: FfiConverterRustBuffer<PasswordStyl
             FfiConverterUByte.write(value.`words`, buf)
             FfiConverterBoolean.write(value.`digits`, buf)
             FfiConverterBoolean.write(value.`special`, buf)
+    }
+}
+
+
+
+/**
+ * One earlier password of a login.
+ */
+data class PastPassword (
+    var `password`: kotlin.String
+    , 
+    /**
+     * Unix seconds when it stopped being the login's password.
+     */
+    var `replacedAt`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePastPassword: FfiConverterRustBuffer<PastPassword> {
+    override fun read(buf: ByteBuffer): PastPassword {
+        return PastPassword(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PastPassword) = (
+            FfiConverterString.allocationSize(value.`password`) +
+            FfiConverterULong.allocationSize(value.`replacedAt`)
+    )
+
+    override fun write(value: PastPassword, buf: ByteBuffer) {
+            FfiConverterString.write(value.`password`, buf)
+            FfiConverterULong.write(value.`replacedAt`, buf)
     }
 }
 
@@ -9054,6 +9115,34 @@ public object FfiConverterSequenceTypeFoundLogin: FfiConverterRustBuffer<List<Fo
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypePastPassword: FfiConverterRustBuffer<List<PastPassword>> {
+    override fun read(buf: ByteBuffer): List<PastPassword> {
+        val len = buf.getInt()
+        return List<PastPassword>(len) {
+            FfiConverterTypePastPassword.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PastPassword>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePastPassword.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PastPassword>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePastPassword.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypePendingSave: FfiConverterRustBuffer<List<PendingSave>> {
     override fun read(buf: ByteBuffer): List<PendingSave> {
         val len = buf.getInt()
@@ -9631,6 +9720,25 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
         FfiConverterString.lower(`secret`),
         FfiConverterString.lower(`issuer`),
         FfiConverterString.lower(`account`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * `edited` (an unlocked edit built from `previous`, the version shown)
+         * with its password history set: `previous`'s, plus `previous.password`
+         * replaced at `now` when the password changed. Call it on every unlocked
+         * edit before sealing; every platform must, so all keep the same history.
+         */ fun `withPasswordHistory`(`previous`: Entry, `edited`: Entry, `now`: kotlin.ULong): Entry {
+            return FfiConverterTypeEntry.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_with_password_history(
+    
+        
+        FfiConverterTypeEntry.lower(`previous`),
+        FfiConverterTypeEntry.lower(`edited`),
+        FfiConverterULong.lower(`now`),_status)
 }
     )
     }

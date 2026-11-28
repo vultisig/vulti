@@ -335,6 +335,43 @@ pub struct Entry {
     /// read from an unlocked vault.
     #[uniffi(default = None)]
     pub edit_of: Option<String>,
+    /// A login's earlier passwords, newest first (at most 10). Read-only for
+    /// the apps: an edit goes through `with_password_history`, which sets
+    /// it. Empty on deletion markers and locked saves.
+    #[uniffi(default = [])]
+    pub password_history: Vec<PastPassword>,
+}
+
+/// One earlier password of a login.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PastPassword {
+    pub password: String,
+    /// Unix seconds when it stopped being the login's password.
+    pub replaced_at: u64,
+}
+
+impl From<PastPassword> for vault::PastPassword {
+    fn from(p: PastPassword) -> Self {
+        Self { password: p.password, replaced_at: p.replaced_at }
+    }
+}
+
+impl From<vault::PastPassword> for PastPassword {
+    fn from(p: vault::PastPassword) -> Self {
+        Self { password: p.password, replaced_at: p.replaced_at }
+    }
+}
+
+/// `edited` (an unlocked edit built from `previous`, the version shown)
+/// with its password history set: `previous`'s, plus `previous.password`
+/// replaced at `now` when the password changed. Call it on every unlocked
+/// edit before sealing; every platform must, so all keep the same history.
+#[uniffi::export]
+pub fn with_password_history(previous: Entry, edited: Entry, now: u64) -> Entry {
+    let previous: vault::Entry = previous.into();
+    let mut edited: vault::Entry = edited.into();
+    edited.carry_password_history(&previous, now);
+    edited.into()
 }
 
 /// What a file entry says about its file.
@@ -434,6 +471,7 @@ impl From<Entry> for vault::Entry {
             file: e.file.map(Into::into),
             totp: e.totp.map(Into::into),
             edit_of: e.edit_of,
+            password_history: e.password_history.into_iter().map(Into::into).collect(),
         }
     }
 }
@@ -453,6 +491,7 @@ impl From<vault::Entry> for Entry {
             file: e.file.map(Into::into),
             totp: e.totp.map(Into::into),
             edit_of: e.edit_of,
+            password_history: e.password_history.into_iter().map(Into::into).collect(),
         }
     }
 }
@@ -730,6 +769,7 @@ impl UnlockedVault {
                 if old.is_none_or(|e| e.updated_at < w.updated_at || e.username != w.username) {
                     let mut e: vault::Entry = w.clone().into();
                     e.updated_at = w.updated_at.max(old.map_or(0, |o| o.updated_at + 1));
+                    e.password_history.clear();
                     writes.push(e);
                 }
             }
@@ -752,6 +792,10 @@ impl UnlockedVault {
                         file: None,
                         totp: w.totp.clone().map(Into::into),
                         edit_of: None,
+                        // Never a password history: not the real vault's,
+                        // and not one of the decoy's own either, which
+                        // would be the real vault's earlier passwords.
+                        password_history: Vec::new(),
                     });
                 }
             }
@@ -773,6 +817,7 @@ impl UnlockedVault {
                     file: e.file.clone(),
                     totp: None,
                     edit_of: None,
+                    password_history: Vec::new(),
                 });
             }
             if writes.is_empty() {
@@ -956,6 +1001,7 @@ pub fn device_entry(seen: DeviceSeen) -> Entry {
         file: None,
         totp: None,
         edit_of: None,
+        password_history: Vec::new(),
     }
 }
 
@@ -1018,6 +1064,7 @@ pub fn decoy_entry(state: DecoyState) -> Result<Entry> {
         file: None,
         totp: None,
         edit_of: None,
+        password_history: Vec::new(),
     })
 }
 
@@ -1169,6 +1216,7 @@ pub fn shared_entry(state: SharedState) -> Result<Entry> {
         file: None,
         totp: None,
         edit_of: None,
+        password_history: Vec::new(),
     })
 }
 
@@ -1182,6 +1230,8 @@ pub fn shared_logins(state: SharedState, entries: Vec<Entry>) -> Vec<Entry> {
         .into_iter()
         .filter(|e| !e.deleted && e.file.is_none() && (!e.password.is_empty() || e.totp.is_some()))
         .filter(|e| state.all || ids.contains(e.id.as_str()))
+        // Members get the current password only.
+        .map(|e| Entry { password_history: Vec::new(), ..e })
         .collect();
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
@@ -1338,6 +1388,7 @@ pub fn open_share_package(key: Arc<dyn DeviceKeyProvider>, own_key: Vec<u8>, sea
                 file: None,
                 totp: l.totp.map(Into::into),
                 edit_of: None,
+                password_history: Vec::new(),
             })
             .collect(),
     })

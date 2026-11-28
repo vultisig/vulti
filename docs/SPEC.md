@@ -590,7 +590,8 @@ coded:
 
 - `Update { entry_id }` writes a new authenticated version of that entry in
   which only the password changes; id, host, notes and the quick flag stay.
-  Its `updated_at` is `max(now, current + 1)`.
+  Its `updated_at` is `max(now, current + 1)`. The replaced password goes
+  into the entry's password history (6.13).
 - `AddAsNew` writes it as a separate entry (derived id, `updated_at = now`).
 - `Reject` only retires it.
 
@@ -900,6 +901,33 @@ screen (picker, preview, export) has been run on a device. **[unverified]**
 **Deleting.** Deleting removes the entry everywhere and, at each device's
 next reconcile, its blob. It is not secure erasure: see issue 22.
 
+**Photos.** A photo from the camera, the photo library or (Mac) Continuity
+Camera is an ordinary file entry; nothing in the core is special to it.
+The apps re-encode every photo before `seal_file`: decoded, turned upright
+(the orientation is applied to the pixels), scaled to at most 4096 pixels
+on its longest side (a 12 MP photo keeps its size; larger ones shrink, and
+smaller again until it fits in 16 MiB), written as a JPEG at quality 0.85,
+and then every metadata segment is removed: APP1 to APP15 (EXIF with GPS,
+XMP, IPTC, maker notes, MPF) and comments, keeping only APP0 (JFIF) and an
+ICC colour profile. So no location, capture time, camera, lens or comment
+is ever sealed, and the vault always holds a JPEG that every platform can
+show. Apple: ImageIO, then `Photos.strip` (`apple/Shared/Core/Photos.swift`);
+Android: `BitmapFactory`, `Bitmap.compress` and `ExifInterface` for the
+orientation (`app/PhotoPrep.kt`), then `PhotoClean.strip`
+(`engine/PhotoClean.kt`), the same rule. The photo arrives and is
+processed in memory only: Vulti never writes it to a file, the photo
+library, the gallery or a shared cache, and the in-app camera (Android:
+CameraX `OnImageCapturedCallback`; iPhone: the system camera sheet) saves
+nothing to the library. Several photos picked at once each become their
+own file entry, so each has its own label, blob and delete. Tested: the
+Apple harness makes a JPEG and a HEIC carrying GPS, EXIF, TIFF, IPTC and an
+orientation and checks `Photos.clean` leaves none of it (by ImageIO's
+reading and in the bytes), turns, scales and syncs it; the Android engine
+test feeds a JPEG with GPS EXIF, XMP, IPTC, MPF and a comment to
+`PhotoClean.strip` and checks the image data is kept byte for byte. The
+Android decode and re-encode, and the pickers and cameras, have not been
+run on a device. **[unverified]**
+
 ### 6.12 The decoy vault
 
 Sources: `vault.rs` (`create_decoy`, `open_decoy`), `vaults.rs`
@@ -1003,6 +1031,55 @@ still look alike.
 
 **In the apps.** See section 11 for what is built and tested.
 
+### 6.13 Password history
+
+Sources: `vault.rs` (`Entry.password_history`, `PastPassword`,
+`Entry::carry_password_history`, `PASSWORD_HISTORY`), `sync.rs`
+(`resolve`, the accepted-proposal path), `vulti-ffi`
+(`with_password_history`, `mirror`, `shared_logins`). Tests:
+`tests/history.rs`, the "password history" sections of the Apple harness
+and the Android engine test, and their decoy sections.
+
+**Why in the entry.** The log does not keep old versions: reconcile retires
+every superseded record (6.6), and every device drops a retired record. So
+a login's earlier passwords are a field of the entry itself:
+`password_history`, newest first, at most 10, each `{password,
+replaced_at}` (Unix seconds when it stopped being the password). The field
+is left out of the JSON when empty, so older apps read newer records
+unchanged and older records open with no history.
+
+**Who writes it.** Only an unlocked session. Every unlocked edit goes
+through `with_password_history(previous, edited, now)`: the history of
+`previous` (the version shown), plus `previous.password` replaced `now` if
+the password changed; whatever history `edited` came with is ignored; an
+earlier password equal to the new one, repeats and empty passwords are
+left out; the list is cut to 10. A notes-only edit adds nothing. `resolve`
+with `Update` does the same for a locked save that is approved. A proposal
+(a locked save, a member's save) never carries history: reconcile and
+`AddAsNew` drop any it has, and `Update` starts from the stored entry.
+
+**Sync.** The history travels and merges with the entry: the newest
+authenticated version wins (6.6). Two devices that each change the same
+login before they sync keep only the winner's edit and so only its history,
+as with any other field of the losing edit.
+
+**Delete.** `UnlockedVault::seal_entry` writes a deletion marker without
+history, whatever the app passes, since the marker stays in the log for
+ever (10.4). A marker beats older versions (6.6), so a version with history
+that arrives later from an offline device does not bring the login back.
+
+**Where it never goes.** The quick tier (`Credential` has no such field;
+`QuickStore::rebuild` copies username, password, code and notes only), a
+sharing package (`shared_logins` clears it and the package carries only
+site, username, password and code; `shared_digest` does not cover it), and
+the decoy vault: `mirror` writes every decoy copy with an empty history,
+also when the decoy copy's own password changes, because the decoy's
+earlier passwords would be the real vault's.
+
+**In the apps.** The login's detail shows "Password history (N)" folded
+away; opened, each earlier password is masked until revealed, with Copy and
+"Replaced <date>" (`docs/APP-UI.md`). Nothing is filled from it.
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.
@@ -1014,7 +1091,7 @@ All serialised objects are JSON via serde unless stated.
 | `Vault` (`VaultPublic`) | `E`, wrapped `e`, retire public key | No | Any; created once, copied to all devices | Yes |
 | `VaultLog` | record id → sealed record (hex); record id → retirement signature (hex, 64-byte r‖s) | No (ciphertext only) | Plain file | Yes, via summary/delta |
 | Sealed record | `R (33) || ChaCha20-Poly1305 ciphertext` of the entry JSON | No | In the vault log | Yes |
-| Entry JSON (inside a record) | id, host, username, password, notes, quick, created_at, updated_at, deleted, and for a file `file` = {label, name, mime, size, blob, key} | Yes | Only inside a sealed record, or in memory while unlocked | Only as ciphertext |
+| Entry JSON (inside a record) | id, host, username, password, notes, quick, created_at, updated_at, deleted, and for a file `file` = {label, name, mime, size, blob, key}; for a login whose password changed, `password_history` = [{password, replaced_at}] (6.13) | Yes | Only inside a sealed record, or in memory while unlocked | Only as ciphertext |
 | Blob | `nonce (24) || XChaCha20-Poly1305 ciphertext` of one file | No without its entry | One file per blob, named by blob id, in a directory shared by the device's vaults | Yes, by blob id over the link |
 | `QuickStore` | tag (hex) → nonce‖ciphertext (hex), for host slots, name slots and decoys alike | No without the device key | Plain file on one device (iPhone: in the App Group container shared with AutoFill) | No |
 | Offer / QR | see 6.2 | The QR secret is meant to be seen only by the scanning device | Screen | n/a |
@@ -1323,7 +1400,8 @@ independently audited.
 
 - **Rust core.** 46 integration tests: 16 in `tests/flow.rs`, 9 in
   `tests/pairing.rs`, 3 in `tests/share.rs`, 12 in `tests/sync.rs`, 6 in
-  `tests/vaults.rs`, and 8 unit tests inside `src/`. All pass.
+  `tests/vaults.rs`, and 8 unit tests inside `src/`. All pass. Password
+  history (6.13) adds 4 in `tests/history.rs`.
 - **Swift and Kotlin.** `scripts/build-bindings.sh` regenerates the bindings
   and runs both smoke tests on the Mac (Kotlin on the desktop JVM against the
   macOS library), using software keys. Both pass.

@@ -40,6 +40,7 @@ import com.vulti.engine.Located
 import com.vulti.engine.LinkListener
 import com.vulti.engine.NotApprovedException
 import com.vulti.engine.Outcome
+import com.vulti.engine.PhotoClean
 import com.vulti.engine.QuickTier
 import com.vulti.engine.Scanned
 import com.vulti.engine.Sort
@@ -104,6 +105,8 @@ sealed class Screen {
     data class AddFile(val name: String, val size: Long, val tooLarge: Boolean = false) : Screen()
     /** Open: the file shown inside Vulti (Controller.preview). */
     data class Preview(val id: String) : Screen()
+    /** "+", Take Photo: the camera inside Vulti; the photo stays in memory. */
+    object Camera : Screen()
     object Pending : Screen()
     object SettingsPage : Screen()
 }
@@ -117,6 +120,8 @@ interface Ui {
     fun authenticate(title: String, done: (Boolean) -> Unit)
     /** The system file picker (one file); the answer comes back in [Controller.filePicked]. False: none could open. */
     fun pickFile(): Boolean
+    /** The system photo picker (several images, no permission); the answer comes back in [Controller.photosPicked]. */
+    fun pickPhotos(): Boolean
     /** The system "save as" dialog; the answer comes back in [Controller.exported]. */
     fun exportFile(name: String, mime: String): Boolean
 }
@@ -823,6 +828,89 @@ class Controller private constructor(context: Context) {
                 }
             }
         }
+    }
+
+    // ------------------------------------------------------------- photos
+
+    /** "+", Take Photo. */
+    fun takePhoto() {
+        if (vault == null) return
+        push(Screen.Camera)
+    }
+
+    /** "+", Choose from Photos. */
+    fun pickPhotos() {
+        val u = ui ?: return
+        if (vault == null) return
+        inSystemDialog = true
+        if (!u.pickPhotos()) inSystemDialog = false
+    }
+
+    /** The photo picker's answer (empty: cancelled). Each photo is read into memory, never copied to storage. */
+    fun photosPicked(uris: List<Uri>) {
+        inSystemDialog = false
+        val v = vault ?: return
+        if (uris.isEmpty()) return
+        io.execute {
+            // A photo is re-encoded smaller than this; refuse only what cannot be a sane photo.
+            val limit = 4 * maxFileSize().toLong()
+            val raw = uris.take(PhotoClean.PICK_LIMIT).mapNotNull { uri ->
+                try {
+                    app.contentResolver.openInputStream(uri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (total <= limit) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            total += n
+                        }
+                        out.toByteArray().takeIf { it.size <= limit }
+                    }
+                } catch (e: Exception) { Log.w(TAG, "photo: ${e::class.java.simpleName}"); null }
+            }
+            addPhotos(v, raw.map { it to 0 }, exif = true)
+        }
+    }
+
+    /** The in-app camera's photo, with how far to turn it. */
+    fun photoTaken(jpeg: ByteArray, rotation: Int) {
+        val v = vault ?: return
+        io.execute { addPhotos(v, listOf(jpeg to rotation), exif = false) }
+    }
+
+    /** The camera permission was refused: back to the list. */
+    fun cameraDenied() { if (screen == Screen.Camera) back() }
+
+    /**
+     * Every photo re-encoded without its metadata (PhotoPrep, PhotoClean).
+     * One photo opens the file form, like a picked file; several are each
+     * saved at once as their own file entry. On the io thread.
+     */
+    private fun addPhotos(v: VaultSession, raw: List<Pair<ByteArray, Int>>, exif: Boolean) {
+        val now = System.currentTimeMillis()
+        val clean = raw.mapNotNull { (bytes, rotation) ->
+            try { PhotoPrep.clean(bytes, rotation, exif) } catch (e: Exception) { Log.w(TAG, "photo: ${e::class.java.simpleName}"); null }
+        }
+        if (raw.size == 1) {
+            val one = clean.firstOrNull()
+            onMain {
+                if (vault !== v) return@onMain
+                if (screen == Screen.Camera) stack.removeLastOrNull()?.let { show(it) }
+                if (one == null) return@onMain
+                val name = PhotoClean.name(now)
+                picked = null
+                push(Screen.AddFile(name, one.size.toLong()))
+                picked = Picked(name, PhotoClean.MIME, one)
+            }
+            return
+        }
+        clean.forEachIndexed { i, jpeg ->
+            try { v.addFile("", PhotoClean.name(now, i), PhotoClean.MIME, jpeg, "") }
+            catch (e: Exception) { Log.w(TAG, "add photo: ${e::class.java.simpleName}") }
+        }
+        onMain { if (vault === v) home() }
     }
 
     /** Save from the file form: add the picked file, or Edit (label and notes only). */

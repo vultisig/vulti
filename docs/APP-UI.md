@@ -173,7 +173,18 @@ without one the screen is just the Unlock part.
 - Row: site, username. Tap/click: detail with username, password (masked,
   reveal), Copy buttons, notes, "Added <date>", **Edit**, **Delete**
   (confirm).
-- **+** offers **Login**, **File** and **Import Passwords…** (see
+- **Password history**: once a login's password has been changed, its
+  detail has a folded section **Password history (N)** under the notes,
+  with the line "Earlier passwords. Only the current one is filled, shared
+  or shown in the decoy." Opened, it lists the earlier passwords newest
+  first (at most 10), each as "Replaced <date>", masked until revealed,
+  with Copy (cleared from the clipboard like the password). It changes
+  only through an edit that changes the password (`withPasswordHistory`);
+  there is nothing to edit or delete in it, and a deleted login takes its
+  history with it. Never in the quick tier (Get, Fill), a member's
+  package or the decoy vault.
+- **+** offers **Login**, **File**, **Take Photo** (phones with a camera),
+  **Choose from Photos** (see "Photos" below) and **Import Passwords…** (see
   "Importing passwords" below). Login adds an entry: Site, Username,
   Password, Notes. New entries have
   `quick = true` and `createdAt = now`. Edit keeps `id` and `createdAt`.
@@ -240,6 +251,38 @@ the same way. Nothing about files is available while locked.
 - A decrypted copy made for a preview lives only in the app's own
   temporary directory and is removed when the preview closes, when the
   vault locks and at app start.
+- **A photo's detail** (an image file: `mime` image/*, or an image
+  extension) shows the picture above its label, decrypted into memory, when
+  the blob is on this device (Apple). Android shows it with **Open**, also
+  from memory.
+
+### Photos (unlocked only)
+
+Photos are files (one file entry per photo) and follow everything above.
+
+- **Take Photo** (iPhone, Android): the camera. iPhone: the system camera
+  sheet (`UIImagePickerController`), which saves nothing to the photo
+  library. Android: a camera screen inside Vulti (CameraX, the QR
+  scanner's library) titled "Take Photo", with a **Take Photo** shutter and
+  Close; the camera permission is asked the first time (the app already
+  holds `CAMERA` for scanning). Refused: back to the list.
+- **Choose from Photos** (iPhone, Mac, Android): the system photo picker,
+  images only, up to 20 at once. It runs outside Vulti and needs no
+  photo-library permission; only the chosen photos reach the app.
+- **Mac**: also File > **Import from iPhone or iPad** > Take Photo
+  (Continuity Camera), while the vault is unlocked.
+- **One photo** opens the file form, as a picked file does: Label
+  (prefilled "Photo 2026-11-28 140312"), the name and size, Notes, Save.
+  **Several photos** are each saved at once as their own file entry
+  ("Photo … .jpg", "Photo …-2.jpg", ...), without a form; the Apple apps
+  say "N photos added". A photo that cannot be read is skipped with "1
+  photo could not be read".
+- **What is stored**: the photo re-encoded as a JPEG with no metadata (no
+  location, time, camera or comment; orientation applied), at most 4096
+  pixels on its longest side (a 12 MP photo keeps its size), quality 0.85
+  (`docs/SPEC.md` 6.10). Nothing is written unencrypted: the photo is read,
+  re-encoded and sealed in memory, and never saved to the photo library,
+  the gallery or a cache.
 
 ## Importing passwords (unlocked only; Apple apps so far)
 

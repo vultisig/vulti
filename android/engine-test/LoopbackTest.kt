@@ -790,6 +790,7 @@ fun main(args: Array<String>) {
     val rounds = args.firstOrNull()?.toIntOrNull() ?: 1
     try {
         listTests()
+        photoTests()
         for (r in 1..rounds) {
             println("---- round $r of $rounds")
             runAll()
@@ -1042,6 +1043,19 @@ fun runAll() {
     check(eventually { a.entries().any { it.id == gift.id && it.notes == "notes" } }, "an add on the guest appears on the host")
     a.vault!!.edit(a.vault!!.entry(gift.id)!!, "gift.example", "carol", "g1ft-2", "notes", true)
     check(eventually { b.entry(gift.id)?.password == "g1ft-2" }, "an edit on the host appears on the guest")
+    // Password history travels with the login.
+    check(b.entry(gift.id)?.passwordHistory?.map { it.password } == listOf("g1ft") &&
+        b.entry(gift.id)!!.passwordHistory[0].replacedAt >= gift.updatedAt,
+        "history: the guest has the replaced password, dated, under Password history")
+    b.vault!!.edit(b.entry(gift.id)!!, "gift.example", "carol", "g1ft-2", "notes changed", true)
+    check(eventually { a.entry(gift.id)?.notes == "notes changed" } && a.entry(gift.id)!!.passwordHistory.size == 1,
+        "history: an edit that keeps the password adds nothing")
+    b.vault!!.edit(b.entry(gift.id)!!, "gift.example", "carol", "g1ft-3", "notes", true)
+    check(eventually { a.entry(gift.id)?.passwordHistory?.map { it.password } == listOf("g1ft-2", "g1ft") },
+        "history: a change on the guest reaches the host with both earlier passwords, newest first")
+    check(sharedLogins(SharedState(true, emptyList(), emptyList(), 0u, 0u), a.entries()).let { s ->
+            s.any { it.id == gift.id } && s.all { it.passwordHistory.isEmpty() } },
+        "history: what members get carries no earlier password")
     b.vault!!.delete(b.vault!!.entry(gift.id)!!)
     check(eventually { a.vault!!.entry(gift.id) == null }, "a delete on the guest disappears on the host")
     check(eventually { same(a.entries(), b.entries()) }, "lists identical after edits on both sides")
@@ -1379,6 +1393,10 @@ fun decoyTest(net: LocalNet, hub: TestHub, a: Device, b: Device, bankId: String)
     b.vault!!.edit(b.entry(shown.id)!!, "news.example", "reader", "n3ws-2", "harmless", true)
     check(eventually { decoyShows(hub, a)?.singleOrNull()?.password == "n3ws-2" && decoyShows(hub, b)?.singleOrNull()?.password == "n3ws-2" },
         "decoy: a password changed in the real vault (on the other phone) changes the decoy copy on both")
+    check(a.entry(shown.id)?.passwordHistory?.firstOrNull()?.password == "n3ws" &&
+        decoyShows(hub, a)?.singleOrNull()?.passwordHistory?.isEmpty() == true &&
+        decoyShows(hub, b)?.singleOrNull()?.passwordHistory?.isEmpty() == true,
+        "decoy: the real login keeps the replaced password in its history; the decoy copy has none")
 
     // A file is never in the decoy: not offered, and not copied even if a record lists it.
     val paper = a.vault!!.addFile("paper", "paper.txt", "text/plain", "not for the decoy".toByteArray(), "")
@@ -2386,3 +2404,79 @@ fun m0Key(): ByteArray = WindowKey(1).publicKey
 
 /** The decoy vault's bytes of the vault unlocked on [d] (the decoy itself here). */
 fun decoyOf(d: Device): ByteArray = d.vault!!.vaultBytes
+
+// ---------------------------------------------------------------- photos
+
+/** One JPEG segment: marker, length, body. */
+fun segment(marker: Int, body: ByteArray): ByteArray {
+    val len = body.size + 2
+    return byteArrayOf(0xFF.toByte(), marker.toByte(), (len shr 8).toByte(), len.toByte()) + body
+}
+
+/** A little-endian TIFF (EXIF) with a camera make and a GPS latitude, as a phone writes it. */
+fun exifWithGps(): ByteArray {
+    val b = java.nio.ByteBuffer.allocate(104).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    b.put("II".toByteArray()); b.putShort(42); b.putInt(8)
+    // IFD0 at 8: Make, GPSInfo.
+    b.putShort(2)
+    b.putShort(0x010F); b.putShort(2); b.putInt(12); b.putInt(68)
+    b.putShort(0x8825.toShort()); b.putShort(4); b.putInt(1); b.putInt(38)
+    b.putInt(0)
+    // GPS IFD at 38: GPSLatitudeRef "N", GPSLatitude 51/1 30/1 2/1.
+    b.putShort(2)
+    b.putShort(1); b.putShort(2); b.putInt(2); b.put("N".toByteArray()); b.put(0); b.putShort(0)
+    b.putShort(2); b.putShort(5); b.putInt(3); b.putInt(80)
+    b.putInt(0)
+    b.put("TestMakeCam".toByteArray()); b.put(0)
+    for (v in listOf(51, 30, 2)) { b.putInt(v); b.putInt(1) }
+    return "Exif\u0000\u0000".toByteArray(Charsets.ISO_8859_1) + b.array()
+}
+
+/**
+ * Photos (APP-UI.md "Photos"): PhotoClean.strip, the step every photo goes
+ * through last before it is sealed, fed a photo with GPS EXIF. The app's
+ * decode and re-encode (PhotoPrep, android.graphics) cannot run here.
+ */
+fun photoTests() {
+    // A plain JPEG (JFIF only), then the same with EXIF + GPS, XMP, IPTC, MPF, an ICC profile and a comment.
+    val img = java.awt.image.BufferedImage(64, 48, java.awt.image.BufferedImage.TYPE_INT_RGB)
+    img.createGraphics().apply { color = java.awt.Color.RED; fillRect(0, 0, 32, 48); color = java.awt.Color.BLUE; fillRect(32, 0, 32, 48); dispose() }
+    val plainOut = java.io.ByteArrayOutputStream()
+    javax.imageio.ImageIO.write(img, "jpg", plainOut)
+    val plain = plainOut.toByteArray()
+    check(PhotoClean.metadata(plain).isEmpty(), "photo: a re-encoded JPEG has no metadata segment")
+    // Inserted after SOI and APP0, where a camera puts them.
+    val app0End = 2 + 2 + (((plain[4].toInt() and 0xFF) shl 8) or (plain[5].toInt() and 0xFF))
+    val icc = segment(0xE2, "ICC_PROFILE\u0000\u0001\u0001profile".toByteArray(Charsets.ISO_8859_1))
+    val tagged = plain.copyOfRange(0, app0End) +
+        segment(0xE1, exifWithGps()) +
+        segment(0xE1, "http://ns.adobe.com/xap/1.0/\u0000<x:xmpmeta><exif:GPSLatitude>51,30N</exif:GPSLatitude></x:xmpmeta>".toByteArray(Charsets.ISO_8859_1)) +
+        segment(0xED, "Photoshop 3.0\u0000IPTC city TestCity".toByteArray(Charsets.ISO_8859_1)) +
+        segment(0xE2, "MPF\u0000second picture".toByteArray(Charsets.ISO_8859_1)) +
+        icc +
+        segment(0xFE, "secret comment".toByteArray()) +
+        plain.copyOfRange(app0End, plain.size)
+    val found = PhotoClean.metadata(tagged)
+    check(found.any { it.startsWith("APP1 Exif") } && found.any { it.startsWith("APP1 http") } && "COM" in found &&
+        javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(tagged)) != null,
+        "photo: the test photo carries EXIF with GPS, XMP, IPTC and a comment and still decodes: $found")
+    val clean = PhotoClean.strip(tagged)
+    val text = String(clean, Charsets.ISO_8859_1)
+    check(PhotoClean.metadata(clean).isEmpty(), "photo: after strip no metadata segment is left")
+    check(listOf("Exif", "TestMakeCam", "xmpmeta", "GPS", "TestCity", "secret comment", "MPF").none { it in text },
+        "photo: no trace of the location, camera, XMP, IPTC or comment in the bytes")
+    check("ICC_PROFILE" in text, "photo: the colour profile is kept")
+    val decoded = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(clean))
+    check(decoded != null && decoded.width == 64 && decoded.height == 48, "photo: the stripped photo decodes at the same size")
+    check(clean.contentEquals(plain.copyOfRange(0, app0End) + icc + plain.copyOfRange(app0End, plain.size)),
+        "photo: the image data is kept byte for byte")
+    check(PhotoClean.strip(clean).contentEquals(clean), "photo: stripping twice changes nothing")
+    check(runCatching { PhotoClean.strip("not a photo".toByteArray()) }.isFailure &&
+        runCatching { PhotoClean.strip(tagged.copyOfRange(0, 30)) }.isFailure,
+        "photo: something that is not a whole JPEG is refused")
+    check(PhotoClean.targetSide(6000, 3000) == 4096 && PhotoClean.targetSide(4032, 3024) == 4032 && PhotoClean.targetSide(300, 4500) == 4096,
+        "photo: very large photos are scaled to 4096 px on the longest side; a 12 MP photo keeps its size")
+    check(PhotoClean.name(0, 0).startsWith("Photo ") && PhotoClean.name(0, 0).endsWith(".jpg") && PhotoClean.name(0, 2).endsWith("-3.jpg") &&
+        previewOf(FileRef("x", PhotoClean.name(0), PhotoClean.MIME, 1u, "0".repeat(64), "k")) == Preview.IMAGE,
+        "photo: named \"Photo <date time>.jpg\" (\"-2\", \"-3\" for later ones of a pick) and shown as an image")
+}

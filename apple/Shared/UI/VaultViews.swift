@@ -17,6 +17,8 @@ struct VaultList: View {
     /// `fileImporter` per view tree, so File and Import share it.
     @State private var pickTarget: PickTarget = .file
     @State private var picking = false
+    @State private var choosingPhotos = false
+    @State private var takingPhoto = false
     @State private var settings = false
     @State private var help: HelpTopic?
 
@@ -49,6 +51,10 @@ struct VaultList: View {
         Menu {
             Button("Login") { adding = true }
             Button("File") { pickTarget = .file; picking = true }
+            #if os(iOS)
+            if CameraView.available { Button("Take Photo") { takingPhoto = true } }
+            #endif
+            Button("Choose from Photos") { choosingPhotos = true }
             Divider()
             Button("Import Passwords…") { pickTarget = .passwords; picking = true }
             Button("How to import", systemImage: "questionmark.circle") { help = .importing }
@@ -234,6 +240,7 @@ struct VaultList: View {
             // After Save the list shows the file and opens its detail.
             FileForm(model: model, draft: d, editing: nil) { id in path = [id] }.vultiTheme()
         }
+        .modifier(PhotoSources(model: model, choosing: $choosingPhotos, taking: $takingPhoto))
     }
 }
 
@@ -284,6 +291,9 @@ struct EntryDetail: View {
             if !entry.notes.isEmpty {
                 Section("Notes") { Text(entry.notes).textSelection(.enabled) }
             }
+            if !entry.passwordHistory.isEmpty {
+                PasswordHistorySection(history: entry.passwordHistory)
+            }
             Section {
                 Toggle("Shared", isOn: Binding(get: { model.isMarkedShared(entry) },
                                                set: { model.setShared(entry, $0) }))
@@ -316,6 +326,27 @@ struct EntryDetail: View {
                 model.delete(entry)
                 if !path.isEmpty { path.removeLast() }
             }
+        }
+    }
+}
+
+/// "Password history": the login's earlier passwords, folded away until
+/// opened; each masked until revealed, with Copy.
+struct PasswordHistorySection: View {
+    let history: [PastPassword]
+    @State private var open = false
+
+    var body: some View {
+        Section {
+            DisclosureGroup(isExpanded: $open) {
+                ForEach(Array(history.enumerated()), id: \.offset) { _, p in
+                    CopyRow(label: EntryList.replacedLine(p), value: p.password, secret: true)
+                }
+            } label: {
+                Text("Password history (\(history.count))")
+            }
+        } footer: {
+            Text("Earlier passwords of this login. Only the current one is filled, shared or shown in the decoy.")
         }
     }
 }

@@ -3776,6 +3776,12 @@ public struct Entry: Equatable, Hashable {
      * read from an unlocked vault.
      */
     public var editOf: String?
+    /**
+     * A login's earlier passwords, newest first (at most 10). Read-only for
+     * the apps: an edit goes through `with_password_history`, which sets
+     * it. Empty on deletion markers and locked saves.
+     */
+    public var passwordHistory: [PastPassword]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3813,7 +3819,12 @@ public struct Entry: Equatable, Hashable {
          * Only on a locked save: an edit of the login with this username on the
          * same site (`QuickStore.upsert_edit` goes with it). Never on an entry
          * read from an unlocked vault.
-         */editOf: String? = nil) {
+         */editOf: String? = nil, 
+        /**
+         * A login's earlier passwords, newest first (at most 10). Read-only for
+         * the apps: an edit goes through `with_password_history`, which sets
+         * it. Empty on deletion markers and locked saves.
+         */passwordHistory: [PastPassword] = []) {
         self.id = id
         self.host = host
         self.username = username
@@ -3826,6 +3837,7 @@ public struct Entry: Equatable, Hashable {
         self.file = file
         self.totp = totp
         self.editOf = editOf
+        self.passwordHistory = passwordHistory
     }
 
     
@@ -3855,7 +3867,8 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
                 deleted: FfiConverterBool.read(from: &buf), 
                 file: FfiConverterOptionTypeFileRef.read(from: &buf), 
                 totp: FfiConverterOptionTypeTotp.read(from: &buf), 
-                editOf: FfiConverterOptionString.read(from: &buf)
+                editOf: FfiConverterOptionString.read(from: &buf), 
+                passwordHistory: FfiConverterSequenceTypePastPassword.read(from: &buf)
         )
     }
 
@@ -3872,6 +3885,7 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
         FfiConverterOptionTypeFileRef.write(value.file, into: &buf)
         FfiConverterOptionTypeTotp.write(value.totp, into: &buf)
         FfiConverterOptionString.write(value.editOf, into: &buf)
+        FfiConverterSequenceTypePastPassword.write(value.passwordHistory, into: &buf)
     }
 }
 
@@ -4349,6 +4363,69 @@ public func FfiConverterTypePasswordStyle_lift(_ buf: RustBuffer) throws -> Pass
 #endif
 @Sendable public func FfiConverterTypePasswordStyle_lower(_ value: PasswordStyle) -> RustBuffer {
     return FfiConverterTypePasswordStyle.lower(value)
+}
+
+
+/**
+ * One earlier password of a login.
+ */
+public struct PastPassword: Equatable, Hashable {
+    public var password: String
+    /**
+     * Unix seconds when it stopped being the login's password.
+     */
+    public var replacedAt: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(password: String, 
+        /**
+         * Unix seconds when it stopped being the login's password.
+         */replacedAt: UInt64) {
+        self.password = password
+        self.replacedAt = replacedAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PastPassword: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePastPassword: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PastPassword {
+        return
+            try PastPassword(
+                password: FfiConverterString.read(from: &buf), 
+                replacedAt: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PastPassword, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.password, into: &buf)
+        FfiConverterUInt64.write(value.replacedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePastPassword_lift(_ buf: RustBuffer) throws -> PastPassword {
+    return try FfiConverterTypePastPassword.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePastPassword_lower(_ value: PastPassword) -> RustBuffer {
+    return FfiConverterTypePastPassword.lower(value)
 }
 
 
@@ -6067,6 +6144,31 @@ fileprivate struct FfiConverterSequenceTypeFoundLogin: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypePastPassword: FfiConverterRustBuffer {
+    typealias SwiftType = [PastPassword]
+
+    public static func write(_ value: [PastPassword], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePastPassword.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PastPassword] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PastPassword]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePastPassword.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypePendingSave: FfiConverterRustBuffer {
     typealias SwiftType = [PendingSave]
 
@@ -6522,6 +6624,22 @@ public func totpFromSecret(secret: String, issuer: String, account: String)throw
     )
 })
 }
+/**
+ * `edited` (an unlocked edit built from `previous`, the version shown)
+ * with its password history set: `previous`'s, plus `previous.password`
+ * replaced at `now` when the password changed. Call it on every unlocked
+ * edit before sealing; every platform must, so all keep the same history.
+ */
+public func withPasswordHistory(previous: Entry, edited: Entry, now: UInt64) -> Entry  {
+    return try!  FfiConverterTypeEntry_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_with_password_history(
+        FfiConverterTypeEntry_lower(previous),
+        FfiConverterTypeEntry_lower(edited),
+        FfiConverterUInt64.lower(now),uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -6629,6 +6747,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_totp_from_secret() != 29866) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_with_password_history() != 61902) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh() != 11916) {
