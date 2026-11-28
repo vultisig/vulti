@@ -344,6 +344,11 @@ uint64_t uniffi_vulti_ffi_fn_clone_emergencykey(uint64_t handle, RustCallStatus 
 void uniffi_vulti_ffi_fn_free_emergencykey(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYKEY_FROM_PICTURE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYKEY_FROM_PICTURE
+uint64_t uniffi_vulti_ffi_fn_constructor_emergencykey_from_picture(RustBuffer rgba, uint32_t width, uint32_t height, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYKEY_OPEN
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYKEY_OPEN
 uint64_t uniffi_vulti_ffi_fn_constructor_emergencykey_open(RustBuffer text, RustBuffer passphrase, RustCallStatus *_Nonnull out_status
@@ -357,6 +362,31 @@ uint32_t uniffi_vulti_ffi_fn_method_emergencykey_epoch(uint64_t ptr, RustCallSta
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYKEY_SHARE_FOR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYKEY_SHARE_FOR
 uint64_t uniffi_vulti_ffi_fn_method_emergencykey_share_for(uint64_t ptr, uint64_t own, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_EMERGENCYPICTURE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_EMERGENCYPICTURE
+uint64_t uniffi_vulti_ffi_fn_clone_emergencypicture(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_EMERGENCYPICTURE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_EMERGENCYPICTURE
+void uniffi_vulti_ffi_fn_free_emergencypicture(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYPICTURE_DECOY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYPICTURE_DECOY
+uint64_t uniffi_vulti_ffi_fn_constructor_emergencypicture_decoy(uint32_t epoch, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYPICTURE_FROM_SHARE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYPICTURE_FROM_SHARE
+uint64_t uniffi_vulti_ffi_fn_constructor_emergencypicture_from_share(uint64_t share, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYPICTURE_RENDER
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYPICTURE_RENDER
+RustBuffer uniffi_vulti_ffi_fn_method_emergencypicture_render(uint64_t ptr, uint32_t size, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_IDENTITYKEYPROVIDER
@@ -949,6 +979,12 @@ uint8_t uniffi_vulti_ffi_fn_func_emergency_device_id(RustCallStatus *_Nonnull ou
 uint64_t uniffi_vulti_ffi_fn_func_emergency_finalize(uint8_t device_id, RustBuffer old_public_shares, RustBuffer participants, RustBuffer dealings, RustBuffer shares_for_me, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_PICTURE_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_PICTURE_SIZE
+uint32_t uniffi_vulti_ffi_fn_func_emergency_picture_size(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_BLOB_ID
 RustBuffer uniffi_vulti_ffi_fn_func_file_blob_id(RustBuffer blob, RustCallStatus *_Nonnull out_status
@@ -1538,6 +1574,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_emergency_finalize(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_PICTURE_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_PICTURE_SIZE
+uint16_t uniffi_vulti_ffi_checksum_func_emergency_picture_size(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
 uint16_t uniffi_vulti_ffi_checksum_func_file_blob_id(void
@@ -1823,6 +1865,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_emergencykey_epoch(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYKEY_SHARE_FOR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYKEY_SHARE_FOR
 uint16_t uniffi_vulti_ffi_checksum_method_emergencykey_share_for(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYPICTURE_RENDER
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYPICTURE_RENDER
+uint16_t uniffi_vulti_ffi_checksum_method_emergencypicture_render(void
     
 );
 #endif
@@ -2192,9 +2240,27 @@ uint16_t uniffi_vulti_ffi_checksum_constructor_activitybox_new(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYKEY_FROM_PICTURE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYKEY_FROM_PICTURE
+uint16_t uniffi_vulti_ffi_checksum_constructor_emergencykey_from_picture(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYKEY_OPEN
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYKEY_OPEN
 uint16_t uniffi_vulti_ffi_checksum_constructor_emergencykey_open(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYPICTURE_DECOY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYPICTURE_DECOY
+uint16_t uniffi_vulti_ffi_checksum_constructor_emergencypicture_decoy(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYPICTURE_FROM_SHARE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYPICTURE_FROM_SHARE
+uint16_t uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_share(void
     
 );
 #endif

@@ -1114,6 +1114,22 @@ open class EmergencyKey: EmergencyKeyProtocol, @unchecked Sendable {
 
     
     /**
+     * The key drawn in a picture (RGBA, `width` x `height`), with no
+     * passphrase. `Other` ("no key in this picture") when none is found;
+     * the message is the same for any image that holds no key.
+     */
+public static func fromPicture(rgba: Data, width: UInt32, height: UInt32)throws  -> EmergencyKey  {
+    return try  FfiConverterTypeEmergencyKey_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_constructor_emergencykey_from_picture(
+        FfiConverterData.lower(rgba),
+        FfiConverterUInt32.lower(width),
+        FfiConverterUInt32.lower(height),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * `Malformed` if `text` is not an emergency key; `Other` ("wrong
      * passphrase") if the passphrase does not open it.
      */
@@ -1196,6 +1212,165 @@ public func FfiConverterTypeEmergencyKey_lift(_ handle: UInt64) throws -> Emerge
 #endif
 @Sendable public func FfiConverterTypeEmergencyKey_lower(_ value: EmergencyKey) -> UInt64 {
     return FfiConverterTypeEmergencyKey.lower(value)
+}
+
+
+
+
+
+
+/**
+ * The emergency key as a picture: no passphrase; the picture and any one
+ * device open the vault. Each `render` draws a new picture (style,
+ * palette, decoration) of the same key.
+ */
+public protocol EmergencyPictureProtocol: AnyObject, Sendable {
+    
+    /**
+     * A new `size` x `size` RGBA picture (256 to 4096), opaque.
+     */
+    func render(size: UInt32)  -> Data
+    
+}
+/**
+ * The emergency key as a picture: no passphrase; the picture and any one
+ * device open the vault. Each `render` draws a new picture (style,
+ * palette, decoration) of the same key.
+ */
+open class EmergencyPicture: EmergencyPictureProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_vulti_ffi_fn_clone_emergencypicture(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_vulti_ffi_fn_free_emergencypicture(handle, $0) }
+    }
+
+    
+    /**
+     * What Export emergency key draws in the decoy vault: a share of
+     * nothing of the same size. `epoch` as for `decoy_emergency_key`.
+     */
+public static func decoy(epoch: UInt32) -> EmergencyPicture  {
+    return try!  FfiConverterTypeEmergencyPicture_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_constructor_emergencypicture_decoy(
+        FfiConverterUInt32.lower(epoch),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The picture form of the emergency share (id 4).
+     */
+public static func fromShare(share: KeyShare)throws  -> EmergencyPicture  {
+    return try  FfiConverterTypeEmergencyPicture_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_constructor_emergencypicture_from_share(
+        FfiConverterTypeKeyShare_lower(share),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+    /**
+     * A new `size` x `size` RGBA picture (256 to 4096), opaque.
+     */
+open func render(size: UInt32) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_emergencypicture_render(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(size),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEmergencyPicture: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = EmergencyPicture
+
+    public static func lift(_ handle: UInt64) throws -> EmergencyPicture {
+        return EmergencyPicture(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: EmergencyPicture) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EmergencyPicture {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: EmergencyPicture, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEmergencyPicture_lift(_ handle: UInt64) throws -> EmergencyPicture {
+    return try FfiConverterTypeEmergencyPicture.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeEmergencyPicture_lower(_ value: EmergencyPicture) -> UInt64 {
+    return FfiConverterTypeEmergencyPicture.lower(value)
 }
 
 
@@ -8473,6 +8648,16 @@ public func emergencyFinalize(deviceId: UInt8, oldPublicShares: Data, participan
 })
 }
 /**
+ * The side, in pixels, of the emergency key's picture as the apps save it.
+ */
+public func emergencyPictureSize() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_emergency_picture_size(uniffiCallStatus
+    )
+})
+}
+/**
  * The id of a blob. A blob received from another device is kept only if
  * this equals the id that was asked for.
  */
@@ -9083,6 +9268,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_emergency_finalize() != 35327) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_emergency_picture_size() != 63974) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_file_blob_id() != 50096) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -9225,6 +9413,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_emergencykey_share_for() != 38780) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_emergencypicture_render() != 21145) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_identitykeyprovider_public_key() != 45599) {
@@ -9410,7 +9601,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_constructor_activitybox_new() != 28486) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_constructor_emergencykey_from_picture() != 45321) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_constructor_emergencykey_open() != 39675) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_constructor_emergencypicture_decoy() != 32825) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_share() != 15429) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_keyshare_from_bytes() != 62368) {

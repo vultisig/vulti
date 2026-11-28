@@ -22,6 +22,7 @@
 		0B6DC18D8A752D747A5A3252 /* Photos.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2829F47430C14169870766D7 /* Photos.swift */; };
 		0D3C4EFD904F8C24A3E8563F /* Connection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 749835E32FE7994C65C32331 /* Connection.swift */; };
 		0D3F9F58850F30DB247ED23B /* ShareSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8737E4D123DDBD4B3F50ACFA /* ShareSession.swift */; };
+		0D85C2ACCA86BC7DA7E0F35E /* PictureCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7749AF0CB9EA34B403D59DC /* PictureCodec.swift */; };
 		114F3A18D2C96BF2D1114021 /* vulti_ffi.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA2698C68B0043FB0D0D1F2E /* vulti_ffi.swift */; };
 		120DDAC6BF143BC0B6EC622A /* EmergencyKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8DA2FA04A7B30D53AD4AF39 /* EmergencyKey.swift */; };
 		12E908BD50144E619E3974DD /* GetThrottle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39CD10885D84E97E2A227713 /* GetThrottle.swift */; };
@@ -37,6 +38,7 @@
 		1AF5EEE0835B1883A65C11A8 /* EntryList.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA5EB5C8B7B55ADE91A52C10 /* EntryList.swift */; };
 		1B74474BDD153F052EBD7598 /* VultiFFI.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA40A1D6A6D6A79E0E3C497A /* VultiFFI.xcframework */; };
 		1BCB4329C013AAB1C1B5761A /* PasswordImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15D65BE31F4595B150025B8F /* PasswordImport.swift */; };
+		1CAE93779D31F4FFDD3C76B6 /* PictureCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7749AF0CB9EA34B403D59DC /* PictureCodec.swift */; };
 		1CBA588AA528A13018649CBC /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 639816943A1F769C29040007 /* Storage.swift */; };
 		1E5D0558B4408CD9F82ED9FA /* HealthViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E904C4E514FB57141DC9315 /* HealthViews.swift */; };
 		1F726DA1FE78C879EED172F2 /* Setup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A0B0B395D905E714F84483F /* Setup.swift */; };
@@ -49,6 +51,7 @@
 		2492842AB468B677928AFE07 /* HealthTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAA7E8350A9CF236BF2B2093 /* HealthTest.swift */; };
 		27234CD93B0A85F351061B27 /* AddDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21C46CA2CAA3C0BB9BEE74BE /* AddDevice.swift */; };
 		281468D61CF2DE2ED1FF23F4 /* HostServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 575152957985BF796763DC9F /* HostServer.swift */; };
+		295D15E4428946B13CBBF977 /* PictureCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7749AF0CB9EA34B403D59DC /* PictureCodec.swift */; };
 		2BE9839BE176DE9DFC69C55C /* Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1219CA35B50923D25714B43 /* Link.swift */; };
 		2C18749C2118F0605723498E /* Items.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD9D1B447CCA0430F503934E /* Items.swift */; };
 		2CFAB11424FFAF0C56FC6B82 /* SharedContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43EE7867FEDF37D4622BEA20 /* SharedContainer.swift */; };
@@ -93,6 +96,7 @@
 		571B6F8ABC50CC0A7E011AAD /* CodeLinkViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D65CF814E7EC324764C4832 /* CodeLinkViews.swift */; };
 		5849D1FC8AF650A0F4CCB01F /* HealthModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0227D6631B268EAC9D150D /* HealthModel.swift */; };
 		58E2653B9198450327EFADE5 /* EntryList.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA5EB5C8B7B55ADE91A52C10 /* EntryList.swift */; };
+		5A4642A2BB996472D99CF222 /* PictureCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7749AF0CB9EA34B403D59DC /* PictureCodec.swift */; };
 		5A51870D0528FB345C11A33F /* ShareSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8737E4D123DDBD4B3F50ACFA /* ShareSession.swift */; };
 		5C21F861D2ED30CC9194574A /* Unlock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 580901175E04581FAE1074CC /* Unlock.swift */; };
 		5D5A54F03987555174C58FEF /* CredentialExchange.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DA1426943B40FE8339A7B9F /* CredentialExchange.swift */; };
@@ -227,6 +231,7 @@
 		EC14869553EDC369EDE9F854 /* Connection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 749835E32FE7994C65C32331 /* Connection.swift */; };
 		ECDA30A896EE769EE9014C73 /* CredentialExchange.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DA1426943B40FE8339A7B9F /* CredentialExchange.swift */; };
 		ED96CE33B3434B5ECB593252 /* QuickTier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 195B0AEF748D2E675DB0902E /* QuickTier.swift */; };
+		EDA196548BC0EE440B97D4BD /* PictureCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7749AF0CB9EA34B403D59DC /* PictureCodec.swift */; };
 		EE32B5F7E067F4722E617E32 /* ItemViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2844613DEB4B8F0DBA96FBD6 /* ItemViews.swift */; };
 		EF03D0B801CC0A4C62727E38 /* MacShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31F234471BF447B188453951 /* MacShared.swift */; };
 		F181DD7D753EE54658ED5480 /* EmergencyKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8DA2FA04A7B30D53AD4AF39 /* EmergencyKey.swift */; };
@@ -385,6 +390,7 @@
 		EF9CBDAC77C7A98B26FF11B1 /* SharingModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharingModel.swift; sourceTree = "<group>"; };
 		F0D6B4C2F61B9DFF692B3623 /* ImportViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportViews.swift; sourceTree = "<group>"; };
 		F1219CA35B50923D25714B43 /* Link.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Link.swift; sourceTree = "<group>"; };
+		F7749AF0CB9EA34B403D59DC /* PictureCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureCodec.swift; sourceTree = "<group>"; };
 		F8DA2FA04A7B30D53AD4AF39 /* EmergencyKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyKey.swift; sourceTree = "<group>"; };
 		FAA7E8350A9CF236BF2B2093 /* HealthTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthTest.swift; sourceTree = "<group>"; };
 		FBA89FA5210A77DD21C990E2 /* EmergencyModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyModel.swift; sourceTree = "<group>"; };
@@ -545,6 +551,7 @@
 				478A22B6618593AE41ABF691 /* PasskeyList.swift */,
 				15D65BE31F4595B150025B8F /* PasswordImport.swift */,
 				2829F47430C14169870766D7 /* Photos.swift */,
+				F7749AF0CB9EA34B403D59DC /* PictureCodec.swift */,
 				195B0AEF748D2E675DB0902E /* QuickTier.swift */,
 				8A0B0B395D905E714F84483F /* Setup.swift */,
 				43EE7867FEDF37D4622BEA20 /* SharedContainer.swift */,
@@ -863,6 +870,7 @@
 				12EED8ACBB6D0EEEDC654DB5 /* PasskeyList.swift in Sources */,
 				249007969B58D3824C164910 /* PasswordImport.swift in Sources */,
 				995097EF98CA42A8EAF3A285 /* Photos.swift in Sources */,
+				0D85C2ACCA86BC7DA7E0F35E /* PictureCodec.swift in Sources */,
 				ED96CE33B3434B5ECB593252 /* QuickTier.swift in Sources */,
 				7879907D57C19BCA74A1EC11 /* Setup.swift in Sources */,
 				77E35B90ADF9E0022CBD5E9D /* ShareSession.swift in Sources */,
@@ -920,6 +928,7 @@
 				44552CAA4AFB5C979231C78A /* PasswordImport.swift in Sources */,
 				62D52D18C2DCD2BC67BE3BF7 /* PhotoViews.swift in Sources */,
 				7DAAED29E109E969DBAC88B8 /* Photos.swift in Sources */,
+				EDA196548BC0EE440B97D4BD /* PictureCodec.swift in Sources */,
 				3C199E0A2C7A93554180030C /* QRScanner.swift in Sources */,
 				AE85CDB7002BFC424C48E3D1 /* QuickTier.swift in Sources */,
 				00752862B389A78FF1CA58FA /* RootView.swift in Sources */,
@@ -969,6 +978,7 @@
 				D481CE599E4FA25E0D9228EC /* PasskeyList.swift in Sources */,
 				96E82105AEB6ED031657E8E7 /* PasswordImport.swift in Sources */,
 				52B9AC393F96D68F2CBECED7 /* Photos.swift in Sources */,
+				5A4642A2BB996472D99CF222 /* PictureCodec.swift in Sources */,
 				DA9502CF163C4635BD43EB62 /* QuickTier.swift in Sources */,
 				88A224AB5BCFFAA942CF9500 /* Setup.swift in Sources */,
 				DAB5A3C0CE2F6AD80F800983 /* ShareSession.swift in Sources */,
@@ -1013,6 +1023,7 @@
 				388178EE0D10D417014136BA /* PasskeyList.swift in Sources */,
 				1BCB4329C013AAB1C1B5761A /* PasswordImport.swift in Sources */,
 				7C61307193AAA588DBE18F0C /* Photos.swift in Sources */,
+				295D15E4428946B13CBBF977 /* PictureCodec.swift in Sources */,
 				F80ABB1632D241648F2F4481 /* QuickTier.swift in Sources */,
 				1492FA2A172CE19BB76B9B93 /* Setup.swift in Sources */,
 				5A51870D0528FB345C11A33F /* ShareSession.swift in Sources */,
@@ -1069,6 +1080,7 @@
 				C4D0276BFA5C5FE377277D29 /* PasswordImport.swift in Sources */,
 				F540E06C88CE7DD6894045A3 /* PhotoViews.swift in Sources */,
 				0B6DC18D8A752D747A5A3252 /* Photos.swift in Sources */,
+				1CAE93779D31F4FFDD3C76B6 /* PictureCodec.swift in Sources */,
 				8547401FFE56C364658660EE /* QRScanner.swift in Sources */,
 				44CC187E3100EDDC5347FCB3 /* QuickTier.swift in Sources */,
 				6BF4191AED41F49BB2F5EEB1 /* RootView.swift in Sources */,

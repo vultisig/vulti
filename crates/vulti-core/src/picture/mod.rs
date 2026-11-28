@@ -1,4 +1,4 @@
-//! The emergency key as a picture (docs/SPEC.md 6.14, "The picture"): a
+//! The emergency key as a picture (docs/SPEC.md 6.18, "The picture"): a
 //! generated piece of quiet art whose shapes are the key.
 //!
 //! * **Payload.** 36 bytes (the share's epoch and scalar) and a 4-byte
