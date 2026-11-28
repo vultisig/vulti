@@ -235,8 +235,12 @@ impl Version {
 }
 
 /// Site + username, the identity of a login as a user sees it. `None` for
-/// entries that are not for a website (pure notes).
+/// entries that are not for a website (pure notes), and for a passkey's own
+/// entry: a locked save of a password is never a change to it.
 fn login_key(entry: &Entry) -> Option<(String, String)> {
+    if entry.passkey.is_some() {
+        return None;
+    }
     normalize_host(&entry.host).ok().map(|host| (host, entry.username.clone()))
 }
 

@@ -48,6 +48,8 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
     implementation("com.google.zxing:core:3.5.3")
+    // Passkey provider (Credential Manager). Not credentials-play-services-auth: no Play services.
+    implementation("androidx.credentials:credentials:1.6.0")
 
     // UI: Jetpack Compose with Material 3.
     implementation(platform("androidx.compose:compose-bom:2026.06.01"))
