@@ -464,6 +464,9 @@ and "Share with <name>?".
   `auto=1` and an instance name of 16 random lowercase hex characters, new
   each time it starts advertising. The record carries nothing else: no
   device name, no vault name, no key. It stops advertising when it locks.
+  It listens on a port of its own, apart from any QR session's: on this
+  port the host speaks first (`offer`), on a QR session's port the guest
+  does (`hello`).
 - **Guest**: every device with the app in the foreground that has a main
   vault (locked or not) or a membership. It browses for `_vulti._tcp`
   instances with `auto=1` and connects to each one it sees, once per
@@ -481,7 +484,8 @@ and "Share with <name>?".
 
 1. G connects. H→G plain `{"t":"offer","qr":"<SessionInitiator(.sync).qr()>"}`,
    a new initiator for every connection.
-2. G answers `hello` exactly as in "Opening a session", with
+2. G refuses (closes, nothing shown) unless `readOffer(qr).purpose` is
+   `sync`. Then it answers `hello` exactly as in "Opening a session", with
    `SessionResponder(qr, allowedPeers: P)`; H `finish`es with the same
    rule. **Both sides always pin**; `allowedPeers` is never null here.
    - A guest that is an owner device: `P` = the identity keys of its main
@@ -520,8 +524,10 @@ device's next unlock, as before.
 2. H takes in the saves (`VaultLog.add`, then reconcile, as when an inbox
    is merged on unlock) and the guest deletes them once H answers.
 3. H→G `{"t":"device_package","package":"<b64 sealDevicePackage(key, DevicePackage(mark, seq: now, entries))>"}`,
-   where `entries` is exactly what H's own quick store is rebuilt from for
-   this vault, and `seq` is above the guest's `seq` (as for share packages).
+   where `entries` is what H's own quick store is rebuilt from for this
+   vault (`sealDevicePackage` keeps only what the quick store uses: the
+   opened entries have no ids or dates and go to `QuickStore.rebuild`
+   only, never into a log), and `seq` is above the guest's `seq` (as for share packages).
    If the guest's `seq` is the seq of the package H last sent it and
    nothing in `entries` changed since, H sends `{"t":"device_same"}`
    instead.
@@ -538,6 +544,14 @@ device's next unlock, as before.
 
 The guest shows only its usual "Synced <time>" line; it asks for no
 approval during the session.
+
+A device package is sealed to the device's key but not signed. What vouches
+for it is that it arrived inside a session pinned to the vault's roster;
+it is stored with the app's own files, like the quick store it replaces, so
+anyone able to plant it could equally replace the quick store. It carries
+what the quick store holds after an unlock, passkey private keys included,
+and its size, like a share package's, roughly shows how many logins there
+are.
 
 ### A member
 

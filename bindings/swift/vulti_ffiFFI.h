@@ -840,6 +840,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_normalize_host(RustBuffer host, RustCallStat
 RustBuffer uniffi_vulti_ffi_fn_func_normalize_vault_name(RustBuffer name, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_DEVICE_PACKAGE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_DEVICE_PACKAGE
+RustBuffer uniffi_vulti_ffi_fn_func_open_device_package(uint64_t key, RustBuffer own_key, RustBuffer sealed, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_FILE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_FILE
 RustBuffer uniffi_vulti_ffi_fn_func_open_file(RustBuffer file, RustBuffer blob, RustCallStatus *_Nonnull out_status
@@ -914,6 +919,11 @@ uint64_t uniffi_vulti_ffi_fn_func_reshare_finalize(uint8_t device_id, RustBuffer
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ROSTER_FINGERPRINT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ROSTER_FINGERPRINT
 RustBuffer uniffi_vulti_ffi_fn_func_roster_fingerprint(RustBuffer devices, RustBuffer vault_public_key, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_DEVICE_PACKAGE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_DEVICE_PACKAGE
+RustBuffer uniffi_vulti_ffi_fn_func_seal_device_package(RustBuffer device_key, RustBuffer package, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_FILE
@@ -1306,6 +1316,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_normalize_vault_name(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_DEVICE_PACKAGE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_DEVICE_PACKAGE
+uint16_t uniffi_vulti_ffi_checksum_func_open_device_package(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_FILE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_FILE
 uint16_t uniffi_vulti_ffi_checksum_func_open_file(void
@@ -1393,6 +1409,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_reshare_finalize(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ROSTER_FINGERPRINT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ROSTER_FINGERPRINT
 uint16_t uniffi_vulti_ffi_checksum_func_roster_fingerprint(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_DEVICE_PACKAGE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_DEVICE_PACKAGE
+uint16_t uniffi_vulti_ffi_checksum_func_seal_device_package(void
     
 );
 #endif

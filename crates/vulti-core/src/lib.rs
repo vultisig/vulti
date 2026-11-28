@@ -11,11 +11,14 @@
 //! * [`blob`] — files: encrypted blobs named by their hash.
 //! * [`vaults`] — blind vault slots: several vaults on one device, none listed.
 //! * [`share`] — sharing chosen logins with other people's devices.
+//! * [`device`] — device packages: a locked device's quick store, from an
+//!   unlocked device of the same vault (automatic sync).
 //! * [`seal`] — the public-key sealing primitive the tiers build on.
 //!
 //! This code has NOT been independently audited.
 
 pub mod blob;
+pub mod device;
 pub mod error;
 pub mod genpass;
 mod group;
