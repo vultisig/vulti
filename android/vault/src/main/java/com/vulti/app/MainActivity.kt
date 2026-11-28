@@ -17,14 +17,21 @@ import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import uniffi.vulti_ffi.parseOtpauth
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.vulti.app.ui.Actions
@@ -67,7 +74,7 @@ class MainActivity : FragmentActivity(), Ui {
         controller.onWifi = ::onWifi
         state = snapshot()
         setContent {
-            VultiApp(state, actions) { modifier ->
+            VultiApp(state, actions, scanTotp = { onResult -> TotpCameraHost(onResult) }) { modifier ->
                 AndroidView(
                     factory = { ctx ->
                         PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
@@ -215,6 +222,39 @@ class MainActivity : FragmentActivity(), Ui {
     private fun stopScanner() {
         scanner?.stop()
         scanner = null
+    }
+
+    /**
+     * An inline camera that reads a one-time-code QR for the Add/Edit form.
+     * Separate from the pairing scanner: it accepts `otpauth://` codes and
+     * reports a parsed [Totp] (or null if the code could not be parsed). Its
+     * own `QrScanner` lives with the AndroidView and stops when it leaves.
+     */
+    @Composable
+    private fun TotpCameraHost(onResult: (Totp?) -> Unit) {
+        var granted by remember {
+            mutableStateOf(
+                ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            )
+        }
+        val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+        LaunchedEffect(Unit) { if (!granted) launcher.launch(Manifest.permission.CAMERA) }
+        if (granted) {
+            AndroidView(
+                factory = { ctx ->
+                    val pv = PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
+                    val sc = QrScanner(
+                        this@MainActivity, this@MainActivity, pv,
+                        accept = { it.startsWith("otpauth://", ignoreCase = true) },
+                    ) { qr -> onResult(runCatching { parseOtpauth(qr) }.getOrNull()) }
+                    pv.tag = sc
+                    pv.post { sc.start() }
+                    pv
+                },
+                modifier = Modifier.fillMaxSize(),
+                onRelease = { pv -> (pv.tag as? QrScanner)?.stop() },
+            )
+        }
     }
 
     // ----------------------------------------------------------- actions

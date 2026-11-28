@@ -139,7 +139,7 @@ struct VaultList: View {
             .toolbar {
                 ToolbarItem(placement: .navigation) {
                     Button { model.lock() } label: {
-                        Label("Lock", systemImage: "lock").labelStyle(.titleAndIcon).padding(.horizontal, 8)
+                        Label("Lock", systemImage: "lock").labelStyle(.titleAndIcon)
                     }
                     .vultiAction()
                 }

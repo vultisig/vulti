@@ -146,7 +146,12 @@ import java.util.Date
  * live preview on the Scan screen.
  */
 @Composable
-fun VultiApp(state: UiState, a: Actions, camera: @Composable (Modifier) -> Unit) {
+fun VultiApp(
+    state: UiState,
+    a: Actions,
+    scanTotp: @Composable ((Totp?) -> Unit) -> Unit = {},
+    camera: @Composable (Modifier) -> Unit,
+) {
     VultiTheme {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             val wifiHint = if (state.onWifi) null else NO_WIFI
@@ -158,7 +163,7 @@ fun VultiApp(state: UiState, a: Actions, camera: @Composable (Modifier) -> Unit)
                 is Screen.ShowCode -> ShowCodeScreen(s.qr, wifiHint, a)
                 is Screen.Result -> ResultScreen(s, a)
                 is Screen.Home -> LockedHome(s, state.hasMain, state.onWifi, a)
-                is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a)
+                is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp)
                 Screen.VaultList -> VaultList(state, a)
                 is Screen.Detail -> {
                     val e = state.entries.firstOrNull { it.id == s.id }
@@ -169,7 +174,7 @@ fun VultiApp(state: UiState, a: Actions, camera: @Composable (Modifier) -> Unit)
                     val old = s.id?.let { id -> state.entries.firstOrNull { it.id == id } }
                     val f = old?.file
                     if (f != null) FileForm(s, old, f.name, f.size.toLong(), tooLarge = false, a)
-                    else EntryForm(s, old, locked = false, s.site, s.username, s.password, a)
+                    else EntryForm(s, old, locked = false, s.site, s.username, s.password, a, scanTotp)
                 }
                 is Screen.AddFile -> FileForm(s, null, s.name, s.size, s.tooLarge, a)
                 is Screen.Preview -> PreviewScreen(state.entries.firstOrNull { it.id == s.id }, state.preview, a)
@@ -498,9 +503,17 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Act
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                             Text(c.site, Modifier.padding(start = Gutter, end = Gutter, top = 12.dp),
                                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                            ValueRow("Username", c.username, secret = false, a)
-                            HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
-                            ValueRow("Password", c.password, secret = true, a)
+                            // A standalone code has no username/password; show only the code.
+                            val standalone = c.username.isEmpty() && c.password.isEmpty() && c.totp != null
+                            if (!standalone) {
+                                ValueRow("Username", c.username, secret = false, a)
+                                HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
+                                ValueRow("Password", c.password, secret = true, a)
+                            }
+                            c.totp?.let { code ->
+                                if (!standalone) HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
+                                TotpRow(code, a)
+                            }
                         }
                     }
                 }
@@ -570,7 +583,8 @@ private fun ValueRow(label: String, value: String, secret: Boolean, a: Actions) 
  * top right, so both stay in reach with the keyboard up.
  */
 @Composable
-private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, user0: String, pass0: String, a: Actions) {
+private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, user0: String, pass0: String, a: Actions,
+                      scanTotp: @Composable ((Totp?) -> Unit) -> Unit = {}) {
     var site by rememberSaveable(key) { mutableStateOf(old?.host ?: site0) }
     var username by rememberSaveable(key) { mutableStateOf(old?.username ?: user0) }
     var password by rememberSaveable(key) { mutableStateOf(old?.password ?: pass0) }
@@ -581,6 +595,7 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
     // The one-time code, if any. Held as its parsed form across recomposition.
     var totp by remember(key) { mutableStateOf(old?.totp) }
     var addingCode by remember(key) { mutableStateOf(false) }
+    var scanning by remember(key) { mutableStateOf(false) }
     val canSave = site.isNotBlank() && (!locked || password.isNotEmpty())
     val save = {
         if (canSave) {
@@ -655,9 +670,22 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
                     TextButton(onClick = { totp = null }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                         Text("Remove code")
                     }
+                } else if (scanning) {
+                    Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp))) {
+                        scanTotp { t ->
+                            scanning = false
+                            if (t != null) {
+                                totp = t
+                                if (site.isBlank() && t.issuer.isNotBlank()) site = t.issuer
+                                if (username.isBlank() && t.account.isNotBlank()) username = t.account
+                            }
+                        }
+                    }
+                    TextButton(onClick = { scanning = false }) { Text("Cancel scan") }
                 } else {
-                    OutlinedButton(onClick = { addingCode = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Enter setup key")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { scanning = true }, modifier = Modifier.weight(1f)) { Text("Scan QR") }
+                        OutlinedButton(onClick = { addingCode = true }, modifier = Modifier.weight(1f)) { Text("Enter key") }
                     }
                 }
             }

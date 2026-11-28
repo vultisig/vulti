@@ -230,11 +230,11 @@ extension View {
             .background(Palette.surface.ignoresSafeArea())
     }
 
-    /// A toolbar or inline text/icon button in gold. iPhone buttons take the
-    /// tint already; Mac toolbar and borderless buttons do not.
+    /// A toolbar button in gold. It keeps the system toolbar style, so the
+    /// Mac spaces and sizes it to Apple's toolbar metrics.
     @ViewBuilder func vultiAction() -> some View {
         #if os(macOS)
-        self.buttonStyle(.borderless).foregroundStyle(Palette.primary)
+        self.foregroundStyle(Palette.primary)
         #else
         self
         #endif
@@ -243,7 +243,16 @@ extension View {
     /// The same for a Menu in a toolbar.
     @ViewBuilder func vultiMenu() -> some View {
         #if os(macOS)
-        self.menuStyle(.borderlessButton).menuIndicator(.hidden).foregroundStyle(Palette.primary).tint(Palette.primary)
+        self.menuIndicator(.hidden).foregroundStyle(Palette.primary).tint(Palette.primary)
+        #else
+        self
+        #endif
+    }
+
+    /// An inline text button in a Form, in gold.
+    @ViewBuilder func vultiLink() -> some View {
+        #if os(macOS)
+        self.buttonStyle(.borderless).foregroundStyle(Palette.primary)
         #else
         self
         #endif

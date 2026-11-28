@@ -24,7 +24,9 @@ class QrScanner(
     private val context: Context,
     private val owner: LifecycleOwner,
     private val preview: PreviewView,
-    /** Called once, on the main thread, with the first code that looks like a Vulti QR. */
+    /** Which decoded codes to accept. Default: a Vulti pairing QR. */
+    private val accept: (String) -> Boolean = { it.startsWith("VULTI") },
+    /** Called once, on the main thread, with the first accepted code. */
     private val onCode: (String) -> Unit,
 ) {
     private val analysisThread = Executors.newSingleThreadExecutor()
@@ -76,7 +78,7 @@ class QrScanner(
             } finally {
                 reader.reset()
             }
-            if (text != null && text.startsWith("VULTI") && delivered.compareAndSet(false, true)) {
+            if (text != null && accept(text) && delivered.compareAndSet(false, true)) {
                 ContextCompat.getMainExecutor(context).execute { onCode(text) }
             }
         } catch (_: Exception) {
