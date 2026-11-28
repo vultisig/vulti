@@ -1,0 +1,21 @@
+#!/bin/sh
+# Vulti package post-remove (Debian postrm; RPM %postun when $1 = 0).
+# Removes what postinst installed outside /opt/vulti. The shared folder
+# /var/lib/vulti/shared is kept on remove (other accounts' cards and
+# packages live there) and deleted only on purge.
+set -e
+
+case "$1" in
+    remove|purge|0)
+        rm -f /usr/share/polkit-1/actions/org.vulti.desktop.policy
+        rm -f /usr/share/applications/vulti.desktop
+        rm -f /usr/share/icons/hicolor/512x512/apps/vulti.png
+        command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications || true
+        ;;
+esac
+
+if [ "$1" = "purge" ]; then
+    rm -rf /var/lib/vulti
+fi
+
+exit 0

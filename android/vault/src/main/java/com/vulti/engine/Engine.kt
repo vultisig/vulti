@@ -1190,10 +1190,14 @@ class Engine(
             }
 
             // 3. The package; 4. share_done.
-            send(mapOf("t" to "share_package", "package" to B64.encode(session.sharePackage(member, myName, after = if (memberId.isEmpty()) 0L else heldSeq(hello)))))
+            val sealed = session.sealShare(member, myName, after = if (memberId.isEmpty()) 0L else heldSeq(hello))
+            send(mapOf("t" to "share_package", "package" to B64.encode(sealed.bytes)))
             var done: JsonObject
             do { done = nextWithin(config.shareDoneTimeoutMs) } while (done.type != "share_done")
             conn?.close()
+            // Only after share_done: the member holds what this package was built from.
+            val now = nowSeconds().toULong()
+            try { session.trackMember(member.id) { it.copy(lastSeen = now, synced = sealed.digest) } } catch (e: LockedException) {}
             return Outcome.SharedWith(member.name)
         }
 

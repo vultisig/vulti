@@ -43,6 +43,15 @@ other people: phones, and other accounts on the owner's Mac (6.11, issues
 25 to 30, decisions 18 to 20). The people shared with never hold a key
 share.
 
+**Revised 2026-11-28, Windows and Linux.** A desktop app for Windows and
+Linux (`desktop/`, Kotlin with Compose Multiplatform) takes the Mac's role:
+device 1, setup host, always the host of an unlock, the browser extension's
+host, and sharing with other accounts on the same computer. It compiles the
+Android protocol engine in place. Its keys, user check and session lock are
+in 8.6. Wherever this document or `docs/APP-PROTOCOL.md` says "the Mac" for
+that role, a Windows or Linux computer can stand in. "Mac accounts" there
+means accounts on the same computer.
+
 ## 1. Purpose and scope
 
 Vulti is a password manager. Its vault is protected by a key that is split
@@ -891,7 +900,7 @@ screen (picker, preview, export) has been run on a device. **[unverified]**
 **Deleting.** Deleting removes the entry everywhere and, at each device's
 next reconcile, its blob. It is not secure erasure: see issue 22.
 
-### 6.10 The decoy vault
+### 6.12 The decoy vault
 
 Sources: `vault.rs` (`create_decoy`, `open_decoy`), `vaults.rs`
 (`derive_decoy`), `vulti-ffi` (`mirror`, `DecoyState`, `decoy_entry`). App
@@ -1048,6 +1057,8 @@ has been checked with CryptoKit software keys in the smoke test and the
 harness; this document's author has not seen it checked on Apple hardware.
 **[unverified]**
 
+Windows and Linux are in 8.6.
+
 ### 8.2 Binding surface (UniFFI)
 
 Objects: `KeyShare`, `SetupSession`, `ReshareSession`, `Vault`,
@@ -1150,9 +1161,13 @@ Written from memory, not checked. **[unverified: needs verification]**
 | Safari on iOS | Yes | Same, wrapped by Xcode, talking to the iPhone app |
 | Chrome on iOS | No extensions | iOS system AutoFill credential provider in the iPhone app |
 | Chrome on Android | No extensions | Android autofill service in the Android app |
+| Chrome, Edge, Brave, Chromium on Windows | Yes | This extension + native messaging to the desktop app (8.6) |
+| Chrome, Brave, Chromium, Edge on Linux | Yes | Same; Flatpak browsers only after a `flatpak override` the user runs (8.6) |
+| Firefox (any desktop) | Not as written: the extension uses `chrome.*` and a Chrome extension id | Not built |
 
-What is built: the Chrome-on-macOS route (8.4), the iOS AutoFill credential
-provider and the Android autofill service. The two Safari rows are not
+What is built: the Chrome-on-macOS route (8.4), the Chromium-family routes on
+Windows and Linux (8.6, compiled and tested on macOS only), the iOS AutoFill
+credential provider and the Android autofill service. The two Safari rows are not
 built: there is no Safari web extension target. Whether `background.js` runs
 unchanged in Safari (it uses the `chrome.*` namespace,
 `chrome.storage.session` and `sendNativeMessage` with a host name) has not
@@ -1173,6 +1188,36 @@ lookup. Native apps are neither filled nor saved, because there is no
 verified mapping from package to site. Save opens the app's Add form
 prefilled; the password stays in the app process and the Intent carries only
 a one-time token.
+
+### 8.6 Windows and Linux (the desktop app)
+
+Sources: `desktop/` (`README.md` there), the OS layer in
+`desktop/src/main/kotlin/com/vulti/desktop/platform/` behind `Platform.kt`,
+the relay in `crates/vulti-relay`. The protocol engine is
+`android/vault/src/main/java/com/vulti/engine/`, compiled into the desktop app
+unchanged.
+
+| | Windows 10 1803+ / 11 (x64) | Linux (x64, arm64; glibc 2.28+) |
+|---|---|---|
+| Device key | ECDH P-256 in the TPM (Microsoft Platform Crypto Provider, NCrypt; raw secret via `BCRYPT_KDF_RAW_SECRET`, byte-reversed). Fallback: Microsoft Software Key Storage Provider (DPAPI at rest), Settings "Software (system keyring)". | ECDH P-256 child key in the TPM (tpm2-tss ESAPI, `Esys_ECDH_ZGen`) when `/dev/tpmrm0` is usable by the account. Fallback: a software key in the Secret Service (GNOME Keyring, KWallet). Neither: no setup, with "Vulti needs a TPM or a system keyring (GNOME Keyring, KWallet)". |
+| Identity key | ECDSA P-256 in the same provider, no user check. | TPM ECDSA P-256, else the same keyring. |
+| User check | Windows Hello / PIN (WinRT `UserConsentVerifier` with the app window's handle). | polkit action `org.vulti.desktop.verify` (`auth_self`, asked every time) via `pkcheck`; the system dialog cannot show the reason, so the window shows it. |
+| Key window | Enforced in code: one successful check allows exactly one 15 s window, opened at once; outside it `ecdh` fails; a session lock closes it. | Same. |
+| Small secrets | DPAPI files (current user). | Secret Service, else 0600 files. |
+| Lock | Screen lock, console disconnect, logoff (WTS notifications) and sleep. | logind `Lock`, `PrepareForSleep`, the session going inactive, and the screensaver's `ActiveChanged`. |
+| Browser host | `com.vulti.host` manifest in `%LOCALAPPDATA%\Vulti`, registered under HKCU for Chrome, Edge, Brave and Chromium. The relay reaches the app over AF_UNIX at `%LOCALAPPDATA%\Vulti\browser.sock`. | Manifests in each installed browser's `NativeMessagingHosts` folder. The relay reaches the app at `$XDG_RUNTIME_DIR/vulti/browser.sock`; the app accepts only a peer with the same uid that is the bundled relay (`SO_PEERCRED`, `/proc/<pid>/exe`). |
+| Accounts on this computer | `C:\Users\Public\Vulti`. Accounts may list and create; only in `inbox/<mark>/` and `shares/<uid>/` may the folder's creator delete others' files. Owners are compared by SID within this computer's prefix. | `/var/lib/vulti/shared` (made 1777 by the package), folders 0777, files 0644, owners by uid, as on the Mac. |
+| Data | `%LOCALAPPDATA%\Vulti` (the app installs to `%LOCALAPPDATA%\Programs\Vulti`). | `$XDG_DATA_HOME/vulti`, 0700. |
+
+What this means for 10.1: on these systems the user check and the key
+window are kept by the app only, as with the Apple software fallback. Nothing
+found lets a desktop process make the TPM itself require Windows Hello or
+polkit for an ECDH key. The TPM makes the key impossible to copy off the
+computer, and that is all. The browser relay on Windows has no peer check:
+Java's AF_UNIX gives no handle to ask who connected, so only the per-user
+folder's permissions protect the socket. **[unverified]** Every native call
+in the Windows and Linux layers has been compiled but not run on those
+systems. `desktop/PLATFORM-TESTING.md` is the checklist for real machines.
 
 ## 9. Decisions already made
 
@@ -1205,6 +1250,8 @@ approval has to cover several key operations:
   authentication. `QuickTier` in the app counts operations: one per Get, two
   per locked Add, and rebuilds only inside that window (`Quick.kt`,
   `android/README.md`).
+- **Windows and Linux.** One user check opens one 15 s window for the key,
+  kept by the app (8.6); the hardware does not check it.
 
 One site per approval is therefore a rule the app keeps. Code running inside
 the app at the moment the user approves (or, on Android, within 15 s of it)
@@ -1255,8 +1302,14 @@ independently audited.
 - Sync between locked devices. Records move only over the link that follows
   an unlock (6.5).
 - A Safari web extension, on macOS or iOS (8.5).
-- Registration of the native-messaging host for any browser other than
-  Chrome on macOS.
+- Registration of the native-messaging host for browsers other than Chrome
+  and Brave on macOS, and Chrome, Edge, Brave and Chromium on Windows and
+  Linux. No Firefox route anywhere (8.5).
+- On Windows and Linux: a run on a real machine (8.6); camera scanning (a
+  desktop joins a share by a picture or the clipboard, or through the shared
+  folder); the RPM's post-install script (the polkit policy, the shared
+  folder and the menu entry need setting up by hand on RPM systems; the
+  .deb runs it).
 - Fill and save for native Android apps (8.5).
 - Showing the pairing code or the roster fingerprint (issue 19).
 - Files in the quick tier, and adding a file while locked (6.10).
@@ -1299,6 +1352,17 @@ independently audited.
   a demo activity that shows every screen from made-up data. Whether the
   `:vault` app has completed a real three-device setup is not recorded in the
   repository. **[unverified]**
+- **Windows and Linux app.** `cd desktop && gradle test` (86 tests) runs on
+  macOS with software keys: the real desktop core against two in-process
+  Android engine phones (setup, unlock, sync with files, inbox, Get and its
+  rate limit, decoy, rename, Add device in every role, import, sharing with a
+  phone and with another account, auto-lock), the browser bridge over a real
+  Unix socket with the real relay, the OS-independent parts of the Windows
+  and Linux layers, UI flows, and every screen rendered light and dark. The
+  core and relay cross-build for Windows x64 and Linux x64/arm64
+  (`scripts/build-desktop.sh`). No Windows or Linux native code has run on
+  those systems, and `.github/workflows/desktop.yml` has never run (the
+  repository has no remote). **[unverified]**
 - **Cross-platform.** Nothing in the repository runs an Apple device against
   an Android device. The two engines were written separately from
   `docs/APP-PROTOCOL.md`.
@@ -1547,7 +1611,7 @@ judgement. Issues 17 to 19 were added on 2026-11-28.
     an app allows it, a locked device through a proposal, decision 16) can
     write many file entries. There is no limit on the number of files or
     on a vault's total size. **[inferred]**
-21. **What still tells the decoy from the real vault.** (Section 6.10.) The
+21. **What still tells the decoy from the real vault.** (Section 6.12.) The
     screens are the same in both. What differs: a login saved in the decoy,
     or marked there, is gone or reset after the next real unlock; Get and Add
     on the locked home answer from the real vault whatever name was typed;

@@ -1,6 +1,9 @@
 # Vulti app screens v2
 
-The same app on Mac, iPhone and Android. Owner's rules: minimal steps,
+The same app on Mac, iPhone and Android, and on Windows and Linux, which
+show the Mac's screens (`desktop/`). There, "this Mac" reads "this
+computer", and a Mac account is an account on this computer ("Windows
+account", "Linux account"). Owner's rules: minimal steps,
 minimal text, one primary action per screen, and never leave the user
 guessing what to do next (one short line of guidance where needed). System
 fonts and colours, light and dark.

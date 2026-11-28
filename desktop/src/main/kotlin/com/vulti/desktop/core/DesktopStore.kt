@@ -1,0 +1,170 @@
+// The engine's DeviceStore on Platform.dataDir, laid out as
+// docs/APP-PROTOCOL.md "Vaults on a device" says (the same as Android's
+// FileStore and the Mac's VaultStore):
+//
+//   slots/<tag>   one sealed blob per vault, and fillers that look the same
+//   main.vault    the main vault's public Vault.toBytes() (absent: no main vault)
+//   quick.bin     the main vault's quick store (opaque ciphertext)
+//   inbox/<id>    locked saves for the main vault, until its next unlock
+//   member.json   a member's membership (APP-PROTOCOL.md "Sharing"; absent: not a member)
+//   blobs/<id>    encrypted files of every vault, by blob id
+//
+// No file lists the vaults, and no name or tag is written anywhere else. What
+// the bytes mean is decided in the engine (Store.kt, Vaults); this only moves
+// them. Every write is whole or nothing (Fs.writeAtomic) and owner-only.
+package com.vulti.desktop.core
+
+import com.vulti.engine.DeviceStore
+import uniffi.vulti_ffi.isFileBlobId
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.FileTime
+import java.security.SecureRandom
+import kotlin.io.path.isDirectory
+import kotlin.io.path.isRegularFile
+import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.name
+
+class DesktopStore(val dir: Path) : DeviceStore {
+    private val slots = dir.resolve("slots")
+    private val mainFile = dir.resolve("main.vault")
+    private val quickFile = dir.resolve("quick.bin")
+    private val memberFile = dir.resolve("member.json")
+    private val inboxDir = dir.resolve("inbox")
+    private val blobsDir = dir.resolve("blobs")
+
+    init {
+        Fs.ensureDir(dir)
+        // Half-written files and folders from a write that was cut short.
+        for (d in listOf(dir, slots, inboxDir, blobsDir)) {
+            if (d.isDirectory()) d.listDirectoryEntries().filter { it.name.endsWith(".tmp") }.forEach { Fs.deleteTree(it) }
+        }
+    }
+
+    private fun files(d: Path): List<Path> = if (d.isDirectory()) d.listDirectoryEntries().filter { it.isRegularFile() } else emptyList()
+
+    private fun read(file: Path): ByteArray? = if (file.isRegularFile()) Files.readAllBytes(file) else null
+
+    /**
+     * Makes every slot file look equally recent. Fillers are written once and
+     * a vault's slot on every change, so times (and file ids, which count up)
+     * would single out the real vault's slot and its decoy vault's, and say
+     * when each was last used. So after any change, and at every unlock (real
+     * or decoy), each file is written again in a random order and all get one
+     * creation (where the system keeps one) and modification time, the quick
+     * store with them (docs/SPEC.md 6.9; Mac VaultStore.level, Android
+     * FileStore.level).
+     */
+    private fun levelLocked() {
+        val all = files(slots)
+        for (f in all.shuffled(SecureRandom())) try { Fs.writeAtomic(f, Files.readAllBytes(f)) } catch (e: IOException) {}
+        val now = FileTime.fromMillis(System.currentTimeMillis())
+        all.forEach { Fs.setTimes(it, now) }
+        if (slots.isDirectory()) Fs.setTimes(slots, now)
+        if (quickFile.isRegularFile()) {
+            try { Fs.writeAtomic(quickFile, Files.readAllBytes(quickFile)) } catch (e: IOException) {}
+            Fs.setTimes(quickFile, now)
+        }
+    }
+
+    @Synchronized override fun level() = levelLocked()
+
+    private fun put(file: Path, bytes: ByteArray?) {
+        if (bytes == null) Files.deleteIfExists(file) else Fs.writeAtomic(file, bytes)
+    }
+
+    @Synchronized override fun hasSlots(): Boolean = slots.isDirectory()
+
+    /** Filled beside its final place and renamed in, so a half-made directory (too few fillers) is never used. */
+    @Synchronized override fun createSlots(files: Map<String, ByteArray>) {
+        if (slots.isDirectory()) return
+        val tmp = dir.resolve(Fs.randomName() + ".tmp")
+        Fs.ensureDir(tmp)
+        try {
+            files.forEach { (tag, blob) -> Fs.writeAtomic(tmp.resolve(tag), blob) }
+            Files.move(tmp, slots, StandardCopyOption.ATOMIC_MOVE)
+        } catch (e: Exception) {
+            Fs.deleteTree(tmp)
+            throw e
+        }
+    }
+
+    /** Tags come from the core (hex); anything else never becomes a path. */
+    private fun slot(tag: String): Path {
+        require(tag.isNotEmpty() && tag.all { it in '0'..'9' || it in 'a'..'f' }) { "not a slot tag" }
+        return slots.resolve(tag)
+    }
+
+    @Synchronized override fun readSlot(tag: String): ByteArray? = read(slot(tag))
+
+    @Synchronized override fun writeSlot(tag: String, blob: ByteArray) {
+        Fs.writeAtomic(slot(tag), blob)
+        levelLocked()
+    }
+
+    @Synchronized override fun deleteSlot(tag: String) {
+        Files.deleteIfExists(slot(tag))
+        levelLocked()
+    }
+
+    /** Renamed away first, so a cut-short delete leaves no half-empty slots directory. */
+    @Synchronized override fun deleteAllSlots() {
+        if (!slots.isDirectory()) return
+        val tmp = dir.resolve(Fs.randomName() + ".tmp")
+        try { Files.move(slots, tmp, StandardCopyOption.ATOMIC_MOVE) } catch (e: IOException) { Fs.deleteTree(slots); return }
+        Fs.deleteTree(tmp)
+    }
+
+    @Synchronized override fun loadMain(): ByteArray? = read(mainFile)
+    @Synchronized override fun saveMain(vault: ByteArray?) = put(mainFile, vault)
+
+    @Synchronized override fun loadQuick(): ByteArray? = read(quickFile)
+
+    @Synchronized override fun saveQuick(bytes: ByteArray?) {
+        put(quickFile, bytes)
+        levelLocked()
+    }
+
+    @Synchronized override fun loadMembership(): ByteArray? = read(memberFile)
+    @Synchronized override fun saveMembership(bytes: ByteArray?) = put(memberFile, bytes)
+
+    @Synchronized override fun inbox(): Map<String, ByteArray> = files(inboxDir).associate { it.name to Files.readAllBytes(it) }
+
+    @Synchronized override fun addInbox(item: ByteArray) {
+        Fs.ensureDir(inboxDir)
+        Fs.writeAtomic(inboxDir.resolve(Fs.randomName()), item)
+    }
+
+    @Synchronized override fun removeInbox(id: String) {
+        require(id.all { it.isLetterOrDigit() }) { "not an inbox id" }
+        Files.deleteIfExists(inboxDir.resolve(id))
+    }
+
+    /** Blob ids come from other devices: one that is not 64 hex characters never becomes a path. */
+    private fun blob(id: String): Path {
+        require(isFileBlobId(id)) { "not a blob id" }
+        return blobsDir.resolve(id)
+    }
+
+    // Blobs are not under the store's lock: each is written whole, and a
+    // 16 MiB write must not hold up the slots and the quick store.
+    override fun hasBlob(id: String): Boolean = blob(id).isRegularFile()
+    override fun readBlob(id: String): ByteArray? = read(blob(id))
+
+    override fun writeBlob(id: String, blob: ByteArray) {
+        val file = blob(id)
+        Fs.ensureDir(blobsDir)
+        Fs.writeAtomic(file, blob)
+    }
+
+    override fun deleteBlob(id: String) { Files.deleteIfExists(blob(id)) }
+
+    override fun deleteAllBlobs() { files(blobsDir).forEach { Files.deleteIfExists(it) } }
+
+    /** Tests: the slot files (count, times). */
+    internal fun slotFiles(): List<Path> = synchronized(this) { files(slots) }
+    internal val quickPath: Path get() = quickFile
+    internal val blobsPath: Path get() = blobsDir
+}

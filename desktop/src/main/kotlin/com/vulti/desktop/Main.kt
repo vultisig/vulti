@@ -1,0 +1,132 @@
+// The desktop app's entry point: one instance per account (a second launch
+// hands over its arguments and brings this window forward), the platform for
+// this system, the model, and the window: the Compose screens (ui/) draw
+// DesktopModel.state and call its DesktopActions.
+//
+// The window: a menu bar (File, Vault, Help) and the shortcuts Ctrl+F
+// (search), Ctrl+N (new login), Ctrl+L (lock), Ctrl+, (settings), Escape
+// (back); light or dark as the system is set; kept out of screen capture
+// while it shows something secret (Windows); the system's user check owns
+// it (UserCheck.attachWindow). Coming to the front looks at the shared
+// folder again (cameToFront). Closing it quits, and quitting locks.
+package com.vulti.desktop
+
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.MenuBar
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import androidx.compose.ui.input.key.KeyShortcut
+import com.vulti.desktop.core.DesktopModel
+import com.vulti.desktop.core.Help
+import com.vulti.desktop.core.Screen
+import com.vulti.desktop.core.SingleInstance
+import com.vulti.desktop.platform.Platform
+import com.vulti.desktop.ui.CaptureGuard
+import com.vulti.desktop.ui.DesktopEnv
+import com.vulti.desktop.ui.SystemTheme
+import com.vulti.desktop.ui.UiBus
+import com.vulti.desktop.ui.VultiApp
+import com.vulti.desktop.ui.appIcon
+import com.vulti.desktop.ui.pickFileToAdd
+import com.vulti.desktop.ui.pickPasswordsToImport
+import com.vulti.desktop.ui.search
+import com.vulti.desktop.ui.shortcut
+import com.vulti.desktop.ui.title
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.awt.Dimension
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val platform = Platform.current()
+    val single = SingleInstance(platform.dataDir)
+    // Another Vulti is running: it has our arguments now.
+    if (!single.acquire(args.toList())) exitProcess(0)
+
+    val model = DesktopModel(platform)
+    single.onRaise = { model.raise(it) }
+    model.start()
+    args.firstOrNull { it.lowercase().startsWith("otpauth://") }?.let(model::receiveOtpauth)
+    Runtime.getRuntime().addShutdownHook(Thread { model.close(); single.close() })
+    val icon = appIcon()
+
+    application {
+        val state by model.state.collectAsState()
+        val windowState = rememberWindowState(size = DpSize(560.dp, 720.dp))
+        val bus = remember { UiBus() }
+        var dark by remember { mutableStateOf(SystemTheme.isDark()) }
+        // The system's setting, read again now and then: it can change while Vulti is open.
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(5_000)
+                dark = withContext(Dispatchers.IO) { SystemTheme.isDark() }
+            }
+        }
+        val quit = { model.close(); single.close(); exitApplication() }
+        Window(
+            onCloseRequest = quit,
+            title = "Vulti",
+            icon = icon,
+            state = windowState,
+            onPreviewKeyEvent = { model.touch(); false },
+            onKeyEvent = { shortcut(it, model.state.value, model, bus) },
+        ) {
+            val env = remember { DesktopEnv({ window }, model.cameraFrames) }
+            LaunchedEffect(Unit) {
+                window.minimumSize = Dimension(460, 560)
+                platform.userCheck.attachWindow(window)
+                window.addWindowFocusListener(object : WindowAdapter() {
+                    override fun windowGainedFocus(e: WindowEvent?) = model.cameToFront()
+                })
+            }
+            // A second launch or a browser's Save: to the front, even from another app.
+            LaunchedEffect(state.raise) {
+                if (state.raise > 0) {
+                    windowState.isMinimized = false
+                    window.isAlwaysOnTop = true
+                    window.toFront()
+                    window.requestFocus()
+                    window.isAlwaysOnTop = false
+                }
+            }
+            val secret = CaptureGuard.secret(state)
+            LaunchedEffect(secret) { CaptureGuard.apply(window, secret) }
+
+            val unlocked = state.unlocked
+            val locked = !unlocked
+            MenuBar {
+                Menu("File", mnemonic = 'F') {
+                    Item("New login", enabled = unlocked, shortcut = KeyShortcut(Key.N, ctrl = true), onClick = { model.openEdit(null) })
+                    Item("Add file…", enabled = unlocked, onClick = { pickFileToAdd(env, model) })
+                    Item("Import passwords…", enabled = unlocked, onClick = { pickPasswordsToImport(env, model) })
+                    Separator()
+                    Item("Quit", onClick = quit)
+                }
+                Menu("Vault", mnemonic = 'V') {
+                    Item("Unlock", enabled = locked && state.screen is Screen.Home, onClick = { model.startUnlock() })
+                    Item("Scan", enabled = locked && state.screen is Screen.Home, onClick = { model.startScan() })
+                    Item("Lock", enabled = unlocked, shortcut = KeyShortcut(Key.L, ctrl = true), onClick = { model.lock() })
+                    Separator()
+                    Item("Search", enabled = unlocked, shortcut = KeyShortcut(Key.F, ctrl = true), onClick = { search(model.state.value, model, bus) })
+                    Item("Settings", enabled = unlocked, shortcut = KeyShortcut(Key.Comma, ctrl = true), onClick = { model.openSettings() })
+                }
+                Menu("Help", mnemonic = 'H') {
+                    Help.entries.forEach { h -> Item(h.title, onClick = { model.showHelp(h) }) }
+                }
+            }
+            VultiApp(state, model, env, bus, dark)
+        }
+    }
+}

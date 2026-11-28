@@ -1,0 +1,245 @@
+// Made-up vault contents and states for the screenshots and the UI tests.
+// Every name, password and code here is an obvious fake.
+package com.vulti.desktop.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.vulti.desktop.core.AccountRow
+import com.vulti.desktop.core.BrowserRow
+import com.vulti.desktop.core.DesktopActions
+import com.vulti.desktop.core.DeviceRow
+import com.vulti.desktop.core.Found
+import com.vulti.desktop.core.GenStyle
+import com.vulti.desktop.core.Help
+import com.vulti.desktop.core.ImportPlan
+import com.vulti.desktop.core.ImportSheet
+import com.vulti.desktop.core.Pill
+import com.vulti.desktop.core.Screen
+import com.vulti.desktop.core.ShareStatus
+import com.vulti.desktop.core.SharedFolder
+import com.vulti.desktop.core.SharedRow
+import com.vulti.desktop.core.UiState
+import com.vulti.engine.Kind
+import com.vulti.engine.Sort
+import com.vulti.engine.visibleEntries
+import uniffi.vulti_ffi.Entry
+import uniffi.vulti_ffi.FileRef
+import uniffi.vulti_ffi.FoundLogin
+import uniffi.vulti_ffi.PendingSave
+import uniffi.vulti_ffi.SaveResolution
+import uniffi.vulti_ffi.Totp
+import uniffi.vulti_ffi.TotpAlgorithm
+import java.nio.file.Path
+
+object Fixtures {
+    /** 2026-11-28 10:30 UTC: the screenshots' "now". */
+    const val NOW = 1_795_861_800_000L
+    private val day = 86_400UL
+
+    /** RFC 6238's well-known example secret: not anyone's. */
+    val code = Totp("JBSWY3DPEHPK3PXP", "Example Bank", "alex@example.com", 6u, 30u, TotpAlgorithm.SHA1)
+
+    private fun login(id: String, host: String, user: String, pass: String = "fake-password-$id", notes: String = "",
+                      totp: Totp? = null, ageDays: ULong = 10u) =
+        Entry(id, host, user, pass, notes, true, (NOW / 1000).toULong() - ageDays * day, (NOW / 1000).toULong() - ageDays * day / 2u, false, null, totp)
+
+    val entries = listOf(
+        login("a1", "bank.example", "alex@example.com", notes = "Example notes, nothing real.", totp = code, ageDays = 40u),
+        login("a2", "mail.example", "alex@example.com", ageDays = 30u),
+        login("a3", "shop.example", "alex.shopper", ageDays = 20u),
+        login("a4", "news.example", "alex", ageDays = 5u),
+        login("a5", "forum.example", "alex_on_forum", ageDays = 2u),
+        login("a6", "", "", "", totp = Totp("GEZDGNBVGY3TQOJQ", "Example Cloud", "alex", 6u, 30u, TotpAlgorithm.SHA1)).copy(host = "cloud.example"),
+        Entry("f1", "", "", "", "Scanned copy, example only.", false, (NOW / 1000).toULong() - 3u * day, (NOW / 1000).toULong() - 3u * day, false,
+            FileRef("Example passport scan", "passport-example.pdf", "application/pdf", 1_250_000u, "blob1", "key1"), null),
+        Entry("f2", "", "", "", "", false, (NOW / 1000).toULong() - 1u * day, (NOW / 1000).toULong() - day, false,
+            FileRef("Example lease", "lease.docx", "", 48_000u, "blob2", "key2"), null),
+    )
+
+    val pending = listOf(
+        PendingSave("p1", "shop.example", "alex.shopper", "fake-new-password", "", "a3", (NOW / 1000).toULong(), listOf("a3")),
+        PendingSave("p2", "garden.example", "alex@example.com", "fake-password-p2", "", null, (NOW / 1000).toULong(), emptyList()),
+    )
+
+    val members = listOf(
+        SharedRow("m1", "Sam's phone (example)", "Phone", ShareStatus.UP_TO_DATE, NOW - 2 * 3_600_000),
+        SharedRow("m2", "Robin Example", "Windows account", ShareStatus.UPDATE_WAITING, NOW - 3 * 86_400_000L),
+        SharedRow("m3", "Kim's phone (example)", "Phone", ShareStatus.NOTHING_YET, 0),
+    )
+
+    private fun counts(list: List<Entry>) = Kind.entries.associateWith { k -> list.count(k::matches) }
+
+    /** The unlocked list as the model would publish it. */
+    fun unlocked(pill: Pill = Pill.ALL, query: String = "", kind: Kind = Kind.ALL, screen: Screen = Screen.VaultList): UiState {
+        val shared = setOf("a1", "a2")
+        val decoy = setOf("a2", "a4")
+        val only = when (pill) { Pill.ALL -> null; Pill.SHARED -> shared; Pill.DECOY -> decoy }
+        val inPill = if (only == null) entries else entries.filter { it.id in only }
+        return UiState(
+            screen = screen, hasMain = true, unlocked = true, entries = entries,
+            visible = visibleEntries(entries, query, Sort.NAME, kind, only), pending = pending,
+            linkedTo = "Example-Phone", syncedAtMs = NOW - 120_000, query = query, kind = kind, kindCounts = counts(inPill),
+            hasFiles = true, pill = pill, sharedIds = shared, decoyIds = decoy, members = members,
+            shareAccounts = listOf(AccountRow(1002, "Jordan Example")), accountSharing = true, accountLabel = "Windows account",
+            devices = listOf(
+                DeviceRow(1, "EXAMPLE-PC", NOW - 60_000, true),
+                DeviceRow(2, "Example-Phone", NOW - 120_000, false),
+                DeviceRow(3, "Other Example Phone", null, false),
+            ),
+            held = setOf("blob1"), autoLockMinutes = 5, vaultName = "example", deviceId = 1, keyStorage = "TPM",
+            browsers = listOf(BrowserRow("Chrome", true), BrowserRow("Edge", true), BrowserRow("Brave", false), BrowserRow("Chromium", false)),
+        )
+    }
+
+    val found = Found("bank", listOf(
+        FoundLogin("bank.example", "alex@example.com", "fake-password-a1", code, null, "Example notes, nothing real."),
+        FoundLogin("Example passport scan", "", "", null, "passport-example.pdf", ""),
+    ))
+
+    val locked = UiState(screen = Screen.Home(), hasMain = true, keyStorage = "TPM")
+
+    val importSheet = ImportSheet("passwords-example.csv", ImportPlan(entries.take(4), duplicates = 2, unusable = 1),
+        file = Path.of("passwords-example.csv"))
+
+    /** Everything the screenshots draw: a file name and the state. */
+    fun all(): List<Pair<String, UiState>> = listOf(
+        "01-home-first-run" to UiState(screen = Screen.Home()),
+        "02-home" to locked,
+        "03-home-found" to locked.copy(screen = Screen.Home(found = found)),
+        "04-home-none-found" to locked.copy(screen = Screen.Home(notFound = "bank")),
+        "05-home-too-many-tries" to locked.copy(screen = Screen.Home(note = "Too many tries. Wait 10 minutes.")),
+        "06-home-member" to locked.copy(sharedBy = "Robin Example", screen = Screen.Home(note = "Saved. Robin Example gets it at their next unlock.")),
+        "07-home-offer" to UiState(screen = Screen.Home(), offers = listOf(SharedFolder.Offer(1001, "Robin Example", "00ff"))),
+        "08-home-no-device-key" to UiState(screen = Screen.Home(), hasMain = true, keyProblem = "Vulti needs a TPM or a system keyring (GNOME Keyring, KWallet)"),
+        "09-help-intro" to locked.copy(help = Help.INTRO),
+        "10-vault-name" to UiState(screen = Screen.VaultName),
+        "11-vault-name-error" to UiState(screen = Screen.VaultName, formError = "Not a vault name"),
+        "12-user-check" to UiState(screen = Screen.Busy(), asking = "Unlock vault"),
+        "13-no-vault" to UiState(screen = Screen.NoVault),
+        "14-scan-camera" to UiState(screen = Screen.Scan(camera = true)),
+        "15-scan-no-camera" to UiState(screen = Screen.Scan(camera = false), formError = "No code in that picture"),
+        "16-code-setup" to UiState(screen = Screen.ShowCode("Scan with phone 1", "VULTI1:EXAMPLE-ONLY-NOT-A-REAL-CODE")),
+        "17-code-unlock" to UiState(screen = Screen.ShowCode("Scan with your other device", "VULTI1:EXAMPLE-ONLY-UNLOCK")),
+        "18-code-add-device" to UiState(screen = Screen.ShowCode("Now scan with the new device", "VULTI1:EXAMPLE-ONLY-ADD")),
+        "19-code-share" to unlocked(screen = Screen.ShowCode("Scan with their phone", "VULTI1:EXAMPLE-ONLY-SHARE", "A phone that already shares scans it again to update")),
+        "20-share-ask" to unlocked(screen = Screen.ShareAsk("Kim's phone (example)")),
+        "21-busy" to UiState(screen = Screen.Busy("Finding Example-Phone")),
+        "22-busy-paired" to UiState(screen = Screen.Busy("Paired", "Now scan the other computer with your other phone", done = true)),
+        "23-result-ok" to UiState(screen = Screen.Result(true, "Device added", "Your lost device can no longer unlock the vault")),
+        "24-result-failed" to UiState(screen = Screen.Result(false, "Not found. Same Wi-Fi? Vulti open?")),
+        "25-add-locked" to locked.copy(screen = Screen.AddLocked(site = "bank.com")),
+        "26-edit-locked" to locked.copy(screen = Screen.AddLocked("bank.example", "alex@example.com", "fake-password-a1", edit = true, notes = "Example notes")),
+        "27-list" to unlocked(),
+        "28-list-shared" to unlocked(Pill.SHARED),
+        "29-list-decoy" to unlocked(Pill.DECOY),
+        "30-list-search" to unlocked(query = "mail"),
+        "31-list-2fa" to unlocked(kind = Kind.CODES),
+        "32-list-empty" to unlocked().copy(entries = emptyList(), visible = emptyList(), pending = emptyList(), hasFiles = false),
+        "33-list-waiting" to unlocked().copy(ready = false, entries = emptyList(), visible = emptyList()),
+        "34-help-decoy" to unlocked().copy(help = Help.DECOY),
+        "35-detail-login" to unlocked(screen = Screen.Detail("a1")),
+        "36-detail-file" to unlocked(screen = Screen.Detail("f1")),
+        "37-detail-file-missing" to unlocked(screen = Screen.Detail("f2", note = "No preview. Use Export")),
+        "38-new-login" to unlocked(screen = Screen.Edit(null)),
+        "39-edit-login" to unlocked(screen = Screen.Edit("a1")),
+        "40-browser-save" to unlocked(screen = Screen.Edit(null, "shop.example", "alex.shopper", "fake-browser-password", fromBrowser = true)),
+        "41-add-file" to unlocked(screen = Screen.AddFile("tax-return-example.pdf", 2_400_000)),
+        "42-add-file-too-large" to unlocked(screen = Screen.AddFile("video-example.mp4", 80_000_000, tooLarge = true)),
+        "43-preview-text" to unlocked(screen = Screen.Preview("f2")).copy(preview = com.vulti.desktop.core.FilePreview.Text("Example text file.\nNothing real in it.\n")),
+        "44-pending" to unlocked(screen = Screen.Pending),
+        "45-settings" to unlocked(screen = Screen.Settings),
+        "46-rename" to unlocked(screen = Screen.Rename),
+        "47-add-code" to unlocked(screen = Screen.AddCode(Totp("JBSWY3DPEHPK3PXP", "Example Mail", "alex@example.com", 6u, 30u, TotpAlgorithm.SHA1))),
+        "48-import" to unlocked().copy(importSheet = importSheet),
+        "49-import-done" to unlocked().copy(importSheet = importSheet.copy(imported = 4)),
+        "50-error" to unlocked().copy(error = "That CSV has no URL, Username or Password column."),
+        "51-help-browsers" to unlocked(screen = Screen.Settings).copy(help = Help.BROWSERS),
+        "52-help-replacing" to unlocked(screen = Screen.Settings).copy(help = Help.REPLACING),
+        "53-help-unlocking" to locked.copy(help = Help.UNLOCKING),
+        "54-help-locked" to locked.copy(help = Help.LOCKED),
+        "55-help-import" to unlocked().copy(help = Help.IMPORT),
+        "56-settings-share-all" to unlocked(screen = Screen.Settings).copy(shareAll = true, sharedIds = entries.filter { it.file == null }.map { it.id }.toSet(),
+            members = emptyList(), shareAccounts = emptyList(), keyStorage = "Software (system keyring)", accountLabel = "Linux account"),
+    )
+}
+
+/**
+ * Actions that change a state the way the model would, for the few the UI
+ * tests drive, and note every call.
+ */
+class FakeActions(initial: UiState) : DesktopActions {
+    var state by mutableStateOf(initial)
+    val calls = mutableListOf<String>()
+    private fun note(s: String) { calls += s }
+    private fun relist(query: String = state.query, pill: Pill = state.pill, kind: Kind = state.kind) {
+        val only = when (pill) { Pill.ALL -> null; Pill.SHARED -> state.sharedIds; Pill.DECOY -> state.decoyIds }
+        state = state.copy(query = query, pill = pill, kind = kind, visible = visibleEntries(state.entries, query, state.sort, kind, only))
+    }
+
+    override fun back() = note("back")
+    override fun done() = note("done")
+    override fun touch() {}
+    override fun startUnlock() = note("startUnlock")
+    override fun unlock(typed: String) = note("unlock:$typed")
+    override fun matchesTypedName(again: String) = again == "example"
+    override fun createVault(again: String) = note("createVault")
+    override fun startScan() = note("startScan")
+    override fun scanned(text: String) = note("scanned")
+    override fun scanImage(file: Path) = note("scanImage")
+    override fun scanClipboard() = note("scanClipboard")
+    override fun get(site: String) = note("get:$site")
+    override fun openAddLocked(site: String) = note("openAddLocked:$site")
+    override fun editLocked(login: FoundLogin) = note("editLocked")
+    override fun saveLocked(site: String, username: String, password: String, notes: String) = note("saveLocked:$site")
+    override fun useOffer(offer: SharedFolder.Offer) = note("useOffer")
+    override fun putOffOffer(offer: SharedFolder.Offer) = note("putOffOffer")
+    override fun leaveSharing() = note("leaveSharing")
+    override fun cameToFront() {}
+    override fun openDetail(id: String) = note("openDetail:$id")
+    override fun openEdit(id: String?) = note("openEdit:$id")
+    override fun openPending() = note("openPending")
+    override fun openSettings() = note("openSettings")
+    override fun openRename() = note("openRename")
+    override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?) = note("saveEntry:$site")
+    override fun filePicked(file: Path) = note("filePicked")
+    override fun saveFile(id: String?, label: String, notes: String) = note("saveFile")
+    override fun openFile(id: String) = note("openFile")
+    override fun exportFile(id: String, target: Path) = note("exportFile")
+    override fun delete(id: String) = note("delete:$id")
+    override fun resolve(p: PendingSave, r: SaveResolution) = note("resolve")
+    override fun lock() = note("lock")
+    override fun setQuery(q: String) { note("setQuery:$q"); relist(query = q) }
+    override fun setSort(s: Sort) = note("setSort")
+    override fun setKind(k: Kind) { note("setKind:$k"); relist(kind = k) }
+    override fun setPill(p: Pill) { note("setPill:$p"); relist(pill = p) }
+    override fun setInDecoy(id: String, on: Boolean) = note("setInDecoy:$id:$on")
+    override fun setShared(id: String, on: Boolean) = note("setShared:$id:$on")
+    override fun setShareAll(on: Boolean) = note("setShareAll:$on")
+    override fun removeMember(id: String) = note("removeMember:$id")
+    override fun shareWithAccount(uid: Long) = note("shareWithAccount")
+    override fun showShareCode() = note("showShareCode")
+    override fun answerShare(share: Boolean) = note("answerShare:$share")
+    override fun generatePassword() = "Example-Fake-Password-42!"
+    override fun setGenStyle(style: GenStyle) { note("setGenStyle:${style.words}"); state = state.copy(genStyle = style) }
+    override fun receiveOtpauth(uri: String) = note("receiveOtpauth")
+    override fun addCode(id: String, totp: Totp) = note("addCode")
+    override fun newLoginWithCode(totp: Totp) = note("newLoginWithCode")
+    override fun importPicked(file: Path) = note("importPicked")
+    override fun confirmImport() = note("confirmImport")
+    override fun discardImportFile() = note("discardImportFile")
+    override fun closeImport() = note("closeImport")
+    override fun setAutoLock(minutes: Int) = note("setAutoLock:$minutes")
+    override fun renameVault(typed: String, again: String) = note("renameVault")
+    override fun addDevice() = note("addDevice")
+    override fun deleteVault(confirm: String) = note("deleteVault:$confirm")
+    override fun copy(text: String, secret: Boolean) = note("copy:$secret")
+    override fun showHelp(h: Help) { note("showHelp:$h"); state = state.copy(help = h) }
+    override fun closeHelp() { note("closeHelp"); state = state.copy(help = null) }
+    override fun dismissError() = note("dismissError")
+}
+
+/** The screenshots' desktop: no dialogs, a fixed clock. */
+object FixedEnv : UiEnv {
+    override fun now() = Fixtures.NOW
+}

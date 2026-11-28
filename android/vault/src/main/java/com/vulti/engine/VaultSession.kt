@@ -199,6 +199,16 @@ class VaultSession(
         return e
     }
 
+    /**
+     * Import (APP-UI.md "Importing passwords"): every entry in one change, so
+     * one reconcile, one save of the log and one `changed` for the lot. The
+     * entries are new (their own ids, `createdAt` set by the importer).
+     */
+    fun addAll(entries: List<Entry>) {
+        if (entries.isEmpty()) return
+        mutate { entries.forEach { log.add(unlocked.sealEntry(vault, it)) } }
+    }
+
     /** Edit keeps id and createdAt. */
     fun edit(old: Entry, host: String, username: String, password: String, notes: String, quick: Boolean,
              totp: Totp? = null): Entry {
@@ -396,14 +406,40 @@ class VaultSession(
      * [after]: the `seq` the member says it holds; the package is newer
      * than that too, so an unlock within the same second still counts.
      */
-    fun sharePackage(member: SharedMember, from: String, after: Long = 0): ByteArray {
+    fun sharePackage(member: SharedMember, from: String, after: Long = 0): ByteArray = sealShare(member, from, after).bytes
+
+    /** A sealed package with its `seq` and the `sharedDigest` it was built from (a member's `synced`, a Mac member's `sent`). */
+    class SealedShare(val bytes: ByteArray, val seq: Long, val digest: String)
+
+    /** [sharePackage], and what the owner records about it: both from the same state and entries. */
+    fun sealShare(member: SharedMember, from: String, after: Long = 0): SealedShare {
         val (state, entries) = synchronized(lock) {
             if (isLocked) throw LockedException()
             sharedState() to contents.entries
         }
         val roster = slot.state!!.roster.map { (id, key) -> id.toUByte() to key }.toMap()
-        val pkg = SharePackage(vaultBytes, roster, from, member.id, maxOf(clock(), after + 1).toULong(), sharedLogins(state, entries))
-        return sealSharePackage(member.key, pkg)
+        val seq = maxOf(clock(), after + 1)
+        val pkg = SharePackage(vaultBytes, roster, from, member.id, seq.toULong(), sharedLogins(state, entries))
+        return SealedShare(sealSharePackage(member.key, pkg), seq, sharedDigest(state, entries))
+    }
+
+    /**
+     * A member's tracking (`lastSeen`, `synced`, `sent`, `sentSeq`), as
+     * [change] makes it. Saved only when one of them really changes; a
+     * member that is gone meanwhile is left alone. True if it saved.
+     */
+    fun trackMember(id: String, change: (SharedMember) -> SharedMember): Boolean {
+        fun tracked(s: SharedState): SharedState? {
+            val old = s.members.firstOrNull { it.id == id } ?: return null
+            val new = change(old)
+            if (new.lastSeen == old.lastSeen && new.synced == old.synced && new.sent == old.sent && new.sentSeq == old.sentSeq) return null
+            return s.copy(members = s.members.map {
+                if (it.id == id) old.copy(lastSeen = new.lastSeen, synced = new.synced, sent = new.sent, sentSeq = new.sentSeq) else it
+            })
+        }
+        // No reconcile when nothing changes: a caller that runs after every reconcile would never stop.
+        if (synchronized(lock) { isLocked || tracked(sharedState()) == null }) return false
+        return mutate { saveShared(::tracked) }
     }
 
     // ------------------------------------------------------------- sync

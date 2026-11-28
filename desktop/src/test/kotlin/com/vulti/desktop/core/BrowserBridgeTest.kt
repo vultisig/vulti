@@ -1,0 +1,182 @@
+// The browser extension's path into the app: requests and frames, the bridge
+// over a real Unix domain socket with a test client, the real vulti-relay
+// binary in between when it has been built (target/debug), and the model's
+// Fill and Save behind it.
+package com.vulti.desktop.core
+
+import com.vulti.engine.Json
+import com.vulti.engine.JsonObject
+import uniffi.vulti_ffi.Credential
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.channels.Channels
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class BrowserBridgeTest {
+    private val closers = mutableListOf<AutoCloseable>()
+    @AfterTest fun tearDown() = closers.reversed().forEach { try { it.close() } catch (_: Exception) {} }
+
+    private class Fake : BrowserActions {
+        val queried = mutableListOf<String>()
+        override fun query(host: String): Result<List<Credential>> {
+            queried += host
+            return if (host == "bank.com") Result.success(listOf(Credential("me", "pw"))) else Result.failure(BrowserFailure("Cancelled"))
+        }
+        override fun save(host: String, username: String, password: String) = Result.success(true)
+    }
+
+    private fun ask(input: InputStream, output: OutputStream, req: JsonObject): JsonObject? {
+        NativeFrame.write(output, Json.write(req).toByteArray())
+        return NativeFrame.read(input)?.let { Json.parseObject(String(it)) }
+    }
+
+    private fun socketPath(): Path = Files.createTempDirectory("vb").resolve("b.sock")
+
+    private val uid: Long? = try { com.vulti.desktop.platform.dev.PosixAccounts().currentUid } catch (e: Throwable) { null }
+
+    @Test fun requests() {
+        val f = Fake()
+        assertEquals(mapOf("ok" to true), BrowserRequests.handle(mapOf("type" to "status"), f))
+        assertEquals(mapOf("ok" to false, "error" to "missing host"), BrowserRequests.handle(mapOf("type" to "query"), f))
+        assertEquals(mapOf("ok" to false, "error" to "empty password"),
+            BrowserRequests.handle(mapOf("type" to "save", "host" to "a.com", "password" to ""), f))
+        assertEquals(mapOf("ok" to false, "error" to "unrecognised request"), BrowserRequests.handle(mapOf("type" to "x"), f))
+        assertEquals(mapOf("ok" to false, "error" to "Cancelled"), BrowserRequests.handle(mapOf("type" to "query", "host" to "x.com"), f))
+        val r = BrowserRequests.handle(mapOf("type" to "query", "host" to "bank.com"), f)
+        assertEquals(listOf(mapOf("username" to "me", "password" to "pw")), r["credentials"])
+        assertEquals(mapOf("ok" to true, "locked" to true),
+            BrowserRequests.handle(mapOf("type" to "save", "host" to "a.com", "username" to "u", "password" to "p"), f))
+    }
+
+    @Test fun frames() {
+        val out = ByteArrayOutputStream()
+        NativeFrame.write(out, "{}".toByteArray())
+        val bytes = out.toByteArray()
+        assertEquals(6, bytes.size)
+        assertEquals("{}", String(NativeFrame.read(ByteArrayInputStream(bytes))!!))
+        // Over 1 MiB: refused, the stream ends.
+        val big = java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.nativeOrder()).putInt(NativeFrame.MAX + 1).array()
+        assertNull(NativeFrame.read(ByteArrayInputStream(big)))
+        assertNull(NativeFrame.read(ByteArrayInputStream(ByteArray(2))))
+    }
+
+    @Test fun overARealSocket() {
+        val path = socketPath()
+        val bridge = BrowserBridge(path, PeerCheck(uid, null), Fake()).also { closers += it }
+        bridge.start()
+        if (Fs.posix) {
+            assertEquals("rw-------", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(path)))
+            assertEquals("rwx------", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(path.parent)))
+        }
+        LocalSocket.connect(path).use { ch ->
+            val i = Channels.newInputStream(ch); val o = Channels.newOutputStream(ch)
+            assertEquals(mapOf("ok" to true), ask(i, o, mapOf("type" to "status")))
+            assertEquals(true, ask(i, o, mapOf("type" to "query", "host" to "bank.com"))!!["ok"])
+            // Not JSON: answered, and the connection stays.
+            NativeFrame.write(o, "nope".toByteArray())
+            assertEquals("unrecognised request", Json.parseObject(String(NativeFrame.read(i)!!))["error"])
+            assertEquals(mapOf("ok" to true), ask(i, o, mapOf("type" to "status")))
+        }
+        bridge.close()
+        assertTrue(!Files.exists(path), "socket file removed")
+    }
+
+    @Test fun anotherAccountIsRefused() {
+        if (uid == null) return
+        val path = socketPath()
+        BrowserBridge(path, PeerCheck(uid + 1, null), Fake()).also { closers += it }.start()
+        LocalSocket.connect(path).use { ch ->
+            val i = Channels.newInputStream(ch); val o = Channels.newOutputStream(ch)
+            val reply = try { ask(i, o, mapOf("type" to "status")) } catch (e: java.io.IOException) { null }
+            assertNull(reply, "closed unanswered")
+        }
+    }
+
+    /** The real relay: Chrome's side on its stdin and stdout, the app's socket on the other. */
+    @Test fun throughTheRealRelay() {
+        val relay = System.getProperty("vulti.relay")?.let { Path.of(it) }?.takeIf { Files.isExecutable(it) } ?: return
+        val path = socketPath()
+        val f = Fake()
+        BrowserBridge(path, PeerCheck(uid, null), f).also { closers += it }.start()
+        val p = ProcessBuilder(relay.toString(), "chrome-extension://${DesktopModel.EXTENSION_ID}/")
+            .apply { environment()["VULTI_BROWSER_SOCKET"] = path.toString() }
+            .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        closers += AutoCloseable { p.destroyForcibly() }
+        assertEquals(mapOf("ok" to true), ask(p.inputStream, p.outputStream, mapOf("type" to "status")))
+        val r = ask(p.inputStream, p.outputStream, mapOf("type" to "query", "host" to "bank.com"))!!
+        assertEquals(listOf(mapOf("username" to "me", "password" to "pw")), r["credentials"])
+        assertEquals(listOf("bank.com"), f.queried)
+        p.outputStream.close() // the browser went away: the relay ends
+        assertTrue(p.waitFor(10, TimeUnit.SECONDS), "relay exited")
+    }
+
+    /** Fill and Save as the model answers them, over the socket. */
+    @Test fun modelFillAndSave() {
+        val net = LocalNet()
+        val d = Desk(net, browser = true).also { closers += AutoCloseable { it.close() } }
+        val path = d.platform.browserSocket
+        assertTrue(eventually { Files.exists(path) }, "socket up")
+        fun request(req: JsonObject): JsonObject = LocalSocket.connect(path).use { ch ->
+            ask(Channels.newInputStream(ch), Channels.newOutputStream(ch), req)!!
+        }
+        // No vault: Fill and Save say so.
+        assertEquals("No vault", request(mapOf("type" to "query", "host" to "a.com"))["error"])
+        assertEquals("No vault", request(mapOf("type" to "save", "host" to "a.com", "username" to "u", "password" to "p"))["error"])
+
+        val a = Phone("Phone A", net); val b = Phone("Phone B", net)
+        d.model.startUnlock(); d.model.unlock("home"); d.screen<Screen.NoVault>("no vault")
+        d.model.createVault("home")
+        a.scan(d.screen<Screen.ShowCode>("1") { it.title == "Scan with phone 1" }.qr)
+        b.scan(d.screen<Screen.ShowCode>("2") { it.title == "Now scan with phone 2" }.qr)
+        d.await("unlocked") { it.screen == Screen.VaultList && it.ready }
+
+        // Save while unlocked: the + form prefilled, in front; Save answers locked=false.
+        val raised = d.state.raise
+        val unlockedSave = CompletableFuture<JsonObject>()
+        thread { unlockedSave.complete(request(mapOf("type" to "save", "host" to "shop.com", "username" to "me", "password" to "s1"))) }
+        val form = d.screen<Screen.Edit>("browser form") { it.fromBrowser }
+        assertEquals("shop.com" to "s1", form.site to form.password)
+        assertTrue(d.state.raise > raised, "window raised")
+        d.model.saveEntry(null, form.site, form.username, form.password, "", true, null)
+        assertEquals(mapOf("ok" to true, "locked" to false), unlockedSave.get(10, TimeUnit.SECONDS))
+        d.model.lock(); d.screen<Screen.Home>("locked")
+
+        // Fill, locked: one user check for the site, then its login.
+        val asked = d.platform.userCheck.asked.size
+        val fill = request(mapOf("type" to "query", "host" to "shop.com"))
+        assertEquals(listOf(mapOf("username" to "me", "password" to "s1")), fill["credentials"])
+        assertEquals("Get shop.com", d.platform.userCheck.asked.drop(asked).single())
+        // Another site's logins never come back for this one.
+        assertEquals(emptyList<Any>(), request(mapOf("type" to "query", "host" to "other.com"))["credentials"])
+        // The user says no: nothing.
+        d.platform.userCheck.answer = { false }
+        assertEquals("Cancelled", request(mapOf("type" to "query", "host" to "shop.com"))["error"])
+        d.platform.userCheck.answer = { true }
+
+        // Save while locked: the locked Add form; Save answers locked=true.
+        val lockedSave = CompletableFuture<JsonObject>()
+        thread { lockedSave.complete(request(mapOf("type" to "save", "host" to "new.com", "username" to "n", "password" to "s2"))) }
+        val add = d.screen<Screen.AddLocked>("locked browser form") { it.fromBrowser }
+        d.model.saveLocked(add.site, add.username, add.password)
+        assertEquals(mapOf("ok" to true, "locked" to true), lockedSave.get(10, TimeUnit.SECONDS))
+
+        // Closing the form: "Not saved".
+        val closedSave = CompletableFuture<JsonObject>()
+        d.model.done(); d.screen<Screen.Home>("home")
+        thread { closedSave.complete(request(mapOf("type" to "save", "host" to "x.com", "username" to "n", "password" to "s3"))) }
+        d.screen<Screen.AddLocked>("form again") { it.fromBrowser }
+        d.model.back()
+        assertEquals(mapOf("ok" to false, "error" to "Not saved"), closedSave.get(10, TimeUnit.SECONDS))
+    }
+}

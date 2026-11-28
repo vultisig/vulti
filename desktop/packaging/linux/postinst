@@ -1,0 +1,56 @@
+#!/bin/sh
+# Vulti package post-install (Debian postinst; also usable as the RPM %post
+# body). Idempotent. Run as root by the package manager.
+#
+# It expects the files of desktop/packaging/linux inside the app image, at
+# $APP/lib/app/packaging/ (the build copies them there through the Compose
+# appResources folder: appResources/common/packaging/ -> lib/app/resources,
+# so the search below also looks under lib/app/resources/).
+#
+#  1. /var/lib/vulti/shared: the folder shared between accounts
+#     (docs/APP-PROTOCOL.md "Mac accounts: the shared folder"),
+#     root-owned, mode 1777 like /tmp: every account can create entries,
+#     only an entry's owner can delete or rename it.
+#  2. The polkit action org.vulti.desktop.verify (the user check).
+#  3. The desktop entry (with the otpauth:// handler) and the icon.
+set -e
+
+APP=/opt/vulti
+
+find_file() {
+    for d in "$APP/lib/app/packaging" "$APP/lib/app/resources/packaging" "$APP/lib/app/resources" "$APP/lib/app"; do
+        if [ -f "$d/$1" ]; then echo "$d/$1"; return 0; fi
+    done
+    return 1
+}
+
+# 1. Shared folder. Refuse to touch a path that is a link (never chmod through one).
+for d in /var/lib/vulti /var/lib/vulti/shared; do
+    if [ -L "$d" ]; then
+        echo "vulti: $d is a symbolic link; not using it" >&2
+        exit 1
+    fi
+done
+install -d -o root -g root -m 0755 /var/lib/vulti
+install -d -o root -g root -m 1777 /var/lib/vulti/shared
+chown root:root /var/lib/vulti/shared
+chmod 1777 /var/lib/vulti/shared
+
+# 2. polkit action.
+if policy=$(find_file org.vulti.desktop.policy); then
+    install -D -o root -g root -m 0644 "$policy" /usr/share/polkit-1/actions/org.vulti.desktop.policy
+else
+    echo "vulti: org.vulti.desktop.policy not found in $APP; the user check will not work" >&2
+fi
+
+# 3. Desktop entry and icon.
+if entry=$(find_file vulti.desktop); then
+    install -D -o root -g root -m 0644 "$entry" /usr/share/applications/vulti.desktop
+fi
+if icon=$(find_file vulti.png); then
+    install -D -o root -g root -m 0644 "$icon" /usr/share/icons/hicolor/512x512/apps/vulti.png
+    command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
+fi
+command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications || true
+
+exit 0

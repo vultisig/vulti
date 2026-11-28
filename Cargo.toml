@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/vulti-core", "crates/vulti-host", "crates/vulti-ffi"]
+members = ["crates/vulti-core", "crates/vulti-host", "crates/vulti-ffi", "crates/vulti-relay"]
 
 [workspace.package]
 version = "0.1.0"

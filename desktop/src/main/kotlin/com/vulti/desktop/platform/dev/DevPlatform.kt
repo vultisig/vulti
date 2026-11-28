@@ -1,0 +1,265 @@
+// The development platform: macOS (where the desktop app is only built and
+// tested), VULTI_DEV=1 anywhere, and the tests. Software P-256 keys in files,
+// no hardware and no real user check, so Settings says
+// "Software (file, development only)". Never the product.
+//
+// Its browser registration is `com.vulti.host.dev` (Chrome host names allow
+// only a-z, 0-9, '_' and '.'), so it never replaces the real Mac app's
+// `com.vulti.host`; the extension talks to the dev app only after its
+// NATIVE_HOST is changed to that name.
+package com.vulti.desktop.platform.dev
+
+import com.sun.jna.Library
+import com.sun.jna.Native
+import com.vulti.desktop.core.Fs
+import com.vulti.desktop.platform.Accounts
+import com.vulti.desktop.platform.BrowserTarget
+import com.vulti.desktop.platform.DeviceKey
+import com.vulti.desktop.platform.KeyProtection
+import com.vulti.desktop.platform.Platform
+import com.vulti.desktop.platform.SecretStore
+import com.vulti.desktop.platform.UserCheck
+import uniffi.vulti_ffi.IdentityKeyProvider
+import uniffi.vulti_ffi.VultiException
+import java.math.BigInteger
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.nio.file.Paths
+import java.nio.file.attribute.PosixFilePermissions
+import java.security.AlgorithmParameters
+import java.security.KeyFactory
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.PrivateKey
+import java.security.Signature
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
+import java.security.spec.ECPoint
+import java.security.spec.ECPublicKeySpec
+import java.security.spec.PKCS8EncodedKeySpec
+import java.util.concurrent.CopyOnWriteArrayList
+import javax.crypto.KeyAgreement
+
+/** P-256 helpers shared by the software keys. */
+object SoftKeys {
+    val p256: ECParameterSpec = AlgorithmParameters.getInstance("EC")
+        .apply { init(ECGenParameterSpec("secp256r1")) }
+        .getParameterSpec(ECParameterSpec::class.java)
+
+    fun fixed32(n: BigInteger): ByteArray {
+        val raw = n.toByteArray()
+        return ByteArray(32).also { out ->
+            val take = minOf(raw.size, 32)
+            raw.copyInto(out, 32 - take, raw.size - take, raw.size)
+        }
+    }
+
+    fun x963(pub: ECPublicKey): ByteArray = byteArrayOf(4) + fixed32(pub.w.affineX) + fixed32(pub.w.affineY)
+
+    fun fromX963(bytes: ByteArray): java.security.PublicKey {
+        require(bytes.size == 65 && bytes[0] == 4.toByte()) { "not an X9.63 P-256 key" }
+        val point = ECPoint(BigInteger(1, bytes.copyOfRange(1, 33)), BigInteger(1, bytes.copyOfRange(33, 65)))
+        return KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(point, p256))
+    }
+
+    fun generate(): KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+
+    /** The key pair kept under [name] in [secrets] (PKCS#8 then X9.63), made on first use. */
+    fun load(secrets: SecretStore, name: String): Pair<PrivateKey, ByteArray> {
+        secrets.get(name)?.let { blob ->
+            val n = ((blob[0].toInt() and 0xff) shl 8) or (blob[1].toInt() and 0xff)
+            val pk8 = blob.copyOfRange(2, 2 + n)
+            val pub = blob.copyOfRange(2 + n, blob.size)
+            return KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(pk8)) to pub
+        }
+        val pair = generate()
+        val pk8 = pair.private.encoded
+        val pub = x963(pair.public as ECPublicKey)
+        secrets.put(name, byteArrayOf((pk8.size shr 8).toByte(), pk8.size.toByte()) + pk8 + pub)
+        return pair.private to pub
+    }
+}
+
+/** A software identity key: ECDSA P-256, DER signatures, no user check per use. */
+class SoftwareIdentityKey(private val private: PrivateKey, private val public: ByteArray) : IdentityKeyProvider {
+    override fun publicKey(): ByteArray = public.copyOf()
+    override fun sign(message: ByteArray): ByteArray =
+        Signature.getInstance("SHA256withECDSA").run { initSign(private); update(message); sign() }
+
+    companion object {
+        fun ephemeral(): SoftwareIdentityKey = SoftKeys.generate().let { SoftwareIdentityKey(it.private, SoftKeys.x963(it.public as ECPublicKey)) }
+    }
+}
+
+/**
+ * A software device key that works only inside the window opened by
+ * [authorize], like the Android keystore's 15 s window. [uses] counts key
+ * operations (tests check one site per approval).
+ */
+class SoftwareDeviceKey(
+    private val private: PrivateKey,
+    override val publicKey: ByteArray,
+    override val protection: KeyProtection = KeyProtection.SOFTWARE_FILE,
+    private val clockMs: () -> Long = System::currentTimeMillis,
+) : DeviceKey {
+    @Volatile private var until = 0L
+    @Volatile var uses = 0
+        private set
+
+    override fun authorize(windowMs: Long) { until = clockMs() + windowMs }
+    override fun revoke() { until = 0L }
+
+    override fun ecdh(peerPublicKey: ByteArray): ByteArray {
+        if (clockMs() > until) throw VultiException.DeviceKey("user not authenticated")
+        uses++
+        return KeyAgreement.getInstance("ECDH").run {
+            init(private); doPhase(SoftKeys.fromX963(peerPublicKey), true); generateSecret()
+        }
+    }
+
+    companion object {
+        fun ephemeral(): SoftwareDeviceKey = SoftKeys.generate().let { SoftwareDeviceKey(it.private, SoftKeys.x963(it.public as ECPublicKey)) }
+    }
+}
+
+/** Secrets as files with owner-only permissions (0600 in a 0700 folder). */
+class FileSecretStore(private val dir: Path) : SecretStore {
+    init { Fs.ensureDir(dir) }
+
+    private fun file(name: String): Path {
+        require(name.isNotEmpty() && name.all { it.isLetterOrDigit() || it in "._-" } && !name.startsWith(".")) { "bad secret name" }
+        return dir.resolve(name)
+    }
+
+    @Synchronized override fun get(name: String): ByteArray? = file(name).takeIf { Files.isRegularFile(it) }?.let { Files.readAllBytes(it) }
+    @Synchronized override fun put(name: String, value: ByteArray) = Fs.writeAtomic(file(name), value)
+    @Synchronized override fun delete(name: String) { Files.deleteIfExists(file(name)) }
+}
+
+/**
+ * The person at the keyboard, in development: says yes, unless a test set
+ * [answer]. [asked] collects the reasons shown, in order.
+ */
+class DevUserCheck : UserCheck {
+    @Volatile var answer: (String) -> Boolean = { true }
+    val asked = CopyOnWriteArrayList<String>()
+    override fun available() = true
+    override fun verify(reason: String): Boolean { asked.add(reason); return answer(reason) }
+}
+
+/** POSIX accounts through libc (macOS in development; the same calls exist on Linux). */
+class PosixAccounts : Accounts {
+    private interface C : Library {
+        fun getuid(): Int
+    }
+    private val c: C by lazy { Native.load("c", C::class.java) }
+
+    override val currentUid: Long get() = c.getuid().toLong() and 0xffffffffL
+
+    override fun name(uid: Long): String? = try {
+        val p = ProcessBuilder("id", "-un", uid.toString()).redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText().trim()
+        if (p.waitFor() == 0 && out.isNotEmpty()) out else null
+    } catch (e: Exception) {
+        null
+    }
+
+    override fun ownerOf(path: Path): Long? = try {
+        (Files.getAttribute(path, "unix:uid", LinkOption.NOFOLLOW_LINKS) as Number).toLong()
+    } catch (e: Exception) {
+        null
+    }
+
+    override fun makeSharedDir(path: Path) {
+        Files.createDirectories(path)
+        Files.setPosixFilePermissions(path, PosixFilePermissions.fromString("rwxrwxrwx"))
+    }
+
+    override fun makeSharedFile(path: Path, data: ByteArray) {
+        Fs.writeAtomic(path, data)
+        Files.setPosixFilePermissions(path, PosixFilePermissions.fromString("rw-r--r--"))
+    }
+}
+
+class DevPlatform(
+    override val dataDir: Path = defaultDir(),
+    override val sharedDir: Path? = null,
+    /** Development: the name other devices show. */
+    private val devName: String? = null,
+    /** Tests stand in other accounts here (who owns what in [sharedDir]). */
+    override val accounts: Accounts = PosixAccounts(),
+) : Platform {
+    override val name: String get() = "macOS (development)".takeIf { isMac } ?: "Development"
+
+    init { Fs.ensureDir(dataDir) }
+
+    override val secrets: SecretStore = FileSecretStore(dataDir.resolve("secrets"))
+
+    override val identityKey: IdentityKeyProvider by lazy {
+        SoftKeys.load(secrets, "identity.key").let { (k, pub) -> SoftwareIdentityKey(k, pub) }
+    }
+
+    override val deviceKey: SoftwareDeviceKey by lazy {
+        SoftKeys.load(secrets, "device.key").let { (k, pub) -> SoftwareDeviceKey(k, pub) }
+    }
+
+    override val userCheck = DevUserCheck()
+
+    private val lockListeners = CopyOnWriteArrayList<() -> Unit>()
+
+    /** Development and tests: the session locks (screen lock, sleep) now. */
+    fun lockSession() = lockListeners.forEach { it() }
+
+    override fun onSessionLock(onLock: () -> Unit): AutoCloseable {
+        lockListeners.add(onLock)
+        return AutoCloseable { lockListeners.remove(onLock) }
+    }
+
+    override val browserSocket: Path get() = dataDir.resolve("browser.sock")
+
+    override val deviceName: String get() = devName ?: super.deviceName
+
+    /** Chrome and Brave on macOS, under the dev host name. */
+    override fun registerBrowserHost(relay: Path, extensionId: String): List<BrowserTarget> {
+        val home = Paths.get(System.getProperty("user.home"))
+        val browsers = listOf(
+            "Chrome" to home.resolve("Library/Application Support/Google/Chrome"),
+            "Brave" to home.resolve("Library/Application Support/BraveSoftware/Brave-Browser"),
+        )
+        return browsers.map { (browser, dir) ->
+            val installed = Files.isDirectory(dir)
+            if (installed) {
+                val hosts = dir.resolve("NativeMessagingHosts")
+                Files.createDirectories(hosts)
+                val manifest = com.vulti.engine.Json.write(linkedMapOf(
+                    "name" to HOST_NAME,
+                    "description" to "Vulti (development)",
+                    "path" to relay.toAbsolutePath().toString(),
+                    "type" to "stdio",
+                    "allowed_origins" to listOf("chrome-extension://$extensionId/"),
+                ))
+                Fs.writeAtomic(hosts.resolve("$HOST_NAME.json"), manifest.toByteArray())
+            }
+            BrowserTarget(browser, installed)
+        }
+    }
+
+    override fun open(target: String) {
+        val cmd = if (isMac) listOf("open", target) else listOf("xdg-open", target)
+        try { ProcessBuilder(cmd).start() } catch (e: Exception) {}
+    }
+
+    companion object {
+        const val HOST_NAME = "com.vulti.host.dev"
+        private val isMac = System.getProperty("os.name").orEmpty().lowercase().startsWith("mac")
+
+        /** VULTI_DATA_DIR, else ~/Library/Application Support/Vulti-Desktop (macOS) or ~/.vulti-desktop-dev. */
+        fun defaultDir(): Path {
+            System.getenv("VULTI_DATA_DIR")?.takeIf { it.isNotBlank() }?.let { return Paths.get(it) }
+            val home = Paths.get(System.getProperty("user.home"))
+            return if (isMac) home.resolve("Library/Application Support/Vulti-Desktop") else home.resolve(".vulti-desktop-dev")
+        }
+    }
+}

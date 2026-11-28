@@ -1,0 +1,122 @@
+# Vulti for Windows and Linux (desktop/): native core and relay, tests, and
+# installers, each built on its own OS (jpackage cannot cross-package).
+# Locally on a Mac, scripts/build-desktop.sh cross-builds the same native
+# parts with zig instead.
+name: desktop
+
+on:
+  push:
+    branches: [main, windows-linux]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            jna: linux-x86-64
+            res: linux-x64
+            lib: libvulti_ffi.so
+            relay: vulti-relay
+            package: packageDeb packageRpm
+          - os: ubuntu-24.04-arm
+            jna: linux-aarch64
+            res: linux-arm64
+            lib: libvulti_ffi.so
+            relay: vulti-relay
+            package: packageDeb packageRpm
+          - os: windows-2025
+            jna: win32-x86-64
+            res: windows-x64
+            lib: vulti_ffi.dll
+            relay: vulti-relay.exe
+            package: packageMsi packageExe
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.9.2"
+
+      - name: Linux packaging tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm fakeroot xvfb
+
+      - name: Core tests
+        run: cargo test -p vulti-core
+
+      - name: Native core and relay
+        # Debug for the tests (they load target/debug), release for the app.
+        run: |
+          cargo build -p vulti-ffi -p vulti-relay
+          cargo build --release -p vulti-ffi -p vulti-relay
+          mkdir -p "desktop/native/${{ matrix.jna }}" "desktop/appResources/${{ matrix.res }}"
+          cp "target/release/${{ matrix.lib }}" "desktop/native/${{ matrix.jna }}/"
+          cp "target/release/${{ matrix.relay }}" "desktop/appResources/${{ matrix.res }}/"
+
+      - name: Bindings match the core
+        # A UniFFI checksum mismatch would only show at run time.
+        if: runner.os == 'Linux' && matrix.jna == 'linux-x86-64'
+        run: |
+          cargo run -q -p vulti-ffi --features cli --bin uniffi-bindgen -- generate --library target/debug/libvulti_ffi.so \
+            --language kotlin --out-dir "$RUNNER_TEMP/kt" --no-format
+          diff -q "$RUNNER_TEMP/kt/uniffi/vulti_ffi/vulti_ffi.kt" bindings/kotlin/uniffi/vulti_ffi/vulti_ffi.kt
+
+      - name: Desktop tests
+        working-directory: desktop
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a gradle test --no-daemon; else gradle test --no-daemon; fi
+
+      - name: Android engine test (desktop JVM)
+        if: runner.os == 'Linux' && matrix.jna == 'linux-x86-64'
+        run: |
+          mkdir -p bindings/kotlin-smoke/lib
+          curl -fsSL -o bindings/kotlin-smoke/lib/jna-5.17.0.jar \
+            https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.17.0/jna-5.17.0.jar
+          echo "33d12735bef894440780fce64f9758d420c7bae2  bindings/kotlin-smoke/lib/jna-5.17.0.jar" | sha1sum -c -
+          out=$(mktemp -d)
+          curl -fsSL -o "$RUNNER_TEMP/kotlinc.zip" \
+            https://github.com/JetBrains/kotlin/releases/download/v2.4.21/kotlin-compiler-2.4.21.zip
+          unzip -q "$RUNNER_TEMP/kotlinc.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/kotlinc/bin/kotlinc" bindings/kotlin/uniffi/vulti_ffi/vulti_ffi.kt \
+            android/vault/src/main/java/com/vulti/engine/*.kt android/engine-test/LoopbackTest.kt \
+            -cp bindings/kotlin-smoke/lib/jna-5.17.0.jar -include-runtime -d "$out/test.jar" 2>&1 | grep -v '^warning:' || true
+          java -Djna.library.path=target/debug -cp "$out/test.jar:bindings/kotlin-smoke/lib/jna-5.17.0.jar" LoopbackTestKt
+
+      - name: Installers
+        working-directory: desktop
+        run: gradle ${{ matrix.package }} --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vulti-${{ matrix.res }}
+          path: |
+            desktop/build/compose/binaries/main/msi/*.msi
+            desktop/build/compose/binaries/main/exe/*.exe
+            desktop/build/compose/binaries/main/deb/*.deb
+            desktop/build/compose/binaries/main/rpm/*.rpm
+          if-no-files-found: error
+
+      - name: Test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-${{ matrix.res }}
+          path: desktop/build/reports/tests/
