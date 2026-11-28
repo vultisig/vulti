@@ -581,7 +581,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var deleting = false
     @State private var typed = ""
-    @State private var newName = ""
+    @State private var renaming = false
 
     var body: some View {
         NavigationStack {
@@ -592,7 +592,14 @@ struct SettingsView: View {
                     Text("15 minutes").tag(15)
                 }
                 Section("This vault") {
-                    LabeledContent("Name", value: model.vaultName)
+                    LabeledContent("Name") {
+                        HStack(spacing: 10) {
+                            Text(model.vaultName)
+                            if model.isMac {
+                                Button("Edit") { renaming = true }.vultiLink()
+                            }
+                        }
+                    }
                     Text("Device \(model.deviceId) of 3")
                     LabeledContent("Key storage", value: model.keyStorage.rawValue)
                 }
@@ -600,21 +607,6 @@ struct SettingsView: View {
                     Toggle("Use for Get and Add", isOn: Binding(get: { model.isMainVault }, set: { model.setMain($0) }))
                 } footer: {
                     Text("Get and Add on the locked screen use this vault.")
-                }
-                if model.isMac {
-                    Section {
-                        TextField("New name", text: $newName).plainEntry()
-                        Button("Rename") {
-                            let name = newName
-                            dismiss()
-                            model.renameVault(name)
-                        }
-                        .disabled((try? normalizeVaultName(name: newName)) == nil)
-                    } header: {
-                        Text("Rename vault")
-                    } footer: {
-                        Text("Needs both phones, on this Wi-Fi. Do not forget the new name. It is the only way into the vault and cannot be shown or recovered.")
-                    }
                 }
                 Section {
                     if deleting {
@@ -636,9 +628,65 @@ struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.vultiAction() }
             }
+            .navigationDestination(isPresented: $renaming) {
+                RenameVaultView(model: model, cancel: { renaming = false }) { name in
+                    dismiss()
+                    model.renameVault(name)
+                }
+                .navigationBarBackButtonHidden()
+                .vultiTheme()
+            }
         }
         #if os(macOS)
-        .frame(minWidth: 380, minHeight: 360)
+        .frame(minWidth: 420, minHeight: 480)
         #endif
+    }
+}
+
+/// Rename vault: its own screen, laid out like Unlock vault.
+struct RenameVaultView: View {
+    @ObservedObject var model: AppModel
+    let cancel: () -> Void
+    let rename: (String) -> Void
+    @State private var name = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 28) {
+            VStack(spacing: 14) {
+                Badge(systemImage: "pencil")
+                Guide(title: "Rename vault", hint: "Needs both phones, on this Wi-Fi")
+            }
+            VStack(spacing: 14) {
+                CapsuleField(icon: "key", prompt: "New name", text: $name, focused: $focused)
+                    .onSubmit(submit)
+                Label("Do not forget the new name. It is the only way in and cannot be recovered.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(Palette.review)
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Palette.review.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+            }
+            .frame(maxWidth: 400)
+            VStack(spacing: 8) {
+                Primary("Rename", action: submit).disabled(!valid)
+                Button("Cancel", role: .cancel, action: cancel)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Palette.primary)
+                    .frame(width: PageButton.width, height: 44)
+                    .contentShape(Rectangle())
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { focused = true }
+    }
+
+    private var valid: Bool { (try? normalizeVaultName(name: name)) != nil }
+
+    private func submit() {
+        guard valid else { return }
+        rename(name)
     }
 }
