@@ -187,6 +187,7 @@ struct VaultList: View {
         }
         .sheet(isPresented: $settings) { SettingsView(model: model).vultiTheme() }
         .sheet(item: $help) { HelpSheet(topic: $0).vultiTheme() }
+        .sheet(item: $model.codeDraft) { AddCodeSheet(model: model, draft: $0).vultiTheme() }
         // Filling in browsers: once, after the first unlock on this device.
         .helpOnce(.autofill)
         .sheet(item: $model.importDraft) { d in ImportSheet(model: model, draft: d).vultiTheme() }
@@ -383,6 +384,7 @@ struct EntryForm: View {
             site = e.host; username = e.username; password = e.password; notes = e.notes; quick = e.quick; totp = e.totp
         } else if let d = draft {
             site = d.site; username = d.username; password = d.password
+            if let t = d.totp { totp = t }
         }
     }
 

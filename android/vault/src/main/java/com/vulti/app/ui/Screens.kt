@@ -179,6 +179,7 @@ fun VultiApp(
                 is Screen.AddFile -> FileForm(s, null, s.name, s.size, s.tooLarge, a)
                 is Screen.Preview -> PreviewScreen(state.entries.firstOrNull { it.id == s.id }, state.preview, a)
                 Screen.Pending -> PendingList(state.pending, a)
+                is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a)
                 Screen.SettingsPage -> SettingsScreen(state, a)
             }
         }
@@ -633,7 +634,7 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
     var reveal by rememberSaveable(key) { mutableStateOf(false) }
     var error by remember(key) { mutableStateOf<String?>(null) }
     // The one-time code, if any. Held as its parsed form across recomposition.
-    var totp by remember(key) { mutableStateOf(old?.totp) }
+    var totp by remember(key) { mutableStateOf(old?.totp ?: (key as? Screen.Edit)?.totp) }
     var addingCode by remember(key) { mutableStateOf(false) }
     var scanning by remember(key) { mutableStateOf(false) }
     val canSave = site.isNotBlank() && (!locked || password.isNotEmpty())
@@ -1581,4 +1582,75 @@ fun NoneFoundDialog(onDone: () -> Unit) {
             confirmButton = { TextButton(onClick = onDone) { Text("Done") } },
         )
     }
+}
+
+/**
+ * A site's "set up two-factor" link (otpauth://): which login the code goes
+ * on, or a new login with it. Logins that look like the code's issuer or
+ * account come first.
+ */
+@Composable
+private fun AddCodeScreen(totp: Totp, entries: List<Entry>, a: Actions) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val logins = remember(entries) { entries.filter { it.file == null && !it.deleted }.sortedBy { it.host } }
+    val suggested = remember(logins, totp) { logins.filter { codeLooksLike(it, totp) } }
+    val others = remember(logins, suggested, query) {
+        val q = query.trim().lowercase()
+        val ids = suggested.map { it.id }.toSet()
+        logins.filter { it.id !in ids && (q.isEmpty() || q in it.host.lowercase() || q in it.username.lowercase()) }.take(200)
+    }
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Add code to") },
+            navigationIcon = { IconButton(onClick = { a.back() }) { Icon(Icons.Close, contentDescription = "Cancel") } })
+    }) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
+            contentPadding = PaddingValues(bottom = 24.dp)) {
+            item(key = "code") {
+                SectionHeader("One-time code")
+                if (totp.issuer.isNotEmpty()) ListItem(headlineContent = { Text("For") },
+                    trailingContent = { Text(totp.issuer, style = MaterialTheme.typography.bodyLarge) },
+                    modifier = Modifier.padding(horizontal = 8.dp))
+                if (totp.account.isNotEmpty()) ListItem(headlineContent = { Text("Account") },
+                    trailingContent = { Text(totp.account, style = MaterialTheme.typography.bodyLarge) },
+                    modifier = Modifier.padding(horizontal = 8.dp))
+                TextButton(onClick = { a.newLoginWithCode(totp) }, modifier = Modifier.padding(horizontal = 16.dp)) {
+                    Icon(Icons.Add, contentDescription = null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("New login with this code")
+                }
+            }
+            if (suggested.isNotEmpty()) {
+                item(key = "suggested") { SectionHeader("Suggested") }
+                items(suggested, key = { "s" + it.id }) { e -> CodeTargetRow(e) { a.addCode(e.id, totp) } }
+            }
+            item(key = "all") {
+                SectionHeader("All logins")
+                OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
+                    placeholder = { Text("Search") }, leadingIcon = { Icon(Icons.Search, contentDescription = null) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp))
+            }
+            items(others, key = { "o" + it.id }) { e -> CodeTargetRow(e) { a.addCode(e.id, totp) } }
+        }
+    }
+}
+
+@Composable
+private fun CodeTargetRow(e: Entry, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(e.host.ifEmpty { dash }) },
+        supportingContent = if (e.username.isEmpty()) null else { { Text(e.username) } },
+        trailingContent = if (e.totp == null) null else {
+            { Text("Replaces its code", style = MaterialTheme.typography.labelMedium, color = reviewAmber) }
+        },
+        modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp),
+    )
+}
+
+/** Same site name as the code's issuer, or (with no issuer) the same account. */
+private fun codeLooksLike(e: Entry, t: Totp): Boolean {
+    fun squash(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+    val issuer = squash(t.issuer)
+    val name = squash(e.host.substringBefore('.'))
+    if (issuer.isNotEmpty() && name.isNotEmpty() && (name in issuer || issuer in name)) return true
+    return issuer.isEmpty() && t.account.isNotEmpty() && e.username.equals(t.account, ignoreCase = true)
 }

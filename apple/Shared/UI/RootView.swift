@@ -26,6 +26,10 @@ struct RootView: View {
         .onContinueUserActivity("ASCredentialExchangeActivity") { a in
             if let t = CredentialExchange.token(a) { model.receiveExchange(t) }
         }
+        #if os(iOS)
+        // otpauth:// setup links (the Mac gets them in its app delegate).
+        .onOpenURL { model.receiveOtpauth($0) }
+        #endif
         .alert("Error", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: {

@@ -35,6 +35,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private weak var model: AppModel?
     /// An exchange token delivered before the window (and model) appeared.
     private var earlyExchange: UUID?
+    /// otpauth:// links delivered before the window (and model) appeared.
+    private var earlyLinks: [URL] = []
+
+    /// otpauth:// setup links (Vulti picked under "Set Up Codes In").
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if let model { urls.forEach(model.receiveOtpauth) } else { earlyLinks += urls }
+    }
 
     /// Passwords > Export to app, when AppKit rather than the scene gets it.
     func application(_ application: NSApplication, continue userActivity: NSUserActivity,
@@ -54,6 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard activityMonitor == nil else { return }
         self.model = model
         if let t = earlyExchange { earlyExchange = nil; model.receiveExchange(t) }
+        earlyLinks.forEach(model.receiveOtpauth)
+        earlyLinks = []
         activityMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.keyDown, .leftMouseDown, .rightMouseDown, .scrollWheel, .mouseMoved]) { [weak model] e in
             model?.activity()

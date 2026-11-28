@@ -91,11 +91,20 @@ class MainActivity : FragmentActivity(), Ui {
             override fun handleOnBackPressed() { if (!controller.back()) finish() }
         })
         handleSaveIntent(intent)
+        handleOtpauth(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleSaveIntent(intent)
+        handleOtpauth(intent)
+    }
+
+    /** A site's otpauth:// setup link (Vulti picked to open them). */
+    private fun handleOtpauth(intent: Intent?) {
+        val uri = intent?.data?.takeIf { it.scheme.equals("otpauth", ignoreCase = true) } ?: return
+        intent.data = null
+        controller.receiveOtpauth(uri.toString())
     }
 
     private fun handleSaveIntent(intent: Intent?) {
@@ -190,7 +199,7 @@ class MainActivity : FragmentActivity(), Ui {
         // Screens that show passwords, a QR secret or a vault's name are kept out of
         // screenshots and recents. Debug builds may be captured, to check the UI on a device.
         val secret = s is Screen.Home || s is Screen.AddLocked || s is Screen.Detail || s is Screen.Edit ||
-            s is Screen.Pending || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview ||
+            s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview ||
             s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || (s is Screen.Busy && s.hint != null)
         if (secret && !BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -288,6 +297,8 @@ class MainActivity : FragmentActivity(), Ui {
         override fun setKind(k: Kind) { c.kind = k; render() }
         override fun setDecoyOnly(on: Boolean) { c.decoyOnly = on; render() }
         override fun setInDecoy(id: String, on: Boolean) = c.setInDecoy(id, on)
+        override fun addCode(id: String, totp: Totp) = c.addCode(id, totp)
+        override fun newLoginWithCode(totp: Totp) = c.newLoginWithCode(totp)
         override fun setAutoLock(minutes: Int) { c.autoLockMinutes = minutes; render() }
         override fun deleteVault() = c.deleteVault()
         override fun copy(text: String, secret: Boolean) = Clip.copy(this@MainActivity, text, secret)

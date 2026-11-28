@@ -56,6 +56,7 @@ import uniffi.vulti_ffi.Totp
 import uniffi.vulti_ffi.VaultContents
 import uniffi.vulti_ffi.VultiException
 import uniffi.vulti_ffi.maxFileSize
+import uniffi.vulti_ffi.parseOtpauth
 import uniffi.vulti_ffi.normalizeVaultName
 import java.util.concurrent.Executors
 
@@ -81,7 +82,10 @@ sealed class Screen {
     /** [note]: one line under a file's buttons ("No preview. Use Export"). */
     data class Detail(val id: String, val note: String? = null) : Screen()
     /** id == null: "+" (new entry), with optional prefill. */
-    data class Edit(val id: String?, val site: String = "", val username: String = "", val password: String = "") : Screen()
+    data class Edit(val id: String?, val site: String = "", val username: String = "", val password: String = "",
+                    val totp: Totp? = null) : Screen()
+    /** An otpauth:// setup link: which login the code goes on, or a new one. */
+    data class AddCode(val totp: Totp) : Screen()
     /** "+", File, after the picker: the form for the picked file, or only "Too large. 16 MB at most". */
     data class AddFile(val name: String, val size: Long, val tooLarge: Boolean = false) : Screen()
     /** Open: the file shown inside Vulti (Controller.preview). */
@@ -410,6 +414,7 @@ class Controller private constructor(context: Context) {
         touch()
         stack.clear()
         show(Screen.VaultList)
+        pendingCode?.let { pendingCode = null; push(Screen.AddCode(it)) }
     }
 
     private fun refreshQuick(contents: VaultContents) {
@@ -444,6 +449,42 @@ class Controller private constructor(context: Context) {
                 onMain { error(e.message ?: "Not saved") }
             }
         }
+    }
+
+    // ------------------------------------------------- one-time-code setup links
+
+    /** An otpauth:// link that arrived while locked. Memory only. */
+    private var pendingCode: Totp? = null
+
+    /**
+     * A site's "set up two-factor" link or QR, opened with Vulti. Unlocked: pick
+     * the login it belongs to. Locked: held until the next unlock.
+     */
+    fun receiveOtpauth(uri: String) {
+        val t = try { parseOtpauth(uri) } catch (e: Exception) { null } ?: return
+        stack.clear()
+        if (vault != null) {
+            stack.addLast(Screen.VaultList)
+            show(Screen.AddCode(t))
+        } else {
+            pendingCode = t
+            show(Screen.Home(note = "Unlock to finish adding the code."))
+        }
+    }
+
+    /** Puts the code on login [id], replacing any code it had. */
+    fun addCode(id: String, totp: Totp) {
+        val old = vault?.entry(id) ?: return
+        saveEntry(id, old.host, old.username, old.password, old.notes, old.quick, totp) {}
+    }
+
+    /** The + form, with the code and what the link says filled in. */
+    fun newLoginWithCode(totp: Totp) {
+        val name = totp.issuer.lowercase().filter { !it.isWhitespace() }
+        val site = if (name.isEmpty() || name.contains('.')) name else "$name.com"
+        stack.clear()
+        stack.addLast(Screen.VaultList)
+        show(Screen.Edit(null, site, totp.account, "", totp))
     }
 
     // ------------------------------------------------------------- decoy

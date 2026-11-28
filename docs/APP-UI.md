@@ -206,6 +206,17 @@ the same way. Nothing about files is available while locked.
   quick store), together with its decoy vault, and returns to the locked home. The device's identity key
   and quick key stay: other vaults use them. Line under it: "Your other two devices keep the vault."
 
+## One-time-code setup links (otpauth://)
+
+Vulti opens `otpauth://` links, so it can be picked under "Set Up Codes In"
+(Apple: AutoFill & Passwords > Verification Codes; Android: opening such a
+link offers Vulti). A site's "set up two-factor" link or QR then opens
+**Add code to**: the code's issuer and account, Suggested logins (same site
+name as the issuer, or the same account), "New login with this code" (the
++ form, prefilled), and All logins with a search. Picking a login puts the
+code on it; one that has a code says "Replaces its code". While locked the
+code waits in memory and the home says "Unlock to finish adding the code".
+
 ## Help sheets (?)
 
 A (?) opens a sheet of two or three simple pictures, one line each, then
