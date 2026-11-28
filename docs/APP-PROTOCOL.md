@@ -18,6 +18,9 @@ messages): files. See "Files" and the `blob_*` messages of the link.
 Added to v3 (compatible): sharing chosen logins with other people. See
 "Sharing". It adds the session purpose `share`.
 
+Added to v3 (compatible): automatic sync on the local network, with no QR.
+See "Automatic sync". It adds the session purpose `sync`.
+
 **The Mac** in this document is the role, not the brand: a Windows or Linux
 computer running the desktop app (`desktop/`, docs/SPEC.md 8.6) takes it on
 the wire exactly as the Mac does: device id `1`, setup host, always the host
@@ -388,8 +391,10 @@ this flow. Transport, `hello` and `finish` are as for every session.
    `sharedDigest` the package was built from, saves the state, and shows
    "Shared with <name>". Without `share_done` neither value changes.
 
-A phone member gets changes, and delivers its saves, only by scanning the
-owner's share QR again.
+A phone member also gets changes, and delivers its saves, automatically
+whenever it and an unlocked device of the owner have the app open on the
+same network (see "Automatic sync"); scanning the share QR again still
+works.
 
 ### Mac accounts: the shared folder
 
@@ -442,11 +447,128 @@ package it writes its `.seen` file. A `.removed` file owned by `owner`
 makes the account leave and show "No longer shared". A missing package
 changes nothing. Every Add also writes the save to `inbox/<mark>/`.
 
+## Automatic sync (no QR)
+
+Devices that belong together sync on their own when they are on the same
+network and the app is open: the owner's devices with each other, and the
+owner's devices with phone members. Nobody scans anything. Nothing new can
+join this way: a device takes part only if it is already in the vault's
+roster or already a member. Adding a member is still only the `share` QR
+and "Share with <name>?".
+
+### Who advertises, who connects
+
+- **Host**: a device whose vault is **unlocked** while the app is in the
+  foreground (the Mac and the desktop app: while the vault is unlocked,
+  window shown or not). It advertises `_vulti._tcp` with the TXT record
+  `auto=1` and an instance name of 16 random lowercase hex characters, new
+  each time it starts advertising. The record carries nothing else: no
+  device name, no vault name, no key. It stops advertising when it locks.
+- **Guest**: every device with the app in the foreground that has a main
+  vault (locked or not) or a membership. It browses for `_vulti._tcp`
+  instances with `auto=1` and connects to each one it sees, once per
+  appearance. **A locked device never advertises**, and neither does a
+  member, so on a network only an unlocked owner device can be seen at all.
+- Two unlocked devices of the same vault both host and both browse; only
+  the one with the **lower device id** connects (it learns the other's id
+  from `sync_hello`, below, and closes if it is the higher one and the
+  other has connected too).
+- A QR session (`pair`, `unlock`, `reshare`, `share`) on screen always
+  comes first: a device may delay or refuse an automatic connection while
+  it hosts one, never the other way round.
+
+### Opening an automatic session
+
+1. G connects. H→G plain `{"t":"offer","qr":"<SessionInitiator(.sync).qr()>"}`,
+   a new initiator for every connection.
+2. G answers `hello` exactly as in "Opening a session", with
+   `SessionResponder(qr, allowedPeers: P)`; H `finish`es with the same
+   rule. **Both sides always pin**; `allowedPeers` is never null here.
+   - A guest that is an owner device: `P` = the identity keys of its main
+     vault's roster, minus its own. A locked device keeps this roster
+     beside its main vault (the `roster` of the slot blob, public keys
+     only), written whenever it saves the main vault; a device without it
+     does not take part until its next unlock writes it.
+   - A guest that is a member: `P` = its membership's `roster`.
+   - The host: `P` = the other two devices of the unlocked vault's roster,
+     plus the `identity` of every `"phone"` member of its `SharedState`.
+   A handshake that fails closes the connection with nothing shown.
+3. G→H `{"t":"sync_hello","mark":"<vault mark of its main vault or membership>","device":<its device id, or 0 for a member>,"unlocked":<bool>,"member":"<member id, or empty>"}`.
+4. If `mark` is not the vault mark of H's unlocked vault (the host is in its
+   decoy, or the guest belongs to the other vault), H→G `{"t":"sync_none"}`
+   and both close. **The guest shows nothing and changes nothing**, exactly
+   as after a sync with nothing new. A guest MUST NOT tell this case apart
+   on screen from an ordinary sync.
+5. Otherwise, by what the guest is:
+   - **An owner device that is unlocked** (both unlocked, same vault): the
+     session becomes a **link**, as after an unlock (step 6 of "Unlock and
+     link" and everything after it: summary, delta, `changed`, blobs,
+     pings, `bye`).
+   - **An owner device that is locked**: see "A locked device of the
+     vault".
+   - **A member**: see "A member".
+
+### A locked device of the vault
+
+A locked device cannot open its vault's slot (that needs the user), so it
+cannot merge records. What it can use at once is its quick store, so the
+host sends it what Get needs, and the log itself catches up at the
+device's next unlock, as before.
+
+1. G→H `{"t":"device_hello","key":"<b64 X9.63 of its quick device key>","seq":<seq of the device package it holds, or 0>,"saves":["<b64 inbox item>",...]}`.
+   `saves` is its inbox (at most 256 items).
+2. H takes in the saves (`VaultLog.add`, then reconcile, as when an inbox
+   is merged on unlock) and the guest deletes them once H answers.
+3. H→G `{"t":"device_package","package":"<b64 sealDevicePackage(key, DevicePackage(mark, seq: now, entries))>"}`,
+   where `entries` is exactly what H's own quick store is rebuilt from for
+   this vault, and `seq` is above the guest's `seq` (as for share packages).
+   If the guest's `seq` is the seq of the package H last sent it and
+   nothing in `entries` changed since, H sends `{"t":"device_same"}`
+   instead.
+4. The guest stores the sealed package beside its main vault, replacing
+   the one it had, and answers `{"t":"device_done"}`. The **next Get** (or
+   Fill) opens it and rebuilds the quick store with `QuickStore.rebuild`
+   under that Get's own approval, before the lookup, then deletes it. A
+   package whose `mark` is not the main vault's, or whose `seq` is not
+   above the last one used, is deleted unopened.
+5. H records `noteSynced(device, name, now)` (Settings shows it as the
+   device's last sync), keeps the connection open, and sends a new
+   `device_package` whenever `entries` changes, until either side locks,
+   goes to the background or leaves the network. Pings as on a link.
+
+The guest shows only its usual "Synced <time>" line; it asks for no
+approval during the session.
+
+### A member
+
+The same as steps 1, 3 and 4 of the `share` session (`share_hello`,
+`share_package`, `share_done`), sent inside this session, with two
+differences: a host never asks a question (a guest whose `member` is not a
+current member, or whose identity or key differ, gets `share_removed` as
+before), and the guest **stores** the sealed package instead of opening it.
+The next Get opens it and rebuilds the quick store under its own approval,
+as for a Mac account member. On `share_done` the host updates `lastSeen`
+and `synced` as for a scanned share. The host keeps the connection open and
+sends a new `share_package` whenever `sharedDigest` changes. A host in its
+decoy never reaches this step (step 4 above), so a member of the real
+vault sees no difference.
+
+### What the user sees
+
+- The owner's devices show the usual linked / "Synced <time>" state.
+  Settings shows each device's last sync, as recorded in the vault.
+- The owner's shared tab shows the member's status and "Last connected",
+  as for a scan.
+- A member shows "Updated <time>" under the shared logins' source, the
+  same line whether or not anything changed.
+- No sound, notification or prompt for an automatic sync, ever.
+
 ## Roles and transport
 
 - **Host**: the device showing a QR. It listens on a TCP port and advertises
   it with Bonjour / DNS-SD as service type `_vulti._tcp` in the local
-  domain, only while a QR is on screen or a link is open.
+  domain, only while a QR is on screen or a link is open, and, as an
+  automatic-sync host, while its vault is unlocked (see "Automatic sync").
 - **Guest**: the device that scans the QR. It browses for `_vulti._tcp` and
   connects. If several hosts are visible it tries each: a host answers
   `error` for a session id it does not own.
