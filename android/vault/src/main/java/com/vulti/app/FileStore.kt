@@ -35,6 +35,7 @@ class FileStore(context: Context) : DeviceStore {
     private val slots = File(dir, "slots")
     private val mainFile = File(dir, "main.vault")
     private val quickFile = File(dir, "quick.bin")
+    private val passkeysFile = File(dir, "passkeys.json")
     private val inboxDir = File(dir, "inbox")
     private val memberFile = File(dir, "member.json")
     private val memberDir = File(dir, "member")
@@ -133,6 +134,14 @@ class FileStore(context: Context) : DeviceStore {
         put(quickFile, bytes)
         levelLocked()
     }
+
+    // Passkeys the system lists: in the clear by design (the user sees them
+    // in the browser's sign-in sheet), so not levelled with the slots.
+    @Synchronized
+    override fun loadPasskeys(): ByteArray? = passkeysFile.takeIf { it.isFile }?.readBytes()
+
+    @Synchronized
+    override fun savePasskeys(bytes: ByteArray?) = put(passkeysFile, bytes)
 
     @Synchronized
     override fun loadMembership(): ByteArray? = memberFile.takeIf { it.isFile }?.readBytes()

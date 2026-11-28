@@ -112,6 +112,9 @@ class MemoryStore : DeviceStore {
     override fun saveMain(vault: ByteArray?) { main = vault }
     override fun loadQuick() = quick
     @Synchronized override fun saveQuick(bytes: ByteArray?) { quick = bytes; quickWrites++ }
+    @Volatile var passkeys: ByteArray? = null
+    override fun loadPasskeys() = passkeys
+    override fun savePasskeys(bytes: ByteArray?) { passkeys = bytes }
     @Synchronized override fun inbox(): Map<String, ByteArray> = items.toMap()
     @Synchronized override fun addInbox(item: ByteArray) { items["item${next++}"] = item }
     @Synchronized override fun removeInbox(id: String) { items.remove(id) }
@@ -1040,6 +1043,42 @@ fun runAll() {
     check(a.store.inboxCount == 3 && VaultLog.fromBytes(a.stored("main")!!.log).count() == 0uL,
         "all three locked saves are in the inbox; the vault's blob is untouched while locked")
 
+    // ---- passkeys while locked (phone A) ----
+    check(a.vaults.passkeys().isEmpty(), "no passkeys listed with the system yet")
+    println("DEBUG lookup refused=" + throws<NotApprovedException> { a.quick.lookup("shop.example") })
+    try { a.quick.createPasskey("login.shop.example", "bob", byteArrayOf(1, 2, 3), emptyList()); println("DEBUG created") } catch (e: Throwable) { println("DEBUG " + e) }
+    println("DEBUG list=" + a.vaults.passkeys().size + " inbox=" + a.store.inboxCount + " file=" + a.store.passkeys?.toString(Charsets.UTF_8))
+    check(throws<NotApprovedException> { a.quick.createPasskey("login.shop.example", "bob", byteArrayOf(1, 2, 3), emptyList()) },
+        "saving a passkey needs an approval")
+    a.biometrics()
+    val pkUses = a.key.uses
+    val pk = a.quick.createPasskey("Login.Shop.example", "bob", byteArrayOf(1, 2, 3), emptyList())
+    check(a.key.uses - pkUses == 1 && pk.rpId == "login.shop.example" && pk.privateKey.size == 32,
+        "a new passkey: one approval, one key operation, its rpId lowercased")
+    val listed = a.vaults.passkeys()
+    check(listed.size == 1 && listed[0].credentialId.contentEquals(pk.credentialId) && listed[0].userName == "bob" &&
+        listed[0].userHandle.contentEquals(byteArrayOf(1, 2, 3)) && a.store.passkeys!!.toString(Charsets.UTF_8).let { s ->
+            !s.contains(B64.encode(pk.privateKey)) && !s.contains(hex(pk.privateKey)) },
+        "it is listed with the system at once, without its key")
+    check(a.store.inboxCount == 4, "the passkey waits in the inbox like any locked save")
+    a.biometrics()
+    check(throws<PasskeyExistsException> { a.quick.createPasskey("login.shop.example", "bob", byteArrayOf(1, 2, 3), listOf(pk.credentialId)) } &&
+        a.store.inboxCount == 4 && a.vaults.passkeys().size == 1,
+        "a site that excludes a passkey this device has: refused, nothing saved")
+    check(throws<NotApprovedException> { a.quick.passkeys("login.shop.example", emptyList()) }, "sign-in needs its own approval")
+    a.biometrics()
+    val signIn = a.quick.passkeys("login.shop.example", emptyList())
+    check(signIn.size == 1 && signIn[0].privateKey.contentEquals(pk.privateKey), "sign-in finds it with one approval")
+    a.biometrics()
+    check(a.quick.passkeys("shop.example", emptyList()).isEmpty(), "only for exactly its rpId, not the parent domain")
+    a.biometrics()
+    check(a.quick.passkeys("login.shop.example", listOf(byteArrayOf(9))).isEmpty(), "not when the site allows other ids only")
+    a.biometrics()
+    check(a.quick.lookup("login.shop.example").map { it.password } == listOf("sh0p2"),
+        "fill on the same site gets the password only, never the passkey as an empty login")
+    val assertion = passkeyAssert(signIn[0], ByteArray(32))
+    check(assertion.userHandle.contentEquals(byteArrayOf(1, 2, 3)) && assertion.signature.isNotEmpty(), "the found passkey signs")
+
     // ---- engine as host (A) with engine as guest (B) ----
     val (hA, gB) = hostAndJoin(a, b) // a phone host asks for biometrics before showing the QR
     check(splitQr(a.qr!!).vaultName == "main", "phone host: the QR it shows carries the vault name")
@@ -1054,6 +1093,10 @@ fun runAll() {
     check(pending?.host == "bank.com" && pending.username == "alice.b" && pending.editOf == "alice" && pending.notes == "pin 4321",
         "pending save shows site, the new username, the old one and the notes")
     check(eventually { !a.quick.isDirty } && a.quick.rebuilds >= 1, "host rebuilt its quick store under the approval it gave for Unlock")
+    check(a.entries().count { it.passkey != null } == 1 && a.entries().first { it.passkey != null }.let { it.password.isEmpty() && it.host == "login.shop.example" },
+        "unlock added the locked passkey as its own entry, with no password")
+    check(a.vaults.passkeys().map { it.credentialId.toList() } == listOf(pk.credentialId.toList()),
+        "the rebuild lists the vault's passkeys with the system")
     if (pending != null) a.vault!!.resolve(pending, SaveResolution.Update(updateTarget(pending.matches)!!))
     check(eventually { b.entries().any { it.id == bank.id && it.password == "locked-pw" && it.username == "alice.b" && it.notes == "pin 4321" && it.editOf == null } } &&
         a.vault!!.contents.pending.isEmpty(),

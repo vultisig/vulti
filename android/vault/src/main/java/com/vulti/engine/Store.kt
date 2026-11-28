@@ -136,6 +136,13 @@ interface DeviceStore {
     /** `QuickStore.toBytes()` (opaque ciphertext), or null if there is none yet. */
     fun loadQuick(): ByteArray?
     fun saveQuick(bytes: ByteArray?)
+    /**
+     * The main vault's passkeys as the system lists them ([Vaults.passkeys]):
+     * site, credential id and user name in the clear, never a key. Read by the
+     * credential provider before any approval.
+     */
+    fun loadPasskeys(): ByteArray? = null
+    fun savePasskeys(bytes: ByteArray?) {}
     /** Locked saves waiting for an unlock, by an opaque item id. */
     fun inbox(): Map<String, ByteArray>
     fun addInbox(item: ByteArray)
@@ -356,6 +363,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             files.deleteAllSlots()
             files.saveMain(null)
             files.saveQuick(null)
+            files.savePasskeys(null)
             files.inbox().keys.forEach { files.removeInbox(it) }
             files.deleteLegacy()
             // What someone shared is not a vault of this device's: it stays.
@@ -406,6 +414,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         synchronized(files) {
             if (isMain(vault)) return
             files.saveQuick(null)
+            files.savePasskeys(null)
             files.saveMain(vault)
         }
     }
@@ -414,6 +423,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     fun clearMain() = synchronized(files) {
         files.saveMain(null)
         files.saveQuick(null)
+        files.savePasskeys(null)
     }
 
     /** The first vault set up on a device becomes its main vault. */
@@ -421,6 +431,29 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
 
     fun loadQuick(): ByteArray? = files.loadQuick()
     fun saveQuick(bytes: ByteArray) = files.saveQuick(bytes)
+
+    /** The main vault's passkeys for the system's sign-in list; empty without a main vault. */
+    fun passkeys(): List<PasskeyIdentity> {
+        if (!hasMain()) return emptyList()
+        val text = files.loadPasskeys()?.toString(Charsets.UTF_8) ?: return emptyList()
+        return try {
+            (Json.parse(text) as? List<*>).orEmpty().mapNotNull { o ->
+                val m = o as? JsonObject ?: return@mapNotNull null
+                PasskeyIdentity(m.str("rp"), m.bytes("id"), m.bytes("user"), m.str("name"))
+            }
+        } catch (e: Exception) { emptyList() }
+    }
+
+    fun savePasskeys(list: List<PasskeyIdentity>) = synchronized(files) {
+        files.savePasskeys(if (list.isEmpty()) null else Json.write(list.map {
+            mapOf("rp" to it.rpId, "id" to B64.encode(it.credentialId), "user" to B64.encode(it.userHandle), "name" to it.userName)
+        }).toByteArray())
+    }
+
+    /** One passkey made while locked, listed at once (replacing one with its id). */
+    fun addPasskey(p: PasskeyIdentity) = synchronized(files) {
+        savePasskeys(passkeys().filterNot { it.credentialId.contentEquals(p.credentialId) } + p)
+    }
 
     // ----------------------------------------------------------------- inbox
 
@@ -480,6 +513,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.saveShared(main)
         files.loadQuick()?.let { files.saveSharedQuick(it) }
         files.saveQuick(null)
+        files.savePasskeys(null)
         files.saveMain(null)
     }
 

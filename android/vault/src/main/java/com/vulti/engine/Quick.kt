@@ -15,6 +15,9 @@ import uniffi.vulti_ffi.*
 
 class NotApprovedException : ProtocolException("not approved")
 
+/** The site already has one of its excluded passkeys on this device. */
+class PasskeyExistsException : ProtocolException("passkey exists")
+
 /** "https://Login.Bank.com:443/x" -> "login.bank.com", or null if it is not a valid site. */
 fun siteToHost(input: String): String? {
     var s = input.trim()
@@ -173,6 +176,47 @@ class QuickTier(
     }
 
     /**
+     * A passkey sign-in: under one approval, the passkeys of this device's own
+     * vault for exactly [rpId] (only the ids in [allow], if the site sent any).
+     * One key operation.
+     */
+    fun passkeys(rpId: String, allow: List<ByteArray>): List<Passkey> {
+        val rp = rpId.lowercase()
+        if (siteKey(rp) == null || !vaults.hasMain()) return emptyList()
+        allowed()
+        synchronized(this) { takeApproval() }
+        return loadStore().passkeys(Limited(key, 1), rp, allow).also { throttle?.record(it.isNotEmpty()) }
+    }
+
+    /**
+     * A site asks to save a passkey: the locked Add flow, own vault only. One
+     * approval; the new passkey goes into this device's quick store (usable at
+     * once), into the list the system shows, and to [propose]: by default the
+     * main vault's inbox, which the next unlock always adds as a new entry.
+     * While the main vault is unlocked the caller adds it to the vault itself.
+     * Throws [PasskeyExistsException] if this device already holds one of
+     * [excluded] for the site (the site says the account has it).
+     */
+    fun createPasskey(rpId: String, userName: String, userHandle: ByteArray, excluded: List<ByteArray>,
+                      propose: ((Entry) -> Unit)? = null): Passkey {
+        val main = vaults.mainVault() ?: throw ProtocolException("no vault")
+        val pk = passkeyCreate(rpId, userHandle, userName, "", clockS().toULong())
+        val host = siteToHost(pk.rpId) ?: throw ProtocolException("not a site")
+        synchronized(this) { takeApproval() }
+        val quick = loadStore()
+        // At most two operations: the exclude check and the site's slot.
+        val k = Limited(key, 2)
+        if (excluded.isNotEmpty() && quick.passkeys(k, pk.rpId, excluded).isNotEmpty()) throw PasskeyExistsException()
+        val t = clockS().toULong()
+        val entry = Entry(newEntryId(), pk.rpId, pk.userName, "", "", true, t, t, false, passkey = pk)
+        if (propose != null) propose(entry) else vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(entry))
+        quick.upsert(k, host, Credential(pk.userName, "", null, "", pk))
+        vaults.saveQuick(quick.toBytes())
+        vaults.addPasskey(PasskeyIdentity(pk.rpId, pk.credentialId, pk.userHandle, pk.userName))
+        return pk
+    }
+
+    /**
      * A browser's Save while the vault that is unlocked is not the main one
      * (the decoy vault, which Save never uses): the login also goes into the
      * main vault's inbox and joins it at its next unlock. Sealing needs only
@@ -255,6 +299,7 @@ class QuickTier(
             return false // window passed; stays dirty
         }
         vaults.saveQuick(fresh.toBytes())
+        vaults.savePasskeys(passkeyIdentities(entries))
         synchronized(this) {
             built = signature(entries)
             if (wanted === entries) wanted = null
@@ -274,8 +319,8 @@ class QuickTier(
         approvalUnused = false
     }
 
-    /** What the core's rebuild writes: a login, or a one-time code alone. */
-    private fun inQuick(e: Entry) = e.password.isNotEmpty() || e.totp != null
+    /** What the core's rebuild writes: a login, a one-time code alone, or a passkey. */
+    private fun inQuick(e: Entry) = e.password.isNotEmpty() || e.totp != null || e.passkey != null
 
     /** The rebuild of [entries] seals at least one site or file label with the key. */
     private fun needsKey(entries: List<Entry>) =
@@ -288,7 +333,8 @@ class QuickTier(
      */
     private fun signature(entries: List<Entry>) = (entries
         .filter { it.quick && !it.deleted && inQuick(it) && siteKey(it.host) != null }
-        .map { listOf(siteKey(it.host)!!, it.username, it.password, it.totp?.let { t -> "${t.secret}|${t.digits}|${t.period}|${t.algorithm}" } ?: "", it.notes) } +
+        .map { listOf(siteKey(it.host)!!, it.username, it.password, it.totp?.let { t -> "${t.secret}|${t.digits}|${t.period}|${t.algorithm}" } ?: "", it.notes,
+                it.passkey?.let { p -> B64.encode(p.credentialId) } ?: "") } +
         entries.filter { !it.deleted }.mapNotNull { e -> e.file?.let { listOf("file", it.label, it.name) } })
         .sortedWith { a, b -> a.joinToString("\u0000").compareTo(b.joinToString("\u0000")) }
 
