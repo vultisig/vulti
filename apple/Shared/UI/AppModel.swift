@@ -96,7 +96,11 @@ final class AppModel: ObservableObject {
         case unlocked
     }
 
-    @Published var screen: Screen = .loading
+    @Published var screen: Screen = .loading {
+        didSet { if screen == .locked || screen == .unlocked { join = nil } }
+    }
+    /// Setup and Add device: who has joined, for the three-dot picture.
+    @Published var join: JoinProgress?
     @Published private(set) var contents = VaultContents(entries: [], pending: [], accepted: 0, dropped: 0)
     /// Blob ids of files that have not reached this device yet.
     @Published private(set) var missingBlobs: Set<String> = []
@@ -131,6 +135,10 @@ final class AppModel: ObservableObject {
     // Sharing (SharingModel.swift).
     /// This device is a member: whose shared logins it holds.
     @Published var membership: Membership?
+    /// The unlocked vault's "with me" list (`loadSharedSites`).
+    @Published var sharedSites: [String]?
+    /// There is no package to list: one taken before packages were kept.
+    @Published var sharedSitesMissing = false
     /// Mac account, not a member: packages other accounts offer it.
     @Published var shareOffers: [SharedFolder.Offer] = []
     /// Mac owner: the other accounts that could be shared with.
@@ -199,11 +207,15 @@ final class AppModel: ObservableObject {
         let (identity, idKind, quickKey, hasMain) = await Task.detached {
             let (id, kind) = IdentityLoader.loadOrCreate(store.secrets)
             let qk = QuickKeyLoader.load(store.quickSecrets, create: true)
+            store.main.moveMembershipAside()
             return (id, kind, qk, store.hasMain)
         }.value
         self.identity = identity
         self.quickKey = quickKey
-        if let quickKey { quick = QuickTier(url: store.quickURL, key: quickKey, auth: auth, throttle: GetThrottle(secrets: store.quickSecrets)) }
+        if let quickKey {
+            quick = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: quickKey, auth: auth,
+                              throttle: GetThrottle(secrets: store.quickSecrets))
+        }
         keyStorage = idKind == .software || quickKey?.storage != .secureEnclave ? .software : .secureEnclave
         self.hasMain = hasMain
         setUpSharing()
@@ -243,12 +255,18 @@ final class AppModel: ObservableObject {
 
     func stopFlow() {
         flow += 1
+        join = nil
         shareAnswer?.fail(ProtocolError.cancelled)
         shareAnswer = nil
         task?.cancel()
         task = nil
         server?.stop()
         server = nil
+    }
+
+    /// A hook for the engines: who has joined, while flow `id` is current.
+    nonisolated func joinHook(_ id: Int) -> @Sendable (JoinProgress) -> Void {
+        { p in Task { @MainActor in if id == self.flow { self.join = p } } }
     }
 
     /// Starts a new flow; returns its id.
@@ -294,8 +312,6 @@ final class AppModel: ObservableObject {
         guard isMac, let identity, device == nil else { return }
         let id = begin()
         let store = self.store
-        // A member cannot set up a vault until it leaves.
-        if store.main.membership() != nil { screen = .failed(FailureText.describe(ShareError.member)); return }
         screen = .working(title: "", hint: nil, done: false) // until the first QR
         task = Task {
             var grant: AuthGrant?
@@ -307,6 +323,7 @@ final class AppModel: ObservableObject {
                 self.server = server
                 _ = try await server.start()
                 var hooks = SetupHostHooks()
+                hooks.progress = self.joinHook(id)
                 hooks.showQR = { slot, qr in Task { @MainActor in self.show(.setupQR(slot: slot, qr: qr), id) } }
                 hooks.paired = { slot in
                     if slot == 3 { Task { @MainActor in self.show(.working(title: "Creating vault", hint: nil, done: false), id) } }
@@ -314,7 +331,8 @@ final class AppModel: ObservableObject {
                 // Engines are nonisolated async: they run off the main actor,
                 // and Cancel (task.cancel) reaches them.
                 let r = try await SetupHost.run(server: server, identity: identity, store: store,
-                                                name: name, slot: found.slot, decoySlot: found.decoySlot, hooks: hooks)
+                                                name: name, slot: found.slot, decoySlot: found.decoySlot,
+                                                deviceName: self.platform.deviceName, hooks: hooks)
                 // Saved: the vault exists now, whatever the UI does next.
                 self.adoptFirstVault(r.stored)
                 self.server?.stop()
@@ -356,8 +374,6 @@ final class AppModel: ObservableObject {
         let name = parts.vaultName
         let adding = info.purpose == .pair
         let joining = info.purpose == .reshare
-        // A member cannot set up a vault, or join one as a new device, until it leaves.
-        if (adding || joining) && membership != nil { screen = .failed(FailureText.describe(ShareError.member)); return }
         let question = adding ? "Add vault \(name)?" : joining ? "Add this \(thisDevice) to \(name)?" : "Unlock \(name)?"
         screen = .working(title: question, hint: nil, done: false)
         task = Task {
@@ -398,7 +414,9 @@ final class AppModel: ObservableObject {
             }
         }
         hooks.creating = { Task { @MainActor in self.show(.working(title: "Creating vault", hint: nil, done: false), id) } }
+        hooks.progress = joinHook(id)
         let r = try await SetupGuest.run(qr: qr, name: name, slot: found.slot, decoySlot: found.decoySlot,
+                                         deviceName: platform.deviceName,
                                          identity: identity, locator: BonjourHosts(), hooks: hooks)
         try await Task.detached { try store.saveSetup(r.stored, decoy: r.decoy) }.value
         adoptFirstVault(r.stored)
@@ -413,12 +431,13 @@ final class AppModel: ObservableObject {
         let thisDevice = self.thisDevice
         show(.working(title: "Finding your device", hint: nil, done: false), id)
         var hooks = AddDeviceGuest.NewPhoneHooks()
+        hooks.progress = joinHook(id)
         hooks.assigned = { _ in
             Task { @MainActor in self.show(.working(title: "Adding this \(thisDevice)", hint: nil, done: false), id) }
         }
         let stored = try await AddDeviceGuest.join(qr: qr, name: name, slot: found.slot, decoySlot: found.decoySlot,
                                                    store: store, identity: identity, locator: BonjourHosts(),
-                                                   hooks: hooks)
+                                                   deviceName: platform.deviceName, hooks: hooks)
         adoptFirstVault(stored)
         if id == flow { task = nil }
         show(.finished(title: "\(thisDevice.capitalized) added",
@@ -490,7 +509,7 @@ final class AppModel: ObservableObject {
             Task { @MainActor in
                 self.show(.working(title: "Adding a device", hint: "Now scan \(host) with the new device", done: false), id)
             }
-        }))
+        }, name: platform.deviceName, progress: joinHook(id)))
         switch answer {
         case .unlocked(let outcome):
             try await enterUnlocked(stored, outcome.unlocked, outcome: outcome, grant: grant, id)
@@ -571,6 +590,7 @@ final class AppModel: ObservableObject {
         deviceId = 0
         stopLinkServer()
         contents = VaultContents(entries: [], pending: [], accepted: 0, dropped: 0)
+        sharedSites = nil
         missingBlobs = []
         fileDraft = nil
         importDraft = nil
@@ -588,7 +608,9 @@ final class AppModel: ObservableObject {
 
     var isUnlocked: Bool { device != nil }
     /// Something Get, Add, Fill or Save can use.
-    var hasVault: Bool { hasMain || device != nil }
+    var hasVault: Bool { canGet || device != nil }
+    /// Get and Add work while locked: a main vault, or shared logins.
+    var canGet: Bool { hasMain || membership != nil }
     var unlockedDevice: UnlockedDevice? { device }
     var quickTier: QuickTier? { quick }
 
@@ -642,13 +664,14 @@ final class AppModel: ObservableObject {
                 return false
             }
         }
-        guard let quick, hasMain else { return false }
+        guard let quick, hasMain || membership != nil else { return false }
         // A locked Edit names the login it changes (its username before).
         entry.editOf = editOf
         do {
             try await quick.lockedAdd(entry, main: store.main)
             notice = editOf != nil ? "Saved. Approve it at next unlock." : "Saved. Joins the vault at next unlock."
-            memberSaved()
+            // No vault of its own: it went to the shared logins' owner.
+            if !hasMain { memberSaved() }
             return true
         } catch is AuthCancelled {
             return false
@@ -1002,10 +1025,13 @@ final class AppModel: ObservableObject {
                     },
                     working: { title in
                         Task { @MainActor in self.show(.working(title: title, hint: nil, done: false), id) }
-                    })
+                    },
+                    progress: self.joinHook(id))
                 guard id == self.flow else { return }
                 // This device's key share changed: lock, and say so.
+                let join = self.join
                 self.lock()
+                self.join = join?.completed()
                 self.screen = .finished(title: "Device added", hint: "Your lost device can no longer unlock the vault")
             } catch {
                 if id == self.flow {

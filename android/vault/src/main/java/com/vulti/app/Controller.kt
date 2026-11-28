@@ -185,6 +185,8 @@ class Controller private constructor(context: Context) {
         // key ahead of the first approval (StrongBox key generation is slow).
         io.execute {
             try { vaults.ensureSlots() } catch (e: Exception) { Log.w(TAG, "slots: ${e::class.java.simpleName}") }
+            // An earlier member's files go beside a vault of its own.
+            try { vaults.moveMembershipAside(); hasMainCache = null } catch (e: Exception) { Log.w(TAG, "member: ${e::class.java.simpleName}") }
             try { QuickKey.ensure() } catch (e: Exception) { Log.w(TAG, "quick key: ${e::class.java.simpleName}") }
         }
     }
@@ -205,6 +207,8 @@ class Controller private constructor(context: Context) {
         if (s !is Screen.AddFile) picked = null
         if (s !is Screen.Edit) saveToMain = false
         screen = s
+        // The join picture lasts to the end of its run's screens.
+        if (s is Screen.Home || s == Screen.VaultList || (s is Screen.Result && !s.ok)) join = null
         onChange?.invoke(true)
     }
 
@@ -215,8 +219,12 @@ class Controller private constructor(context: Context) {
 
     private fun data() = onMain { onChange?.invoke(false) }
 
-    /** This phone has a main vault: the one Get, Add, Fill and Save use while locked. */
-    fun hasMain(): Boolean = hasMainCache ?: (try { vaults.hasMain() } catch (e: Exception) { false }).also { hasMainCache = it }
+    /** Get, Add, Fill and Save work while locked: a main vault, or logins someone shared with this phone. */
+    fun hasMain(): Boolean = hasMainCache ?: (try { vaults.hasMain() || vaults.sharedVault() != null } catch (e: Exception) { false })
+        .also { hasMainCache = it }
+
+    /** A vault of this phone's own (not only shared logins). */
+    fun hasOwnVault(): Boolean = try { vaults.hasMain() } catch (e: Exception) { false }
 
     val isUnlocked get() = vault != null
 
@@ -270,6 +278,7 @@ class Controller private constructor(context: Context) {
         override fun onAddQr(step: Int, qr: String) =
             show(Screen.ShowCode(qr, if (step == 1) "Scan with your other device" else "Now scan with the new device"))
         override fun onAddWorking() = show(Screen.Busy("Adding the new device"))
+        override fun onJoin(progress: com.vulti.engine.JoinProgress) = onMain { join = progress; data() }
         override fun onQr(qr: String) = show(Screen.ShowCode(qr))
         override fun onGuestConnected() = show(Screen.Busy("Unlocking"))
         /** Share guest: the package is here; its one approval ("Get shared logins?"), asked now so the owner's answer can take its time. */
@@ -380,6 +389,9 @@ class Controller private constructor(context: Context) {
 
     @Volatile private var running = false
     @Volatile private var runningSetup = false
+    /** Setup and Add device: who has joined, for the three-dot picture. */
+    @Volatile var join: com.vulti.engine.JoinProgress? = null
+        private set
     @Volatile private var cancelRequested = false
     /** Set by VultiApp: some Vulti activity is started. */
     @Volatile var foreground = false
@@ -393,6 +405,7 @@ class Controller private constructor(context: Context) {
         running = true
         runningSetup = setup
         cancelRequested = false
+        join = null
         worker.execute {
             val outcome = try {
                 // A vault from before slots existed moves into its slot under this same approval.
@@ -449,7 +462,7 @@ class Controller private constructor(context: Context) {
         "not a Vulti code", "not an unlock code", "wrong code type" -> "Not a Vulti code"
         // Sharing (APP-UI.md "Sharing").
         "member" -> "Already set up"
-        "own vault" -> "This phone has its own vault"
+        "own vault" -> "This is your own vault"
         "not a member" -> "Not shared"
         "not approved" -> "Not approved"
         else -> reason.replaceFirstChar { it.uppercase() }
@@ -612,6 +625,35 @@ class Controller private constructor(context: Context) {
     /** The list's filter pill is on its "shared" segment. Never together with [decoyOnly]. Back to everything at lock. */
     var sharedOnly = false
 
+    /** The pill's "with me" segment: the sites someone shared with this phone. Back to everything at lock. */
+    var withMeOnly = false
+    /** Those sites, names only; null until loaded. */
+    @Volatile var sharedSites: List<String>? = null
+        private set
+    /** No package to list them from (one taken before packages were kept). */
+    @Volatile var sharedSitesMissing = false
+        private set
+
+    /**
+     * Opens the last package taken (one key operation) under the unlock's
+     * approval while it is fresh, else after asking again.
+     */
+    fun loadSharedSites(ask: Boolean = true) {
+        if (vault == null || sharedBy() == null) return
+        io.execute {
+            try {
+                val sites = quick.sharedSites()
+                sharedSites = sites ?: emptyList()
+                sharedSitesMissing = sites == null
+                data()
+            } catch (e: NotApprovedException) {
+                if (ask) onMain { ui?.authenticate("Show shared sites") { ok -> if (ok) { quick.approved(); loadSharedSites(false) } } }
+            } catch (e: Exception) {
+                Log.w(TAG, "shared sites: ${e::class.java.simpleName}")
+            }
+        }
+    }
+
     /** Ids of the logins other people get (the row label, the switch and the filter). */
     fun sharedIds(): Set<String> = try { vault?.sharedIds() ?: emptySet() } catch (e: Exception) { emptySet() }
 
@@ -715,9 +757,6 @@ class Controller private constructor(context: Context) {
      * of its own is refused before anything starts.
      */
     private fun joinShare(scan: Scanned) {
-        if (try { vaults.hasOwnVault() } catch (e: Exception) { false }) {
-            show(Screen.Result(false, "This phone has its own vault")); return
-        }
         if (ui == null) return home()
         show(Screen.Busy())
         kotlin.run {
@@ -737,6 +776,7 @@ class Controller private constructor(context: Context) {
                     running = false
                     hasMainCache = null
                     sharedByCache = null
+                    sharedSites = null
                 }
                 Log.i(TAG, "outcome: $outcome")
                 onMain {
@@ -759,7 +799,10 @@ class Controller private constructor(context: Context) {
             try { vaults.leave() } catch (e: Exception) { Log.w(TAG, "leave: ${e::class.java.simpleName}") }
             hasMainCache = null
             sharedByCache = null
-            onMain { stack.clear(); show(Screen.Home()) }
+            sharedSites = null
+            withMeOnly = false
+            // Unlocked: back to the vault list; locked: the home screen.
+            onMain { if (vault != null) data() else { stack.clear(); show(Screen.Home()) } }
         }
     }
 
@@ -934,6 +977,8 @@ class Controller private constructor(context: Context) {
         link = null
         decoyOnly = false
         sharedOnly = false
+        withMeOnly = false
+        sharedSites = null
         saveToMain = false
         held = emptySet()
         exportId = null
@@ -1013,7 +1058,8 @@ class Controller private constructor(context: Context) {
         if (password.isEmpty()) return error("Password needed")
         val form = screen as? Screen.AddLocked
         val edit = form?.edit == true
-        val owner = sharedBy()
+        // No vault of its own: the save goes to the shared logins' owner.
+        val owner = if (hasOwnVault()) null else sharedBy()
         val u = ui ?: return
         u.authenticate("Save $host") { ok ->
             if (!ok) return@authenticate

@@ -80,6 +80,12 @@ enum EntryList {
         }
     }
 
+    /// A new passkey's own entry: its site, its user name, no password.
+    static func passkey(_ pk: Passkey, now: UInt64 = VaultOps.now()) -> Entry {
+        Entry(id: VaultOps.newId(), host: pk.rpId, username: pk.userName, password: "", notes: "", quick: true,
+              createdAt: now, updatedAt: now, deleted: false, passkey: pk)
+    }
+
     /// A new entry from the + form (or a locked Add): new id, added now.
     static func new(site: String, username: String, password: String, notes: String = "",
                     quick: Bool = true, totp: Totp? = nil, now: UInt64 = VaultOps.now()) -> Entry {

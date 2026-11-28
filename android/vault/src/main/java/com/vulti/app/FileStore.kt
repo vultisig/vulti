@@ -6,6 +6,8 @@
 //   quick.bin     the main vault's quick store (opaque ciphertext)
 //   inbox/<id>    locked saves for the main vault, until its next unlock
 //   member.json   a member's membership (APP-PROTOCOL.md "Sharing"; absent: not a member)
+//   member/       what was shared with it: the owner's vault, its quick store,
+//                 the last package (sealed to this device); beside any vault of its own
 //   blobs/<id>    encrypted files of every vault, by blob id (APP-PROTOCOL.md "Files")
 //
 // No file lists the vaults and no name or tag is written anywhere else. What
@@ -35,6 +37,10 @@ class FileStore(context: Context) : DeviceStore {
     private val quickFile = File(dir, "quick.bin")
     private val inboxDir = File(dir, "inbox")
     private val memberFile = File(dir, "member.json")
+    private val memberDir = File(dir, "member")
+    private val sharedFile = File(memberDir, "main.vault")
+    private val sharedQuickFile = File(memberDir, "quick.bin")
+    private val packageFile = File(memberDir, "package.bin")
     private val blobsDir = File(dir, "blobs")
 
     // The single vault of earlier versions; state.json was its commit marker.
@@ -133,6 +139,29 @@ class FileStore(context: Context) : DeviceStore {
 
     @Synchronized
     override fun saveMembership(bytes: ByteArray?) = put(memberFile, bytes)
+
+    private fun putShared(file: File, bytes: ByteArray?) {
+        if (bytes != null) memberDir.mkdirs()
+        put(file, bytes)
+    }
+
+    @Synchronized
+    override fun loadShared(): ByteArray? = sharedFile.takeIf { it.isFile }?.readBytes()
+
+    @Synchronized
+    override fun saveShared(vault: ByteArray?) = putShared(sharedFile, vault)
+
+    @Synchronized
+    override fun loadSharedQuick(): ByteArray? = sharedQuickFile.takeIf { it.isFile }?.readBytes()
+
+    @Synchronized
+    override fun saveSharedQuick(bytes: ByteArray?) = putShared(sharedQuickFile, bytes)
+
+    @Synchronized
+    override fun loadPackage(): ByteArray? = packageFile.takeIf { it.isFile }?.readBytes()
+
+    @Synchronized
+    override fun savePackage(bytes: ByteArray?) = putShared(packageFile, bytes)
 
     @Synchronized
     override fun inbox(): Map<String, ByteArray> =

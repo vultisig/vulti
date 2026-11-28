@@ -108,6 +108,9 @@ fn a_locked_device_signs_in_with_one_approval() {
     let named = store.find(&device, "example").unwrap();
     assert_eq!(named.len(), 1);
     assert_eq!(named[0].password, "pw");
+    // Nor does fill's exact lookup return the passkey as an empty login.
+    let exact = store.find(&device, "login.example.com").unwrap();
+    assert_eq!(exact.iter().map(|f| f.password.as_str()).collect::<Vec<_>>(), ["pw"]);
 }
 
 #[test]

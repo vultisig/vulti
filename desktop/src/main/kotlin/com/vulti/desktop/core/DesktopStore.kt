@@ -34,11 +34,16 @@ class DesktopStore(val dir: Path) : DeviceStore {
     private val memberFile = dir.resolve("member.json")
     private val inboxDir = dir.resolve("inbox")
     private val blobsDir = dir.resolve("blobs")
+    /** What was shared with this account, beside any vault of its own: the owner's vault, its quick store, the last package. */
+    private val memberDir = dir.resolve("member")
+    private val sharedFile = memberDir.resolve("main.vault")
+    private val sharedQuickFile = memberDir.resolve("quick.bin")
+    private val packageFile = memberDir.resolve("package.bin")
 
     init {
         Fs.ensureDir(dir)
         // Half-written files and folders from a write that was cut short.
-        for (d in listOf(dir, slots, inboxDir, blobsDir)) {
+        for (d in listOf(dir, slots, inboxDir, blobsDir, memberDir)) {
             if (d.isDirectory()) d.listDirectoryEntries().filter { it.name.endsWith(".tmp") }.forEach { Fs.deleteTree(it) }
         }
     }
@@ -129,6 +134,17 @@ class DesktopStore(val dir: Path) : DeviceStore {
 
     @Synchronized override fun loadMembership(): ByteArray? = read(memberFile)
     @Synchronized override fun saveMembership(bytes: ByteArray?) = put(memberFile, bytes)
+
+    private fun putShared(file: Path, bytes: ByteArray?) {
+        if (bytes != null) Fs.ensureDir(memberDir)
+        put(file, bytes)
+    }
+    @Synchronized override fun loadShared(): ByteArray? = read(sharedFile)
+    @Synchronized override fun saveShared(vault: ByteArray?) = putShared(sharedFile, vault)
+    @Synchronized override fun loadSharedQuick(): ByteArray? = read(sharedQuickFile)
+    @Synchronized override fun saveSharedQuick(bytes: ByteArray?) = putShared(sharedQuickFile, bytes)
+    @Synchronized override fun loadPackage(): ByteArray? = read(packageFile)
+    @Synchronized override fun savePackage(bytes: ByteArray?) = putShared(packageFile, bytes)
 
     @Synchronized override fun inbox(): Map<String, ByteArray> = files(inboxDir).associate { it.name to Files.readAllBytes(it) }
 

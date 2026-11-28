@@ -1568,7 +1568,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_quickstore_find_with_files() and 0xFFFF) != 39592) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_quickstore_get() and 0xFFFF) != 48214) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_quickstore_get() and 0xFFFF) != 64514) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_quickstore_passkeys() and 0xFFFF) != 19569) {
@@ -3336,6 +3336,8 @@ public interface QuickStoreInterface {
     
     /**
      * Logins for exactly this host; empty if there are none. One approval.
+     * Logins only: a passkey on its own is left out, and no passkey is
+     * returned here (use `passkeys`), so password fill never sees one.
      */
     fun `get`(`key`: DeviceKeyProvider, `host`: kotlin.String): List<Credential>
     
@@ -3565,6 +3567,8 @@ open class QuickStore: Disposable, AutoCloseable, QuickStoreInterface
     
     /**
      * Logins for exactly this host; empty if there are none. One approval.
+     * Logins only: a passkey on its own is left out, and no passkey is
+     * returned here (use `passkeys`), so password fill never sees one.
      */
     @Throws(VultiException::class)override fun `get`(`key`: DeviceKeyProvider, `host`: kotlin.String): List<Credential> {
             return FfiConverterSequenceTypeCredential.lift(

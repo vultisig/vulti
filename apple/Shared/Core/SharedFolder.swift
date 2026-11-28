@@ -293,7 +293,9 @@ struct SharedFolder: Sendable {
 /// docs/APP-PROTOCOL.md "Member account (Mac)".
 final class MacMember: @unchecked Sendable {
     let folder: SharedFolder
+    /// This account's main vault's files; what it is given is in `member`.
     let main: SharedContainer
+    var member: SharedContainer { main.member }
     private let lock = NSLock()
     /// SHA-256 of the package last opened, so the next Get opens it again
     /// only when it changed.
@@ -304,32 +306,33 @@ final class MacMember: @unchecked Sendable {
         self.main = main
     }
 
-    /// At launch and when the app comes to the front: the card is written
-    /// while the account has no vault of its own, and removed once it has.
+    /// At launch and when the app comes to the front: the card, so the
+    /// Mac's other accounts can share with this one.
     func publishCard(name: String, key: Data) {
-        if main.vault() != nil && main.membership() == nil { folder.removeCard(); return }
         do { try folder.writeCard(name: name, key: key) } catch { Log.net("share: card: \(error)") }
     }
 
-    /// What may be offered: only while not a member and with no vault of
-    /// its own.
+    /// What may be offered: only while not a member, and never this
+    /// account's own vault.
     func offers() -> [SharedFolder.Offer] {
-        guard main.membership() == nil, main.vault() == nil else { return [] }
-        return folder.offers()
+        guard member.membership() == nil else { return [] }
+        let own = main.vaultBytes().map(ShareOps.mark)
+        return folder.offers().filter { $0.mark != own }
     }
 
     /// Use: under one approval, open the package and accept it, pinning the
     /// file's owner.
     func use(_ offer: SharedFolder.Offer, key: DeviceKeyProvider, ownKey: Data, quick: QuickTier,
              grant: AuthGrant) async throws -> Membership {
-        guard main.membership() == nil, main.vault() == nil else { throw ShareError.ownVault }
+        guard member.membership() == nil else { throw ShareError.removed }
         guard let sealed = folder.package(mark: offer.mark, owner: offer.owner) else { throw ShareError.removed }
         let p = try openSharePackage(key: key, ownKey: ownKey, sealed: sealed)
         guard ShareOps.mark(p.vault) == offer.mark,
-              let a = try MemberOps.check(p, current: nil, ownKey: ownKey, owner: offer.owner) else {
+              let a = try MemberOps.check(p, sealed: sealed, current: nil, ownKey: ownKey, owner: offer.owner) else {
             throw ProtocolError.mismatch("share package")
         }
-        try await MemberOps.accept(a, main: main, quick: quick, grant: grant)
+        if p.vault == main.vaultBytes() { throw ShareError.ownVault }
+        try await MemberOps.accept(a, member: member, quick: quick, grant: grant)
         lock.withLock { seen = Data(SHA256.hash(data: sealed)) }
         noteSeen(a.membership)
         return a.membership
@@ -337,13 +340,13 @@ final class MacMember: @unchecked Sendable {
 
     /// A `.removed` file from the owner: the account leaves. True if it did.
     func leaveIfRemoved() -> Bool {
-        guard let m = main.membership(), let owner = m.owner, folder.isRemoved(mark: m.mark, owner: owner) else { return false }
+        guard let m = member.membership(), let owner = m.owner, folder.isRemoved(mark: m.mark, owner: owner) else { return false }
         leave()
         return true
     }
 
     func leave() {
-        main.leave()
+        member.leave()
         lock.withLock { seen = nil }
     }
 
@@ -351,18 +354,18 @@ final class MacMember: @unchecked Sendable {
     /// opened, is opened under the Get's check (`key`) and replaces the
     /// quick store before the lookup. A missing package changes nothing.
     func refresh(key: DeviceKeyProvider) throws -> QuickRefresh? {
-        guard let m = main.membership(), let owner = m.owner,
+        guard let m = member.membership(), let owner = m.owner,
               let sealed = folder.package(mark: m.mark, owner: owner) else { return nil }
         let hash = Data(SHA256.hash(data: sealed))
         if lock.withLock({ seen == hash }) { return nil }
         let p = try openSharePackage(key: key, ownKey: m.key, sealed: sealed)
-        guard ShareOps.mark(p.vault) == m.mark, let a = try MemberOps.check(p, current: m, ownKey: m.key, owner: owner) else {
+        guard ShareOps.mark(p.vault) == m.mark, let a = try MemberOps.check(p, sealed: sealed, current: m, ownKey: m.key, owner: owner) else {
             lock.withLock { seen = hash }
             return nil
         }
-        let main = self.main
+        let member = self.member
         return QuickRefresh(entries: a.entries) { [weak self] in
-            try MemberOps.commit(a, main: main)
+            try MemberOps.commit(a, member: member)
             self?.lock.withLock { self?.seen = hash }
             self?.noteSeen(a.membership)
         }
@@ -376,9 +379,9 @@ final class MacMember: @unchecked Sendable {
     /// Every Add also goes to `inbox/<mark>/`; once there it has been
     /// delivered and leaves this account's own inbox. Returns how many.
     @discardableResult func deliver() -> Int {
-        guard let m = main.membership(), m.owner != nil else { return 0 }
+        guard let m = member.membership(), m.owner != nil else { return 0 }
         var sent: [URL] = []
-        for item in main.queuedSaves(limit: Int.max) {
+        for item in member.queuedSaves(limit: Int.max) {
             do {
                 try folder.deliver(item.save, mark: m.mark)
                 sent.append(item.url)
@@ -387,7 +390,7 @@ final class MacMember: @unchecked Sendable {
                 break
             }
         }
-        main.removeItems(sent)
+        member.removeItems(sent)
         return sent.count
     }
 }

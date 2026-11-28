@@ -285,8 +285,8 @@ logged) holds the vault's name.
   with a phone. Share with a phone runs `Engine.hostShare` with its own
   listener: the share QR, then "Share with <name>?" (Share / Don't) for a new
   phone, then "Shared with <name>". It needs no approval.
-- **Member** (locked): Scan of a share QR. A phone with its own vault gets
-  "This phone has its own vault" with no prompt. Otherwise it connects, and
+- **Member** (locked): Scan of a share QR, with or without a vault of its
+  own (what it is given goes in `member/`, beside it). It connects, and
   when the package arrives (`EngineListener.onShareApproval`, so the owner's
   answer can take its time) one BiometricPrompt ("Get shared logins?") covers
   opening the package (one key operation) and rebuilding the quick store

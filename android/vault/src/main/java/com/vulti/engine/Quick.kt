@@ -107,6 +107,14 @@ class QuickTier(
     }
 
     private fun loadStore(): QuickStore = vaults.loadQuick()?.let { QuickStore.fromBytes(it) } ?: QuickStore()
+    private fun loadShared(): QuickStore? = if (vaults.sharedVault() == null) null
+        else vaults.loadSharedQuick()?.let { QuickStore.fromBytes(it) }
+
+    /** Every store a lookup searches: this device's own, then what was shared with it. */
+    private fun loadAll(): List<QuickStore> = listOfNotNull(loadStore(), loadShared())
+
+    /** Something to look up: a vault of this device's own, or shared logins. */
+    private fun canGet(): Boolean = vaults.hasMain() || vaults.sharedVault() != null
 
     /**
      * Exact-site Get, for browsers and autofill: a page only ever gets the
@@ -114,10 +122,11 @@ class QuickTier(
      */
     fun lookup(site: String): List<Credential> {
         val host = siteToHost(site) ?: return emptyList()
-        if (!vaults.hasMain()) return emptyList()
+        if (!canGet()) return emptyList()
         allowed()
         synchronized(this) { takeApproval() }
-        return loadStore().get(Limited(key, 1), host).also { throttle?.record(it.isNotEmpty()) }
+        val stores = loadAll()
+        return stores.flatMap { it.get(Limited(key, 1), host) }.also { throttle?.record(it.isNotEmpty()) }
     }
 
     /**
@@ -128,34 +137,38 @@ class QuickTier(
      */
     fun find(site: String): List<FoundLogin> {
         val query = getQuery(site) ?: return emptyList()
-        if (!vaults.hasMain()) return emptyList()
+        if (!canGet()) return emptyList()
         allowed()
         synchronized(this) { takeApproval() }
         // Files come back too, as names only ("Unlock to open").
-        return loadStore().findWithFiles(Limited(key, 1), query).also { throttle?.record(it.isNotEmpty()) }
+        return loadAll().flatMap { it.findWithFiles(Limited(key, 1), query) }.also { throttle?.record(it.isNotEmpty()) }
     }
 
     /**
      * Locked Add: sealed with the main vault's public bytes into the inbox
      * (joins the vault's log at its next unlock) and an upsert into this
      * device's quick store, so Get finds it here straight away. One approval.
+     * A device with no vault of its own but shared logins adds to those: the
+     * owner gets it.
      */
     fun saveLocked(site: String, username: String, password: String, totp: Totp? = null,
                    notes: String = "", editOf: String? = null): Entry {
         val host = siteToHost(site) ?: throw ProtocolException("not a site")
         if (password.isEmpty()) throw ProtocolException("empty password")
-        val main = vaults.mainVault() ?: throw ProtocolException("no vault")
+        val own = vaults.mainVault()
+        val shared = own == null
+        val main = own ?: vaults.sharedVault() ?: throw ProtocolException("no vault")
         synchronized(this) { takeApproval() }
         val t = clockS().toULong()
         // A locked Edit ([editOf]: the login's username before) may change
         // the username and notes too, once approved at the next unlock.
         val entry = Entry(newEntryId(), host, username, password, notes, true, t, t, false, totp = totp, editOf = editOf)
         vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(entry))
-        val quick = loadStore()
+        val quick = if (shared) loadShared() ?: QuickStore() else loadStore()
         // Two operations: the site's slot and its name slot.
         if (editOf != null) quick.upsertEdit(Limited(key, 2), host, editOf, Credential(username, password, totp, notes))
         else quick.upsert(Limited(key, 2), host, Credential(username, password, totp, notes))
-        vaults.saveQuick(quick.toBytes())
+        if (shared) vaults.saveSharedQuick(quick.toBytes()) else vaults.saveQuick(quick.toBytes())
         return entry
     }
 
@@ -183,6 +196,20 @@ class QuickTier(
     fun openShare(ownKey: ByteArray, sealed: ByteArray): SharePackage {
         synchronized(this) { takeApproval() }
         return openSharePackage(Limited(key, 1), ownKey, sealed)
+    }
+
+    /**
+     * The unlocked vault's "with me" list: the sites in the last package
+     * taken, names only, one per site. One key operation, under an approval
+     * still in its window (the unlock's). Null: no package kept.
+     */
+    fun sharedSites(): List<String>? {
+        val m = vaults.membership() ?: return null
+        val sealed = vaults.sharedPackage() ?: return null
+        synchronized(this) { if (approvedAt == 0L || clockMs() - approvedAt > authWindowMs) throw NotApprovedException() }
+        val p = try { openSharePackage(Limited(key, 1), m.key, sealed) } catch (e: VultiException.DeviceKey) { throw NotApprovedException() }
+        return p.logins.filter { !it.deleted && it.file == null && it.host.isNotEmpty() }
+            .map { siteKey(it.host) ?: it.host.lowercase() }.toSortedSet().toList()
     }
 
     /**

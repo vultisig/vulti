@@ -5,6 +5,7 @@
 package com.vulti.app.ui
 
 import androidx.compose.animation.AnimatedContent
+import com.vulti.engine.JoinProgress
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
@@ -191,12 +192,13 @@ fun VultiApp(
                 Screen.Scan -> ScanScreen(wifiHint, camera, a)
                 Screen.VaultName -> VaultNameScreen(a)
                 Screen.NoVault -> NoVaultScreen(wifiHint, a)
-                is Screen.Busy -> BusyScreen(s, wifiHint, a)
-                is Screen.ShowCode -> ShowCodeScreen(s.qr, s.title, wifiHint, a)
+                is Screen.Busy -> BusyScreen(s, wifiHint, a, state.join)
+                is Screen.ShowCode -> ShowCodeScreen(s.qr, s.title, wifiHint, a, state.join)
                 is Screen.ShareCode -> ShareCodeScreen(s.qr, wifiHint, a)
                 is Screen.ShareAsk -> ShareAskScreen(s.name, a)
-                is Screen.Result -> ResultScreen(s, a)
-                is Screen.Home -> LockedHome(s, state.hasMain, state.onWifi, a, state.sharedBy, state.openDialog == "leave")
+                is Screen.Result -> ResultScreen(s, a, state.join)
+                is Screen.Home -> LockedHome(s, state.hasMain, state.onWifi, a, state.sharedBy, state.openDialog == "leave",
+                    state.hasOwnVault)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp)
                 Screen.VaultList -> VaultList(state, a)
                 is Screen.Detail -> {
@@ -336,6 +338,7 @@ private val dash = "—"
 /** The second segment of the filter pill and the label on a row. */
 private const val DECOY = "decoy"
 private const val SHARED = "shared"
+private const val WITH_ME = "with me"
 
 // -------------------------------------------------------------- vault name
 
@@ -459,15 +462,17 @@ private fun LightSystemBars(light: Boolean) {
 // ------------------------------------------------------------ busy / result
 
 @Composable
-private fun BusyScreen(s: Screen.Busy, wifiHint: String?, a: Actions) = CenteredPage {
-    if (s.done) StatusIcon(Icons.CheckCircle, linkedGreen)
+private fun BusyScreen(s: Screen.Busy, wifiHint: String?, a: Actions, join: JoinProgress? = null) = CenteredPage {
+    if (join != null) JoinGraph(join)
+    else if (s.done) StatusIcon(Icons.CheckCircle, linkedGreen)
     else CircularProgressIndicator(Modifier.size(56.dp), strokeWidth = 5.dp)
     Guide(s.title, wifiHint ?: s.hint)
     CancelButton { a.cancel() }
 }
 
 @Composable
-private fun ShowCodeScreen(qr: String, title: String, wifiHint: String?, a: Actions) = CenteredPage {
+private fun ShowCodeScreen(qr: String, title: String, wifiHint: String?, a: Actions, join: JoinProgress? = null) = CenteredPage {
+    if (join != null) JoinGraph(join)
     Guide(title, wifiHint)
     QrCard(qr)
     CancelButton { a.cancel() }
@@ -506,8 +511,9 @@ private fun QrCard(text: String) {
 }
 
 @Composable
-private fun ResultScreen(s: Screen.Result, a: Actions) = CenteredPage {
-    if (s.ok) StatusIcon(Icons.CheckCircle, linkedGreen) else StatusIcon(Icons.Cancel, MaterialTheme.colorScheme.error)
+private fun ResultScreen(s: Screen.Result, a: Actions, join: JoinProgress? = null) = CenteredPage {
+    if (s.ok && join != null) JoinGraph(join)
+    else if (s.ok) StatusIcon(Icons.CheckCircle, linkedGreen) else StatusIcon(Icons.Cancel, MaterialTheme.colorScheme.error)
     Guide(s.line, s.hint)
     Primary("Done", { a.home() })
 }
@@ -517,17 +523,19 @@ private fun ResultScreen(s: Screen.Result, a: Actions) = CenteredPage {
 /** Get and Add belong to the main vault; a phone without one shows only Scan and Unlock. */
 @Composable
 private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions,
-                       sharedBy: String? = null, leaveOpen: Boolean = false) {
+                       sharedBy: String? = null, leaveOpen: Boolean = false, hasOwnVault: Boolean = true) {
     // How Vulti works: opens by itself the first time, then from the (?).
     HelpOnce(HelpTopic.HowItWorks)
     Box(Modifier.fillMaxSize()) {
-        LockedHomeContent(s, hasMain, onWifi, a, sharedBy, leaveOpen)
+        // Shared logins are not named here: Get just finds them. A phone whose
+        // only logins are shared ones has Leave at the foot of How Vulti works.
+        LockedHomeContent(s, hasMain, onWifi, a, if (hasOwnVault) null else sharedBy, leaveOpen)
     }
 }
 
 /** The top of the home screen: the logo, the name and what Vulti is for, with How Vulti works beside it. */
 @Composable
-private fun Brand(modifier: Modifier = Modifier) {
+private fun Brand(modifier: Modifier = Modifier, leave: (@Composable () -> Unit)? = null) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier) {
         VultiMark(Modifier.size(64.dp))
@@ -537,7 +545,7 @@ private fun Brand(modifier: Modifier = Modifier) {
             Text("A private vault for passwords, files and 2FA codes", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f, fill = false))
-            HelpButton(HelpTopic.HowItWorks)
+            HelpButton(HelpTopic.HowItWorks, extra = leave)
         }
     }
 }
@@ -615,7 +623,7 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                 AnimatedVisibility(!showingResult,
                     enter = fadeIn(tween(320)) + expandVertically(tween(320)),
                     exit = fadeOut(tween(200)) + shrinkVertically(tween(320))) {
-                    Brand(Modifier.padding(bottom = 56.dp))
+                    Brand(Modifier.padding(bottom = 56.dp), leave = sharedBy?.let { from -> { SharedByLine(from, leaveOpen, a) } })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
@@ -649,7 +657,6 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                     }
                     HelpButton(HelpTopic.WhileLocked)
                 }
-                if (sharedBy != null && !showingResult) SharedByLine(sharedBy, leaveOpen, a)
                 AnimatedVisibility(shownFound != null,
                     enter = fadeIn(tween(320, delayMillis = 80)) + slideInVertically(tween(320, delayMillis = 80)) { it / 8 },
                     exit = fadeOut(tween(180))) {
@@ -718,13 +725,16 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
     }
 }
 
-/** A member's locked home: "Shared by <name>" and a small Leave, confirmed. */
+/** "Shared by <name>" and Leave, confirmed: under "with me", and at the foot of How Vulti works on a phone with no vault of its own. */
 @Composable
 private fun SharedByLine(from: String, openAtStart: Boolean, a: Actions) {
     var confirm by remember { mutableStateOf(openAtStart) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Shared by $from", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = { confirm = true }) { Text("Leave", style = MaterialTheme.typography.labelLarge) }
+        TextButton(onClick = { confirm = true },
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+            Text("Leave", style = MaterialTheme.typography.labelLarge)
+        }
     }
     if (confirm) {
         AlertDialog(
@@ -1109,10 +1119,13 @@ private fun VaultList(state: UiState, a: Actions) {
         bottomBar = { LinkStatus(state.linkedTo, state.syncedAtMs) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
-            if (state.ready && !empty) DecoyPill(state.vaultName ?: "", state.decoyOnly, state.sharedOnly, a)
-            if (!empty) SearchField(state.query, a)
+            val withMe = state.sharedBy != null
+            if (state.ready && (!empty || withMe)) DecoyPill(state.vaultName ?: "", state.decoyOnly, state.sharedOnly,
+                if (withMe) state.withMeOnly else null, a)
+            if (!empty || (withMe && state.withMeOnly)) SearchField(state.query, a)
             when {
                 !state.ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                withMe && state.withMeOnly -> SharedWithMe(state, a)
                 empty -> EmptyVault(state.openDialog == "add", a)
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                     if (state.pending.isNotEmpty()) item(key = "pending") { PendingBanner(state.pending.size, a) }
@@ -1149,13 +1162,14 @@ private fun VaultList(state: UiState, a: Actions) {
  * marked for the decoy. Search and sort apply within each.
  */
 @Composable
-private fun DecoyPill(vaultName: String, decoyOnly: Boolean, sharedOnly: Boolean, a: Actions) {
-    val current = if (decoyOnly) 2 else if (sharedOnly) 1 else 0
+private fun DecoyPill(vaultName: String, decoyOnly: Boolean, sharedOnly: Boolean, withMe: Boolean?, a: Actions) {
+    val current = if (withMe == true) 3 else if (decoyOnly) 2 else if (sharedOnly) 1 else 0
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.Center,
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp).padding(horizontal = if (withMe != null) 12.dp else 0.dp),
+        horizontalArrangement = if (withMe != null) Arrangement.Start else Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.width(48.dp))
-        Surface(shape = CircleShape, color = colors.surfaceContainerHigh) {
+        if (withMe == null) Spacer(Modifier.width(48.dp))
+        Surface(shape = CircleShape, color = colors.surfaceContainerHigh, modifier = Modifier.weight(1f, fill = false)) {
             Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 for ((label, value) in listOf(vaultName to 0, SHARED to 1, DECOY to 2)) {
                     val selected = current == value
@@ -1166,14 +1180,16 @@ private fun DecoyPill(vaultName: String, decoyOnly: Boolean, sharedOnly: Boolean
                         modifier = Modifier.clip(CircleShape)
                             .selectable(selected = selected, role = Role.Tab) {
                                 when (value) {
-                                    0 -> { a.setDecoyOnly(false); a.setSharedOnly(false) }
+                                    0 -> { a.setDecoyOnly(false); a.setSharedOnly(false); a.setWithMeOnly(false) }
                                     1 -> a.setSharedOnly(true)
                                     else -> a.setDecoyOnly(true)
                                 }
                             },
                     ) {
-                        // Three segments fit a narrow phone: the name gives way first.
-                        Box(Modifier.heightIn(min = 40.dp).widthIn(min = 72.dp, max = 140.dp).padding(horizontal = 12.dp),
+                        // With "with me" beside them the segments fit a narrow phone: the name gives way first.
+                        val narrow = withMe != null
+                        Box(Modifier.heightIn(min = 40.dp).widthIn(min = if (narrow) 56.dp else 72.dp, max = if (narrow) 110.dp else 140.dp)
+                            .padding(horizontal = if (narrow) 8.dp else 12.dp),
                             contentAlignment = Alignment.Center) {
                             Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -1182,8 +1198,49 @@ private fun DecoyPill(vaultName: String, decoyOnly: Boolean, sharedOnly: Boolean
                 }
             }
         }
-        // On the shared segment the (?) explains sharing; otherwise the decoy.
-        if (sharedOnly) HelpButton(HelpTopic.Sharing) else HelpButton(HelpTopic.Decoy)
+        // The shared segment has its own help; the others the decoy's.
+        if (current == 1) HelpButton(HelpTopic.Sharing) else HelpButton(HelpTopic.Decoy)
+        // Someone else's logins: apart from this vault's, at the right end.
+        if (withMe != null) {
+            Spacer(Modifier.weight(0.01f).widthIn(min = 4.dp))
+            val on = current == 3
+            Surface(
+                shape = CircleShape,
+                color = if (on) colors.primary else Color.Transparent,
+                contentColor = if (on) colors.onPrimary else colors.primary,
+                border = BorderStroke(1.dp, colors.primary),
+                modifier = Modifier.clip(CircleShape).selectable(selected = on, role = Role.Tab) { a.setWithMeOnly(!on) },
+            ) {
+                Box(Modifier.heightIn(min = 36.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                    Text(WITH_ME, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** "with me": the sites someone shared with this phone, names only; who and Leave under them. */
+@Composable
+private fun SharedWithMe(state: UiState, a: Actions) {
+    val from = state.sharedBy ?: return
+    val q = state.query.trim().lowercase()
+    val sites = state.sharedSites?.filter { q.isEmpty() || it.contains(q) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        when {
+            state.sharedSitesMissing -> item { Hint("Scan $from's code again to see them", Modifier.padding(Gutter)) }
+            sites == null -> item {
+                Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            }
+            sites.isEmpty() -> item {
+                Text(if (q.isEmpty()) "Nothing shared yet" else "None found", Modifier.fillMaxWidth().padding(top = 48.dp),
+                    textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            else -> items(sites, key = { it }) { site ->
+                ListItem(headlineContent = { Text(site) })
+            }
+        }
+        item { Box(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) { SharedByLine(from, state.openDialog == "leave", a) } }
     }
 }
 

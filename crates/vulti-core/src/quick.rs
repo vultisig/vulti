@@ -24,8 +24,9 @@ fn in_quick(e: &Entry) -> bool {
     !e.password.is_empty() || e.totp.is_some() || e.passkey.is_some()
 }
 
-/// What goes into a name slot (read on the home screen): something with a
-/// password or a code. A passkey alone is only for sign-in.
+/// What goes into a name slot (read on the home screen) and what `find` and
+/// fill return: something with a password or a code. A passkey alone is
+/// only for sign-in ([`QuickStore::passkeys`]).
 fn in_name_slot(c: &Credential) -> bool {
     !c.password.is_empty() || c.totp.is_some()
 }
@@ -289,6 +290,7 @@ impl QuickStore {
             let found = self.get(device, &q)?.unwrap_or_default();
             return Ok(found
                 .into_iter()
+                .filter(in_name_slot)
                 .map(|c| Found {
                     site: site.clone(),
                     username: c.username.clone(),

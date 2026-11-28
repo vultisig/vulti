@@ -1371,6 +1371,8 @@ public protocol QuickStoreProtocol: AnyObject, Sendable {
     
     /**
      * Logins for exactly this host; empty if there are none. One approval.
+     * Logins only: a passkey on its own is left out, and no passkey is
+     * returned here (use `passkeys`), so password fill never sees one.
      */
     func get(key: DeviceKeyProvider, host: String) throws  -> [Credential]
     
@@ -1554,6 +1556,8 @@ open func findWithFiles(key: DeviceKeyProvider, query: String)throws  -> [FoundL
     
     /**
      * Logins for exactly this host; empty if there are none. One approval.
+     * Logins only: a passkey on its own is left out, and no passkey is
+     * returned here (use `passkeys`), so password fill never sees one.
      */
 open func get(key: DeviceKeyProvider, host: String)throws  -> [Credential]  {
     return try  FfiConverterSequenceTypeCredential.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
@@ -7367,7 +7371,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_quickstore_find_with_files() != 39592) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_quickstore_get() != 48214) {
+    if (uniffi_vulti_ffi_checksum_method_quickstore_get() != 64514) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_quickstore_passkeys() != 19569) {

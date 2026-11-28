@@ -1,8 +1,11 @@
 // Vulti's AutoFill Credential Provider (iPhone). Fill is the Get flow for
 // the site Safari or the app names: Face ID / passcode, one quick-store
 // lookup, the login goes back to the system. Save (iOS 26.2+) is the
-// locked Add flow prefilled. Vulti never lists sites in the system's
-// credential identity store: the quick store is blind by design.
+// locked Add flow prefilled. Passkeys (iOS 17+): a site's "save a
+// passkey" is the locked Add flow for a new passkey, and sign-in is one
+// Face ID and one lookup for exactly that site. Passkeys are the only
+// thing listed in the system's credential identity store (PasskeyList);
+// passwords and codes stay unlisted, the quick store is blind.
 import AuthenticationServices
 import SwiftUI
 
@@ -24,6 +27,13 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
     @available(iOS 17.0, *)
     override func prepareInterfaceToProvideCredential(for credentialRequest: ASCredentialRequest) {
+        // A listed passkey the person picked: that one, for its site.
+        if let r = credentialRequest as? ASPasskeyCredentialRequest,
+           let id = r.credentialIdentity as? ASPasskeyCredentialIdentity {
+            showPasskeySignIn(PasskeySignIn(rpId: id.relyingPartyIdentifier, allow: [id.credentialID],
+                                            clientDataHash: r.clientDataHash), passwordSite: nil)
+            return
+        }
         var codes = false
         if #available(iOS 18.0, *) { codes = credentialRequest.type == .oneTimeCode }
         showFill(site: Sites.clean(credentialRequest.credentialIdentity.serviceIdentifier.identifier), codes: codes)
@@ -50,6 +60,79 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
                 self.extensionContext.completeOneTimeCodeRequest(using: ASOneTimeCodeCredential(code: code), completionHandler: nil)
             } else {
                 self.extensionContext.completeRequest(withSelectedCredential: ASPasswordCredential(user: c.username, password: c.password))
+            }
+        })
+        embed(view)
+    }
+
+    // MARK: Passkeys
+
+    /// A sign-in that takes a passkey (or a password): the passkeys for
+    /// the site, with the password list one tap away.
+    override func prepareCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier],
+                                        requestParameters: ASPasskeyCredentialRequestParameters) {
+        showPasskeySignIn(PasskeySignIn(rpId: requestParameters.relyingPartyIdentifier,
+                                        allow: requestParameters.allowedCredentials,
+                                        clientDataHash: requestParameters.clientDataHash),
+                          passwordSite: serviceIdentifiers.first.map { Sites.clean($0.identifier) }
+                              ?? requestParameters.relyingPartyIdentifier)
+    }
+
+    private func showPasskeySignIn(_ request: PasskeySignIn, passwordSite: String?) {
+        let view = PasskeySignInView(request: request, quick: env.quick,
+                                     usePassword: passwordSite.map { site in { [weak self] in self?.showFill(site: site, codes: false) } },
+                                     done: { [weak self] pk in
+            guard let self else { return }
+            guard let pk else {
+                self.extensionContext.cancelRequest(withError: ASExtensionError(.userCanceled))
+                return
+            }
+            do {
+                let answer = try PasskeyAnswer.assertion(pk, clientDataHash: request.clientDataHash)
+                self.extensionContext.completeAssertionRequest(using: answer, completionHandler: nil)
+            } catch {
+                self.extensionContext.cancelRequest(withError: ASExtensionError(.failed))
+            }
+        })
+        embed(view)
+    }
+
+    /// A site asks to save a passkey: always with the person confirming.
+    @available(iOS 18.0, *)
+    override func performWithoutUserInteractionIfPossible(passkeyRegistration registrationRequest: ASPasskeyCredentialRequest) {
+        extensionContext.cancelRequest(withError: ASExtensionError(.userInteractionRequired))
+    }
+
+    override func prepareInterface(forPasskeyRegistration registrationRequest: ASCredentialRequest) {
+        guard let r = registrationRequest as? ASPasskeyCredentialRequest,
+              let id = r.credentialIdentity as? ASPasskeyCredentialIdentity,
+              r.supportedAlgorithms.contains(.ES256) else {
+            extensionContext.cancelRequest(withError: ASExtensionError(.failed))
+            return
+        }
+        var excluded: [Data] = []
+        if #available(iOS 18.0, *) { excluded = r.excludedCredentials?.map(\.credentialID) ?? [] }
+        let request = PasskeySave(rpId: id.relyingPartyIdentifier, userName: id.userName, userHandle: id.userHandle,
+                                  clientDataHash: r.clientDataHash, excluded: excluded)
+        let view = PasskeySaveView(request: request, env: env, done: { [weak self] outcome in
+            guard let self else { return }
+            switch outcome {
+            case .saved(let pk):
+                do {
+                    let answer = try PasskeyAnswer.registration(pk, clientDataHash: request.clientDataHash)
+                    self.extensionContext.completeRegistrationRequest(using: answer, completionHandler: nil)
+                    PasskeyList.add(pk)
+                } catch {
+                    self.extensionContext.cancelRequest(withError: ASExtensionError(.failed))
+                }
+            case .exists:
+                if #available(iOS 18.0, *) {
+                    self.extensionContext.cancelRequest(withError: ASExtensionError(.matchedExcludedCredential))
+                } else {
+                    self.extensionContext.cancelRequest(withError: ASExtensionError(.failed))
+                }
+            case .cancelled:
+                self.extensionContext.cancelRequest(withError: ASExtensionError(.userCanceled))
             }
         })
         embed(view)
@@ -101,7 +184,7 @@ struct ExtensionEnvironment {
         let group = Bundle.main.object(forInfoDictionaryKey: "VultiSharedKeychainGroup") as? String
         let secrets = KeychainStore(service: "com.vulti.shared", accessGroup: group)
         if let shared, let key = QuickKeyLoader.load(secrets, create: false) {
-            quick = QuickTier(url: shared.quickURL, key: key, auth: DeviceOwnerAuthenticator(),
+            quick = QuickTier(url: shared.quickURL, sharedURL: shared.member.quickURL, key: key, auth: DeviceOwnerAuthenticator(),
                               throttle: GetThrottle(secrets: secrets))
         } else {
             quick = nil
@@ -259,7 +342,7 @@ private struct SaveView: View {
     }
 
     private func save() {
-        guard let quick = env.quick, let shared = env.shared, shared.vault() != nil else {
+        guard let quick = env.quick, let shared = env.shared, shared.vault() != nil || shared.member.vault() != nil else {
             failed = "No vault on this phone"
             return
         }
@@ -274,6 +357,130 @@ private struct SaveView: View {
             } catch {
                 busy = false
                 failed = FailureText.describe(error)
+            }
+        }
+    }
+}
+
+enum PasskeySaveOutcome {
+    case saved(Passkey)
+    /// The site says the account already has one of this device's passkeys.
+    case exists
+    case cancelled
+}
+
+/// "Save a passkey for jo at example.com?": the locked Add flow for a new
+/// passkey. Face ID, then it is usable here at once and goes to the vault.
+private struct PasskeySaveView: View {
+    let request: PasskeySave
+    let env: ExtensionEnvironment
+    let done: (PasskeySaveOutcome) -> Void
+    @State private var busy = false
+    @State private var failed: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Site", value: request.rpId)
+                    LabeledContent("Account", value: request.userName.isEmpty ? "—" : request.userName)
+                } footer: {
+                    Text("You sign in to \(request.rpId) with Face ID, no password. The passkey joins your vault at its next unlock and works on your other devices then.")
+                }
+                if let failed { Text(failed).foregroundStyle(.red) }
+            }
+            .navigationTitle("Save a passkey")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { done(.cancelled) } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(busy) }
+            }
+        }
+    }
+
+    private func save() {
+        guard let quick = env.quick, let shared = env.shared, shared.vault() != nil else {
+            failed = "No vault on this phone"
+            return
+        }
+        busy = true
+        failed = nil
+        let r = request
+        Task {
+            do {
+                let pk = try await quick.createPasskey(rpId: r.rpId, userName: r.userName, userHandle: r.userHandle,
+                                                       excluded: r.excluded, main: shared)
+                done(.saved(pk))
+            } catch is AuthCancelled {
+                busy = false
+            } catch is PasskeyExists {
+                done(.exists)
+            } catch {
+                busy = false
+                failed = FailureText.describe(error)
+            }
+        }
+    }
+}
+
+/// Passkey sign-in: Face ID, one lookup for exactly the site, and the
+/// passkey goes back to the system; with several, the person picks.
+private struct PasskeySignInView: View {
+    let request: PasskeySignIn
+    let quick: QuickTier?
+    /// "Use a password instead", when the site also takes one.
+    let usePassword: (() -> Void)?
+    let done: (Passkey?) -> Void
+    @State private var found: [Passkey]?
+    @State private var busy = false
+    @State private var blocked: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if quick == nil {
+                    Text("No vault on this phone").foregroundStyle(.secondary)
+                } else if let found {
+                    if found.isEmpty {
+                        Text("No passkey for \(request.rpId) in Vulti.").foregroundStyle(.secondary)
+                    } else {
+                        Section("Sign in to \(request.rpId)") {
+                            ForEach(found, id: \.credentialId) { pk in
+                                Button(pk.userName.isEmpty ? "Passkey" : pk.userName) { done(pk) }
+                            }
+                        }
+                    }
+                } else if !busy {
+                    Button("Sign in to \(request.rpId)", action: lookUp)
+                }
+                if let blocked { Text(blocked).foregroundStyle(.orange) }
+                if let usePassword {
+                    Button("Use a password instead", action: usePassword)
+                }
+            }
+            .navigationTitle("Vulti")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { done(nil) } }
+            }
+        }
+        .task { if found == nil { lookUp() } }
+    }
+
+    private func lookUp() {
+        guard let quick, !busy else { return }
+        busy = true
+        blocked = nil
+        let r = request
+        Task {
+            do {
+                let pks = try await quick.passkeys(rpId: r.rpId, allow: r.allow)
+                busy = false
+                if pks.count == 1 { done(pks[0]) } else { found = pks }
+            } catch {
+                // Cancelled or refused: stay, the person can try again.
+                busy = false
+                blocked = (error as? GetThrottled)?.errorDescription
             }
         }
     }

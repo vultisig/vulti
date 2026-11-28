@@ -188,10 +188,15 @@ class MainActivity : FragmentActivity(), Ui {
             decoyOnly = controller.decoyOnly,
             sharedIds = controller.sharedIds(),
             sharedOnly = controller.sharedOnly,
+            withMeOnly = controller.withMeOnly,
+            sharedSites = controller.sharedSites,
+            sharedSitesMissing = controller.sharedSitesMissing,
+            join = controller.join,
+            hasOwnVault = controller.hasOwnVault(),
             shareAll = controller.shareAll(),
             members = controller.members(),
             sharedDigest = controller.sharedDigest(),
-            sharedBy = if (v == null) controller.sharedBy() else null,
+            sharedBy = controller.sharedBy(),
             deviceId = controller.deviceId,
             devices = controller.devices(),
             keyStorage = keyStorageLabel,
@@ -307,8 +312,13 @@ class MainActivity : FragmentActivity(), Ui {
         override fun setQuery(q: String) { c.query = q; render() }
         override fun setSort(s: Sort) { c.sort = s; render() }
         override fun setKind(k: Kind) { c.kind = k; render() }
-        override fun setDecoyOnly(on: Boolean) { c.decoyOnly = on; if (on) c.sharedOnly = false; render() }
-        override fun setSharedOnly(on: Boolean) { c.sharedOnly = on; if (on) c.decoyOnly = false; render() }
+        override fun setDecoyOnly(on: Boolean) { c.decoyOnly = on; if (on) { c.sharedOnly = false; c.withMeOnly = false }; render() }
+        override fun setSharedOnly(on: Boolean) { c.sharedOnly = on; if (on) { c.decoyOnly = false; c.withMeOnly = false }; render() }
+        override fun setWithMeOnly(on: Boolean) {
+            c.withMeOnly = on
+            if (on) { c.decoyOnly = false; c.sharedOnly = false; if (c.sharedSites == null) c.loadSharedSites() }
+            render()
+        }
         override fun setShared(id: String, on: Boolean) = c.setShared(id, on)
         override fun setShareAll(on: Boolean) = c.setShareAll(on)
         override fun removeMember(id: String) = c.removeMember(id)

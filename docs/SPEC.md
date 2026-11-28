@@ -1047,9 +1047,24 @@ and merged like any entry field.
   chosen for registration and sign-in UX: the operating system learns which
   sites have a Vulti passkey. Passwords and codes stay unlisted.
 
-Not built yet: the iPhone/Mac provider, Android Credential Manager, the
-extension route, sharing passkeys (share packages leave them out), and
-importing passkeys from Credential Exchange.
+**iPhone and Mac** (`apple/AutoFill`, `apple/MacAutoFill`,
+`Shared/Core/PasskeyList.swift`, `QuickTier.createPasskey` / `passkeys`):
+`ProvidesPasskeys`. Registration shows "Save a passkey" (site, account),
+then one user check: the passkey goes into the quick store and the inbox,
+the system gets the answer and the new identity is listed at once. A site's
+excluded credentials are checked under the same check (refused with
+"matched excluded credential"). Sign-in, from a listed passkey or from the
+passkey list, is one check and one lookup; a sign-in that also takes
+passwords offers "Use a password instead". Never without interaction. After
+every rebuild from the unlocked main vault the system list is replaced
+with that vault's quick passkeys, and cleared when the device has no main
+vault. Password fill and Get never see a passkey (`find` and the FFI's
+`get` return logins only). In the vault a passkey entry shows its site and
+account, has no Edit (both are the site's) and is not shareable.
+
+Not built yet: Android Credential Manager, the extension route, sharing
+passkeys (share packages leave them out), and importing passkeys from
+Credential Exchange. Not yet tried against a real site on a device.
 
 ## 7. Data formats and storage
 

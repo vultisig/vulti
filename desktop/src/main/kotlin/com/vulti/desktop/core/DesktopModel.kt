@@ -227,7 +227,9 @@ class DesktopModel(
     fun start() {
         io.execute {
             try { vaults.ensureSlots() } catch (e: Exception) { warn("slots", e) }
-            val main = try { vaults.hasMain() } catch (e: Exception) { false }
+            // An earlier version kept what was shared in place of the account's own vault.
+            try { vaults.moveMembershipAside() } catch (e: Exception) { warn("member", e) }
+            val main = anyVault()
             val (storage, problem) = try {
                 platform.deviceKey.unavailableReason?.let { null to it } ?: (platform.deviceKey.protection.label to null)
             } catch (e: Exception) {
@@ -340,7 +342,7 @@ class DesktopModel(
             accountSharing = folder != null,
             accountLabel = accountLabel,
             sharedBy = if (v == null) membership?.from else null,
-            offers = if (v == null && membership == null && !hasMain) offers else emptyList(),
+            offers = if (v == null && membership == null) offers else emptyList(),
             devices = v?.let { devicesOf(it) } ?: emptyList(),
             genStyle = genStyle,
             decoyIds = decoyIds,
@@ -555,7 +557,7 @@ class DesktopModel(
                     warn("setup", e)
                     cancelRun = null
                     onMain {
-                        hasMain = try { vaults.hasMain() } catch (_: Exception) { hasMain }
+                        hasMain = anyVault(hasMain)
                         if (id == flow) {
                             if (e is CancelledException) home() else { stack.clear(); show(Screen.Result(false, failureLine(reason(e)))) }
                         }
@@ -756,7 +758,7 @@ class DesktopModel(
             val member = try { vaults.membership() } catch (_: Exception) { null }
             log.info("outcome: $outcome")
             onMain {
-                hasMain = try { vaults.hasMain() } catch (_: Exception) { hasMain }
+                hasMain = anyVault(hasMain)
                 membership = member
                 if (id != flow) {
                     // Cancelled or moved on meanwhile: nothing stays unlocked.
@@ -829,7 +831,7 @@ class DesktopModel(
         // A computer has one real vault, and it is the one Get, Add and the browser use.
         // Set before the first contents arrive, so the quick store is built from it.
         if (!session.isDecoy) try { if (!vaults.isMain(session.vaultBytes)) vaults.setMain(session.vaultBytes) } catch (e: Exception) { warn("main", e) }
-        hasMain = try { vaults.hasMain() } catch (_: Exception) { hasMain }
+        hasMain = anyVault(hasMain)
         // Every unlock, real or decoy, leaves the same trace in the files.
         io.execute { try { vaults.level() } catch (e: Exception) { warn("level", e) } }
         session.listeners.add(object : VaultSession.Listener {
@@ -1237,7 +1239,7 @@ class DesktopModel(
             try { if (vaults.membership() != null) fm.deliver() } catch (e: Exception) { warn("share deliver", e) }
         }
         val m = try { vaults.membership() } catch (e: Exception) { null }
-        val main = try { vaults.hasMain() } catch (e: Exception) { false }
+        val main = anyVault()
         val found = try { fm?.offers().orEmpty() } catch (e: Exception) { emptyList() }
         onMain {
             membership = m
@@ -1283,11 +1285,14 @@ class DesktopModel(
 
     /**
      * A scanned share code: the engine joins, and asks for the one approval
-     * when the package arrives (onShareApproval). A computer with a vault of
-     * its own is refused before anything starts.
+     * when the package arrives (onShareApproval). What is shared sits beside
+     * any vault of its own.
      */
+    /** The locked home offers Get with a vault of its own or one shared with it. */
+    private fun anyVault(fallback: Boolean = false): Boolean =
+        try { vaults.hasMain() || vaults.sharedVault() != null } catch (_: Exception) { fallback }
+
     private fun joinShare(qr: String, id: Int) {
-        if (try { vaults.hasOwnVault() } catch (e: Exception) { false }) { show(Screen.Result(false, OWN_VAULT)); return }
         show(Screen.Busy())
         runEngine(id, null) { e -> e.joinShare(qr) }
     }
@@ -1506,7 +1511,7 @@ class DesktopModel(
         show(Screen.Loading)
         io.execute {
             try { if (wipe) vaults.wipe(slot) else vaults.delete(slot, blobs, decoySlot) } catch (e: Exception) { warn("delete vault", e) }
-            val main = try { vaults.hasMain() } catch (_: Exception) { false }
+            val main = anyVault()
             onMain { hasMain = main; home() }
         }
     }
@@ -1576,7 +1581,8 @@ class DesktopModel(
         approve("Save $host", id) {
             try {
                 quick.saveLocked(host, username, password, if (edit) form?.totp else null, notes, if (edit) form?.username else null)
-                val m = try { vaults.membership() } catch (e: Exception) { null }
+                // With a vault of its own, Add goes there; otherwise to the owner.
+                val m = try { if (vaults.hasMain()) null else vaults.membership() } catch (e: Exception) { null }
                 val note = when {
                     m != null && m.owner != null -> {
                         try { fm?.deliver() } catch (e: Exception) { warn("share deliver", e) }

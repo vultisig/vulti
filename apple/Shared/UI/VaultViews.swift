@@ -28,6 +28,7 @@ struct VaultList: View {
         case .all: nil
         case .shared: model.sharedIds
         case .decoy: model.decoyIds
+        case .withMe: []
         }
         return model.contents.entries.filter { f.matches($0) && (ids?.contains($0.id) ?? true) }.count
     }
@@ -41,6 +42,32 @@ struct VaultList: View {
         case .decoy:
             let ids = model.decoyIds
             return all.filter { ids.contains($0.id) }
+        case .withMe: return []
+        }
+    }
+
+    /// The "with me" sites the search leaves.
+    private var sharedSites: [String] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return (model.sharedSites ?? []).filter { q.isEmpty || $0.contains(q) }
+    }
+
+    /// "with me": one row per site, nothing to open; who shared them and
+    /// Leave under them.
+    @ViewBuilder private var sharedWithMe: some View {
+        if let m = model.membership {
+            Section {
+                if model.sharedSitesMissing {
+                    Text("Scan \(m.from)'s code again to see them").foregroundStyle(.secondary)
+                } else if model.sharedSites != nil, sharedSites.isEmpty {
+                    Text(query.isEmpty ? "Nothing shared yet" : "None found").foregroundStyle(.secondary)
+                }
+                ForEach(sharedSites, id: \.self) { Text($0) }
+            } footer: {
+                LeaveSharing(model: model, from: m.from)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 8)
+            }
         }
     }
 
@@ -65,8 +92,9 @@ struct VaultList: View {
     }
 
     /// Share / Stop sharing, for a login. Disabled while every login is shared.
+    /// Not for a passkey: shared logins do not carry passkeys.
     @ViewBuilder private func shareButton(_ e: Entry) -> some View {
-        if e.file == nil {
+        if e.file == nil && e.passkey == nil {
             let on = model.isMarkedShared(e)
             Button(on ? "Stop sharing" : "Share") { model.setShared(e, !on) }
                 .disabled(model.sharedState.all)
@@ -85,10 +113,17 @@ struct VaultList: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            // On `shared` the (?) is about sharing.
-            HelpButton(topic: pill == .shared ? .sharing : .decoy).id(pill == .shared)
+            .fixedSize()
+            HelpButton(topic: pill == .shared ? .sharing : .decoy)
+                .id(pill == .shared)
+            // Someone else's logins: apart from this vault's, at the right end.
+            if model.membership != nil {
+                Spacer(minLength: 8)
+                WithMePill(on: pill == .withMe) { pill = pill == .withMe ? .all : .withMe }
+            }
         }
         .listRowSeparator(.hidden)
+        if pill == .withMe { sharedWithMe }
         if pill == .shared {
             // Where sharing is run from: the share code, and who gets it.
             Section {
@@ -125,6 +160,10 @@ struct VaultList: View {
                                 Text(e.username).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 8)
+                            if e.passkey != nil {
+                                Image(systemName: "person.badge.key.fill").foregroundStyle(.secondary)
+                                    .accessibilityLabel("Passkey")
+                            }
                             if model.sharedIds.contains(e.id) { DecoyLabel(text: "shared", spoken: "Shared", color: Palette.shared) }
                             if model.decoyIds.contains(e.id) { DecoyLabel() }
                         }
@@ -158,7 +197,7 @@ struct VaultList: View {
         NavigationStack(path: $path) {
             entryList
             .overlay {
-                if model.contents.entries.isEmpty {
+                if model.contents.entries.isEmpty && pill != .withMe {
                     VStack(spacing: 16) {
                         Text("Nothing here yet").foregroundStyle(.secondary)
                         addMenu { Image(systemName: "plus").font(.title.weight(.semibold)).padding(8) }
@@ -168,6 +207,8 @@ struct VaultList: View {
                 }
             }
             .searchable(text: $query)
+            .onChange(of: pill) { _, p in if p == .withMe && model.sharedSites == nil { model.loadSharedSites() } }
+            .onChange(of: model.membership) { _, m in if m == nil && pill == .withMe { pill = .all } }
             .navigationTitle("Vulti")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -265,8 +306,29 @@ struct DecoyLabel: View {
 }
 
 /// The list's filter pill.
+/// "with me": its own capsule at the right end of the pill row, gold when on.
+struct WithMePill: View {
+    let on: Bool
+    let tap: () -> Void
+    var body: some View {
+        Button(action: tap) {
+            Text("with me")
+                .font(.callout.weight(.medium))
+                .padding(.horizontal, 12).padding(.vertical, 5)
+                .foregroundStyle(on ? Palette.onPrimary : Palette.primary)
+                .background(Capsule().fill(on ? Palette.primary : Color.clear))
+                .overlay(Capsule().stroke(Palette.primary, lineWidth: 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .animation(.smooth(duration: 0.2), value: on)
+    }
+}
+
 enum ListPill: Hashable {
-    case all, shared, decoy
+    /// `withMe`: the sites someone shared with this device (names only).
+    case all, shared, decoy, withMe
 }
 
 private enum PickTarget {
@@ -283,7 +345,17 @@ struct EntryDetail: View {
 
     var body: some View {
         Form { Group {
-            if !(entry.username.isEmpty && entry.password.isEmpty) {
+            if let pk = entry.passkey {
+                Section {
+                    LabeledContent("Account", value: pk.userName.isEmpty ? "—" : pk.userName)
+                    LabeledContent("Site", value: pk.rpId)
+                } header: {
+                    Label("Passkey", systemImage: "person.badge.key.fill")
+                } footer: {
+                    Text("When \(pk.rpId) asks for a passkey, choose Vulti and confirm it is you. Works while locked, on each device that has synced it.")
+                }
+            }
+            if !(entry.username.isEmpty && entry.password.isEmpty) && !(entry.passkey != nil && entry.password.isEmpty) {
                 Section {
                     CopyRow(label: "Username", value: entry.username)
                     CopyRow(label: "Password", value: entry.password, secret: true)
@@ -295,10 +367,12 @@ struct EntryDetail: View {
             if !entry.notes.isEmpty {
                 Section("Notes") { Text(entry.notes).textSelection(.enabled) }
             }
-            Section {
-                Toggle("Shared", isOn: Binding(get: { model.isMarkedShared(entry) },
-                                               set: { model.setShared(entry, $0) }))
-                    .disabled(model.sharedState.all)
+            if entry.passkey == nil {
+                Section {
+                    Toggle("Shared", isOn: Binding(get: { model.isMarkedShared(entry) },
+                                                   set: { model.setShared(entry, $0) }))
+                        .disabled(model.sharedState.all)
+                }
             }
             Section {
                 Toggle("Show in decoy", isOn: Binding(get: { model.decoyIds.contains(entry.id) },
@@ -319,7 +393,10 @@ struct EntryDetail: View {
         .formStyle(.grouped)
         .navigationTitle(entry.host.isEmpty ? "—" : entry.host)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true }.vultiAction() }
+            // A passkey's site and account are the site's, not for editing.
+            if entry.passkey == nil {
+                ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true }.vultiAction() }
+            }
         }
         .sheet(isPresented: $editing) { EntryForm(model: model, editing: entry, draft: nil, locked: false).vultiTheme() }
         .confirmationDialog("Delete \(entry.host)?", isPresented: $confirmDelete, titleVisibility: .visible) {
