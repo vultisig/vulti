@@ -768,7 +768,7 @@ print("-- password import")
 do {
     let csv = "\u{FEFF}Title,URL,Username,Password,Notes,OTPAuth\r\n"
         + "Bank,https://www.Bank.example/login,alice,\"p,w\"\"1\",\"line one\nline two\",\r\n"
-        + "Mail,https://mail.example,bob,  spaced  ,,otpauth://totp/x?secret=ABC\r\n"
+        + "Mail,https://mail.example,bob,  spaced  ,,otpauth://totp/Mail:bob?secret=GEZDGNBVGY3TQOJQ\r\n"
         + "Wi-Fi at home,,,hunter2,,\r\n"
         + "Dup,https://mail.example/inbox,BOB,  spaced  ,,\r\n"
         + ",,,,,\r\n"
@@ -780,9 +780,14 @@ do {
     let plan = try PasswordImport.plan(Data(csv.utf8), existing: existing, now: 1000)
     check(plan.entries.map(\.host) == ["www.bank.example", "mail.example", ""] && plan.duplicates == 2 && plan.unusable == 1,
           "Apple Passwords export: 3 new, 2 duplicates, 1 empty (\(plan.entries.map(\.host)), \(plan.duplicates), \(plan.unusable))")
-    check(plan.entries[1].password == "  spaced  " && plan.entries[1].notes == "otpauth://totp/x?secret=ABC"
-          && plan.entries[2].notes == "Wi-Fi at home" && !plan.entries[2].quick && plan.entries[0].quick
-          && plan.entries.allSatisfy { $0.createdAt == 1000 }, "passwords keep spaces; OTP and title go to notes")
+    check(plan.entries[1].password == "  spaced  " && plan.entries[1].notes.isEmpty
+          && plan.entries[1].totp?.secret == "GEZDGNBVGY3TQOJQ" && plan.entries[1].totp?.account == "bob"
+          && plan.entries[2].notes == "Wi-Fi at home" && !plan.entries[2].quick && plan.entries[0].quick && plan.entries[0].totp == nil
+          && plan.entries.allSatisfy { $0.createdAt == 1000 }, "passwords keep spaces; OTP becomes the code; title goes to notes")
+    check(PasswordImport.oneTimeCode("otpauth://hotp/x?secret=GEZDGNBVGY3TQOJQ", title: "", username: "") == nil
+          && PasswordImport.oneTimeCode("gezd gnbv gy3t qojq", title: "Bank", username: "me")?.issuer == "Bank"
+          && PasswordImport.oneTimeCode("not a key!", title: "", username: "") == nil,
+          "import: an otpauth URI or a bare setup key becomes a code; HOTP and junk do not")
     let chrome = try PasswordImport.plan(Data("name,url,username,password,note\nGH,https://github.com/,me,pw,\n".utf8), existing: [])
     check(chrome.entries.map(\.host) == ["github.com"], "Chrome's column names work too")
     check((try? PasswordImport.plan(Data("a,b\n1,2\n".utf8), existing: [])) == nil, "a CSV without login columns is refused")
@@ -827,9 +832,10 @@ if #available(macOS 26.1, *) {
     check(plan.entries.map(\.host) == ["www.bank.example", ""] && plan.duplicates == 1 && plan.unsupported == 1,
           "exchange: a login, a note, one already in Vulti, one passkey-only item skipped (\(plan.entries.map(\.host)))")
     let bank = plan.entries[0]
-    check(bank.username == "alice" && bank.password == "s3cret"
-          && bank.notes == "pin is elsewhere\notpauth://totp/Bank:alice?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Bank&algorithm=SHA1&digits=6&period=30",
-          "exchange: password kept, note and one-time-code setup in notes (\(bank.notes))")
+    check(bank.username == "alice" && bank.password == "s3cret" && bank.notes == "pin is elsewhere"
+          && bank.totp?.secret == "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ" && bank.totp?.issuer == "Bank" && bank.totp?.account == "alice"
+          && OneTimeCode.now(bank.totp, at: Date(timeIntervalSince1970: 59)) == "287082",
+          "exchange: password and note kept, the one-time code becomes the login's code (\(bank.notes))")
     check(plan.entries[1].notes == "Door code\n4711" && !plan.entries[1].quick, "exchange: a note becomes a note")
     check(CredentialExchange.base32(Data("foobar".utf8)) == "MZXW6YTBOI", "base32 matches RFC 4648")
     let act = NSUserActivity(activityType: "ASCredentialExchangeActivity")
@@ -863,6 +869,29 @@ do {
     check(try await tier.find(site: "westpac")?.map(\.site) == ["westpac.com.au"], "a typed bare name finds the site")
     check(Sites.siteName("westpac.com.au") == "westpac" && Sites.siteName("10.0.0.1") == nil
           && Sites.siteName("[::1]") == nil, "site names, none for IP addresses")
+}
+
+// AutoFill of one-time codes: only logins with a code, a standalone code
+// counts as a quick site, and the filled code is the current RFC 6238 one.
+do {
+    let auth = CountingAuth()
+    let tier = QuickTier(url: tmp.appendingPathComponent("otp-quick.bin"), key: SoftwareQuickKey(), auth: auth)
+    let rfc = try totpFromSecret(secret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", issuer: "Westpac", account: "jp@example.com")
+    let entries = [
+        EntryList.new(site: "westpac.com.au", username: "jp", password: "wbc", totp: rfc),
+        EntryList.new(site: "westpac.com.au", username: "joint", password: "wbc2"),
+        EntryList.new(site: "github.com", username: "", password: "", totp: rfc),
+    ]
+    check(QuickTier.quickSites(entries) == 2, "a site with only a one-time code is a quick site")
+    try await tier.rebuild(entries: entries, session: SessionGrant(AuthGrant(context: nil)))
+    let wbc = try await tier.fill(site: "banking.westpac.com.au")?.withCodes
+    check(wbc?.exact.map(\.username) == ["jp"], "code fill: only the login with a code is offered")
+    let gh = try await tier.fill(site: "github.com")?.withCodes
+    check(gh?.exact.count == 1 && gh.map { FillLabel.title($0.exact[0], codes: true) } == "jp@example.com",
+          "code fill: a standalone code is found and named by its account")
+    let at59 = Date(timeIntervalSince1970: 59)
+    check(OneTimeCode.now(wbc?.exact.first?.totp, at: at59) == "287082", "the filled code is the RFC 6238 code (6 digits)")
+    check(OneTimeCode.now(nil) == nil, "no code for a login without one")
 }
 check(try phone.load("second")!.log.toBytes() == mac.load("second")!.log.toBytes(), "the second vault's log is saved in its own slot")
 do {

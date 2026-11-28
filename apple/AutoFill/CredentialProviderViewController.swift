@@ -12,12 +12,21 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     // MARK: Fill
 
     override func prepareCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier]) {
-        showFill(site: serviceIdentifiers.first.map { Sites.clean($0.identifier) } ?? "")
+        showFill(site: serviceIdentifiers.first.map { Sites.clean($0.identifier) } ?? "", codes: false)
+    }
+
+    /// A one-time-code field (iOS 18+): the same Get flow, but only logins
+    /// with a code are offered and the current code is what gets filled.
+    @available(iOS 18.0, *)
+    override func prepareOneTimeCodeCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier]) {
+        showFill(site: serviceIdentifiers.first.map { Sites.clean($0.identifier) } ?? "", codes: true)
     }
 
     @available(iOS 17.0, *)
     override func prepareInterfaceToProvideCredential(for credentialRequest: ASCredentialRequest) {
-        showFill(site: Sites.clean(credentialRequest.credentialIdentity.serviceIdentifier.identifier))
+        var codes = false
+        if #available(iOS 18.0, *) { codes = credentialRequest.type == .oneTimeCode }
+        showFill(site: Sites.clean(credentialRequest.credentialIdentity.serviceIdentifier.identifier), codes: codes)
     }
 
     /// Every fill needs a fresh user check, so never without interaction.
@@ -26,13 +35,21 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         extensionContext.cancelRequest(withError: ASExtensionError(.userInteractionRequired))
     }
 
-    private func showFill(site: String) {
-        let view = FillView(site: site, quick: env.quick, done: { [weak self] c in
+    private func showFill(site: String, codes: Bool) {
+        let view = FillView(site: site, quick: env.quick, codes: codes, done: { [weak self] c in
             guard let self else { return }
-            if let c {
-                self.extensionContext.completeRequest(withSelectedCredential: ASPasswordCredential(user: c.username, password: c.password))
-            } else {
+            guard let c else {
                 self.extensionContext.cancelRequest(withError: ASExtensionError(.userCanceled))
+                return
+            }
+            if codes {
+                guard #available(iOS 18.0, *), let code = OneTimeCode.now(c.totp) else {
+                    self.extensionContext.cancelRequest(withError: ASExtensionError(.credentialIdentityNotFound))
+                    return
+                }
+                self.extensionContext.completeOneTimeCodeRequest(using: ASOneTimeCodeCredential(code: code), completionHandler: nil)
+            } else {
+                self.extensionContext.completeRequest(withSelectedCredential: ASPasswordCredential(user: c.username, password: c.password))
             }
         })
         embed(view)
@@ -95,10 +112,12 @@ struct ExtensionEnvironment {
 /// system names is looked up exactly and filled at once if one login is
 /// saved for it; otherwise logins for similar sites (same name) are listed
 /// with their site and a warning. A typed search may be a bare name.
+/// `codes`: a one-time-code field; only logins with a code are offered.
 private struct FillView: View {
     @State var site: String
     let quick: QuickTier?
-    let done: (Credential?) -> Void
+    let codes: Bool
+    let done: (FoundLogin?) -> Void
     @State private var found: [FoundLogin]?
     /// The list shows other sites' logins (same name), not this site's.
     @State private var similar = false
@@ -123,13 +142,14 @@ private struct FillView: View {
                     Text("No vault on this phone").foregroundStyle(.secondary)
                 } else if let found {
                     if found.isEmpty {
-                        Text("None found. Try the site's name, e.g. westpac.").foregroundStyle(.secondary)
+                        Text(codes ? "No one-time code found. Try the site's name, e.g. westpac."
+                                   : "None found. Try the site's name, e.g. westpac.").foregroundStyle(.secondary)
                     } else {
                         Section {
                             ForEach(Array(found.enumerated()), id: \.offset) { _, c in
-                                Button { done(Credential(username: c.username, password: c.password, totp: nil)) } label: {
+                                Button { done(c) } label: {
                                     VStack(alignment: .leading) {
-                                        Text(c.username.isEmpty ? "—" : c.username)
+                                        Text(FillLabel.title(c, codes: codes))
                                         Text(c.site).font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
@@ -161,10 +181,11 @@ private struct FillView: View {
         let s = site
         Task {
             do {
-                let m = try await quick.fill(site: s)
+                let all = try await quick.fill(site: s)
+                let m = codes ? all?.withCodes : all
                 busy = false
                 if let m, m.exact.count == 1 {
-                    done(Credential(username: m.exact[0].username, password: m.exact[0].password, totp: nil))
+                    done(m.exact[0])
                 } else {
                     similar = m?.exact.isEmpty ?? false
                     found = (m?.exact.isEmpty ?? true) ? (m?.similar ?? []) : m?.exact
@@ -185,7 +206,7 @@ private struct FillView: View {
                 let r = try await quick.find(site: s) ?? []
                 busy = false
                 similar = false
-                found = r
+                found = codes ? r.filter { $0.totp != nil } : r
             } catch {
                 // Cancelled or failed: stay, the user can press Get again.
                 busy = false

@@ -140,6 +140,13 @@ enum PasswordImport {
         Set(entries.filter { $0.file == nil && !$0.deleted }.map { key($0.host, $0.username, $0.password) })
     }
 
+    /// An `otpauth://totp/` URI, or a bare base32 setup key (some exports
+    /// carry only the secret). nil for anything else, e.g. HOTP.
+    static func oneTimeCode(_ s: String, title: String, username: String) -> Totp? {
+        if s.lowercased().hasPrefix("otpauth://") { return try? parseOtpauth(uri: s) }
+        return try? totpFromSecret(secret: s, issuer: title, account: username)
+    }
+
     /// `entries` without those already in `existing`.
     static func notIn(_ existing: [Entry], _ entries: [Entry]) -> [Entry] {
         let have = keys(existing)
@@ -159,11 +166,20 @@ enum PasswordImport {
 
             var notes = row.notes.trimmingCharacters(in: .whitespacesAndNewlines)
             if site.isEmpty && !title.isEmpty { notes = notes.isEmpty ? title : "\(title)\n\(notes)" }
-            if !otp.isEmpty { notes = notes.isEmpty ? otp : "\(notes)\n\(otp)" }
+            // The first one-time-code setup that reads becomes the login's
+            // code; any other (a second code, or one that does not parse)
+            // is kept in the notes so nothing is lost.
+            var totp: Totp?
+            var leftover: [String] = []
+            for line in otp.split(whereSeparator: \.isNewline).map({ $0.trimmingCharacters(in: .whitespaces) })
+            where !line.isEmpty {
+                if totp == nil, let t = oneTimeCode(line, title: title, username: row.username) { totp = t } else { leftover.append(line) }
+            }
+            for line in leftover { notes = notes.isEmpty ? line : "\(notes)\n\(line)" }
 
-            guard !site.isEmpty || !row.password.isEmpty || !notes.isEmpty else { plan.unusable += 1; continue }
+            guard !site.isEmpty || !row.password.isEmpty || !notes.isEmpty || totp != nil else { plan.unusable += 1; continue }
             let entry = EntryList.new(site: site, username: row.username, password: row.password, notes: notes,
-                                      quick: !site.isEmpty, now: now)
+                                      quick: !site.isEmpty, totp: totp, now: now)
             guard seen.insert(key(entry.host, entry.username, entry.password)).inserted else {
                 plan.duplicates += 1
                 continue

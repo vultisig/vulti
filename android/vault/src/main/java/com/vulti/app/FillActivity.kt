@@ -46,11 +46,13 @@ class FillActivity : FragmentActivity() {
                 try { if (controller.quick.isDirty) controller.quick.rebuildIfApproved() } catch (_: Exception) {}
                 val found = try { controller.quick.lookup(site) } catch (e: Exception) { emptyList() }
                 runOnUiThread {
-                    if (found.isEmpty()) {
+                    // Only logins that fill something here: on a code-only form, those with a code.
+                    val datasets = found.mapNotNull { FormParser.dataset(packageName, form, it) }
+                    if (datasets.isEmpty()) {
                         noneFound()
                     } else {
                         val response = FillResponse.Builder()
-                        found.forEach { response.addDataset(FormParser.dataset(packageName, form, it)) }
+                        datasets.forEach { response.addDataset(it) }
                         setResult(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, response.build()))
                         finish()
                     }

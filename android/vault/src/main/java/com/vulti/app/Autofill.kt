@@ -31,6 +31,7 @@ import android.view.autofill.AutofillValue
 import android.widget.RemoteViews
 import com.vulti.engine.AutofillPolicy
 import uniffi.vulti_ffi.Credential
+import uniffi.vulti_ffi.totpCode
 import java.util.concurrent.atomic.AtomicInteger
 
 /** What a form looks like to Vulti. */
@@ -39,6 +40,8 @@ class FormInfo(
     val site: String?,
     val usernameIds: List<AutofillId>,
     val passwordIds: List<AutofillId>,
+    /** One-time-code fields (2FA step): filled with the current TOTP code. */
+    val otpIds: List<AutofillId> = emptyList(),
     /** Values typed into the form (for save). */
     val username: String,
     val password: String,
@@ -51,11 +54,13 @@ object FormParser {
         val text = ArrayList<AssistStructure.ViewNode>() // username candidates, in order
         val passwords = ArrayList<AssistStructure.ViewNode>()
         val explicitUser = ArrayList<AssistStructure.ViewNode>()
+        val otps = ArrayList<AssistStructure.ViewNode>()
 
         fun visit(n: AssistStructure.ViewNode) {
             n.webDomain?.let { domains.add(it); schemes.add(n.webScheme) }
             if (n.autofillId != null && n.autofillType == View.AUTOFILL_TYPE_TEXT && n.visibility == View.VISIBLE) {
                 when {
+                    isOtp(n) -> otps.add(n)
                     isPassword(n) -> passwords.add(n)
                     isUsername(n) -> explicitUser.add(n)
                     else -> text.add(n)
@@ -79,6 +84,7 @@ object FormParser {
             site = AutofillPolicy.site(pkg, domains, schemes),
             usernameIds = listOfNotNull(user?.autofillId),
             passwordIds = passwords.mapNotNull { it.autofillId },
+            otpIds = otps.mapNotNull { it.autofillId },
             username = user?.autofillValue?.takeIf { it.isText }?.textValue?.toString() ?: "",
             password = passwords.firstNotNullOfOrNull { n -> n.autofillValue?.takeIf { it.isText }?.textValue?.toString()?.takeIf { it.isNotEmpty() } } ?: "",
         )
@@ -93,6 +99,26 @@ object FormParser {
             }
         }
         return out
+    }
+
+    private val otpName = Regex("(^|[^a-z])(otp|totp|mfa|2fa|one.?time|onetime|verification.?code|security.?code|auth.?code|token.?code)")
+
+    /**
+     * A one-time-code field: the platform hints, autocomplete="one-time-code",
+     * or a name / id that says so. Checked before password: some sites mark
+     * the code field as a password field.
+     */
+    private fun isOtp(n: AssistStructure.ViewNode): Boolean {
+        // androidx HintConstants AUTOFILL_HINT_2FA_APP_OTP / _SMS_OTP
+        val strong = listOf("2faAppOTPCode", "smsOTPCode", "one-time-code", "otp")
+            .map { it.lowercase() }
+        if (hints(n).any { it in strong }) return true
+        val names = ArrayList<String>()
+        n.idEntry?.let { names.add(it.lowercase()) }
+        n.htmlInfo?.attributes?.forEach { a ->
+            if (a.first.equals("id", true) || a.first.equals("name", true)) names.add(a.second.lowercase())
+        }
+        return names.any { otpName.containsMatchIn(it) }
     }
 
     private fun isPassword(n: AssistStructure.ViewNode): Boolean {
@@ -116,12 +142,23 @@ object FormParser {
     fun presentation(packageName: String, text: String): RemoteViews =
         RemoteViews(packageName, android.R.layout.simple_list_item_1).apply { setTextViewText(android.R.id.text1, text) }
 
-    /** One dataset per login: username and password filled together. */
-    fun dataset(packageName: String, form: FormInfo, c: Credential): Dataset {
-        val rv = presentation(packageName, c.username.ifEmpty { "Vulti" })
+    /**
+     * One dataset per login: username, password and (on a code field) the
+     * current one-time code, computed now so it is as fresh as it can be.
+     * Null when the login has nothing for this form's fields.
+     */
+    fun dataset(packageName: String, form: FormInfo, c: Credential, nowSeconds: Long = System.currentTimeMillis() / 1000): Dataset? {
+        val code = c.totp?.let { t -> runCatching { totpCode(t, nowSeconds.toULong()).code }.getOrNull() }
         val values = ArrayList<Pair<AutofillId, String>>()
-        form.usernameIds.forEach { values.add(it to c.username) }
-        form.passwordIds.forEach { values.add(it to c.password) }
+        if (c.password.isNotEmpty()) {
+            form.usernameIds.forEach { values.add(it to c.username) }
+            form.passwordIds.forEach { values.add(it to c.password) }
+        }
+        if (code != null) form.otpIds.forEach { values.add(it to code) }
+        if (values.isEmpty()) return null
+        val onlyCode = values.all { (id, _) -> id in form.otpIds }
+        val label = c.username.ifEmpty { c.totp?.account?.ifEmpty { c.totp?.issuer } ?: "" }.ifEmpty { "Vulti" }
+        val rv = presentation(packageName, if (onlyCode) "One-time code: $label" else label)
         return if (Build.VERSION.SDK_INT >= 33) {
             val b = Dataset.Builder(Presentations.Builder().setMenuPresentation(rv).build())
             values.forEach { (id, v) -> b.setField(id, Field.Builder().setValue(AutofillValue.forText(v)).build()) }
@@ -143,19 +180,21 @@ class VultiAutofillService : AutofillService() {
         val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onSuccess(null)
         val form = FormParser.parse(structure)
         val controller = Controller.get(this)
-        if (form.site == null || form.passwordIds.isEmpty()) return callback.onSuccess(null)
+        if (form.site == null || (form.passwordIds.isEmpty() && form.otpIds.isEmpty())) return callback.onSuccess(null)
         // Fill uses the main vault. Without one there is nothing to offer; while a
         // vault is unlocked a new login can still be saved into it.
         if (!controller.hasMain()) {
-            return callback.onSuccess(if (controller.isUnlocked) FillResponse.Builder().setSaveInfo(saveInfo(form)).build() else null)
+            val save = saveInfo(form)
+            return callback.onSuccess(if (controller.isUnlocked && save != null) FillResponse.Builder().setSaveInfo(save).build() else null)
         }
 
         val auth = Intent(this, FillActivity::class.java)
         // Mutable: the framework adds EXTRA_ASSIST_STRUCTURE; FillActivity re-reads the site from it.
         val sender = PendingIntent.getActivity(this, requestCodes.getAndIncrement(), auth,
             PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender
-        val ids = (form.usernameIds + form.passwordIds).toTypedArray()
-        val rv = FormParser.presentation(packageName, "Vulti: Get ${form.site}")
+        val ids = (form.usernameIds + form.passwordIds + form.otpIds).toTypedArray()
+        val codeOnly = form.passwordIds.isEmpty()
+        val rv = FormParser.presentation(packageName, if (codeOnly) "Vulti: code for ${form.site}" else "Vulti: Get ${form.site}")
         val response = FillResponse.Builder()
         if (Build.VERSION.SDK_INT >= 33) {
             response.setAuthentication(ids, sender, Presentations.Builder().setMenuPresentation(rv).build())
@@ -163,11 +202,13 @@ class VultiAutofillService : AutofillService() {
             @Suppress("DEPRECATION")
             response.setAuthentication(ids, sender, rv)
         }
-        response.setSaveInfo(saveInfo(form))
+        saveInfo(form)?.let { response.setSaveInfo(it) }
         callback.onSuccess(response.build())
     }
 
-    private fun saveInfo(form: FormInfo): SaveInfo {
+    /** Null on a code-only form: there is no password to save. */
+    private fun saveInfo(form: FormInfo): SaveInfo? {
+        if (form.passwordIds.isEmpty()) return null
         val type = SaveInfo.SAVE_DATA_TYPE_PASSWORD or (if (form.usernameIds.isEmpty()) 0 else SaveInfo.SAVE_DATA_TYPE_USERNAME)
         return SaveInfo.Builder(type, form.passwordIds.toTypedArray())
             .apply { if (form.usernameIds.isNotEmpty()) setOptionalIds(form.usernameIds.toTypedArray()) }

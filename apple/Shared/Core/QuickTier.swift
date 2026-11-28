@@ -112,9 +112,11 @@ actor QuickTier {
         try save(s)
     }
 
-    /// Distinct registrable domains with a quick, live, non-empty login.
+    /// Distinct registrable domains with a quick, live login or one-time
+    /// code. Must match what the core's rebuild writes (a site with only a
+    /// code still takes a slot and a key operation).
     static func quickSites(_ entries: [Entry]) -> Int {
-        Set(entries.filter { $0.quick && !$0.deleted && !$0.password.isEmpty }
+        Set(entries.filter { $0.quick && !$0.deleted && (!$0.password.isEmpty || $0.totp != nil) }
             .compactMap { try? normalizeHost(host: $0.host) }).count
     }
 }
@@ -168,6 +170,35 @@ struct SiteError: Error, LocalizedError {
 struct FillMatches: Sendable {
     var exact: [FoundLogin]
     var similar: [FoundLogin]
+
+    /// Only the logins that carry a one-time code, for a code field.
+    var withCodes: FillMatches {
+        FillMatches(exact: exact.filter { $0.totp != nil }, similar: similar.filter { $0.totp != nil })
+    }
+}
+
+/// How AutoFill names a found login in its list.
+enum FillLabel {
+    /// The username; for a code field, a code without a username shows the
+    /// account or issuer from its QR instead.
+    static func title(_ c: FoundLogin, codes: Bool) -> String {
+        if !c.username.isEmpty { return c.username }
+        if codes, let t = c.totp {
+            if !t.account.isEmpty { return t.account }
+            if !t.issuer.isEmpty { return t.issuer }
+            return "One-time code"
+        }
+        return "—"
+    }
+}
+
+enum OneTimeCode {
+    /// The code to fill right now, or nil if the login has none. Computed
+    /// at fill time, never earlier, so it is as fresh as it can be.
+    static func now(_ totp: Totp?, at date: Date = Date()) -> String? {
+        guard let totp else { return nil }
+        return try? totpCode(totp: totp, unixSeconds: UInt64(max(0, date.timeIntervalSince1970))).code
+    }
 }
 
 enum Sites {
