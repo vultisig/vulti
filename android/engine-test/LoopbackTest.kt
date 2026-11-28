@@ -133,6 +133,7 @@ class MemoryStore : DeviceStore {
     override fun loadPackage() = pkg
     override fun savePackage(bytes: ByteArray?) { pkg = bytes }
     @Volatile var activity: ByteArray? = null
+    override val keepsActivity get() = true
     override fun loadActivity() = activity
     override fun saveActivity(bytes: ByteArray?) { activity = bytes }
     override fun legacyVault() = legacy?.vault

@@ -150,6 +150,8 @@ class FileStore(context: Context) : DeviceStore {
     @Synchronized
     override fun savePasskeys(bytes: ByteArray?) = put(passkeysFile, bytes)
 
+    override val keepsActivity: Boolean get() = true
+
     @Synchronized
     override fun loadActivity(): ByteArray? = activityFile.takeIf { it.isFile }?.readBytes()
 
