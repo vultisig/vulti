@@ -299,6 +299,11 @@ struct EntryForm: View {
     var body: some View {
         NavigationStack {
             Form { Group {
+                if lockedEdit {
+                    // A single device can only propose a new password.
+                    LabeledContent("Site", value: site)
+                    LabeledContent("Username", value: username)
+                } else {
                 TextField("Site", text: $site).plainEntry()
                     #if os(iOS)
                     .keyboardType(.URL)
@@ -307,6 +312,7 @@ struct EntryForm: View {
                     #if os(iOS)
                     .textContentType(.username)
                     #endif
+                }
                 HStack {
                     Group {
                         if reveal { TextField("Password", text: $password) } else { SecureField("Password", text: $password) }
@@ -321,8 +327,12 @@ struct EntryForm: View {
                     Toggle("Quick access", isOn: $quick)
                     Section("One-time code") { oneTimeCodeSection }
                 }
+                if lockedEdit {
+                    Section { EmptyView() } footer: { Text("Approve at next unlock.") }
+                }
             }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
             .formStyle(.grouped)
+            .navigationTitle(lockedEdit ? "Change password" : "")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { close(saved: false) }.vultiAction() }
                 ToolbarItem(placement: .confirmationAction) {
@@ -374,7 +384,11 @@ struct EntryForm: View {
         if username.trimmingCharacters(in: .whitespaces).isEmpty, !t.account.isEmpty { username = t.account }
     }
 
+    /// Locked Edit of a found login (not a new one).
+    private var lockedEdit: Bool { locked && draft?.editing == true }
+
     private var canSave: Bool {
+        if lockedEdit { return !password.isEmpty && password != draft?.password }
         let hasSite = !site.trimmingCharacters(in: .whitespaces).isEmpty
         return locked ? hasSite && !password.isEmpty : hasSite || !notes.isEmpty
     }
@@ -399,7 +413,7 @@ struct EntryForm: View {
         Task {
             let ok = await model.add(site: site, username: username, password: password,
                                      notes: locked ? "" : notes, quick: locked ? true : quick,
-                                     totp: locked ? nil : totp)
+                                     totp: locked ? (lockedEdit ? totp : nil) : totp, edit: lockedEdit)
             saving = false
             if ok { close(saved: true) }
         }

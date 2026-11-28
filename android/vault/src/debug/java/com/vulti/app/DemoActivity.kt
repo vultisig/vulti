@@ -129,6 +129,10 @@ class DemoActivity : ComponentActivity(), Detached {
             show(if (found.isEmpty()) Screen.Home(notFound = q) else Screen.Home(found = Found(q, found.map { FoundLogin(it.host, it.username, it.password) })))
         }
         override fun openAddLocked(site: String) { stack.clear(); stack.addLast(Screen.Home()); show(Screen.AddLocked(site)) }
+        override fun editLocked(login: FoundLogin) {
+            stack.clear(); stack.addLast(Screen.Home())
+            show(Screen.AddLocked(login.site, login.username, login.password, edit = true, totp = login.totp))
+        }
         override fun saveLocked(site: String, username: String, password: String, error: (String) -> Unit) {
             if (!site.contains('.')) return error("Not a site")
             stack.clear(); show(Screen.Home(note = "Saved. Joins the vault at next unlock."))

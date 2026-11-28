@@ -518,10 +518,18 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                         // Taps on a card stay on the card.
                         Card(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                            Text(c.site, Modifier.padding(start = Gutter, end = Gutter, top = 12.dp),
-                                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                             // A standalone code has no username/password; show only the code.
                             val standalone = c.username.isEmpty() && c.password.isEmpty() && c.totp != null
+                            Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(c.site, Modifier.weight(1f).padding(top = 8.dp),
+                                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                                if (!standalone) {
+                                    TextButton(onClick = { a.editLocked(c) }) {
+                                        Text("Change password", style = MaterialTheme.typography.titleSmall)
+                                    }
+                                }
+                            }
                             if (!standalone) {
                                 ValueRow("Username", c.username, secret = false, a)
                                 HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
@@ -550,6 +558,16 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                 UnlockButtons(s.note, onWifi, a)
             }
         }
+    }
+}
+
+/** A fixed value in a form: a small label over the value. */
+@Composable
+private fun FixedRow(label: String, value: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(2.dp))
+        Text(value.ifEmpty { "—" }, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
@@ -637,7 +655,9 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
     var totp by remember(key) { mutableStateOf(old?.totp ?: (key as? Screen.Edit)?.totp) }
     var addingCode by remember(key) { mutableStateOf(false) }
     var scanning by remember(key) { mutableStateOf(false) }
-    val canSave = site.isNotBlank() && (!locked || password.isNotEmpty())
+    // Locked Edit: a single device can only propose a new password.
+    val lockedEdit = locked && (key as? Screen.AddLocked)?.edit == true
+    val canSave = site.isNotBlank() && (!locked || password.isNotEmpty()) && (!lockedEdit || password != pass0)
     val save = {
         if (canSave) {
             error = null
@@ -648,7 +668,7 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (old != null) "Edit" else "Add") },
+                title = { Text(if (lockedEdit) "Change password" else if (old != null) "Edit" else "Add") },
                 navigationIcon = { IconButton(onClick = { a.back() }) { Icon(Icons.Close, contentDescription = "Cancel") } },
                 actions = {
                     TextButton(onClick = save, enabled = canSave, modifier = Modifier.padding(end = 4.dp)) {
@@ -664,6 +684,10 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val plain = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next)
+            if (lockedEdit) {
+                FixedRow("Site", site)
+                FixedRow("Username", username)
+            } else {
             OutlinedTextField(
                 value = site, onValueChange = { site = it; error = null },
                 label = { Text("Site") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -675,6 +699,7 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
                 label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = plain.copy(keyboardType = KeyboardType.Email),
             )
+            }
             OutlinedTextField(
                 value = password, onValueChange = { password = it },
                 label = { Text("Password") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -687,6 +712,8 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
                 },
                 keyboardOptions = plain.copy(keyboardType = KeyboardType.Password, imeAction = if (locked) ImeAction.Done else ImeAction.Next),
                 keyboardActions = KeyboardActions(onDone = { save() }),
+                isError = lockedEdit && error != null,
+                supportingText = if (lockedEdit) { { Text(error ?: "Approve at next unlock.") } } else null,
             )
             if (!locked) {
                 OutlinedTextField(

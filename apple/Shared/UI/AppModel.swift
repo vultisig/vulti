@@ -23,8 +23,11 @@ struct AddDraft: Identifiable, Equatable {
     var password = ""
     /// The browser is waiting for the answer.
     var fromBrowser = false
-    /// A one-time code from an otpauth:// setup link, for a new login.
+    /// A one-time code from an otpauth:// setup link, for a new login; for a
+    /// locked Edit, the login's own code, kept as it is.
     var totp: Totp?
+    /// Locked Edit of a found login: only the password can change.
+    var editing = false
 }
 
 /// An otpauth:// setup link, waiting for the person to pick the login it
@@ -557,7 +560,7 @@ final class AppModel: ObservableObject {
 
     /// Locked Add, or a normal save when unlocked. Returns true when saved.
     func add(site: String, username: String, password: String, notes: String = "", quick isQuick: Bool = true,
-             totp: Totp? = nil) async -> Bool {
+             totp: Totp? = nil, edit: Bool = false) async -> Bool {
         let entry = EntryList.new(site: site, username: username, password: password, notes: notes, quick: isQuick, totp: totp)
         if let device {
             do { try await device.save(entry); return true } catch {
@@ -568,7 +571,7 @@ final class AppModel: ObservableObject {
         guard let quick, hasMain else { return false }
         do {
             try await quick.lockedAdd(entry, main: store.main)
-            notice = "Saved. Joins the vault at next unlock."
+            notice = edit ? "Saved. Approve it at next unlock." : "Saved. Joins the vault at next unlock."
             return true
         } catch is AuthCancelled {
             return false
