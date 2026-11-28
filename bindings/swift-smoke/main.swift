@@ -112,6 +112,15 @@ do { _ = try opened4.shareFor(own: fresh[0]); check(false, "old epoch") } catch 
 do { _ = try sealEmergencyKey(share: emShares[3], passphrase: " Main  Vault one", vaultName: "main vault one"); check(false, "name") } catch {
     check(true, "the vault's name is refused as the passphrase")
 }
+let pictureKey = try EmergencyPicture.fromShare(share: emShares[3])
+let picture = pictureKey.render(size: 600)
+check(picture.count == 600 * 600 * 4, "the picture is RGBA")
+let fromPicture = try EmergencyKey.fromPicture(rgba: picture, width: 600, height: 600)
+check(try unlock(emShares[2], try fromPicture.shareFor(own: emShares[2])).openEntry(sealed: sealed) == entry,
+      "the picture, with no passphrase, and one device unlock")
+do { _ = try EmergencyKey.fromPicture(rgba: Data(repeating: 128, count: 300 * 300 * 4), width: 300, height: 300); check(false, "empty") } catch VultiError.Other {
+    check(true, "an image with no key in it is refused")
+}
 
 // --- quick tier through a platform key ---
 let key = SoftwareKey()

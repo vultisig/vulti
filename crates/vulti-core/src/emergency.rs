@@ -258,3 +258,61 @@ impl OpenedKey {
         Ok(KeyShare { id: EMERGENCY_ID, secret: self.secret, public: own.public.clone() })
     }
 }
+
+// ---------------------------------------------------------------- the picture
+
+/// The emergency key as a picture ([`crate::picture`]): the share's epoch
+/// and scalar, with no passphrase. The picture alone and any one device
+/// open the vault; its only protection is that nobody knows it is a key.
+pub struct PictureKey {
+    body: [u8; crate::picture::BODY],
+}
+
+impl Drop for PictureKey {
+    fn drop(&mut self) {
+        self.body.zeroize();
+    }
+}
+
+fn body_of(epoch: u32, secret: &Scalar) -> [u8; crate::picture::BODY] {
+    let mut body = [0u8; crate::picture::BODY];
+    body[..4].copy_from_slice(&epoch.to_be_bytes());
+    body[4..].copy_from_slice(&secret.to_repr());
+    body
+}
+
+impl PictureKey {
+    /// The picture form of `share`, which must be the emergency share.
+    pub fn from_share(share: &KeyShare) -> Result<Self> {
+        if share.id != EMERGENCY_ID {
+            return Err(Error::BadDeviceId);
+        }
+        Ok(PictureKey { body: body_of(share.public.epoch, &share.secret) })
+    }
+
+    /// What the decoy vault draws: a share of nothing, the same size.
+    pub fn decoy(epoch: u32, rng: &mut impl CryptoRngCore) -> Self {
+        let mut s = Scalar::random(&mut *rng);
+        let k = PictureKey { body: body_of(epoch, &s) };
+        s.zeroize();
+        k
+    }
+
+    /// A `size` x `size` RGBA picture of the key, its style, palette and
+    /// decoration picked from `seed`: every call with a new seed draws a
+    /// different picture of the same key.
+    pub fn render(&self, seed: u64, size: u32) -> Vec<u8> {
+        crate::picture::render(&self.body, seed, size)
+    }
+}
+
+/// The emergency key drawn in an RGBA image, if it holds one. Says nothing
+/// about which vault it belongs to, if any ([`OpenedKey::share_for`]).
+pub fn open_picture(rgba: &[u8], width: usize, height: usize) -> Option<OpenedKey> {
+    let mut body = crate::picture::read(rgba, width, height)?;
+    let epoch = u32::from_be_bytes(body[..4].try_into().expect("4 bytes"));
+    let repr: [u8; 32] = body[4..].try_into().expect("32 bytes");
+    body.zeroize();
+    let secret = Option::<Scalar>::from(Scalar::from_repr(repr.into()))?;
+    Some(OpenedKey { epoch, secret })
+}

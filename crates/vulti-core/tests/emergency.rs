@@ -187,3 +187,46 @@ fn the_decoy_key_looks_the_same_and_opens_nothing() {
     let k = open_emergency_key(&real, PASS).unwrap();
     assert_eq!(k.share_for(&old[0]).err(), Some(Error::EpochMismatch));
 }
+
+// ------------------------------------------------------------ the picture
+
+#[test]
+fn the_picture_and_one_device_open_the_vault_with_no_passphrase() {
+    use rand_core::RngCore;
+    use vulti_core::emergency::{open_picture, PictureKey};
+    let old = run_dkg();
+    let vault = VaultPublic::create(&old[0].public.group_public, &mut OsRng).unwrap();
+    let sealed = vault.seal_entry(&entry(), &mut OsRng).unwrap();
+    let (devices, key) = export(&old);
+    let picture = PictureKey::from_share(&key).unwrap();
+    let px = picture.render(OsRng.next_u64(), 900);
+    let opened = open_picture(&px, 900, 900).expect("the picture holds the key");
+    for d in &devices {
+        let k = opened.share_for(d).unwrap();
+        assert_eq!(opens(&vault, d, &k, &sealed).unwrap().password, "pw");
+    }
+    // Another picture of the same key ("Another") opens the same way.
+    let again = picture.render(OsRng.next_u64(), 900);
+    assert_ne!(px, again);
+    assert!(open_picture(&again, 900, 900).unwrap().share_for(&devices[1]).is_ok());
+    // Only the emergency share can be drawn.
+    assert_eq!(PictureKey::from_share(&devices[0]).err(), Some(Error::BadDeviceId));
+
+    // A second export revokes the first picture.
+    let (second, key2) = export(&devices);
+    for d in &second {
+        assert_eq!(opened.share_for(d).err(), Some(Error::EpochMismatch));
+    }
+    let px2 = PictureKey::from_share(&key2).unwrap().render(OsRng.next_u64(), 900);
+    let new = open_picture(&px2, 900, 900).unwrap();
+    assert!(opens(&vault, &second[2], &new.share_for(&second[2]).unwrap(), &sealed).is_ok());
+
+    // The decoy's picture reads as a key of the same kind and opens nothing.
+    let decoy = PictureKey::decoy(second[0].public.epoch, &mut OsRng).render(OsRng.next_u64(), 900);
+    let d = open_picture(&decoy, 900, 900).expect("reads like any picture");
+    for s in &second {
+        assert_eq!(d.share_for(s).err(), Some(Error::EpochMismatch));
+    }
+    // An image with no key in it: nothing.
+    assert!(open_picture(&vec![200u8; 900 * 900 * 4], 900, 900).is_none());
+}

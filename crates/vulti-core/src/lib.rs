@@ -32,6 +32,7 @@ pub mod health;
 pub mod item;
 pub mod pairing;
 pub mod passkey;
+pub mod picture;
 pub mod quick;
 pub mod seal;
 pub mod share;

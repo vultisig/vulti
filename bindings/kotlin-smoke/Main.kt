@@ -123,6 +123,11 @@ fun main() {
     check(unlock(emShares[1], opened4.shareFor(emShares[1])).openEntry(sealed) == entry, "the emergency key and one device unlock")
     check(throws<VultiException.Other> { EmergencyKey.open(emQr, "lantern 42 rivers") }, "a wrong passphrase is refused")
     check(throws<VultiException.StaleShare> { opened4.shareFor(fresh[0]) }, "the key does not belong to the shares from before the export")
+    val picture = EmergencyPicture.fromShare(emShares[3]).render(600u)
+    check(picture.size == 600 * 600 * 4, "the picture is RGBA")
+    val fromPicture = EmergencyKey.fromPicture(picture, 600u, 600u)
+    check(unlock(emShares[2], fromPicture.shareFor(emShares[2])).openEntry(sealed) == entry, "the picture, with no passphrase, and one device unlock")
+    check(throws<VultiException.Other> { EmergencyKey.fromPicture(ByteArray(300 * 300 * 4) { 128.toByte() }, 300u, 300u) }, "an image with no key in it is refused")
 
     // --- quick tier through a JCA key ---
     val key = SoftwareKey()

@@ -9,7 +9,7 @@
 //! The vault is fixed at 2-of-3 with device ids 1, 2 and 3.
 
 use p256::elliptic_curve::sec1::ToEncodedPoint;
-use rand_core::OsRng;
+use rand_core::{OsRng, RngCore};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
@@ -1024,6 +1024,39 @@ pub fn decoy_emergency_key(epoch: u32, passphrase: String, vault_name: String) -
     Ok(vulti_core::emergency::decoy_emergency_key(epoch, &passphrase, &mut OsRng)?)
 }
 
+/// The side, in pixels, of the emergency key's picture as the apps save it.
+#[uniffi::export]
+pub fn emergency_picture_size() -> u32 {
+    2048
+}
+
+/// The emergency key as a picture: no passphrase; the picture and any one
+/// device open the vault. Each `render` draws a new picture (style,
+/// palette, decoration) of the same key.
+#[derive(uniffi::Object)]
+pub struct EmergencyPicture(vulti_core::emergency::PictureKey);
+
+#[uniffi::export]
+impl EmergencyPicture {
+    /// The picture form of the emergency share (id 4).
+    #[uniffi::constructor]
+    pub fn from_share(share: &KeyShare) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self(vulti_core::emergency::PictureKey::from_share(&share.0)?)))
+    }
+
+    /// What Export emergency key draws in the decoy vault: a share of
+    /// nothing of the same size. `epoch` as for `decoy_emergency_key`.
+    #[uniffi::constructor]
+    pub fn decoy(epoch: u32) -> Arc<Self> {
+        Arc::new(Self(vulti_core::emergency::PictureKey::decoy(epoch, &mut OsRng)))
+    }
+
+    /// A new `size` x `size` RGBA picture (256 to 4096), opaque.
+    pub fn render(&self, size: u32) -> Vec<u8> {
+        self.0.render(OsRng.next_u64(), size.clamp(256, 4096))
+    }
+}
+
 /// Whether scanned text is an emergency key.
 #[uniffi::export]
 pub fn is_emergency_key(text: String) -> bool {
@@ -1045,6 +1078,20 @@ impl EmergencyKey {
             Err(vulti_core::Error::Decrypt) => Err(VultiError::Other { reason: "wrong passphrase".into() }),
             Err(e) => Err(e.into()),
         }
+    }
+
+    /// The key drawn in a picture (RGBA, `width` x `height`), with no
+    /// passphrase. `Other` ("no key in this picture") when none is found;
+    /// the message is the same for any image that holds no key.
+    #[uniffi::constructor]
+    pub fn from_picture(rgba: Vec<u8>, width: u32, height: u32) -> Result<Arc<Self>> {
+        let (w, h) = (width as usize, height as usize);
+        if rgba.len() != w * h * 4 {
+            return Err(VultiError::Malformed { reason: "RGBA size".into() });
+        }
+        vulti_core::emergency::open_picture(&rgba, w, h)
+            .map(|k| Arc::new(Self(k)))
+            .ok_or_else(|| VultiError::Other { reason: "no key in this picture".into() })
     }
 
     pub fn epoch(&self) -> u32 {
