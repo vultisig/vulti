@@ -223,8 +223,8 @@ sealed class FilePreview {
     class Text(val text: String) : FilePreview()
 }
 
-/** One line in Settings, Browsers: where the browser host is registered. */
-data class BrowserRow(val name: String, val installed: Boolean)
+/** One line in Settings, Browsers: where the browser host is registered. [note]: found but not registered, and why. */
+data class BrowserRow(val name: String, val installed: Boolean, val note: String? = null)
 
 /** The list's filter pill: `<vault name>` (everything), `shared` (what members get), `decoy`. */
 enum class Pill { ALL, SHARED, DECOY }

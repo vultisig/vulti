@@ -76,8 +76,12 @@ interface SecretStore {
     fun delete(name: String)
 }
 
-/** One browser the native-messaging host can be registered with. */
-data class BrowserTarget(val name: String, val installed: Boolean)
+/**
+ * One browser the native-messaging host can be registered with. [note] set:
+ * this browser was found but is not registered, and why (e.g. "Not
+ * supported" for a Snap or Flatpak Firefox).
+ */
+data class BrowserTarget(val name: String, val installed: Boolean, val note: String? = null)
 
 /** Who may write in the folder shared between OS accounts (docs/APP-PROTOCOL.md "Mac accounts: the shared folder"). */
 interface Accounts {
@@ -146,11 +150,18 @@ interface Platform {
     /**
      * Writes the native-messaging host registration `com.vulti.host` for
      * every supported browser that is installed (Chrome, Brave, Edge,
-     * Chromium), pointing at [relay] and allowing only [extensionId].
+     * Chromium, Firefox), pointing at [relay] and allowing only [extensionId]
+     * (Chromium browsers, `allowed_origins`) or [firefoxId] (Firefox,
+     * `allowed_extensions`).
      * Windows: a manifest file plus the HKCU registry key per browser.
-     * Linux: the manifest in each browser's NativeMessagingHosts folder.
+     * Linux: the manifest in each browser's NativeMessagingHosts folder
+     * (Firefox: ~/.mozilla/native-messaging-hosts).
      */
-    fun registerBrowserHost(relay: Path, extensionId: String): List<BrowserTarget>
+    fun registerBrowserHost(
+        relay: Path,
+        extensionId: String,
+        firefoxId: String = com.vulti.desktop.platform.common.NativeHost.FIREFOX_EXTENSION_ID,
+    ): List<BrowserTarget>
 
     /** Opens a URL or file with the system's default handler. */
     fun open(target: String)

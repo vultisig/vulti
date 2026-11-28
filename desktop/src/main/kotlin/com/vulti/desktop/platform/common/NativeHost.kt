@@ -12,18 +12,36 @@ object NativeHost {
     /** A Chrome extension id: 32 letters a-p. Anything else is refused (it goes into JSON and a file). */
     fun validExtensionId(id: String) = id.length == 32 && id.all { it in 'a'..'p' }
 
-    /** The manifest, keys sorted like the Mac's (`JSONSerialization` .sortedKeys). */
+    /**
+     * The Firefox build's id (browser_specific_settings.gecko.id, written by
+     * scripts/build-extension.sh; BrowserService.swift has the same).
+     * Firefox passes no origin: its manifest names allowed extension ids.
+     */
+    const val FIREFOX_EXTENSION_ID = "vulti@vulti.app"
+
+    /** A Firefox add-on id of the `name@domain` form (MDN browser_specific_settings), at most 80 characters. */
+    fun validFirefoxId(id: String) = id.length <= 80 && Regex("[a-zA-Z0-9._-]*@[a-zA-Z0-9._-]+").matches(id)
+
+    /** The Chromium manifest, keys sorted like the Mac's (`JSONSerialization` .sortedKeys). */
     fun manifest(relayPath: String, extensionId: String): String {
         require(validExtensionId(extensionId)) { "bad extension id" }
-        return buildString {
-            append("{\n")
-            append("  \"allowed_origins\" : [\n    ").append(jsonString("chrome-extension://$extensionId/")).append("\n  ],\n")
-            append("  \"description\" : \"Vulti\",\n")
-            append("  \"name\" : ").append(jsonString(NAME)).append(",\n")
-            append("  \"path\" : ").append(jsonString(relayPath)).append(",\n")
-            append("  \"type\" : \"stdio\"\n")
-            append("}\n")
-        }
+        return manifest(relayPath, "allowed_origins", "chrome-extension://$extensionId/")
+    }
+
+    /** Firefox's manifest: the same host, allowing only the add-on [firefoxId]. */
+    fun firefoxManifest(relayPath: String, firefoxId: String): String {
+        require(validFirefoxId(firefoxId)) { "bad Firefox extension id" }
+        return manifest(relayPath, "allowed_extensions", firefoxId)
+    }
+
+    private fun manifest(relayPath: String, allowKey: String, allowed: String) = buildString {
+        append("{\n")
+        append("  \"").append(allowKey).append("\" : [\n    ").append(jsonString(allowed)).append("\n  ],\n")
+        append("  \"description\" : \"Vulti\",\n")
+        append("  \"name\" : ").append(jsonString(NAME)).append(",\n")
+        append("  \"path\" : ").append(jsonString(relayPath)).append(",\n")
+        append("  \"type\" : \"stdio\"\n")
+        append("}\n")
     }
 
     fun jsonString(s: String): String = buildString {
@@ -51,6 +69,16 @@ object NativeHost {
         WindowsBrowser("Brave", "Software\\BraveSoftware\\Brave-Browser\\NativeMessagingHosts\\$NAME", "BraveSoftware\\Brave-Browser\\User Data"),
         WindowsBrowser("Chromium", "Software\\Chromium\\NativeMessagingHosts\\$NAME", "Chromium\\User Data"),
     )
+
+    /**
+     * Firefox reads HKCU\Software\Mozilla\NativeMessagingHosts\<name> (default
+     * value: the manifest path; MDN Native manifests). Its [WindowsBrowser.userData]
+     * is relative to %APPDATA% (roaming), where Firefox keeps its profiles.
+     */
+    val windowsFirefox = WindowsBrowser("Firefox", "Software\\Mozilla\\NativeMessagingHosts\\$NAME", "Mozilla\\Firefox")
+
+    /** Beside the Chromium manifest in %LOCALAPPDATA%\Vulti: Firefox needs its own (allowed_extensions). */
+    const val WINDOWS_FIREFOX_MANIFEST = "$NAME.firefox.json"
 
     // ---- Linux ----
 
@@ -86,6 +114,51 @@ object NativeHost {
         ).map { (n, id, d) -> LinuxLocation(n, home.resolve(".var/app/$id/config/$d"), id) }
         return native + flatpak
     }
+
+    /**
+     * Firefox on Linux. It reads per-user host manifests from
+     * ~/.mozilla/native-messaging-hosts only, also when it keeps its profiles
+     * in the XDG layout ($XDG_CONFIG_HOME/mozilla/firefox, Firefox 147+):
+     * Firefox's XREUserNativeManifests stays ~/.mozilla (nsXREDirProvider.cpp,
+     * TestXREAppDir.cpp).
+     * [profileDirs]: either existing means Firefox is installed (has run once).
+     *
+     * The manifest is written only where [legacyHome] (~/.mozilla) already
+     * exists. Firefox treats an existing ~/.mozilla as "legacy layout" and
+     * then looks for profiles in ~/.mozilla/firefox (LegacyHomeExists), so
+     * creating it for a Firefox that keeps its profiles in
+     * ~/.config/mozilla would make that Firefox start with a new, empty
+     * profile. That case is reported as not supported.
+     */
+    data class LinuxFirefox(val manifestDir: Path, val legacyHome: Path, val profileDirs: List<Path>)
+
+    fun linuxFirefox(home: Path, configHome: Path) = LinuxFirefox(
+        manifestDir = home.resolve(".mozilla/native-messaging-hosts"),
+        legacyHome = home.resolve(".mozilla"),
+        profileDirs = listOf(home.resolve(".mozilla/firefox"), configHome.resolve("mozilla/firefox")),
+    )
+
+    /** Whether to write Firefox's manifest, and the row's note, from what exists. */
+    fun linuxFirefoxRow(installed: Boolean, legacyHomeExists: Boolean): Pair<Boolean, String?> = when {
+        !installed -> false to null
+        legacyHomeExists -> true to null
+        else -> false to NOT_SUPPORTED
+    }
+
+    /**
+     * Sandboxed Firefox packages, detected but not registered: a Snap or
+     * Flatpak Firefox cannot start a host program itself, and reaches one only
+     * through the WebExtensions portal or xdg-native-messaging-proxy, which
+     * depend on the distribution and are untested here. Listed as "Not
+     * supported" so Settings says so instead of looking registered. Name to
+     * the folder that exists once that package has run.
+     */
+    fun linuxSandboxedFirefox(home: Path): List<Pair<String, Path>> = listOf(
+        "Firefox (Snap)" to home.resolve("snap/firefox"),
+        "Firefox (Flatpak)" to home.resolve(".var/app/org.mozilla.firefox"),
+    )
+
+    const val NOT_SUPPORTED = "Not supported"
 
     /** The wrapper a Flatpak browser starts; [relay] is the host path of vulti-relay. */
     fun flatpakWrapper(relay: String): String =

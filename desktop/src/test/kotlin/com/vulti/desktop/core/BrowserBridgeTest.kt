@@ -6,6 +6,7 @@ package com.vulti.desktop.core
 
 import com.vulti.engine.Json
 import com.vulti.engine.JsonObject
+import com.vulti.desktop.platform.common.NativeHost
 import uniffi.vulti_ffi.Credential
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -104,12 +105,26 @@ class BrowserBridgeTest {
     }
 
     /** The real relay: Chrome's side on its stdin and stdout, the app's socket on the other. */
-    @Test fun throughTheRealRelay() {
+    @Test fun throughTheRealRelay() = throughRelay("chrome-extension://${DesktopModel.EXTENSION_ID}/")
+
+    /** Chrome on Windows adds the calling window's handle. */
+    @Test fun throughTheRealRelayAsChromeOnWindows() = throughRelay("chrome-extension://${DesktopModel.EXTENSION_ID}/", "--parent-window=0")
+
+    /**
+     * Firefox starts the host with the manifest's path and the add-on id
+     * (MDN Native messaging) instead of an origin. The relay ignores both:
+     * which extension may start it is the browser's check, from the manifest
+     * (allowed_origins / allowed_extensions, NativeHostTest).
+     */
+    @Test fun throughTheRealRelayAsFirefox() =
+        throughRelay("/home/ann/.mozilla/native-messaging-hosts/com.vulti.host.json", NativeHost.FIREFOX_EXTENSION_ID)
+
+    private fun throughRelay(vararg args: String) {
         val relay = System.getProperty("vulti.relay")?.let { Path.of(it) }?.takeIf { Files.isExecutable(it) } ?: return
         val path = socketPath()
         val f = Fake()
         BrowserBridge(path, PeerCheck(uid, null), f).also { closers += it }.start()
-        val p = ProcessBuilder(relay.toString(), "chrome-extension://${DesktopModel.EXTENSION_ID}/")
+        val p = ProcessBuilder(listOf(relay.toString()) + args)
             .apply { environment()["VULTI_BROWSER_SOCKET"] = path.toString() }
             .redirectError(ProcessBuilder.Redirect.DISCARD).start()
         closers += AutoCloseable { p.destroyForcibly() }

@@ -1,6 +1,9 @@
 #!/bin/sh
-# Vulti package post-install (Debian postinst; also usable as the RPM %post
-# body). Idempotent. Run as root by the package manager.
+# Vulti package post-install: the .deb's postinst and the .rpm's %post
+# (repack.sh appends it to jpackage's own, run in its own /bin/sh). Run as
+# root by the package manager, on install and on upgrade, with its arguments
+# (Debian: configure <old version>; RPM: 1 on install, 2 on upgrade), which
+# it ignores: it is idempotent.
 #
 # It expects the files of desktop/packaging/linux inside the app image, at
 # $APP/lib/app/packaging/ (the build copies them there through the Compose

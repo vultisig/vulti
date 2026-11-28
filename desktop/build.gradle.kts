@@ -82,6 +82,8 @@ compose.desktop {
             appResourcesRootDir.set(appResourcesDir)
             modules("jdk.unsupported", "java.naming")
             windows {
+                // The launcher, installer and Start-menu icon: 16 to 256 (packaging/windows/make-ico.sh).
+                iconFile.set(project.file("packaging/windows/vulti.ico"))
                 menuGroup = "Vulti"
                 // %LOCALAPPDATA%\Programs\Vulti: apart from the data folder %LOCALAPPDATA%\Vulti,
                 // which an uninstall or upgrade must never touch.
@@ -91,6 +93,9 @@ compose.desktop {
                 upgradeUuid = "6f3b1d2e-5a41-4c8e-9b77-2f0e8d1c4a90"
             }
             linux {
+                // jpackage's own copy (/opt/vulti/lib/Vulti.png); the menu uses the
+                // one postinst installs in /usr/share/icons.
+                iconFile.set(project.file("packaging/linux/vulti.png"))
                 appCategory = "Utility"
                 // /opt/vulti, where packaging/linux/postinst looks for its files.
                 packageName = "vulti"
@@ -110,28 +115,20 @@ val assembleAppResources by tasks.registering(Sync::class) {
 }
 tasks.matching { it.name.startsWith("prepareAppResources") }.configureEach { dependsOn(assembleAppResources) }
 
-// The Debian package runs packaging/linux/postinst and postrm. Compose does
-// not expose jpackage's resource folder, so the built .deb is opened and
-// each script appended to jpackage's own maintainer script of that name.
-val linuxScripts = layout.projectDirectory.dir("packaging/linux")
-tasks.matching { it.name == "packageDeb" || it.name == "packageReleaseDeb" }.configureEach {
-    doLast {
-        fun sh(vararg cmd: String) {
-            val p = ProcessBuilder(*cmd).inheritIO().start()
-            check(p.waitFor() == 0) { "${cmd.first()} failed" }
-        }
-        outputs.files.asFileTree.matching { include("**/*.deb") }.forEach { deb ->
-            val work = temporaryDir.resolve("deb")
-            work.deleteRecursively()
-            sh("dpkg-deb", "-R", deb.path, work.path)
-            for (name in listOf("postinst", "postrm")) {
-                val target = work.resolve("DEBIAN/$name")
-                val theirs = if (target.exists()) target.readText().trimEnd().removeSuffix("exit 0").trimEnd() + "\n\n" else "#!/bin/sh\n"
-                val ours = linuxScripts.file(name).asFile.readText().lines().dropWhile { it.startsWith("#!") }.joinToString("\n")
-                target.writeText(theirs + "# --- Vulti (desktop/packaging/linux/$name)\n(\n" + ours + "\n) || exit 1\n")
-                target.setExecutable(true, false)
+// The .deb and the .rpm run packaging/linux/postinst and postrm. Compose does
+// not expose jpackage's resource folder, so packaging/linux/repack.sh opens
+// each built package and adds them: to jpackage's maintainer scripts in the
+// .deb, and to %post / %postun in the .rpm (rebuilt with rpmbuild and checked
+// against the original). Needs dpkg-deb, and rpm, rpmbuild, rpm2cpio, cpio.
+val repackScript = layout.projectDirectory.file("packaging/linux/repack.sh")
+for ((kind, tasksNamed) in listOf("deb" to listOf("packageDeb", "packageReleaseDeb"), "rpm" to listOf("packageRpm", "packageReleaseRpm"))) {
+    tasks.matching { it.name in tasksNamed }.configureEach {
+        inputs.files(layout.projectDirectory.dir("packaging/linux").asFileTree.matching { include("postinst", "postrm", "repack.sh") })
+        doLast {
+            outputs.files.asFileTree.matching { include("**/*.$kind") }.forEach { pkg ->
+                val p = ProcessBuilder("sh", repackScript.asFile.path, kind, pkg.path, temporaryDir.resolve(kind).path).inheritIO().start()
+                check(p.waitFor() == 0) { "packaging/linux/repack.sh $kind ${pkg.name} failed" }
             }
-            sh("dpkg-deb", "--root-owner-group", "-b", work.path, deb.path)
         }
     }
 }

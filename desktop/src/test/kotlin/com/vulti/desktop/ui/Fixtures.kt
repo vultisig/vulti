@@ -88,7 +88,7 @@ object Fixtures {
                 DeviceRow(3, "Other Example Phone", null, false),
             ),
             held = setOf("blob1"), autoLockMinutes = 5, vaultName = "example", deviceId = 1, keyStorage = "TPM",
-            browsers = listOf(BrowserRow("Chrome", true), BrowserRow("Edge", true), BrowserRow("Brave", false), BrowserRow("Chromium", false)),
+            browsers = listOf(BrowserRow("Chrome", true), BrowserRow("Edge", true), BrowserRow("Brave", false), BrowserRow("Chromium", false), BrowserRow("Firefox", true)),
         )
     }
 

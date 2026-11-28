@@ -31,6 +31,55 @@ class NativeHostTest {
         assertTrue(NativeHost.validExtensionId(id))
     }
 
+    @Test fun firefoxManifestAllowsOnlyOurAddOn() {
+        val path = "C:\\Users\\Ann\\AppData\\Local\\Vulti\\vulti-relay.exe"
+        val m = Json.parseObject(NativeHost.firefoxManifest(path, NativeHost.FIREFOX_EXTENSION_ID))
+        assertEquals("com.vulti.host", m["name"])
+        assertEquals("stdio", m["type"])
+        assertEquals(path, m["path"])
+        assertEquals(listOf("vulti@vulti.app"), m["allowed_extensions"])
+        // Firefox's manifest schema has no allowed_origins; the Chromium one has no allowed_extensions.
+        assertEquals(setOf("allowed_extensions", "description", "name", "path", "type"), m.keys)
+        assertFalse("allowed_extensions" in Json.parseObject(NativeHost.manifest(path, id)).keys)
+    }
+
+    @Test fun refusesABadFirefoxId() {
+        assertTrue(NativeHost.validFirefoxId("vulti@vulti.app"))
+        assertFalse(NativeHost.validFirefoxId("vulti"))
+        assertFalse(NativeHost.validFirefoxId("vulti@"))
+        assertFalse(NativeHost.validFirefoxId("a\"b@c.d"))
+        assertFalse(NativeHost.validFirefoxId("a@b c"))
+        assertFalse(NativeHost.validFirefoxId("a".repeat(76) + "@b.cd"))
+        // A Chrome origin is not a Firefox id, and the other way round.
+        assertFalse(NativeHost.validFirefoxId("chrome-extension://$id/"))
+        assertFalse(NativeHost.validExtensionId("vulti@vulti.app"))
+        assertFailsWith<IllegalArgumentException> { NativeHost.firefoxManifest("/x", id) }
+        assertFailsWith<IllegalArgumentException> { NativeHost.manifest("/x", "vulti@vulti.app") }
+    }
+
+    @Test fun firefoxWindowsKeyAndLinuxFolders() {
+        assertEquals("Software\\Mozilla\\NativeMessagingHosts\\com.vulti.host", NativeHost.windowsFirefox.registryKey)
+        assertEquals("Mozilla\\Firefox", NativeHost.windowsFirefox.userData)
+        assertEquals("com.vulti.host.firefox.json", NativeHost.WINDOWS_FIREFOX_MANIFEST)
+        val home = Paths.get("/home/ann")
+        val ff = NativeHost.linuxFirefox(home, Paths.get("/home/ann/xdg"))
+        // Always ~/.mozilla, also with XDG_CONFIG_HOME set (Firefox forces the legacy path for host manifests).
+        assertEquals(Paths.get("/home/ann/.mozilla/native-messaging-hosts"), ff.manifestDir)
+        assertEquals(Paths.get("/home/ann/.mozilla"), ff.legacyHome)
+        assertEquals(listOf(Paths.get("/home/ann/.mozilla/firefox"), Paths.get("/home/ann/xdg/mozilla/firefox")), ff.profileDirs)
+        val sandboxed = NativeHost.linuxSandboxedFirefox(home).toMap()
+        assertEquals(Paths.get("/home/ann/snap/firefox"), sandboxed["Firefox (Snap)"])
+        assertEquals(Paths.get("/home/ann/.var/app/org.mozilla.firefox"), sandboxed["Firefox (Flatpak)"])
+    }
+
+    @Test fun linuxFirefoxRegistersOnlyWithoutMovingItsProfile() {
+        assertEquals(false to null, NativeHost.linuxFirefoxRow(installed = false, legacyHomeExists = false))
+        assertEquals(false to null, NativeHost.linuxFirefoxRow(installed = false, legacyHomeExists = true))
+        assertEquals(true to null, NativeHost.linuxFirefoxRow(installed = true, legacyHomeExists = true))
+        // XDG-only Firefox: creating ~/.mozilla would switch it to a new profile.
+        assertEquals(false to NativeHost.NOT_SUPPORTED, NativeHost.linuxFirefoxRow(installed = true, legacyHomeExists = false))
+    }
+
     @Test fun windowsRegistryKeys() {
         val keys = NativeHost.windowsBrowsers.associate { it.name to it.registryKey }
         assertEquals("Software\\Google\\Chrome\\NativeMessagingHosts\\com.vulti.host", keys["Chrome"])

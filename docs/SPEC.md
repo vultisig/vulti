@@ -1163,10 +1163,12 @@ Written from memory, not checked. **[unverified: needs verification]**
 | Chrome on Android | No extensions | Android autofill service in the Android app |
 | Chrome, Edge, Brave, Chromium on Windows | Yes | This extension + native messaging to the desktop app (8.6) |
 | Chrome, Brave, Chromium, Edge on Linux | Yes | Same; Flatpak browsers only after a `flatpak override` the user runs (8.6) |
-| Firefox (any desktop) | Not as written: the extension uses `chrome.*` and a Chrome extension id | Not built |
+| Firefox 128+ on macOS, Windows, Linux | Yes | The same extension, built for Firefox by `scripts/build-extension.sh` (`background.scripts`, add-on id `vulti@vulti.app`), with its own host manifest (`allowed_extensions`): macOS `~/Library/Application Support/Mozilla/NativeMessagingHosts`, Windows `HKCU\Software\Mozilla\NativeMessagingHosts\com.vulti.host`, Linux `~/.mozilla/native-messaging-hosts`, written only when `~/.mozilla` already exists. Snap and Flatpak Firefox: not supported (8.6) |
 
 What is built: the Chrome-on-macOS route (8.4), the Chromium-family routes on
-Windows and Linux (8.6, compiled and tested on macOS only), the iOS AutoFill
+Windows and Linux (8.6, compiled and tested on macOS only), the Firefox route
+on all three (not yet run in a real Firefox; the browser checks the add-on
+id, the relay ignores its arguments, as with Chrome's origin), the iOS AutoFill
 credential provider and the Android autofill service. The two Safari rows are not
 built: there is no Safari web extension target. Whether `background.js` runs
 unchanged in Safari (it uses the `chrome.*` namespace,
@@ -1205,8 +1207,9 @@ unchanged.
 | Key window | Enforced in code: one successful check allows exactly one 15 s window, opened at once; outside it `ecdh` fails; a session lock closes it. | Same. |
 | Small secrets | DPAPI files (current user). | Secret Service, else 0600 files. |
 | Lock | Screen lock, console disconnect, logoff (WTS notifications) and sleep. | logind `Lock`, `PrepareForSleep`, the session going inactive, and the screensaver's `ActiveChanged`. |
-| Browser host | `com.vulti.host` manifest in `%LOCALAPPDATA%\Vulti`, registered under HKCU for Chrome, Edge, Brave and Chromium. The relay reaches the app over AF_UNIX at `%LOCALAPPDATA%\Vulti\browser.sock`. | Manifests in each installed browser's `NativeMessagingHosts` folder. The relay reaches the app at `$XDG_RUNTIME_DIR/vulti/browser.sock`; the app accepts only a peer with the same uid that is the bundled relay (`SO_PEERCRED`, `/proc/<pid>/exe`). |
+| Browser host | `com.vulti.host` manifest in `%LOCALAPPDATA%\Vulti`, registered under HKCU for Chrome, Edge, Brave and Chromium, and for Firefox under `HKCU\Software\Mozilla` (its own manifest, `allowed_extensions`). The relay reaches the app over AF_UNIX at `%LOCALAPPDATA%\Vulti\browser.sock`. | Manifests in each installed browser's `NativeMessagingHosts` folder. The relay reaches the app at `$XDG_RUNTIME_DIR/vulti/browser.sock`; the app accepts only a peer with the same uid that is the bundled relay (`SO_PEERCRED`, `/proc/<pid>/exe`). |
 | Accounts on this computer | `C:\Users\Public\Vulti`. Accounts may list and create; only in `inbox/<mark>/` and `shares/<uid>/` may the folder's creator delete others' files. Owners are compared by SID within this computer's prefix. | `/var/lib/vulti/shared` (made 1777 by the package), folders 0777, files 0644, owners by uid, as on the Mac. |
+| Camera (Scan) | Media Foundation source reader on the first video-capture device, RGB32 through the reader's video processing; none when the camera privacy setting blocks desktop apps. | V4L2 mmap streaming on the first capture device giving YUYV or MJPEG, about 640x480; needs access to `/dev/video*`. Without a camera, Scan takes a picture or the clipboard. |
 | Data | `%LOCALAPPDATA%\Vulti` (the app installs to `%LOCALAPPDATA%\Programs\Vulti`). | `$XDG_DATA_HOME/vulti`, 0700. |
 
 What this means for 10.1: on these systems the user check and the key
@@ -1302,14 +1305,10 @@ independently audited.
 - Sync between locked devices. Records move only over the link that follows
   an unlock (6.5).
 - A Safari web extension, on macOS or iOS (8.5).
-- Registration of the native-messaging host for browsers other than Chrome
-  and Brave on macOS, and Chrome, Edge, Brave and Chromium on Windows and
-  Linux. No Firefox route anywhere (8.5).
-- On Windows and Linux: a run on a real machine (8.6); camera scanning (a
-  desktop joins a share by a picture or the clipboard, or through the shared
-  folder); the RPM's post-install script (the polkit policy, the shared
-  folder and the menu entry need setting up by hand on RPM systems; the
-  .deb runs it).
+- Registration of the native-messaging host for browsers other than Chrome,
+  Brave and Firefox on macOS, and Chrome, Edge, Brave, Chromium and Firefox
+  on Windows and Linux; Snap and Flatpak Firefox (8.5).
+- On Windows and Linux: a run on a real machine (8.6).
 - Fill and save for native Android apps (8.5).
 - Showing the pairing code or the roster fingerprint (issue 19).
 - Files in the quick tier, and adding a file while locked (6.10).
@@ -1352,12 +1351,13 @@ independently audited.
   a demo activity that shows every screen from made-up data. Whether the
   `:vault` app has completed a real three-device setup is not recorded in the
   repository. **[unverified]**
-- **Windows and Linux app.** `cd desktop && gradle test` (86 tests) runs on
+- **Windows and Linux app.** `cd desktop && gradle test` (121 tests) runs on
   macOS with software keys: the real desktop core against two in-process
   Android engine phones (setup, unlock, sync with files, inbox, Get and its
   rate limit, decoy, rename, Add device in every role, import, sharing with a
   phone and with another account, auto-lock), the browser bridge over a real
-  Unix socket with the real relay, the OS-independent parts of the Windows
+  Unix socket with the real relay (Chrome and Firefox arguments), the camera
+  pixel formats and native layouts, the OS-independent parts of the Windows
   and Linux layers, UI flows, and every screen rendered light and dark. The
   core and relay cross-build for Windows x64 and Linux x64/arm64
   (`scripts/build-desktop.sh`). No Windows or Linux native code has run on

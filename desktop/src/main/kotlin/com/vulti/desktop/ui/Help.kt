@@ -91,7 +91,7 @@ val Help.panels: List<HelpPanel>
             HelpPanel("Add saves now. It joins the vault at the next unlock.", Sketch::addLocked),
         )
         Help.BROWSERS -> listOf(
-            HelpPanel("Add the Vulti extension in Chrome, Edge or Brave. Its button sits in the toolbar.", Sketch::chromeAdd),
+            HelpPanel("Add the Vulti extension in Chrome, Edge, Brave or Firefox. Its button sits in the toolbar.", Sketch::chromeAdd),
             HelpPanel("On a login page, click it or press Ctrl+Shift+L, then ${Bio.name}. That site only.", Sketch::chromeFill),
             HelpPanel("After you sign in, it offers to save the login to Vulti.", Sketch::chromeSave),
         )

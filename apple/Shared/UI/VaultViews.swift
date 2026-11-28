@@ -738,7 +738,7 @@ struct SettingsView: View {
                     if model.isMac {
                         HStack {
                             Label {
-                                SettingText(title: "Chrome and Brave",
+                                SettingText(title: "Chrome, Brave and Firefox",
                                             detail: "Add the Vulti extension. Each fill asks for \(Bio.name).")
                             } icon: { Image(systemName: "puzzlepiece.extension") }
                             Spacer()
