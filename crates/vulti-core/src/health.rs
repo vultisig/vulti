@@ -356,7 +356,9 @@ pub fn analyze(entries: &[Entry], now: u64, ranges: &HashMap<String, String>) ->
             reused: if n > 1 { n } else { 0 },
             weak,
             no_totp: e.totp.is_none(),
-            old: now.saturating_sub(e.updated_at) > OLD_AFTER_SECS,
+            // When the password itself last changed: the history says so
+            // once it has changed (6.15); before that, the last edit.
+            old: now.saturating_sub(e.password_history.first().map_or(e.updated_at, |p| p.replaced_at)) > OLD_AFTER_SECS,
             breaches,
         };
         if !h.flagged() {
@@ -482,6 +484,12 @@ mod tests {
         assert_eq!(b.reused, 2);
         assert!(b.old && b.no_totp && b.weak.is_none());
         assert!(r.logins[2].weak.is_some());
+        // A notes edit today does not make an old password new: the history
+        // says when the password last changed.
+        let mut edited = login("h", "h.example", "Tr0ub4dor&3-horse-staple", NOW);
+        edited.password_history =
+            vec![crate::vault::PastPassword { password: "before".into(), replaced_at: NOW - 2 * OLD_AFTER_SECS }];
+        assert!(analyze(&[edited], NOW, &HashMap::new()).logins[0].old);
         // A year to the day is not old yet.
         assert!(!analyze(&[login("y", "y.com", "x7#Kp9!vQ2$m", NOW - 365 * DAY)], NOW, &HashMap::new())
             .logins

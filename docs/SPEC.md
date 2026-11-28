@@ -1156,7 +1156,7 @@ years, runs, sequences and keyboard rows, then single characters. A year is
 longer than a leak usually goes unnoticed, so a password that holds out
 that long is still unguessed when the site asks for a change.
 
-**Old.** Unchanged for 365 days (`updated_at`, so any edit counts as a
+**Old.** The password unchanged for 365 days: since the newest entry of its history (6.15) if it has one, else `updated_at` (so before its first change any edit counts as a
 change). Regular rotation is no longer advised (NIST SP 800-63B), so this is
 a nudge; a year is long enough that a leak from back then may have surfaced.
 An import gives its logins the import's time.
