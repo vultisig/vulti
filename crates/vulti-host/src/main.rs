@@ -145,7 +145,7 @@ impl State {
                 write_private(&self.dir.join("log.json"), &serde_json::to_vec(&log)?)?;
                 // Quick tier: usable on this device straight away.
                 let mut store: QuickStore = self.read_json("quick.json")?;
-                store.upsert(&self.device, &host, Credential { username, password }, &mut OsRng)?;
+                store.upsert(&self.device, &host, Credential { username, password, totp: None }, &mut OsRng)?;
                 write_private(&self.dir.join("quick.json"), &serde_json::to_vec(&store)?)?;
                 Ok(json!({"ok": true}))
             }
