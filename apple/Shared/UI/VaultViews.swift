@@ -300,9 +300,13 @@ struct EntryForm: View {
         NavigationStack {
             Form { Group {
                 if lockedEdit {
-                    // A single device can only propose a new password.
+                    // A locked Edit stays on its site: changing the site
+                    // would be a different login.
                     LabeledContent("Site", value: site)
-                    LabeledContent("Username", value: username)
+                    TextField("Username", text: $username).plainEntry()
+                        #if os(iOS)
+                        .textContentType(.username)
+                        #endif
                 } else {
                 TextField("Site", text: $site).plainEntry()
                     #if os(iOS)
@@ -322,6 +326,9 @@ struct EntryForm: View {
                         .buttonStyle(.borderless)
                         .accessibilityLabel(reveal ? "Hide" : "Reveal")
                 }
+                if lockedEdit {
+                    TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...6)
+                }
                 if !locked {
                     TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...6)
                     Toggle("Quick access", isOn: $quick)
@@ -332,7 +339,7 @@ struct EntryForm: View {
                 }
             }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
             .formStyle(.grouped)
-            .navigationTitle(lockedEdit ? "Change password" : "")
+            .navigationTitle(lockedEdit ? "Edit" : "")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { close(saved: false) }.vultiAction() }
                 ToolbarItem(placement: .confirmationAction) {
@@ -388,7 +395,10 @@ struct EntryForm: View {
     private var lockedEdit: Bool { locked && draft?.editing == true }
 
     private var canSave: Bool {
-        if lockedEdit { return !password.isEmpty && password != draft?.password }
+        if lockedEdit, let d = draft {
+            let changed = password != d.password || username != d.username || notes != d.notes
+            return !password.isEmpty && changed
+        }
         let hasSite = !site.trimmingCharacters(in: .whitespaces).isEmpty
         return locked ? hasSite && !password.isEmpty : hasSite || !notes.isEmpty
     }
@@ -397,7 +407,7 @@ struct EntryForm: View {
         if let e = editing {
             site = e.host; username = e.username; password = e.password; notes = e.notes; quick = e.quick; totp = e.totp
         } else if let d = draft {
-            site = d.site; username = d.username; password = d.password
+            site = d.site; username = d.username; password = d.password; notes = d.notes
             if let t = d.totp { totp = t }
         }
     }
@@ -412,8 +422,9 @@ struct EntryForm: View {
         saving = true
         Task {
             let ok = await model.add(site: site, username: username, password: password,
-                                     notes: locked ? "" : notes, quick: locked ? true : quick,
-                                     totp: locked ? (lockedEdit ? totp : nil) : totp, edit: lockedEdit)
+                                     notes: locked && !lockedEdit ? "" : notes, quick: locked ? true : quick,
+                                     totp: locked ? (lockedEdit ? totp : nil) : totp,
+                                     editOf: lockedEdit ? draft?.username : nil)
             saving = false
             if ok { close(saved: true) }
         }
@@ -429,13 +440,16 @@ struct EntryForm: View {
 /// "N saved logins to review": site, username, Update / Keep both / Discard.
 struct PendingList: View {
     @ObservedObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         List { Group {
             ForEach(model.contents.pending, id: \.record) { p in
                 VStack(alignment: .leading, spacing: 8) {
                     Text(p.host)
-                    Text(p.username).font(.caption).foregroundStyle(.secondary)
+                    ForEach(changes(p), id: \.self) { line in
+                        Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                    }
                     HStack {
                         if let match = p.matches.first {
                             Button("Update") { model.resolve(p, .update(entryId: match)) }
@@ -453,6 +467,19 @@ struct PendingList: View {
         .overlay {
             if model.contents.pending.isEmpty { Text("None").foregroundStyle(.secondary) }
         }
+        // Nothing left to review: back to the list.
+        .onChange(of: model.contents.pending.isEmpty) { _, empty in if empty { dismiss() } }
+    }
+
+    /// What a held save would change, against the login it matches.
+    private func changes(_ p: PendingSave) -> [String] {
+        let current = model.contents.entries.first { $0.id == p.matches.first }
+        guard let current, p.editOf != nil else { return [p.username] }
+        var lines: [String] = []
+        lines.append(current.username == p.username ? p.username : "\(current.username) → \(p.username)")
+        if current.password != p.password { lines.append("New password") }
+        if current.notes != p.notes { lines.append(p.notes.isEmpty ? "Notes removed" : "Notes: \(p.notes)") }
+        return lines
     }
 }
 

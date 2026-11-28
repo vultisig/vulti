@@ -64,9 +64,9 @@ interface Actions {
 
     fun get(site: String)
     fun openAddLocked(site: String)
-    /** Locked Edit of a Get result: a new password, held for approval at the next unlock. */
+    /** Locked Edit of a Get result: username, password and notes, held for approval at the next unlock. */
     fun editLocked(login: FoundLogin)
-    fun saveLocked(site: String, username: String, password: String, error: (String) -> Unit)
+    fun saveLocked(site: String, username: String, password: String, notes: String, error: (String) -> Unit)
 
     fun openDetail(id: String)
     fun openEdit(id: String?)

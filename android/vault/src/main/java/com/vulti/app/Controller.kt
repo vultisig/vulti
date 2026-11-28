@@ -76,9 +76,12 @@ sealed class Screen {
     data class Result(val ok: Boolean, val line: String, val hint: String? = null) : Screen()
     /** Locked home: Scan and Unlock; Get and Add when this phone has a main vault. */
     data class Home(val found: Found? = null, val notFound: String? = null, val note: String? = null) : Screen()
-    /** Locked Add, or with [edit] a locked Edit of a found login (password only; [totp] is kept). */
+    /**
+     * Locked Add, or with [edit] a locked Edit of a found login: username,
+     * password and notes can change; [totp] is kept.
+     */
     data class AddLocked(val site: String = "", val username: String = "", val password: String = "",
-                         val edit: Boolean = false, val totp: Totp? = null) : Screen()
+                         val edit: Boolean = false, val totp: Totp? = null, val notes: String = "") : Screen()
     // Unlocked
     object VaultList : Screen()
     /** [note]: one line under a file's buttons ("No preview. Use Export"). */
@@ -747,14 +750,14 @@ class Controller private constructor(context: Context) {
     }
 
     fun openAddLocked(site: String = "", username: String = "", password: String = "",
-                      edit: Boolean = false, totp: Totp? = null) {
+                      edit: Boolean = false, totp: Totp? = null, notes: String = "") {
         stack.clear()
         stack.addLast(Screen.Home())
-        show(Screen.AddLocked(site, username, password, edit, totp))
+        show(Screen.AddLocked(site, username, password, edit, totp, notes))
     }
 
     /** Locked Add: into the main vault's inbox plus this device's quick store. One approval. */
-    fun saveLocked(site: String, username: String, password: String, error: (String) -> Unit) {
+    fun saveLocked(site: String, username: String, password: String, notes: String, error: (String) -> Unit) {
         val host = siteToHost(site) ?: return error("Not a site")
         if (password.isEmpty()) return error("Password needed")
         val form = screen as? Screen.AddLocked
@@ -765,7 +768,8 @@ class Controller private constructor(context: Context) {
             quick.approved()
             io.execute {
                 try {
-                    quick.saveLocked(host, username, password, if (edit) form?.totp else null)
+                    if (edit) quick.saveLocked(host, username, password, form?.totp, notes, editOf = form?.username)
+                    else quick.saveLocked(host, username, password)
                     val note = if (edit) "Saved. Approve it at next unlock." else "Saved. Joins the vault at next unlock."
                     onMain { stack.clear(); show(Screen.Home(note = note)) }
                 } catch (e: Exception) {

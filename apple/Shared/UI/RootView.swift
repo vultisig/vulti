@@ -304,11 +304,12 @@ struct LockedHome: View {
         Task { _ = await model.requestAdd(AddDraft(site: site)) }
     }
 
-    /// Locked Edit: a new password, saved here now and held for approval
-    /// at the next unlock. The shown result is stale after it, so it clears.
+    /// Locked Edit: a new username, password or notes, saved here now and
+    /// held for approval at the next unlock. The shown result is stale after it, so it clears.
     private func openEdit(_ c: FoundLogin) {
         Task {
-            let d = AddDraft(site: c.site, username: c.username, password: c.password, totp: c.totp, editing: true)
+            let d = AddDraft(site: c.site, username: c.username, password: c.password, totp: c.totp, editing: true,
+                             notes: c.notes)
             if await model.requestAdd(d) { clear() }
         }
     }
@@ -358,7 +359,8 @@ struct FileCard: View {
 
 /// One Get result, as on Android: the site, then username and password,
 /// each a small label over its value with icon buttons on the right.
-/// Change password (locked) proposes a new password; it joins the vault once approved.
+/// Edit (locked) proposes a new username, password or notes; it joins the
+/// vault once approved at the next unlock.
 struct LoginCard: View {
     let login: FoundLogin
     var onEdit: (() -> Void)?
@@ -374,7 +376,7 @@ struct LoginCard: View {
                     .foregroundStyle(Palette.primary)
                 Spacer()
                 if let onEdit, !standalone {
-                    Button("Change password", action: onEdit)
+                    Button("Edit", action: onEdit)
                         .buttonStyle(.plain)
                         .font(.body.weight(.semibold))
                         .foregroundStyle(Palette.primary)
@@ -391,6 +393,12 @@ struct LoginCard: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel(reveal ? "Hide" : "Reveal")
                     copy(login.password, secret: true, label: "Copy password")
+                }
+                if !login.notes.isEmpty {
+                    Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18)
+                    row("Notes", login.notes) {
+                        copy(login.notes, secret: false, label: "Copy notes")
+                    }
                 }
             }
             if let totp = login.totp {

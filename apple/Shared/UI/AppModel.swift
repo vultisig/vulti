@@ -26,8 +26,10 @@ struct AddDraft: Identifiable, Equatable {
     /// A one-time code from an otpauth:// setup link, for a new login; for a
     /// locked Edit, the login's own code, kept as it is.
     var totp: Totp?
-    /// Locked Edit of a found login: only the password can change.
+    /// Locked Edit of a found login: username, password and notes can change.
     var editing = false
+    /// A locked Edit's current notes.
+    var notes = ""
 }
 
 /// An otpauth:// setup link, waiting for the person to pick the login it
@@ -560,8 +562,8 @@ final class AppModel: ObservableObject {
 
     /// Locked Add, or a normal save when unlocked. Returns true when saved.
     func add(site: String, username: String, password: String, notes: String = "", quick isQuick: Bool = true,
-             totp: Totp? = nil, edit: Bool = false) async -> Bool {
-        let entry = EntryList.new(site: site, username: username, password: password, notes: notes, quick: isQuick, totp: totp)
+             totp: Totp? = nil, editOf: String? = nil) async -> Bool {
+        var entry = EntryList.new(site: site, username: username, password: password, notes: notes, quick: isQuick, totp: totp)
         if let device {
             do { try await device.save(entry); return true } catch {
                 self.error = FailureText.describe(error)
@@ -569,9 +571,11 @@ final class AppModel: ObservableObject {
             }
         }
         guard let quick, hasMain else { return false }
+        // A locked Edit names the login it changes (its username before).
+        entry.editOf = editOf
         do {
             try await quick.lockedAdd(entry, main: store.main)
-            notice = edit ? "Saved. Approve it at next unlock." : "Saved. Joins the vault at next unlock."
+            notice = editOf != nil ? "Saved. Approve it at next unlock." : "Saved. Joins the vault at next unlock."
             return true
         } catch is AuthCancelled {
             return false

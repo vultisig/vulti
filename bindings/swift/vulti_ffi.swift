@@ -1387,6 +1387,13 @@ public protocol QuickStoreProtocol: AnyObject, Sendable {
      */
     func upsert(key: DeviceKeyProvider, host: String, credential: Credential) throws 
     
+    /**
+     * A locked Edit: the login saved as `was_username` becomes
+     * `credential` (username, password, notes and code). Two key
+     * operations under one approval, like `upsert`.
+     */
+    func upsertEdit(key: DeviceKeyProvider, host: String, wasUsername: String, credential: Credential) throws 
+    
 }
 /**
  * This device's quick store. Never synced: it only works with this
@@ -1585,6 +1592,23 @@ open func upsert(key: DeviceKeyProvider, host: String, credential: Credential)th
             self.uniffiCloneHandle(),
         FfiConverterTypeDeviceKeyProvider_lower(key),
         FfiConverterString.lower(host),
+        FfiConverterTypeCredential_lower(credential),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * A locked Edit: the login saved as `was_username` becomes
+     * `credential` (username, password, notes and code). Two key
+     * operations under one approval, like `upsert`.
+     */
+open func upsertEdit(key: DeviceKeyProvider, host: String, wasUsername: String, credential: Credential)throws   {try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_quickstore_upsert_edit(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeDeviceKeyProvider_lower(key),
+        FfiConverterString.lower(host),
+        FfiConverterString.lower(wasUsername),
         FfiConverterTypeCredential_lower(credential),uniffiCallStatus
     )
 }
@@ -3415,6 +3439,10 @@ public struct Credential: Equatable, Hashable {
      * show the live code next to the login.
      */
     public var totp: Totp?
+    /**
+     * The login's notes, so a locked device can show and edit them.
+     */
+    public var notes: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3422,10 +3450,14 @@ public struct Credential: Equatable, Hashable {
         /**
          * A one-time code, carried into the quick tier so a locked device can
          * show the live code next to the login.
-         */totp: Totp? = nil) {
+         */totp: Totp? = nil, 
+        /**
+         * The login's notes, so a locked device can show and edit them.
+         */notes: String = "") {
         self.username = username
         self.password = password
         self.totp = totp
+        self.notes = notes
     }
 
     
@@ -3446,7 +3478,8 @@ public struct FfiConverterTypeCredential: FfiConverterRustBuffer {
             try Credential(
                 username: FfiConverterString.read(from: &buf), 
                 password: FfiConverterString.read(from: &buf), 
-                totp: FfiConverterOptionTypeTotp.read(from: &buf)
+                totp: FfiConverterOptionTypeTotp.read(from: &buf), 
+                notes: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -3454,6 +3487,7 @@ public struct FfiConverterTypeCredential: FfiConverterRustBuffer {
         FfiConverterString.write(value.username, into: &buf)
         FfiConverterString.write(value.password, into: &buf)
         FfiConverterOptionTypeTotp.write(value.totp, into: &buf)
+        FfiConverterString.write(value.notes, into: &buf)
     }
 }
 
@@ -3651,6 +3685,12 @@ public struct Entry: Equatable, Hashable {
      * or on its own as a standalone code entry (empty password).
      */
     public var totp: Totp?
+    /**
+     * Only on a locked save: an edit of the login with this username on the
+     * same site (`QuickStore.upsert_edit` goes with it). Never on an entry
+     * read from an unlocked vault.
+     */
+    public var editOf: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3683,7 +3723,12 @@ public struct Entry: Equatable, Hashable {
         /**
          * A one-time code attached to this entry: shown under a login's password,
          * or on its own as a standalone code entry (empty password).
-         */totp: Totp? = nil) {
+         */totp: Totp? = nil, 
+        /**
+         * Only on a locked save: an edit of the login with this username on the
+         * same site (`QuickStore.upsert_edit` goes with it). Never on an entry
+         * read from an unlocked vault.
+         */editOf: String? = nil) {
         self.id = id
         self.host = host
         self.username = username
@@ -3695,6 +3740,7 @@ public struct Entry: Equatable, Hashable {
         self.deleted = deleted
         self.file = file
         self.totp = totp
+        self.editOf = editOf
     }
 
     
@@ -3723,7 +3769,8 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
                 updatedAt: FfiConverterUInt64.read(from: &buf), 
                 deleted: FfiConverterBool.read(from: &buf), 
                 file: FfiConverterOptionTypeFileRef.read(from: &buf), 
-                totp: FfiConverterOptionTypeTotp.read(from: &buf)
+                totp: FfiConverterOptionTypeTotp.read(from: &buf), 
+                editOf: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -3739,6 +3786,7 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
         FfiConverterBool.write(value.deleted, into: &buf)
         FfiConverterOptionTypeFileRef.write(value.file, into: &buf)
         FfiConverterOptionTypeTotp.write(value.totp, into: &buf)
+        FfiConverterOptionString.write(value.editOf, into: &buf)
     }
 }
 
@@ -3883,6 +3931,10 @@ public struct FoundLogin: Equatable, Hashable {
      * opening it needs a full unlock.
      */
     public var file: String?
+    /**
+     * The login's notes.
+     */
+    public var notes: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3891,12 +3943,16 @@ public struct FoundLogin: Equatable, Hashable {
          * Set when this is a file (from `find_with_files`): its file name. Then
          * `site` is the file's label, there is no username or password, and
          * opening it needs a full unlock.
-         */file: String? = nil) {
+         */file: String? = nil, 
+        /**
+         * The login's notes.
+         */notes: String = "") {
         self.site = site
         self.username = username
         self.password = password
         self.totp = totp
         self.file = file
+        self.notes = notes
     }
 
     
@@ -3919,7 +3975,8 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
                 username: FfiConverterString.read(from: &buf), 
                 password: FfiConverterString.read(from: &buf), 
                 totp: FfiConverterOptionTypeTotp.read(from: &buf), 
-                file: FfiConverterOptionString.read(from: &buf)
+                file: FfiConverterOptionString.read(from: &buf), 
+                notes: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -3929,6 +3986,7 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
         FfiConverterString.write(value.password, into: &buf)
         FfiConverterOptionTypeTotp.write(value.totp, into: &buf)
         FfiConverterOptionString.write(value.file, into: &buf)
+        FfiConverterString.write(value.notes, into: &buf)
     }
 }
 
@@ -4160,6 +4218,15 @@ public struct PendingSave: Equatable, Hashable {
     public var username: String
     public var password: String
     /**
+     * The proposed notes; an Update sets them only for an edit.
+     */
+    public var notes: String
+    /**
+     * A locked Edit: the login's username before it. Then Update also
+     * sets the username and notes. `None` for a locked Add.
+     */
+    public var editOf: String?
+    /**
      * When the saving device says it was saved.
      */
     public var savedAt: UInt64
@@ -4175,6 +4242,13 @@ public struct PendingSave: Equatable, Hashable {
          * Pass to `UnlockedVault.resolve`.
          */record: String, host: String, username: String, password: String, 
         /**
+         * The proposed notes; an Update sets them only for an edit.
+         */notes: String, 
+        /**
+         * A locked Edit: the login's username before it. Then Update also
+         * sets the username and notes. `None` for a locked Add.
+         */editOf: String?, 
+        /**
          * When the saving device says it was saved.
          */savedAt: UInt64, 
         /**
@@ -4184,6 +4258,8 @@ public struct PendingSave: Equatable, Hashable {
         self.host = host
         self.username = username
         self.password = password
+        self.notes = notes
+        self.editOf = editOf
         self.savedAt = savedAt
         self.matches = matches
     }
@@ -4208,6 +4284,8 @@ public struct FfiConverterTypePendingSave: FfiConverterRustBuffer {
                 host: FfiConverterString.read(from: &buf), 
                 username: FfiConverterString.read(from: &buf), 
                 password: FfiConverterString.read(from: &buf), 
+                notes: FfiConverterString.read(from: &buf), 
+                editOf: FfiConverterOptionString.read(from: &buf), 
                 savedAt: FfiConverterUInt64.read(from: &buf), 
                 matches: FfiConverterSequenceString.read(from: &buf)
         )
@@ -4218,6 +4296,8 @@ public struct FfiConverterTypePendingSave: FfiConverterRustBuffer {
         FfiConverterString.write(value.host, into: &buf)
         FfiConverterString.write(value.username, into: &buf)
         FfiConverterString.write(value.password, into: &buf)
+        FfiConverterString.write(value.notes, into: &buf)
+        FfiConverterOptionString.write(value.editOf, into: &buf)
         FfiConverterUInt64.write(value.savedAt, into: &buf)
         FfiConverterSequenceString.write(value.matches, into: &buf)
     }
@@ -5811,6 +5891,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_quickstore_upsert() != 28109) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_quickstore_upsert_edit() != 23430) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_resharesession_dealing() != 24931) {

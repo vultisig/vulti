@@ -878,7 +878,12 @@ fun runAll() {
     a.biometrics()
     check(a.quick.lookup("nothing.example").isEmpty(), "Get for an unknown site: None found")
     a.biometrics()
-    a.quick.saveLocked("bank.com", "alice", "locked-pw") // would change the Mac's entry: becomes a pending save
+    // A locked Edit of the Mac's entry: new username, password and notes; becomes a pending save.
+    a.quick.saveLocked("bank.com", "alice.b", "locked-pw", notes = "pin 4321", editOf = "alice")
+    a.biometrics()
+    val bankNow = a.quick.find("bank.com")
+    check(bankNow.size == 1 && bankNow[0].username == "alice.b" && bankNow[0].notes == "pin 4321",
+        "locked Edit: Get shows the new username and notes at once, in place of the old login")
     check(a.store.inboxCount == 3 && VaultLog.fromBytes(a.stored("main")!!.log).count() == 0uL,
         "all three locked saves are in the inbox; the vault's blob is untouched while locked")
 
@@ -893,11 +898,13 @@ fun runAll() {
     check(a.store.inboxCount == 0, "unlock moved the locked saves from the inbox into the main vault's log")
     check(eventually { a.vault!!.contents.pending.size == 1 }, "the locked bank.com change is a pending save on the host")
     val pending = a.vault!!.contents.pending.firstOrNull()
-    check(pending?.host == "bank.com" && pending.username == "alice", "pending save shows site and username")
+    check(pending?.host == "bank.com" && pending.username == "alice.b" && pending.editOf == "alice" && pending.notes == "pin 4321",
+        "pending save shows site, the new username, the old one and the notes")
     check(eventually { !a.quick.isDirty } && a.quick.rebuilds >= 1, "host rebuilt its quick store under the approval it gave for Unlock")
     if (pending != null) a.vault!!.resolve(pending, SaveResolution.Update(updateTarget(pending.matches)!!))
-    check(eventually { b.entries().any { it.id == bank.id && it.password == "locked-pw" } } && a.vault!!.contents.pending.isEmpty(),
-        "Update on the host changes the password and reaches the guest")
+    check(eventually { b.entries().any { it.id == bank.id && it.password == "locked-pw" && it.username == "alice.b" && it.notes == "pin 4321" && it.editOf == null } } &&
+        a.vault!!.contents.pending.isEmpty(),
+        "Update on the host changes username, password and notes, and reaches the guest")
     val gift = b.vault!!.add("gift.example", "carol", "g1ft", "notes")
     check(eventually { a.entries().any { it.id == gift.id && it.notes == "notes" } }, "an add on the guest appears on the host")
     a.vault!!.edit(a.vault!!.entry(gift.id)!!, "gift.example", "carol", "g1ft-2", "notes", true)

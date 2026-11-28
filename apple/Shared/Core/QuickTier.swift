@@ -99,8 +99,13 @@ actor QuickTier {
         defer { grant.invalidate() }
         try propose(entry)
         let s = load()
-        try s.upsert(key: key.provider(grant), host: host,
-                     credential: Credential(username: entry.username, password: entry.password, totp: entry.totp))
+        let credential = Credential(username: entry.username, password: entry.password, totp: entry.totp, notes: entry.notes)
+        if let was = entry.editOf {
+            // A locked Edit: the login saved as `was` becomes this one here.
+            try s.upsertEdit(key: key.provider(grant), host: host, wasUsername: was, credential: credential)
+        } else {
+            try s.upsert(key: key.provider(grant), host: host, credential: credential)
+        }
         try save(s)
     }
 

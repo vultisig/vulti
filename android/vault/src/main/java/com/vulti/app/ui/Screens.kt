@@ -178,7 +178,7 @@ fun VultiApp(
                 }
                 is Screen.AddFile -> FileForm(s, null, s.name, s.size, s.tooLarge, a)
                 is Screen.Preview -> PreviewScreen(state.entries.firstOrNull { it.id == s.id }, state.preview, a)
-                Screen.Pending -> PendingList(state.pending, a)
+                Screen.Pending -> PendingList(state.pending, state.entries, a)
                 is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a)
                 Screen.SettingsPage -> SettingsScreen(state, a)
             }
@@ -526,7 +526,7 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                                     style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                                 if (!standalone) {
                                     TextButton(onClick = { a.editLocked(c) }) {
-                                        Text("Change password", style = MaterialTheme.typography.titleSmall)
+                                        Text("Edit", style = MaterialTheme.typography.titleSmall)
                                     }
                                 }
                             }
@@ -534,6 +534,10 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                                 ValueRow("Username", c.username, secret = false, a)
                                 HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
                                 ValueRow("Password", c.password, secret = true, a)
+                                if (c.notes.isNotEmpty()) {
+                                    HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
+                                    ValueRow("Notes", c.notes, secret = false, a)
+                                }
                             }
                             c.totp?.let { code ->
                                 if (!standalone) HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
@@ -647,7 +651,7 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
     var site by rememberSaveable(key) { mutableStateOf(old?.host ?: site0) }
     var username by rememberSaveable(key) { mutableStateOf(old?.username ?: user0) }
     var password by rememberSaveable(key) { mutableStateOf(old?.password ?: pass0) }
-    var notes by rememberSaveable(key) { mutableStateOf(old?.notes ?: "") }
+    var notes by rememberSaveable(key) { mutableStateOf(old?.notes ?: (key as? Screen.AddLocked)?.notes ?: "") }
     var quick by rememberSaveable(key) { mutableStateOf(old?.quick ?: true) }
     var reveal by rememberSaveable(key) { mutableStateOf(false) }
     var error by remember(key) { mutableStateOf<String?>(null) }
@@ -655,20 +659,23 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
     var totp by remember(key) { mutableStateOf(old?.totp ?: (key as? Screen.Edit)?.totp) }
     var addingCode by remember(key) { mutableStateOf(false) }
     var scanning by remember(key) { mutableStateOf(false) }
-    // Locked Edit: a single device can only propose a new password.
+    // Locked Edit: username, password and notes; the site stays (another
+    // site would be another login).
     val lockedEdit = locked && (key as? Screen.AddLocked)?.edit == true
-    val canSave = site.isNotBlank() && (!locked || password.isNotEmpty()) && (!lockedEdit || password != pass0)
+    val notes0 = (key as? Screen.AddLocked)?.notes ?: ""
+    val canSave = site.isNotBlank() && (!locked || password.isNotEmpty()) &&
+        (!lockedEdit || password != pass0 || username != user0 || notes != notes0)
     val save = {
         if (canSave) {
             error = null
-            if (locked) a.saveLocked(site, username, password) { error = it }
+            if (locked) a.saveLocked(site, username, password, if (lockedEdit) notes else "") { error = it }
             else a.saveEntry((key as? Screen.Edit)?.id, site, username, password, notes, quick, totp) { error = it }
         }
     }
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (lockedEdit) "Change password" else if (old != null) "Edit" else "Add") },
+                title = { Text(if (old != null || lockedEdit) "Edit" else "Add") },
                 navigationIcon = { IconButton(onClick = { a.back() }) { Icon(Icons.Close, contentDescription = "Cancel") } },
                 actions = {
                     TextButton(onClick = save, enabled = canSave, modifier = Modifier.padding(end = 4.dp)) {
@@ -686,7 +693,11 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
             val plain = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next)
             if (lockedEdit) {
                 FixedRow("Site", site)
-                FixedRow("Username", username)
+                OutlinedTextField(
+                    value = username, onValueChange = { username = it },
+                    label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = plain.copy(keyboardType = KeyboardType.Email),
+                )
             } else {
             OutlinedTextField(
                 value = site, onValueChange = { site = it; error = null },
@@ -710,17 +721,19 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
                         Icon(if (reveal) Icons.VisibilityOff else Icons.Visibility, contentDescription = if (reveal) "Hide" else "Reveal")
                     }
                 },
-                keyboardOptions = plain.copy(keyboardType = KeyboardType.Password, imeAction = if (locked) ImeAction.Done else ImeAction.Next),
+                keyboardOptions = plain.copy(keyboardType = KeyboardType.Password, imeAction = if (locked && !lockedEdit) ImeAction.Done else ImeAction.Next),
                 keyboardActions = KeyboardActions(onDone = { save() }),
                 isError = lockedEdit && error != null,
                 supportingText = if (lockedEdit) { { Text(error ?: "Approve at next unlock.") } } else null,
             )
-            if (!locked) {
+            if (!locked || lockedEdit) {
                 OutlinedTextField(
                     value = notes, onValueChange = { notes = it },
                     label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
+            }
+            if (!locked) {
                 ListItem(
                     headlineContent = { Text("Quick access") },
                     trailingContent = { Switch(checked = quick, onCheckedChange = null) },
@@ -1485,7 +1498,9 @@ private fun PdfPage(pdf: FilePreview.Pdf, page: Int, widthPx: Int) {
 // ----------------------------------------------------------------- pending
 
 @Composable
-private fun PendingList(pending: List<PendingSave>, a: Actions) {
+private fun PendingList(pending: List<PendingSave>, entries: List<Entry>, a: Actions) {
+    // Nothing left to review: back to the list.
+    LaunchedEffect(pending.isEmpty()) { if (pending.isEmpty()) a.back() }
     Scaffold(topBar = { TopAppBar(title = { Text(pendingTitle(pending.size)) }, navigationIcon = { BackArrow(a) }) }) { padding ->
         if (pending.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { Hint("None") }
@@ -1500,8 +1515,8 @@ private fun PendingList(pending: List<PendingSave>, a: Actions) {
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                     Column(Modifier.padding(16.dp)) {
                         Text(p.host.ifEmpty { dash }, style = MaterialTheme.typography.titleMedium)
-                        if (p.username.isNotEmpty()) {
-                            Text(p.username, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        pendingChanges(p, entries.firstOrNull { it.id == updateTarget(p.matches) }).forEach { line ->
+                            Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
                         }
                         Spacer(Modifier.height(12.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1517,6 +1532,15 @@ private fun PendingList(pending: List<PendingSave>, a: Actions) {
             }
         }
     }
+}
+
+/** What a held save shows: for a locked Edit, what it changes in the login it matches. */
+private fun pendingChanges(p: PendingSave, current: Entry?): List<String> {
+    if (current == null || p.editOf == null) return listOfNotNull(p.username.ifEmpty { null })
+    val lines = mutableListOf(if (current.username == p.username) p.username else "${current.username} → ${p.username}")
+    if (current.password != p.password) lines += "New password"
+    if (current.notes != p.notes) lines += if (p.notes.isEmpty()) "Notes removed" else "Notes: ${p.notes}"
+    return lines.filter { it.isNotEmpty() }
 }
 
 // ---------------------------------------------------------------- settings

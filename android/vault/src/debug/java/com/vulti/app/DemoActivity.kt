@@ -131,9 +131,9 @@ class DemoActivity : ComponentActivity(), Detached {
         override fun openAddLocked(site: String) { stack.clear(); stack.addLast(Screen.Home()); show(Screen.AddLocked(site)) }
         override fun editLocked(login: FoundLogin) {
             stack.clear(); stack.addLast(Screen.Home())
-            show(Screen.AddLocked(login.site, login.username, login.password, edit = true, totp = login.totp))
+            show(Screen.AddLocked(login.site, login.username, login.password, edit = true, totp = login.totp, notes = login.notes))
         }
-        override fun saveLocked(site: String, username: String, password: String, error: (String) -> Unit) {
+        override fun saveLocked(site: String, username: String, password: String, notes: String, error: (String) -> Unit) {
             if (!site.contains('.')) return error("Not a site")
             stack.clear(); show(Screen.Home(note = "Saved. Joins the vault at next unlock."))
         }
@@ -258,8 +258,8 @@ class DemoActivity : ComponentActivity(), Detached {
         }
 
         fun fakePending(): List<PendingSave> = listOf(
-            PendingSave("p1", "github.com", "sam.rivera", "new-github-pass", at(1), listOf("e1")),
-            PendingSave("p2", "shop.example.com", "sam.rivera@example.com", "shop-pass-1", at(1), emptyList()),
+            PendingSave("p1", "github.com", "sam.rivera", "new-github-pass", notes = "", savedAt = at(1), matches = listOf("e1"), editOf = null),
+            PendingSave("p2", "shop.example.com", "sam.rivera@example.com", "shop-pass-1", notes = "", savedAt = at(1), matches = emptyList(), editOf = null),
         )
 
         fun unlocked(): UiState = UiState(
