@@ -53,9 +53,18 @@ extension AppModel {
         }, events: { [weak self] e in
             Task { @MainActor in self?.autoSynced(e) }
         })
+        // A host busy with a QR session (or this device showing one) is
+        // tried again every 5 s while it stays visible.
+        var browserRef: AutoSyncBrowser?
         let browser = AutoSyncBrowser { endpoint in
-            Task.detached { await guest.connect(endpoint) }
+            Task.detached {
+                while await guest.connect(endpoint) {
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    guard let b = browserRef, b.isVisible(endpoint), state.guest === guest else { return }
+                }
+            }
         }
+        browserRef = browser
         state.guest = guest
         state.browser = browser
         browser.start()
