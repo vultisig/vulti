@@ -30,6 +30,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -68,6 +71,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -172,13 +176,18 @@ fun VultiApp(state: UiState, a: Actions, camera: @Composable (Modifier) -> Unit)
 
 private val Gutter = 16.dp
 
+/** Every full-size button on a page has this width, on every platform. */
+private val ButtonWidth = 240.dp
+private val ButtonHeight = 56.dp
+private val PageButton = Modifier.width(ButtonWidth).heightIn(min = ButtonHeight)
+
 /** The one prominent button of a screen. */
 @Composable
 private fun Primary(text: String, onClick: () -> Unit, icon: ImageVector? = null, enabled: Boolean = true) {
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 200.dp),
+        modifier = PageButton,
         contentPadding = PaddingValues(horizontal = 32.dp, vertical = 12.dp),
     ) {
         if (icon != null) {
@@ -222,7 +231,20 @@ private fun CenteredPage(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun CancelButton(onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 140.dp)) { Text("Cancel") }
+    Secondary("Cancel", onClick)
+}
+
+/** The outlined button beside or under a Primary, the same size. */
+@Composable
+private fun Secondary(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+                      icon: ImageVector? = null) {
+    OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.then(PageButton)) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+        }
+        Text(text, style = MaterialTheme.typography.titleMedium)
+    }
 }
 
 @Composable
@@ -301,8 +323,8 @@ private fun ScanScreen(wifiHint: String?, camera: @Composable (Modifier) -> Unit
             Button(
                 onClick = { a.cancel() },
                 colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 140.dp),
-            ) { Text("Cancel") }
+                modifier = PageButton,
+            ) { Text("Cancel", style = MaterialTheme.typography.titleMedium) }
         }
     }
 }
@@ -382,7 +404,17 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Act
     }
     // A result belongs to the site it was asked for.
     val current = site.trim().equals(asked, ignoreCase = true)
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Gutter)) {
+    // While searching or showing a result the unlock buttons step aside; a
+    // tap on empty space ends both and gives them back.
+    var searching by remember { mutableStateOf(false) }
+    val showingResult = current && (s.found != null || s.notFound != null)
+    Column(
+        Modifier.fillMaxSize()
+            .pointerInput(showingResult) {
+                detectTapGestures(onTap = { focus.clearFocus(); if (showingResult) site = "" })
+            }
+            .safeDrawingPadding().padding(horizontal = Gutter),
+    ) {
         // The Get field stays put; results open below it.
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             Column(
@@ -394,25 +426,39 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Act
                     OutlinedTextField(
                         value = site,
                         onValueChange = { site = it },
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text("Site, e.g. bank") },
-                        leadingIcon = { Icon(Icons.Search, contentDescription = null) },
+                        // Get is what the home screen is for: the biggest field and the filled button.
+                        modifier = Modifier.weight(1f).heightIn(min = 64.dp).onFocusChanged { searching = it.isFocused },
+                        textStyle = MaterialTheme.typography.titleMedium,
+                        placeholder = { Text("Site, e.g. bank", style = MaterialTheme.typography.titleMedium) },
+                        leadingIcon = { Icon(Icons.Search, contentDescription = null, Modifier.size(26.dp)) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                        trailingIcon = if (site.isEmpty()) null else {
+                            { IconButton(onClick = { site = "" }) { Icon(Icons.Close, contentDescription = "Clear") } }
+                        },
                         singleLine = true,
-                        shape = RoundedCornerShape(28.dp),
+                        shape = RoundedCornerShape(32.dp),
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
                             keyboardType = KeyboardType.Uri, imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { get() }),
                     )
                     Spacer(Modifier.width(8.dp))
-                    FilledTonalButton(onClick = get, enabled = site.isNotBlank(), modifier = Modifier.height(56.dp)) {
-                        Text("Get", style = MaterialTheme.typography.titleSmall)
+                    // Greyed while this site's result is showing: it has already been got.
+                    Button(onClick = get, enabled = site.isNotBlank() && !showingResult, modifier = Modifier.height(64.dp),
+                        contentPadding = PaddingValues(horizontal = 26.dp)) {
+                        Text("Get", style = MaterialTheme.typography.titleMedium)
                     }
                 }
                 val found = s.found
                 if (found != null && current) {
                     found.logins.forEach { c ->
-                        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                        // Taps on a card stay on the card.
+                        Card(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                             Text(c.site, Modifier.padding(start = Gutter, end = Gutter, top = 12.dp),
                                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                             ValueRow("Username", c.username, secret = false, a)
@@ -432,8 +478,7 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Act
                 }
             }
         }
-        // While typing a site the unlock buttons step aside for the keyboard.
-        if (!WindowInsets.isImeVisible) {
+        if (!searching && !showingResult && !WindowInsets.isImeVisible) {
             Box(Modifier.fillMaxWidth().padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
                 UnlockButtons(s.note, onWifi, a)
             }
@@ -446,10 +491,9 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Act
 private fun UnlockButtons(note: String?, onWifi: Boolean, a: Actions) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         note?.let { Hint(it, Modifier.padding(bottom = 24.dp)) }
-        Primary("Scan", { a.startScan() }, Icons.QrScan)
-        OutlinedButton(onClick = { a.startUnlock() }, modifier = Modifier.padding(top = 12.dp).widthIn(min = 220.dp).heightIn(min = 52.dp)) {
-            Text("Unlock", style = MaterialTheme.typography.titleMedium)
-        }
+        // Get above is the lead; unlocking is the way to the full list.
+        Secondary("Scan", { a.startScan() }, icon = Icons.QrScan)
+        Secondary("Unlock", { a.startUnlock() }, Modifier.padding(top = 12.dp))
         Hint(if (onWifi) "Scan a Vulti code, or Unlock to show one" else NO_WIFI, Modifier.padding(top = 12.dp))
     }
 }
@@ -928,7 +972,7 @@ private fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: A
                 onClick = { confirm = true },
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
-                modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp).widthIn(min = 160.dp),
+                modifier = Modifier.align(Alignment.CenterHorizontally).then(PageButton),
             ) {
                 Icon(Icons.Delete, contentDescription = null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -1087,8 +1131,7 @@ private fun FileDetail(e: Entry, here: Boolean, note: String?, confirmOpen: Bool
             }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Primary("Open", { a.openFile(e.id) }, enabled = here)
-                OutlinedButton(onClick = { a.exportFile(e.id) }, enabled = here,
-                    modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 200.dp)) { Text("Export") }
+                Secondary("Export", { a.exportFile(e.id) }, enabled = here)
                 note?.let { Hint(it) }
             }
             Spacer(Modifier.height(8.dp))
@@ -1096,7 +1139,7 @@ private fun FileDetail(e: Entry, here: Boolean, note: String?, confirmOpen: Bool
                 onClick = { confirm = true },
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
-                modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp).widthIn(min = 160.dp),
+                modifier = Modifier.align(Alignment.CenterHorizontally).then(PageButton),
             ) {
                 Icon(Icons.Delete, contentDescription = null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))

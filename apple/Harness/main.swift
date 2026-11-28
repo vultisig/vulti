@@ -7,6 +7,7 @@
 //   VultiHarness --probe    find running hosts over Bonjour
 //   VultiHarness --helper <path to vulti-native-host>   also test the
 //                           browser relay end to end through the real helper
+import AuthenticationServices
 import CryptoKit
 import Foundation
 import Network
@@ -719,6 +720,48 @@ do {
     check(hosts.count == before + 3 && hosts.contains("www.bank.example") && hosts.contains("mail.example"),
           "an import saves every entry in one batch")
     check(try await s.summary() != summary, "the batch changes the log")
+}
+
+// Credential exchange (Passwords > Export to app): items to entries.
+if #available(macOS 26.1, *) {
+    func field(_ v: String, _ t: ASImportableEditableField.FieldType = .string) -> ASImportableEditableField {
+        ASImportableEditableField(id: nil, fieldType: t, value: v)
+    }
+    func item(_ title: String, _ url: String?, _ creds: [ASImportableCredential]) -> ASImportableItem {
+        ASImportableItem(id: Data(title.utf8), title: title,
+                         scope: url.map { ASImportableCredentialScope(urls: [URL(string: $0)!]) }, credentials: creds)
+    }
+    let totp = ASImportableCredential.TOTP(secret: Data("12345678901234567890".utf8), period: 30, digits: 6,
+                                           userName: "alice", algorithm: .sha1, issuer: "Bank")
+    let items = [
+        item("Bank", "https://www.bank.example/login", [
+            .basicAuthentication(.init(userName: field("alice"), password: field("s3cret", .concealedString))),
+            .totp(totp), .note(.init(content: field("pin is elsewhere"))),
+        ]),
+        item("Passkey only", "https://keys.example", []),
+        item("Door code", nil, [.note(.init(content: field("4711")))]),
+        item("Known", "https://hidden.example", [
+            .basicAuthentication(.init(userName: field("h"), password: field("hidden-pw"))),
+        ]),
+    ]
+    let data = ASExportedCredentialData(
+        accounts: [ASImportableAccount(id: Data([1]), userName: "", email: "", collections: [], items: items)],
+        formatVersion: .v1, exporterRelyingPartyIdentifier: "com.apple.Passwords", exporterDisplayName: "Passwords",
+        timestamp: Date())
+    let plan = CredentialExchange.plan(data, existing: [EntryList.new(site: "hidden.example", username: "h", password: "hidden-pw")])
+    check(plan.entries.map(\.host) == ["www.bank.example", ""] && plan.duplicates == 1 && plan.unsupported == 1,
+          "exchange: a login, a note, one already in Vulti, one passkey-only item skipped (\(plan.entries.map(\.host)))")
+    let bank = plan.entries[0]
+    check(bank.username == "alice" && bank.password == "s3cret"
+          && bank.notes == "pin is elsewhere\notpauth://totp/Bank:alice?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Bank&algorithm=SHA1&digits=6&period=30",
+          "exchange: password kept, note and one-time-code setup in notes (\(bank.notes))")
+    check(plan.entries[1].notes == "Door code\n4711" && !plan.entries[1].quick, "exchange: a note becomes a note")
+    check(CredentialExchange.base32(Data("foobar".utf8)) == "MZXW6YTBOI", "base32 matches RFC 4648")
+    let act = NSUserActivity(activityType: "ASCredentialExchangeActivity")
+    let tok = UUID()
+    act.userInfo = ["ASCredentialImportToken": tok]
+    check(CredentialExchange.token(act) == tok && CredentialExchange.token(NSUserActivity(activityType: "other")) == nil,
+          "the exchange token is read from its launch activity only")
 }
 check(try phone.load("second")!.log.toBytes() == mac.load("second")!.log.toBytes(), "the second vault's log is saved in its own slot")
 do {

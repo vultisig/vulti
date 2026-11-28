@@ -24,12 +24,15 @@ targets:
     platform: macOS
     sources:
       - Shared
-      - Mac
+      - path: Mac
+        excludes: ["*.entitlements"]
       - path: ../bindings/swift/vulti_ffi.swift
         group: Bindings
     dependencies:
       - framework: ../bindings/ios/VultiFFI.xcframework
         embed: false
+      # Registers Vulti for Passwords > Export to app (macOS 26+).
+      - target: VultiMacAutoFill
       # Chrome's native-messaging helper, in Contents/MacOS.
       - target: VultiNativeHost
         embed: true
@@ -44,15 +47,20 @@ targets:
         NSLocalNetworkUsageDescription: Vulti talks to your phones on this network.
         NSBonjourServices: [_vulti._tcp]
         NSHumanReadableCopyright: ""
+        # Passwords > Export to app launches the app with this activity.
+        NSUserActivityTypes: [ASCredentialExchangeActivity]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.vulti.mac
         PRODUCT_NAME: Vulti
+        # The containing app needs the AutoFill entitlement too, or System
+        # Settings does not list the extension.
+        CODE_SIGN_ENTITLEMENTS: Mac/Vulti.entitlements
         DEVELOPMENT_TEAM: VZ8YL6UYJY
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: NO
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon   # scripts/make-icons.swift
 
   VultiPhone:
     type: application
@@ -78,10 +86,12 @@ targets:
         NSBonjourServices: [_vulti._tcp]
         NSCameraUsageDescription: Vulti scans the code on your other device.
         NSFaceIDUsageDescription: Vulti checks it is you before unlocking or showing a login.
+        NSUserActivityTypes: [ASCredentialExchangeActivity]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.vulti.phone
         PRODUCT_NAME: VultiPhone
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon   # scripts/make-icons.swift
         DEVELOPMENT_TEAM: VZ8YL6UYJY
         CODE_SIGN_ENTITLEMENTS: Phone/VultiPhone.entitlements
         TARGETED_DEVICE_FAMILY: "1"
@@ -115,6 +125,9 @@ targets:
             ASCredentialProviderExtensionCapabilities:
               ProvidesPasswords: true
               SupportsSavePasswordCredentials: true
+              # Passwords > Export to app (iOS 26+); the app gets the import.
+              SupportsCredentialExchange: true
+              SupportedCredentialExchangeVersions: ["1.0"]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.vulti.phone.autofill
@@ -123,6 +136,43 @@ targets:
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: AutoFill/AutoFill.entitlements
         TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+
+  # Mac AutoFill Credential Provider. Its job is credential exchange: with it
+  # enabled, Passwords > Export to app lists Vulti and launches the app,
+  # which does the import. It does not fill yet (the Mac's vault and quick
+  # store are outside its sandbox); a fill request says so and closes.
+  VultiMacAutoFill:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: MacAutoFill
+        excludes: ["*.entitlements"]
+      # The app's icon, so System Settings shows it beside the provider.
+      - path: Mac/Assets.xcassets
+    dependencies:
+      - sdk: AuthenticationServices.framework
+    info:
+      path: MacAutoFill/Info.plist
+      properties:
+        CFBundleDisplayName: Vulti
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).CredentialProviderViewController
+          NSExtensionAttributes:
+            ASCredentialProviderExtensionCapabilities:
+              ProvidesPasswords: true
+              SupportsCredentialExchange: true
+              SupportedCredentialExchangeVersions: ["1.0"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vulti.mac.autofill
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        PRODUCT_NAME: VultiMacAutoFill
+        DEVELOPMENT_TEAM: VZ8YL6UYJY
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: MacAutoFill/MacAutoFill.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
         GENERATE_INFOPLIST_FILE: NO
 
   # Relays Chrome's native messages to the running app (bundled in Vulti.app).

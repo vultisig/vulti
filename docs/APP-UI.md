@@ -175,6 +175,17 @@ the same way. Nothing about files is available while locked.
   quick-store rebuild) and sync like any other edit.
 - After Import, the sheet offers **Move CSV to Trash** (iPhone: **Delete
   CSV**) and says the file holds every password in plain text.
+- **From another app** (iOS / macOS 26+): Passwords > **Export to app**
+  (or any app using Apple's credential exchange) lists Vulti once its
+  AutoFill extension is turned on in AutoFill & Passwords. The system opens
+  Vulti with a one-time token. Locked: the token waits (never the
+  passwords) and the home says "Unlock to finish the import"; at unlock the
+  accounts are fetched and the same sheet opens, headed "From <app>". A
+  login becomes an entry; its one-time-code setup (as an `otpauth://` URI)
+  and note go to Notes; a note alone becomes a note; items with only
+  passkeys, cards, IDs and the like are counted as skipped. No file is
+  written, so there is no Trash step. The Mac's AutoFill extension exists
+  for this only: it does not fill (a fill request says so and closes).
 
 ## Settings (from the list; a gear)
 

@@ -1,5 +1,6 @@
-// Import passwords from a CSV export (Apple Passwords and others): what
-// will be added, then a reminder to get rid of the plain-text file.
+// Import passwords from a CSV export (Apple Passwords and others) or from
+// another app over credential exchange: what will be added, then, for a
+// CSV, a reminder to get rid of the plain-text file.
 import SwiftUI
 
 struct ImportSheet: View {
@@ -7,7 +8,8 @@ struct ImportSheet: View {
     let draft: ImportDraft
     @Environment(\.dismiss) private var dismiss
     @State private var saving = false
-    @State private var imported = false
+    /// How many were saved, once Import is done.
+    @State private var imported: Int?
     @State private var fileGone = false
 
     private var plan: ImportPlan { draft.plan }
@@ -16,29 +18,21 @@ struct ImportSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                if imported {
+            Form { Group {
+                if let imported {
                     Section {
-                        Label("Imported \(Self.logins(plan.entries.count))", systemImage: "checkmark.circle.fill")
+                        Label("Imported \(Self.logins(imported))", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(.green)
                     }
-                    Section {
-                        if fileGone {
-                            Label(trashedText, systemImage: "trash").foregroundStyle(.secondary)
-                        } else {
-                            Button(trashButton, role: .destructive) { fileGone = model.discardImportFile(draft.file) }
-                        }
-                    } footer: {
-                        Text("\(draft.file.lastPathComponent) holds every password in plain text. "
-                             + (fileGone ? "Empty the Trash too." : "Delete it now that the logins are in Vulti."))
-                    }
+                    if let file = draft.file { trashSection(file) }
                 } else {
                     Section {
                         LabeledContent("New", value: Self.logins(plan.entries.count))
                         if plan.duplicates > 0 { LabeledContent("Already in Vulti", value: "\(plan.duplicates)") }
                         if plan.unusable > 0 { LabeledContent("Empty rows skipped", value: "\(plan.unusable)") }
+                        if plan.unsupported > 0 { LabeledContent("Passkeys and other items skipped", value: "\(plan.unsupported)") }
                     } header: {
-                        Text(draft.file.lastPathComponent)
+                        Text(draft.file == nil ? "From \(draft.source)" : draft.source)
                     }
                     if !plan.entries.isEmpty {
                         Section("To import") {
@@ -56,16 +50,16 @@ struct ImportSheet: View {
                         }
                     }
                 }
-            }
+            }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
             .formStyle(.grouped)
             .navigationTitle("Import passwords")
             .toolbar {
-                if imported {
-                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                if imported != nil {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.vultiAction() }
                 } else {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.vultiAction() }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Import", action: runImport).disabled(plan.entries.isEmpty || saving)
+                        Button("Import", action: runImport).disabled(plan.entries.isEmpty || saving).vultiAction()
                     }
                 }
             }
@@ -74,6 +68,19 @@ struct ImportSheet: View {
         .frame(minWidth: 420, minHeight: 420)
         #endif
         .interactiveDismissDisabled(saving)
+    }
+
+    private func trashSection(_ file: URL) -> some View {
+        Section {
+            if fileGone {
+                Label(trashedText, systemImage: "trash").foregroundStyle(.secondary)
+            } else {
+                Button(trashButton, role: .destructive) { fileGone = model.discardImportFile(file) }
+            }
+        } footer: {
+            Text("\(file.lastPathComponent) holds every password in plain text. "
+                 + (fileGone ? "Empty the Trash too." : "Delete it now that the logins are in Vulti."))
+        }
     }
 
     #if os(macOS)

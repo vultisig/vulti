@@ -30,6 +30,10 @@
 	<string>Vulti checks it is you before unlocking or showing a login.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Vulti talks to your other devices on this network.</string>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>ASCredentialExchangeActivity</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

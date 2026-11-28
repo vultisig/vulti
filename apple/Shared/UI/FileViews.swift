@@ -22,20 +22,21 @@ struct FileForm: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 TextField("Label", text: $label)
                 Section {
                     LabeledContent("File", value: name)
                     LabeledContent("Size", value: EntryList.fileSize(size))
                 }
                 TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...6)
-            }
+            }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
             .formStyle(.grouped)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { close() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { close() }.vultiAction() }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
                         .disabled(saving || label.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .vultiAction()
                 }
             }
         }
@@ -92,7 +93,7 @@ struct FileDetail: View {
     private var here: Bool { model.isHere(entry) }
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 Text(file.label).font(.headline)
                 LabeledContent("File", value: file.name)
@@ -116,21 +117,21 @@ struct FileDetail: View {
                 }
             }
             Section {
-                Button("Open", action: open)
-                Button("Export", action: export)
+                Button("Open", action: open).vultiAction()
+                Button("Export", action: export).vultiAction()
                 if noPreview { Text("No preview. Use Export").foregroundStyle(.secondary) }
             }
             .disabled(!here || busy)
             Section {
                 Button("Delete", role: .destructive) { confirmDelete = true }
             }
-        }
+        }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
         .formStyle(.grouped)
         .navigationTitle(file.label)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true } }
+            ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true }.vultiAction() }
         }
-        .sheet(isPresented: $editing) { FileForm(model: model, draft: nil, editing: entry) }
+        .sheet(isPresented: $editing) { FileForm(model: model, draft: nil, editing: entry).vultiTheme() }
         .quickLookPreview($previewURL)
         .onChange(of: previewURL) { _, now in
             // The preview closed: its decrypted copy goes.

@@ -53,6 +53,20 @@ build/Build/Products/Debug/VultiHarness --helper "$PWD/build/Build/Products/Debu
 build/Build/Products/Debug/VultiHarness --probe               # list hosts advertising on this network
 ```
 
+The Mac AutoFill extension (`VultiMacAutoFill`, for Passwords > Export to
+app) needs a Mac provisioning profile. The first time, build the Vulti scheme
+once from inside Xcode (signed in under Settings > Apple Accounts): that creates
+and caches the profile, which `xcodebuild -allowProvisioningUpdates` then
+uses. If Xcode's own build copy registers its extension instead of
+`build/…/Vulti.app`, re-register ours:
+`pluginkit -a apple/build/Build/Products/Debug/Vulti.app/Contents/PlugIns/VultiMacAutoFill.appex`.
+
+## Export to app (iOS / macOS 26+)
+
+Turn Vulti on in AutoFill & Passwords (Mac: System Settings > General; iPhone:
+Settings > General). Passwords > Export to app then lists Vulti; the app
+receives the import (see docs/APP-UI.md "Importing passwords").
+
 ## Chrome (Mac)
 
 Load `../extension` unpacked in Chrome. Its manifest `key` fixes the id to

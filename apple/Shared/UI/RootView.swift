@@ -7,10 +7,11 @@ struct RootView: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .vultiTheme()
             if model.keyStorage == .software {
                 Text("software key")
                     .font(.caption2)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Palette.review)
                     .padding(.bottom, 4)
                     .allowsHitTesting(false)
             }
@@ -18,7 +19,11 @@ struct RootView: View {
         .sheet(item: Binding(get: { model.screen == .unlocked ? nil : model.draft },
                              set: { if $0 == nil { model.finishDraft(saved: false) } })) { d in
             // Locked: Site, Username, Password, Save.
-            EntryForm(model: model, editing: nil, draft: d, locked: true)
+            EntryForm(model: model, editing: nil, draft: d, locked: true).vultiTheme()
+        }
+        // Passwords > Export to app (and other apps' credential exchange).
+        .onContinueUserActivity("ASCredentialExchangeActivity") { a in
+            if let t = CredentialExchange.token(a) { model.receiveExchange(t) }
         }
         .alert("Error", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
@@ -42,7 +47,7 @@ struct RootView: View {
                     Guide(title: "No vault on this Mac", hint: "Create one named \(name)? Have 2 phones ready, on this Wi-Fi")
                     Text("Do not forget this name. It is the only way into the vault and cannot be shown or recovered.")
                         .font(.callout.weight(.medium))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Palette.review)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 320)
                     Primary("Create vault") { model.createVault(name) }
@@ -50,14 +55,14 @@ struct RootView: View {
                     Guide(title: "No vault on this phone", hint: wifiHint ?? "Create the vault on your Mac, then scan it")
                     Primary("Scan", systemImage: "qrcode.viewfinder") { model.scan() }
                 }
-                Button("Cancel", role: .cancel) { model.done() }
+                Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
             }
             .padding()
         case .setupQR(let slot, let qr):
             VStack(spacing: 24) {
                 Guide(title: slot == 2 ? "Scan with phone 1" : "Now scan with phone 2")
                 QRImage(text: qr)
-                Button("Cancel", role: .cancel) { model.done() }
+                Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
             }
             .padding(32)
         case .working(let title, let hint, let done):
@@ -68,7 +73,7 @@ struct RootView: View {
                     ProgressView().controlSize(.large)
                 }
                 Guide(title: title, hint: wifiHint ?? hint)
-                Button("Cancel", role: .cancel) { model.done() }
+                Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
             }
             .padding()
         case .scanning:
@@ -81,7 +86,7 @@ struct RootView: View {
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .background(.ultraThinMaterial, in: Capsule())
                     Button("Cancel") { model.done() }
-                        .buttonStyle(.borderedProminent).tint(.gray).controlSize(.large)
+                        .buttonStyle(SecondaryStyle(filled: true))
                 }
                 .padding(.bottom, 40)
             }
@@ -92,14 +97,14 @@ struct RootView: View {
             VStack(spacing: 24) {
                 Guide(title: model.isMac ? "Scan with a phone" : "Scan with your other phone")
                 QRImage(text: qr)
-                Button("Cancel", role: .cancel) { model.done() }
+                Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
             }
             .padding(32)
         case .approve(let name):
             VStack(spacing: 24) {
                 ProgressView().controlSize(.large)
                 Guide(title: "Unlocking with \(name)")
-                Button("Cancel", role: .cancel) { model.done() }
+                Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
             }
             .padding()
         case .failed(let why):
@@ -139,13 +144,13 @@ struct VaultNameView: View {
             if create {
                 Text("Do not forget this name. It is the only way into the vault and cannot be shown or recovered.")
                     .font(.callout.weight(.medium))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Palette.review)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 320)
             }
             Primary(create ? "Create" : "Unlock", action: submit)
                 .disabled(!valid)
-            Button("Cancel", role: .cancel) { model.done() }
+            Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
         }
         .padding()
         .onAppear { focused = true }
@@ -166,6 +171,9 @@ struct LockedHome: View {
     @State private var result: GetOutcome?
     @State private var asked = ""
     @State private var busy = false
+    /// The search field has focus: on a phone the unlock buttons step aside
+    /// until a tap elsewhere.
+    @FocusState private var searching: Bool
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -173,35 +181,54 @@ struct LockedHome: View {
             Spacer(minLength: 0)
             if model.hasMain {
             VStack(spacing: 12) {
-                HStack {
-                    TextField("Site, e.g. bank", text: $site)
-                        .textFieldStyle(.roundedBorder)
-                        .plainEntry()
+                // Get is what the home screen is for: the biggest field and the filled button.
+                HStack(spacing: 10) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.title3)
+                            .foregroundStyle(Palette.onSurfaceVariant)
+                        TextField("Site, e.g. bank", text: $site)
+                            .textFieldStyle(.plain)
+                            .font(.title3)
+                            .plainEntry()
+                            .focused($searching)
+                        if !site.isEmpty {
+                            Button { site = "" } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(Palette.onSurfaceVariant)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Clear")
+                        }
+                    }
+                    .padding(.horizontal, 18)
+                    .frame(height: 60)
+                    .background(Palette.surfaceContainerHigh, in: Capsule())
+                    .overlay(Capsule().strokeBorder(searching ? Palette.primary : Palette.outlineVariant,
+                                                    lineWidth: searching ? 2 : 1))
+                    .contentShape(Capsule())
+                    .onTapGesture { searching = true }
                         #if os(iOS)
                         .keyboardType(.URL)
                         .submitLabel(.search)
                         #endif
                         .onSubmit(get)
                     Button("Get", action: get)
-                        .buttonStyle(.bordered)
-                        .disabled(site.trimmingCharacters(in: .whitespaces).isEmpty || busy)
+                        .buttonStyle(GetStyle())
+                        // Greyed while this site's result is showing: it has already been got.
+                        .disabled(site.trimmingCharacters(in: .whitespaces).isEmpty || busy || result != nil)
                 }
-                .frame(maxWidth: 420)
+                .frame(maxWidth: 480)
                 if let result {
                     switch result {
                     case .found(let creds):
                         VStack(spacing: 12) {
                             ForEach(Array(creds.enumerated()), id: \.offset) { _, c in
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(c.site).font(.subheadline.weight(.semibold))
-                                    CopyRow(label: "Username", value: c.username)
-                                    CopyRow(label: "Password", value: c.password, secret: true)
-                                }
-                                .padding(12)
-                                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+                                LoginCard(login: c)
                             }
                         }
-                        .frame(maxWidth: 420)
+                        .frame(maxWidth: 480)
                     case .none:
                         VStack(spacing: 8) {
                             Text("None found").foregroundStyle(.secondary)
@@ -213,28 +240,40 @@ struct LockedHome: View {
             }
             }
             Spacer(minLength: 0)
+            if !hideButtons {
             if let notice = model.notice { Hint(notice) }
             VStack(spacing: 12) {
                 if model.isMac {
-                    Primary("Unlock") { model.askUnlock() }
+                    Button("Unlock") { model.askUnlock() }
+                        .buttonStyle(SecondaryStyle())
                     Hint("Needs one of your phones")
                 } else {
-                    Primary("Scan", systemImage: "qrcode.viewfinder") { model.scan() }
+                    Button { model.scan() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
+                        .buttonStyle(SecondaryStyle())
                     Button("Unlock") { model.askUnlock() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
+                        .buttonStyle(SecondaryStyle())
                     Hint(model.onWifi ? "Scan a Vulti code, or Unlock to show one"
                                       : "No Wi-Fi. Join the Mac's network")
                 }
             }
             .padding(.bottom, 24)
+            }
         }
         .padding()
+        // A tap on empty space ends the search and brings the buttons back.
+        .background(Color.clear.contentShape(Rectangle()).onTapGesture {
+            searching = false
+            if result != nil { clear() }
+        })
         .onDisappear(perform: clear)
         // Not on .inactive: the Face ID sheet makes the scene inactive.
         .onChange(of: phase) { _, p in if p == .background { clear() } }
         .onChange(of: site) { _, s in if s != asked { result = nil } }
     }
+
+    /// While a result shows, or (phones only) while searching: a Mac field
+    /// can hold focus from launch, which would hide Unlock.
+    private var hideButtons: Bool { result != nil || (searching && !model.isMac) }
 
     private func get() {
         let s = site.trimmingCharacters(in: .whitespaces)
@@ -258,5 +297,69 @@ struct LockedHome: View {
         result = nil
         site = ""
         asked = ""
+    }
+}
+
+/// One Get result, as on Android: the site, then username and password,
+/// each a small label over its value with icon buttons on the right.
+struct LoginCard: View {
+    let login: FoundLogin
+    @State private var reveal = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(login.site)
+                .font(.headline)
+                .foregroundStyle(Palette.primary)
+                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 2)
+            row("Username", login.username) {
+                copy(login.username, secret: false, label: "Copy username")
+            }
+            Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18)
+            row("Password", reveal ? login.password : String(repeating: "•", count: 10), mono: !reveal) {
+                Button { reveal.toggle() } label: { icon(reveal ? "eye.slash" : "eye") }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(reveal ? "Hide" : "Reveal")
+                copy(login.password, secret: true, label: "Copy password")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16))
+        // Taps on a card stay on the card.
+        .contentShape(Rectangle())
+        .onTapGesture {}
+    }
+
+    private func row<Buttons: View>(_ label: String, _ value: String, mono: Bool = false,
+                                    @ViewBuilder buttons: () -> Buttons) -> some View {
+        HStack(spacing: 18) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label).font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                Text(value)
+                    .font(mono ? .body.monospaced() : .body)
+                    .foregroundStyle(Palette.onSurface)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+            }
+            Spacer(minLength: 0)
+            buttons()
+        }
+        .padding(.horizontal, 18).padding(.vertical, 12)
+    }
+
+    private func icon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.title3)
+            .foregroundStyle(Palette.onSurfaceVariant)
+            .frame(width: 32, height: 32)
+            .contentShape(Rectangle())
+    }
+
+    private func copy(_ value: String, secret: Bool, label: String) -> some View {
+        Button { Clipboard.copy(value, secret: secret) } label: { icon("doc.on.doc") }
+            .buttonStyle(.plain)
+            .disabled(value.isEmpty)
+            .accessibilityLabel(label)
     }
 }

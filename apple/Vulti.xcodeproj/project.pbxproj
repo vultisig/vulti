@@ -15,6 +15,7 @@
 		046EF6F8D7736F987313E0A5 /* Wire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B0E18F89EC0C5AF39365030 /* Wire.swift */; };
 		06A3442B8AECAC0104675806 /* VaultOps.swift in Sources */ = {isa = PBXBuildFile; fileRef = B86D0FC8B471E2DEEDA54770 /* VaultOps.swift */; };
 		079BFFCBBD94AAD6B62AC608 /* VaultOps.swift in Sources */ = {isa = PBXBuildFile; fileRef = B86D0FC8B471E2DEEDA54770 /* VaultOps.swift */; };
+		07F2052C9FEA2C5513736C51 /* CredentialExchange.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DA1426943B40FE8339A7B9F /* CredentialExchange.swift */; };
 		0D3C4EFD904F8C24A3E8563F /* Connection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 749835E32FE7994C65C32331 /* Connection.swift */; };
 		114F3A18D2C96BF2D1114021 /* vulti_ffi.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA2698C68B0043FB0D0D1F2E /* vulti_ffi.swift */; };
 		15ED89F25A618B670D6F8FE0 /* VultiNativeHost in Embed Dependencies */ = {isa = PBXBuildFile; fileRef = ADD3E6B18277AF079FA2DF94 /* VultiNativeHost */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -37,6 +38,7 @@
 		405104AA5E5295D4923886B7 /* HostLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85883D1D47E66B910EE9E57E /* HostLocator.swift */; };
 		416900ADDA328BE8EAA0205B /* FileViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5E1E69941F28A5ABE7F2AE /* FileViews.swift */; };
 		4190E154CFB78DF2258D9F0C /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49687410191CDE40C1865752 /* main.swift */; };
+		42BA1938B564435250AA6653 /* CredentialProviderViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5F6F8B1561B8069FD00A597 /* CredentialProviderViewController.swift */; };
 		44552CAA4AFB5C979231C78A /* PasswordImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15D65BE31F4595B150025B8F /* PasswordImport.swift */; };
 		44CC187E3100EDDC5347FCB3 /* QuickTier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 195B0AEF748D2E675DB0902E /* QuickTier.swift */; };
 		4522E2EB268C9BD20E716BF8 /* Async.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11735F2EC658D8388D53CF18 /* Async.swift */; };
@@ -46,6 +48,7 @@
 		5445CA95BE61E3D58468D8B3 /* VultiFFI.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA40A1D6A6D6A79E0E3C497A /* VultiFFI.xcframework */; };
 		56CCE99892B973A500D382BB /* Async.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11735F2EC658D8388D53CF18 /* Async.swift */; };
 		58E2653B9198450327EFADE5 /* EntryList.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA5EB5C8B7B55ADE91A52C10 /* EntryList.swift */; };
+		5D5A54F03987555174C58FEF /* CredentialExchange.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DA1426943B40FE8339A7B9F /* CredentialExchange.swift */; };
 		666660BF9296708618917C9E /* SharedContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43EE7867FEDF37D4622BEA20 /* SharedContainer.swift */; };
 		697C1F2AD2BD2F2EBFE05E25 /* Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1219CA35B50923D25714B43 /* Link.swift */; };
 		6AAD9FF723B637BA9387E5BB /* BlobStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73037266F4B27097C6BC851E /* BlobStore.swift */; };
@@ -63,6 +66,7 @@
 		8E600A8FA4CC2AEA6D413BC9 /* BrowserRelayTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A41FE06C7061A1235CEC6E47 /* BrowserRelayTest.swift */; };
 		93D0CE32D54A2086740F7AEB /* UnlockedDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7C3FBA2576366A5EFF9A33C /* UnlockedDevice.swift */; };
 		96E82105AEB6ED031657E8E7 /* PasswordImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15D65BE31F4595B150025B8F /* PasswordImport.swift */; };
+		989D6FF13795B095E6ED8FF7 /* AuthenticationServices.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 93D5F8138294861BD211201E /* AuthenticationServices.framework */; };
 		9A0DFEB2580CC4C3DC700E47 /* Unlock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 580901175E04581FAE1074CC /* Unlock.swift */; };
 		9AEDD242FD1E34D75E349E2C /* Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1219CA35B50923D25714B43 /* Link.swift */; };
 		A043CBC7F2D555432BE99F61 /* CredentialProviderViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E46B70B012FFB78C9107796D /* CredentialProviderViewController.swift */; };
@@ -83,6 +87,7 @@
 		B4B199D63EE8A8F0DD24CAC3 /* BrowserService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 578A31EABB104605206B7B70 /* BrowserService.swift */; };
 		B5218E77B514089701BB2747 /* EntryList.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA5EB5C8B7B55ADE91A52C10 /* EntryList.swift */; };
 		B587ABB54CD7DBFFE2387CF3 /* Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1219CA35B50923D25714B43 /* Link.swift */; };
+		B60B4E32027B60DE8E5734E0 /* VultiMacAutoFill.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 4BE41FE989E10F14D0926E33 /* VultiMacAutoFill.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B925209DD7AD19897CCFC19C /* AuthenticationServices.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 93D5F8138294861BD211201E /* AuthenticationServices.framework */; };
 		BC35179F9262AB023D363537 /* DeviceKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC7854B05139B5EED7800D03 /* DeviceKeys.swift */; };
 		BE567FD2AABAFF672296F0F8 /* Wire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B0E18F89EC0C5AF39365030 /* Wire.swift */; };
@@ -95,18 +100,22 @@
 		CDDFDB0B24CF3C3A86208973 /* Connection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 749835E32FE7994C65C32331 /* Connection.swift */; };
 		CE538D18EE8AA926928099E0 /* BlobStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73037266F4B27097C6BC851E /* BlobStore.swift */; };
 		D354346C7591D5B0AB39C558 /* BlobStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73037266F4B27097C6BC851E /* BlobStore.swift */; };
+		D360BAC3B496048C5F94D25E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 66CE2C5B1C478CC17C1559DB /* Assets.xcassets */; };
 		D5EE110022A757C8FFD55383 /* VaultViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD99D93BF357D02A12DE942C /* VaultViews.swift */; };
+		D67BC7FFD7126D9FA3B594E2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C4194DC97B6C78D2AD3014C3 /* Assets.xcassets */; };
 		D6BDDCE4E1B93D0A42DE9FEA /* Setup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A0B0B395D905E714F84483F /* Setup.swift */; };
 		D8B6A28F819BE553C8A8E10C /* DeviceKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC7854B05139B5EED7800D03 /* DeviceKeys.swift */; };
 		DA947DB0AD327DF076DC477B /* SharedContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43EE7867FEDF37D4622BEA20 /* SharedContainer.swift */; };
 		DA9502CF163C4635BD43EB62 /* QuickTier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 195B0AEF748D2E675DB0902E /* QuickTier.swift */; };
 		DBE82FC76BA9ADBFEE19B8E3 /* HostLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85883D1D47E66B910EE9E57E /* HostLocator.swift */; };
 		E099F91037E616344CBD44CB /* VultiPhoneApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D80EE75CE5ADAC11BC9C32 /* VultiPhoneApp.swift */; };
+		E18C788136CAEDC27643A396 /* CredentialExchange.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DA1426943B40FE8339A7B9F /* CredentialExchange.swift */; };
 		E309E654A619BD070F9FC42D /* HostServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 575152957985BF796763DC9F /* HostServer.swift */; };
 		E32EFE1773E05221B9F23944 /* VaultSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 875DC79F6B345FA98B43ACB5 /* VaultSession.swift */; };
 		E3485DE37FD02F82CF4703E6 /* HostServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 575152957985BF796763DC9F /* HostServer.swift */; };
 		E9590A6B671BD9EE985EF92F /* Wire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B0E18F89EC0C5AF39365030 /* Wire.swift */; };
 		EA828B9371FBC34CA305E584 /* VultiMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46926F255530D3C2EC320D73 /* VultiMacApp.swift */; };
+		ECDA30A896EE769EE9014C73 /* CredentialExchange.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DA1426943B40FE8339A7B9F /* CredentialExchange.swift */; };
 		ED96CE33B3434B5ECB593252 /* QuickTier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 195B0AEF748D2E675DB0902E /* QuickTier.swift */; };
 		F1E5FAC9934CC21DEED2006F /* Wire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B0E18F89EC0C5AF39365030 /* Wire.swift */; };
 		F4EE13F1A8724E9005641771 /* EntryList.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA5EB5C8B7B55ADE91A52C10 /* EntryList.swift */; };
@@ -114,6 +123,7 @@
 		F798C039CF66DD112D6BA573 /* HostServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 575152957985BF796763DC9F /* HostServer.swift */; };
 		F7C1E9C8B2E036EA8AF6EB8D /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39000F30A6B2DC7999733216 /* AppModel.swift */; };
 		F9BBE93DAEE64CA744FB79BC /* HostLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85883D1D47E66B910EE9E57E /* HostLocator.swift */; };
+		FFDF13247F6D6031A1464BE6 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 66CE2C5B1C478CC17C1559DB /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -123,6 +133,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 29D7E0A2754BE168CFE94BBC;
 			remoteInfo = VultiAutoFill;
+		};
+		0ECF7DBA09CD45537F796053 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DACD865D11D188A8C0EC90F8 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0A97593D04327FBFF69BE4CB;
+			remoteInfo = VultiMacAutoFill;
 		};
 		887089F08B482BE6C55507F6 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -145,6 +162,17 @@
 			name = "Embed Dependencies";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		4F7AE4D0893DE3A8ED4359FE /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				B60B4E32027B60DE8E5734E0 /* VultiMacAutoFill.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		CA73674860FEAD6CB65C7F0A /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -163,20 +191,24 @@
 		13272E7244CB40BB1A09863F /* QRScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScanner.swift; sourceTree = "<group>"; };
 		15D65BE31F4595B150025B8F /* PasswordImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordImport.swift; sourceTree = "<group>"; };
 		195B0AEF748D2E675DB0902E /* QuickTier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickTier.swift; sourceTree = "<group>"; };
+		1DA1426943B40FE8339A7B9F /* CredentialExchange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialExchange.swift; sourceTree = "<group>"; };
 		2220DDA9B384B814D5417CAA /* Vulti.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Vulti.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		39000F30A6B2DC7999733216 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		43EE7867FEDF37D4622BEA20 /* SharedContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedContainer.swift; sourceTree = "<group>"; };
 		46926F255530D3C2EC320D73 /* VultiMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VultiMacApp.swift; sourceTree = "<group>"; };
 		49687410191CDE40C1865752 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		4BE41FE989E10F14D0926E33 /* VultiMacAutoFill.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VultiMacAutoFill.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		575152957985BF796763DC9F /* HostServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostServer.swift; sourceTree = "<group>"; };
 		578A31EABB104605206B7B70 /* BrowserService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserService.swift; sourceTree = "<group>"; };
 		580901175E04581FAE1074CC /* Unlock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Unlock.swift; sourceTree = "<group>"; };
 		62B0175642488BC71327DC51 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		639816943A1F769C29040007 /* Storage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Storage.swift; sourceTree = "<group>"; };
+		66CE2C5B1C478CC17C1559DB /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		6AC64EBCB508CE98522F886C /* VultiAutoFill.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = VultiAutoFill.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		6B0E18F89EC0C5AF39365030 /* Wire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wire.swift; sourceTree = "<group>"; };
 		73037266F4B27097C6BC851E /* BlobStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlobStore.swift; sourceTree = "<group>"; };
 		749835E32FE7994C65C32331 /* Connection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Connection.swift; sourceTree = "<group>"; };
+		7DAD2E7F253616A9FD2A9F67 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		7E5E1E69941F28A5ABE7F2AE /* FileViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileViews.swift; sourceTree = "<group>"; };
 		803219CE66EB8B63DCA40FA0 /* BrowserBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserBridge.swift; sourceTree = "<group>"; };
 		85883D1D47E66B910EE9E57E /* HostLocator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostLocator.swift; sourceTree = "<group>"; };
@@ -193,6 +225,8 @@
 		B86D0FC8B471E2DEEDA54770 /* VaultOps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultOps.swift; sourceTree = "<group>"; };
 		BC7854B05139B5EED7800D03 /* DeviceKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceKeys.swift; sourceTree = "<group>"; };
 		BD123B598350DE152D18F2D8 /* Common.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Common.swift; sourceTree = "<group>"; };
+		C4194DC97B6C78D2AD3014C3 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		C5F6F8B1561B8069FD00A597 /* CredentialProviderViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialProviderViewController.swift; sourceTree = "<group>"; };
 		C7D80EE75CE5ADAC11BC9C32 /* VultiPhoneApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VultiPhoneApp.swift; sourceTree = "<group>"; };
 		CA2698C68B0043FB0D0D1F2E /* vulti_ffi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = vulti_ffi.swift; path = ../bindings/swift/vulti_ffi.swift; sourceTree = "<group>"; };
 		DA40A1D6A6D6A79E0E3C497A /* VultiFFI.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = VultiFFI.xcframework; path = ../bindings/ios/VultiFFI.xcframework; sourceTree = "<group>"; };
@@ -211,6 +245,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				043AF66FCD646FA94DAC8340 /* VultiFFI.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		90404E4A8A8C1A3E0E101717 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				989D6FF13795B095E6ED8FF7 /* AuthenticationServices.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -245,6 +287,7 @@
 		0AEC66626CD5FE07C6AF93E3 /* Mac */ = {
 			isa = PBXGroup;
 			children = (
+				66CE2C5B1C478CC17C1559DB /* Assets.xcassets */,
 				578A31EABB104605206B7B70 /* BrowserService.swift */,
 				62B0175642488BC71327DC51 /* Info.plist */,
 				46926F255530D3C2EC320D73 /* VultiMacApp.swift */,
@@ -255,6 +298,7 @@
 		0BF033EB04AACE4A70EA763E /* Phone */ = {
 			isa = PBXGroup;
 			children = (
+				C4194DC97B6C78D2AD3014C3 /* Assets.xcassets */,
 				90C2F7374DAEF1D370BA27DC /* Info.plist */,
 				13272E7244CB40BB1A09863F /* QRScanner.swift */,
 				C7D80EE75CE5ADAC11BC9C32 /* VultiPhoneApp.swift */,
@@ -316,6 +360,7 @@
 				73037266F4B27097C6BC851E /* BlobStore.swift */,
 				803219CE66EB8B63DCA40FA0 /* BrowserBridge.swift */,
 				749835E32FE7994C65C32331 /* Connection.swift */,
+				1DA1426943B40FE8339A7B9F /* CredentialExchange.swift */,
 				BC7854B05139B5EED7800D03 /* DeviceKeys.swift */,
 				EA5EB5C8B7B55ADE91A52C10 /* EntryList.swift */,
 				85883D1D47E66B910EE9E57E /* HostLocator.swift */,
@@ -342,6 +387,7 @@
 				4D47253B268068D2602962F0 /* Bindings */,
 				616C90E08699DA12A2323F91 /* Harness */,
 				0AEC66626CD5FE07C6AF93E3 /* Mac */,
+				AE7219E5A993B7D4E48F66E2 /* MacAutoFill */,
 				43FB58A433A114D66061A6D5 /* NativeHost */,
 				0BF033EB04AACE4A70EA763E /* Phone */,
 				48EBBE997025F08318C92FD1 /* Shared */,
@@ -356,10 +402,20 @@
 				2220DDA9B384B814D5417CAA /* Vulti.app */,
 				6AC64EBCB508CE98522F886C /* VultiAutoFill.appex */,
 				E1B3044E6976D28CDC890EB4 /* VultiHarness */,
+				4BE41FE989E10F14D0926E33 /* VultiMacAutoFill.appex */,
 				ADD3E6B18277AF079FA2DF94 /* VultiNativeHost */,
 				9867185A9127074425CF75D8 /* VultiPhone.app */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		AE7219E5A993B7D4E48F66E2 /* MacAutoFill */ = {
+			isa = PBXGroup;
+			children = (
+				C5F6F8B1561B8069FD00A597 /* CredentialProviderViewController.swift */,
+				7DAD2E7F253616A9FD2A9F67 /* Info.plist */,
+			);
+			path = MacAutoFill;
 			sourceTree = "<group>";
 		};
 		D49D4A9C2CB9A661F14A3E90 /* AutoFill */ = {
@@ -383,6 +439,25 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		0A97593D04327FBFF69BE4CB /* VultiMacAutoFill */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C9209DFD6B1EFBDE83DAFEB1 /* Build configuration list for PBXNativeTarget "VultiMacAutoFill" */;
+			buildPhases = (
+				AE2271761E16D56C6CC7BA6D /* Sources */,
+				AF63A8B4638324EE6CEACE02 /* Resources */,
+				90404E4A8A8C1A3E0E101717 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = VultiMacAutoFill;
+			packageProductDependencies = (
+			);
+			productName = VultiMacAutoFill;
+			productReference = 4BE41FE989E10F14D0926E33 /* VultiMacAutoFill.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		1F69784C373C71BC967586B4 /* VultiHarness */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 7CEDB2E8A8893816DBD31260 /* Build configuration list for PBXNativeTarget "VultiHarness" */;
@@ -424,6 +499,7 @@
 			buildConfigurationList = 28676E124ADD93CB409C93B1 /* Build configuration list for PBXNativeTarget "VultiPhone" */;
 			buildPhases = (
 				81C9A87EB39A1E3743126D92 /* Sources */,
+				D66EC4BDDCC0650C1DB5B6B8 /* Resources */,
 				A4C2DD6E6DE3421E32ED7E34 /* Frameworks */,
 				CA73674860FEAD6CB65C7F0A /* Embed Foundation Extensions */,
 			);
@@ -444,12 +520,15 @@
 			buildConfigurationList = DCE4D689A300CC68E5570677 /* Build configuration list for PBXNativeTarget "Vulti" */;
 			buildPhases = (
 				C1BAC5D1C2A8547DDB68C6E3 /* Sources */,
+				559632B3078011F845CF3238 /* Resources */,
 				A3B50B5FE66E4851F82DE272 /* Frameworks */,
+				4F7AE4D0893DE3A8ED4359FE /* Embed Foundation Extensions */,
 				130728DE5CD26AC7417D8268 /* Embed Dependencies */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				D1CF2E3C08FAB12B9D7F32C2 /* PBXTargetDependency */,
 				00E15C26B13382D57FC33052 /* PBXTargetDependency */,
 			);
 			name = Vulti;
@@ -485,6 +564,10 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
+					0A97593D04327FBFF69BE4CB = {
+						DevelopmentTeam = VZ8YL6UYJY;
+						ProvisioningStyle = Automatic;
+					};
 					1F69784C373C71BC967586B4 = {
 						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
@@ -524,11 +607,39 @@
 				5DA6F33EE5527824B865FE36 /* Vulti */,
 				2DB308F91D34509243E08778 /* VultiPhone */,
 				29D7E0A2754BE168CFE94BBC /* VultiAutoFill */,
+				0A97593D04327FBFF69BE4CB /* VultiMacAutoFill */,
 				C8052C8AD0416D867B951A89 /* VultiNativeHost */,
 				1F69784C373C71BC967586B4 /* VultiHarness */,
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		559632B3078011F845CF3238 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FFDF13247F6D6031A1464BE6 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AF63A8B4638324EE6CEACE02 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D360BAC3B496048C5F94D25E /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D66EC4BDDCC0650C1DB5B6B8 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D67BC7FFD7126D9FA3B594E2 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		075A384ABD89403AF14FC474 /* Sources */ = {
@@ -548,6 +659,7 @@
 				C1D8B7F1868D0AFD4DE35805 /* BrowserBridge.swift in Sources */,
 				8E600A8FA4CC2AEA6D413BC9 /* BrowserRelayTest.swift in Sources */,
 				0D3C4EFD904F8C24A3E8563F /* Connection.swift in Sources */,
+				07F2052C9FEA2C5513736C51 /* CredentialExchange.swift in Sources */,
 				0287BE5F7EF5E13E068AA901 /* DeviceKeys.swift in Sources */,
 				1AF5EEE0835B1883A65C11A8 /* EntryList.swift in Sources */,
 				405104AA5E5295D4923886B7 /* HostLocator.swift in Sources */,
@@ -578,6 +690,7 @@
 				AC2EAE73A0E0507A5C3E1C98 /* BrowserBridge.swift in Sources */,
 				6C8299443E963C05CF25E0AB /* Common.swift in Sources */,
 				F6E980DC4BC43BFDFDC106F7 /* Connection.swift in Sources */,
+				5D5A54F03987555174C58FEF /* CredentialExchange.swift in Sources */,
 				D8B6A28F819BE553C8A8E10C /* DeviceKeys.swift in Sources */,
 				F4EE13F1A8724E9005641771 /* EntryList.swift in Sources */,
 				B0986CAB5307B2990163E4B9 /* FileViews.swift in Sources */,
@@ -611,6 +724,7 @@
 				CE538D18EE8AA926928099E0 /* BlobStore.swift in Sources */,
 				B0670E30FAD4F30BF6631067 /* BrowserBridge.swift in Sources */,
 				CDDFDB0B24CF3C3A86208973 /* Connection.swift in Sources */,
+				E18C788136CAEDC27643A396 /* CredentialExchange.swift in Sources */,
 				A043CBC7F2D555432BE99F61 /* CredentialProviderViewController.swift in Sources */,
 				BC35179F9262AB023D363537 /* DeviceKeys.swift in Sources */,
 				B5218E77B514089701BB2747 /* EntryList.swift in Sources */,
@@ -631,6 +745,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AE2271761E16D56C6CC7BA6D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				42BA1938B564435250AA6653 /* CredentialProviderViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		C1BAC5D1C2A8547DDB68C6E3 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -642,6 +764,7 @@
 				B4B199D63EE8A8F0DD24CAC3 /* BrowserService.swift in Sources */,
 				C907FCED82566B96A7C6A2EC /* Common.swift in Sources */,
 				379381694A45D6C9EE862E6E /* Connection.swift in Sources */,
+				ECDA30A896EE769EE9014C73 /* CredentialExchange.swift in Sources */,
 				8D4EBBB2F0D49F9EDDF58D86 /* DeviceKeys.swift in Sources */,
 				58E2653B9198450327EFADE5 /* EntryList.swift in Sources */,
 				416900ADDA328BE8EAA0205B /* FileViews.swift in Sources */,
@@ -679,9 +802,58 @@
 			target = 29D7E0A2754BE168CFE94BBC /* VultiAutoFill */;
 			targetProxy = 03C926E030CBDADEA1944BE4 /* PBXContainerItemProxy */;
 		};
+		D1CF2E3C08FAB12B9D7F32C2 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0A97593D04327FBFF69BE4CB /* VultiMacAutoFill */;
+			targetProxy = 0ECF7DBA09CD45537F796053 /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		0E33BA66C741873C8C5C895D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = MacAutoFill/MacAutoFill.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = VZ8YL6UYJY;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MacAutoFill/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.vulti.mac.autofill;
+				PRODUCT_NAME = VultiMacAutoFill;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		2478672C832CE60899A468C7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = MacAutoFill/MacAutoFill.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = VZ8YL6UYJY;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MacAutoFill/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.vulti.mac.autofill;
+				PRODUCT_NAME = VultiMacAutoFill;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
 		3588BC78E17BFD41CABD4C65 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -906,7 +1078,8 @@
 		90047EB3AD9DE16B01FF54F9 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = "";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Mac/Vulti.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				DEVELOPMENT_TEAM = VZ8YL6UYJY;
@@ -930,7 +1103,8 @@
 		9E99D26F036905406B89165D /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = "";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Mac/Vulti.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				DEVELOPMENT_TEAM = VZ8YL6UYJY;
@@ -1070,6 +1244,15 @@
 			buildConfigurations = (
 				3A16D7EBB2A71D89182318EA /* Debug */,
 				81C5E8B40BA23C221F5F35AC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C9209DFD6B1EFBDE83DAFEB1 /* Build configuration list for PBXNativeTarget "VultiMacAutoFill" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2478672C832CE60899A468C7 /* Debug */,
+				0E33BA66C741873C8C5C895D /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

@@ -46,51 +46,67 @@ struct VaultList: View {
         }
     }
 
-    var body: some View {
-        NavigationStack(path: $path) {
-            List {
-                // "<vault> | decoy": the whole vault, or what a wrong name
-                // would show.
-                Picker("Show", selection: $decoyOnly) {
-                    Text(model.vaultName).tag(false)
-                    Text("decoy").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .listRowSeparator(.hidden)
-                if !model.contents.pending.isEmpty {
-                    Section {
-                        NavigationLink(value: "pending") {
-                            Label(EntryList.pendingTitle(model.contents.pending.count), systemImage: "exclamationmark.circle.fill")
-                                .foregroundStyle(.orange)
-                        }
-                    }
-                }
-                ForEach(visible, id: \.id) { e in
-                    NavigationLink(value: e.id) {
-                        if let f = e.file {
-                            HStack(spacing: 10) {
-                                Image(systemName: "doc").foregroundStyle(.secondary)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(f.label)
-                                    Text(EntryList.fileSummary(f)).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        } else {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(e.host.isEmpty ? "—" : e.host)
-                                    Text(e.username).font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 8)
-                                if model.decoyIds.contains(e.id) { DecoyLabel() }
-                            }
-                        }
-                    }
-                    .swipeActions(edge: .trailing) { decoyButton(e).tint(.orange) }
-                    .contextMenu { decoyButton(e) }
+    /// What both platforms' lists hold: the pill, pending saves, the rows.
+    @ViewBuilder private var rows: some View {
+        // "<vault> | decoy": the whole vault, or what a wrong name would show.
+        Picker("Show", selection: $decoyOnly) {
+            Text(model.vaultName).tag(false)
+            Text("decoy").tag(true)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .listRowSeparator(.hidden)
+        if !model.contents.pending.isEmpty {
+            Section {
+                NavigationLink(value: "pending") {
+                    Label(EntryList.pendingTitle(model.contents.pending.count), systemImage: "exclamationmark.circle.fill")
+                        .foregroundStyle(Palette.review)
                 }
             }
+        }
+        Section {
+            ForEach(visible, id: \.id) { e in
+                NavigationLink(value: e.id) {
+                    if let f = e.file {
+                        HStack(spacing: 10) {
+                            Image(systemName: "doc").foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(f.label)
+                                Text(EntryList.fileSummary(f)).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    } else {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(e.host.isEmpty ? "—" : e.host)
+                                Text(e.username).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 8)
+                            if model.decoyIds.contains(e.id) { DecoyLabel() }
+                        }
+                    }
+                }
+                .swipeActions(edge: .trailing) { decoyButton(e).tint(Palette.review) }
+                .contextMenu { decoyButton(e) }
+            }
+        }
+    }
+
+    /// The rows. The Mac shows them as a grouped form so they sit inset with
+    /// margins and rounded corners, like the iPhone's list.
+    @ViewBuilder private var entryList: some View {
+        #if os(macOS)
+        Form { Group { rows }.listRowBackground(Palette.surfaceContainerHigh) }
+        .formStyle(.grouped)
+        .vultiList()
+        #else
+        List { Group { rows }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
+        #endif
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            entryList
             .overlay {
                 if model.contents.entries.isEmpty {
                     VStack(spacing: 16) {
@@ -121,7 +137,7 @@ struct VaultList: View {
             }
             .toolbar {
                 ToolbarItem(placement: .navigation) {
-                    Button("Lock") { model.lock() }
+                    Button("Lock") { model.lock() }.vultiAction()
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
                     Menu {
@@ -130,6 +146,7 @@ struct VaultList: View {
                         }
                         .pickerStyle(.inline)
                     } label: { Image(systemName: "arrow.up.arrow.down") }
+                    .vultiMenu()
                     .accessibilityLabel("Sort")
                     if hasFiles {
                         Menu {
@@ -138,11 +155,13 @@ struct VaultList: View {
                             }
                             .pickerStyle(.inline)
                         } label: { Image(systemName: "line.3.horizontal.decrease.circle") }
+                        .vultiMenu()
                         .accessibilityLabel("Show")
                     }
                     Button { settings = true } label: { Image(systemName: "gearshape") }
+                        .vultiAction()
                         .accessibilityLabel("Settings")
-                    addMenu { Image(systemName: "plus") }
+                    addMenu { Image(systemName: "plus") }.vultiMenu()
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -152,13 +171,13 @@ struct VaultList: View {
                     .background(.bar)
             }
         }
-        .sheet(isPresented: $adding) { EntryForm(model: model, editing: nil, draft: nil, locked: false) }
+        .sheet(isPresented: $adding) { EntryForm(model: model, editing: nil, draft: nil, locked: false).vultiTheme() }
         .sheet(item: $model.draft) { d in
             // Browser Save while unlocked: the normal + form, prefilled.
-            EntryForm(model: model, editing: nil, draft: d, locked: false)
+            EntryForm(model: model, editing: nil, draft: d, locked: false).vultiTheme()
         }
-        .sheet(isPresented: $settings) { SettingsView(model: model) }
-        .sheet(item: $model.importDraft) { d in ImportSheet(model: model, draft: d) }
+        .sheet(isPresented: $settings) { SettingsView(model: model).vultiTheme() }
+        .sheet(item: $model.importDraft) { d in ImportSheet(model: model, draft: d).vultiTheme() }
         .fileImporter(isPresented: $picking, allowedContentTypes: pickTarget.types) { result in
             switch pickTarget {
             case .passwords: model.pickedImport(result)
@@ -167,7 +186,7 @@ struct VaultList: View {
         }
         .sheet(item: $model.fileDraft) { d in
             // After Save the list shows the file and opens its detail.
-            FileForm(model: model, draft: d, editing: nil) { id in path = [id] }
+            FileForm(model: model, draft: d, editing: nil) { id in path = [id] }.vultiTheme()
         }
     }
 }
@@ -178,8 +197,8 @@ struct DecoyLabel: View {
         Text("decoy")
             .font(.caption2.weight(.semibold))
             .padding(.horizontal, 7).padding(.vertical, 2)
-            .foregroundStyle(.orange)
-            .background(.orange.opacity(0.15), in: Capsule())
+            .foregroundStyle(Palette.review)
+            .background(Palette.review.opacity(0.15), in: Capsule())
             .accessibilityLabel("In decoy")
     }
 }
@@ -197,7 +216,7 @@ struct EntryDetail: View {
     @State private var confirmDelete = false
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 CopyRow(label: "Username", value: entry.username)
                 CopyRow(label: "Password", value: entry.password, secret: true)
@@ -220,13 +239,13 @@ struct EntryDetail: View {
             Section {
                 Button("Delete", role: .destructive) { confirmDelete = true }
             }
-        }
+        }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
         .formStyle(.grouped)
         .navigationTitle(entry.host.isEmpty ? "—" : entry.host)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true } }
+            ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true }.vultiAction() }
         }
-        .sheet(isPresented: $editing) { EntryForm(model: model, editing: entry, draft: nil, locked: false) }
+        .sheet(isPresented: $editing) { EntryForm(model: model, editing: entry, draft: nil, locked: false).vultiTheme() }
         .confirmationDialog("Delete \(entry.host)?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
                 model.delete(entry)
@@ -255,7 +274,7 @@ struct EntryForm: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 TextField("Site", text: $site).plainEntry()
                     #if os(iOS)
                     .keyboardType(.URL)
@@ -277,12 +296,12 @@ struct EntryForm: View {
                     TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...6)
                     Toggle("Quick access", isOn: $quick)
                 }
-            }
+            }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
             .formStyle(.grouped)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { close(saved: false) } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { close(saved: false) }.vultiAction() }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save).disabled(!canSave || saving)
+                    Button("Save", action: save).disabled(!canSave || saving).vultiAction()
                 }
             }
         }
@@ -333,7 +352,7 @@ struct PendingList: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        List {
+        List { Group {
             ForEach(model.contents.pending, id: \.record) { p in
                 VStack(alignment: .leading, spacing: 8) {
                     Text(p.host)
@@ -350,7 +369,7 @@ struct PendingList: View {
                 }
                 .padding(.vertical, 4)
             }
-        }
+        }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
         .navigationTitle(EntryList.pendingTitle(model.contents.pending.count))
         .overlay {
             if model.contents.pending.isEmpty { Text("None").foregroundStyle(.secondary) }
@@ -366,7 +385,7 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Picker("Auto-lock", selection: $model.autoLockMinutes) {
                     Text("1 minute").tag(1)
                     Text("5 minutes").tag(5)
@@ -396,11 +415,11 @@ struct SettingsView: View {
                 } footer: {
                     Text("Your other two devices keep the vault.")
                 }
-            }
+            }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
             .formStyle(.grouped)
             .navigationTitle("Settings")
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.vultiAction() }
             }
         }
         #if os(macOS)
