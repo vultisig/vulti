@@ -1178,17 +1178,18 @@ private fun DecoyPill(vaultName: String, decoyOnly: Boolean, sharedOnly: Boolean
 
 /** The small "shared" pill on a row that other people get. */
 @Composable
-private fun SharedLabel() {
-    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
-        Text(SHARED, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
-    }
-}
+private fun SharedLabel() = RowLabel(SHARED, linkedGreen)
 
 /** The small "decoy" pill on a row that is in the decoy. */
 @Composable
-private fun DecoyLabel() {
-    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
-        Text(DECOY, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
+private fun DecoyLabel() = RowLabel(DECOY, decoyRed)
+
+/** A small tinted pill on a row: green "shared", red "decoy" (the same on Apple). */
+@Composable
+private fun RowLabel(text: String, color: Color) {
+    Surface(shape = CircleShape, color = color.copy(alpha = 0.15f), contentColor = color) {
+        Text(text, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold))
     }
 }
 
@@ -1880,24 +1881,26 @@ private fun SharingSection(state: UiState, a: Actions) {
         trailingContent = { Switch(checked = state.shareAll, onCheckedChange = null) },
         modifier = Modifier.selectable(selected = state.shareAll, role = Role.Switch) { a.setShareAll(!state.shareAll) }.padding(horizontal = 8.dp),
     )
-    if (state.members.isNotEmpty()) {
-        Text("Shared with", Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp),
-            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        state.members.forEach { m ->
-            ListItem(
-                headlineContent = { Text(m.name) },
-                supportingContent = { Text(if (m.kind == "mac") "Mac account" else "Phone") },
-                trailingContent = { TextButton(onClick = { removing = m }) { Text("Remove") } },
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
-        }
+    // One list: what is shared, who gets it, and how to add someone.
+    state.members.forEach { m ->
+        ListItem(
+            headlineContent = { Text(m.name) },
+            supportingContent = { Text(if (m.kind == "mac") "Mac account" else "Phone") },
+            trailingContent = {
+                TextButton(onClick = { removing = m },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove") }
+            },
+            modifier = Modifier.padding(horizontal = 8.dp),
+        )
     }
     ListItem(
         headlineContent = { Text("Share with a phone") },
         leadingContent = { Icon(Icons.QrScan, contentDescription = null) },
         modifier = Modifier.clickable { a.startShare() }.padding(horizontal = 8.dp),
     )
-    Hint("They can look up and add. They can't unlock or see anything else.", Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
+    Text("They can look up and add. They can't unlock or see anything else.",
+        Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     removing?.let { m ->
         AlertDialog(
             onDismissRequest = { removing = null },

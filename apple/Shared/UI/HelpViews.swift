@@ -369,8 +369,8 @@ struct Sketch {
             fill(Path(roundedRect: CGRect(x: r.minX, y: y + 2, width: r.width * 0.6, height: 3), cornerRadius: 1.5), dim)
             if tags.contains(i) {
                 let t = CGRect(x: r.maxX - 30, y: y - 6, width: 30, height: 12)
-                rect(t, radius: 6, fill: Palette.review.opacity(0.18))
-                text("decoy", CGPoint(x: t.midX, y: t.midY), size: 7.5, color: Palette.review, weight: .semibold)
+                rect(t, radius: 6, fill: Palette.decoy.opacity(0.18))
+                text("decoy", CGPoint(x: t.midX, y: t.midY), size: 7.5, color: Palette.decoy, weight: .semibold)
             }
             if i < count - 1 {
                 var d = Path()
