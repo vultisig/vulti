@@ -7,7 +7,7 @@
 import SwiftUI
 
 enum HelpTopic: String, Identifiable, CaseIterable {
-    case howItWorks, unlocking, whileLocked, autofill, importing, newDevice, decoy
+    case howItWorks, unlocking, whileLocked, autofill, chrome, importing, newDevice, decoy
     var id: String { rawValue }
 
     var title: String {
@@ -16,6 +16,7 @@ enum HelpTopic: String, Identifiable, CaseIterable {
         case .unlocking: "Unlocking"
         case .whileLocked: "While locked"
         case .autofill: "Filling in browsers"
+        case .chrome: "Vulti in Chrome"
         case .importing: "Bringing passwords in"
         case .newDevice: "Replacing a device"
         case .decoy: "The decoy vault"
@@ -40,6 +41,11 @@ enum HelpTopic: String, Identifiable, CaseIterable {
         case .autofill: [
             HelpPanel("Turn on Vulti in \(Self.autofillSettings). Once per device.", Draw.autofillSwitch),
             HelpPanel("In a login field, pick Vulti. One match fills; similar sites ask first.", Draw.fillField),
+        ]
+        case .chrome: [
+            HelpPanel("Add the Vulti extension in Chrome. Its button sits in the toolbar.", Draw.chromeAdd),
+            HelpPanel("On a login page, click it or press ⌘⇧L, then \(Bio.name). That site only.", Draw.chromeFill),
+            HelpPanel("After you sign in, it offers to save the login to Vulti.", Draw.chromeSave),
         ]
         case .importing: [
             HelpPanel("In Passwords, choose Export to app, then Vulti. No file needed.", Draw.exportToApp),
@@ -527,6 +533,55 @@ enum Draw {
         s.rect(CGRect(x: 234, y: 80, width: 76, height: 22), radius: 6, fill: s.paper, stroke: s.gold, width: 2)
         for i in 0..<5 { s.disc(CGPoint(x: 246 + CGFloat(i) * 10, y: 91), 3, s.gold) }
         s.labels([("Tap the field", 66), (Bio.name, 178), ("Filled", 272)], y: 130)
+    }
+
+    // 4b. Vulti in Chrome (Mac)
+
+    /// A browser window in `r` with `host` in the address bar; returns the page area.
+    private static func browser(_ s: Sketch, _ r: CGRect, host: String, button on: Bool) -> CGRect {
+        s.rect(r, radius: 10, fill: s.paper, stroke: s.dim, width: 2)
+        for i in 0..<3 { s.disc(CGPoint(x: r.minX + 12 + CGFloat(i) * 9, y: r.minY + 12), 2.6, s.dim) }
+        s.rect(CGRect(x: r.minX + 42, y: r.minY + 5, width: r.width - 82, height: 15), radius: 7.5, fill: s.dim.opacity(0.35))
+        s.text(host, CGPoint(x: r.minX + 52, y: r.minY + 12.5), size: 9.5, color: s.muted, anchor: .leading)
+        s.shield(CGRect(x: r.maxX - 32, y: r.minY + 3, width: 19, height: 19))
+        if on { s.rect(CGRect(x: r.maxX - 35, y: r.minY + 1, width: 25, height: 23), radius: 6, stroke: s.gold, width: 1.5) }
+        var d = Path()
+        d.move(to: CGPoint(x: r.minX, y: r.minY + 26))
+        d.addLine(to: CGPoint(x: r.maxX, y: r.minY + 26))
+        s.line(d, s.dim, width: 1)
+        return CGRect(x: r.minX, y: r.minY + 26, width: r.width, height: r.height - 26)
+    }
+
+    static func chromeAdd(_ s: Sketch) {
+        let page = browser(s, CGRect(x: 40, y: 18, width: 240, height: 106), host: "chrome://extensions", button: true)
+        s.rect(CGRect(x: page.minX + 20, y: page.minY + 18, width: 200, height: 40), radius: 9, fill: s.paper, stroke: s.gold, width: 2)
+        s.shield(CGRect(x: page.minX + 30, y: page.minY + 24, width: 28, height: 28))
+        s.text("Vulti", CGPoint(x: page.minX + 66, y: page.minY + 38), size: 13, color: s.ink, weight: .semibold, anchor: .leading)
+        s.toggle(CGPoint(x: page.minX + 176, y: page.minY + 27), on: true)
+    }
+
+    static func chromeFill(_ s: Sketch) {
+        let page = browser(s, CGRect(x: 10, y: 22, width: 150, height: 96), host: "bank.com", button: true)
+        s.rect(CGRect(x: page.minX + 16, y: page.minY + 12, width: 118, height: 18), radius: 5, fill: s.paper, stroke: s.gold, width: 1.5)
+        s.text("jp@mail", CGPoint(x: page.minX + 24, y: page.minY + 21), size: 9.5, color: s.ink, anchor: .leading)
+        s.rect(CGRect(x: page.minX + 16, y: page.minY + 38, width: 118, height: 18), radius: 5, fill: s.paper, stroke: s.gold, width: 1.5)
+        for i in 0..<6 { s.disc(CGPoint(x: page.minX + 28 + CGFloat(i) * 9, y: page.minY + 47), 2.6, s.gold) }
+        s.step(CGPoint(x: 168, y: 70), CGPoint(x: 196, y: 70))
+        s.bio(CGPoint(x: 228, y: 70), 26)
+        s.text("⌘⇧L", CGPoint(x: 182, y: 56), size: 10, color: s.gold, weight: .semibold)
+        s.labels([("Click or ⌘⇧L", 85), (Bio.name, 228)], y: 136)
+    }
+
+    static func chromeSave(_ s: Sketch) {
+        let page = browser(s, CGRect(x: 30, y: 18, width: 260, height: 110), host: "bank.com", button: true)
+        let pop = CGRect(x: page.maxX - 150, y: page.minY + 6, width: 140, height: 70)
+        s.rect(pop, radius: 9, fill: s.paper, stroke: s.gold, width: 2)
+        s.text("Save this login?", CGPoint(x: pop.minX + 12, y: pop.minY + 16), size: 10.5, color: s.ink, weight: .semibold, anchor: .leading)
+        s.text("jp@mail", CGPoint(x: pop.minX + 12, y: pop.minY + 34), size: 10, color: s.muted, anchor: .leading)
+        s.rect(CGRect(x: pop.maxX - 56, y: pop.minY + 44, width: 46, height: 18), radius: 6, fill: s.gold)
+        s.text("Save", CGPoint(x: pop.maxX - 33, y: pop.minY + 53), size: 10, color: s.paper, weight: .semibold)
+        s.rect(CGRect(x: page.minX + 16, y: page.minY + 20, width: 70, height: 14), radius: 4, fill: s.dim.opacity(0.5))
+        s.rect(CGRect(x: page.minX + 16, y: page.minY + 42, width: 70, height: 14), radius: 4, fill: s.dim.opacity(0.5))
     }
 
     // 5. Bringing passwords in

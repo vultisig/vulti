@@ -240,7 +240,7 @@ struct EntryDetail: View {
                 Section { TotpRow(totp: totp) }
             }
             if !entry.notes.isEmpty {
-                Section { Text(entry.notes).textSelection(.enabled) }
+                Section("Notes") { Text(entry.notes).textSelection(.enabled) }
             }
             Section {
                 Toggle("Show in decoy", isOn: Binding(get: { model.decoyIds.contains(entry.id) },
@@ -660,6 +660,20 @@ struct SettingsView: View {
                 } footer: {
                     Text("Turn on Vulti in \(HelpTopic.autofillSettings).")
                 }
+                if model.isMac {
+                    Section {
+                        HStack {
+                            Label("Fill and save in Chrome", systemImage: "puzzlepiece.extension")
+                            Spacer()
+                            HelpButton(topic: .chrome)
+                        }
+                        Button("Open Chrome extensions") { ChromeLink.openExtensions() }.vultiLink()
+                    } header: {
+                        Text("Chrome")
+                    } footer: {
+                        Text("Add the Vulti extension in Chrome. Each fill asks for \(Bio.name), for that site only.")
+                    }
+                }
                 Section("This vault") {
                     LabeledContent("Name") {
                         HStack(spacing: 10) {
@@ -753,5 +767,17 @@ struct RenameVaultView: View {
     private func submit() {
         guard valid else { return }
         rename(name)
+    }
+}
+
+/// Chrome's extensions page (Mac). Chrome opens chrome:// links only when
+/// handed one directly, so it is opened with Chrome, not as a web link.
+enum ChromeLink {
+    static func openExtensions() {
+        #if os(macOS)
+        guard let chrome = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome"),
+              let url = URL(string: "chrome://extensions") else { return }
+        NSWorkspace.shared.open([url], withApplicationAt: chrome, configuration: NSWorkspace.OpenConfiguration())
+        #endif
     }
 }
