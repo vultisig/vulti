@@ -150,6 +150,12 @@ interface DeviceStore {
      */
     fun loadActivity(): ByteArray? = null
     fun saveActivity(bytes: ByteArray?) {}
+    /**
+     * This store keeps an activity box. False (the default, the desktop
+     * app): nothing is recorded and no box is ever made, which costs a key
+     * operation per cell.
+     */
+    val keepsActivity: Boolean get() = false
 
     // Blobs (APP-PROTOCOL.md "Files"): one directory per device, outside the
     // slots, shared by every vault; a blob is named by its blob id. Callers go
@@ -404,7 +410,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             files.saveQuick(null)
             files.saveMain(vault)
             // There from the start, so its being there says nothing.
-            if (files.loadActivity() == null) files.saveActivity(ActivityBox().toBytes())
+            if (files.keepsActivity && files.loadActivity() == null) files.saveActivity(ActivityBox().toBytes())
         }
     }
 
@@ -426,6 +432,17 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     /** The main vault's activity box, or null: none yet, or not readable. */
     fun activityBox(): ActivityBox? = files.loadActivity()?.let { try { ActivityBox.fromBytes(it) } catch (e: VultiException) { null } }
 
+    /**
+     * The box changed by [change] (a new one if there is none), saved when
+     * [change] returns true. Nothing happens on a store that keeps no box.
+     */
+    fun changeActivity(change: (ActivityBox) -> Boolean) {
+        if (!files.keepsActivity) return
+        synchronized(files) {
+            (activityBox() ?: ActivityBox()).use { box -> if (change(box)) files.saveActivity(box.toBytes()) }
+        }
+    }
+
     /** What the box holds now, to tell whether it changed (null: none). */
     fun activityBytes(): ByteArray? = files.loadActivity()
 
@@ -442,6 +459,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
                        now: Long = nowSeconds()) {
         try {
             synchronized(files) {
+                if (!files.keepsActivity) return
                 val main = mainVault() ?: return
                 if (isMember()) return // a published vault: its owner never reads this device's box
                 val box = activityBox() ?: ActivityBox()

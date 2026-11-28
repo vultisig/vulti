@@ -165,10 +165,14 @@ class VaultSession(
                 val r = unlocked.keepDecoyActivity(vault, log, decoyVault!!, dlog, me, shown, now())
                 decoyChanged = decoyChanged || r.decoyChanged
                 // The box learns the decoy's key and logins, so the decoy sees the locked Gets
-                // it may see (main vault only; written only when that changes).
+                // it may see (main vault only; written only when that changes). On [worker]:
+                // when the decoy changed it seals every cell's second half again.
                 val a = activity
                 if (a != null && a.isMain(real.vault)) {
-                    (a.activityBox() ?: ActivityBox()).use { box -> if (unlocked.setActivityDecoy(box, decoyVault!!, shown)) a.saveActivity(box) }
+                    val dv = decoyVault!!
+                    worker.execute {
+                        try { a.changeActivity { box -> unlocked.setActivityDecoy(box, dv, shown) } } catch (e: Exception) {}
+                    }
                 }
                 decoyActivityDone = what
                 if (r.realChanged) c = unlocked.reconcile(vault, log, now())

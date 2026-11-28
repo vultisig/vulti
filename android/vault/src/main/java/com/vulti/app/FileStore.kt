@@ -135,6 +135,8 @@ class FileStore(context: Context) : DeviceStore {
         levelLocked()
     }
 
+    override val keepsActivity: Boolean get() = true
+
     @Synchronized
     override fun loadActivity(): ByteArray? = activityFile.takeIf { it.isFile }?.readBytes()
 

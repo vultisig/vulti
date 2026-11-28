@@ -169,7 +169,9 @@ What happened with the vault, on each device, for Settings, Activity
      the decoy slot. If `realChanged`, reconcile and save the real vault:
      what happened inside the decoy has come in.
   2. If the vault is the main vault: `unlocked.setActivityDecoy(box,
-     decoyVault, wanted)`; save the box only if it returns true.
+     decoyVault, wanted)`; save the box only if it returns true. Do this off
+     the link's thread too: when the decoy changed it seals every cell again.
+     A device that keeps no box (the desktop app) skips it and records nothing.
 - **Showing it.** `VaultContents.activity` is the list, newest first, at
   most `activityMaxShown()`. `activityLine(event)` is the row's text; the
   device is `event.device`, shown by its name from the devices list. Events
