@@ -9,6 +9,7 @@ import com.google.zxing.DecodeHintType
 import com.google.zxing.EncodeHintType
 import com.google.zxing.NotFoundException
 import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import com.google.zxing.qrcode.QRCodeWriter
@@ -43,15 +44,25 @@ object QrCodes {
         val h = image.height
         val px = IntArray(w * h)
         image.getRGB(0, 0, w, h, px, 0, w)
-        val bitmap = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(w, h, px)))
-        val hints = mapOf(DecodeHintType.TRY_HARDER to true, DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE))
-        return try {
-            QRCodeReader().decode(bitmap, hints).text
-        } catch (e: NotFoundException) {
-            null
-        } catch (e: com.google.zxing.ReaderException) {
-            null
+        val source = RGBLuminanceSource(w, h, px)
+        val formats = DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE)
+        // ZXing's finder-pattern search misses about 2 in 100 clean codes with
+        // any single setting, so try several: the usual one, then without
+        // TRY_HARDER, the other binarizer, and a picture of just the code.
+        val tries = listOf(
+            HybridBinarizer(source) to mapOf(DecodeHintType.TRY_HARDER to true, formats),
+            HybridBinarizer(source) to mapOf(formats),
+            GlobalHistogramBinarizer(source) to mapOf(DecodeHintType.TRY_HARDER to true, formats),
+            HybridBinarizer(source) to mapOf(DecodeHintType.PURE_BARCODE to true, formats),
+        )
+        for ((binarizer, hints) in tries) {
+            try {
+                return QRCodeReader().decode(BinaryBitmap(binarizer), hints).text
+            } catch (e: NotFoundException) {
+            } catch (e: com.google.zxing.ReaderException) {
+            }
         }
+        return null
     }
 
     /** A picture file (PNG, JPEG, ...) holding a code; null when it is not a picture or holds none. */

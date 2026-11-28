@@ -254,7 +254,7 @@ class DesktopModel(
         val relay = config.relay ?: bundledRelay()
         if (config.registerBrowsers && relay != null) {
             val rows = try {
-                platform.registerBrowserHost(relay, EXTENSION_ID).map { BrowserRow(it.name, it.installed) }
+                platform.registerBrowserHost(relay, EXTENSION_ID).map { BrowserRow(it.name, it.installed, it.note) }
             } catch (e: Exception) {
                 warn("browser host", e)
                 emptyList()
@@ -574,31 +574,60 @@ class DesktopModel(
     override fun startScan() = onMain {
         begin()
         stack.clear()
-        val cam = try { platform.openCamera() } catch (e: Exception) { warn("camera", e); null }
-        show(Screen.Scan(cam != null))
-        if (cam != null) startCamera(cam)
+        stopCamera()
+        // The camera opens on its own thread: a Windows camera can take a
+        // second or more. Most answers (no camera, a V4L2 one) come well
+        // within CAMERA_WAIT_MS and the screen is right at once; a slower one
+        // shows the preview's spinner, and falls back to picture and paste if
+        // it fails after all (cameraGone).
+        val opened = CompletableFuture<Boolean>()
+        startCamera(opened)
+        val camera = try {
+            opened.get(CAMERA_WAIT_MS, TimeUnit.MILLISECONDS)
+        } catch (e: java.util.concurrent.TimeoutException) {
+            true
+        } catch (e: Exception) {
+            false
+        }
+        show(Screen.Scan(camera))
     }
 
-    private fun startCamera(cam: com.vulti.desktop.platform.Camera) {
+    private fun startCamera(opened: CompletableFuture<Boolean>) {
         val t = Thread({
-            var n = 0
-            try {
-                while (!Thread.currentThread().isInterrupted) {
-                    val f = cam.frame() ?: continue
-                    _camera.value = f
-                    // Decoding every frame costs more than it finds.
-                    if (n++ % 3 == 0) QrCodes.decode(f)?.let { text -> scanned(text); break }
+            val me = Thread.currentThread()
+            val cam = try { platform.openCamera() } catch (e: Exception) { warn("camera", e); null }
+            opened.complete(cam != null)
+            var read = false
+            if (cam != null) {
+                var n = 0
+                try {
+                    while (!me.isInterrupted) {
+                        val f = cam.frame() ?: continue
+                        _camera.value = f
+                        // Decoding every frame costs more than it finds.
+                        if (n++ % 3 == 0) QrCodes.decode(f)?.let { text -> read = true; scanned(text) }
+                        if (read) break
+                    }
+                } catch (_: InterruptedException) {
+                } catch (e: Exception) {
+                    warn("camera", e)
+                } finally {
+                    try { cam.close() } catch (_: Exception) {}
+                    _camera.value = null
                 }
-            } catch (_: InterruptedException) {
-            } catch (e: Exception) {
-                warn("camera", e)
-            } finally {
-                try { cam.close() } catch (_: Exception) {}
-                _camera.value = null
             }
+            if (!read) cameraGone(me)
         }, "vulti-camera").apply { isDaemon = true }
         cameraThread = t
         t.start()
+    }
+
+    /** The camera did not open, or stopped by itself: Scan offers the picture and the clipboard only. */
+    private fun cameraGone(t: Thread) = onMain {
+        if (cameraThread !== t) return@onMain // stopped on purpose, or a newer camera
+        cameraThread = null
+        val s = screen
+        if (s is Screen.Scan && s.camera) show(Screen.Scan(false))
     }
 
     private fun stopCamera() {
@@ -1659,6 +1688,8 @@ class DesktopModel(
     companion object {
         /** The extension's id, fixed by the `key` in extension/manifest.json (apple/Mac/BrowserService.swift). */
         const val EXTENSION_ID = "cdjidhmjomifpbpcpkfaafcplpjeffge"
+        /** How long Scan waits for the camera before showing its preview with a spinner. */
+        const val CAMERA_WAIT_MS = 600L
 
         /**
          * The vulti-relay bundled with the app: the `vulti.relay` property

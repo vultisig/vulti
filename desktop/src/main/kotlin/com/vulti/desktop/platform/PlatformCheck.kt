@@ -5,6 +5,7 @@
 // print only "ok"/"FAILED".
 //
 //   java -cp '<app>/lib/app/*' com.vulti.desktop.platform.PlatformCheck [--browser <relay>] [--shared] [--watch]
+//       [--no-camera] [--camera-qr] [--camera-snapshot <file.png>]
 //
 // It uses the account's real keys (creating them if needed), exactly those
 // the app will use.
@@ -89,12 +90,97 @@ object PlatformCheck {
         val i = args.indexOf("--browser")
         if (i >= 0 && i + 1 < args.size) step("registerBrowserHost") {
             p.registerBrowserHost(Paths.get(args[i + 1]), "cdjidhmjomifpbpcpkfaafcplpjeffge")
-                .joinToString(", ") { "${it.name}=${if (it.installed) "installed" else "absent"}" }
+                .joinToString(", ") { "${it.name}=${it.note ?: if (it.installed) "installed" else "absent"}" }
+        }
+        if ("--no-camera" !in args) {
+            val j = args.indexOf("--camera-snapshot")
+            camera(p, if (j >= 0 && j + 1 < args.size) Paths.get(args[j + 1]) else null, "--camera-qr" in args)
         }
         if ("--watch" in args) {
             println("Watching for session lock events (lock the screen, switch user, sleep); Ctrl+C to stop.")
             p.onSessionLock { println("${java.time.LocalTime.now()} lock event") }
             Thread.currentThread().join()
         }
+    }
+
+    /**
+     * The camera as Scan uses it: open, frames for 3 s (count, size, mean
+     * brightness, so a black or frozen picture shows), close from another
+     * thread while a frame() is waiting, open again at once, close twice.
+     * [qr]: also wait up to 30 s for a QR code held up to it, and print only
+     * its length (a Vulti code is a secret). [snapshot]: write the last frame
+     * there as PNG (it shows whoever sits in front of the camera).
+     */
+    private fun camera(p: Platform, snapshot: java.nio.file.Path?, qr: Boolean) {
+        var opened: Camera? = null
+        step("camera open") {
+            val t0 = System.nanoTime()
+            val cam = p.openCamera()
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            if (cam == null) return@step "none (${com.vulti.desktop.platform.common.Cameras.lastProblem ?: "no reason given"}) in $ms ms"
+            opened = cam
+            "$cam in $ms ms"
+        }
+        val cam = opened ?: return
+        var last: java.awt.image.BufferedImage? = null
+        step("camera frames (3 s)") {
+            var n = 0
+            var empty = 0
+            val end = System.nanoTime() + 3_000_000_000L
+            while (System.nanoTime() < end) {
+                val f = cam.frame()
+                if (f == null) empty++ else { n++; last = f }
+            }
+            val f = last ?: return@step "FAILED: no frame ($empty empty waits)"
+            "$n frames, ${f.width}x${f.height}, mean luma ${meanLuma(f)} (0 = black), $empty empty waits"
+        }
+        if (qr) step("camera QR (30 s)") {
+            println("  (hold a QR code up to the camera)")
+            val end = System.nanoTime() + 30_000_000_000L
+            var text: String? = null
+            while (text == null && System.nanoTime() < end) cam.frame()?.let { text = com.vulti.desktop.core.QrCodes.decode(it) }
+            text?.let { "read ${it.length} characters" } ?: "none read"
+        }
+        if (snapshot != null) step("camera snapshot") {
+            val f = last ?: return@step "no frame"
+            javax.imageio.ImageIO.write(f, "png", snapshot.toFile())
+            "wrote $snapshot"
+        }
+        step("camera close from another thread") {
+            val waiting = java.util.concurrent.CompletableFuture<Long>()
+            val reader = Thread {
+                try { while (true) { cam.frame(); if (waiting.isDone) break } } catch (e: Throwable) {}
+            }.apply { isDaemon = true; start() }
+            Thread.sleep(300)
+            val t0 = System.nanoTime()
+            cam.close()
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            waiting.complete(ms)
+            reader.join(2_000)
+            cam.close() // idempotent
+            "closed in $ms ms; reader ${if (reader.isAlive) "STILL RUNNING: FAILED" else "returned"}"
+        }
+        step("camera reopen") {
+            val again = p.openCamera() ?: return@step "FAILED: none (${com.vulti.desktop.platform.common.Cameras.lastProblem})"
+            try {
+                var f: java.awt.image.BufferedImage? = null
+                val end = System.nanoTime() + 3_000_000_000L
+                while (f == null && System.nanoTime() < end) f = again.frame()
+                if (f != null) "ok, a frame ${f.width}x${f.height}" else "FAILED: no frame after reopen"
+            } finally {
+                again.close()
+            }
+        }
+    }
+
+    private fun meanLuma(f: java.awt.image.BufferedImage): Int {
+        var sum = 0L
+        var n = 0
+        for (y in 0 until f.height step 8) for (x in 0 until f.width step 8) {
+            val c = f.getRGB(x, y)
+            sum += (299 * ((c shr 16) and 0xff) + 587 * ((c shr 8) and 0xff) + 114 * (c and 0xff)) / 1000
+            n++
+        }
+        return if (n == 0) 0 else (sum / n).toInt()
     }
 }

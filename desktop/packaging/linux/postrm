@@ -1,8 +1,13 @@
 #!/bin/sh
-# Vulti package post-remove (Debian postrm; RPM %postun when $1 = 0).
-# Removes what postinst installed outside /opt/vulti. The shared folder
-# /var/lib/vulti/shared is kept on remove (other accounts' cards and
-# packages live there) and deleted only on purge.
+# Vulti package post-remove: the .deb's postrm and the .rpm's %postun
+# (repack.sh appends it to jpackage's own, run in its own /bin/sh).
+# Removes what postinst installed outside /opt/vulti, when the package goes:
+#   Debian  $1 = remove or purge (not upgrade, failed-upgrade, abort-*, disappear)
+#   RPM     $1 = 0, erase (1 or more: an upgrade; the new version's %post
+#           has already run and its files must stay)
+# The shared folder /var/lib/vulti/shared is kept on remove (other accounts'
+# cards and packages live there) and deleted only on a Debian purge. RPM has
+# no purge: after an erase it stays, to remove by hand.
 set -e
 
 case "$1" in

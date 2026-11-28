@@ -41,6 +41,33 @@ class PlatformConstructionTest {
         assertNotNull(p.browserSocket)
     }
 
+    @Test fun linuxRegistersFirefoxAndReportsSandboxedOnes(): Unit = withHome { home ->
+        // Only the temporary home is touched (XDG_CONFIG_HOME would point the Chromium folders elsewhere).
+        if (System.getenv("XDG_CONFIG_HOME") != null) return@withHome
+        Files.createDirectories(home.resolve(".mozilla/firefox"))
+        Files.createDirectories(home.resolve("snap/firefox/common"))
+        val rows = LinuxPlatform().registerBrowserHost(java.nio.file.Paths.get("/opt/vulti/vulti-relay"), "cdjidhmjomifpbpcpkfaafcplpjeffge")
+            .associateBy { it.name }
+        assertEquals(BrowserTarget("Firefox", true), rows["Firefox"])
+        assertEquals(BrowserTarget("Firefox (Snap)", true, "Not supported"), rows["Firefox (Snap)"])
+        assertTrue("Firefox (Flatpak)" !in rows)
+        assertEquals(false, rows["Chrome"]?.installed)
+        val m = com.vulti.engine.Json.parseObject(String(Files.readAllBytes(home.resolve(".mozilla/native-messaging-hosts/com.vulti.host.json"))))
+        assertEquals(listOf("vulti@vulti.app"), m["allowed_extensions"])
+        assertEquals("/opt/vulti/vulti-relay", m["path"])
+        // Nothing written for Chrome, which has not run here.
+        assertTrue(!Files.exists(home.resolve(".config/google-chrome")))
+    }
+
+    @Test fun linuxLeavesAnXdgOnlyFirefoxAlone(): Unit = withHome { home ->
+        if (System.getenv("XDG_CONFIG_HOME") != null) return@withHome
+        Files.createDirectories(home.resolve(".config/mozilla/firefox"))
+        val rows = LinuxPlatform().registerBrowserHost(java.nio.file.Paths.get("/opt/vulti/vulti-relay"), "cdjidhmjomifpbpcpkfaafcplpjeffge")
+        assertEquals(BrowserTarget("Firefox", true, "Not supported"), rows.single { it.name == "Firefox" })
+        // ~/.mozilla would make this Firefox look for its profiles there instead.
+        assertTrue(!Files.exists(home.resolve(".mozilla")))
+    }
+
     @Test fun windowsConstructsAndDegrades(): Unit = withHome { home ->
         val p = WindowsPlatform()
         assertEquals("Windows", p.name)

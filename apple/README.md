@@ -81,6 +81,12 @@ pointing at its bundled `vulti-native-host`, which relays to the app over
 `~/Library/Application Support/Vulti/browser.sock` and starts the app if needed.
 This replaces the development host registration of `scripts/install-dev-host.sh`.
 
+Firefox: `scripts/build-extension.sh` writes the Firefox build to
+`target/extension/firefox` (add-on id `vulti@vulti.app`); load it from
+`about:debugging`. When Firefox has a profile, the Mac app also writes
+`~/Library/Application Support/Mozilla/NativeMessagingHosts/com.vulti.host.json`
+with `allowed_extensions`.
+
 ## iPhone AutoFill
 
 Settings > General > AutoFill & Passwords: turn on Vulti. In a login form tap

@@ -114,6 +114,8 @@ On an account with only a password (Settings > Accounts > Sign-in options: no PI
 2. `%LOCALAPPDATA%\Vulti\com.vulti.host.json` exists, is valid JSON, `path` is the relay path (backslashes escaped), `allowed_origins` is exactly `["chrome-extension://cdjidhmjomifpbpcpkfaafcplpjeffge/"]`.
 3. `reg query "HKCU\Software\Google\Chrome\NativeMessagingHosts\com.vulti.host" /ve` (and the Edge, Brave, Chromium keys) gives that manifest path.
 4. With the extension installed in Chrome and Edge: the popup reaches the app (status ok).
+5. Firefox (started once, so `%APPDATA%\Mozilla\Firefox` exists): listed as `Firefox=installed`. `%LOCALAPPDATA%\Vulti\com.vulti.host.firefox.json` has `allowed_extensions` exactly `["vulti@vulti.app"]` and no `allowed_origins`; `reg query "HKCU\Software\Mozilla\NativeMessagingHosts\com.vulti.host" /ve` gives that file's path.
+6. Firefox: `scripts/build-extension.sh`, then about:debugging > This Firefox > Load Temporary Add-on > `target/extension/firefox/manifest.json`. The popup reaches the app; Fill and Save work; after the popup closes, the app keeps running (the relay breaks away from Firefox's job object). Firefox from the Microsoft Store (MSIX): record whether it finds the HKCU key.
 
 ### W7. Data directory and install directory
 
@@ -123,6 +125,23 @@ On an account with only a password (Settings > Accounts > Sign-in options: no PI
 
 1. In the app, open a site link: the default browser opens it.
 2. An attachment saved as `x.pdf`: opens in the PDF viewer. One saved as `x.exe`, `x.bat`, `x.lnk` or `x.url`: nothing happens (refused).
+
+### W9. Camera (Media Foundation, `MfCamera.kt`)
+
+Once with a built-in webcam and once with a USB (UVC) webcam; once on a machine with none.
+
+1. `PlatformCheck --camera-qr --camera-snapshot C:\Temp\vulti-frame.png` (the camera steps run by default; `--no-camera` skips them):
+   - `camera open`: `<camera name> 640x480 in <ms> ms` (another size is fine if the camera has no 640x480; under about 3 s).
+   - `camera frames (3 s)`: 30 to 90 frames, the size above, `mean luma` well above 0 in a lit room (0 means black frames).
+   - `camera QR (30 s)`: hold any QR code (a phone showing one) up to it: `read <n> characters`.
+   - `C:\Temp\vulti-frame.png` shows the room the right way up, not mirrored vertically, with natural colours (red is red: a swapped B/R order would show blue). Delete it afterwards.
+   - `camera close from another thread`: `closed in <ms> ms; reader returned` (under about 500 ms).
+   - `camera reopen`: `ok, a frame ...`. The camera light goes off when the check ends.
+2. Settings > Privacy & security > Camera > "Let desktop apps access your camera" off: `camera open` says `none (access denied (Settings > Privacy ...))`. In the app, Scan shows only "Open picture…" and "Paste". Switch it back on.
+3. The camera in use by another app (the Camera app recording): `none (the camera is in use by another app)` or it opens (some drivers share); either way nothing hangs.
+4. No camera (or disabled in Device Manager): `none (no camera)`.
+5. In the app: Scan shows the live preview within a second or two (a spinner first is fine); holding up a phone's unlock code reads it, the preview disappears and the camera light goes off at once. Cancel on Scan also turns the light off. Unplug a USB camera while on Scan: the screen falls back to "Open picture…" / "Paste", no error dialog.
+6. Windows N without the Media Feature Pack (if one is at hand): `none (Media Foundation is missing ...)`.
 
 ---
 
@@ -207,10 +226,25 @@ E.g. a minimal window manager session with no gnome-keyring / KWallet, account n
 4. Flatpak Chrome (`flatpak install flathub com.google.Chrome`, started once): reported as `Chrome (Flatpak)=installed`; `~/.var/app/com.google.Chrome/config/google-chrome/NativeMessagingHosts/com.vulti.host.json` points at `~/.var/app/com.google.Chrome/data/vulti/vulti-relay` (mode 0700, a `flatpak-spawn --host` wrapper). Without `flatpak override --user --talk-name=org.freedesktop.Flatpak com.google.Chrome` the extension reports the host as failing; with it, it works. (That override lets the browser run any host command; it is the user's choice, document it in the user help.)
 5. Snap Chromium (Ubuntu): not registered (expected; strict confinement cannot run host programs).
 6. With the extension in native Chrome: the popup reaches the app.
+7. Firefox from the distribution or mozilla.org, started once (`~/.mozilla/firefox` exists): `Firefox=installed`; `~/.mozilla/native-messaging-hosts/com.vulti.host.json` has `allowed_extensions` `["vulti@vulti.app"]` and `path` the relay. Load `target/extension/firefox` as a temporary add-on (about:debugging): the popup reaches the app, Fill and Save work.
+8. Firefox 147+ with a new profile in the XDG layout (`~/.config/mozilla/firefox`, no `~/.mozilla`): `Firefox` shows "Not supported" in Settings and `~/.mozilla` is not created (creating it would make Firefox use a new profile there).
+9. Snap Firefox (Ubuntu default, `~/snap/firefox` exists) and Flatpak Firefox (`~/.var/app/org.mozilla.firefox`): listed as `Firefox (Snap)` / `Firefox (Flatpak)`, "Not supported" in Settings, nothing written for them. Optional: record whether the Snap reaches the app through the WebExtensions portal when native Firefox's manifest is present.
 
 ### L8. open()
 
 As W8, with `xdg-open`: links and PDFs open; `.sh`, `.desktop`, `.AppImage` files are refused.
+
+### L9. Camera (V4L2, `V4l2Camera.kt`)
+
+On x86_64 with a built-in or USB (UVC) webcam, and once on aarch64 (a USB webcam on a Raspberry Pi 5 or ARM machine: this checks the struct layouts on that architecture). `v4l2-ctl --list-devices` and `v4l2-ctl -d /dev/video0 --list-formats-ext` (package `v4l-utils`) show what the camera offers.
+
+1. `PlatformCheck --camera-qr --camera-snapshot /tmp/vulti-frame.png`: the same lines as W9 step 1, with `camera open` reading `V4L2 /dev/videoN "<card>" 640x480 YUYV` (or `MJPG`). Look at the PNG (right way up, natural colours: a YUV mix-up shows green or purple casts), then delete it.
+2. A camera that offers only MJPEG at 640x480 (many USB cameras offer YUYV only at low frame rates and MJPEG above): force it by testing one that lists no YUYV, or note which format was chosen. MJPEG frames must decode (frames counted, not all empty).
+3. The account not in the `video` group, on a distribution where that matters (`ls -l /dev/video0` shows `crw-rw---- root video`; most desktops grant access through logind ACLs instead): `none (permission denied on /dev/video0 (is the account in the video group?))`.
+4. The camera busy (`ffplay /dev/video0` or Cheese running): `none (/dev/video0 is in use by another app)`; nothing hangs.
+5. No camera: `none (no camera (/dev/video*))`.
+6. A laptop with an IR camera as well (Windows Hello type): the colour camera is chosen, not the IR one (GREY only, skipped).
+7. In the app: as W9 step 5. Also inside the Flatpak/sandbox if one is built (a sandbox without `--device=all` sees no /dev/video*: `none (no camera ...)`).
 
 ---
 

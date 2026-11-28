@@ -78,13 +78,14 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
                 HelpButton(Help.BROWSERS, a)
             }
             VCard {
-                SettingRow("Chrome, Edge and Brave", "Add the Vulti extension. Each fill asks for ${Bio.name}.")
+                SettingRow("Chrome, Edge, Brave and Firefox", "Add the Vulti extension. Each fill asks for ${Bio.name}.")
                 state.browsers.forEach { b ->
                     CardDivider()
                     SettingRow(b.name) {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(if (b.installed) linkedGreen else MaterialTheme.colorScheme.outline))
+                        val ready = b.installed && b.note == null
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(if (ready) linkedGreen else MaterialTheme.colorScheme.outline))
                         Spacer(Modifier.width(8.dp))
-                        TrailingValue(if (b.installed) "Installed" else "Not installed")
+                        TrailingValue(b.note ?: if (b.installed) "Installed" else "Not installed")
                     }
                 }
             }
