@@ -112,6 +112,9 @@ pub struct Credential {
     /// show the live code next to the login.
     #[uniffi(default = None)]
     pub totp: Option<Totp>,
+    /// The login's notes, so a locked device can show and edit them.
+    #[uniffi(default = "")]
+    pub notes: String,
 }
 
 /// The HMAC hash a one-time code uses. SHA-1 is near-universal.
@@ -272,10 +275,24 @@ pub struct FoundLogin {
     /// opening it needs a full unlock.
     #[uniffi(default = None)]
     pub file: Option<String>,
+    /// The login's notes.
+    #[uniffi(default = "")]
+    pub notes: String,
 }
 
 fn found_out(c: vulti_core::quick::Found) -> FoundLogin {
-    FoundLogin { site: c.site, username: c.username, password: c.password, totp: c.totp.map(Into::into), file: c.file }
+    FoundLogin {
+        site: c.site,
+        username: c.username,
+        password: c.password,
+        totp: c.totp.map(Into::into),
+        file: c.file,
+        notes: c.notes,
+    }
+}
+
+fn cred_in(c: Credential) -> vault::Credential {
+    vault::Credential { username: c.username, password: c.password, totp: c.totp.map(Into::into), notes: c.notes }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -306,6 +323,11 @@ pub struct Entry {
     /// or on its own as a standalone code entry (empty password).
     #[uniffi(default = None)]
     pub totp: Option<Totp>,
+    /// Only on a locked save: an edit of the login with this username on the
+    /// same site (`QuickStore.upsert_edit` goes with it). Never on an entry
+    /// read from an unlocked vault.
+    #[uniffi(default = None)]
+    pub edit_of: Option<String>,
 }
 
 /// What a file entry says about its file.
@@ -404,6 +426,7 @@ impl From<Entry> for vault::Entry {
             deleted: e.deleted,
             file: e.file.map(Into::into),
             totp: e.totp.map(Into::into),
+            edit_of: e.edit_of,
         }
     }
 }
@@ -422,6 +445,7 @@ impl From<vault::Entry> for Entry {
             deleted: e.deleted,
             file: e.file.map(Into::into),
             totp: e.totp.map(Into::into),
+            edit_of: e.edit_of,
         }
     }
 }
@@ -687,7 +711,7 @@ impl UnlockedVault {
             // The decoy vault's own decoy record (what makes it look like any
             // vault) is not a copy of anything and is left alone.
             let mut have = self.0.reconcile(&vault.0, &mut log, now, &mut OsRng)?.entries;
-            have.retain(|e| e.id != DECOY_ENTRY_ID);
+            have.retain(|e| e.id != DECOY_ENTRY_ID && device_of(&e.id).is_none());
             let mut writes: Vec<vault::Entry> = Vec::new();
             for w in wanted.iter().filter(|w| !w.deleted && w.file.is_none()) {
                 let old = have.iter().find(|e| e.id == w.id);
@@ -707,6 +731,7 @@ impl UnlockedVault {
                         deleted: false,
                         file: None,
                         totp: w.totp.clone().map(Into::into),
+                        edit_of: None,
                     });
                 }
             }
@@ -723,6 +748,7 @@ impl UnlockedVault {
                     deleted: true,
                     file: e.file.clone(),
                     totp: None,
+                    edit_of: None,
                 });
             }
             if writes.is_empty() {
@@ -761,6 +787,14 @@ impl UnlockedVault {
         let mut got = self.0.reconcile(&vault.0, &mut log.lock(), now, &mut OsRng)?;
         // The decoy record is the vault's own bookkeeping, never a login.
         let decoy = got.entries.iter().position(|e| e.id == DECOY_ENTRY_ID).map(|i| got.entries.remove(i));
+        // Device records too: which device last synced when, never logins.
+        let mut devices: Vec<DeviceSeen> = got
+            .entries
+            .iter()
+            .filter_map(|e| device_of(&e.id).map(|id| DeviceSeen { id, name: e.username.clone(), synced_at: e.updated_at }))
+            .collect();
+        devices.sort_by_key(|d| d.id);
+        got.entries.retain(|e| device_of(&e.id).is_none());
         let decoy = decoy.and_then(|e| {
             let note: DecoyNote = serde_json::from_str(&e.notes).ok()?;
             let live: std::collections::BTreeSet<&str> = got.entries.iter().map(|e| e.id.as_str()).collect();
@@ -773,6 +807,7 @@ impl UnlockedVault {
         });
         Ok(VaultContents {
             decoy,
+            devices,
             entries: got.entries.into_iter().map(Entry::from).collect(),
             pending: got
                 .pending
@@ -782,6 +817,8 @@ impl UnlockedVault {
                     host: p.host,
                     username: p.username,
                     password: p.password,
+                    notes: p.notes,
+                    edit_of: p.edit_of,
                     saved_at: p.saved_at,
                     matches: p.matches,
                 })
@@ -821,6 +858,11 @@ pub struct PendingSave {
     pub host: String,
     pub username: String,
     pub password: String,
+    /// The proposed notes; an Update sets them only for an edit.
+    pub notes: String,
+    /// A locked Edit: the login's username before it. Then Update also
+    /// sets the username and notes. `None` for a locked Add.
+    pub edit_of: Option<String>,
     /// When the saving device says it was saved.
     pub saved_at: u64,
     /// Ids of existing entries for the same site and username.
@@ -839,6 +881,46 @@ pub enum SaveResolution {
 }
 
 const DECOY_ENTRY_ID: &str = "vulti-decoy";
+const DEVICE_ENTRY_PREFIX: &str = "vulti-device-";
+
+/// The device id a device record is for, or None for any other entry.
+fn device_of(id: &str) -> Option<u8> {
+    id.strip_prefix(DEVICE_ENTRY_PREFIX)?.parse().ok()
+}
+
+/// When a device of the vault last synced, as it recorded itself. Kept in
+/// the vault (as a record the apps never see as an entry), so every device
+/// sees every device's, the newest one winning.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DeviceSeen {
+    /// The device's id in the roster, 1 to 3.
+    pub id: u8,
+    /// The name it gives itself, as shown when linking.
+    pub name: String,
+    /// Unix seconds of its last sync.
+    pub synced_at: u64,
+}
+
+/// The record that stores `seen` in the vault. Each device writes its own
+/// after a sync: `synced_at` must be newer than its last one. Save it like
+/// any edited entry (seal, add, reconcile).
+#[uniffi::export]
+pub fn device_entry(seen: DeviceSeen) -> Entry {
+    Entry {
+        id: format!("{DEVICE_ENTRY_PREFIX}{}", seen.id),
+        host: String::new(),
+        username: seen.name.chars().take(64).collect(),
+        password: String::new(),
+        notes: String::new(),
+        quick: false,
+        created_at: seen.synced_at,
+        updated_at: seen.synced_at,
+        deleted: false,
+        file: None,
+        totp: None,
+        edit_of: None,
+    }
+}
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct DecoyNote {
@@ -898,6 +980,7 @@ pub fn decoy_entry(state: DecoyState) -> Result<Entry> {
         deleted: false,
         file: None,
         totp: None,
+        edit_of: None,
     })
 }
 
@@ -916,6 +999,10 @@ pub struct VaultContents {
     /// vault that has no decoy yet, and always in the decoy vault itself.
     #[uniffi(default = None)]
     pub decoy: Option<DecoyState>,
+    /// When each device last synced, by id; a device that never wrote one
+    /// is missing.
+    #[uniffi(default = [])]
+    pub devices: Vec<DeviceSeen>,
     /// Blob ids of the files of live entries: what this device should hold.
     /// Ask a linked device for the ones that are missing.
     #[uniffi(default = [])]
@@ -1025,7 +1112,7 @@ impl DeviceKey for Adapter<'_> {
 fn creds_in(creds: Vec<Credential>) -> Vec<vault::Credential> {
     creds
         .into_iter()
-        .map(|c| vault::Credential { username: c.username, password: c.password, totp: c.totp.map(Into::into) })
+        .map(cred_in)
         .collect()
 }
 
@@ -1087,7 +1174,7 @@ impl QuickStore {
         let found = snapshot.get(&Adapter(key.as_ref()), &host)?.unwrap_or_default();
         Ok(found
             .into_iter()
-            .map(|c| Credential { username: c.username, password: c.password, totp: c.totp.map(Into::into) })
+            .map(|c| Credential { username: c.username, password: c.password, totp: c.totp.map(Into::into), notes: c.notes })
             .collect())
     }
 
@@ -1118,12 +1205,20 @@ impl QuickStore {
     /// Add a login, or update the password if the username exists. Two key
     /// operations (host slot and name slot) under one approval.
     pub fn upsert(&self, key: Arc<dyn DeviceKeyProvider>, host: String, credential: Credential) -> Result<()> {
-        let cred = vault::Credential {
-            username: credential.username,
-            password: credential.password,
-            totp: credential.totp.map(Into::into),
-        };
-        Ok(self.lock().upsert(&Adapter(key.as_ref()), &host, cred, &mut OsRng)?)
+        Ok(self.lock().upsert(&Adapter(key.as_ref()), &host, cred_in(credential), &mut OsRng)?)
+    }
+
+    /// A locked Edit: the login saved as `was_username` becomes
+    /// `credential` (username, password, notes and code). Two key
+    /// operations under one approval, like `upsert`.
+    pub fn upsert_edit(
+        &self,
+        key: Arc<dyn DeviceKeyProvider>,
+        host: String,
+        was_username: String,
+        credential: Credential,
+    ) -> Result<()> {
+        Ok(self.lock().upsert_edit(&Adapter(key.as_ref()), &host, &was_username, cred_in(credential), &mut OsRng)?)
     }
 
     /// Add random slots to hide how many sites are stored.

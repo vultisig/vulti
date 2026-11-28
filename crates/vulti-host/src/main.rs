@@ -136,6 +136,7 @@ impl State {
                     deleted: false,
                     file: None,
                     totp: None,
+                    edit_of: None,
                 };
                 // Full tier: sealed to the vault key and added to the vault
                 // log. It syncs as ciphertext and is merged at the next
@@ -145,7 +146,7 @@ impl State {
                 write_private(&self.dir.join("log.json"), &serde_json::to_vec(&log)?)?;
                 // Quick tier: usable on this device straight away.
                 let mut store: QuickStore = self.read_json("quick.json")?;
-                store.upsert(&self.device, &host, Credential { username, password, totp: None }, &mut OsRng)?;
+                store.upsert(&self.device, &host, Credential { username, password, totp: None, notes: String::new() }, &mut OsRng)?;
                 write_private(&self.dir.join("quick.json"), &serde_json::to_vec(&store)?)?;
                 Ok(json!({"ok": true}))
             }

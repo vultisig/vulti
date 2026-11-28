@@ -35,6 +35,10 @@ pub struct Credential {
     /// show the live code. Absent on older slots, which decode unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub totp: Option<crate::totp::Totp>,
+    /// The login's notes, so a locked device can show and edit them. Empty
+    /// on older slots.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +72,12 @@ pub struct Entry {
     /// has an empty password). Absent on older records, which open unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub totp: Option<crate::totp::Totp>,
+    /// Only on a locked save (a proposal): it is an edit of the login with
+    /// this username on the same site, so once approved it may change the
+    /// username and notes as well as the password. Never on an accepted
+    /// entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit_of: Option<String>,
 }
 
 /// What is actually sealed: the entry as JSON, plus an optional tag.

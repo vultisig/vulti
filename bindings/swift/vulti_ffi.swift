@@ -1387,6 +1387,13 @@ public protocol QuickStoreProtocol: AnyObject, Sendable {
      */
     func upsert(key: DeviceKeyProvider, host: String, credential: Credential) throws 
     
+    /**
+     * A locked Edit: the login saved as `was_username` becomes
+     * `credential` (username, password, notes and code). Two key
+     * operations under one approval, like `upsert`.
+     */
+    func upsertEdit(key: DeviceKeyProvider, host: String, wasUsername: String, credential: Credential) throws 
+    
 }
 /**
  * This device's quick store. Never synced: it only works with this
@@ -1585,6 +1592,23 @@ open func upsert(key: DeviceKeyProvider, host: String, credential: Credential)th
             self.uniffiCloneHandle(),
         FfiConverterTypeDeviceKeyProvider_lower(key),
         FfiConverterString.lower(host),
+        FfiConverterTypeCredential_lower(credential),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * A locked Edit: the login saved as `was_username` becomes
+     * `credential` (username, password, notes and code). Two key
+     * operations under one approval, like `upsert`.
+     */
+open func upsertEdit(key: DeviceKeyProvider, host: String, wasUsername: String, credential: Credential)throws   {try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_quickstore_upsert_edit(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeDeviceKeyProvider_lower(key),
+        FfiConverterString.lower(host),
+        FfiConverterString.lower(wasUsername),
         FfiConverterTypeCredential_lower(credential),uniffiCallStatus
     )
 }
@@ -3415,6 +3439,10 @@ public struct Credential: Equatable, Hashable {
      * show the live code next to the login.
      */
     public var totp: Totp?
+    /**
+     * The login's notes, so a locked device can show and edit them.
+     */
+    public var notes: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3422,10 +3450,14 @@ public struct Credential: Equatable, Hashable {
         /**
          * A one-time code, carried into the quick tier so a locked device can
          * show the live code next to the login.
-         */totp: Totp? = nil) {
+         */totp: Totp? = nil, 
+        /**
+         * The login's notes, so a locked device can show and edit them.
+         */notes: String = "") {
         self.username = username
         self.password = password
         self.totp = totp
+        self.notes = notes
     }
 
     
@@ -3446,7 +3478,8 @@ public struct FfiConverterTypeCredential: FfiConverterRustBuffer {
             try Credential(
                 username: FfiConverterString.read(from: &buf), 
                 password: FfiConverterString.read(from: &buf), 
-                totp: FfiConverterOptionTypeTotp.read(from: &buf)
+                totp: FfiConverterOptionTypeTotp.read(from: &buf), 
+                notes: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -3454,6 +3487,7 @@ public struct FfiConverterTypeCredential: FfiConverterRustBuffer {
         FfiConverterString.write(value.username, into: &buf)
         FfiConverterString.write(value.password, into: &buf)
         FfiConverterOptionTypeTotp.write(value.totp, into: &buf)
+        FfiConverterString.write(value.notes, into: &buf)
     }
 }
 
@@ -3610,6 +3644,87 @@ public func FfiConverterTypeDecoyState_lift(_ buf: RustBuffer) throws -> DecoySt
 }
 
 
+/**
+ * When a device of the vault last synced, as it recorded itself. Kept in
+ * the vault (as a record the apps never see as an entry), so every device
+ * sees every device's, the newest one winning.
+ */
+public struct DeviceSeen: Equatable, Hashable {
+    /**
+     * The device's id in the roster, 1 to 3.
+     */
+    public var id: UInt8
+    /**
+     * The name it gives itself, as shown when linking.
+     */
+    public var name: String
+    /**
+     * Unix seconds of its last sync.
+     */
+    public var syncedAt: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The device's id in the roster, 1 to 3.
+         */id: UInt8, 
+        /**
+         * The name it gives itself, as shown when linking.
+         */name: String, 
+        /**
+         * Unix seconds of its last sync.
+         */syncedAt: UInt64) {
+        self.id = id
+        self.name = name
+        self.syncedAt = syncedAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DeviceSeen: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDeviceSeen: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DeviceSeen {
+        return
+            try DeviceSeen(
+                id: FfiConverterUInt8.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                syncedAt: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DeviceSeen, into buf: inout [UInt8]) {
+        FfiConverterUInt8.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterUInt64.write(value.syncedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDeviceSeen_lift(_ buf: RustBuffer) throws -> DeviceSeen {
+    return try FfiConverterTypeDeviceSeen.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeDeviceSeen_lower(_ value: DeviceSeen) -> RustBuffer {
+    return FfiConverterTypeDeviceSeen.lower(value)
+}
+
+
 public struct Entry: Equatable, Hashable {
     /**
      * Random unique id, stable across edits. Used to merge on sync.
@@ -3651,6 +3766,12 @@ public struct Entry: Equatable, Hashable {
      * or on its own as a standalone code entry (empty password).
      */
     public var totp: Totp?
+    /**
+     * Only on a locked save: an edit of the login with this username on the
+     * same site (`QuickStore.upsert_edit` goes with it). Never on an entry
+     * read from an unlocked vault.
+     */
+    public var editOf: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3683,7 +3804,12 @@ public struct Entry: Equatable, Hashable {
         /**
          * A one-time code attached to this entry: shown under a login's password,
          * or on its own as a standalone code entry (empty password).
-         */totp: Totp? = nil) {
+         */totp: Totp? = nil, 
+        /**
+         * Only on a locked save: an edit of the login with this username on the
+         * same site (`QuickStore.upsert_edit` goes with it). Never on an entry
+         * read from an unlocked vault.
+         */editOf: String? = nil) {
         self.id = id
         self.host = host
         self.username = username
@@ -3695,6 +3821,7 @@ public struct Entry: Equatable, Hashable {
         self.deleted = deleted
         self.file = file
         self.totp = totp
+        self.editOf = editOf
     }
 
     
@@ -3723,7 +3850,8 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
                 updatedAt: FfiConverterUInt64.read(from: &buf), 
                 deleted: FfiConverterBool.read(from: &buf), 
                 file: FfiConverterOptionTypeFileRef.read(from: &buf), 
-                totp: FfiConverterOptionTypeTotp.read(from: &buf)
+                totp: FfiConverterOptionTypeTotp.read(from: &buf), 
+                editOf: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -3739,6 +3867,7 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
         FfiConverterBool.write(value.deleted, into: &buf)
         FfiConverterOptionTypeFileRef.write(value.file, into: &buf)
         FfiConverterOptionTypeTotp.write(value.totp, into: &buf)
+        FfiConverterOptionString.write(value.editOf, into: &buf)
     }
 }
 
@@ -3883,6 +4012,10 @@ public struct FoundLogin: Equatable, Hashable {
      * opening it needs a full unlock.
      */
     public var file: String?
+    /**
+     * The login's notes.
+     */
+    public var notes: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3891,12 +4024,16 @@ public struct FoundLogin: Equatable, Hashable {
          * Set when this is a file (from `find_with_files`): its file name. Then
          * `site` is the file's label, there is no username or password, and
          * opening it needs a full unlock.
-         */file: String? = nil) {
+         */file: String? = nil, 
+        /**
+         * The login's notes.
+         */notes: String = "") {
         self.site = site
         self.username = username
         self.password = password
         self.totp = totp
         self.file = file
+        self.notes = notes
     }
 
     
@@ -3919,7 +4056,8 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
                 username: FfiConverterString.read(from: &buf), 
                 password: FfiConverterString.read(from: &buf), 
                 totp: FfiConverterOptionTypeTotp.read(from: &buf), 
-                file: FfiConverterOptionString.read(from: &buf)
+                file: FfiConverterOptionString.read(from: &buf), 
+                notes: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -3929,6 +4067,7 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
         FfiConverterString.write(value.password, into: &buf)
         FfiConverterOptionTypeTotp.write(value.totp, into: &buf)
         FfiConverterOptionString.write(value.file, into: &buf)
+        FfiConverterString.write(value.notes, into: &buf)
     }
 }
 
@@ -4222,6 +4361,15 @@ public struct PendingSave: Equatable, Hashable {
     public var username: String
     public var password: String
     /**
+     * The proposed notes; an Update sets them only for an edit.
+     */
+    public var notes: String
+    /**
+     * A locked Edit: the login's username before it. Then Update also
+     * sets the username and notes. `None` for a locked Add.
+     */
+    public var editOf: String?
+    /**
      * When the saving device says it was saved.
      */
     public var savedAt: UInt64
@@ -4237,6 +4385,13 @@ public struct PendingSave: Equatable, Hashable {
          * Pass to `UnlockedVault.resolve`.
          */record: String, host: String, username: String, password: String, 
         /**
+         * The proposed notes; an Update sets them only for an edit.
+         */notes: String, 
+        /**
+         * A locked Edit: the login's username before it. Then Update also
+         * sets the username and notes. `None` for a locked Add.
+         */editOf: String?, 
+        /**
          * When the saving device says it was saved.
          */savedAt: UInt64, 
         /**
@@ -4246,6 +4401,8 @@ public struct PendingSave: Equatable, Hashable {
         self.host = host
         self.username = username
         self.password = password
+        self.notes = notes
+        self.editOf = editOf
         self.savedAt = savedAt
         self.matches = matches
     }
@@ -4270,6 +4427,8 @@ public struct FfiConverterTypePendingSave: FfiConverterRustBuffer {
                 host: FfiConverterString.read(from: &buf), 
                 username: FfiConverterString.read(from: &buf), 
                 password: FfiConverterString.read(from: &buf), 
+                notes: FfiConverterString.read(from: &buf), 
+                editOf: FfiConverterOptionString.read(from: &buf), 
                 savedAt: FfiConverterUInt64.read(from: &buf), 
                 matches: FfiConverterSequenceString.read(from: &buf)
         )
@@ -4280,6 +4439,8 @@ public struct FfiConverterTypePendingSave: FfiConverterRustBuffer {
         FfiConverterString.write(value.host, into: &buf)
         FfiConverterString.write(value.username, into: &buf)
         FfiConverterString.write(value.password, into: &buf)
+        FfiConverterString.write(value.notes, into: &buf)
+        FfiConverterOptionString.write(value.editOf, into: &buf)
         FfiConverterUInt64.write(value.savedAt, into: &buf)
         FfiConverterSequenceString.write(value.matches, into: &buf)
     }
@@ -4708,6 +4869,11 @@ public struct VaultContents: Equatable, Hashable {
      */
     public var decoy: DecoyState?
     /**
+     * When each device last synced, by id; a device that never wrote one
+     * is missing.
+     */
+    public var devices: [DeviceSeen]
+    /**
      * Blob ids of the files of live entries: what this device should hold.
      * Ask a linked device for the ones that are missing.
      */
@@ -4738,6 +4904,10 @@ public struct VaultContents: Equatable, Hashable {
          * vault that has no decoy yet, and always in the decoy vault itself.
          */decoy: DecoyState? = nil, 
         /**
+         * When each device last synced, by id; a device that never wrote one
+         * is missing.
+         */devices: [DeviceSeen] = [], 
+        /**
          * Blob ids of the files of live entries: what this device should hold.
          * Ask a linked device for the ones that are missing.
          */blobs: [String] = [], 
@@ -4750,6 +4920,7 @@ public struct VaultContents: Equatable, Hashable {
         self.accepted = accepted
         self.dropped = dropped
         self.decoy = decoy
+        self.devices = devices
         self.blobs = blobs
         self.goneBlobs = goneBlobs
     }
@@ -4775,6 +4946,7 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
                 accepted: FfiConverterUInt32.read(from: &buf), 
                 dropped: FfiConverterUInt32.read(from: &buf), 
                 decoy: FfiConverterOptionTypeDecoyState.read(from: &buf), 
+                devices: FfiConverterSequenceTypeDeviceSeen.read(from: &buf), 
                 blobs: FfiConverterSequenceString.read(from: &buf), 
                 goneBlobs: FfiConverterSequenceString.read(from: &buf)
         )
@@ -4786,6 +4958,7 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
         FfiConverterUInt32.write(value.accepted, into: &buf)
         FfiConverterUInt32.write(value.dropped, into: &buf)
         FfiConverterOptionTypeDecoyState.write(value.decoy, into: &buf)
+        FfiConverterSequenceTypeDeviceSeen.write(value.devices, into: &buf)
         FfiConverterSequenceString.write(value.blobs, into: &buf)
         FfiConverterSequenceString.write(value.goneBlobs, into: &buf)
     }
@@ -5409,6 +5582,31 @@ fileprivate struct FfiConverterSequenceTypeCredential: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeDeviceSeen: FfiConverterRustBuffer {
+    typealias SwiftType = [DeviceSeen]
+
+    public static func write(_ value: [DeviceSeen], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDeviceSeen.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DeviceSeen] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DeviceSeen]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDeviceSeen.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeEntry: FfiConverterRustBuffer {
     typealias SwiftType = [Entry]
 
@@ -5562,6 +5760,19 @@ public func defaultVaultName() -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_default_vault_name(uniffiCallStatus
+    )
+})
+}
+/**
+ * The record that stores `seen` in the vault. Each device writes its own
+ * after a sync: `synced_at` must be newer than its last one. Save it like
+ * any edited entry (seal, add, reconcile).
+ */
+public func deviceEntry(seen: DeviceSeen) -> Entry  {
+    return try!  FfiConverterTypeEntry_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_device_entry(
+        FfiConverterTypeDeviceSeen_lower(seen),uniffiCallStatus
     )
 })
 }
@@ -5812,6 +6023,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_default_vault_name() != 45239) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_device_entry() != 1563) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_file_blob_id() != 50096) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5915,6 +6129,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_quickstore_upsert() != 28109) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_quickstore_upsert_edit() != 23430) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_resharesession_dealing() != 24931) {

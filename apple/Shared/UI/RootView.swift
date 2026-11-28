@@ -7,8 +7,13 @@ struct RootView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
+            // A new screen fades through with a slight zoom; updates to the
+            // same screen (a step's title, a result) do not animate here.
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
                 .vultiTheme()
+                .id(model.screen.kind)
+                .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.97)),
+                                        removal: .opacity))
             if model.keyStorage == .software {
                 Text("software key")
                     .font(.caption2)
@@ -17,9 +22,10 @@ struct RootView: View {
                     .allowsHitTesting(false)
             }
         }
+        .animation(.smooth(duration: 0.3), value: model.screen.kind)
         .sheet(item: Binding(get: { model.screen == .unlocked ? nil : model.draft },
                              set: { if $0 == nil { model.finishDraft(saved: false) } })) { d in
-            // Locked: Site, Username, Password, Save.
+            // Locked: Site, Username, Password, Notes, Save.
             EntryForm(model: model, editing: nil, draft: d, locked: true).vultiTheme()
         }
         // Passwords > Export to app (and other apps' credential exchange).
@@ -77,7 +83,7 @@ struct RootView: View {
         case .working(let title, let hint, let done):
             VStack(spacing: 24) {
                 if done {
-                    Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundStyle(.green)
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundStyle(.green).popIn()
                 } else {
                     ProgressView().controlSize(.large)
                 }
@@ -125,14 +131,14 @@ struct RootView: View {
             .padding()
         case .finished(let title, let hint):
             VStack(spacing: 24) {
-                Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundStyle(.green)
+                Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundStyle(.green).popIn()
                 Guide(title: title, hint: hint)
                 Primary("Done") { model.done() }
             }
             .padding()
         case .failed(let why):
             VStack(spacing: 24) {
-                Image(systemName: "xmark.circle.fill").font(.system(size: 72)).foregroundStyle(.red)
+                Image(systemName: "xmark.circle.fill").font(.system(size: 72)).foregroundStyle(.red).popIn()
                 Guide(title: why)
                 Primary("Done") { model.done() }
             }
@@ -180,6 +186,42 @@ struct CreateVaultConfirm: View {
             .frame(maxWidth: 320)
         Primary("Create vault", action: create).disabled(!VaultNames.same(name, again))
     }
+}
+
+extension AppModel.Screen {
+    /// Which screen this is, ignoring what it shows.
+    var kind: String {
+        switch self {
+        case .loading: "loading"
+        case .vaultName(let create): "name\(create)"
+        case .noSuchVault: "nosuch"
+        case .setupQR(let slot, _): "setup\(slot)"
+        case .showQR: "showqr"
+        case .working: "working"
+        case .scanning: "scanning"
+        case .hosting: "hosting"
+        case .approve: "approve"
+        case .failed: "failed"
+        case .finished: "finished"
+        case .locked: "locked"
+        case .unlocked: "unlocked"
+        }
+    }
+}
+
+/// A tick or cross is news: it springs in.
+struct PopIn: ViewModifier {
+    @State private var shown = false
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(shown ? 1 : 0.5)
+            .opacity(shown ? 1 : 0)
+            .onAppear { withAnimation(.spring(response: 0.4, dampingFraction: 0.55)) { shown = true } }
+    }
+}
+
+extension View {
+    func popIn() -> some View { modifier(PopIn()) }
 }
 
 /// The vault-name field. It never suggests a name, so nobody at the screen
@@ -256,6 +298,11 @@ struct LockedHome: View {
 
     var body: some View {
         VStack(spacing: 20) {
+            // What Vulti is, near the top while nothing else is showing.
+            if result == nil {
+                Brand().padding(.top, 28)
+                    .transition(.opacity.combined(with: .move(edge: .top)).combined(with: .scale(scale: 0.96)))
+            }
             Spacer(minLength: 0)
             if model.hasMain {
             VStack(spacing: 12) {
@@ -287,26 +334,29 @@ struct LockedHome: View {
                             }
                         }
                         .frame(maxWidth: 480)
+                        .transition(.opacity.combined(with: .offset(y: 24)).combined(with: .scale(scale: 0.97, anchor: .top)))
                     case .none:
                         VStack(spacing: 8) {
                             Text("None found").foregroundStyle(.secondary)
                             if Sites.isBareName(asked) { Hint("Try the full site, e.g. \(Sites.fullSite(asked))") }
                             Button("Add") { openAdd(site: Sites.fullSite(asked)) }.buttonStyle(SecondaryStyle())
                         }
+                        .transition(.opacity.combined(with: .offset(y: 16)))
                     }
                 }
             }
             }
             Spacer(minLength: 0)
             if !hideButtons {
+            Group {
             if let notice = model.notice { Hint(notice) }
             VStack(spacing: 12) {
                 if model.isMac {
                     HStack(spacing: 12) {
                         Button("Unlock") { model.askUnlock() }
-                            .buttonStyle(SecondaryStyle())
+                            .buttonStyle(WordStyle())
                         Button { model.scan() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
-                            .buttonStyle(SecondaryStyle())
+                            .buttonStyle(WordStyle())
                     }
                     HStack(spacing: 4) {
                         Hint("Needs one of your other devices")
@@ -314,9 +364,9 @@ struct LockedHome: View {
                     }
                 } else {
                     Button { model.scan() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
-                        .buttonStyle(SecondaryStyle())
+                        .buttonStyle(WordStyle())
                     Button("Unlock") { model.askUnlock() }
-                        .buttonStyle(SecondaryStyle())
+                        .buttonStyle(WordStyle())
                     HStack(spacing: 4) {
                         Hint(model.onWifi ? "Scan a Vulti code, or Unlock to show one"
                                           : "No Wi-Fi. Join the Mac's network")
@@ -326,10 +376,14 @@ struct LockedHome: View {
             }
             .padding(.bottom, 24)
             }
+            .transition(.opacity.combined(with: .offset(y: 16)))
+            }
         }
+        // Get and dismiss: the logo and buttons step aside, the result rises in.
+        .animation(.smooth(duration: 0.32), value: result != nil)
+        .animation(.smooth(duration: 0.25), value: hideButtons)
         .padding()
-        // How Vulti works: opens by itself the first time, then from here.
-        .overlay(alignment: .topTrailing) { HelpButton(topic: .howItWorks).padding(12) }
+        // How Vulti works: opens by itself the first time, then from the (?) by the description.
         .helpOnce(.howItWorks)
         // A tap on empty space ends the search and brings the buttons back.
         .background(Color.clear.contentShape(Rectangle()).onTapGesture {
@@ -363,11 +417,12 @@ struct LockedHome: View {
         Task { _ = await model.requestAdd(AddDraft(site: site)) }
     }
 
-    /// Locked Edit: a new password, saved here now and held for approval
-    /// at the next unlock. The shown result is stale after it, so it clears.
+    /// Locked Edit: a new username, password or notes, saved here now and
+    /// held for approval at the next unlock. The shown result is stale after it, so it clears.
     private func openEdit(_ c: FoundLogin) {
         Task {
-            let d = AddDraft(site: c.site, username: c.username, password: c.password, totp: c.totp, editing: true)
+            let d = AddDraft(site: c.site, username: c.username, password: c.password, totp: c.totp, editing: true,
+                             notes: c.notes)
             if await model.requestAdd(d) { clear() }
         }
     }
@@ -417,7 +472,8 @@ struct FileCard: View {
 
 /// One Get result, as on Android: the site, then username and password,
 /// each a small label over its value with icon buttons on the right.
-/// Change password (locked) proposes a new password; it joins the vault once approved.
+/// Edit (locked) proposes a new username, password or notes; it joins the
+/// vault once approved at the next unlock.
 struct LoginCard: View {
     let login: FoundLogin
     var onEdit: (() -> Void)?
@@ -433,7 +489,7 @@ struct LoginCard: View {
                     .foregroundStyle(Palette.primary)
                 Spacer()
                 if let onEdit, !standalone {
-                    Button("Change password", action: onEdit)
+                    Button("Edit", action: onEdit)
                         .buttonStyle(.plain)
                         .font(.body.weight(.semibold))
                         .foregroundStyle(Palette.primary)
@@ -450,6 +506,12 @@ struct LoginCard: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel(reveal ? "Hide" : "Reveal")
                     copy(login.password, secret: true, label: "Copy password")
+                }
+                if !login.notes.isEmpty {
+                    Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18)
+                    row("Notes", login.notes) {
+                        copy(login.notes, secret: false, label: "Copy notes")
+                    }
                 }
             }
             if let totp = login.totp {

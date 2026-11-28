@@ -44,6 +44,7 @@ fn entry(id: &str, host: &str, user: &str, pw: &str, at: u64) -> Entry {
         deleted: false,
         file: None,
         totp: None,
+        edit_of: None,
     }
 }
 
@@ -179,6 +180,68 @@ fn a_locked_save_for_an_existing_login_waits_for_confirmation() {
 }
 
 #[test]
+fn a_locked_edit_can_change_username_and_notes_once_approved() {
+    let (vault, unlocked) = setup();
+    let (mut mac, mut phone) = (VaultLog::default(), VaultLog::default());
+    let mut original = entry("aaa", "bank.com", "alice", "old-pw", 10);
+    original.notes = "old notes".into();
+    save(&vault, &unlocked, &mut mac, &original);
+    sync(&vault, &mut mac, &mut phone);
+
+    // Phone, locked, edits alice: new username, password and notes.
+    let mut edit = entry("zzz", "bank.com", "alice.b", "new-pw", 30);
+    edit.notes = "new notes".into();
+    edit.edit_of = Some("alice".into());
+    locked_save(&vault, &mut phone, &edit);
+    // An edit that changes nothing is dropped.
+    let mut same = entry("yyy", "bank.com", "alice", "old-pw", 31);
+    same.notes = "old notes".into();
+    same.edit_of = Some("alice".into());
+    locked_save(&vault, &mut phone, &same);
+    sync(&vault, &mut mac, &mut phone);
+
+    let got = unlocked.reconcile(&vault, &mut mac, NOW, &mut OsRng).unwrap();
+    assert_eq!(got.entries, vec![original.clone()], "nothing changes until approved");
+    assert_eq!(got.pending.len(), 1);
+    let p = &got.pending[0];
+    assert_eq!((p.username.as_str(), p.notes.as_str(), p.edit_of.as_deref()), ("alice.b", "new notes", Some("alice")));
+    assert_eq!(p.matches, ["aaa"]);
+
+    unlocked
+        .resolve(&vault, &mut mac, &p.record, Resolution::Update { entry_id: "aaa".into() }, NOW, &mut OsRng)
+        .unwrap();
+    let got = unlocked.reconcile(&vault, &mut mac, NOW, &mut OsRng).unwrap();
+    assert!(got.pending.is_empty());
+    let e = &got.entries[0];
+    assert_eq!(
+        (e.id.as_str(), e.username.as_str(), e.password.as_str(), e.notes.as_str(), e.edit_of.as_ref()),
+        ("aaa", "alice.b", "new-pw", "new notes", None)
+    );
+
+    // A plain locked Add for an existing login still changes only the password.
+    let mut add = entry("xxx", "bank.com", "alice.b", "add-pw", 40);
+    add.notes = "ignored".into();
+    locked_save(&vault, &mut phone, &add);
+    sync(&vault, &mut mac, &mut phone);
+    let p = unlocked.reconcile(&vault, &mut mac, NOW, &mut OsRng).unwrap().pending.remove(0);
+    assert_eq!(p.edit_of, None);
+    unlocked
+        .resolve(&vault, &mut mac, &p.record, Resolution::Update { entry_id: "aaa".into() }, NOW + 1, &mut OsRng)
+        .unwrap();
+    let e = unlocked.reconcile(&vault, &mut mac, NOW + 1, &mut OsRng).unwrap().entries.remove(0);
+    assert_eq!((e.password.as_str(), e.notes.as_str()), ("add-pw", "new notes"));
+
+    // An edit whose login is gone becomes a new login, never carrying edit_of.
+    let mut orphan = entry("www", "other.com", "carol", "c-pw", 50);
+    orphan.edit_of = Some("nobody".into());
+    locked_save(&vault, &mut phone, &orphan);
+    sync(&vault, &mut mac, &mut phone);
+    let got = unlocked.reconcile(&vault, &mut mac, NOW + 2, &mut OsRng).unwrap();
+    let carol = got.entries.iter().find(|e| e.username == "carol").unwrap();
+    assert_eq!(carol.edit_of, None);
+}
+
+#[test]
 fn pending_saves_can_be_rejected_or_kept_separate() {
     let (vault, unlocked) = setup();
     let mut log = VaultLog::default();
@@ -309,7 +372,7 @@ fn quick_store_is_rebuilt_from_the_unlocked_vault() {
     assert_eq!(store.find(&device, "tax").unwrap(), vec![]);
     let bank = store.get(&device, "bank.com").unwrap().unwrap();
     assert_eq!(bank.len(), 2);
-    assert!(bank.contains(&Credential { username: "bob".into(), password: "pw-b".into(), totp: None }));
+    assert!(bank.contains(&Credential { username: "bob".into(), password: "pw-b".into(), totp: None, notes: String::new() }));
     assert_eq!(store.get(&device, "tax.example").unwrap(), None);
 
     save(&vault, &unlocked, &mut log, &gone("a", 20));

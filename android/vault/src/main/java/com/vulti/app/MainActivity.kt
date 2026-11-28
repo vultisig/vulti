@@ -187,6 +187,7 @@ class MainActivity : FragmentActivity(), Ui {
             decoyIds = controller.decoyIds(),
             decoyOnly = controller.decoyOnly,
             deviceId = controller.deviceId,
+            devices = controller.devices(),
             keyStorage = keyStorageLabel,
         )
     }
@@ -279,9 +280,9 @@ class MainActivity : FragmentActivity(), Ui {
         override fun get(site: String) = c.get(site)
         override fun openAddLocked(site: String) = c.openAddLocked(site)
         override fun editLocked(login: FoundLogin) =
-            c.openAddLocked(login.site, login.username, login.password, edit = true, totp = login.totp)
-        override fun saveLocked(site: String, username: String, password: String, error: (String) -> Unit) =
-            c.saveLocked(site, username, password, error)
+            c.openAddLocked(login.site, login.username, login.password, edit = true, totp = login.totp, notes = login.notes)
+        override fun saveLocked(site: String, username: String, password: String, notes: String, error: (String) -> Unit) =
+            c.saveLocked(site, username, password, notes, error)
         override fun openDetail(id: String) = c.openDetail(id)
         override fun openEdit(id: String?) = c.openEdit(id)
         override fun openPending() = c.openPending()

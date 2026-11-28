@@ -123,9 +123,10 @@ without one the screen is just the Unlock part.
   **Numbers** and **Special character**, each change making a new password,
   and a line "Strength: about N bits. Turn off what a site does not allow;
   add a word to make up for it." The options are kept for the next form.
-- Files are in the same list (see "Files" below). When the vault holds at
-  least one file, a filter sits beside the sort menu: **All** (default),
-  **Logins**, **Files**.
+- Files are in the same list (see "Files" below). When the vault holds a
+  file or a one-time code, a filter sits beside the sort menu:
+  **Passwords**, **Files**, **2FA** (anything with a one-time code), **All**
+  (default). A code saved alone is under 2FA only.
 - **Link status**, always visible, small: a green dot and "Linked to
   <device name>", or a grey dot and "Not linked". Under it or on tap:
   "Synced <time>".

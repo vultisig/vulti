@@ -439,6 +439,11 @@ RustBuffer uniffi_vulti_ffi_fn_method_quickstore_to_bytes(uint64_t ptr, RustCall
 void uniffi_vulti_ffi_fn_method_quickstore_upsert(uint64_t ptr, uint64_t key, RustBuffer host, RustBuffer credential, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKSTORE_UPSERT_EDIT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKSTORE_UPSERT_EDIT
+void uniffi_vulti_ffi_fn_method_quickstore_upsert_edit(uint64_t ptr, uint64_t key, RustBuffer host, RustBuffer was_username, RustBuffer credential, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_RESHARESESSION
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_RESHARESESSION
 uint64_t uniffi_vulti_ffi_fn_clone_resharesession(uint64_t handle, RustCallStatus *_Nonnull out_status
@@ -776,6 +781,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_default_password_style(RustCallStatus *_Nonn
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEFAULT_VAULT_NAME
 RustBuffer uniffi_vulti_ffi_fn_func_default_vault_name(RustCallStatus *_Nonnull out_status
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEVICE_ENTRY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEVICE_ENTRY
+RustBuffer uniffi_vulti_ffi_fn_func_device_entry(RustBuffer seen, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_BLOB_ID
@@ -1160,6 +1170,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_default_vault_name(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEVICE_ENTRY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEVICE_ENTRY
+uint16_t uniffi_vulti_ffi_checksum_func_device_entry(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
 uint16_t uniffi_vulti_ffi_checksum_func_file_blob_id(void
@@ -1367,6 +1383,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_quickstore_to_bytes(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_UPSERT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_UPSERT
 uint16_t uniffi_vulti_ffi_checksum_method_quickstore_upsert(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_UPSERT_EDIT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_UPSERT_EDIT
+uint16_t uniffi_vulti_ffi_checksum_method_quickstore_upsert_edit(void
     
 );
 #endif

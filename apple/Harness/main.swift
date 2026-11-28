@@ -181,7 +181,7 @@ try await macAfterSetup.save(EntryList.new(site: "first.example", username: "u",
 check(await macAfterSetup.session.contents.entries.map(\.host) == ["first.example"], "Mac saves an entry straight after setup")
 check(await eventually { macStates.value?.rebuilds == 2 } && mac.auth.count == 1,
       "Mac's first rebuild with a site asks once (\(mac.auth.count))")
-check(try await mac.quick.get(site: "https://first.example/login") == [Credential(username: "u", password: "p1")]
+check(try await mac.quick.get(site: "https://first.example/login") == [Credential(username: "u", password: "p1", notes: "n")]
       && mac.auth.count == 2, "Get on the Mac finds it, with a fresh user check")
 macAfterSetup.lock()
 try mac.reload()
@@ -331,7 +331,7 @@ check(await eventually { a.guestState.value.map { $0.rebuilds >= 4 } ?? false },
       "the phone rebuilt its quick store after each change (\(a.guestState.value?.rebuilds ?? 0) rebuilds)")
 check(phone.auth.count == macGuestAuthBefore, "phone rebuilds ran under the unlock approval's check: no extra prompt")
 let macAuthBeforeGet = mac.auth.count
-check(await eventually { (try? await mac.quick.get(site: "bank.com")) == [Credential(username: "alice", password: "hunter3")] },
+check(await eventually { (try? await mac.quick.get(site: "bank.com")) == [Credential(username: "alice", password: "hunter3", notes: "edited")] },
       "the Mac's quick store follows the synced edit")
 check(await eventually { (try? await phone.quick.get(site: "first.example")) == [] }, "the phone's quick store drops the deleted site")
 check(mac.auth.count > macAuthBeforeGet, "every Get asks again (\(mac.auth.count - macAuthBeforeGet) Gets, \(mac.auth.count - macAuthBeforeGet) checks)")
@@ -349,7 +349,7 @@ do {
     let before = staleDev.auth.count
     let got = try await staleDev.quick.get(site: "bank.com", rebuildFirst: sd.staleEntries())
     sd.markFresh()
-    check(got == [Credential(username: "alice", password: "hunter3")] && staleDev.auth.count == before + 1,
+    check(got == [Credential(username: "alice", password: "hunter3", notes: "edited")] && staleDev.auth.count == before + 1,
           "the next Get rebuilds and finds the login with one check")
     sd.lock(sendBye: false)
 }
@@ -1246,7 +1246,7 @@ let f1 = Entry(id: "4", host: "", username: "", password: "", notes: "scan", qui
                file: FileRef(label: "Birth certificate", name: "cert-2019.PDF", mime: "application/pdf", size: 1_200_000, blob: "", key: ""))
 check(EntryList.visible([e1, e2, e3, f1], query: "", sort: .name).map(\.id) == ["2", "1", "4", "3"], "sort Name uses a file's label")
 check(EntryList.visible([e1, e2, e3, f1], query: "", sort: .name, filter: .files).map(\.id) == ["4"]
-      && EntryList.visible([e1, e2, e3, f1], query: "", sort: .name, filter: .logins).map(\.id) == ["2", "1", "3"], "filter Logins / Files")
+      && EntryList.visible([e1, e2, e3, f1], query: "", sort: .name, filter: .passwords).map(\.id) == ["2", "1", "3"], "filter Passwords / Files")
 check(EntryList.visible([e1, e2, e3, f1], query: "birth", sort: .name).map(\.id) == ["4"]
       && EntryList.visible([e1, e2, e3, f1], query: "2019.pdf", sort: .name).map(\.id) == ["4"], "search matches a file's label and file name")
 check(EntryList.fileSummary(f1.file!) == "PDF · 1.2 MB" && EntryList.title(f1) == "Birth certificate" && EntryList.title(e1) == "b.com",

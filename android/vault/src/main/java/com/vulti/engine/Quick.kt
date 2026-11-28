@@ -140,17 +140,21 @@ class QuickTier(
      * (joins the vault's log at its next unlock) and an upsert into this
      * device's quick store, so Get finds it here straight away. One approval.
      */
-    fun saveLocked(site: String, username: String, password: String, totp: Totp? = null): Entry {
+    fun saveLocked(site: String, username: String, password: String, totp: Totp? = null,
+                   notes: String = "", editOf: String? = null): Entry {
         val host = siteToHost(site) ?: throw ProtocolException("not a site")
         if (password.isEmpty()) throw ProtocolException("empty password")
         val main = vaults.mainVault() ?: throw ProtocolException("no vault")
         synchronized(this) { takeApproval() }
         val t = clockS().toULong()
-        val entry = Entry(newEntryId(), host, username, password, "", true, t, t, false, totp = totp)
+        // A locked Edit ([editOf]: the login's username before) may change
+        // the username and notes too, once approved at the next unlock.
+        val entry = Entry(newEntryId(), host, username, password, notes, true, t, t, false, totp = totp, editOf = editOf)
         vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(entry))
         val quick = loadStore()
         // Two operations: the site's slot and its name slot.
-        quick.upsert(Limited(key, 2), host, Credential(username, password, totp))
+        if (editOf != null) quick.upsertEdit(Limited(key, 2), host, editOf, Credential(username, password, totp, notes))
+        else quick.upsert(Limited(key, 2), host, Credential(username, password, totp, notes))
         vaults.saveQuick(quick.toBytes())
         return entry
     }

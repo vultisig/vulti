@@ -306,6 +306,23 @@ class VaultSession(
         }
     }
 
+    // ------------------------------------------------------------- devices
+
+    /**
+     * After a sync: this device's record of its name and last sync, in the
+     * vault so the other devices see it. At most every 5 minutes: the write is
+     * itself a change the link syncs, and must not keep it busy. [atS] is
+     * Unix seconds. Returns true if it wrote one.
+     */
+    fun noteSynced(me: Int, name: String, atS: Long): Boolean {
+        val old = contents.devices.firstOrNull { it.id.toInt() == me }
+        if (old != null && old.name == name && atS.toULong() < old.syncedAt + 300u) return false
+        return mutate {
+            val t = maxOf(atS.toULong(), (old?.syncedAt ?: 0u) + 1u)
+            log.add(unlocked.sealEntry(vault, deviceEntry(DeviceSeen(me.toUByte(), name, t))))
+        }
+    }
+
     // ------------------------------------------------------------- sync
 
     fun summary(): ByteArray = synchronized(lock) { log.summary() }

@@ -26,6 +26,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import com.vulti.app.ui.DeviceRow
 import com.vulti.app.ui.FilePreview
 import com.vulti.app.ui.NO_PREVIEW
 import com.vulti.engine.Engine
@@ -78,9 +79,12 @@ sealed class Screen {
     data class Result(val ok: Boolean, val line: String, val hint: String? = null) : Screen()
     /** Locked home: Scan and Unlock; Get and Add when this phone has a main vault. */
     data class Home(val found: Found? = null, val notFound: String? = null, val note: String? = null) : Screen()
-    /** Locked Add, or with [edit] a locked Edit of a found login (password only; [totp] is kept). */
+    /**
+     * Locked Add, or with [edit] a locked Edit of a found login: username,
+     * password and notes can change; [totp] is kept.
+     */
     data class AddLocked(val site: String = "", val username: String = "", val password: String = "",
-                         val edit: Boolean = false, val totp: Totp? = null) : Screen()
+                         val edit: Boolean = false, val totp: Totp? = null, val notes: String = "") : Screen()
     // Unlocked
     object VaultList : Screen()
     /** [note]: one line under a file's buttons ("No preview. Use Export"). */
@@ -459,7 +463,14 @@ class Controller private constructor(context: Context) {
             }
         })
         u.link.listeners.add(object : LinkListener {
-            override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) = data()
+            override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) {
+                data()
+                // Synced: record it in the vault for the other devices' Settings.
+                val me = deviceId
+                if (linked && syncedAtMs > 0 && me != null) io.execute {
+                    if (vault === u.vault) runCatching { u.vault.noteSynced(me, deviceName, syncedAtMs / 1000) }
+                }
+            }
         })
         u.link.start()
         // If no initial delta arrives (link dropped at once), show the list anyway.
@@ -799,14 +810,14 @@ class Controller private constructor(context: Context) {
     }
 
     fun openAddLocked(site: String = "", username: String = "", password: String = "",
-                      edit: Boolean = false, totp: Totp? = null) {
+                      edit: Boolean = false, totp: Totp? = null, notes: String = "") {
         stack.clear()
         stack.addLast(Screen.Home())
-        show(Screen.AddLocked(site, username, password, edit, totp))
+        show(Screen.AddLocked(site, username, password, edit, totp, notes))
     }
 
     /** Locked Add: into the main vault's inbox plus this device's quick store. One approval. */
-    fun saveLocked(site: String, username: String, password: String, error: (String) -> Unit) {
+    fun saveLocked(site: String, username: String, password: String, notes: String, error: (String) -> Unit) {
         val host = siteToHost(site) ?: return error("Not a site")
         if (password.isEmpty()) return error("Password needed")
         val form = screen as? Screen.AddLocked
@@ -817,7 +828,8 @@ class Controller private constructor(context: Context) {
             quick.approved()
             io.execute {
                 try {
-                    quick.saveLocked(host, username, password, if (edit) form?.totp else null)
+                    if (edit) quick.saveLocked(host, username, password, form?.totp, notes, editOf = form?.username)
+                    else quick.saveLocked(host, username, password, notes = notes)
                     val note = if (edit) "Saved. Approve it at next unlock." else "Saved. Joins the vault at next unlock."
                     onMain { stack.clear(); show(Screen.Home(note = note)) }
                 } catch (e: Exception) {
@@ -856,6 +868,18 @@ class Controller private constructor(context: Context) {
     // What Settings shows about the unlocked vault. All of it is gone at lock.
     val vaultName: String? get() = vault?.slot?.name
     val deviceId: Int? get() = vault?.slot?.state?.deviceId
+
+    /** The vault's devices: name and when each last synced (as recorded in the vault). */
+    fun devices(): List<DeviceRow> {
+        val v = vault ?: return emptyList()
+        val me = deviceId
+        val names = v.slot?.state?.names.orEmpty()
+        return (1..3).map { id ->
+            val seen = v.contents.devices.firstOrNull { it.id.toInt() == id }
+            DeviceRow(id, seen?.name ?: names[id] ?: if (id == me) deviceName else "Device $id",
+                seen?.syncedAt?.toLong()?.times(1000), id == me)
+        }
+    }
     /**
      * Delete vault: this vault's slot on this phone only (and what belongs to
      * it as the main vault), together with its decoy vault's slot. The
