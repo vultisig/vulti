@@ -201,18 +201,21 @@ the same way. Nothing about files is available while locked.
   <new name>" with a spinner until both phones have scanned, then the same
   tick. All three devices are needed; cancelling before the second phone
   has scanned changes nothing anywhere.
-- **Add device** (Mac only), with the line "Replaces a lost phone. Needs
-  the phone you still have and the new phone, on this Wi-Fi. The lost phone
-  can no longer unlock the vault." Then biometrics / device passcode, the QR
-  with "Scan with the phone you still have", then "Now scan with the new
-  phone", then "Adding the new phone" and a tick: "Phone added / Your lost
-  phone can no longer unlock the vault", and the Mac locks. The phone that
-  has the vault scans as for an unlock; after its approval it shows "Adding
-  a phone / Now scan the Mac with the new phone", then the same tick. The new
-  phone (with no vault) scans from its home screen, is asked "Add this phone
-  to <name>?", shows "Adding this phone", then "Phone added / Unlock with
-  your Mac to bring your passwords over". In the decoy vault the same
-  screens end with "Could not add the device".
+- **Add device** (every device), with a (?) for "Replacing a device" and
+  the line "Replaces a lost device. Needs your other device and the new
+  one, on this Wi-Fi. The lost device can no longer unlock the vault." Then
+  biometrics / device passcode, the QR with "Scan with your other device",
+  then "Now scan with the new device", then "Adding the new device" and a
+  tick: "Device added / Your lost device can no longer unlock the vault",
+  and this device locks (Android locks as soon as the codes show). The other
+  device that has the vault scans as for an unlock (the Mac with Scan on its
+  locked home); after its approval it shows "Adding a device / Now scan
+  <host> with the new device", then the same tick. The new device (with no
+  vault) scans from its home screen (a new Mac: Scan on the locked home, or
+  "Scan instead" under "No vault on this Mac"), is asked "Add this phone (or
+  Mac) to <name>?", shows "Adding this phone (Mac)", then "Phone (Mac) added
+  / Unlock with one of your devices to bring your passwords over". In the
+  decoy vault the same screens end with "Could not add the device".
 - **Delete vault** (red, confirm by typing DELETE): removes this
   vault from this device only (its slot; and, if it is the main vault, the
   quick store), together with its decoy vault, and returns to the locked home. The device's identity key
@@ -243,7 +246,7 @@ A (?) opens a sheet of two or three simple pictures, one line each, then
 | Filling in browsers | Settings, AutoFill. Opens by itself after the first unlock on each device. |
 | Bringing passwords in | + menu, "How to import" (Apple only, like import). |
 | The decoy vault | Beside the `name` / `decoy` pill. |
-| Replacing a device | Settings, beside Add device (Mac only, like Add device). |
+| Replacing a device | Settings, beside Add device. |
 
 ## Unlock
 

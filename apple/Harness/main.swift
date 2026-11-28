@@ -1264,25 +1264,26 @@ check(try Wire.bodyLength(Data([0x00, 0x10, 0x00, 0x00])) == 1 << 20, "a 1 MiB f
 
 // Last, because the Android device is "lost" in it.
 print("-- add device: a new phone takes the lost phone's place")
-/// The Mac adds `newPhone` with `survivor`, from the vault opened as `typed`.
-func addDevice(typed: String, survivor: Device, newPhone: Device) async throws -> UInt8 {
+/// `host` (the Mac unless named) adds `newPhone` with `survivor`, from the
+/// vault opened as `typed`.
+func addDevice(host hostDevice: Device = mac, typed: String, survivor: Device, newPhone: Device) async throws -> UInt8 {
     let server = try HostServer(bonjourName: nil, loopbackOnly: true)
     let p = try await server.start()
     defer { server.stop() }
-    let loc = FixedHosts(hosts: [("mac", ep(p))])
-    let stored = try mac.find(typed).vault!
-    // The decoy vault's public material, as the unlocked Mac has it.
-    let peek = try await unlock(host: mac, guest: survivor, vault: typed)
+    let loc = FixedHosts(hosts: [("host", ep(p))])
+    let stored = try hostDevice.find(typed).vault!
+    // The decoy vault's public material, as the unlocked host has it.
+    let peek = try await unlock(host: hostDevice, guest: survivor, vault: typed)
     let decoyVault = await peek.host.session.contents.decoy?.vault
     peek.lock()
     let qrs = [UInt8(1): OneShot<String>(), 2: OneShot<String>()]
-    let host = Task { try await AddDeviceHost.run(server: server, identity: mac.identity, stored: stored, store: mac.store,
-                                                  decoyVault: decoyVault, name: mac.name,
+    let host = Task { try await AddDeviceHost.run(server: server, identity: hostDevice.identity, stored: stored,
+                                                  store: hostDevice.store, decoyVault: decoyVault, name: hostDevice.name,
                                                   showQR: { n, q in qrs[n]!.resolve(q) }) }
     let s = Task {
         let scanned = try splitQr(text: try await qrs[1]!.wait())
         guard let st = try survivor.find(scanned.vaultName).vault else { throw VaultNameError.missing }
-        let add = AddDeviceGuest.Survivor(store: survivor.store, identity: survivor.identity, adding: {})
+        let add = AddDeviceGuest.Survivor(store: survivor.store, identity: survivor.identity, adding: { _ in })
         let answer = try await UnlockGuest.answer(qr: scanned.qr, identity: survivor.identity, stored: st,
                                                   name: survivor.name, locator: loc, approve: { _ in true },
                                                   rename: nil, add: add)
@@ -1362,6 +1363,48 @@ do {
     }
     do { _ = try await unlock(host: phone, guest: android); check(false, "the lost phone must not unlock") } catch {
         check(true, "nor with the other phone")
+    }
+
+    print("-- add device, hosted by a phone: the Mac scans, a new phone replaces phone 2")
+    let phoneCopy = phone.stored!
+    let third = Device("Test Third Phone")
+    let id2 = try await addDevice(host: newPhone, typed: "main", survivor: mac, newPhone: third)
+    try mac.reload()
+    let host3 = try newPhone.load("main")!
+    let got2 = try third.load("main")!
+    check(id2 == 2 && got2.deviceId == 2 && host3.deviceId == 3, "the new phone took id 2 from a phone-hosted run")
+    check(try mac.stored.roster == host3.roster && got2.roster == host3.roster
+          && host3.roster[2] == (try third.identity.publicKey()) && host3.roster[1] == (try mac.identity.publicKey()),
+          "the phone host, the Mac and the new phone hold the same roster")
+    check(try [mac.stored, host3, got2].allSatisfy { $0.share.epoch() == epoch + 2 && $0.vaultPublicKey == key },
+          "a phone-hosted run moves the shares on once more, same vault key")
+    let mt = try await unlock(host: mac, guest: third)
+    check(await settled(mt), "the Mac and the newest phone unlock together")
+    mt.lock()
+    try phone.store.save(phoneCopy)
+    do { _ = try await unlock(host: mac, guest: phone); check(false, "the replaced phone must not unlock") } catch {
+        check(true, "the replaced phone can no longer unlock")
+    }
+
+    print("-- add device: two phones replace a lost Mac; the new Mac scans in")
+    let macCopy = mac.stored!
+    let newMac = Device("Test New Mac")
+    let id1 = try await addDevice(host: third, typed: "main", survivor: newPhone, newPhone: newMac)
+    let m = try newMac.load("main")!
+    let p2 = try third.load("main")!
+    let p3 = try newPhone.load("main")!
+    check(id1 == 1 && m.deviceId == 1, "the new Mac took id 1")
+    check(try m.roster == p2.roster && m.roster == p3.roster && m.roster[1] == (try newMac.identity.publicKey()),
+          "all three hold the roster with the new Mac")
+    check(try [m, p2, p3].allSatisfy { $0.share.epoch() == epoch + 3 && $0.vaultPublicKey == key },
+          "the Mac's replacement keeps the vault key")
+    let nm = try await unlock(host: newMac, guest: newPhone)
+    check(await settled(nm), "the new Mac unlocks with a phone, and gets the entries")
+    check(await !nm.host.session.contents.entries.isEmpty, "the new Mac has the vault's entries")
+    nm.lock()
+    try mac.store.save(macCopy)
+    do { _ = try await unlock(host: third, guest: mac); check(false, "the lost Mac must not unlock") } catch {
+        check(true, "the lost Mac can no longer unlock")
     }
 }
 

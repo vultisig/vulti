@@ -456,8 +456,8 @@ Sources: `unlock.rs`, `vault.rs`, `vulti-ffi/src/lib.rs`. Tests:
 
 In the apps an unlock unlocks both devices and leaves them linked
 (`docs/APP-PROTOCOL.md` "Unlock and link"). Any device can host the QR; a
-phone asks for approval before showing it. The Mac has no scanner, so it
-always hosts. The guest sends its partial first, the host answers with its
+phone asks for approval before showing it. Any device can scan, the Mac
+with its camera. The guest sends its partial first, the host answers with its
 own, and each side runs step 5 with both partials. The steps below describe
 one side.
 
@@ -687,9 +687,10 @@ Sources: `sharing.rs` `reshare_deal`, `reshare_finalize`;
 `tests/flow.rs` `reshare_*`, both smoke tests.
 
 The apps run it as Add device (`docs/APP-PROTOCOL.md` "Adding a device"):
-the Mac and the phone that still has the vault are the participants, and
-the new phone takes the lost phone's id. A lost Mac cannot be replaced yet
-(10.6). Each device overwrites its old share when it saves the new one.
+the two devices that still have the vault are the participants (either
+one hosts), and the new device takes the lost device's id, whichever it is:
+a lost Mac is replaced the same way as a lost phone. Each device overwrites
+its old share when it saves the new one.
 
 Example: device 3 is lost; devices 1 and 2 are the participants; the
 replacement device takes id 3 (the bindings fix the member set to 1, 2, 3).
@@ -1166,8 +1167,6 @@ independently audited.
 
 ### 10.6 Not built
 
-- **Replacing a lost Mac.** Add device replaces a lost phone only (6.8);
-  the Mac hosts it.
 - Any transport other than the local network: no relay server, no Bluetooth.
   Two devices that are not on the same Wi-Fi cannot unlock or sync.
 - Sync between locked devices. Records move only over the link that follows
@@ -1256,9 +1255,9 @@ local network during setup; a name slot left stale by `put`.
 13. **Name lookup.** One approval can return several sites' logins, and the
     result does not say which site each login is for (issue 18). Keep as is,
     show the site, or ask the user to pick a site first?
-14. **Lost device.** Add device replaces a lost phone (6.8); a lost Mac
-    cannot be replaced yet (10.6).
-    Build those before the vault holds anything that matters?
+14. **Lost device.** Add device replaces any one lost device, the Mac
+    included, from either device that remains (6.8). Losing two devices
+    loses the vault: keep it so, or design a recovery?
 15. **File size limit.** 16 MiB, because a file is encrypted and held in
     memory in one piece. Enough, or build chunked encryption for larger
     files?

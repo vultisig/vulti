@@ -273,7 +273,8 @@ enum SetupGuest {
 
     static func peerLink(_ ch: SecureChannel, me: UInt8, other: UInt8, roster: [UInt8: Data],
                                  identity: IdentityKeyProvider) async throws -> SecureSession {
-        if me == 2 {
+        // The lower id makes the offer (device 2 in setup).
+        if me < other {
             let initiator = try SessionInitiator(purpose: .pair, identity: identity)
             try relay(ch, to: other, ["t": "peer_offer", "qr": initiator.qr()])
             let r = try await nextRelay(ch, from: other, type: "peer_response")

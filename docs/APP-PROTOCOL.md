@@ -151,62 +151,74 @@ Rules:
 
 ## Adding a device
 
-A new phone takes the place of a lost one. The Mac hosts, with the vault
-unlocked there (Settings, Add device); the phone that still has the vault
-(the **survivor**, id `s`) scans first, then the new phone. The new phone
-takes the lost phone's id `l` (the other of 2 and 3). The Mac and the
-survivor reshare their key shares (SPEC 6.8) to ids 1, 2 and 3, so the lost
-phone's share no longer combines with anything. `P`, the entry key and every
-record stay as they are. A lost Mac cannot be replaced this way yet.
+A new device takes the place of a lost one, the Mac included. Either of the
+two devices that still have the vault hosts (Settings, Add device), with the
+vault unlocked there: the **host**, id `h`. The other device that has the
+vault (the **survivor**, id `s`) scans first, then the new device. The new
+device takes the lost device's id `l`, the third of 1, 2 and 3 (`l = 6 - h -
+s`). The host and the survivor reshare their key shares (SPEC 6.8) to ids 1,
+2 and 3, so the lost device's share no longer combines with anything. `P`,
+the entry key and every record stay as they are. Any device can be any of
+the three: the Mac scans with its camera.
 
 The survivor's connection is an ordinary `unlock` session, as for a rename:
 
 1. H→S `{"t":"add_request","challenge":"<b64 Vault.unlockChallenge()>","host":"<host device name>"}`
    where `unlock_request` would come. S checks the challenge as for an
-   unlock, shows "Adding a phone" and answers S→H `{"t":"add_ready"}`.
-   The Mac takes `s` from the survivor's pinned identity.
+   unlock, takes `h` from the host's pinned identity, shows "Adding a
+   device" and answers S→H `{"t":"add_ready"}`. The host takes `s` from the
+   survivor's pinned identity.
 
-The new phone's connection is a session of purpose **reshare**, unpinned,
-like setup; its QR carries the vault name, and the new phone must have no
+The new device's connection is a session of purpose **reshare**, unpinned,
+like setup; its QR carries the vault name, and the new device must have no
 vault (as for setup):
 
-2. N→H `{"t":"confirmed"}`; the Mac refuses an identity that is its own or
+2. N→H `{"t":"confirmed"}`; the host refuses an identity that is its own or
    the survivor's. H→N `{"t":"assigned","device_id":l}`.
 3. H→S,N `{"t":"roster","devices":{...},"public_shares":"<b64 old KeyShare.publicShares()>"}`:
-   the old roster with `l` now the new phone's key. S checks that only
-   `l` changed; N checks that `1` is the Mac it is talking to and `l` is
-   its own key. All three keys must differ.
-4. The phones open a peer link through the Mac (setup steps 5-7; device 2
-   makes the offer).
-5. S→H `{"t":"dealing"}` from `ReshareSession(share, [1, s])`;
-   H→S,N `{"t":"dealings","dealings":{"1":...,"s":...}}`.
-6. Shares: H→S and H→N `{"t":"share","from":1}` (each for its recipient);
+   the old roster with `l` now the new device's key. S checks that only `l`
+   changed; N checks that `l` is its own key and takes `h` as the id whose
+   key is the host it is talking to (not `l`). All three keys must differ.
+4. S and N open a peer link through the host (setup steps 5-7, with `relay`
+   `from`/`to` their ids; the lower id makes the offer, so device 2 in
+   setup).
+5. S→H `{"t":"dealing"}` from `ReshareSession(share, [h, s] in id order)`;
+   H→S,N `{"t":"dealings","dealings":{"h":...,"s":...}}`.
+6. Shares: H→S and H→N `{"t":"share","from":h}` (each for its recipient);
    S→H `{"t":"share","from":s}`; S→N the same, inside the peer link only,
-   so the Mac never holds two shares of the new set.
-7. Every device calls `reshareFinalize(id, public_shares, [1, s], dealings,
+   so the host never holds two shares of the new set.
+7. Every device calls `reshareFinalize(id, public_shares, [h, s], dealings,
    shares)`; S,N→H `{"t":"ready","vault_key":...}`, which must equal the
    vault key.
 8. H→N `{"t":"vault","vault":...,"decoy":...}` as in setup. N saves its new
    vault (and its decoy vault) and answers `{"t":"saved"}`.
-9. The Mac saves its new share and roster, in the vault's slot and in the
+9. The host saves its new share and roster, in the vault's slot and in the
    decoy vault's slot (which keeps a copy of both), overwriting the old
    share. Then H→S `{"t":"add_commit"}`; S saves the same way and answers
    `{"t":"saved"}`.
-10. H→S,N `{"t":"done"}`. Connections close. The Mac locks; all three show
-    "Phone added". The new phone gets the entries at its first unlock.
+10. H→S,N `{"t":"done"}`. Connections close. The host locks; all three show
+    that the device was added. The new device gets the entries at its first
+    unlock.
+
+With the Mac as host (`h = 1`) and a lost phone, every message is the same
+as before this section allowed other hosts, so an older phone still takes
+part.
 
 Rules:
 
-- The order of saving keeps the vault usable: until the Mac saves, nothing
-  that works has changed (a new phone that saved without a `done` holds a
+- The order of saving keeps the vault usable: until the host saves, nothing
+  that works has changed (a new device that saved without a `done` holds a
   vault nobody else can unlock with; delete it there and add it again). After
-  the Mac has saved, the Mac and the new phone unlock together even if the
-  survivor never got `add_commit`; that phone is then replaced the same way.
-- **In the decoy vault** the Mac runs steps 1-7 the same, then fails with
+  the host has saved, the host and the new device unlock together even if
+  the survivor never got `add_commit`; that device is then replaced the same
+  way.
+- **In the decoy vault** the host runs steps 1-7 the same, then fails with
   "Could not add the device", and nothing is saved on any device. A survivor
   in its decoy vault never saves.
-- The lost phone keeps its quick store and device key; they cannot be revoked
-  from here (SPEC 10.3).
+- A replacement Mac can have any id, and a phone can be id 1: nothing but
+  setup ties an id to a kind of device.
+- The lost device keeps its quick store and device key; they cannot be
+  revoked from here (SPEC 10.3).
 
 ## Files
 
@@ -249,8 +261,8 @@ like any other and syncs with it. The blob is not in the log.
 - All devices must be on the same Wi-Fi network.
 - **Setup** is always hosted by the Mac, which is device id `1`. The two
   phones become ids `2` and `3` in the order they scan.
-- **Unlock** can be hosted by any device and scanned by any phone. The Mac
-  has no scanner, so it always hosts.
+- **Unlock** can be hosted by any device and scanned by any other device:
+  phones with their camera, the Mac with its built-in or attached camera.
 - **Frame**: 4-byte big-endian length, then that many bytes of UTF-8 JSON
   (one object). Maximum 1 MiB. Binary values are standard padded base64
   strings. Unknown `t` values are ignored.

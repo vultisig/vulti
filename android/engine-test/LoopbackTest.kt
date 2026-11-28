@@ -182,6 +182,10 @@ class Device(val name: String, net: LocalNet) {
     @Volatile var addingHere = false
     @Volatile var qr: String? = null
     val qrs = LinkedBlockingQueue<String>()
+    /** Add device, host: the codes for step 1 and step 2, in order. */
+    val addQrs = LinkedBlockingQueue<Pair<Int, String>>()
+    /** Add device, survivor: the host's name from "Now scan <host> with the new device". */
+    @Volatile var addingFor: String? = null
     val stages = mutableListOf<Stage>()
     var engine: Engine
     val key = WindowKey(windowMs = 2_000)
@@ -199,7 +203,8 @@ class Device(val name: String, net: LocalNet) {
             override fun onFinding(device: String) { finding = device }
             override fun onUnlocking(peerName: String) { unlockingWith = peerName }
             override fun onRenaming(newName: String) { renaming = newName }
-            override fun onAdding() { adding = true }
+            override fun onAdding(hostName: String) { adding = true; addingFor = hostName }
+            override fun onAddQr(step: Int, qr: String) { addQrs.put(step to qr) }
             override fun onAddingThisPhone() { addingHere = true }
             override fun onQr(qr: String) { this@Device.qr = qr; qrs.put(qr) }
         }, fast)
@@ -216,6 +221,12 @@ class Device(val name: String, net: LocalNet) {
     fun host(vaultName: String) = async {
         biometrics()
         it.host(vaults.locate(vaultName))
+    }
+
+    /** Settings, Add device: one approval, the vault found again under its name, then host both codes. */
+    fun addDevice(vaultName: String) = async {
+        biometrics()
+        it.addDevice(vaults.locate(vaultName))
     }
 
     /** What is in this phone's decoy slot (costs an approval), or null. */
@@ -1700,6 +1711,50 @@ fun addDeviceTest(net: LocalNet) {
     }, "add device: and its old share no longer combines with the Mac's")
     val (h3, g3) = hostAndJoin(a, lostPhone)
     check(h3 == Outcome.Failed("unknown device") && g3 is Outcome.Failed, "add device: nor with the other phone ($h3 / $g3)")
+
+    // ---- a phone hosts: the two phones replace the lost Mac ----
+    // From the decoy vault first: every screen the same, then a failure everywhere, nothing saved.
+    val standIn = Device("Pixel Stand-in", net)
+    val hostedDecoy = phoneAddDevice(newPhone, a, standIn, "not the name")
+    check(hostedDecoy.toList().all { it == Outcome.Failed("Could not add the device") } && standIn.stored("main") == null &&
+        a.stored("main")!!.share.contentEquals(kept2.share) && newPhone.stored("main")!!.share.contentEquals(added.share),
+        "add device hosted by a phone, from the decoy vault: \"Could not add the device\" on all three, nothing saved ($hostedDecoy)")
+    a.adding = false; a.addingFor = null
+    val (hH, hS, hN) = phoneAddDevice(newPhone, a, standIn, "main")
+    check(hH == Outcome.AddedDevice(1) && hS == Outcome.Added && hN == Outcome.AddedHere(1) && a.addingFor == "Pixel New",
+        "add device hosted by a phone: the new device takes the lost Mac's id 1 ($hH / $hS / $hN)")
+    val m = standIn.stored("main")!!
+    val p2 = a.stored("main")!!
+    val p3 = newPhone.stored("main")!!
+    check(sameRoster(m.roster, p2.roster) && sameRoster(m.roster, p3.roster) && m.roster.getValue(1).contentEquals(standIn.identity.publicKey()) &&
+        m.roster.getValue(2).contentEquals(a.identity.publicKey()) && m.roster.getValue(3).contentEquals(newPhone.identity.publicKey()),
+        "add device hosted by a phone: all three hold the roster with the replacement as device 1")
+    val shares2 = listOf(m, p2, p3).map { KeyShare.fromBytes(it.share) }
+    check(shares2.all { it.epoch() == epoch + 2u && it.vaultPublicKey().contentEquals(key) } && shares2.map { it.deviceId().toInt() } == listOf(1, 2, 3),
+        "add device hosted by a phone: the shares moved on once more; the vault key is the same")
+    check(m.vault.contentEquals(hub.vault.toBytes()) && standIn.decoyStored()!!.share.contentEquals(m.share),
+        "add device hosted by a phone: the replacement holds the vault, and its decoy slot the new share")
+    val (h4, g4) = hostAndJoin(standIn, a)
+    check(standIn.adopt(h4) && a.adopt(g4) && eventually { standIn.entry(kept.id)?.password == "k3pt" && same(standIn.entries(), a.entries()) },
+        "add device hosted by a phone: the replacement unlocks with a phone and gets the entries ($h4 / $g4)")
+    standIn.lock(); a.lock()
+    val outM = a.scan(hub.offer(SessionPurpose.UNLOCK, hub.others()))
+    check(outM.next() is Outcome.Failed && hub.opened.isEmpty(), "add device hosted by a phone: the lost Mac can no longer unlock")
+}
+
+/**
+ * Settings, Add device on [host] (an Android phone): [survivor] scans the
+ * first code, [newDevice] the second. Returns the three outcomes.
+ */
+fun phoneAddDevice(host: Device, survivor: Device, newDevice: Device, vaultName: String): Triple<Outcome, Outcome, Outcome> {
+    host.addQrs.clear()
+    val outH = host.addDevice(vaultName)
+    val (step1, qr1) = host.addQrs.next()
+    val outS = survivor.scan(qr1)
+    val (step2, qr2) = host.addQrs.next()
+    val outN = newDevice.scan(qr2)
+    if (step1 != 1 || step2 != 2) error("add device codes out of order")
+    return Triple(outH.next(), outS.next(), outN.next())
 }
 
 /** The main vault's privileges, delete, and a vault from before slots. */

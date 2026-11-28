@@ -71,7 +71,7 @@ sealed class Screen {
     /** Working. `title` and `hint` say what is happening or what to do next. */
     data class Busy(val title: String? = null, val hint: String? = null, val done: Boolean = false) : Screen()
     /** Host: the unlock QR. */
-    data class ShowCode(val qr: String) : Screen()
+    data class ShowCode(val qr: String, val title: String = "Scan with your other device") : Screen()
     /** Denied or failed: a cross with one line, and "Done". */
     data class Result(val ok: Boolean, val line: String, val hint: String? = null) : Screen()
     /** Locked home: Scan and Unlock; Get and Add when this phone has a main vault. */
@@ -239,12 +239,15 @@ class Controller private constructor(context: Context) {
             runningSetup = true
             show(Screen.Busy("Renaming vault", "New name: $newName"))
         }
-        override fun onAdding() {
-            // Add device: the Mac now waits for the new phone to scan, so it keeps running in the background.
+        override fun onAdding(hostName: String) {
+            // Add device: the host now waits for the new device to scan, so it keeps running in the background.
             runningSetup = true
-            show(Screen.Busy("Adding a phone", "Now scan the Mac with the new phone"))
+            show(Screen.Busy("Adding a device", "Now scan $hostName with the new device"))
         }
         override fun onAddingThisPhone() = show(Screen.Busy("Adding this phone"))
+        override fun onAddQr(step: Int, qr: String) =
+            show(Screen.ShowCode(qr, if (step == 1) "Scan with your other device" else "Now scan with the new device"))
+        override fun onAddWorking() = show(Screen.Busy("Adding the new device"))
         override fun onQr(qr: String) = show(Screen.ShowCode(qr))
         override fun onGuestConnected() = show(Screen.Busy("Unlocking"))
     }
@@ -282,7 +285,8 @@ class Controller private constructor(context: Context) {
                     (setup || joining) && !at.isEmpty -> refuse(at, Screen.Result(false, "Already set up"))
                     !setup && !joining && !at.hasVault -> refuse(at, Screen.NoVault)
                     else -> {
-                        if (setup || joining) show(Screen.Busy("Finding Mac"))
+                        if (setup) show(Screen.Busy("Finding Mac"))
+                        if (joining) show(Screen.Busy("Finding your device"))
                         e.answer(scan, at)
                     }
                 }
@@ -307,6 +311,27 @@ class Controller private constructor(context: Context) {
             show(Screen.Busy())
             run(false, name) { e, at ->
                 if (!at.hasVault) refuse(at, Screen.NoVault) else e.host(at)
+            }
+        }
+    }
+
+    /**
+     * Settings, Add device: a new device takes the place of a lost one. The
+     * other device that still has the vault scans this phone's first code,
+     * then the new device the second. The vault locks first (its key share is
+     * about to change) and is found again under its name, under the approval.
+     */
+    fun addDevice() {
+        val v = vault ?: return
+        val name = v.slot.name
+        val u = ui ?: return
+        u.authenticate("Add a device") { ok ->
+            if (!ok) return@authenticate
+            quick.approved()
+            lock()
+            show(Screen.Busy())
+            run(true, name) { e, at ->
+                if (!at.hasVault) refuse(at, Screen.NoVault) else e.addDevice(at)
             }
         }
     }
@@ -362,9 +387,9 @@ class Controller private constructor(context: Context) {
                     }
                     // The phone stays locked. The new name is on this screen only, until Done or the background.
                     is Outcome.Renamed -> { stack.clear(); show(Screen.Result(true, "Renamed", "Unlock with ${outcome.newName} from now on")) }
-                    // Add device. Both phones stay locked.
-                    is Outcome.Added -> { stack.clear(); show(Screen.Result(true, "Phone added", "Your lost phone can no longer unlock the vault")) }
-                    is Outcome.AddedHere -> { stack.clear(); show(Screen.Result(true, "Phone added", "Unlock with your Mac to bring your passwords over")) }
+                    // Add device. Every device ends locked.
+                    is Outcome.Added, is Outcome.AddedDevice -> { stack.clear(); show(Screen.Result(true, "Device added", "Your lost device can no longer unlock the vault")) }
+                    is Outcome.AddedHere -> { stack.clear(); show(Screen.Result(true, "Phone added", "Unlock with one of your devices to bring your passwords over")) }
                     is Outcome.Denied -> show(Screen.Result(false, "Denied"))
                     is Outcome.Cancelled -> home()
                     is Outcome.Failed -> show(Screen.Result(false, failureLine(outcome.reason, setup)))

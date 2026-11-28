@@ -56,6 +56,9 @@ struct RootView: View {
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 320)
                     Primary("Create vault") { model.createVault(name) }
+                    Button { model.scan() } label: { Label("Scan instead", systemImage: "qrcode.viewfinder") }
+                        .buttonStyle(SecondaryStyle())
+                    Hint("To replace a lost Mac: Add device on another of your devices, then scan its code")
                 } else {
                     Guide(title: "No vault on this phone", hint: wifiHint ?? "Create the vault on your Mac, then scan it")
                     Primary("Scan", systemImage: "qrcode.viewfinder") { model.scan() }
@@ -103,11 +106,18 @@ struct RootView: View {
                 .padding(.bottom, 40)
             }
             #else
-            EmptyView()
+            VStack(spacing: 20) {
+                Guide(title: "Hold the code up to the camera", hint: "The code on your other device")
+                QRScanner { model.scanned($0) }
+                    .frame(width: 420, height: 315)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
+            }
+            .padding(32)
             #endif
         case .hosting(let qr):
             VStack(spacing: 24) {
-                Guide(title: model.isMac ? "Scan with a phone" : "Scan with your other phone")
+                Guide(title: "Scan with your other device")
                 QRImage(text: qr)
                 Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
             }
@@ -254,10 +264,14 @@ struct LockedHome: View {
             if let notice = model.notice { Hint(notice) }
             VStack(spacing: 12) {
                 if model.isMac {
-                    Button("Unlock") { model.askUnlock() }
-                        .buttonStyle(SecondaryStyle())
+                    HStack(spacing: 12) {
+                        Button("Unlock") { model.askUnlock() }
+                            .buttonStyle(SecondaryStyle())
+                        Button { model.scan() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
+                            .buttonStyle(SecondaryStyle())
+                    }
                     HStack(spacing: 4) {
-                        Hint("Needs one of your phones")
+                        Hint("Needs one of your other devices")
                         HelpButton(topic: .unlocking)
                     }
                 } else {

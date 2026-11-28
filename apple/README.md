@@ -24,6 +24,7 @@ startup with a UniFFI checksum error.
   - `HostLocator.swift`: NWBrowser and the "try every host" connect loop.
   - `Setup.swift`: setup, Mac host (`SetupHost`) and phone guest (`SetupGuest`).
   - `Unlock.swift`: `UnlockHost` / `UnlockGuest` (partials both ways), device names, failure lines.
+  - `AddDevice.swift`: Add device in all three roles, from any device: host (`AddDeviceHost`), the other device that has the vault, the new device (`AddDeviceGuest`). A lost Mac is replaced the same way.
   - `Link.swift`: the open link: `summary`/`delta`/`changed`, `ping` (20 s), lost (50 s), `bye`; files with `blob_want`/`blob`/`blob_none` (pieces of 262144 bytes, sent by their own task so the link keeps reading).
   - `VaultSession.swift`: actor that serialises every log operation of an unlocked device.
   - `UnlockedDevice.swift`: session + link + quick-store rebuilds; what the apps mirror.
@@ -34,7 +35,7 @@ startup with a UniFFI checksum error.
   - `Storage.swift`, `VaultOps.swift`: identity key, the blind vault slots (`VaultStore`), the main vault; entry operations.
   - `BlobStore.swift`: the `blobs` directory (app's own directory, never the App Group), one file per blob id; `VaultFiles` (seal, edit, open a file entry).
 - `Shared/UI/`: the app's model and every view, shared by Mac and iPhone. `FileViews.swift`: the file form and detail (Quick Look, Export).
-- `Mac/`, `Phone/`: app entry points and platform glue. `NativeHost/`: the helper. `AutoFill/`: the extension.
+- `Mac/`, `Phone/`: app entry points and platform glue, each with its `QRScanner` (the Mac's uses its camera with Vision). `NativeHost/`: the helper. `AutoFill/`: the extension.
 - `Harness/`: loopback test (`main.swift`) and the browser-relay test.
 
 ## Build

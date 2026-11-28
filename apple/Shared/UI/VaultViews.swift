@@ -624,19 +624,20 @@ struct SettingsView: View {
                     Text("Device \(model.deviceId) of 3")
                     LabeledContent("Key storage", value: model.keyStorage.rawValue)
                 }
-                if model.isMac {
-                    Section {
-                        HStack {
-                            Button("Add device") {
-                                dismiss()
-                                model.addDevice()
-                            }
-                            Spacer()
-                            HelpButton(topic: .newDevice)
+                Section {
+                    HStack {
+                        Button("Add device") {
+                            dismiss()
+                            model.addDevice()
                         }
-                    } footer: {
-                        Text("Replaces a lost phone. Needs the phone you still have and the new phone, on this Wi-Fi. The lost phone can no longer unlock the vault.")
+                        #if os(iOS)
+                        .buttonStyle(.borderless) // the (?) beside it is a button of its own
+                        #endif
+                        Spacer()
+                        HelpButton(topic: .newDevice)
                     }
+                } footer: {
+                    Text("Replaces a lost device. Needs your other device and the new one, on this Wi-Fi. The lost device can no longer unlock the vault.")
                 }
                 Section {
                     if deleting {

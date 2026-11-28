@@ -1,7 +1,7 @@
 // docs/APP-PROTOCOL.md v3 for a phone: setup as guest (device 2 or 3), and
 // unlock in both roles (guest: scan another device's QR; host: show the QR).
-// Also, always as guest of the Mac: Rename vault, and Add device (as the phone
-// that still has the vault, or as the new phone).
+// Also: Rename vault as guest of the Mac, and Add device in all three roles
+// (host, the other device that still has the vault, or the new device).
 // A successful unlock leaves BOTH devices unlocked and returns the open link.
 // Every run works on what the name found on this device (Vaults.locate, right
 // after the user's approval; the QR carries the name, a host's user typed it):
@@ -43,12 +43,20 @@ interface EngineListener {
      */
     fun onRenaming(newName: String) {}
     /**
-     * Guest: the scanned code was the Mac's Add device and this phone has the
-     * vault ("Adding a phone", "Now scan the Mac with the new phone").
+     * Guest: the scanned code was another device's Add device and this phone
+     * has the vault ("Adding a device", "Now scan <host> with the new device").
      */
-    fun onAdding() {}
-    /** The new phone in Add device: the Mac took it in ("Adding this phone"). */
+    fun onAdding(hostName: String) {}
+    /** The new device in Add device: the host took it in ("Adding this phone"). */
     fun onAddingThisPhone() {}
+    /**
+     * Add device, host: show [qr]; [step] 1 is for the other device that has
+     * the vault ("Scan with your other device"), 2 for the new device ("Now
+     * scan with the new device").
+     */
+    fun onAddQr(step: Int, qr: String) {}
+    /** Add device, host: both have scanned ("Adding the new device"). */
+    fun onAddWorking() {}
     /** Host: show this QR (it carries the vault's name) until a guest connects. */
     fun onQr(qr: String) {}
     /** Host: a guest connected; waiting for its user. */
@@ -68,14 +76,16 @@ sealed class Outcome {
      */
     class Renamed(val newName: String) : Outcome() { override fun toString() = "Renamed" }
     /**
-     * Add device, on the phone that has the vault: the new phone took the lost
-     * phone's place ("Phone added", "Your lost phone can no longer unlock the
-     * vault"). The phone stays locked.
+     * Add device, on the other device that has the vault: the new device took
+     * the lost one's place ("Device added", "Your lost device can no longer
+     * unlock the vault"). The phone stays locked.
      */
     object Added : Outcome() { override fun toString() = "Added" }
+    /** Add device, on the host: the new device took id [deviceId]. The host is left locked. */
+    data class AddedDevice(val deviceId: Int) : Outcome()
     /**
-     * Add device, on the new phone: it holds the vault now, as [deviceId]
-     * ("Phone added", "Unlock with your Mac to bring your passwords over").
+     * Add device, on the new device: it holds the vault now, as [deviceId]
+     * ("Phone added", "Unlock with one of your devices to bring your passwords over").
      */
     data class AddedHere(val deviceId: Int) : Outcome()
     object Denied : Outcome() { override fun toString() = "Denied" }
@@ -122,6 +132,13 @@ class Engine(
     private object Cancel
     private class Accepted(val conn: FrameConnection, val session: SecureSession)
     private class HostFailed(val reason: String)
+    /** Add device, host: an inner message from a guest, or its end. */
+    private class GuestMsg(val guest: Any, val m: JsonObject)
+    private class GuestFailed(val guest: Any, val error: Throwable)
+    /** Add device, host: the code a guest may answer now. */
+    private class Offered(val initiator: SessionInitiator, val sid: String, val allowed: List<ByteArray>?) {
+        var taken = false
+    }
 
     @Volatile private var run: Run? = null
 
@@ -147,11 +164,18 @@ class Engine(
     }
 
     /**
-     * The new phone in Add device: [qr] is the offer part of the Mac's second
-     * code (purpose reshare), [at] what its name found here, which must be
-     * nothing, as for setup.
+     * The new device in Add device: [qr] is the offer part of the host's
+     * second code (purpose reshare), [at] what its name found here, which must
+     * be nothing, as for setup.
      */
     fun addAsNewPhone(qr: String, at: Located): Outcome = exec(at) { it.addAsNewPhone(qr, at) }
+
+    /**
+     * Add device, host: [at] is the vault, found again under its name after
+     * the user's approval (the caller has locked it). Shows two codes via
+     * onAddQr; the new device takes the lost device's id.
+     */
+    fun addDevice(at: Located): Outcome = exec(at) { it.hostAddDevice(at) }
 
     /** Host: show a QR (via onQr) and wait for a guest. */
     fun host(at: Located): Outcome = exec(at) { it.host(at) }
@@ -200,6 +224,8 @@ class Engine(
         @Volatile private var advertising = false
         @Volatile private var cancelled = false
         private var hostName = ""
+        /** Add device, host: the two guests' connections. */
+        val guests = java.util.concurrent.CopyOnWriteArrayList<Guest>()
 
         fun cancel() {
             cancelled = true
@@ -210,6 +236,7 @@ class Engine(
 
         fun closeAll() {
             conn?.close()
+            guests.forEach { it.conn.close() }
             stopHosting()
         }
 
@@ -220,6 +247,10 @@ class Engine(
 
         /** Best effort: tell the other side, then close. */
         fun fail(reason: String) {
+            for (g in guests) {
+                try { g.send(mapOf("t" to "error", "reason" to reason)) } catch (_: Exception) {}
+                g.conn.close()
+            }
             val c = conn ?: return
             try {
                 val ch = channel
@@ -369,27 +400,28 @@ class Engine(
         }
 
         /**
-         * The peer link between the two phones, relayed by the Mac (setup
-         * steps 5-7; also Add device step 4). Device 2 makes the offer.
+         * The peer link between the two guests, relayed by the host (setup
+         * steps 5-7; also Add device step 4). The lower id makes the offer
+         * (device 2 in setup).
          */
         private fun peerLink(s: SetupState, roster: Map<Int, ByteArray>): SecureSession {
             val me = s.myId
             val peerId = s.peerId
             val peer: SecureSession
-            if (me == 2) {
+            if (me < peerId) {
                 val initiator = SessionInitiator(SessionPurpose.PAIR, identity)
                 relay(peerId, mapOf("t" to "peer_offer", "qr" to initiator.qr()))
                 val response = takePeer(s, "peer_response").bytes("response")
-                val result = initiator.finish(response, listOf(roster.getValue(3)))
+                val result = initiator.finish(response, listOf(roster.getValue(peerId)))
                 peer = result.session
                 relay(peerId, mapOf("t" to "peer_finish", "finish" to B64.encode(result.finishMessage)))
             } else {
                 val peerQr = takePeer(s, "peer_offer").str("qr")
                 val info = readOffer(peerQr)
-                if (info.purpose != SessionPurpose.PAIR || !info.identity.contentEquals(roster.getValue(2))) {
-                    throw ProtocolException("peer offer is not from device 2")
+                if (info.purpose != SessionPurpose.PAIR || !info.identity.contentEquals(roster.getValue(peerId))) {
+                    throw ProtocolException("peer offer is not from device $peerId")
                 }
-                val responder = SessionResponder(peerQr, identity, listOf(roster.getValue(2)))
+                val responder = SessionResponder(peerQr, identity, listOf(roster.getValue(peerId)))
                 relay(peerId, mapOf("t" to "peer_response", "response" to B64.encode(responder.response())))
                 peer = responder.complete(takePeer(s, "peer_finish").bytes("finish"))
             }
@@ -404,6 +436,10 @@ class Engine(
 
         private inner class SetupState(val role: Role = Role.SETUP) {
             var myId = 0
+            /** The host's id: 1 (the Mac) in setup; in Add device whichever device showed the code. */
+            var hostId = 1
+            /** The new device: the host's identity key, which tells it the host's id in the roster. */
+            var hostKey: ByteArray? = null
             var setupId: ByteArray? = null
             var roster: Map<Int, ByteArray>? = null
             /** Add device: `KeyShare.publicShares()` of the shares as they were. */
@@ -420,18 +456,20 @@ class Engine(
             /** Relayed link-handshake messages (`m` objects) not yet consumed. */
             val peerInbox = ArrayDeque<JsonObject>()
 
-            val peerId get() = 5 - myId
+            /** The other guest. */
+            val peerId get() = 6 - hostId - myId
 
             fun handle(m: JsonObject) {
                 when (m.type) {
                     "assigned" -> {
                         if (myId != 0 || role == Role.SURVIVOR) throw ProtocolException("assigned twice")
                         val id = m.int("device_id")
-                        if (id != 2 && id != 3) throw ProtocolException("bad device id $id")
                         if (role == Role.NEW_PHONE) {
+                            if (id !in 1..3) throw ProtocolException("bad device id $id")
                             myId = id
                             listener.onAddingThisPhone()
                         } else {
+                            if (id != 2 && id != 3) throw ProtocolException("bad device id $id")
                             val sid = m.bytes("setup_id")
                             if (sid.size != 16) throw ProtocolException("bad setup id")
                             myId = id; setupId = sid
@@ -446,6 +484,12 @@ class Engine(
                         }
                         if (role == Role.SETUP) listener.onStage(Stage.CREATING_VAULT)
                         else publicShares = m.bytes("public_shares")
+                        if (role == Role.NEW_PHONE) {
+                            val key = hostKey!!
+                            hostId = roster!!.entries.firstOrNull { it.value.contentEquals(key) }?.key
+                                ?: throw ProtocolException("roster has the wrong hub key")
+                            if (hostId == myId) throw ProtocolException("roster has the wrong hub key")
+                        }
                     }
                     "relay" -> {
                         if (roster == null) throw ProtocolException("relay before roster")
@@ -454,11 +498,11 @@ class Engine(
                     }
                     "dealings" -> {
                         if (dealings != null) throw ProtocolException("dealings twice")
-                        // Setup: all three deal. Add device: the Mac and the phone that has the vault.
-                        dealings = idMap(m.obj("dealings"), if (role == Role.SETUP) setOf(1, 2, 3) else setOf(1, if (role == Role.SURVIVOR) myId else peerId))
+                        // Setup: all three deal. Add device: the host and the other device that has the vault.
+                        dealings = idMap(m.obj("dealings"), if (role == Role.SETUP) setOf(1, 2, 3) else setOf(hostId, if (role == Role.SURVIVOR) myId else peerId))
                     }
                     "share" -> {
-                        if (m.int("from") != 1) throw ProtocolException("hub share has wrong sender")
+                        if (m.int("from") != hostId) throw ProtocolException("hub share has wrong sender")
                         if (hubShare != null) throw ProtocolException("hub share twice")
                         hubShare = m.bytes("share")
                     }
@@ -540,7 +584,9 @@ class Engine(
             val vault = Vault.fromBytes(state.vault)
             if (!challenge.contentEquals(vault.unlockChallenge())) throw ProtocolException("challenge does not match this vault")
             if (request.type == "rename_request") return rename(at, request)
-            if (request.type == "add_request") return survive(at, state)
+            if (request.type == "add_request") {
+                return survive(at, state, peerId, (request["host"] as? String)?.takeIf { it.isNotBlank() } ?: state.names[peerId] ?: roleName(peerId))
+            }
             val peerName = (request["name"] as? String)?.takeIf { it.isNotBlank() } ?: roleName(peerId)
 
             // v3: the user approved this unlock right after the scan; no second question.
@@ -593,31 +639,31 @@ class Engine(
         // -------------------------------------------------------- add device: guest
 
         /**
-         * "Adding a device" on the phone that still has the vault (the
-         * survivor, id s), after `add_request` with this vault's challenge.
-         * The Mac and this phone reshare their key shares to 1, 2 and 3; the
-         * new phone takes the lost phone's id. Nothing is written before
-         * `add_commit`, and in the decoy vault nothing is written at all.
+         * "Adding a device" on the other device that still has the vault (the
+         * survivor, id s), after `add_request` from [h] with this vault's
+         * challenge. The host and this device reshare their key shares to 1, 2
+         * and 3; the new device takes the lost device's id. Nothing is written
+         * before `add_commit`, and in the decoy vault nothing is written at all.
          */
-        fun survive(at: Located, state: VaultState): Outcome {
+        fun survive(at: Located, state: VaultState, h: Int, hostName: String): Outcome {
             val me = state.deviceId
-            if (me != 2 && me != 3) throw ProtocolException("add_request on the Mac")
-            val lost = 5 - me
-            listener.onAdding()
+            if (h == me || h !in 1..3) throw ProtocolException("add_request from this device")
+            val lost = 6 - h - me
+            listener.onAdding(hostName)
             send(mapOf("t" to "add_ready"))
 
-            // 3. The roster: only the lost phone's key may change.
-            val s = SetupState(Role.SURVIVOR).also { it.myId = me }
+            // 3. The roster: only the lost device's key may change.
+            val s = SetupState(Role.SURVIVOR).also { it.myId = me; it.hostId = h }
             pump(s) { s.roster != null }
             val roster = s.roster!!
-            if (!roster.getValue(1).contentEquals(state.roster.getValue(1)) || !roster.getValue(me).contentEquals(state.roster.getValue(me)) ||
+            if (!roster.getValue(h).contentEquals(state.roster.getValue(h)) || !roster.getValue(me).contentEquals(state.roster.getValue(me)) ||
                 roster.values.map { hex(it) }.toSet().size != 3) throw ProtocolException("roster mismatch")
 
-            // 4. Peer link to the new phone.
+            // 4. Peer link to the new device.
             val peer = peerLink(s, roster)
 
             // 5. Dealings.
-            val participants = byteArrayOf(1, me.toByte())
+            val participants = byteArrayOf(minOf(h, me).toByte(), maxOf(h, me).toByte())
             val current = KeyShare.fromBytes(state.share)
             val session = ReshareSession(current, participants)
             val myDealing = session.dealing()
@@ -627,19 +673,19 @@ class Engine(
             if (!dealings.getValue(me).contentEquals(myDealing)) throw ProtocolException("hub changed this device's dealing")
 
             // 6. Private shares; the new phone's only inside the peer link.
-            send(mapOf("t" to "share", "from" to me, "share" to B64.encode(session.shareFor(1u))))
+            send(mapOf("t" to "share", "from" to me, "share" to B64.encode(session.shareFor(h.toUByte()))))
             val toPeer = mapOf("t" to "share", "from" to me, "share" to B64.encode(session.shareFor(lost.toUByte())))
             relay(lost, mapOf("t" to "peer", "c" to B64.encode(peer.seal(Json.write(toPeer).toByteArray(Charsets.UTF_8)))))
             pump(s) { s.hubShare != null }
-            val mine = mapOf<UByte, ByteArray>(1u.toUByte() to s.hubShare!!, me.toUByte() to session.shareFor(me.toUByte()))
+            val mine = mapOf<UByte, ByteArray>(h.toUByte() to s.hubShare!!, me.toUByte() to session.shareFor(me.toUByte()))
 
             // 7. The new share.
             val share = reshareFinalize(me.toUByte(), current.publicShares(), participants,
-                listOf(1, me).map { dealings.getValue(it) }, mine)
+                listOf(h, me).sorted().map { dealings.getValue(it) }, mine)
             if (share.deviceId().toInt() != me) throw ProtocolException("key share has the wrong id")
             sendVaultKey(share)
 
-            // 9. Save when the Mac has. Never in the decoy vault (the Mac fails the run before this anyway).
+            // 9. Save when the host has. Never in the decoy vault (the host fails the run before this anyway).
             pump(s) { s.commit }
             if (!at.isDecoy) vaults.reshared(at, share.toBytes(), roster)
             send(mapOf("t" to "saved"))
@@ -649,9 +695,10 @@ class Engine(
         }
 
         /**
-         * "Adding a device" on the new phone: answers the Mac's second code,
-         * takes the lost phone's id, gets a share from the Mac and from the
-         * phone that has the vault, and saves the vault when the Mac sends it.
+         * "Adding a device" on the new device: answers the host's second code,
+         * takes the lost device's id, gets a share from the host and from the
+         * other device that has the vault, and saves the vault when the host
+         * sends it.
          */
         fun addAsNewPhone(qr: String, at: Located): Outcome {
             // A phone with no vault, as for setup.
@@ -664,31 +711,32 @@ class Engine(
             if (!hubSession.peerIdentity().contentEquals(offer.identity)) throw ProtocolException("unknown device")
             send(mapOf("t" to "confirmed"))
 
-            // 2. The lost phone's id.
-            val s = SetupState(Role.NEW_PHONE)
+            // 2. The lost device's id.
+            val s = SetupState(Role.NEW_PHONE).also { it.hostKey = hubSession.peerIdentity() }
             pump(s) { s.myId != 0 }
             val me = s.myId
-            val other = s.peerId
 
-            // 3. Roster and the key shares as they are now.
+            // 3. Roster and the key shares as they are now; the roster says which id the host is.
             pump(s) { s.roster != null }
             val roster = s.roster!!
+            val h = s.hostId
+            val other = s.peerId
             if (!roster.getValue(me).contentEquals(identity.publicKey())) throw ProtocolException("roster has the wrong key for this device")
-            if (!roster.getValue(1).contentEquals(hubSession.peerIdentity())) throw ProtocolException("roster has the wrong hub key")
             if (roster.values.map { hex(it) }.toSet().size != 3) throw ProtocolException("roster keys are not distinct")
             val oldPublic = s.publicShares!!
 
-            // 4. Peer link to the phone that has the vault.
+            // 4. Peer link to the other device that has the vault.
             peerLink(s, roster)
 
-            // 5-6. Dealings (this phone deals nothing), and one share from each.
+            // 5-6. Dealings (this device deals nothing), and one share from each.
             pump(s) { s.dealings != null && s.hubShare != null && s.peerShare != null }
             val dealings = s.dealings!!
-            val mine = mapOf<UByte, ByteArray>(1u.toUByte() to s.hubShare!!, other.toUByte() to s.peerShare!!)
+            val mine = mapOf<UByte, ByteArray>(h.toUByte() to s.hubShare!!, other.toUByte() to s.peerShare!!)
 
-            // 7. This phone's share; reshareFinalize checks that it adds up to the vault key in oldPublic.
-            val share = reshareFinalize(me.toUByte(), oldPublic, byteArrayOf(1, other.toByte()),
-                listOf(1, other).map { dealings.getValue(it) }, mine)
+            // 7. This device's share; reshareFinalize checks that it adds up to the vault key in oldPublic.
+            val pair = listOf(h, other).sorted()
+            val share = reshareFinalize(me.toUByte(), oldPublic, byteArrayOf(pair[0].toByte(), pair[1].toByte()),
+                pair.map { dealings.getValue(it) }, mine)
             if (share.deviceId().toInt() != me) throw ProtocolException("key share has the wrong id")
             sendVaultKey(share)
 
@@ -708,6 +756,221 @@ class Engine(
             pump(s, cancellable = false) { s.done }
             conn?.close()
             return Outcome.AddedHere(me)
+        }
+
+        // --------------------------------------------------------- add device: host
+
+        /**
+         * One guest of the Add device host. Its own reader feeds [inbox]; a
+         * pump thread opens each frame and either relays it to the other guest
+         * (peer link, once [relayTo] is set) or hands it to the main flow.
+         */
+        inner class Guest(val conn: FrameConnection, val session: SecureSession) {
+            private val inbox = LinkedBlockingQueue<Any>()
+            private val channel = Channel(conn, session, inbox)
+            @Volatile var id = 0
+            @Volatile var relayTo: Guest? = null
+
+            fun send(m: JsonObject) = channel.send(m)
+
+            fun start() {
+                channel.startReader()
+                thread(name = "vulti-guest", isDaemon = true) {
+                    while (true) {
+                        val e = inbox.take()
+                        if (e is Channel.Closed) { events.put(GuestFailed(this, e.error)); return@thread }
+                        if (e !is Channel.Frame) continue
+                        try {
+                            val m = channel.unwrap(e.frame) ?: continue
+                            val to = relayTo
+                            if (m.type == "relay" && to != null) {
+                                if (m.int("to") != to.id) throw ProtocolException("relay to unexpected device")
+                                to.send(mapOf("t" to "relay", "from" to id, "m" to m.obj("m")))
+                            } else events.put(GuestMsg(this, m))
+                        } catch (t: Throwable) {
+                            events.put(GuestFailed(this, t)); return@thread
+                        }
+                    }
+                }
+            }
+        }
+
+        @Volatile private var offered: Offered? = null
+        /** Messages that came while the main flow waited for another. */
+        private val held = ArrayDeque<GuestMsg>()
+
+        /** Listen and advertise; each `hello` is checked against the code shown now ([offered]). */
+        private fun listenForGuests() {
+            val srv = ServerSocket(0, 8, config.bindAddress)
+            server = srv
+            advertiser.start(myName, srv.localPort)
+            advertising = true
+            thread(name = "vulti-accept", isDaemon = true) {
+                while (!srv.isClosed) {
+                    val socket = try { srv.accept() } catch (_: Exception) { break }
+                    socket.tcpNoDelay = true
+                    thread(name = "vulti-hello", isDaemon = true) {
+                        val c = FrameConnection(socket)
+                        try {
+                            c.setReadTimeout(config.helloTimeoutMs)
+                            val hello = c.receive()
+                            val o = offered
+                            val mine = o != null && hello.type == "hello" && hello["sid"] == o.sid &&
+                                synchronized(o) { if (o.taken) false else { o.taken = true; true } }
+                            if (!mine) {
+                                c.send(mapOf("t" to "error", "reason" to "unknown session")); c.close()
+                                return@thread
+                            }
+                            val result = try {
+                                o!!.initiator.finish(hello.bytes("response"), o.allowed)
+                            } catch (e: VultiException) {
+                                c.send(mapOf("t" to "error", "reason" to "unknown device")); c.close()
+                                events.put(HostFailed(if (e is VultiException.UnknownDevice) "unknown device" else describe(e)))
+                                return@thread
+                            }
+                            c.send(mapOf("t" to "finish", "finish" to B64.encode(result.finishMessage)))
+                            c.setReadTimeout(0)
+                            events.put(Accepted(c, result.session))
+                        } catch (_: Exception) {
+                            c.close()
+                        }
+                    }
+                }
+            }
+        }
+
+        /** A new code for [purpose]; returns the QR (it carries the vault's name). */
+        private fun offer(purpose: SessionPurpose, allowed: List<ByteArray>?, vaultName: String): String {
+            val initiator = SessionInitiator(purpose, identity)
+            offered = Offered(initiator, hex(readOffer(initiator.qr()).sessionId), allowed)
+            return qrWithVault(initiator.qr(), vaultName)
+        }
+
+        private fun guestError(e: Throwable): Throwable =
+            if (e is RemoteError || e is ProtocolException) e else if (isEof(e)) ProtocolException("connection closed") else e
+
+        /** Waits for a guest to answer the code shown. */
+        private fun acceptGuest(): Guest {
+            while (true) {
+                when (val e = events.take()) {
+                    is Accepted -> {
+                        offered = null
+                        return Guest(e.conn, e.session).also { guests.add(it); it.start() }
+                    }
+                    is HostFailed -> throw ProtocolException(e.reason)
+                    is GuestFailed -> throw guestError(e.error)
+                    is GuestMsg -> held.addLast(e)
+                    Cancel -> throw CancelledException()
+                    else -> {}
+                }
+            }
+        }
+
+        /** The next message of [type] from [g]. Either guest failing, or Cancel, ends the run. */
+        private fun expect(g: Guest, type: String, cancellable: Boolean = true): JsonObject {
+            val i = held.indexOfFirst { it.guest === g && it.m.type == type }
+            if (i >= 0) return held.removeAt(i).m
+            while (true) {
+                when (val e = events.take()) {
+                    is GuestMsg -> if (e.guest === g && e.m.type == type) return e.m else held.addLast(e)
+                    is GuestFailed -> throw guestError(e.error)
+                    is HostFailed -> {} // a stray scan of a code no longer shown
+                    Cancel -> if (cancellable) throw CancelledException()
+                    else -> {}
+                }
+            }
+        }
+
+        private fun idJson(m: Map<Int, ByteArray>) = m.entries.associate { it.key.toString() to B64.encode(it.value) }
+
+        /**
+         * "Adding a device", host (id h): the other device that has the vault
+         * scans an unlock code (id s), then the new device scans a reshare
+         * code and takes the third id. The host and s reshare their key shares
+         * to 1, 2 and 3. In the decoy vault steps 1-7 run the same, then the
+         * run fails and nothing is saved anywhere.
+         */
+        fun hostAddDevice(at: Located): Outcome {
+            val state = at.slot.state ?: throw ProtocolException("no vault")
+            val h = state.deviceId
+            listenForGuests()
+
+            // 1. The other device that still has the vault: an unlock session.
+            listener.onAddQr(1, offer(SessionPurpose.UNLOCK, state.others(), at.slot.name))
+            val gS = acceptGuest()
+            val s = state.idOf(gS.session.peerIdentity())
+            if (s == null || s == h) throw ProtocolException("unknown device")
+            gS.id = s
+            val lost = 6 - h - s
+            val vault = Vault.fromBytes(state.vault)
+            gS.send(mapOf("t" to "add_request", "challenge" to B64.encode(vault.unlockChallenge()), "host" to myName))
+            expect(gS, "add_ready")
+
+            // 2. The new device: unpinned, like setup.
+            listener.onAddQr(2, offer(SessionPurpose.RESHARE, null, at.slot.name))
+            val gN = acceptGuest()
+            stopHosting()
+            expect(gN, "confirmed")
+            val newKey = gN.session.peerIdentity()
+            if (newKey.contentEquals(identity.publicKey()) || newKey.contentEquals(state.roster.getValue(s))) {
+                throw ProtocolException("Scan with the new device")
+            }
+            gN.id = lost
+            gN.send(mapOf("t" to "assigned", "device_id" to lost))
+            listener.onAddWorking()
+
+            // 3. The new roster and the key shares as they are now. From here
+            // the guests' relayed messages go straight to each other (step 4).
+            val roster = state.roster + (lost to newKey)
+            val current = KeyShare.fromBytes(state.share)
+            val oldPublic = current.publicShares()
+            gS.relayTo = gN
+            gN.relayTo = gS
+            val rosterMsg = mapOf("t" to "roster", "devices" to idJson(roster), "public_shares" to B64.encode(oldPublic))
+            gS.send(rosterMsg); gN.send(rosterMsg)
+
+            // 5. Dealings: the host's and the other device's.
+            val pair = listOf(h, s).sorted()
+            val participants = byteArrayOf(pair[0].toByte(), pair[1].toByte())
+            val me = ReshareSession(current, participants)
+            val dealings = mapOf(h to me.dealing(), s to expect(gS, "dealing").bytes("dealing"))
+            val dealingsMsg = mapOf("t" to "dealings", "dealings" to idJson(dealings))
+            gS.send(dealingsMsg); gN.send(dealingsMsg)
+
+            // 6. Private shares; the other device's for the new one only over the peer link.
+            gS.send(mapOf("t" to "share", "from" to h, "share" to B64.encode(me.shareFor(s.toUByte()))))
+            gN.send(mapOf("t" to "share", "from" to h, "share" to B64.encode(me.shareFor(lost.toUByte()))))
+            val fromS = expect(gS, "share")
+            if (fromS.int("from") != s) throw ProtocolException("share from the wrong device")
+            val mine = mapOf<UByte, ByteArray>(h.toUByte() to me.shareFor(h.toUByte()), s.toUByte() to fromS.bytes("share"))
+
+            // 7. New shares; all three must have the same vault key.
+            val share = reshareFinalize(h.toUByte(), oldPublic, participants, pair.map { dealings.getValue(it) }, mine)
+            val key = share.vaultPublicKey()
+            if (!key.contentEquals(current.vaultPublicKey())) throw ProtocolException("vault key mismatch")
+            for (g in listOf(gS, gN)) {
+                if (!expect(g, "ready").bytes("vault_key").contentEquals(key)) throw ProtocolException("vault key mismatch")
+            }
+            gS.relayTo = null; gN.relayTo = null
+
+            // The decoy vault ends here: nothing is saved anywhere.
+            if (at.isDecoy) throw ProtocolException("Could not add the device")
+
+            // 8. The new device saves first: until the host saves, nothing that works changed.
+            val vaultMsg = mutableMapOf<String, Any?>("t" to "vault", "vault" to B64.encode(state.vault))
+            at.decoy?.state?.vault?.let { vaultMsg["decoy"] = B64.encode(it) }
+            gN.send(vaultMsg)
+            expect(gN, "saved")
+
+            // 9. The host, then the other device. From here the host and the new device unlock together.
+            vaults.reshared(at, share.toBytes(), roster)
+            gS.send(mapOf("t" to "add_commit"))
+            expect(gS, "saved", cancellable = false)
+
+            // 10.
+            for (g in listOf(gS, gN)) { try { g.send(mapOf("t" to "done")) } catch (_: Exception) {} }
+            Thread.sleep(200) // let `done` leave before the connections close
+            return Outcome.AddedDevice(lost)
         }
 
         // ------------------------------------------------------------ unlock: host

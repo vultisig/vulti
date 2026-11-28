@@ -75,6 +75,7 @@
 		7879907D57C19BCA74A1EC11 /* Setup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A0B0B395D905E714F84483F /* Setup.swift */; };
 		7EEC3C0688CC63D705BB79A2 /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 639816943A1F769C29040007 /* Storage.swift */; };
 		83CECADDEFC8793F42D7B510 /* ImportViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0D6B4C2F61B9DFF692B3623 /* ImportViews.swift */; };
+		8547401FFE56C364658660EE /* QRScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07EDE915555D1BB3D4FE4028 /* QRScanner.swift */; };
 		88A224AB5BCFFAA942CF9500 /* Setup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A0B0B395D905E714F84483F /* Setup.swift */; };
 		8B89D84B3B0BC63B023D81D7 /* ImportViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0D6B4C2F61B9DFF692B3623 /* ImportViews.swift */; };
 		8C2AB7CC1AAC28EFE13A8300 /* vulti_ffi.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA2698C68B0043FB0D0D1F2E /* vulti_ffi.swift */; };
@@ -223,6 +224,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		07EDE915555D1BB3D4FE4028 /* QRScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScanner.swift; sourceTree = "<group>"; };
 		11735F2EC658D8388D53CF18 /* Async.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Async.swift; sourceTree = "<group>"; };
 		13272E7244CB40BB1A09863F /* QRScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScanner.swift; sourceTree = "<group>"; };
 		15D65BE31F4595B150025B8F /* PasswordImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordImport.swift; sourceTree = "<group>"; };
@@ -331,6 +333,7 @@
 				66CE2C5B1C478CC17C1559DB /* Assets.xcassets */,
 				578A31EABB104605206B7B70 /* BrowserService.swift */,
 				62B0175642488BC71327DC51 /* Info.plist */,
+				07EDE915555D1BB3D4FE4028 /* QRScanner.swift */,
 				46926F255530D3C2EC320D73 /* VultiMacApp.swift */,
 			);
 			path = Mac;
@@ -853,6 +856,7 @@
 				B587ABB54CD7DBFFE2387CF3 /* Link.swift in Sources */,
 				33B89B35EFDC28E5B7640C94 /* MacShared.swift in Sources */,
 				C4D0276BFA5C5FE377277D29 /* PasswordImport.swift in Sources */,
+				8547401FFE56C364658660EE /* QRScanner.swift in Sources */,
 				44CC187E3100EDDC5347FCB3 /* QuickTier.swift in Sources */,
 				6BF4191AED41F49BB2F5EEB1 /* RootView.swift in Sources */,
 				1F726DA1FE78C879EED172F2 /* Setup.swift in Sources */,

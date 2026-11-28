@@ -39,6 +39,8 @@
 	<array>
 		<string>_vulti._tcp</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Vulti scans the code on your other device.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string></string>
 	<key>NSLocalNetworkUsageDescription</key>

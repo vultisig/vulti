@@ -45,6 +45,8 @@ targets:
         CFBundleDisplayName: Vulti
         LSApplicationCategoryType: public.app-category.utilities
         NSLocalNetworkUsageDescription: Vulti talks to your phones on this network.
+        # Scan: another device's code (unlock, Add device).
+        NSCameraUsageDescription: Vulti scans the code on your other device.
         NSBonjourServices: [_vulti._tcp]
         NSHumanReadableCopyright: ""
         # Passwords > Export to app launches the app with this activity.

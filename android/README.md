@@ -8,7 +8,7 @@ Two modules:
   name, and its decoy vault, which every other name opens; setup as guest of
   the Mac (device 2 or 3), unlock as guest (Scan) or host (Unlock, then the
   vault name), and the live-sync link, with files in the vault (their blobs
-  sent over the link); Rename vault and Add device, both as guest of the Mac. Also an Android autofill service ("Open in app").
+  sent over the link); Rename vault as guest of the Mac, and Add device in all three roles (host, the other device that has the vault, the new device). Also an Android autofill service ("Open in app").
 - `:app` (`com.vulti.devicetest`): the on-device test of the core and the
   hardware keystore.
 
@@ -20,7 +20,7 @@ imports, tested on the desktop JVM:
 | File | What |
 |---|---|
 | `Wire.kt`, `Json.kt` | frames, base64, `Channel` (sealed send + reader thread), `HubFinder` / `Advertiser` interfaces |
-| `Engine.kt` | `readScan` (QR to offer, vault name, purpose), setup (guest; also saves the decoy vault the Mac sends), unlock as guest (`join`) and host (`host`) of whatever the name found (`Located`); both end unlocked. Rename vault (`rename`) and Add device (`survive`, `addAsNewPhone`) as guest of the Mac |
+| `Engine.kt` | `readScan` (QR to offer, vault name, purpose), setup (guest; also saves the decoy vault the Mac sends), unlock as guest (`join`) and host (`host`) of whatever the name found (`Located`); both end unlocked. Rename vault (`rename`) as guest of the Mac; Add device as host (`hostAddDevice`), as the other device that has the vault (`survive`) and as the new device (`addAsNewPhone`) |
 | `Link.kt` | the open link: `summary` / `delta` / `changed`, `ping`, 50 s loss, `bye`; `blob_want` / `blob` / `blob_none` (one 262144-byte piece per loop turn) |
 | `VaultSession.kt` | the unlocked vault: add / edit / delete / resolve, files (add, edit, open, missing blobs, `goneBlobs` deleted after every reconcile), reconcile, `changed` detection; in the real vault also the decoy: `keepDecoy` after every reconcile, `setInDecoy` |
 | `Quick.kt` | quick tier of the main vault: Get, locked Add (into the inbox), rebuild policy; site-field parsing |
@@ -96,6 +96,12 @@ phones' decoy slots hold the new share; the new phone unlocks with the Mac
 (and gets the entries) and with the other phone, also into the decoy vault;
 the lost phone still holds its old share, but cannot unlock with the Mac or
 the other phone, and its old partial no longer combines with the Mac's.
+Then a phone hosts (`Engine.addDevice`): from the decoy vault all three end
+with "Could not add the device" and nothing is saved; for real, the two
+phones replace the lost Mac, the new device takes id 1, all three hold the
+new roster and shares at the next epoch with the same vault key, the
+replacement unlocks with a phone and gets the entries, and the old Mac can
+no longer unlock.
 For the decoy vault it checks: after setup both phones hold the decoy vault the
 Mac sent, in the decoy slot; a wrong name unlocks it on host and guest (also as
 guest of the Mac) with the QR carrying the name as typed, and the right name
@@ -212,32 +218,40 @@ refused with "Not renamed" before `rename_ready`.
 
 ## Add device
 
-`docs/APP-PROTOCOL.md` "Adding a device". A new phone takes the place of a
-lost one. The Mac hosts (Settings, Add device); a phone is only ever a guest
-and stays locked, in one of two roles:
+`docs/APP-PROTOCOL.md` "Adding a device". A new device takes the place of a
+lost one, the Mac included. A phone can take any of the three roles:
 
-- **The phone that still has the vault** scans the Mac's first code, an
-  ordinary unlock code. After its one approval the first message is
-  `add_request`; `Engine` (`survive`) checks the challenge as for an unlock,
-  shows "Adding a phone / Now scan the Mac with the new phone" (like setup it
-  keeps running in the background while the new phone scans), and reshares
-  its key share with the Mac (`ReshareSession` with ids 1 and its own). Its
-  share for the new phone goes only over the peer link (relayed by the Mac,
-  device 2 makes the offer: the same code as setup). On `add_commit` it
-  writes the new share and roster into the vault's slot and the decoy slot
-  (`Vaults.reshared`) and answers `saved`; then "Phone added / Your lost phone
-  can no longer unlock the vault". In the decoy vault it never writes (and
-  the Mac ends the run with "Could not add the device" before `add_commit`).
-- **The new phone** scans the Mac's second code (purpose reshare) from its
-  home screen; it must have no vault, as for setup ("Add this phone to
-  <name>?", otherwise "Already set up"). It takes the lost phone's id
-  (`assigned`), shows "Adding this phone", gets a share from the Mac and one
-  from the other phone (`reshareFinalize`), saves the vault and the decoy
-  vault the Mac sends (`addAsNewPhone`; the first vault becomes the main
-  vault) and shows "Phone added / Unlock with your Mac to bring your
-  passwords over". Its entries arrive at its first unlock.
+- **Host**: Settings, Add device (with a (?) for "Replacing a device"). After
+  biometrics the phone locks (its key share is about to change), finds the
+  vault again under its name and shows two codes (`Engine.addDevice`,
+  `hostAddDevice`): "Scan with your other device", an ordinary unlock code,
+  then "Now scan with the new device" (purpose reshare). It relays the peer
+  link between the two, reshares its key share with the other device, sends
+  the new device the vault, saves, sends `add_commit`, and shows "Device
+  added / Your lost device can no longer unlock the vault". In the decoy
+  vault it ends with "Could not add the device" before anything is saved.
+- **The other device that still has the vault** scans the host's first
+  code. After its one approval the first message is `add_request`; `Engine`
+  (`survive`) checks the challenge as for an unlock, shows "Adding a device
+  / Now scan <host> with the new device" (like setup it keeps running in the
+  background while the new device scans), and reshares its key share with
+  the host (`ReshareSession` with the two ids). Its share for the new device
+  goes only over the peer link (relayed by the host; the lower id makes the
+  offer, the same code as setup). On `add_commit` it writes the new share
+  and roster into the vault's slot and the decoy slot (`Vaults.reshared`)
+  and answers `saved`; then "Device added". In the decoy vault it never
+  writes.
+- **The new device** scans the host's second code from its home screen; it
+  must have no vault, as for setup ("Add this phone to <name>?", otherwise
+  "Already set up"). It takes the lost device's id (`assigned`, any of 1-3),
+  learns the host's id from the roster, shows "Adding this phone", gets a
+  share from the host and one from the other device (`reshareFinalize`),
+  saves the vault and the decoy vault the host sends (`addAsNewPhone`; the
+  first vault becomes the main vault) and shows "Phone added / Unlock with
+  one of your devices to bring your passwords over". Its entries arrive at
+  its first unlock.
 
-The lost phone's old share no longer combines with the new ones, and its
+The lost device's old share no longer combines with the new ones, and its
 identity key is no longer in the roster. Neither outcome's text (which is
 logged) holds the vault's name.
 

@@ -301,6 +301,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun newLoginWithCode(totp: Totp) = c.newLoginWithCode(totp)
         override fun setAutoLock(minutes: Int) { c.autoLockMinutes = minutes; render() }
         override fun deleteVault() = c.deleteVault()
+        override fun addDevice() = c.addDevice()
         override fun copy(text: String, secret: Boolean) = Clip.copy(this@MainActivity, text, secret)
     }
 }

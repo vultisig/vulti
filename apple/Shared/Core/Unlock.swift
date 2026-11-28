@@ -1,5 +1,6 @@
 // Unlock (`unlock` session) from docs/APP-PROTOCOL.md v3. Any device can
-// host (show the QR); any phone can be the guest. Partials go both ways,
+// host (show the QR); any device can be the guest (the Mac scans with its
+// camera). Partials go both ways,
 // so both devices end unlocked; the caller then opens a `Link` on the
 // returned channel.
 import Foundation
@@ -85,7 +86,7 @@ enum UnlockGuest {
         case unlocked(UnlockOutcome)
         /// The Mac renamed the vault; this is the new name.
         case renamed(String)
-        /// The Mac added a new phone in place of a lost one.
+        /// The host added a new device in place of a lost one.
         case added
     }
 
@@ -121,7 +122,7 @@ enum UnlockGuest {
             guard challenge == (try stored.vault.unlockChallenge()) else { throw UnlockError.wrongVault }
             if request.t == "add_request" {
                 guard let add else { throw ProtocolError.unexpected("add device") }
-                try await AddDeviceGuest.survive(ch, stored: stored, add)
+                try await AddDeviceGuest.survive(ch, stored: stored, host: hostId, request: request, add)
                 return .added
             }
             if request.t == "rename_request" {
@@ -235,7 +236,7 @@ enum VaultNameError: Error, LocalizedError {
         switch self {
         case .taken: return "This Mac already has a vault"
         case .alreadySetUp: return "Already set up"
-        case .missing: return "No vault on this phone"
+        case .missing: return "No vault on this device"
         }
     }
 }

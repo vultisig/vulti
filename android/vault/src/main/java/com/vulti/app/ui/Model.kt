@@ -94,6 +94,8 @@ interface Actions {
     fun newLoginWithCode(totp: Totp) {}
     fun setAutoLock(minutes: Int)
     fun deleteVault()
+    /** Settings, Add device: replace a lost device. */
+    fun addDevice() {}
     fun copy(text: String, secret: Boolean)
 }
 

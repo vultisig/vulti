@@ -160,7 +160,7 @@ fun VultiApp(
                 Screen.VaultName -> VaultNameScreen(a)
                 Screen.NoVault -> NoVaultScreen(wifiHint, a)
                 is Screen.Busy -> BusyScreen(s, wifiHint, a)
-                is Screen.ShowCode -> ShowCodeScreen(s.qr, wifiHint, a)
+                is Screen.ShowCode -> ShowCodeScreen(s.qr, s.title, wifiHint, a)
                 is Screen.Result -> ResultScreen(s, a)
                 is Screen.Home -> LockedHome(s, state.hasMain, state.onWifi, a)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp)
@@ -401,8 +401,8 @@ private fun BusyScreen(s: Screen.Busy, wifiHint: String?, a: Actions) = Centered
 }
 
 @Composable
-private fun ShowCodeScreen(qr: String, wifiHint: String?, a: Actions) = CenteredPage {
-    Guide("Scan with your other phone", wifiHint)
+private fun ShowCodeScreen(qr: String, title: String, wifiHint: String?, a: Actions) = CenteredPage {
+    Guide(title, wifiHint)
     QrCard(qr)
     CancelButton { a.cancel() }
 }
@@ -1526,6 +1526,12 @@ private fun SettingsScreen(state: UiState, a: Actions) {
                 headlineContent = { Text("Key storage") },
                 trailingContent = { Text(state.keyStorage ?: "", style = MaterialTheme.typography.bodyLarge) },
                 modifier = Modifier.padding(horizontal = 8.dp),
+            )
+            ListItem(
+                headlineContent = { Text("Add device", color = MaterialTheme.colorScheme.primary) },
+                supportingContent = { Text("Replaces a lost device. Needs your other device and the new one, on this Wi-Fi. The lost device can no longer unlock the vault.") },
+                trailingContent = { HelpButton(HelpTopic.NewDevice) },
+                modifier = Modifier.clickable(role = Role.Button) { a.addDevice() }.padding(horizontal = 8.dp),
             )
             Spacer(Modifier.height(32.dp))
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
