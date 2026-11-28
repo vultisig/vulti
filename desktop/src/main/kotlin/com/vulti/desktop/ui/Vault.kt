@@ -399,6 +399,14 @@ private fun LinkStatus(linkedTo: String?, syncedAtMs: Long) {
 }
 
 fun timeOf(ms: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ms))
+
+/** The time if [ms] is today (as of [now]), else the date: "Updated 10:42", "Updated 3 Dec 2026". */
+fun sameDayTime(ms: Long, now: Long): String {
+    val zone = java.time.ZoneId.systemDefault()
+    val day = java.time.Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+    return if (day == java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) timeOf(ms)
+        else DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ms))
+}
 fun dateOf(seconds: ULong): String = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(seconds.toLong() * 1000))
 
 /** "2 h ago", for "Last connected" and a device's "Synced". */

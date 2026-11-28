@@ -16,7 +16,9 @@ step() { echo "test-packages.sh: $*"; }
 
 files="/usr/share/polkit-1/actions/org.vulti.desktop.policy
 /usr/share/applications/vulti.desktop
-/usr/share/icons/hicolor/512x512/apps/vulti.png"
+/usr/share/icons/hicolor/512x512/apps/vulti.png
+/usr/lib/systemd/user/vulti-remind.service
+/usr/lib/systemd/user/vulti-remind.timer"
 
 installed() {
     [ -x /opt/vulti/bin/Vulti ] || fail "/opt/vulti/bin/Vulti missing (vulti.desktop's Exec)"
@@ -24,12 +26,16 @@ installed() {
     got=$(stat -c '%a %U %G' /var/lib/vulti/shared)
     [ "$got" = "1777 root root" ] || fail "/var/lib/vulti/shared is $got, not 1777 root root"
     for f in $files; do [ -f "$f" ] || fail "$f missing after $1"; done
+    if command -v systemctl >/dev/null 2>&1; then
+        [ -L /etc/systemd/user/timers.target.wants/vulti-remind.timer ] || fail "vulti-remind.timer not enabled for users after $1"
+    fi
     step "ok after $1"
 }
 
 removed() {
     [ ! -e /opt/vulti ] || fail "/opt/vulti left after $1"
     for f in $files; do [ ! -e "$f" ] || fail "$f left after $1"; done
+    [ ! -e /etc/systemd/user/timers.target.wants/vulti-remind.timer ] || fail "vulti-remind.timer still enabled after $1"
     step "ok after $1"
 }
 

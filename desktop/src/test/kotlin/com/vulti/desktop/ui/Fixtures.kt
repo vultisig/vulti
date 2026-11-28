@@ -109,7 +109,7 @@ object Fixtures {
         "03-home-found" to locked.copy(screen = Screen.Home(found = found)),
         "04-home-none-found" to locked.copy(screen = Screen.Home(notFound = "bank")),
         "05-home-too-many-tries" to locked.copy(screen = Screen.Home(note = "Too many tries. Wait 10 minutes.")),
-        "06-home-member" to locked.copy(sharedBy = "Robin Example", screen = Screen.Home(note = "Saved. Robin Example gets it at their next unlock.")),
+        "06-home-member" to locked.copy(sharedBy = "Robin Example", sharedUpdatedMs = NOW - 3 * 60_000, screen = Screen.Home(note = "Saved. Robin Example gets it at their next unlock.")),
         "07-home-offer" to UiState(screen = Screen.Home(), offers = listOf(SharedFolder.Offer(1001, "Robin Example", "00ff"))),
         "08-home-no-device-key" to UiState(screen = Screen.Home(), hasMain = true, keyProblem = "Vulti needs a TPM or a system keyring (GNOME Keyring, KWallet)"),
         "09-help-intro" to locked.copy(help = Help.INTRO),
@@ -161,6 +161,7 @@ object Fixtures {
         "55-help-import" to unlocked().copy(help = Help.IMPORT),
         "56-settings-share-all" to unlocked(screen = Screen.Settings).copy(shareAll = true, sharedIds = entries.filter { it.file == null }.map { it.id }.toSet(),
             members = emptyList(), shareAccounts = emptyList(), keyStorage = "Software (system keyring)", accountLabel = "Linux account"),
+        "57-settings-reminder-off" to unlocked(screen = Screen.Settings).copy(remindUnsynced = false),
     )
 }
 
@@ -230,6 +231,7 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun discardImportFile() = note("discardImportFile")
     override fun closeImport() = note("closeImport")
     override fun setAutoLock(minutes: Int) = note("setAutoLock:$minutes")
+    override fun setRemindUnsynced(on: Boolean) { note("setRemindUnsynced:$on"); state = state.copy(remindUnsynced = on) }
     override fun renameVault(typed: String, again: String) = note("renameVault")
     override fun addDevice() = note("addDevice")
     override fun deleteVault(confirm: String) = note("deleteVault:$confirm")

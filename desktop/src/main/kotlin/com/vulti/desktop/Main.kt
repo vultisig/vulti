@@ -9,6 +9,12 @@
 // while it shows something secret (Windows); the system's user check owns
 // it (UserCheck.attachWindow). Coming to the front looks at the shared
 // folder again (cameToFront). Closing it quits, and quitting locks.
+//
+// `Vulti --remind` (the Linux systemd user timer, at 10:00): the daily
+// unsynced reminder only, no window. A running app is told and looks itself;
+// otherwise the check runs here once, and if it shows the notification this
+// process waits for it to be clicked (then starts Vulti) or closed, at most
+// an hour.
 package com.vulti.desktop
 
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +33,7 @@ import androidx.compose.ui.window.rememberWindowState
 import androidx.compose.ui.input.key.KeyShortcut
 import com.vulti.desktop.core.DesktopModel
 import com.vulti.desktop.core.Help
+import com.vulti.desktop.core.Reminder
 import com.vulti.desktop.core.Screen
 import com.vulti.desktop.core.SingleInstance
 import com.vulti.desktop.platform.Platform
@@ -51,6 +58,7 @@ import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
     val platform = Platform.current()
+    if (DesktopModel.REMIND_ARG in args) { remindOnce(platform); exitProcess(0) }
     val single = SingleInstance(platform.dataDir)
     // Another Vulti is running: it has our arguments now.
     if (!single.acquire(args.toList())) exitProcess(0)
@@ -129,4 +137,25 @@ fun main(args: Array<String>) {
             VultiApp(state, model, env, bus, dark)
         }
     }
+}
+
+/** `Vulti --remind`: see the header. */
+private fun remindOnce(platform: Platform) {
+    if (SingleInstance(platform.dataDir).tell(listOf(DesktopModel.REMIND_ARG))) return
+    val done = java.util.concurrent.CountDownLatch(1)
+    val shown = try {
+        Reminder.once(platform.dataDir, System.currentTimeMillis()) { text ->
+            platform.showReminder(text,
+                onOpen = {
+                    // This process holds no lock: the app starts as a first launch.
+                    ProcessHandle.current().info().command().ifPresent { try { ProcessBuilder(it).start() } catch (_: Exception) {} }
+                    platform.clearReminder()
+                    done.countDown()
+                },
+                onClosed = { done.countDown() })
+        }
+    } catch (e: Exception) {
+        false
+    }
+    if (shown) done.await(1, java.util.concurrent.TimeUnit.HOURS)
 }

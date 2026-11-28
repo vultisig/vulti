@@ -10,6 +10,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -113,5 +115,21 @@ class UiFlowTest {
         mainClock.advanceTimeBy(300)
         onNodeWithTag("strength").assertExists()
         onNodeWithText("Generate another").assertExists()
+    }
+
+    @Test
+    fun reminderSwitchInSettings() = run(Fixtures.unlocked(screen = Screen.Settings)) { fake ->
+        onNodeWithText("Remind me about unsynced passwords").assertExists()
+        onNodeWithTag("remindUnsynced").assertIsSelected()
+        onNodeWithTag("remindUnsynced").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("setRemindUnsynced:false" in fake.calls, fake.calls.toString())
+        onNodeWithTag("remindUnsynced").assertIsNotSelected()
+    }
+
+    @Test
+    fun memberShowsWhenItWasUpdated() = run(Fixtures.locked.copy(sharedBy = "Robin Example", sharedUpdatedMs = Fixtures.NOW - 3 * 60_000)) { _ ->
+        val text = onNodeWithTag("sharedBy", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
+        assertTrue(text.startsWith("Shared by Robin Example · Updated "), text)
     }
 }

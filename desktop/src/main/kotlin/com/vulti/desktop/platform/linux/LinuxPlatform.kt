@@ -175,6 +175,12 @@ class LinuxPlatform : Platform {
 
     override val accounts: Accounts = LinuxAccounts()
 
+    private val notifier by lazy { LinuxNotifier() }
+
+    /** The daily reminder: org.freedesktop.Notifications on the session bus, else the tray (LinuxNotifications.kt). */
+    override fun showReminder(text: String, onOpen: () -> Unit, onClosed: () -> Unit) = notifier.show(text, onOpen, onClosed)
+    override fun clearReminder() = notifier.clear()
+
     override fun onSessionLock(onLock: () -> Unit): AutoCloseable = LinuxSessionWatcher {
         lazyDeviceKey.revoke()
         onLock()

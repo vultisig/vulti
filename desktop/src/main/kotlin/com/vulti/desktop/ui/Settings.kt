@@ -72,6 +72,10 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
                     ) { Text(if (m == 1) "1 minute" else "$m minutes") }
                 }
             }
+            // On this computer only, not in the vault: the daily reminder about locked saves not synced yet.
+            VCard {
+                SwitchRow("Remind me about unsynced passwords", state.remindUnsynced, tag = "remindUnsynced") { a.setRemindUnsynced(it) }
+            }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionHeader("Browsers", Modifier.weight(1f))

@@ -216,9 +216,12 @@ private fun FileCard(label: String, fileName: String, unlock: () -> Unit) {
 @Composable
 private fun ShareLines(state: UiState, a: DesktopActions) {
     var leaving by remember { mutableStateOf(false) }
+    val env = LocalEnv.current
     state.sharedBy?.let { from ->
+        // One line, whether or not anything changed: when the owner's logins last came (a scan or automatic sync).
+        val updated = if (state.sharedUpdatedMs > 0) " · Updated ${sameDayTime(state.sharedUpdatedMs, env.now())}" else ""
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Hint("Shared by $from")
+            Hint("Shared by $from$updated", Modifier.testTag("sharedBy"))
             Small("Leave", { leaving = true })
         }
     }
