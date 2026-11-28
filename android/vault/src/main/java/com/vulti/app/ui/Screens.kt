@@ -1021,7 +1021,8 @@ private fun VaultList(state: UiState, a: Actions) {
                     }
                 },
                 actions = {
-                    if (withFiles) KindMenu(kind, state.openDialog == "filter", a)
+                    if (withFiles) KindMenu(kind, Kind.entries.associateWith { k -> all.count { k.matches(it) && (only == null || it.id in only) } },
+                        state.openDialog == "filter", a)
                     SortMenu(state.sort, state.openDialog == "sort", a)
                     IconButton(onClick = { a.openSettings() }) { Icon(Icons.Settings, contentDescription = "Settings") }
                 },
@@ -1118,7 +1119,7 @@ private fun AddMenu(openAtStart: Boolean, a: Actions, button: @Composable (open:
 
 /** All / Logins / Files, beside the sort menu. Its button names the current choice. */
 @Composable
-private fun KindMenu(kind: Kind, openAtStart: Boolean, a: Actions) {
+private fun KindMenu(kind: Kind, counts: Map<Kind, Int>, openAtStart: Boolean, a: Actions) {
     var open by remember { mutableStateOf(openAtStart) }
     Box {
         TextButton(onClick = { open = true }, modifier = Modifier.semantics { contentDescription = "Show ${kind.label}" }) {
@@ -1127,7 +1128,8 @@ private fun KindMenu(kind: Kind, openAtStart: Boolean, a: Actions) {
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             Kind.entries.forEach { k ->
                 DropdownMenuItem(
-                    text = { Text(k.label) },
+                    // What each option would show (the decoy segment applies; the search does not).
+                    text = { Text("${k.label} (${counts[k] ?: 0})") },
                     onClick = { a.setKind(k); open = false },
                     trailingIcon = { if (k == kind) Icon(Icons.Check, contentDescription = "Selected") },
                 )

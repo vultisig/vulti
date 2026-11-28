@@ -20,8 +20,13 @@ struct VaultList: View {
     @State private var settings = false
     @State private var help: HelpTopic?
 
-    /// The filter is only offered while the vault holds a file.
+    /// The filter is only offered while the vault holds a file or a code.
     private var hasFiles: Bool { EntryFilter.offered(model.contents.entries) }
+    /// What each filter option would show (the decoy segment applies; the search does not).
+    private func count(_ f: EntryFilter) -> Int {
+        let ids = model.decoyIds
+        return model.contents.entries.filter { f.matches($0) && (!decoyOnly || ids.contains($0.id)) }.count
+    }
     private var visible: [Entry] {
         let all = EntryList.visible(model.contents.entries, query: query, sort: sort, filter: hasFiles ? filter : .all)
         guard decoyOnly else { return all }
@@ -160,7 +165,7 @@ struct VaultList: View {
                     if hasFiles {
                         Menu {
                             Picker("Show", selection: $filter) {
-                                ForEach(EntryFilter.allCases) { Text($0.rawValue).tag($0) }
+                                ForEach(EntryFilter.allCases) { Text("\($0.rawValue) (\(count($0)))").tag($0) }
                             }
                             .pickerStyle(.inline)
                         } label: { Image(systemName: "line.3.horizontal.decrease.circle") }
