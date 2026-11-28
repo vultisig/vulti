@@ -2517,6 +2517,14 @@ public func FfiConverterTypeSetupSession_lift(_ handle: UInt64) throws -> SetupS
 public protocol UnlockedVaultProtocol: AnyObject, Sendable {
     
     /**
+     * The start of a backup file of `vault` and `log`: write it, then each
+     * blob of `blobs` unchanged and in that order. `blobs` are the blobs
+     * this device holds of `VaultContents.blobs`, or none with
+     * `with_files = false`. `now` is Unix seconds.
+     */
+    func backupHeader(vault: Vault, log: VaultLog, blobs: [BackupBlob], withFiles: Bool, now: UInt64) throws  -> Data
+    
+    /**
      * Create this vault's decoy vault. Do it once per vault, then save
      * `decoy_entry` with its bytes so every device gets the same one.
      */
@@ -2533,6 +2541,14 @@ public protocol UnlockedVaultProtocol: AnyObject, Sendable {
      * persist it then.
      */
     func mirror(vault: Vault, log: VaultLog, wanted: [Entry], now: UInt64) throws  -> Bool
+    
+    /**
+     * Open the start of a backup file: its preamble and header, exactly
+     * `backup_preamble_length() + backup_header_length(..)` bytes. Throws
+     * unless an unlocked session of this same vault wrote it and nothing in
+     * it was changed (a backup of another vault is refused).
+     */
+    func openBackup(vault: Vault, head: Data) throws  -> OpenedBackup
     
     /**
      * An unlocked session of this vault's decoy vault, with no second
@@ -2623,6 +2639,26 @@ open class UnlockedVault: UnlockedVaultProtocol, @unchecked Sendable {
 
     
     /**
+     * The start of a backup file of `vault` and `log`: write it, then each
+     * blob of `blobs` unchanged and in that order. `blobs` are the blobs
+     * this device holds of `VaultContents.blobs`, or none with
+     * `with_files = false`. `now` is Unix seconds.
+     */
+open func backupHeader(vault: Vault, log: VaultLog, blobs: [BackupBlob], withFiles: Bool, now: UInt64)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_unlockedvault_backup_header(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeVault_lower(vault),
+        FfiConverterTypeVaultLog_lower(log),
+        FfiConverterSequenceTypeBackupBlob.lower(blobs),
+        FfiConverterBool.lower(withFiles),
+        FfiConverterUInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Create this vault's decoy vault. Do it once per vault, then save
      * `decoy_entry` with its bytes so every device gets the same one.
      */
@@ -2655,6 +2691,23 @@ open func mirror(vault: Vault, log: VaultLog, wanted: [Entry], now: UInt64)throw
         FfiConverterTypeVaultLog_lower(log),
         FfiConverterSequenceTypeEntry.lower(wanted),
         FfiConverterUInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Open the start of a backup file: its preamble and header, exactly
+     * `backup_preamble_length() + backup_header_length(..)` bytes. Throws
+     * unless an unlocked session of this same vault wrote it and nothing in
+     * it was changed (a backup of another vault is refused).
+     */
+open func openBackup(vault: Vault, head: Data)throws  -> OpenedBackup  {
+    return try  FfiConverterTypeOpenedBackup_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_unlockedvault_open_backup(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeVault_lower(vault),
+        FfiConverterData.lower(head),uniffiCallStatus
     )
 })
 }
@@ -3433,6 +3486,63 @@ public func FfiConverterTypeVaultSlot_lift(_ handle: UInt64) throws -> VaultSlot
 }
 
 
+
+
+/**
+ * One blob of a backup file, in the order they follow the header.
+ */
+public struct BackupBlob: Equatable, Hashable {
+    public var id: String
+    public var size: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, size: UInt64) {
+        self.id = id
+        self.size = size
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension BackupBlob: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBackupBlob: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BackupBlob {
+        return
+            try BackupBlob(
+                id: FfiConverterString.read(from: &buf), 
+                size: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: BackupBlob, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterUInt64.write(value.size, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBackupBlob_lift(_ buf: RustBuffer) throws -> BackupBlob {
+    return try FfiConverterTypeBackupBlob.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeBackupBlob_lower(_ value: BackupBlob) -> RustBuffer {
+    return FfiConverterTypeBackupBlob.lower(value)
+}
 
 
 public struct Credential: Equatable, Hashable {
@@ -4287,6 +4397,99 @@ public func FfiConverterTypeOfferInfo_lift(_ buf: RustBuffer) throws -> OfferInf
 #endif
 @Sendable public func FfiConverterTypeOfferInfo_lower(_ value: OfferInfo) -> RustBuffer {
     return FfiConverterTypeOfferInfo.lower(value)
+}
+
+
+/**
+ * An opened backup header (`UnlockedVault.open_backup`).
+ */
+public struct OpenedBackup {
+    /**
+     * When it was made, Unix seconds.
+     */
+    public var createdAt: UInt64
+    /**
+     * False when files were left out when it was made.
+     */
+    public var withFiles: Bool
+    /**
+     * The blobs that follow the header in the file, in order: read each
+     * (`size` bytes), check `file_blob_id`, keep the ones the vault wants.
+     */
+    public var blobs: [BackupBlob]
+    /**
+     * The vault log the backup holds. Merge it like a peer's log:
+     * `log.apply(vault, backup.delta_for(log.summary()))`, then reconcile.
+     */
+    public var log: VaultLog
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * When it was made, Unix seconds.
+         */createdAt: UInt64, 
+        /**
+         * False when files were left out when it was made.
+         */withFiles: Bool, 
+        /**
+         * The blobs that follow the header in the file, in order: read each
+         * (`size` bytes), check `file_blob_id`, keep the ones the vault wants.
+         */blobs: [BackupBlob], 
+        /**
+         * The vault log the backup holds. Merge it like a peer's log:
+         * `log.apply(vault, backup.delta_for(log.summary()))`, then reconcile.
+         */log: VaultLog) {
+        self.createdAt = createdAt
+        self.withFiles = withFiles
+        self.blobs = blobs
+        self.log = log
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OpenedBackup: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOpenedBackup: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OpenedBackup {
+        return
+            try OpenedBackup(
+                createdAt: FfiConverterUInt64.read(from: &buf), 
+                withFiles: FfiConverterBool.read(from: &buf), 
+                blobs: FfiConverterSequenceTypeBackupBlob.read(from: &buf), 
+                log: FfiConverterTypeVaultLog.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OpenedBackup, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.createdAt, into: &buf)
+        FfiConverterBool.write(value.withFiles, into: &buf)
+        FfiConverterSequenceTypeBackupBlob.write(value.blobs, into: &buf)
+        FfiConverterTypeVaultLog.write(value.log, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpenedBackup_lift(_ buf: RustBuffer) throws -> OpenedBackup {
+    return try FfiConverterTypeOpenedBackup.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOpenedBackup_lower(_ value: OpenedBackup) -> RustBuffer {
+    return FfiConverterTypeOpenedBackup.lower(value)
 }
 
 
@@ -5967,6 +6170,31 @@ fileprivate struct FfiConverterSequenceData: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeBackupBlob: FfiConverterRustBuffer {
+    typealias SwiftType = [BackupBlob]
+
+    public static func write(_ value: [BackupBlob], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeBackupBlob.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [BackupBlob] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [BackupBlob]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeBackupBlob.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeCredential: FfiConverterRustBuffer {
     typealias SwiftType = [Credential]
 
@@ -6154,6 +6382,29 @@ public func acceptedEntryId(sealed: Data) -> String  {
 })
 }
 /**
+ * The length of the sealed header that follows the preamble (the first
+ * `backup_preamble_length()` bytes of the file). Throws for a file that
+ * is not a Vulti backup, or one from a newer version.
+ */
+public func backupHeaderLength(preamble: Data)throws  -> UInt64  {
+    return try  FfiConverterUInt64.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_backup_header_length(
+        FfiConverterData.lower(preamble),uniffiCallStatus
+    )
+})
+}
+/**
+ * How many bytes a backup starts with before its header.
+ */
+public func backupPreambleLength() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_backup_preamble_length(uniffiCallStatus
+    )
+})
+}
+/**
  * Create the vault and return it already unlocked, so the device that runs
  * setup can open the vault straight away. Later unlocks need two devices.
  */
@@ -6257,6 +6508,20 @@ public func isFileBlobId(id: String) -> Bool  {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_is_file_blob_id(
         FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
+}
+/**
+ * The logins of `entries` (from `reconcile`) as a CSV other password
+ * managers import: Title, URL, Username, Password, Notes, OTPAuth. Files,
+ * notes and deleted entries are left out. Plain text: every password is
+ * readable in it.
+ */
+public func loginsCsv(entries: [Entry]) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_logins_csv(
+        FfiConverterSequenceTypeEntry.lower(entries),uniffiCallStatus
     )
 })
 }
@@ -6541,6 +6806,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_accepted_entry_id() != 247) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_backup_header_length() != 26685) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_backup_preamble_length() != 6156) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_create_vault_unlocked() != 35366) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6566,6 +6837,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_is_file_blob_id() != 55516) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_logins_csv() != 42487) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_max_blob_size() != 36224) {
@@ -6727,10 +7001,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_setupsession_share_for() != 23341) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header() != 7601) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy() != 12240) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() != 35701) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_open_backup() != 63921) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_open_decoy() != 1299) {

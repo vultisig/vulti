@@ -257,6 +257,10 @@ the same way. Nothing about files is available while locked.
   quick-store rebuild) and sync like any other edit.
 - After Import, the sheet offers **Move CSV to Trash** (iPhone: **Delete
   CSV**) and says the file holds every password in plain text.
+- The CSV that Settings, **Export passwords as CSV…** writes is in this
+  layout and imports back unchanged (commas, quotes and line breaks
+  included). Moving a whole vault, files included, is the encrypted backup
+  instead ("Settings").
 - **From another app** (iOS / macOS 26+): Passwords > **Export to app**
   (or any app using Apple's credential exchange) lists Vulti once its
   AutoFill extension is turned on in AutoFill & Passwords. The system opens
@@ -298,6 +302,33 @@ the same way. Nothing about files is available while locked.
   Mac) to <name>?", shows "Adding this phone (Mac)", then "Phone (Mac) added
   / Unlock with one of your devices to bring your passwords over". In the
   decoy vault the same screens end with "Could not add the device".
+- **Backup and export** (every device; `docs/SPEC.md` 6.13), on the vault
+  that is open (the decoy vault: on what it holds, with the same screens).
+  Footer: "A backup is encrypted. It opens only in this vault, unlocked with
+  two of your devices. Restoring adds what is missing and never undoes a
+  newer change."
+  - **Include files** (a switch, on; only while the vault holds a file on
+    this device), "N files, 12.3 MB".
+  - **Save encrypted backup…**: the save panel (Mac), the Files save dialog
+    (iPhone) or the system "save as" (Android), named "Vulti backup
+    <yyyy-mm-dd>.vultibackup". Then "Backup saved as <file>." and, if some
+    files are not on this device, "N files are not on this device yet and
+    not in the backup."
+  - **Restore from backup…**: the file picker, then one line: "Backup of
+    <date>: N items added." (or "nothing was missing."), "N files
+    restored.", "This backup has no files." Refused: "This backup is from
+    another vault, or it was changed." / "This file is not a Vulti backup."
+    / "The backup's files are damaged or cut short. Its logins were
+    restored."
+  - **Export passwords as CSV…**: first "Export every password in plain
+    text?" / "The CSV is not encrypted: anyone who gets the file can read
+    every password in it. Delete it as soon as the other app has imported
+    it." with **Export CSV** (red) and Cancel; then the save dialog
+    ("Vulti passwords <yyyy-mm-dd>.csv": Title, URL, Username, Password,
+    Notes, OTPAuth; logins only, no notes alone, no files); then "CSV
+    saved" / "It holds every password in plain text. Delete it as soon as
+    the other app has imported it." with **Move CSV to Trash** (Mac),
+    **Delete CSV** (iPhone, Android) or Keep, as after a CSV import.
 - **Delete vault** (red, confirm by typing DELETE): removes this
   vault from this device only (its slot; and, if it is the main vault, the
   quick store), together with its decoy vault, and returns to the locked home. The device's identity key

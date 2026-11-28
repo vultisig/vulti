@@ -594,6 +594,11 @@ uint64_t uniffi_vulti_ffi_fn_clone_unlockedvault(uint64_t handle, RustCallStatus
 void uniffi_vulti_ffi_fn_free_unlockedvault(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_BACKUP_HEADER
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_BACKUP_HEADER
+RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_backup_header(uint64_t ptr, uint64_t vault, uint64_t log, RustBuffer blobs, int8_t with_files, uint64_t now, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_CREATE_DECOY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_CREATE_DECOY
 uint64_t uniffi_vulti_ffi_fn_method_unlockedvault_create_decoy(uint64_t ptr, uint64_t share, RustCallStatus *_Nonnull out_status
@@ -602,6 +607,11 @@ uint64_t uniffi_vulti_ffi_fn_method_unlockedvault_create_decoy(uint64_t ptr, uin
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MIRROR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MIRROR
 int8_t uniffi_vulti_ffi_fn_method_unlockedvault_mirror(uint64_t ptr, uint64_t vault, uint64_t log, RustBuffer wanted, uint64_t now, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_OPEN_BACKUP
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_OPEN_BACKUP
+RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_open_backup(uint64_t ptr, uint64_t vault, RustBuffer head, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_OPEN_DECOY
@@ -760,6 +770,17 @@ RustBuffer uniffi_vulti_ffi_fn_method_vaultslot_tag(uint64_t ptr, RustCallStatus
 RustBuffer uniffi_vulti_ffi_fn_func_accepted_entry_id(RustBuffer sealed, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_BACKUP_HEADER_LENGTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_BACKUP_HEADER_LENGTH
+uint64_t uniffi_vulti_ffi_fn_func_backup_header_length(RustBuffer preamble, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_BACKUP_PREAMBLE_LENGTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_BACKUP_PREAMBLE_LENGTH
+uint64_t uniffi_vulti_ffi_fn_func_backup_preamble_length(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CREATE_VAULT_UNLOCKED
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CREATE_VAULT_UNLOCKED
 RustBuffer uniffi_vulti_ffi_fn_func_create_vault_unlocked(uint64_t share, RustCallStatus *_Nonnull out_status
@@ -806,6 +827,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_generate_password(RustBuffer style, RustCall
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IS_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IS_FILE_BLOB_ID
 int8_t uniffi_vulti_ffi_fn_func_is_file_blob_id(RustBuffer id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LOGINS_CSV
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LOGINS_CSV
+RustBuffer uniffi_vulti_ffi_fn_func_logins_csv(RustBuffer entries, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MAX_BLOB_SIZE
@@ -1181,6 +1207,18 @@ uint16_t uniffi_vulti_ffi_checksum_func_accepted_entry_id(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_BACKUP_HEADER_LENGTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_BACKUP_HEADER_LENGTH
+uint16_t uniffi_vulti_ffi_checksum_func_backup_header_length(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_BACKUP_PREAMBLE_LENGTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_BACKUP_PREAMBLE_LENGTH
+uint16_t uniffi_vulti_ffi_checksum_func_backup_preamble_length(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CREATE_VAULT_UNLOCKED
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CREATE_VAULT_UNLOCKED
 uint16_t uniffi_vulti_ffi_checksum_func_create_vault_unlocked(void
@@ -1232,6 +1270,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_generate_password(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_IS_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_IS_FILE_BLOB_ID
 uint16_t uniffi_vulti_ffi_checksum_func_is_file_blob_id(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LOGINS_CSV
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LOGINS_CSV
+uint16_t uniffi_vulti_ffi_checksum_func_logins_csv(void
     
 );
 #endif
@@ -1553,6 +1597,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_setupsession_share_for(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_BACKUP_HEADER
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_BACKUP_HEADER
+uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_CREATE_DECOY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_CREATE_DECOY
 uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy(void
@@ -1562,6 +1612,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_MIRROR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_MIRROR
 uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_mirror(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_OPEN_BACKUP
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_OPEN_BACKUP
+uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_open_backup(void
     
 );
 #endif

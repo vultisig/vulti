@@ -1924,3 +1924,98 @@ pub fn split_qr(text: String) -> Result<ScannedQr> {
     let (qr, vault_name) = vulti_core::vaults::split_qr(&text)?;
     Ok(ScannedQr { qr, vault_name })
 }
+
+// ---------------------------------------------------------------------------
+// Export: encrypted backups and the plain CSV (docs/SPEC.md 6.13).
+
+/// One blob of a backup file, in the order they follow the header.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct BackupBlob {
+    pub id: String,
+    pub size: u64,
+}
+
+impl From<BackupBlob> for vulti_core::backup::BackupBlob {
+    fn from(b: BackupBlob) -> Self {
+        Self { id: b.id, size: b.size }
+    }
+}
+
+impl From<vulti_core::backup::BackupBlob> for BackupBlob {
+    fn from(b: vulti_core::backup::BackupBlob) -> Self {
+        Self { id: b.id, size: b.size }
+    }
+}
+
+/// An opened backup header (`UnlockedVault.open_backup`).
+#[derive(uniffi::Record)]
+pub struct OpenedBackup {
+    /// When it was made, Unix seconds.
+    pub created_at: u64,
+    /// False when files were left out when it was made.
+    pub with_files: bool,
+    /// The blobs that follow the header in the file, in order: read each
+    /// (`size` bytes), check `file_blob_id`, keep the ones the vault wants.
+    pub blobs: Vec<BackupBlob>,
+    /// The vault log the backup holds. Merge it like a peer's log:
+    /// `log.apply(vault, backup.delta_for(log.summary()))`, then reconcile.
+    pub log: Arc<VaultLog>,
+}
+
+/// How many bytes a backup starts with before its header.
+#[uniffi::export]
+pub fn backup_preamble_length() -> u64 {
+    vulti_core::backup::PREAMBLE_LEN as u64
+}
+
+/// The length of the sealed header that follows the preamble (the first
+/// `backup_preamble_length()` bytes of the file). Throws for a file that
+/// is not a Vulti backup, or one from a newer version.
+#[uniffi::export]
+pub fn backup_header_length(preamble: Vec<u8>) -> Result<u64> {
+    Ok(vulti_core::backup::header_len(&preamble)? as u64)
+}
+
+/// The logins of `entries` (from `reconcile`) as a CSV other password
+/// managers import: Title, URL, Username, Password, Notes, OTPAuth. Files,
+/// notes and deleted entries are left out. Plain text: every password is
+/// readable in it.
+#[uniffi::export]
+pub fn logins_csv(entries: Vec<Entry>) -> String {
+    let entries: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
+    vulti_core::csv::logins_csv(&entries)
+}
+
+#[uniffi::export]
+impl UnlockedVault {
+    /// The start of a backup file of `vault` and `log`: write it, then each
+    /// blob of `blobs` unchanged and in that order. `blobs` are the blobs
+    /// this device holds of `VaultContents.blobs`, or none with
+    /// `with_files = false`. `now` is Unix seconds.
+    pub fn backup_header(
+        &self,
+        vault: &Vault,
+        log: &VaultLog,
+        blobs: Vec<BackupBlob>,
+        with_files: bool,
+        now: u64,
+    ) -> Result<Vec<u8>> {
+        let blobs: Vec<vulti_core::backup::BackupBlob> = blobs.into_iter().map(Into::into).collect();
+        let log = log.lock().clone();
+        Ok(self.0.backup_header(&vault.0, &log, &blobs, with_files, now, &mut OsRng)?)
+    }
+
+    /// Open the start of a backup file: its preamble and header, exactly
+    /// `backup_preamble_length() + backup_header_length(..)` bytes. Throws
+    /// unless an unlocked session of this same vault wrote it and nothing in
+    /// it was changed (a backup of another vault is refused).
+    pub fn open_backup(&self, vault: &Vault, head: Vec<u8>) -> Result<OpenedBackup> {
+        let b = self.0.open_backup(&vault.0, &head)?;
+        Ok(OpenedBackup {
+            created_at: b.created_at,
+            with_files: b.with_files,
+            blobs: b.blobs.into_iter().map(Into::into).collect(),
+            log: Arc::new(VaultLog(Mutex::new(b.log))),
+        })
+    }
+}

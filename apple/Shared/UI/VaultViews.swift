@@ -789,6 +789,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Replaces a lost device. Needs your other device and the new one, on this Wi-Fi. The lost device can no longer unlock the vault.")
                 }
+                ExportSection(model: model)
                 Section {
                     if deleting {
                         TextField("Type DELETE", text: $typed).plainEntry()

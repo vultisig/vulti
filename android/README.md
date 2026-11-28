@@ -27,10 +27,11 @@ imports, tested on the desktop JVM:
 | `ListModel.kt` | list search, sort, the All / Logins / Files filter and the decoy pill's filter, a file's row text ("PDF · 1.2 MB"), which files Open can show, pending-save banner |
 | `AutofillPolicy.kt` | which site an autofill request is for |
 | `Store.kt` | what is persisted: `Slot` (one vault's sealed blob, found by name), `Located` (what a name finds: the vault, or else the decoy vault), `Vaults` (`locate`, fillers, main vault, inbox, delete, migration, membership: accept, leave, saves to send), `BlobStore` (files by blob id, checked with `isFileBlobId`), `DeviceStore` (the files) |
+| `Backup.kt` | Backup and export text and helpers; `VaultSession` writes a backup straight to the chosen stream, restores one through the sync path, and makes the logins CSV |
 
 `vault/src/main/java/com/vulti/app/` is the Android side: `ui/` (every
 screen in Jetpack Compose with Material 3: `Screens.kt`, plus `Model.kt` for
-the `UiState` / `Actions` the screens use, `Theme.kt`, `Icons.kt`),
+the `UiState` / `Actions` the screens use, `Export.kt` for Settings, Backup and export, `Theme.kt`, `Icons.kt`),
 `MainActivity` (hosts the UI and connects it to `Controller`), `Controller`
 (state machine), `Keys`
 (AndroidKeyStore: identity, quick key), `FileStore`,

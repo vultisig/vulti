@@ -785,6 +785,10 @@ internal object IntegrityCheckingUniffiLib {
     internal fun ensureInitialized() = Unit
     external fun uniffi_vulti_ffi_checksum_func_accepted_entry_id(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_backup_header_length(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_backup_preamble_length(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_create_vault_unlocked(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_decoy_entry(
@@ -802,6 +806,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_func_generate_password(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_is_file_blob_id(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_logins_csv(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_max_blob_size(
     ): Int
@@ -909,9 +915,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_setupsession_share_for(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_mirror(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_unlockedvault_open_backup(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_open_decoy(
     ): Int
@@ -1124,10 +1134,14 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_vulti_ffi_fn_free_unlockedvault(`handle`: Long,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_vulti_ffi_fn_method_unlockedvault_backup_header(`ptr`: Long,`vault`: Long,`log`: Long,`blobs`: RustBuffer.ByValue,`withFiles`: Byte,`now`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_create_decoy(`ptr`: Long,`share`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_mirror(`ptr`: Long,`vault`: Long,`log`: Long,`wanted`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): Byte
+    external fun uniffi_vulti_ffi_fn_method_unlockedvault_open_backup(`ptr`: Long,`vault`: Long,`head`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_open_decoy(`ptr`: Long,`decoy`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_open_entry(`ptr`: Long,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1190,6 +1204,10 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_accepted_entry_id(`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_backup_header_length(`preamble`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_func_backup_preamble_length(uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_vulti_ffi_fn_func_create_vault_unlocked(`share`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_decoy_entry(`state`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1208,6 +1226,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_is_file_blob_id(`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Byte
+    external fun uniffi_vulti_ffi_fn_func_logins_csv(`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_max_blob_size(uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_func_max_file_size(uniffi_out_err: Pointer, 
@@ -1372,6 +1392,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_accepted_entry_id() and 0xFFFF) != 247) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_backup_header_length() and 0xFFFF) != 26685) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_backup_preamble_length() and 0xFFFF) != 6156) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_create_vault_unlocked() and 0xFFFF) != 35366) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1397,6 +1423,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_is_file_blob_id() and 0xFFFF) != 55516) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_logins_csv() and 0xFFFF) != 42487) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_max_blob_size() and 0xFFFF) != 36224) {
@@ -1558,10 +1587,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_setupsession_share_for() and 0xFFFF) != 23341) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header() and 0xFFFF) != 7601) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy() and 0xFFFF) != 12240) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() and 0xFFFF) != 35701) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_open_backup() and 0xFFFF) != 63921) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_open_decoy() and 0xFFFF) != 1299) {
@@ -5360,6 +5395,14 @@ public object FfiConverterTypeSetupSession: FfiConverter<SetupSession, Long> {
 public interface UnlockedVaultInterface {
     
     /**
+     * The start of a backup file of `vault` and `log`: write it, then each
+     * blob of `blobs` unchanged and in that order. `blobs` are the blobs
+     * this device holds of `VaultContents.blobs`, or none with
+     * `with_files = false`. `now` is Unix seconds.
+     */
+    fun `backupHeader`(`vault`: Vault, `log`: VaultLog, `blobs`: List<BackupBlob>, `withFiles`: kotlin.Boolean, `now`: kotlin.ULong): kotlin.ByteArray
+    
+    /**
      * Create this vault's decoy vault. Do it once per vault, then save
      * `decoy_entry` with its bytes so every device gets the same one.
      */
@@ -5376,6 +5419,14 @@ public interface UnlockedVaultInterface {
      * persist it then.
      */
     fun `mirror`(`vault`: Vault, `log`: VaultLog, `wanted`: List<Entry>, `now`: kotlin.ULong): kotlin.Boolean
+    
+    /**
+     * Open the start of a backup file: its preamble and header, exactly
+     * `backup_preamble_length() + backup_header_length(..)` bytes. Throws
+     * unless an unlocked session of this same vault wrote it and nothing in
+     * it was changed (a backup of another vault is refused).
+     */
+    fun `openBackup`(`vault`: Vault, `head`: kotlin.ByteArray): OpenedBackup
     
     /**
      * An unlocked session of this vault's decoy vault, with no second
@@ -5522,6 +5573,31 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
 
     
     /**
+     * The start of a backup file of `vault` and `log`: write it, then each
+     * blob of `blobs` unchanged and in that order. `blobs` are the blobs
+     * this device holds of `VaultContents.blobs`, or none with
+     * `with_files = false`. `now` is Unix seconds.
+     */
+    @Throws(VultiException::class)override fun `backupHeader`(`vault`: Vault, `log`: VaultLog, `blobs`: List<BackupBlob>, `withFiles`: kotlin.Boolean, `now`: kotlin.ULong): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_unlockedvault_backup_header(
+        it,
+        
+        FfiConverterTypeVault.lower(`vault`),
+        FfiConverterTypeVaultLog.lower(`log`),
+        FfiConverterSequenceTypeBackupBlob.lower(`blobs`),
+        FfiConverterBoolean.lower(`withFiles`),
+        FfiConverterULong.lower(`now`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Create this vault's decoy vault. Do it once per vault, then save
      * `decoy_entry` with its bytes so every device gets the same one.
      */
@@ -5561,6 +5637,28 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
         FfiConverterTypeVaultLog.lower(`log`),
         FfiConverterSequenceTypeEntry.lower(`wanted`),
         FfiConverterULong.lower(`now`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Open the start of a backup file: its preamble and header, exactly
+     * `backup_preamble_length() + backup_header_length(..)` bytes. Throws
+     * unless an unlocked session of this same vault wrote it and nothing in
+     * it was changed (a backup of another vault is refused).
+     */
+    @Throws(VultiException::class)override fun `openBackup`(`vault`: Vault, `head`: kotlin.ByteArray): OpenedBackup {
+            return FfiConverterTypeOpenedBackup.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_unlockedvault_open_backup(
+        it,
+        
+        FfiConverterTypeVault.lower(`vault`),
+        FfiConverterByteArray.lower(`head`),_status)
 }
     }
     )
@@ -6853,6 +6951,47 @@ public object FfiConverterTypeVaultSlot: FfiConverter<VaultSlot, Long> {
 
 
 
+/**
+ * One blob of a backup file, in the order they follow the header.
+ */
+data class BackupBlob (
+    var `id`: kotlin.String
+    , 
+    var `size`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBackupBlob: FfiConverterRustBuffer<BackupBlob> {
+    override fun read(buf: ByteBuffer): BackupBlob {
+        return BackupBlob(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: BackupBlob) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterULong.allocationSize(value.`size`)
+    )
+
+    override fun write(value: BackupBlob, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterULong.write(value.`size`, buf)
+    }
+}
+
+
+
 data class Credential (
     var `username`: kotlin.String
     , 
@@ -7490,6 +7629,82 @@ public object FfiConverterTypeOfferInfo: FfiConverterRustBuffer<OfferInfo> {
             FfiConverterTypeSessionPurpose.write(value.`purpose`, buf)
             FfiConverterByteArray.write(value.`identity`, buf)
             FfiConverterByteArray.write(value.`sessionId`, buf)
+    }
+}
+
+
+
+/**
+ * An opened backup header (`UnlockedVault.open_backup`).
+ */
+data class OpenedBackup (
+    /**
+     * When it was made, Unix seconds.
+     */
+    var `createdAt`: kotlin.ULong
+    , 
+    /**
+     * False when files were left out when it was made.
+     */
+    var `withFiles`: kotlin.Boolean
+    , 
+    /**
+     * The blobs that follow the header in the file, in order: read each
+     * (`size` bytes), check `file_blob_id`, keep the ones the vault wants.
+     */
+    var `blobs`: List<BackupBlob>
+    , 
+    /**
+     * The vault log the backup holds. Merge it like a peer's log:
+     * `log.apply(vault, backup.delta_for(log.summary()))`, then reconcile.
+     */
+    var `log`: VaultLog
+    
+): Disposable{
+    
+
+    
+
+    
+    @Suppress("UNNECESSARY_SAFE_CALL") // codegen is much simpler if we unconditionally emit safe calls here
+    override fun destroy() {
+        
+    Disposable.destroy(
+        this.`createdAt`,
+        this.`withFiles`,
+        this.`blobs`,
+        this.`log`
+    )
+    }
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOpenedBackup: FfiConverterRustBuffer<OpenedBackup> {
+    override fun read(buf: ByteBuffer): OpenedBackup {
+        return OpenedBackup(
+            FfiConverterULong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeBackupBlob.read(buf),
+            FfiConverterTypeVaultLog.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: OpenedBackup) = (
+            FfiConverterULong.allocationSize(value.`createdAt`) +
+            FfiConverterBoolean.allocationSize(value.`withFiles`) +
+            FfiConverterSequenceTypeBackupBlob.allocationSize(value.`blobs`) +
+            FfiConverterTypeVaultLog.allocationSize(value.`log`)
+    )
+
+    override fun write(value: OpenedBackup, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`createdAt`, buf)
+            FfiConverterBoolean.write(value.`withFiles`, buf)
+            FfiConverterSequenceTypeBackupBlob.write(value.`blobs`, buf)
+            FfiConverterTypeVaultLog.write(value.`log`, buf)
     }
 }
 
@@ -8942,6 +9157,34 @@ public object FfiConverterSequenceByteArray: FfiConverterRustBuffer<List<kotlin.
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeBackupBlob: FfiConverterRustBuffer<List<BackupBlob>> {
+    override fun read(buf: ByteBuffer): List<BackupBlob> {
+        val len = buf.getInt()
+        return List<BackupBlob>(len) {
+            FfiConverterTypeBackupBlob.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<BackupBlob>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeBackupBlob.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<BackupBlob>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeBackupBlob.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeCredential: FfiConverterRustBuffer<List<Credential>> {
     override fun read(buf: ByteBuffer): List<Credential> {
         val len = buf.getInt()
@@ -9160,6 +9403,36 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
 
         /**
+         * The length of the sealed header that follows the preamble (the first
+         * `backup_preamble_length()` bytes of the file). Throws for a file that
+         * is not a Vulti backup, or one from a newer version.
+         */
+    @Throws(VultiException::class) fun `backupHeaderLength`(`preamble`: kotlin.ByteArray): kotlin.ULong {
+            return FfiConverterULong.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_backup_header_length(
+    
+        
+        FfiConverterByteArray.lower(`preamble`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * How many bytes a backup starts with before its header.
+         */ fun `backupPreambleLength`(): kotlin.ULong {
+            return FfiConverterULong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_backup_preamble_length(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
          * Create the vault and return it already unlocked, so the device that runs
          * setup can open the vault straight away. Later unlocks need two devices.
          */
@@ -9291,6 +9564,23 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
     
         
         FfiConverterString.lower(`id`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The logins of `entries` (from `reconcile`) as a CSV other password
+         * managers import: Title, URL, Username, Password, Notes, OTPAuth. Files,
+         * notes and deleted entries are left out. Plain text: every password is
+         * readable in it.
+         */ fun `loginsCsv`(`entries`: List<Entry>): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_logins_csv(
+    
+        
+        FfiConverterSequenceTypeEntry.lower(`entries`),_status)
 }
     )
     }

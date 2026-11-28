@@ -1857,6 +1857,7 @@ private fun SettingsScreen(state: UiState, a: Actions) {
                 trailingContent = { HelpButton(HelpTopic.NewDevice) },
                 modifier = Modifier.clickable(role = Role.Button) { a.addDevice() }.padding(horizontal = 8.dp),
             )
+            ExportSection(state, a)
             Spacer(Modifier.height(32.dp))
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Button(
@@ -1916,7 +1917,7 @@ private fun SharingSection(state: UiState, a: Actions) {
 }
 
 @Composable
-private fun SectionHeader(text: String) {
+internal fun SectionHeader(text: String) {
     Text(text, Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 4.dp).semantics { heading() },
         style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
 }

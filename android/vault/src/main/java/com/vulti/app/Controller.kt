@@ -773,6 +773,7 @@ class Controller private constructor(context: Context) {
     /** The picker's answer (null: cancelled). Over 16 MB is refused before reading where the provider gives the size. */
     fun filePicked(uri: Uri?) {
         inSystemDialog = false
+        if (restoring) { restoring = false; if (uri != null) restoreFrom(uri); return }
         val v = vault ?: return
         if (uri == null) return
         io.execute {
@@ -871,9 +872,109 @@ class Controller private constructor(context: Context) {
         if (!u.exportFile(f.name, f.mime.ifEmpty { "application/octet-stream" })) { inSystemDialog = false; exportId = null }
     }
 
+    // ------------------------------------------------------------- export (APP-UI.md "Settings")
+
+    private enum class Export { BACKUP, LEAN_BACKUP, CSV }
+    /** What the "save as" dialog is up for, when it is not a file's Export. */
+    private var pendingExport: Export? = null
+    /** The picker is up for Restore from backup. */
+    private var restoring = false
+    /** One line under Backup and export: what the last backup, restore or CSV did. */
+    @Volatile var exportNote: String? = null
+        private set
+    /** The CSV just written: Settings asks whether to delete it. */
+    @Volatile var savedCsv: Uri? = null
+        private set
+    @Volatile var exportBusy = false
+        private set
+
+    /** Include files: how many the backup would hold, and their bytes. */
+    fun backupFiles(): Pair<Int, Long> = try { vault?.backupFiles() } catch (e: Exception) { null } ?: (0 to 0L)
+
+    /** Save encrypted backup: the "save as" dialog, then the backup streamed into the chosen file. */
+    fun saveBackup(withFiles: Boolean) =
+        startExport(if (withFiles) Export.BACKUP else Export.LEAN_BACKUP, com.vulti.engine.BackupText.fileName(), "application/octet-stream")
+
+    /** Export passwords as CSV, after its warning. */
+    fun exportCsv() = startExport(Export.CSV, com.vulti.engine.BackupText.csvName(), "text/csv")
+
+    private fun startExport(kind: Export, name: String, mime: String) {
+        val u = ui ?: return
+        if (vault == null || exportBusy) return
+        pendingExport = kind
+        exportNote = null
+        inSystemDialog = true
+        if (!u.exportFile(name, mime)) { inSystemDialog = false; pendingExport = null }
+    }
+
+    private fun writeExport(kind: Export, uri: Uri) {
+        val v = vault ?: return
+        exportBusy = true
+        data()
+        io.execute {
+            val note = try {
+                app.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                    if (kind == Export.CSV) { out.write(v.loginsCsv()); null }
+                    else v.writeBackup(out, kind == Export.BACKUP).let { m ->
+                        "Backup saved." + if (m.missing > 0) " ${if (m.missing == 1) "1 file is" else "${m.missing} files are"} not on this phone yet and not in it." else ""
+                    }
+                } ?: throw IllegalStateException("no stream")
+            } catch (e: Exception) {
+                Log.w(TAG, "export: ${e::class.java.simpleName}")
+                // A half-written file is no use; take it away again.
+                try { android.provider.DocumentsContract.deleteDocument(app.contentResolver, uri) } catch (_: Exception) {}
+                "Not saved. " + com.vulti.engine.BackupText.describe(e)
+            }
+            onMain {
+                exportBusy = false
+                if (vault !== v) return@onMain
+                if (kind == Export.CSV && note == null) savedCsv = uri else exportNote = note
+                data()
+            }
+        }
+    }
+
+    /** "Delete CSV" after the export (or Keep: [delete] false). */
+    fun doneWithCsv(delete: Boolean) {
+        val uri = savedCsv ?: return
+        savedCsv = null
+        if (!delete) { exportNote = "Delete the CSV when you are done with it."; data(); return }
+        io.execute {
+            val gone = try { android.provider.DocumentsContract.deleteDocument(app.contentResolver, uri) } catch (e: Exception) { false }
+            onMain { exportNote = if (gone) "The CSV is deleted." else "Could not delete the CSV. Delete it in Files."; data() }
+        }
+    }
+
+    /** Restore from backup: the system picker, then the merge. */
+    fun restoreBackup() {
+        val u = ui ?: return
+        if (vault == null || exportBusy) return
+        restoring = true
+        exportNote = null
+        inSystemDialog = true
+        if (!u.pickFile()) { inSystemDialog = false; restoring = false }
+    }
+
+    private fun restoreFrom(uri: Uri) {
+        val v = vault ?: return
+        exportBusy = true
+        data()
+        io.execute {
+            val note = try {
+                val r = app.contentResolver.openInputStream(uri)?.use { v.restoreBackup(it.buffered()) } ?: throw IllegalStateException("no stream")
+                com.vulti.engine.BackupText.restored(r)
+            } catch (e: Exception) {
+                Log.w(TAG, "restore: ${e::class.java.simpleName}")
+                com.vulti.engine.BackupText.describe(e)
+            }
+            onMain { exportBusy = false; if (vault === v) { exportNote = note; data() } }
+        }
+    }
+
     /** Where to write the decrypted copy (null: cancelled). This is the only way a file leaves the app. */
     fun exported(uri: Uri?) {
         inSystemDialog = false
+        pendingExport?.let { kind -> pendingExport = null; if (uri != null) writeExport(kind, uri); return }
         val id = exportId ?: return
         exportId = null
         val v = vault ?: return
@@ -934,6 +1035,7 @@ class Controller private constructor(context: Context) {
         saveToMain = false
         held = emptySet()
         exportId = null
+        pendingExport = null; restoring = false; exportNote = null; savedCsv = null
         inSystemDialog = false
         dropPreview()
         picked = null

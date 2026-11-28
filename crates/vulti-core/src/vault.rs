@@ -286,6 +286,45 @@ impl UnlockedVault {
     pub fn open_entry(&self, sealed: &[u8]) -> Result<Entry> {
         Ok(self.open_record(sealed)?.0)
     }
+
+    /// True if `vault` is the vault this session unlocked.
+    pub(crate) fn owns(&self, vault: &VaultPublic) -> bool {
+        pk(ProjectivePoint::GENERATOR * self.secret).is_ok_and(|e| e == vault.entry_public)
+    }
+
+    /// Seal `body` like an authenticated record (sealed to the entry key,
+    /// tagged with the author key) but under `aad`, so it can never be
+    /// taken for a record. Only an unlocked session can write one. Used for
+    /// backups ([`crate::backup`]).
+    pub(crate) fn seal_authored(
+        &self,
+        vault: &VaultPublic,
+        body: String,
+        aad: &[u8],
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<Vec<u8>> {
+        let mut mac = Hmac::<Sha256>::new_from_slice(&self.author).expect("any key length is valid");
+        mac.update(body.as_bytes());
+        let auth = Some(hex::encode(mac.finalize().into_bytes()));
+        let mut json = serde_json::to_vec(&Record { body, auth }).map_err(|_| Error::Malformed)?;
+        let out = seal::seal(&vault.entry_public, &json, aad, rng);
+        json.zeroize();
+        out
+    }
+
+    /// Open what [`Self::seal_authored`] wrote. Fails unless it was sealed
+    /// to this vault and its tag verifies.
+    pub(crate) fn open_authored(&self, sealed: &[u8], aad: &[u8]) -> Result<String> {
+        let mut json = seal::open_with_secret(&self.secret, sealed, aad)?;
+        let record = serde_json::from_slice::<Record>(&json).map_err(|_| Error::Malformed);
+        json.zeroize();
+        let record = record?;
+        let tag = hex::decode(record.auth.ok_or(Error::Decrypt)?).map_err(|_| Error::Malformed)?;
+        let mut mac = Hmac::<Sha256>::new_from_slice(&self.author).expect("any key length is valid");
+        mac.update(record.body.as_bytes());
+        mac.verify_slice(&tag).map_err(|_| Error::Decrypt)?;
+        Ok(record.body)
+    }
 }
 
 impl Drop for UnlockedVault {

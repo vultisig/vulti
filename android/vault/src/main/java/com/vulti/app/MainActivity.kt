@@ -194,6 +194,10 @@ class MainActivity : FragmentActivity(), Ui {
             deviceId = controller.deviceId,
             devices = controller.devices(),
             keyStorage = keyStorageLabel,
+            backupFiles = if (controller.screen == Screen.SettingsPage) controller.backupFiles() else (0 to 0L),
+            exportNote = controller.exportNote,
+            exportBusy = controller.exportBusy,
+            csvSaved = controller.savedCsv != null,
         )
     }
 
@@ -320,6 +324,10 @@ class MainActivity : FragmentActivity(), Ui {
         override fun setAutoLock(minutes: Int) { c.autoLockMinutes = minutes; render() }
         override fun deleteVault() = c.deleteVault()
         override fun addDevice() = c.addDevice()
+        override fun saveBackup(withFiles: Boolean) = c.saveBackup(withFiles)
+        override fun restoreBackup() = c.restoreBackup()
+        override fun exportCsv() = c.exportCsv()
+        override fun doneWithCsv(delete: Boolean) = c.doneWithCsv(delete)
         override fun copy(text: String, secret: Boolean) = Clip.copy(this@MainActivity, text, secret)
     }
 }

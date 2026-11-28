@@ -43,6 +43,11 @@ other people: phones, and other accounts on the owner's Mac (6.11, issues
 25 to 30, decisions 18 to 20). The people shared with never hold a key
 share.
 
+**Revised 2026-11-28, export.** Settings can save an encrypted backup of
+the open vault (its sealed log and file blobs, under a header sealed to the
+entry key), restore one into the same vault through the sync path, and
+export the logins as a plain CSV (6.13).
+
 **Revised 2026-11-28, Windows and Linux.** A desktop app for Windows and
 Linux (`desktop/`, Kotlin with Compose Multiplatform) takes the Mac's role:
 device 1, setup host, always the host of an unlock, the browser extension's
@@ -1003,6 +1008,117 @@ still look alike.
 
 **In the apps.** See section 11 for what is built and tested.
 
+### 6.13 Backup and export
+
+Sources: `crates/vulti-core/src/backup.rs`, `csv.rs`, `vault.rs`
+(`seal_authored`, `open_authored`); `vulti-ffi` (`backup_header`,
+`open_backup`, `backup_header_length`, `logins_csv`); Apple
+`Shared/Core/Backup.swift`, `VaultSession.restore`; Android
+`engine/Backup.kt`, `VaultSession.writeBackup` / `restoreBackup`. Tests:
+`tests/backup.rs`, `csv.rs` unit tests, the "backup and export" sections of
+the Apple harness (`Harness/BackupTest.swift`) and the Android engine test
+(`backupTest`). Screens: `docs/APP-UI.md` "Settings".
+
+Both are made in Settings while unlocked, from the vault that is open; the
+decoy vault exports what it holds, the same way.
+
+**Encrypted backup.** One file with the whole vault: its log and the blobs
+of its files. It adds no cryptography; it reuses what is already sealed to
+the vault:
+
+```text
+"VULTIBAK" (8) | version u32 BE = 1 (4) | header length u32 BE (4)
+sealed header (header length bytes)
+blob | blob | ...                  as the header lists them, stored bytes unchanged
+```
+
+The header is JSON `{created_at, vault, log, with_files, blobs: [{id,
+size}]}`: the public vault material, the vault log exactly as stored
+(sealed records and signed retirements), and the id and size of each blob
+that follows. It is sealed like an authenticated record (6.5): the JSON
+`{body, auth}` with the author-key HMAC, sealed to `E` with the ECIES of
+6.1, but under AAD `"vulti/backup/v1" || "VULTIBAK" || version`, so it can
+never be taken for a record. Each blob is already encrypted under a key that
+only its sealed entry holds (6.10).
+
+- *Useless alone, and with one device.* Opening the header needs `e`; so
+  does every record in it and so every blob key. One device has one share;
+  one share and the file are no more than one share.
+- *Only this vault's sessions write or open one.* `backup_header` refuses a
+  vault that is not the session's; `open_backup` needs the header to open
+  under `e` and its tag to verify under the author key, and the vault inside
+  to be this vault. A backup of another vault, of the decoy vault (another
+  entry key), or with any changed header byte is refused whole
+  (`OtherVault`, "This backup is from another vault, or it was changed").
+  Not a backup, or a later version: `NotBackup` / `BackupVersion`.
+- *What the file shows.* That it is a Vulti backup, its version, the header
+  length (about the size of the log) and the total size. Not the number of
+  entries or files. A real vault's and its decoy's backups look alike.
+
+**Files are optional.** "Include files" (on by default, offered when the
+vault holds files) writes the blob of every live file that is on this
+device; off, no blob is written and `with_files` is false. The files'
+entries are in the log either way, so after restoring a backup without
+files they show as not on this device until a linked device sends the blob.
+Size: the log (each record is about twice its sealed size, as hex, plus the
+retirements, which are never pruned, 10.4) plus each file's length plus 40
+bytes. A vault of a few hundred logins is tens to hundreds of kilobytes; with
+files it is about the sum of the files (each at most 16 MiB). A file whose
+blob is not on this device is left out and counted ("1 file is not on this
+device yet and not in the backup").
+
+**Restore** ("Restore from backup", into the unlocked vault). The header
+first; a refused header changes nothing. Then the backup's log is merged as
+a peer's would be: `log.apply(vault, backup_log.delta_for(log.summary()))`,
+then the normal reconcile (6.6). So:
+
+- retirements must carry this vault's retire signature (`BadRetirement`
+  otherwise, nothing applied);
+- a record this log has retired is not brought back;
+- the newest authenticated version of each entry wins, so a backup never
+  overwrites a newer edit and never undoes a delete made after it (the
+  marker stays in the log); restoring twice changes nothing;
+- a proposal in the backup is treated as one (it becomes a new entry or a
+  pending save);
+- what changed syncs to the linked device like any edit.
+
+Then each blob is read in turn and kept only if its hash is its id and a
+live file in the vault lacks it. A file cut short or changed after the
+header stops the restore with "The backup's files are damaged or cut short.
+Its logins were restored."
+
+What restore is for: a device whose log or blobs were lost (a reinstall
+after the other devices also lost a file, issue 23), or an old state of the
+vault from before devices were replaced. A reshare keeps `e` (6.8), so a
+backup made before replacing a device opens afterwards. **Restoring onto a
+different vault is not possible**: a new vault has a new `e`, and the old
+records, retirements and blob keys open only with the old one. Moving the
+contents to a new vault would need the old vault unlocked by two of its own
+devices; nothing does that. If two of the three devices are lost, the vault
+and every backup of it are lost with them.
+
+**Plain CSV.** `logins_csv`: header `Title,URL,Username,Password,Notes,OTPAuth`
+(the layout Apple Passwords and Safari export; Chrome, Firefox, 1Password and
+Bitwarden import it by column name), one row per login: every entry that is
+not a file, not deleted and has a site, a password or a one-time code (a
+note alone is left out). Title is the site, URL `https://<site>`, OTPAuth
+an `otpauth://totp/` URI. Fields with a comma, quote, line break or a
+leading or trailing space are quoted (RFC 4180), quotes doubled; lines end
+in CRLF; UTF-8 without a BOM. Formula-looking fields (`=`, `+`, `-`, `@`)
+are not altered, so passwords survive. The apps put it behind a warning
+that the file holds every password in plain text and then offer to delete
+it, as the CSV import does. The Apple CSV import reads it back unchanged
+(harness).
+
+**No decrypted temporary files.** The CSV and the backup are built in
+memory (Apple) or streamed (Android) and written only where the user
+chooses (save panel on the Mac, the Files save dialog on the iPhone, the
+Storage Access Framework on Android). On iOS the system's save dialog may
+stage the document in the app's temporary directory; the app removes any
+file of that name there when the dialog closes **[unverified]**. Apple
+builds the whole backup in memory before saving, so a vault with many large
+files needs that much memory; Android holds one blob at a time.
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.
@@ -1022,6 +1138,8 @@ All serialised objects are JSON via serde unless stated.
 | Private DKG/reshare share | one scalar | Yes | Transient, inside a session | Only to its recipient |
 | Partial unlock | id, epoch, point, proof | Lets the holder of another valid partial decrypt (issue 3) | Transient, inside a session | Only to the requester |
 | Roster | id → identity key | No | Plain file on each device, written at setup | Sent from the Mac at setup; never updated afterwards |
+| Backup file | `VULTIBAK`, version, header length; header sealed to `E` with the author tag (public vault, log, blob list); the blobs (6.13) | No without `e` | Wherever the user saves it | n/a (restored into the same vault through the sync path) |
+| CSV export | Title, URL, Username, Password, Notes, OTPAuth | **Yes, plain text** | Wherever the user saves it | n/a |
 
 Entry ids are chosen by the app; the dev host uses 16 random bytes as hex.
 `created_at` and `updated_at` are Unix seconds from the device clock.
@@ -1318,12 +1436,15 @@ independently audited.
   (6.11).
 - Files over 16 MiB, and replacing a stored file's contents (an edit
   changes the label and notes only).
+- Restoring a backup into a different vault, and export on the Windows and
+  Linux app (its engine has the calls; no screen offers them) (6.13).
 
 ## 11. Build and test status
 
-- **Rust core.** 46 integration tests: 16 in `tests/flow.rs`, 9 in
-  `tests/pairing.rs`, 3 in `tests/share.rs`, 12 in `tests/sync.rs`, 6 in
-  `tests/vaults.rs`, and 8 unit tests inside `src/`. All pass.
+- **Rust core.** 53 integration tests: 5 in `tests/backup.rs`, 17 in
+  `tests/flow.rs`, 9 in `tests/pairing.rs`, 3 in `tests/share.rs`, 13 in
+  `tests/sync.rs`, 6 in `tests/vaults.rs`, and 16 unit tests inside `src/`
+  (2 of them the CSV export). All pass.
 - **Swift and Kotlin.** `scripts/build-bindings.sh` regenerates the bindings
   and runs both smoke tests on the Mac (Kotlin on the desktop JVM against the
   macOS library), using software keys. Both pass.
@@ -1338,7 +1459,8 @@ independently audited.
 - **iOS.** `scripts/build-ios.sh` builds `bindings/ios/VultiFFI.xcframework`
   (iOS device, iOS simulator, macOS; arm64 only).
 - **Apple apps.** `apple/Harness` is a loopback test of every engine in
-  `Shared/Core` (setup, unlock, link, quick tier, AutoFill hand-off) with
+  `Shared/Core` (setup, unlock, link, quick tier, AutoFill hand-off, backup
+  and restore, the CSV read back by the importer) with
   software keys, plus a test of the browser relay against the built helper.
   `apple/README.md` gives the build and run commands. Which of the Mac and
   iPhone apps have run on real hardware is not recorded anywhere in the
@@ -1347,7 +1469,9 @@ independently audited.
   on the desktop JVM against a test Mac written from the protocol document:
   setup, unlock as guest and as host, live sync, lost and silent connections,
   the quick tier with a key that only works inside an approval window,
-  pending saves, list sorting and the autofill site rules. Debug builds have
+  pending saves, list sorting and the autofill site rules, backup, restore
+  and the CSV. No export screen (save dialog, picker) has been run on a
+  device **[unverified]**. Debug builds have
   a demo activity that shows every screen from made-up data. Whether the
   `:vault` app has completed a real three-device setup is not recorded in the
   repository. **[unverified]**
