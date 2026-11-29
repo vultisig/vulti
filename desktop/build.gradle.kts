@@ -1,5 +1,5 @@
-// Vulti for Windows and Linux: the Mac's role (device 1, setup host, browser
-// host) on a PC. macOS is a development target only (VULTI_DEV=1 or os.name).
+// Vulti for Windows and Linux: the Mac's role (any role in setup, unlock and
+// Add device; rename host; browser host) on a PC. macOS is a development target only (VULTI_DEV=1 or os.name).
 //
 // Sources: this project's src/main/kotlin, plus, compiled in place and not
 // copied, the protocol engine (android/vault/src/main/java/com/vulti/engine)

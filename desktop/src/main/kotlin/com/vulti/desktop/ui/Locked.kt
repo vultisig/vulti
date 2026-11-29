@@ -31,7 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,10 +52,7 @@ import com.vulti.desktop.core.DesktopActions
 import com.vulti.desktop.core.Help
 import com.vulti.desktop.core.LEAVE_CONFIRM
 import com.vulti.desktop.core.NAME_WARNING
-import com.vulti.desktop.core.REPLACE_HINT
-import com.vulti.desktop.core.THREE_DEVICES_HINT
 import com.vulti.desktop.core.THREE_DEVICES_LINE
-import com.vulti.desktop.core.TWO_DEVICES_HINT
 import com.vulti.desktop.core.TWO_DEVICES_LINE
 import com.vulti.desktop.core.Screen
 import com.vulti.desktop.core.SharedFolder
@@ -273,7 +269,7 @@ fun VaultNameScreen(formError: String?, a: DesktopActions) = CenteredPage {
         Primary("Unlock", go, enabled = name.isNotBlank())
         Secondary("Cancel", { a.done() })
     }
-    LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) {} }
+    FocusOnShow(focus)
 }
 
 /**
@@ -287,7 +283,7 @@ fun NoVaultScreen(formError: String?, a: DesktopActions) = CenteredPage {
     val focus = remember { FocusRequester() }
     var two by remember { mutableStateOf(true) }
     val same = again.isNotEmpty() && a.matchesTypedName(again)
-    Guide("No vault on this computer", "Create one with that name?")
+    Guide("No vault on this device", "Create one with that name?")
     Column(Modifier.widthIn(max = 400.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         CapsuleField(again, { again = it }, "Vault name again", Icons.Key, secure = true, error = formError, focus = focus, tag = "vaultNameAgain",
             onSubmit = { if (same) a.createVault(again, two) })
@@ -297,16 +293,14 @@ fun NoVaultScreen(formError: String?, a: DesktopActions) = CenteredPage {
         TwoWay("Two devices", "Three devices", two, { two = it }, "devices")
         Text(if (two) TWO_DEVICES_LINE else THREE_DEVICES_LINE, style = MaterialTheme.typography.bodyMedium,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        Hint(if (two) TWO_DEVICES_HINT else THREE_DEVICES_HINT)
         Warning(NAME_WARNING)
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Primary("Create vault", { a.createVault(again, two) }, enabled = same)
         Secondary("Scan instead", { a.startScan() }, icon = Icons.QrScan)
     }
-    Hint(REPLACE_HINT)
     Secondary("Cancel", { a.done() })
-    LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) {} }
+    FocusOnShow(focus)
 }
 
 // -------------------------------------------------------------------- scan
@@ -320,7 +314,8 @@ fun NoVaultScreen(formError: String?, a: DesktopActions) = CenteredPage {
 fun ScanScreen(s: Screen.Scan, formError: String?, a: DesktopActions) = CenteredPage {
     val env = LocalEnv.current
     if (s.camera) {
-        Guide("Hold the code up to the camera", "The code on your other device")
+        if (s.forKey) Guide("Hold the key's QR up to the camera", "Or drop its image here.")
+        else Guide("Hold the code up to the camera", "The code on your other device")
         val frame by env.cameraFrames.collectAsState()
         Box(Modifier.size(420.dp, 315.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.inverseSurface),
             contentAlignment = Alignment.Center) {
@@ -334,14 +329,15 @@ fun ScanScreen(s: Screen.Scan, formError: String?, a: DesktopActions) = Centered
         }
     } else {
         Badge(Icons.QrScan)
-        Guide("Scan", "The code on your other device")
+        Guide("Scan", if (s.forKey) "The emergency key's QR" else "The code on your other device")
     }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Word("Open picture…", { env.openFile("Open picture", picture = true)?.let(a::scanImage) }, icon = Icons.Image)
         Word("Paste", { a.scanClipboard() }, icon = Icons.Paste)
     }
     formError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
-    Secondary("Cancel", { a.done() })
+    // On the key check, back to the check.
+    Secondary("Cancel", { if (s.forKey) a.back() else a.done() })
 }
 
 // ---------------------------------------------------- codes, busy, result

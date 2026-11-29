@@ -26,11 +26,15 @@ enum PasskeyList {
     }
 
     /// A passkey just made while locked: listed at once, before any unlock.
-    static func add(_ pk: Passkey) {
-        guard enabled else { return }
+    /// `then` runs on the main queue once the store has it (or refused it):
+    /// the extension completes the registration only then, since the system
+    /// may end the extension as soon as the request is completed.
+    static func add(_ pk: Passkey, then: @escaping @Sendable () -> Void = {}) {
+        guard enabled else { DispatchQueue.main.async(execute: then); return }
         let i = identity(PasskeyIdentity(rpId: pk.rpId, credentialId: pk.credentialId, userHandle: pk.userHandle, userName: pk.userName))
         ASCredentialIdentityStore.shared.saveCredentialIdentities([i]) { ok, error in
             if !ok { Log.net("passkey not listed: \(error.map { "\($0)" } ?? "store off")") }
+            DispatchQueue.main.async(execute: then)
         }
     }
 
@@ -73,4 +77,12 @@ enum PasskeyAnswer {
                                             clientDataHash: clientDataHash, authenticatorData: a.authenticatorData,
                                             credentialID: a.credentialId)
     }
+}
+
+/// How the extensions' "Save a passkey" sheet ended.
+enum PasskeySaveOutcome {
+    case saved(Passkey)
+    /// The site says the account already has one of this device's passkeys.
+    case exists
+    case cancelled
 }

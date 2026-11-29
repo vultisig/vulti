@@ -45,7 +45,9 @@ enum BrowserRelayTest {
         // Relative to the test directory: temp paths exceed sun_path's 104 bytes.
         FileManager.default.changeCurrentDirectoryPath(dir.path)
         let socket = "b.sock"
-        let team = "VZ8YL6UYJY"
+        // The team that signed the helper (Local.xcconfig); a helper signed by
+        // no team is only checked by path, as in an ad-hoc build of the app.
+        let team = signingTeam(of: helper)
         let bridge = BrowserBridge(path: socket,
                                    check: PeerCheck(executable: helper, identifier: "com.vulti.native-host", teamId: team),
                                    actions: TestActions())
@@ -86,4 +88,14 @@ enum BrowserRelayTest {
         let r3 = try talk(helper, socket: socket + "2", [["type": "status"]])
         check(r3.first?["ok"] as? Bool == false, "the app refuses a helper signed by another team")
     }
+}
+
+/// The team in the signature of the code at `url`, nil if it has none.
+private func signingTeam(of url: URL) -> String? {
+    var code: SecStaticCode?
+    var info: CFDictionary?
+    guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code,
+          SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+          let dict = info as? [String: Any] else { return nil }
+    return dict[kSecCodeInfoTeamIdentifier as String] as? String
 }

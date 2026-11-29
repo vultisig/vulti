@@ -236,7 +236,7 @@ struct ItemDetail: View {
                 if !path.isEmpty { path.removeLast() }
             }
         } message: {
-            Text("Deletes it from all three devices")
+            Text("Deletes it from all your devices")
         }
     }
 }

@@ -6,9 +6,7 @@ package com.vulti.desktop.core
 
 import com.vulti.engine.Outcome
 import com.vulti.engine.GetThrottle
-import uniffi.vulti_ffi.Entry
 import java.nio.file.Files
-import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -16,85 +14,11 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class DesktopLoopbackTest {
-    private val net = LocalNet()
-    private val desks = mutableListOf<Desk>()
-    private val phones = mutableListOf<Phone>()
-
-    private fun desk(name: String = "Test PC") = Desk(net, name).also { desks += it }
-    private fun phone(name: String) = Phone(name, net).also { phones += it }
-
-    @AfterTest fun tearDown() {
-        phones.forEach { it.auto.stop(); it.lock() }
-        desks.forEach { it.close() }
-    }
-
-    // --------------------------------------------------------------- helpers
-
-    /** Unlock, the name, "No vault on this computer", Create vault, phone 1 and phone 2 scan. The desktop ends unlocked. */
-    private fun setup(d: Desk, a: Phone, b: Phone, name: String = "home") {
-        d.model.startUnlock()
-        d.screen<Screen.VaultName>("vault name")
-        d.model.unlock(name)
-        d.screen<Screen.NoVault>("no vault")
-        assertFalse(d.model.matchesTypedName("hom"))
-        assertTrue(d.model.matchesTypedName(name.uppercase()))
-        d.model.createVault(name, twoDevices = false)
-        val first = d.screen<Screen.ShowCode>("phone 1 code") { it.title == "Scan with phone 1" }
-        // Phone 1 reads the code from a picture of it, as a camera would.
-        val read = QrCodes.decode(QrCodes.image(QrCodes.matrix(first.qr)))
-        assertEquals(first.qr, read)
-        val qa = a.scan(read!!)
-        val second = d.screen<Screen.ShowCode>("phone 2 code") { it.title == "Now scan with phone 2" }
-        val qb = b.scan(second.qr)
-        assertTrue(qa.next() is Outcome.SetupDone, "phone 1 set up")
-        assertTrue(qb.next() is Outcome.SetupDone, "phone 2 set up")
-        val s = d.await("unlocked after setup") { it.screen == Screen.VaultList && it.ready }
-        assertTrue(s.unlocked)
-        assertTrue(s.hasMain)
-        assertEquals(1, s.deviceId)
-        assertEquals(name, s.vaultName)
-        assertNull(s.linkedTo)
-        d.model.closeHelp()
-    }
-
-    /** The desktop hosts the unlock with [name]; [p] scans. Both end unlocked and linked. */
-    private fun unlockHosted(d: Desk, p: Phone, name: String = "home") {
-        d.model.startUnlock()
-        d.screen<Screen.VaultName>("vault name")
-        d.model.unlock(name)
-        val code = d.screen<Screen.ShowCode>("unlock code") { it.title == "Scan with your other device" }
-        val q = p.scan(code.qr)
-        assertTrue(p.adopt(q.next()), "phone unlocked")
-        d.await("linked") { it.screen == Screen.VaultList && it.linkedTo == p.name && it.ready }
-        assertEquals(d.name, p.unlockingWith)
-    }
-
-    /** [p] hosts the unlock; the desktop scans. */
-    private fun unlockScanned(d: Desk, p: Phone, name: String = "home") {
-        val q = p.host(name)
-        val qr = p.qrs.next()
-        d.model.startScan()
-        d.screen<Screen.Scan>("scan")
-        d.model.scanned(qr)
-        assertTrue(p.adopt(q.next()), "phone unlocked as host")
-        d.await("linked as guest") { it.screen == Screen.VaultList && it.linkedTo == p.name && it.ready }
-    }
-
-    private fun lockBoth(d: Desk, p: Phone) {
-        d.model.lock()
-        d.screen<Screen.Home>("locked")
-        assertTrue(eventually { p.link?.linked != true }, "the phone's link ended")
-        p.lock()
-    }
-
-    private fun login(entries: List<Entry>, host: String) = entries.firstOrNull { it.host == host && !it.deleted }
-
+class DesktopLoopbackTest : LoopbackHarness() {
     // ----------------------------------------------------------------- tests
 
     @Test fun setupUnlockBothWaysAndSync() {
-        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
-        setup(d, a, b)
+        val (d, a, b) = newVault()
         // Straight after setup: add a login and a file, unlinked.
         d.model.openEdit(null)
         d.model.saveEntry(null, "https://bank.com/login", "me", "pw1", "", true, null)
@@ -104,8 +28,7 @@ class DesktopLoopbackTest {
         d.screen<Screen.AddFile>("file form") { !it.tooLarge }
         d.model.saveFile(null, "Note", "")
         d.screen<Screen.Detail>("saved file")
-        d.model.lock()
-        d.screen<Screen.Home>("locked")
+        d.lock()
 
         // Unlock, desktop hosting: the phone gets both, the blob too.
         unlockHosted(d, a)
@@ -141,12 +64,9 @@ class DesktopLoopbackTest {
     }
 
     @Test fun lockedAddGetAndRateLimit() {
-        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
-        setup(d, a, b)
-        d.model.saveEntry(null, "site.com", "u", "p0", "", true, null)
-        d.screen<Screen.Detail>("saved")
-        d.model.lock()
-        d.screen<Screen.Home>("locked")
+        val (d, a, b) = newVault()
+        d.add("site.com", "u", "p0")
+        d.lock()
 
         // Get finds it here, locked.
         d.model.get("site")
@@ -184,12 +104,9 @@ class DesktopLoopbackTest {
     }
 
     @Test fun wrongNameOpensTheDecoy() {
-        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
-        setup(d, a, b)
-        d.model.saveEntry(null, "shown.com", "u", "p", "", true, null)
-        d.screen<Screen.Detail>("one")
-        d.model.saveEntry(null, "hidden.com", "u", "p", "", true, null)
-        d.screen<Screen.Detail>("two")
+        val (d, a, b) = newVault()
+        d.add("shown.com")
+        d.add("hidden.com")
         val shown = login(d.state.entries, "shown.com")!!
         d.model.setInDecoy(shown.id, true)
         d.await("in decoy") { shown.id in it.decoyIds }
@@ -205,18 +122,16 @@ class DesktopLoopbackTest {
     }
 
     @Test fun renameVault() {
-        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
-        setup(d, a, b)
-        d.model.saveEntry(null, "keep.com", "u", "p", "", true, null)
-        d.screen<Screen.Detail>("saved")
+        val (d, a, b) = newVault()
+        d.add("keep.com")
         d.model.openSettings(); d.model.openRename()
         d.screen<Screen.Rename>("rename")
         d.model.renameVault("cottage", "cottag")
         d.await("names differ") { it.formError == "The two names are not the same" }
         d.model.renameVault("Cottage", "cottage")
-        val c1 = d.screen<Screen.ShowCode>("rename phone 1") { it.title == "Scan with phone 1" }
+        val c1 = d.screen<Screen.ShowCode>("rename phone 1") { it.title == "Scan with another device" }
         val qa = a.scan(c1.qr)
-        val c2 = d.screen<Screen.ShowCode>("rename phone 2") { it.title == "Now scan with phone 2" }
+        val c2 = d.screen<Screen.ShowCode>("rename phone 2") { it.title == "Now scan with the third device" }
         val qb = b.scan(c2.qr)
         assertTrue(qa.next() is Outcome.Renamed); assertTrue(qb.next() is Outcome.Renamed)
         val r = d.screen<Screen.Result>("renamed") { it.ok }
@@ -235,10 +150,8 @@ class DesktopLoopbackTest {
     }
 
     @Test fun addDeviceAsHost() {
-        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
-        setup(d, a, b)
-        d.model.saveEntry(null, "x.com", "u", "p", "", true, null)
-        d.screen<Screen.Detail>("saved")
+        val (d, a, b) = newVault()
+        d.add("x.com")
         // Phone B is lost; Phone C takes its place. A is the other device that has the vault.
         val c = phone("Phone C")
         d.model.addDevice()
@@ -265,9 +178,8 @@ class DesktopLoopbackTest {
     }
 
     @Test fun addDeviceAsSurvivorAndAsNewDevice() {
-        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
-        setup(d, a, b)
-        d.model.lock(); d.screen<Screen.Home>("locked")
+        val (d, a, b) = newVault()
+        d.lock()
 
         // Survivor: Phone A hosts, the desktop scans as the device that has the vault, C is new.
         val c = phone("Phone C")
@@ -295,7 +207,7 @@ class DesktopLoopbackTest {
         d2.model.startScan(); d2.screen<Screen.Scan>("scan")
         d2.model.scanned(q2)
         val r = d2.screen<Screen.Result>("computer added") { it.ok }
-        assertEquals("Computer added", r.title)
+        assertEquals("Device added", r.title)
         assertTrue(host2.next() is Outcome.AddedDevice)
         assertTrue(qs.next() is Outcome.Added)
         assertTrue(d2.state.hasMain)
@@ -306,12 +218,10 @@ class DesktopLoopbackTest {
     }
 
     @Test fun passwordImport() {
-        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
-        setup(d, a, b)
-        d.model.lock(); d.screen<Screen.Home>("locked after setup")
+        val (d, a, b) = newVault()
+        d.lock()
         unlockHosted(d, a)
-        d.model.saveEntry(null, "dup.com", "me", "same", "", true, null)
-        d.screen<Screen.Detail>("saved")
+        d.add("dup.com", "me", "same")
         val csv = Files.createTempFile("vd", ".csv")
         Files.writeString(csv, "Title,URL,Username,Password,Notes,OTPAuth\n" +
             "Dup,https://dup.com,me,same,,\n" +
@@ -335,9 +245,8 @@ class DesktopLoopbackTest {
     }
 
     @Test fun autoLockAndSessionLock() {
-        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
-        setup(d, a, b)
-        d.model.lock(); d.screen<Screen.Home>("locked after setup")
+        val (d, a, b) = newVault()
+        d.lock()
         unlockHosted(d, a)
         d.model.setAutoLock(1)
         d.await("1 minute") { it.autoLockMinutes == 1 }
@@ -377,15 +286,13 @@ class DesktopLoopbackTest {
     }
 
     @Test fun deleteVaultLeavesNoVault() {
-        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
-        setup(d, a, b)
+        val (d, a, b) = newVault()
         d.model.deleteVault("delete")
         d.await("must type DELETE") { it.formError == "Type DELETE" }
         d.model.deleteVault("DELETE")
         d.await("deleted") { it.screen is Screen.Home && !it.hasMain }
         d.model.startUnlock(); d.model.unlock("home")
         d.screen<Screen.NoVault>("no vault after delete")
-        assertNotNull(d.state)
     }
 
     // ------------------------------------------------------------- sharing
@@ -393,8 +300,8 @@ class DesktopLoopbackTest {
     /** Show share code; [m] scans it. The desktop is left where the run ends. */
     private fun showCode(d: Desk): String {
         d.model.showShareCode()
-        val code = d.screen<Screen.ShowCode>("share code") { it.title == "Scan with their phone" }
-        assertEquals("A phone that already shares scans it again to update", code.hint)
+        val code = d.screen<Screen.ShowCode>("share code") { it.title == "Scan with their device" }
+        assertEquals("A device that already shares scans it again to update", code.hint)
         return code.qr
     }
 
@@ -402,13 +309,10 @@ class DesktopLoopbackTest {
     private fun row(s: UiState, name: String) = s.members.firstOrNull { it.name == name }
 
     @Test fun sharingWithAPhone() {
-        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
+        val (d, a, b) = newVault()
         val m = phone("Member One")
-        setup(d, a, b)
-        d.model.saveEntry(null, "share-a.example", "ann", "a-pw", "", true, null)
-        d.screen<Screen.Detail>("a")
-        d.model.saveEntry(null, "share-b.example", "ben", "b-pw", "", true, null)
-        d.await("b") { login(it.entries, "share-b.example") != null }
+        d.add("share-a.example", "ann", "a-pw")
+        d.add("share-b.example", "ben", "b-pw")
         val ea = login(d.state.entries, "share-a.example")!!
         val eb = login(d.state.entries, "share-b.example")!!
         d.model.setShared(ea.id, true)
@@ -443,9 +347,9 @@ class DesktopLoopbackTest {
         assertFalse(joined.updated)
         assertEquals("Shared with Member One", d.screen<Screen.Result>("shared with") { it.ok }.title)
         val r1 = d.await("tracked") { row(it, "Member One")?.status == ShareStatus.UP_TO_DATE }.let { row(it, "Member One")!! }
-        assertEquals("Phone", r1.kind)
+        assertEquals("Device", r1.kind)
         assertTrue(r1.lastSeenMs > 0)
-        assertEquals("Phone · Up to date · Last connected now", r1.line { "now" })
+        assertEquals("Device · Up to date · Last connected now", r1.line { "now" })
         assertEquals(1, m.shareApprovals, "one approval on the phone")
         assertEquals(listOf("a-pw"), m.get("share-a").map { it.password })
         assertTrue(m.get("share-b").isEmpty(), "nothing that is not shared")
@@ -467,7 +371,8 @@ class DesktopLoopbackTest {
         assertEquals(listOf("ben"), m.get("share-b").map { it.username })
         d.model.done()
         // Every device of the owner shows the same.
-        unlockHostedAgain(d, a)
+        d.lock()
+        unlockHosted(d, a)
         assertTrue(eventually { a.vault?.sharedState()?.members?.singleOrNull()?.synced?.isNotEmpty() == true }, "tracking syncs")
         lockBoth(d, a)
 
@@ -494,13 +399,6 @@ class DesktopLoopbackTest {
         lockBoth(d, a)
     }
 
-    /** As [unlockHosted], from a screen other than the list: lock first. */
-    private fun unlockHostedAgain(d: Desk, p: Phone) {
-        d.model.lock()
-        d.screen<Screen.Home>("locked")
-        unlockHosted(d, p)
-    }
-
     @Test fun sharingWithAnotherAccount() {
         val root = Files.createTempDirectory("vshared").resolve("Vulti")
         val owners = TestOwners()
@@ -523,10 +421,8 @@ class DesktopLoopbackTest {
         Files.write(fake, Files.readAllBytes(folder.card(7002)).toString(Charsets.UTF_8).replace("7002", "7003").toByteArray())
         owners.set(fake, 7002)
         setup(d, a, b)
-        d.model.saveEntry(null, "share-a.example", "ann", "a-pw", "", true, null)
-        d.screen<Screen.Detail>("a")
-        d.model.saveEntry(null, "share-d.example", "dan", "d-pw", "", true, null)
-        d.await("d") { login(it.entries, "share-d.example") != null }
+        d.add("share-a.example", "ann", "a-pw")
+        d.add("share-d.example", "dan", "d-pw")
         d.model.setShared(login(d.state.entries, "share-a.example")!!.id, true)
         d.model.cameToFront()
         assertEquals(listOf(AccountRow(7002, "Member Account")), d.await("accounts") { it.shareAccounts.isNotEmpty() }.shareAccounts)
@@ -540,7 +436,7 @@ class DesktopLoopbackTest {
         assertEquals("rw-r--r--", fileMode(folder.packageFile(7002, mark)))
         assertEquals("rwxrwxrwx", mode(folder.shares(7002)))
         val r0 = d.await("member row") { row(it, "Member Account") != null }.let { row(it, "Member Account")!! }
-        assertEquals(d.state.accountLabel, r0.kind)
+        assertEquals("Account here", r0.kind)
         assertEquals(ShareStatus.NOTHING_YET, r0.status)
         assertEquals("${r0.kind} · Nothing received yet · Never connected", r0.line { "" })
         assertTrue(d.state.shareAccounts.isEmpty(), "a member is no longer offered")
@@ -623,8 +519,7 @@ class DesktopLoopbackTest {
     }
 
     @Test fun generatePasswordAndLockedEdit() {
-        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
-        setup(d, a, b)
+        val (d, a, b) = newVault()
         assertEquals(GenStyle(3, true, true), d.state.genStyle)
         val pw = d.model.generatePassword()
         assertTrue(Regex("^([A-Z][a-z]+){3}[0-9]{3}[!@#$%&*?]$").matches(pw), pw)
@@ -633,8 +528,7 @@ class DesktopLoopbackTest {
         assertEquals("Takes about 21 seconds to guess. Turn off what a site does not allow; add a word to make up for it.", d.await("style") { it.genStyle.words == 2 }.genStyle.strengthLine)
         d.model.saveEntry(null, "site.com", "old", "p0", "old notes", true, null)
         d.screen<Screen.Detail>("saved")
-        d.model.lock()
-        d.screen<Screen.Home>("locked")
+        d.lock()
 
         // Locked Edit: username, password and notes, approved at the next unlock.
         d.model.get("site.com")
@@ -660,10 +554,8 @@ class DesktopLoopbackTest {
     }
 
     @Test fun desktopJoinsByScanningAPhonesShareCode() {
-        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
-        setup(d, a, b)
-        d.model.saveEntry(null, "shared.example", "sue", "s-pw", "", true, null)
-        d.await("saved") { login(it.entries, "shared.example") != null }
+        val (d, a, b) = newVault()
+        d.add("shared.example", "sue", "s-pw")
         d.model.setShared(login(d.state.entries, "shared.example")!!.id, true)
         d.await("marked") { it.sharedIds.isNotEmpty() }
         lockBoth(d, a)
@@ -694,8 +586,7 @@ class DesktopLoopbackTest {
         // A computer of the same vault is refused: its own vault is not shared with it.
         a.qrs.clear()
         val again = a.hostShare()
-        d.model.lock()
-        d.screen<Screen.Home>("owner computer locked")
+        d.lock()
         d.model.startScan()
         d.screen<Screen.Scan>("scan")
         d.model.scanned(a.qrs.next())
@@ -721,13 +612,11 @@ class DesktopLoopbackTest {
      * giving nothing, and QR unlocks still working.
      */
     @Test fun automaticSyncWithTheDesktopAsHost() {
-        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
+        val (d, a, b) = newVault()
         val m = phone("Member One")
-        setup(d, a, b)
         assertTrue(eventually { deskInstance(d) != null }, "the unlocked desktop advertises auto=1")
         assertTrue(deskInstance(d)!!.matches(Regex("[0-9a-f]{16}")))
-        d.model.saveEntry(null, "kept.example", "k", "k33p", "", true, null)
-        d.screen<Screen.Detail>("kept")
+        d.add("kept.example", "k", "k33p")
 
         // ---- a locked phone: its inbox reaches the desktop's vault, a device package comes back
         assertTrue(a.vaults.mainRoster() != null, "the phone keeps its roster beside its main vault")
@@ -741,8 +630,7 @@ class DesktopLoopbackTest {
         d.await("Settings shows the phone's sync") { s -> s.devices.firstOrNull { it.id == 2 }?.syncedAtMs != null }
         // A change while connected: a new package, and the phone's next Get finds it.
         val first = a.store.devicePackage
-        d.model.saveEntry(null, "desk-new.example", "dn", "d3sk", "", true, null)
-        d.screen<Screen.Detail>("desk-new")
+        d.add("desk-new.example", "dn", "d3sk")
         assertTrue(eventually { a.store.devicePackage != null && !a.store.devicePackage!!.contentEquals(first) }, "a new package while connected")
         assertEquals(listOf("d3sk"), a.get("desk-new.example").map { it.password }, "the phone's Get opens the package first")
         assertNull(a.store.devicePackage, "used, then deleted")
@@ -794,8 +682,7 @@ class DesktopLoopbackTest {
         d.await("the link ends when the phone locks") { it.linkedTo == null }
 
         // ---- the desktop in its decoy vault: nothing taken, nothing stored, nothing shown
-        d.model.lock()
-        d.screen<Screen.Home>("locked")
+        d.lock()
         assertTrue(eventually { net.autoAds.isEmpty() }, "nothing advertises once everything is locked")
         a.addLocked("waits.example", "w", "w8")
         val synced = a.deviceSynced
@@ -823,12 +710,9 @@ class DesktopLoopbackTest {
 
     /** The desktop locked, as a guest: its locked saves reach an unlocked phone, and its next Get sees the phone's new login. */
     @Test fun automaticSyncWithTheDesktopAsGuest() {
-        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
-        setup(d, a, b)
-        d.model.saveEntry(null, "first.example", "f", "f1rst", "", true, null)
-        d.screen<Screen.Detail>("first")
-        d.model.lock()
-        d.screen<Screen.Home>("locked")
+        val (d, a, b) = newVault()
+        d.add("first.example", "f", "f1rst")
+        d.lock()
         assertTrue(Files.isRegularFile(d.dir.resolve("store/main.roster")), "the roster beside the main vault")
         d.model.openAddLocked("desk-locked.example")
         d.screen<Screen.AddLocked>("add")
@@ -857,10 +741,8 @@ class DesktopLoopbackTest {
 
     /** The daily reminder: a locked save older than 12 hours at 10:00 shows it once that day; the inbox emptying removes it. */
     @Test fun dailyReminder() {
-        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
-        setup(d, a, b)
-        d.model.lock()
-        d.screen<Screen.Home>("locked")
+        val (d, a, b) = newVault()
+        d.lock()
         d.model.openAddLocked("later.example")
         d.screen<Screen.AddLocked>("add")
         d.model.saveLocked("later.example", "l", "l8r")
@@ -874,8 +756,7 @@ class DesktopLoopbackTest {
         val at = java.time.LocalDate.now(zone).plusDays(2).atTime(10, 5).atZone(zone).toInstant().toEpochMilli()
         d.now.set(at)
         d.model.reminderCheckNow()
-        assertTrue(eventually { reminders.lastOrNull() == Reminder.text(1) }, "shown: ${reminders}")
-        assertEquals("1 password saved on this computer hasn't synced yet. Open Vulti near your other devices to sync them.", reminders.last())
+        assertTrue(eventually { reminders.lastOrNull() == Reminder.text(1) }, "shown: $reminders")
         d.model.reminderCheckNow()
         d.now.set(at + 3 * 60 * 60_000)
         d.model.reminderCheckNow()

@@ -186,7 +186,9 @@ impl VaultLog {
         for (id, sig) in &delta.retired {
             let sig = hex::decode(sig).map_err(|_| Error::Malformed)?;
             let sig = Signature::from_slice(&sig).map_err(|_| Error::Malformed)?;
-            verifier.verify(&retire_message(id), &sig).map_err(|_| Error::BadRetirement)?;
+            verifier
+                .verify(&retire_message(id), &sig)
+                .map_err(|_| Error::BadRetirement)?;
         }
         let blobs = delta
             .records
@@ -196,7 +198,9 @@ impl VaultLog {
 
         let mut applied = Applied::default();
         for (id, sig) in &delta.retired {
-            if self.retired.insert(id.clone(), sig.clone()).is_none() && self.records.remove(id).is_some() {
+            if self.retired.insert(id.clone(), sig.clone()).is_none()
+                && self.records.remove(id).is_some()
+            {
                 applied.records_retired += 1;
             }
         }
@@ -218,7 +222,8 @@ impl VaultLog {
     fn retire(&mut self, unlocked: &UnlockedVault, id: &str) {
         let sig: Signature = unlocked.retire.sign(&retire_message(id));
         self.records.remove(id);
-        self.retired.insert(id.to_owned(), hex::encode(sig.to_bytes()));
+        self.retired
+            .insert(id.to_owned(), hex::encode(sig.to_bytes()));
     }
 }
 
@@ -241,7 +246,9 @@ fn login_key(entry: &Entry) -> Option<(String, String)> {
     if entry.passkey.is_some() {
         return None;
     }
-    normalize_host(&entry.host).ok().map(|host| (host, entry.username.clone()))
+    normalize_host(&entry.host)
+        .ok()
+        .map(|host| (host, entry.username.clone()))
 }
 
 /// What a locked device may write: see [`UnlockedVault::scan`].
@@ -261,8 +268,13 @@ pub fn proposal_key(entry: &Entry) -> Option<(String, String)> {
     if entry.passkey.is_some() {
         return None;
     }
-    let username = entry.edit_of.clone().unwrap_or_else(|| entry.username.clone());
-    normalize_host(&entry.host).ok().map(|host| (host, username))
+    let username = entry
+        .edit_of
+        .clone()
+        .unwrap_or_else(|| entry.username.clone());
+    normalize_host(&entry.host)
+        .ok()
+        .map(|host| (host, username))
 }
 
 /// The entry id given to a locked save when it is accepted. Derived from the
@@ -270,8 +282,26 @@ pub fn proposal_key(entry: &Entry) -> Option<(String, String)> {
 /// the same entry, and so a locked device cannot choose an id that collides
 /// with an existing entry.
 fn accepted_id(record: &str) -> String {
-    let d = Sha256::new().chain_update(b"vulti/accepted/v1").chain_update(record.as_bytes()).finalize();
+    let d = Sha256::new()
+        .chain_update(b"vulti/accepted/v1")
+        .chain_update(record.as_bytes())
+        .finalize();
     hex::encode(&d[..16])
+}
+
+/// The entry a locked save becomes when it is accepted as a new login. A
+/// locked device cannot write history, and its login page is kept only when
+/// it is on the login's own site.
+fn accepted(record: &str, proposal: &Entry, now: u64) -> Entry {
+    Entry {
+        id: accepted_id(record),
+        created_at: now,
+        updated_at: now,
+        edit_of: None,
+        password_history: Vec::new(),
+        login_url: crate::login_page::of_proposal(proposal),
+        ..proposal.clone()
+    }
 }
 
 /// The id the entry will have if this locked save (a sealed proposal) is
@@ -293,17 +323,30 @@ struct Scan {
 
 impl UnlockedVault {
     fn scan(&self, log: &VaultLog) -> Scan {
-        let mut scan = Scan { winners: BTreeMap::new(), proposals: Vec::new(), drop: Vec::new(), invalid: 0 };
+        let mut scan = Scan {
+            winners: BTreeMap::new(),
+            proposals: Vec::new(),
+            drop: Vec::new(),
+            invalid: 0,
+        };
         for (record, blob) in &log.records {
-            let opened = hex::decode(blob).map_err(|_| Error::Malformed).and_then(|b| self.open_record(&b));
+            let opened = hex::decode(blob)
+                .map_err(|_| Error::Malformed)
+                .and_then(|b| self.open_record(&b));
             let v = match opened {
-                Ok((entry, true)) => Version { record: record.clone(), entry },
+                Ok((entry, true)) => Version {
+                    record: record.clone(),
+                    entry,
+                },
                 // A locked device may only propose a login, a file or a new
                 // passkey (with no password: it cannot carry a password
                 // change). Anything else it writes (a delete marker, an
                 // empty password with nothing else, a typed item) is dropped.
                 Ok((entry, false)) if proposable(&entry) => {
-                    scan.proposals.push(Version { record: record.clone(), entry });
+                    scan.proposals.push(Version {
+                        record: record.clone(),
+                        entry,
+                    });
                     continue;
                 }
                 _ => {
@@ -363,37 +406,40 @@ impl UnlockedVault {
         now: u64,
         rng: &mut impl CryptoRngCore,
     ) -> Result<Reconciled> {
-        let Scan { winners, proposals, mut drop, invalid } = self.scan(log);
-        let mut out = Reconciled { dropped: invalid, ..Default::default() };
-        let (dead, mut live): (Vec<Entry>, Vec<Entry>) =
-            winners.into_values().map(|v| v.entry).partition(|e| e.deleted);
+        let Scan {
+            winners,
+            proposals,
+            mut drop,
+            invalid,
+        } = self.scan(log);
+        let mut out = Reconciled {
+            dropped: invalid,
+            ..Default::default()
+        };
+        let (dead, mut live): (Vec<Entry>, Vec<Entry>) = winners
+            .into_values()
+            .map(|v| v.entry)
+            .partition(|e| e.deleted);
 
         // Group proposals by the login they are for. Proposals that are not
         // for a website can't match anything and each stand alone.
         let mut groups: BTreeMap<(String, String), Vec<Version>> = BTreeMap::new();
         for (i, p) in proposals.into_iter().enumerate() {
-            let key = proposal_key(&p.entry).unwrap_or_else(|| (format!("\u{0}{i}"), String::new()));
+            let key =
+                proposal_key(&p.entry).unwrap_or_else(|| (format!("\u{0}{i}"), String::new()));
             groups.entry(key).or_default().push(p);
         }
         for (key, mut group) in groups {
-            let matches: Vec<&Entry> =
-                live.iter().filter(|e| login_key(e).as_ref() == Some(&key)).collect();
+            let matches: Vec<&Entry> = live
+                .iter()
+                .filter(|e| login_key(e).as_ref() == Some(&key))
+                .collect();
             if matches.is_empty() {
                 // New login: accept the newest proposal, drop the rest.
                 group.sort_by(|a, b| a.rank().cmp(&b.rank()));
                 let chosen = group.last().expect("group is never empty");
                 // An edit whose login is gone is kept as a new login.
-                // A locked device cannot write history, and its login
-                // page is kept only when it is on the login's own site.
-                let entry = Entry {
-                    id: accepted_id(&chosen.record),
-                    created_at: now,
-                    updated_at: now,
-                    edit_of: None,
-                    password_history: Vec::new(),
-                    login_url: crate::login_page::of_proposal(&chosen.entry),
-                    ..chosen.entry.clone()
-                };
+                let entry = accepted(&chosen.record, &chosen.entry, now);
                 self.write(vault, log, &entry, rng)?;
                 out.accepted += 1;
                 drop.extend(group.into_iter().map(|v| v.record));
@@ -406,7 +452,8 @@ impl UnlockedVault {
                 // edit, username and notes).
                 let same = |e: &&Entry| {
                     e.password == p.entry.password
-                        && (p.entry.edit_of.is_none() || (e.username == p.entry.username && e.notes == p.entry.notes))
+                        && (p.entry.edit_of.is_none()
+                            || (e.username == p.entry.username && e.notes == p.entry.notes))
                 };
                 if matches.iter().any(same) {
                     drop.push(p.record);
@@ -429,9 +476,19 @@ impl UnlockedVault {
             log.retire(self, &id);
         }
         live.sort_by(|a, b| (&a.host, &a.username, &a.id).cmp(&(&b.host, &b.username, &b.id)));
-        out.pending.sort_by(|a, b| (&a.host, &a.username, a.saved_at, &a.record)
-            .cmp(&(&b.host, &b.username, b.saved_at, &b.record)));
-        let blobs: BTreeSet<String> = live.iter().filter_map(|e| e.file.as_ref()).map(|f| f.blob.clone()).collect();
+        out.pending.sort_by(|a, b| {
+            (&a.host, &a.username, a.saved_at, &a.record).cmp(&(
+                &b.host,
+                &b.username,
+                b.saved_at,
+                &b.record,
+            ))
+        });
+        let blobs: BTreeSet<String> = live
+            .iter()
+            .filter_map(|e| e.file.as_ref())
+            .map(|f| f.blob.clone())
+            .collect();
         out.gone_blobs = dead
             .iter()
             .filter_map(|e| e.file.as_ref())
@@ -457,20 +514,15 @@ impl UnlockedVault {
         rng: &mut impl CryptoRngCore,
     ) -> Result<()> {
         let scan = self.scan(log);
-        let proposal = scan.proposals.iter().find(|p| p.record == record).ok_or(Error::NoSuchRecord)?;
+        let proposal = scan
+            .proposals
+            .iter()
+            .find(|p| p.record == record)
+            .ok_or(Error::NoSuchRecord)?;
         match resolution {
             Resolution::Reject => {}
             Resolution::AddAsNew => {
-                let entry = Entry {
-                    id: accepted_id(record),
-                    created_at: now,
-                    updated_at: now,
-                    edit_of: None,
-                    password_history: Vec::new(),
-                    login_url: crate::login_page::of_proposal(&proposal.entry),
-                    ..proposal.entry.clone()
-                };
-                self.write(vault, log, &entry, rng)?;
+                self.write(vault, log, &accepted(record, &proposal.entry, now), rng)?;
             }
             Resolution::Update { entry_id } => {
                 let current = scan
@@ -485,8 +537,16 @@ impl UnlockedVault {
                 let edit = proposal.entry.edit_of.is_some();
                 let mut entry = Entry {
                     password: proposal.entry.password.clone(),
-                    username: if edit { proposal.entry.username.clone() } else { current.username.clone() },
-                    notes: if edit { proposal.entry.notes.clone() } else { current.notes.clone() },
+                    username: if edit {
+                        proposal.entry.username.clone()
+                    } else {
+                        current.username.clone()
+                    },
+                    notes: if edit {
+                        proposal.entry.notes.clone()
+                    } else {
+                        current.notes.clone()
+                    },
                     updated_at: now.max(current.updated_at + 1),
                     ..current.clone()
                 };

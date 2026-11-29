@@ -28,10 +28,6 @@ object Fs {
         if (posix) Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"))
     }
 
-    fun ownerOnly(file: Path) {
-        if (posix) Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"))
-    }
-
     /** A new empty file that only the owner can read, created that way (no window with wider rights). */
     fun createOwnerOnly(file: Path) {
         if (posix) Files.createFile(file, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))

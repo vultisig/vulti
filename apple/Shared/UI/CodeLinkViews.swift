@@ -11,7 +11,7 @@ struct AddCodeSheet: View {
     @State private var query = ""
 
     private var totp: Totp { draft.totp }
-    private var logins: [Entry] { model.contents.entries.filter { $0.file == nil && !$0.deleted } }
+    private var logins: [Entry] { model.contents.entries.filter { $0.file == nil && $0.item == nil && !$0.deleted } }
     private var suggested: [Entry] { logins.filter { CodeMatch.likely($0, totp) } }
     private var others: [Entry] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
@@ -90,8 +90,8 @@ enum CodeMatch {
     /// Letters and digits only, lowercased: "Westpac Bank" -> "westpacbank".
     static func squash(_ s: String) -> String { String(s.lowercased().filter { $0.isLetter || $0.isNumber }) }
 
-    /// The login looks like the code's: same site name as the issuer, or the
-    /// same account (with a site name that is at least related).
+    /// The login looks like the code's: same site name as the issuer or,
+    /// for a code with no issuer, the same account.
     static func likely(_ e: Entry, _ t: Totp) -> Bool {
         let issuer = squash(t.issuer)
         let name = squash(Sites.siteName(e.host) ?? e.host)

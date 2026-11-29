@@ -223,7 +223,7 @@ enum ShareTest {
         check(try MemberOps.check(other, sealed: old, current: ship, ownKey: ship.key, owner: nil) == nil,
               "a package for another member id is ignored")
         let m2 = Device("Member Two")
-        let forM1 = try await owner.session.sharePackage(for: m1Member, from: "Test Mac")
+        let forM1 = try await owner.session.sealShare(for: m1Member, from: "Test Mac").bytes
         let wrongOpen = (try? openSharePackage(key: m2.key.provider(AuthGrant(context: nil)), ownKey: try m2.key.publicKey(),
                                                sealed: forM1)) == nil
         check(wrongOpen, "a package sealed for one member does not open on another")
@@ -411,7 +411,7 @@ enum ShareTest {
         owners.set(big, memberUid)
         let link = inboxDir.appendingPathComponent("link.bin")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: inboxFiles[0])
-        let took = try await od.takeInFolder()
+        let took = try await od.session.takeInFolder()
         let oc = await od.session.contents
         let acctEntry = oc.entries.first { $0.host == "acct-new.example" }
         check(took == 1 && acctEntry != nil && ShareOps.state(oc).ids.contains(acctEntry!.id)

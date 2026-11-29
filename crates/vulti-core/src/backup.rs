@@ -53,13 +53,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// The first bytes of every backup.
-pub const MAGIC: &[u8; 8] = b"VULTIBAK";
+const MAGIC: &[u8; 8] = b"VULTIBAK";
 /// The format written by this version.
-pub const VERSION: u32 = 1;
+const VERSION: u32 = 1;
 /// Magic, version and header length.
 pub const PREAMBLE_LEN: usize = 16;
 /// Largest header a reader accepts. The header holds the vault log.
-pub const MAX_HEADER: usize = 256 * 1024 * 1024;
+const MAX_HEADER: usize = 256 * 1024 * 1024;
 const AAD: &[u8] = b"vulti/backup/v1";
 
 /// One blob in the file, in the order they follow the header.
@@ -190,20 +190,34 @@ impl UnlockedVault {
             return Err(Error::OtherVault);
         }
         let sealed = &head[PREAMBLE_LEN..];
-        let body = self.open_authored(sealed, &aad()).map_err(|_| Error::OtherVault)?;
+        let body = self
+            .open_authored(sealed, &aad())
+            .map_err(|_| Error::OtherVault)?;
         let header: Header = serde_json::from_str(&body).map_err(|_| Error::Malformed)?;
         // Sealed to this vault's entry key and tagged by its author key, so
         // it is this vault's; the material inside must say so too.
-        if header.vault.entry_public != vault.entry_public || header.vault.retire_public != vault.retire_public {
+        if header.vault.entry_public != vault.entry_public
+            || header.vault.retire_public != vault.retire_public
+        {
             return Err(Error::OtherVault);
         }
         check_blobs(&header.blobs)?;
-        Ok(Backup { created_at: header.created_at, log: header.log, with_files: header.with_files, blobs: header.blobs })
+        Ok(Backup {
+            created_at: header.created_at,
+            log: header.log,
+            with_files: header.with_files,
+            blobs: header.blobs,
+        })
     }
 
     /// Merge an opened backup into `log` through the sync path. Reconcile
     /// afterwards, as after any sync.
-    pub fn restore_backup(&self, vault: &VaultPublic, log: &mut VaultLog, backup: &Backup) -> Result<Applied> {
+    pub fn restore_backup(
+        &self,
+        vault: &VaultPublic,
+        log: &mut VaultLog,
+        backup: &Backup,
+    ) -> Result<Applied> {
         if !self.owns(vault) {
             return Err(Error::OtherVault);
         }

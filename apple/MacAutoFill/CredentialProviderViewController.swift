@@ -138,8 +138,9 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             case .saved(let pk):
                 do {
                     let answer = try PasskeyAnswer.registration(pk, clientDataHash: request.clientDataHash)
-                    self.extensionContext.completeRegistrationRequest(using: answer, completionHandler: nil)
-                    PasskeyList.add(pk)
+                    // Listed before the request completes: the system may end
+                    // the extension as soon as it does.
+                    PasskeyList.add(pk) { self.extensionContext.completeRegistrationRequest(using: answer, completionHandler: nil) }
                 } catch {
                     self.extensionContext.cancelRequest(withError: ASExtensionError(.failed))
                 }
@@ -273,13 +274,6 @@ private struct MacFillView: View {
             }
         }
     }
-}
-
-private enum PasskeySaveOutcome {
-    case saved(Passkey)
-    /// The site says the account already has one of this Mac's passkeys.
-    case exists
-    case cancelled
 }
 
 /// "Save a passkey for jo at example.com?": the locked Add flow for a new

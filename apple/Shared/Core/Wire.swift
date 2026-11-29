@@ -1,4 +1,4 @@
-// Framing and message helpers for docs/APP-PROTOCOL.md (protocol v2).
+// Framing and message helpers for docs/APP-PROTOCOL.md (protocol v3).
 //
 // Frame: 4-byte big-endian length, then that many bytes of UTF-8 JSON (one
 // object), at most 1 MiB. Binary values are standard padded base64.

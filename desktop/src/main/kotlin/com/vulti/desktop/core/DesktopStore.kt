@@ -230,5 +230,4 @@ class DesktopStore(val dir: Path) : DeviceStore {
     /** Tests: the slot files (count, times). */
     internal fun slotFiles(): List<Path> = synchronized(this) { files(slots) }
     internal val quickPath: Path get() = quickFile
-    internal val blobsPath: Path get() = blobsDir
 }

@@ -3,7 +3,7 @@
 The OS layer (`src/main/kotlin/com/vulti/desktop/platform/windows` and
 `.../linux`) was written on a Mac. Its pure parts (encodings, templates,
 manifests, SDDL, policy file) have unit tests that run anywhere
-(`gradle test`); **none of the native calls have run yet**. This is the
+(`./gradlew test`); **none of the native calls have run yet**. This is the
 checklist for running them on real hardware. Do every step in order and
 note any result that differs from the expected one.
 
@@ -15,7 +15,7 @@ fingerprints, never keys or secrets):
 
 ```text
 # from a build tree (any OS; JDK 17):
-gradle -q compileKotlin
+./gradlew -q compileKotlin
 java -cp "build/classes/kotlin/main;<runtime classpath>" com.vulti.desktop.platform.PlatformCheck [--shared] [--browser <relay path>] [--watch]
 # from an installed app:
 #   Windows: "<install dir>\runtime\bin\java.exe" -cp "<install dir>\app\*" com.vulti.desktop.platform.PlatformCheck
@@ -152,6 +152,14 @@ With a phone of the vault (or a member's phone) on the same Wi-Fi, the Vulti app
 3. Lock the PC, unlock the phone: a login saved while locked on the PC reaches the phone; Get on the PC finds the phone's new login (one Windows Hello prompt, the Get's own).
 4. Reminder: with a locked save on the PC waiting (PC locked, no phone around), set the clock to the next day at 09:59 (or wait), then 10:00: within a minute a notification "1 password saved on this computer hasn't synced yet. ..." appears (a tray icon's toast, attributed to Vulti or Java). Clicking it brings the window to the front. Unlocking with a phone removes the tray icon. Settings, "Remind me about unsynced passwords" off: nothing at 10:00. Quit Vulti before 10:00 and start it after: the reminder comes at start (once that day).
 
+### W11. Vault flows with a phone
+
+With an iPhone or Android phone on the same Wi-Fi.
+
+1. Two-device setup hosted on the PC (Unlock, a new name, "Create vault", Two devices): the phone scans, then the PC shows "Save your emergency key". Make a Picture key, Save image to a folder, then Check key with Choose image (and once by dropping the PNG on the window): "Emergency key checked". The phone unlocks with the PC afterwards.
+2. Setup hosted on the phone: Scan on the PC's locked home reads the phone's code with the camera (and once with "Open picture…" from a screenshot of it), asks "Add vault <name>?" with one Hello prompt, and ends on the locked home.
+3. Rename vault on the PC in a three-device vault: both other devices scan; the new name unlocks on all three.
+
 ---
 
 ## Linux: Ubuntu 24.04 (GNOME, Wayland) and Fedora 41 (GNOME) and Fedora KDE / Kubuntu (Plasma 6), x86_64; once on aarch64 (e.g. a Raspberry Pi 5 or an ARM VM, glibc >= 2.28)
@@ -261,6 +269,10 @@ On x86_64 with a built-in or USB (UVC) webcam, and once on aarch64 (a USB webcam
 2. `systemctl --user list-timers vulti-remind.timer` (after a new login following the install): next run at 10:00.
 3. As W10 step 4, the notification from GNOME Shell / Plasma (D-Bus), named Vulti with its icon; clicking it opens Vulti. Unlocking removes it.
 4. Vulti not running at 10:00: the timer starts `Vulti --remind`, the notification appears; clicking it starts Vulti; `pgrep -f -- --remind` shows it gone after the click or a dismiss. With Vulti running, `/opt/vulti/bin/Vulti --remind` shows no window and no second Vulti.
+
+### L11. Vault flows with a phone
+
+As W11, with polkit instead of Windows Hello.
 
 ---
 

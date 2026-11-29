@@ -1,0 +1,563 @@
+// Sharing with other people's phones, and automatic sync.
+import com.vulti.engine.*
+import uniffi.vulti_ffi.*
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+/** Owner [owner] hosts the share QR, [guest] scans it; [answer] is the owner's to "Share with <name>?" (null: not asked). */
+fun shareWith(owner: Device, guest: Device, answer: Boolean? = true): Triple<Outcome, Outcome, String?> {
+    owner.qrs.clear(); owner.asked.clear()
+    val h = owner.hostShare()
+    val qr = owner.qrs.next()
+    val g = guest.shareScan(qr)
+    var asked: String? = null
+    if (answer != null) {
+        asked = owner.asked.poll(10, TimeUnit.SECONDS)
+        owner.engine.answerShare(answer)
+    }
+    return Triple(h.next(), g.next(), asked ?: owner.asked.poll())
+}
+
+/** Sharing (APP-PROTOCOL.md "Sharing"): owners' phones and the test Mac as host, phones and a doc-written phone as members. */
+fun shareTest(net: LocalNet) {
+    val hub = net.hub("Share Mac")
+    val a = Device("Owner A", net)
+    val b = Device("Owner B", net)
+    check(setupVault(hub, a, b, "home") && unlockBoth(a, b, "home"), "share: an owner's vault on two phones, unlocked")
+    val bank = a.vault!!.add("bank.com", "alice", "b4nk", "the notes stay home")
+    val mail = a.vault!!.add("mail.example", "alice", "m41l", "")
+    val wiki = a.vault!!.add("wiki.example", "", "", "a note, no password")
+    val paper = a.vault!!.addFile("paper", "paper.txt", "text/plain", "never shared".toByteArray(), "")
+    check(eventually { b.entry(paper.id) != null && b.entry(wiki.id) != null }, "share: four entries on both phones")
+    check(a.vault!!.contents.shared == null && a.vault!!.sharedIds().isEmpty() && a.vault!!.sharedState().members.isEmpty(),
+        "share: a vault that never shared has no state: nothing shared, no members")
+
+    // ---- marking ----
+    check(a.vault!!.setShared(a.entry(bank.id)!!, true) && a.vault!!.sharedIds() == setOf(bank.id) &&
+        a.vault!!.contents.shared!!.createdAt > 0u, "share: Share marks a login; the state is created at the first change")
+    check(eventually { b.vault!!.sharedIds() == setOf(bank.id) } && a.entries().none { it.id == "vulti-shared" },
+        "share: the state syncs to the other phone, and is never an entry")
+    check(throws<ProtocolException> { a.vault!!.setShared(a.entry(paper.id)!!, true) } && a.vault!!.sharedIds() == setOf(bank.id),
+        "share: a file cannot be shared")
+    check(!a.vault!!.setShared(a.entry(bank.id)!!, true), "share: marking twice changes nothing")
+    // A Mac account member, as the Mac would add it (written from the document); any public key stands in for its device key.
+    val macMember = SharedMember(newEntryId(), "Guest account", "mac", WindowKey(1).publicKey, ByteArray(0), 502u, nowSeconds().toULong())
+    val st0 = a.vault!!.contents.shared!!
+    val forged = VaultLog().also { it.add(hub.unlocked.sealEntry(hub.vault, sharedEntry(st0.copy(members = st0.members + macMember, updatedAt = st0.updatedAt + 5u)))) }
+    a.vault!!.applyDelta(forged.deltaFor(VaultLog().summary()))
+    a.vault!!.add("carrier.example", "c", "1", "") // takes the record to the other phone
+    check(a.vault!!.sharedState().members.map { it.id } == listOf(macMember.id) && eventually { b.vault!!.sharedState().members.size == 1 },
+        "share: a Mac account member made on the Mac is in the state on both phones")
+
+    // ---- a phone joins by QR after Share ----
+    // The app's window (14 s): a scan's one approval must last while the owner takes in hundreds of saves.
+    val m = Device("Pixel M", net, windowMs = 14_000)
+    val slotsM = m.store.slotCount
+    a.qrs.clear(); a.asked.clear()
+    val hq = a.hostShare()
+    val shareQr = a.qrs.next()
+    check(throws<VultiException> { splitQr(shareQr) } && readScan(shareQr).let { it.purpose == SessionPurpose.SHARE && it.vaultName.isEmpty() && it.qr == shareQr },
+        "share: the QR is exactly the offer, with no vault name; readOffer of the whole text gives purpose share")
+    val gq = m.shareScan(shareQr)
+    check(a.asked.next() == "Pixel M", "share: a new phone: the owner is asked \"Share with Pixel M?\"")
+    a.engine.answerShare(true)
+    val ho = hq.next(); val go = gq.next()
+    check(ho is Outcome.SharedWith && ho.name == "Pixel M" && go is Outcome.SharedBy && go.from == "Owner A" && !go.updated,
+        "share: after Share the owner shows Shared with Pixel M, the phone Shared by Owner A ($ho / $go)")
+    check(m.approvals == 1 && m.finding == "device", "share: the phone asked once, right after the scan; opening and the quick store ran under it")
+    val ms = m.vaults.membership()
+    check(ms != null && m.vaults.isMember() && m.vaults.sharedVault()!!.contentEquals(hub.vault.toBytes()) && !m.vaults.hasMain() && ms.key.contentEquals(m.key.publicKey) &&
+        ms.mark == vaultMark(hub.vault.toBytes()) && ms.from == "Owner A" && ms.roster.keys == setOf(1, 2, 3) &&
+        ms.roster.getValue(2).contentEquals(a.identity.publicKey()) && ms.roster.getValue(1).contentEquals(hub.identity.publicKey()) &&
+        m.store.slotCount == slotsM, "share: the membership is stored beside the main vault's files (published vault, roster, mark), never in a slot")
+    val mj = Json.parseObject(String(m.store.membership!!))
+    check(mj.keys == setOf("v", "member", "from", "seq", "key", "roster", "mark") && mj["v"] == 1L && (mj["mark"] as String).length == 16,
+        "share: the membership file has the document's fields (no owner on a phone)")
+    val phoneMember = a.vault!!.sharedState().members.firstOrNull { it.kind == "phone" }
+    check(phoneMember != null && phoneMember.name == "Pixel M" && phoneMember.identity.contentEquals(m.identity.publicKey()) &&
+        phoneMember.key.contentEquals(m.key.publicKey) && phoneMember.uid == 0u && phoneMember.id == ms!!.member && phoneMember.id.length == 32 &&
+        a.vault!!.sharedState().members.any { it.id == macMember.id }, "share: the new member is in the state: name, phone, its device key and identity; the Mac account stays")
+    check(eventually { b.vault!!.sharedState().members.size == 2 }, "share: and on the other phone")
+    check(phoneMember!!.lastSeen > 0u && phoneMember.synced == sharedDigest(a.vault!!.sharedState(), a.entries()) &&
+        phoneMember.sent.isEmpty() && phoneMember.sentSeq == 0uL,
+        "share: on share_done the host sets lastSeen and synced (the digest the package was built from)")
+    check(eventually { b.vault!!.sharedState().members.firstOrNull { it.id == phoneMember.id }?.synced == phoneMember.synced },
+        "share: and the tracking syncs to the other phone")
+
+    // ---- what a member can Get ----
+    m.biometrics()
+    check(m.quick.find("bank").map { it.password } == listOf("b4nk"), "share: the member's Get finds the shared login")
+    m.biometrics()
+    check(m.quick.lookup("mail.example").isEmpty(), "share: and not one that is not shared")
+    m.biometrics()
+    check(m.quick.find("paper").isEmpty() && run { m.biometrics(); m.quick.find("wiki").isEmpty() }, "share: never a file, nor a login without a password")
+    check(throws<NotApprovedException> { m.quick.lookup("bank.com") }, "share: each Get needs its own approval, as on any device")
+
+    // ---- Share all, and an update only on the next scan ----
+    check(a.vault!!.currentSharedDigest() == phoneMember.synced && eventually { b.vault!!.currentSharedDigest() == phoneMember.synced },
+        "share: the digest the list compares with is the member's synced on both owner phones: Up to date")
+    check(a.vault!!.setShareAll(true) && a.vault!!.sharedIds() == setOf(bank.id, mail.id, a.entries().first { it.host == "carrier.example" }.id),
+        "share: Share all logins shares every login with a password (no file, no note-only)")
+    check(a.vault!!.currentSharedDigest() != phoneMember.synced, "share: once more is shared, that member has an update waiting")
+    m.biometrics()
+    check(m.quick.lookup("mail.example").isEmpty(), "share: the member has nothing new before it scans again")
+    val (hu, gu, askedU) = shareWith(b, m, answer = null) // from the other owner phone: the member is known there too
+    check(hu is Outcome.SharedWith && gu is Outcome.SharedBy && gu.updated && askedU == null && m.approvals == 7,
+        "share: a phone that already shares gets its update with no question, from either owner phone ($hu / $gu)")
+    m.biometrics()
+    check(m.quick.lookup("mail.example").map { it.password } == listOf("m41l") && run { m.biometrics(); m.quick.find("bank").size == 1 },
+        "share: after the scan the member gets every login")
+    check(a.vault!!.setShareAll(false) && eventually { b.vault!!.sharedIds() == setOf(bank.id) }, "share: Share all off: back to what is marked")
+
+    // ---- a member's Add reaches the owner on the next scan ----
+    m.biometrics()
+    val shop = m.quick.saveLocked("shop.example", "mo", "sh0p")
+    m.biometrics()
+    m.quick.saveLocked("bank.com", "alice", "changed-by-member")
+    m.biometrics()
+    check(m.store.inboxCount == 2 && m.quick.lookup("shop.example").map { it.password } == listOf("sh0p"),
+        "share: a member's Add is a locked save: in its inbox, and Get finds it there at once")
+    val (ha, ga, _) = shareWith(a, m, answer = null)
+    check(ha is Outcome.SharedWith && ga is Outcome.SharedBy && m.store.inboxCount == 0, "share: the next scan delivers the saves; the inbox is empty ($ha / $ga)")
+    val shopEntry = a.entries().firstOrNull { it.host == "shop.example" }
+    check(shopEntry != null && shopEntry.password == "sh0p" && shopEntry.id in a.vault!!.sharedIds(),
+        "share: the new login became an entry and is shared at once")
+    check(a.vault!!.contents.pending.any { it.host == "bank.com" && it.password == "changed-by-member" } && a.entry(bank.id)!!.password == "b4nk",
+        "share: a change to an existing login is a pending save; the login is unchanged")
+    m.biometrics()
+    check(m.quick.lookup("shop.example").map { it.password } == listOf("sh0p") && run { m.biometrics(); m.quick.lookup("bank.com").map { it.password } == listOf("b4nk") },
+        "share: the member's quick store is rebuilt from the package: its Add is there, its change is not")
+    check(eventually { b.entry(shopEntry!!.id) != null && shopEntry.id in b.vault!!.sharedIds() }, "share: the other owner phone has the login, shared")
+
+    // ---- a package sealed for one member does not open on another ----
+    val other = Device("Pixel Q", net)
+    val sealedForM = a.vault!!.sharePackage(phoneMember!!, "Owner A")
+    other.key.authenticate(); m.key.authenticate()
+    check(throws<VultiException> { openSharePackage(other.key, other.key.publicKey, sealedForM) } &&
+        throws<VultiException> { openSharePackage(other.key, m.key.publicKey, sealedForM) } &&
+        openSharePackage(m.key, m.key.publicKey, sealedForM).member == phoneMember.id,
+        "share: a package sealed for one member does not open with another device's key")
+
+    // ---- Don't, and a phone with its own vault ----
+    val (hd, gd, askedD) = shareWith(a, other, answer = false)
+    check(askedD == "Pixel Q" && hd == Outcome.Denied && gd == Outcome.NotShared && !other.vaults.isMember() && !other.vaults.hasMain(),
+        "share: after Don't the phone is refused (share_denied: Not shared) and keeps nothing ($hd / $gd)")
+    check(a.vault!!.sharedState().members.none { it.name == "Pixel Q" }, "share: and is not a member")
+    a.qrs.clear()
+    val hv = a.hostShare()
+    val qrV = a.qrs.next()
+    check(b.store.main != null && b.shareScan(qrV).next() == Outcome.NotShared && hv.next() == Outcome.Failed("own vault") &&
+        !b.vaults.isMember(), "share: one of the vault's own phones is refused, nothing asked")
+    a.qrs.clear()
+    val hc = a.hostShare()
+    a.qrs.next()
+    a.engine.cancel()
+    check(hc.next() == Outcome.Cancelled, "share: Cancel on the owner's QR stops it")
+
+    // ---- pinning: a member only reaches its own owner ----
+    val stranger = net.hub("Stranger Mac")
+    check(m.shareScan(stranger.shareOffer()).next() == Outcome.Failed("unknown device") && stranger.opened.isEmpty() && m.vaults.isMember(),
+        "share: a member cannot reach a different owner: the QR is refused before connecting")
+
+    // ---- the test Mac as host; an older package is ignored ----
+    a.lock(); b.lock()
+    var link = unlockWithHub(hub, a, "home")
+    check(eventually { hub.sharedState()?.members?.size == 2 && hub.entries().any { it.id == shopEntry!!.id } }, "share: the Mac catches up with the state and the member's login")
+    a.lock()
+    check(eventually { link.ended == "bye" || link.ended == "closed" }, "share: the phone locks; the Mac's link has stopped reading (${link.ended})")
+    val heldQuick = m.store.sharedQuick
+    val seqBefore = m.vaults.membership()!!.seq
+    hub.changeShared { it.copy(ids = it.ids + mail.id) }
+    val outOld = m.shareScan(hub.shareOffer())
+    val older = hub.serveShare(hub.opened.next(), seq = seqBefore - 100)
+    val oOld = outOld.next()
+    check(older == "shared" && oOld is Outcome.SharedBy && m.store.sharedQuick === heldQuick && m.vaults.membership()!!.seq == seqBefore,
+        "share: a package not newer than the one the member has is ignored ($oOld)")
+    m.biometrics()
+    check(m.quick.lookup("mail.example").isEmpty(), "share: so the member still has the older logins")
+    m.biometrics()
+    m.quick.saveLocked("macsave.example", "z", "1")
+    val outNew = m.shareScan(hub.shareOffer())
+    val newer = hub.serveShare(hub.opened.next(), seq = seqBefore + 100)
+    val oNew = outNew.next()
+    check(newer == "shared" && oNew is Outcome.SharedBy && oNew.updated && oNew.from == hub.name && m.vaults.membership()!!.seq == seqBefore + 100,
+        "share: a newer package from the Mac (written from the document) is taken ($oNew)")
+    m.biometrics()
+    check(m.quick.lookup("mail.example").map { it.password } == listOf("m41l") && hub.lastSaves.size == 1 &&
+        hub.entries().any { it.host == "macsave.example" } && m.store.inboxCount == 0,
+        "share: the member's save reached the Mac too, and the Mac's change reached the member")
+
+    // ---- more than 256 saves; an oversize save ----
+    val main = m.store.shared!!
+    val mark = Vaults.inboxMark(main)
+    repeat(300) { i -> m.store.addInbox(mark + memberSave(main, "bulk$i.example", "u", "p$i")) }
+    m.store.addInbox(mark + ByteArray(70_000))
+    val outBulk = m.shareScan(hub.shareOffer())
+    hub.serveShare(hub.opened.next(), seq = seqBefore + 200)
+    check(outBulk.next() is Outcome.SharedBy && hub.lastSaves.size == 256 && hub.lastSaves.all { it.size <= 65_536 } && m.store.inboxCount == 44,
+        "share: a member sends at most 256 saves at a time and never an oversize one; the rest wait (${hub.lastSaves.size} sent, ${m.store.inboxCount} left)")
+    val outRest = m.shareScan(hub.shareOffer())
+    hub.serveShare(hub.opened.next(), seq = seqBefore + 300)
+    check(outRest.next() is Outcome.SharedBy && hub.lastSaves.size == 44 && m.store.inboxCount == 0 &&
+        hub.entries().count { it.host.startsWith("bulk") } == 300, "share: the next scan delivers the rest")
+
+    // A phone owner takes in only the first 256 of a member's saves, each at most 65536 bytes (a doc-written member).
+    link = unlockWithHub(hub, a, "home")
+    check(eventually { a.entries().count { it.host.startsWith("bulk") } == 300 }, "share: the owner phone has the Mac's logins")
+    check(eventually { a.link?.linked == true }, "share: the owner phone is linked to the Mac (phone: ${a.link?.endReason}, Mac: ${link.ended})")
+    a.link!!.bye() // stays unlocked, not linked
+    // "closed" too: the Mac's pings can still be unread when the phone closes, and a reset may beat the bye.
+    check(eventually { link.ended == "bye" || link.ended == "closed" } && a.vault != null && a.link?.linked != true,
+        "share: the phone leaves the link and stays unlocked (${link.ended})")
+    val doc = DocMember("Doc Phone")
+    a.qrs.clear(); a.asked.clear()
+    var hDoc = a.hostShare()
+    var qrDoc = a.qrs.next()
+    val first = thread { a.asked.next(); a.engine.answerShare(true) }
+    check(doc.scan(net.advertised.getValue("Owner A"), qrDoc) == "share_package" && doc.member.isNotEmpty() &&
+        doc.logins.map { it.id }.toSet() == a.vault!!.sharedIds() && doc.logins.all { it.notes.isEmpty() && it.file == null } &&
+        hDoc.next() is Outcome.SharedWith, "share: a phone host answers a member phone written from the document; logins carry no notes")
+    first.join()
+    val docSaves = listOf(ByteArray(70_000) { 1 }) + (0 until 299).map { memberSave(doc.vault!!, "doc$it.example", "d", "p$it") }
+    a.qrs.clear(); a.asked.clear()
+    hDoc = a.hostShare()
+    qrDoc = a.qrs.next()
+    val docSeq = doc.seq
+    check(doc.scan(net.advertised.getValue("Owner A"), qrDoc, docSaves) == "share_package" && hDoc.next() is Outcome.SharedWith && a.asked.isEmpty(),
+        "share: a known member is answered with no question")
+    val docEntries = a.entries().filter { it.host.startsWith("doc") }.map { it.host }.toSet()
+    check(docEntries == (0 until 255).map { "doc$it.example" }.toSet() && doc.seq > docSeq &&
+        (0 until 255).all { i -> a.entries().first { it.host == "doc$i.example" }.id in a.vault!!.sharedIds() },
+        "share: of more than 256 saves only the first 256 are taken; the oversize one is skipped (${docEntries.size} entries)")
+    check(doc.logins.any { it.host == "doc0.example" } && doc.logins.none { it.host == "doc255.example" },
+        "share: the package is made after the take-in, so the member's new logins are in it")
+
+    // ---- removed ----
+    check(a.vault!!.removeMember(phoneMember.id) && a.vault!!.sharedState().members.none { it.id == phoneMember.id }, "share: Remove takes the phone out of the state")
+    val (hr, gr, _) = shareWith(a, m, answer = null)
+    check(hr == Outcome.Failed("not a member") && gr == Outcome.NoLongerShared, "share: a removed phone gets share_removed ($hr / $gr)")
+    check(!m.vaults.isMember() && m.store.shared == null && m.store.sharedQuick == null && m.store.pkg == null &&
+        m.store.inboxCount == 0 && m.store.membership == null,
+        "share: and leaves: no membership, published vault, quick store or inbox")
+    m.biometrics()
+    check(m.quick.lookup("bank.com").isEmpty(), "share: Get finds nothing after leaving")
+    check(a.vault!!.sharedState().members.any { it.id == macMember.id && it.kind == "mac" && it.uid == 502u && it.key.contentEquals(macMember.key) && it.identity.isEmpty() },
+        "share: the Mac account member survived every edit made on the phone (marks, share all, add, take-in, remove)")
+    a.lock()
+
+    // ---- the decoy vault shares on its own state ----
+    check(unlockBoth(a, b, "home") && eventually { a.vault!!.ready && b.vault!!.ready }, "share: the real vault again")
+    a.vault!!.setInDecoy(a.entry(mail.id)!!, true)
+    val realState = a.vault!!.sharedState()
+    a.lock(); b.lock()
+    check(unlockBoth(a, b, "not home") && a.vault!!.isDecoy && eventually { a.vault!!.ready && a.entries().map { it.id } == listOf(mail.id) },
+        "share: the decoy vault, showing the one login chosen for it")
+    check(a.vault!!.contents.shared == null && a.vault!!.sharedIds().isEmpty(), "share: the decoy has no sharing of the real vault's")
+    check(a.vault!!.setShared(a.entry(mail.id)!!, true) && eventually { b.vault!!.sharedIds() == setOf(mail.id) }, "share: Share works inside the decoy, on its own state")
+    val n = Device("Pixel N", net)
+    val (hn, gn, askedN) = shareWith(a, n)
+    val decoyOf2 = a.vault!!.vaultBytes
+    check(askedN == "Pixel N" && hn is Outcome.SharedWith && gn is Outcome.SharedBy && n.vaults.sharedVault()!!.contentEquals(decoyOf2), "share: a phone joins the decoy's sharing ($hn / $gn)")
+    n.biometrics()
+    check(n.quick.lookup("mail.example").map { it.password } == listOf("m41l") && run { n.biometrics(); n.quick.lookup("bank.com").isEmpty() },
+        "share: and gets what the decoy shares")
+    check(a.vault!!.sharedState().members.map { it.name } == listOf("Pixel N"), "share: the decoy's members are its own")
+    a.lock(); b.lock()
+    check(unlockBoth(a, b, "home") && eventually { a.vault!!.ready } && !a.vault!!.isDecoy, "share: the real vault once more")
+    val after = a.vault!!.sharedState()
+    check(after.ids == realState.ids && after.all == realState.all && after.members.map { it.id } == realState.members.map { it.id } &&
+        after.updatedAt == realState.updatedAt, "share: the decoy's sharing never touched the real vault's")
+
+    // ---- the owner answers after the approval window; a lapsed approval is asked again ----
+    val w = Device("Pixel W", net, windowMs = 2_000)
+    w.staleApprovals = 1
+    a.qrs.clear(); a.asked.clear()
+    val hw = a.hostShare()
+    val gw = w.shareScan(a.qrs.next())
+    val askedW = a.asked.poll(10, TimeUnit.SECONDS)
+    Thread.sleep(3_000) // longer than the guest key's 2 s window
+    a.engine.answerShare(true)
+    val hwo = hw.next(); val gwo = gw.next()
+    check(askedW == "Pixel W" && hwo is Outcome.SharedWith && gwo is Outcome.SharedBy && w.vaults.isMember() && w.shareAsks == 2,
+        "share: the owner answering after the guest's approval window still shares; a lapsed approval is asked again ($hwo / $gwo, asked ${w.shareAsks})")
+    val wHost = a.vault!!.sharedIds().mapNotNull { a.entry(it) }.first { it.password.isNotEmpty() }
+    w.biometrics()
+    check(w.quick.lookup(wHost.host).any { it.password == wHost.password }, "share: and its quick store was built (${wHost.host})")
+
+    // ---- a real member, for the vault-mark checks below ----
+    val r = Device("Pixel R", net)
+    val (hR0, gR0, askedR) = shareWith(a, r)
+    check(askedR == "Pixel R" && hR0 is Outcome.SharedWith && gR0 is Outcome.SharedBy && r.vaults.sharedVault()!!.contentEquals(a.vault!!.vaultBytes) &&
+        r.vaults.membership()!!.mark == docMark(a.vault!!.vaultBytes), "share: a phone joins the real vault's sharing; its membership holds the vault mark ($hR0 / $gR0)")
+    a.lock(); b.lock()
+    check(unlockBoth(a, b, "still not home") && eventually { a.vault!!.ready && a.vault!!.sharedState().members.map { it.name } == listOf("Pixel N") },
+        "share: after a real unlock the decoy keeps its own sharing")
+
+    // ---- the vault mark: an owner in its decoy vault never removes a real member ----
+    val rMember = r.vaults.membership()!!
+    val rMain = r.store.shared!!
+    r.store.addInbox(Vaults.inboxMark(rMain) + memberSave(rMain, "rsave.example", "r", "pr"))
+    val rQuick = r.store.sharedQuick!!.copyOf()
+    val rAsks = r.shareAsks
+    val (hx, gx, askedX) = shareWith(a, r, answer = null)
+    check(hx == Outcome.Failed("not a member") && gx == Outcome.NotShared && askedX == null && r.shareAsks == rAsks,
+        "share: a real member scanning the owner in its decoy vault is denied, with no question on either side ($hx / $gx)")
+    check(r.vaults.membership()!!.let { it.member == rMember.member && it.seq == rMember.seq && it.mark == rMember.mark } &&
+        r.store.shared!!.contentEquals(rMain) && r.store.sharedQuick!!.contentEquals(rQuick) && r.store.inboxCount == 1 &&
+        a.vault!!.sharedState().members.map { it.name } == listOf("Pixel N") && a.entries().none { it.host == "rsave.example" },
+        "share: it keeps its membership, quick store and inbox; the decoy took nothing in")
+    a.lock(); b.lock()
+    check(unlockBoth(a, b, "home") && eventually { a.vault!!.ready } && !a.vault!!.isDecoy, "share: the real vault again, for the update")
+    val (hU2, gU2, askedU2) = shareWith(a, r, answer = null)
+    check(hU2 is Outcome.SharedWith && gU2 is Outcome.SharedBy && gU2.updated && askedU2 == null && r.store.inboxCount == 0 &&
+        r.vaults.membership()!!.seq > rMember.seq && eventually { a.entries().any { it.host == "rsave.example" } },
+        "share: the same member then updates normally from the real vault; its save is taken in ($hU2 / $gU2)")
+    val (hn2, gn2, askedN2) = shareWith(a, n, answer = null)
+    check(hn2 == Outcome.Failed("not a member") && gn2 == Outcome.NotShared && askedN2 == null && n.vaults.isMember() && n.vaults.sharedVault()!!.contentEquals(decoyOf2),
+        "share: a member of the decoy's sharing is denied by the real vault and keeps its membership ($hn2 / $gn2)")
+
+    // ---- shared logins beside a vault of the phone's own ----
+    val o = Device("Pixel O", net)
+    o.store.main = decoyOf2 // a vault of its own, not the one shared
+    o.biometrics()
+    o.quick.saveLocked("mine.example", "me", "mine-pw")
+    val (ho2, go2, askedO) = shareWith(a, o, answer = true)
+    check(askedO == "Pixel O" && ho2 is Outcome.SharedWith && go2 is Outcome.SharedBy && o.vaults.isMember() &&
+        o.vaults.mainVault()!!.contentEquals(decoyOf2) && o.vaults.sharedVault()!!.contentEquals(a.vault!!.vaultBytes),
+        "share: a phone with a vault of its own joins; its own stays the main vault ($ho2 / $go2)")
+    val sharedHost = a.entries().first { it.id in a.vault!!.sharedIds() && it.password.isNotEmpty() }.host
+    o.biometrics()
+    val oShared = o.quick.lookup(sharedHost)
+    o.biometrics()
+    val oMine = o.quick.lookup("mine.example")
+    check(oShared.isNotEmpty() && oMine.map { it.password } == listOf("mine-pw"), "share: Get finds its own logins and the shared ones")
+    val inboxBefore = o.store.inboxCount
+    o.biometrics()
+    o.quick.saveLocked("mine2.example", "me", "m2")
+    check(o.store.inboxCount == inboxBefore + 1 && o.vaults.sharedSaves().isEmpty(), "share: Add goes to its own vault, not to the owner")
+    // Get says which results are shared; Add can choose the shared logins; an Edit of a shared login goes to the owner.
+    o.biometrics()
+    val oFound = o.quick.find(sharedHost)
+    o.biometrics()
+    check(oFound.isNotEmpty() && oFound.all { it.shared } && o.quick.find("mine.example").none { it.shared },
+        "share: Get marks the results that are shared")
+    val sharedLogin = a.entries().first { it.host == sharedHost && it.id in a.vault!!.sharedIds() }
+    val unshared = a.entries().first { it.id !in a.vault!!.sharedIds() && it.password.isNotEmpty() && it.file == null && siteKey(it.host) != null }
+    o.biometrics()
+    o.quick.saveLocked("toowner.example", "me", "t1", toShared = true)
+    o.biometrics()
+    o.quick.saveLocked(sharedHost, sharedLogin.username, "edited-by-o", editOf = sharedLogin.username, toShared = true)
+    o.biometrics()
+    // Not shared with it, so it can't see it; a save naming it anyway is dropped by the owner.
+    o.quick.saveLocked(unshared.host, unshared.username, "sneaky", editOf = unshared.username, toShared = true)
+    check(o.vaults.sharedSaves().size == 3 && o.store.inboxCount == inboxBefore + 4, "share: Save to shared and a shared Edit go to the owner, not its own vault")
+    val pendingBefore = a.vault!!.contents.pending.size
+    val (hO3, gO3, _) = shareWith(a, o, answer = null)
+    check(hO3 is Outcome.SharedWith && gO3 is Outcome.SharedBy && o.vaults.sharedSaves().isEmpty() &&
+        eventually { a.entries().any { it.host == "toowner.example" && it.id in a.vault!!.sharedIds() } },
+        "share: the owner takes in the member's new login, shared at once ($hO3 / $gO3)")
+    val pend = a.vault!!.contents.pending
+    check(pend.size == pendingBefore + 1 && pend.any { it.host == sharedHost && it.password == "edited-by-o" && it.editOf == sharedLogin.username } &&
+        pend.none { it.password == "sneaky" } && a.entries().first { it.id == unshared.id }.password == unshared.password,
+        "share: the member's Edit of a shared login is a pending save; one naming a login not shared is dropped")
+    a.vault!!.contents.pending.filter { it.password == "edited-by-o" }.forEach { a.vault!!.resolve(it, SaveResolution.Reject) }
+    o.biometrics()
+    val oSites = o.quick.sharedSites()
+    check(oSites != null && sharedHost in oSites && "mine.example" !in oSites, "share: the unlocked vault lists the shared sites only (${oSites?.size} sites)")
+    o.vaults.leave()
+    o.biometrics()
+    check(o.quick.lookup(sharedHost).isEmpty() && o.vaults.hasMain() && o.store.inboxCount == inboxBefore + 1,
+        "share: Leave removes the shared logins and keeps its own vault and saves")
+    // An earlier version kept a member's files in place of the main vault's.
+    val e = Device("Pixel E", net)
+    e.store.main = n.store.shared; e.store.quick = n.store.sharedQuick; e.store.membership = n.store.membership
+    e.vaults.moveMembershipAside()
+    check(e.store.main == null && e.store.quick == null && e.store.shared!!.contentEquals(n.store.shared!!) &&
+        e.store.sharedQuick != null && e.vaults.isMember() && !e.vaults.hasMain(), "share: an earlier member's files move beside the main vault")
+    a.lock(); b.lock()
+}
+
+// ------------------------------------------------------------ automatic sync
+
+/**
+ * Automatic sync (APP-PROTOCOL.md "Automatic sync"). Discovery is the
+ * engine's own SyncAdvertiser / SyncBrowser, fed by [LocalNet] over loopback
+ * instead of DNS-SD; every connection, offer, handshake and message is real.
+ */
+fun autoSyncTest(net: LocalNet) {
+    val hub = net.hub("Auto Mac")
+    val a = Device("Auto A", net)
+    val b = Device("Auto B", net)
+    val c = Device("Auto C", net)
+    val setUp = setupVault(hub, a, b, "auto")
+    // The phones replace the Mac: three engine devices, C is device 1.
+    val (hH, hS, hN) = phoneAddDevice(a, b, c, "auto")
+    check(setUp && hH == Outcome.AddedDevice(1) && hS == Outcome.Added && hN == Outcome.AddedHere(1),
+        "auto: a vault on three phones, C as device 1 ($hH / $hS / $hN)")
+    val rosters = listOf(a, b, c).map { it.vaults.mainRoster() }
+    check(rosters.all { r -> r != null && r.roster.keys == setOf(1, 2, 3) && r.roster.getValue(1).contentEquals(c.identity.publicKey()) &&
+        r.roster.getValue(2).contentEquals(a.identity.publicKey()) && r.roster.getValue(3).contentEquals(b.identity.publicKey()) } &&
+        Json.parseObject(String(a.store.mainRoster!!)).keys == setOf("v", "roster", "seq"),
+        "auto: each phone keeps its main vault's roster (public keys) beside the main vault, written when the vault is saved")
+
+    // ---- a third locked phone: its inbox reaches the vault, a device package comes back ----
+    c.biometrics()
+    c.quick.saveLocked("locked.example", "c", "l0cked")
+    check(unlockBoth(a, b, "auto") && eventually { a.vault!!.ready && b.vault!!.ready }, "auto: A and B unlock with each other")
+    val kept = a.vault!!.add("kept.example", "k", "k33p", "")
+    waitFor("the QR link syncs") { b.entry(kept.id) != null }
+    listOf(a, b, c).forEach { it.auto.start() }
+    check(eventually { a.auto.instance != null && b.auto.instance != null && c.auto.instance == null } &&
+        a.auto.instance!!.matches(Regex("[0-9a-f]{16}")) && net.autoAds.size == 2,
+        "auto: the two unlocked phones advertise auto=1 under a random 16-hex name; the locked one does not")
+    check(eventually { c.store.devicePackage != null && c.store.inboxCount == 0 && c.deviceSynced > 0 },
+        "auto: the locked phone got a device package and its inbox items were taken (${c.deviceSynced} syncs)")
+    check(eventually { a.entries().any { it.host == "locked.example" && it.password == "l0cked" } && b.entries().any { it.host == "locked.example" } },
+        "auto: its locked save joined the vault on both unlocked phones")
+    check(a.liveAutoLinks().isEmpty() && b.liveAutoLinks().isEmpty(), "auto: the QR link between A and B stays the only link between them")
+    check(eventually { a.vault!!.contents.devices.any { it.id.toInt() == 1 && it.syncedAt > 0u } },
+        "auto: the host recorded device 1's sync (Settings' device sync times)")
+    val added = a.vault!!.add("added.example", "n", "n3w", "")
+    val before = c.store.devicePackage
+    val added2 = a.vault!!.edit(a.entry(added.id)!!, "added.example", "n", "n3wer", "", true)
+    check(eventually { c.store.devicePackage != null && !c.store.devicePackage!!.contentEquals(before) },
+        "auto: a change on the unlocked pair sends the locked phone a new package while connected")
+    settled { c.store.devicePackage } // both unlocked phones send one
+    c.biometrics()
+    val got = c.quick.lookup("added.example")
+    check(got.map { it.password } == listOf(added2.password) && c.store.devicePackage == null && c.vaults.deviceSeq() > 0,
+        "auto: C's next Get opens the package, rebuilds the quick store before the lookup and deletes it (${got.map { it.password }}, waiting ${c.store.devicePackage != null}, seq ${c.vaults.deviceSeq()})")
+    c.biometrics()
+    check(c.quick.lookup("locked.example").map { it.password } == listOf("l0cked") && run { c.biometrics(); c.quick.lookup("kept.example").size == 1 },
+        "auto: and finds everything the vault holds, its own locked save included")
+    // An older package (seq not above the last used) is deleted unopened.
+    // C stops syncing meanwhile, so a real new package cannot replace the planted one.
+    c.auto.stop()
+    val stale = sealDevicePackage(c.key.publicKey, DevicePackage(vaultMark(c.store.main!!), 5u, emptyList()))
+    c.store.devicePackage = stale
+    c.biometrics()
+    check(c.quick.lookup("kept.example").size == 1 && c.store.devicePackage == null, "auto: a package not newer than the last one used is dropped, the store kept")
+    val alien = sealDevicePackage(c.key.publicKey, DevicePackage("0123456789abcdef", (nowSeconds() + 100).toULong(), emptyList()))
+    c.store.devicePackage = alien
+    c.biometrics()
+    check(c.quick.lookup("kept.example").size == 1 && c.store.devicePackage == null, "auto: a package for another vault's mark is dropped, the store kept")
+    c.auto.start()
+
+    // ---- two unlocked devices auto-link (the lower id connects) ----
+    a.link!!.bye()
+    check(eventually { a.link?.linked == false && b.link?.linked == false }, "auto: A and B leave their QR link, both still unlocked")
+    a.auto.setUnlocked(a.vault, null); b.auto.setUnlocked(b.vault, null)
+    check(eventually { a.liveAutoLinks().size == 1 && b.liveAutoLinks().size == 1 },
+        "auto: the two unlocked phones link by themselves (${a.liveAutoLinks().size} / ${b.liveAutoLinks().size})")
+    Thread.sleep(800) // longer than the higher id's wait
+    check(a.liveAutoLinks().size == 1 && b.liveAutoLinks().size == 1 && a.liveAutoLinks()[0].peerId == 3 && b.liveAutoLinks()[0].peerId == 2,
+        "auto: exactly one link between them, not two")
+    val viaAuto = b.vault!!.add("auto-linked.example", "x", "x1", "")
+    check(eventually { a.entry(viaAuto.id) != null } && eventually { a.liveAutoLinks()[0].syncedAtMs > 0 },
+        "auto: the automatic link syncs like an unlock's link (Synced <time>)")
+    check(eventually { c.deviceSynced > 0 && c.store.devicePackage != null }, "auto: the locked phone reconnected to the new hosts")
+
+    // ---- a member gets updates without scanning, and its save reaches the owner ----
+    val m = Device("Auto M", net, windowMs = 14_000)
+    a.vault!!.setShared(a.entry(kept.id)!!, true)
+    val (hm, gm, askedM) = shareWith(a, m)
+    check(askedM == "Auto M" && hm is Outcome.SharedWith && gm is Outcome.SharedBy && m.vaults.isMember(), "auto: M joins by the share QR once ($hm / $gm)")
+    m.auto.start()
+    check(eventually { m.memberUpdated >= 2 }, "auto: M connects to both owner phones by itself and is updated (${m.memberUpdated})")
+    val updates = m.memberUpdated
+    // The owners' tracking of those updates (one state record, like an edited entry) is in on both
+    // first: a state written on B in the same second as A's Share below could win over it.
+    val mId = m.vaults.membership()!!.member
+    check(eventually { listOf(a, b).all { d -> d.vault!!.sharedState().members.first { it.id == mId }.synced == d.vault!!.currentSharedDigest() } &&
+        a.vault!!.contents.shared?.updatedAt == b.vault!!.contents.shared?.updatedAt },
+        "auto: both owner phones record M's updates (Up to date) before anything else changes")
+    settled { b.vault!!.contents.shared?.updatedAt?.toString()?.toByteArray() } // and no tracking write is still on its way
+    a.vault!!.setShared(a.entry(added.id)!!, true)
+    check(eventually { m.memberUpdated > updates && m.store.waitingShare != null }, "auto: a change to what is shared reaches M while connected, stored sealed")
+    settled { m.store.waitingShare } // both owner phones send one
+    m.biometrics()
+    val gotM = m.quick.lookup("added.example").map { it.password }
+    check(gotM == listOf(added2.password) && m.store.waitingShare == null,
+        "auto: M's next Get opens the waiting package first and finds the newly shared login ($gotM, waiting ${m.store.waitingShare != null})")
+    val memberId = m.vaults.membership()!!.member
+    check(eventually { a.vault!!.sharedState().members.first { it.id == memberId }.let { it.lastSeen > 0u && it.synced == a.vault!!.currentSharedDigest() } },
+        "auto: the owner records Last connected and Up to date, as for a scan")
+    m.biometrics()
+    m.quick.saveLocked("member.example", "mm", "m3mber")
+    m.auto.stop(); m.auto.start() // the next appearance delivers it
+    check(eventually { a.entries().any { it.host == "member.example" } && m.store.inboxCount == 0 },
+        "auto: M's locked save reaches the owner with no scan, and leaves M's inbox")
+    check(m.approvals == 3, "auto: M was never asked for anything by automatic sync (${m.approvals} approvals, all its own Gets and Adds)")
+
+    // ---- a guest the host turns away during a QR session tries again ----
+    m.biometrics()
+    m.quick.saveLocked("retry.example", "r", "r3try")
+    // A hosts a QR session; so, for the test, do the other hosts: automatic guests are closed before the offer.
+    listOf(a, b, c).forEach { it.auto.paused = true }
+    m.auto.stop(); m.auto.start()
+    Thread.sleep(800)
+    check(m.store.inboxCount == 1, "auto: while A shows a QR, M is turned away and keeps its save")
+    listOf(a, b, c).forEach { it.auto.paused = false }
+    check(eventually { a.entries().any { it.host == "retry.example" } && m.store.inboxCount == 0 },
+        "auto: M tries again once A's QR session ends, with no new appearance, and its save arrives")
+
+    // ---- a stranger (unpinned) is refused ----
+    val s = Device("Stranger", net)
+    s.store.main = c.store.main
+    s.store.mainRoster = MainRoster(mapOf(1 to SoftwareIdentity().publicKey(), 2 to a.identity.publicKey(), 3 to s.identity.publicKey())).toBytes()
+    val devicesBefore = a.vault!!.contents.devices.size
+    s.auto.start()
+    Thread.sleep(1_000)
+    check(s.store.devicePackage == null && s.deviceSynced == 0 && a.vault!!.contents.devices.size == devicesBefore,
+        "auto: a device not in the vault's roster is refused at the handshake")
+    s.auto.stop()
+
+    // ---- a QR unlock still works while automatic sync runs ----
+    a.lock()
+    check(eventually { b.liveAutoLinks().isEmpty() }, "auto: A locks; its automatic link ends")
+    check(eventually { a.deviceSynced > 0 }, "auto: A, now locked, syncs with B as a locked device")
+    c.auto.paused = true // C hosts a QR session: it comes first
+    c.qrs.clear()
+    val hq2 = c.host("auto")
+    val qr2 = c.qrs.next()
+    val gq2 = a.scan(qr2)
+    val hq2o = hq2.next(); val gq2o = gq2.next()
+    c.auto.paused = false
+    check(net.autoAds.isNotEmpty() && c.adopt(hq2o) && a.adopt(gq2o) && eventually { a.entry(viaAuto.id) != null && c.entry(viaAuto.id) != null },
+        "auto: a QR unlock works while automatic hosts are on the network (the guest gets past them) ($hq2o / $gq2o)")
+
+    // ---- an owner in its decoy vault answers sync_none; the device and the member keep everything ----
+    listOf(a, b, c).forEach { it.lock() }
+    check(eventually { net.autoAds.isEmpty() }, "auto: nothing advertises once every phone is locked")
+    c.biometrics()
+    c.quick.saveLocked("waits.example", "w", "w8")
+    val cPackage = c.store.devicePackage
+    val cQuick = c.store.quick!!.copyOf()
+    val cSynced = c.deviceSynced
+    val mMember = m.vaults.membership()!!
+    val mQuick = m.store.sharedQuick!!.copyOf()
+    val mUpdated = m.memberUpdated
+    check(unlockBoth(a, b, "not auto") && a.vault!!.isDecoy && eventually { a.vault!!.ready }, "auto: A and B open the decoy vault")
+    check(eventually { net.autoAds.size == 2 }, "auto: the decoy vault advertises like any vault")
+    Thread.sleep(1_500)
+    check(c.store.inboxCount == 1 && c.deviceSynced == cSynced && c.store.devicePackage.contentEquals(cPackage) && c.store.quick!!.contentEquals(cQuick) &&
+        a.entries().none { it.host == "waits.example" },
+        "auto: the locked phone gets sync_none from the decoy: nothing taken, nothing stored, nothing shown")
+    check(m.vaults.membership()!!.let { it.member == mMember.member && it.seq == mMember.seq } && m.store.sharedQuick!!.contentEquals(mQuick) &&
+        m.memberUpdated == mUpdated && m.vaults.isMember(), "auto: the real vault's member keeps everything too")
+    a.lock(); b.lock()
+
+    // ---- a removed member gets share_removed ----
+    check(unlockBoth(a, b, "auto") && eventually { a.vault!!.ready && b.vault!!.ready }, "auto: the real vault again")
+    check(eventually { c.store.inboxCount == 0 && a.entries().any { it.host == "waits.example" } }, "auto: and now the locked phone's save is taken")
+    check(eventually { m.memberUpdated > mUpdated }, "auto: and the member is updated again")
+    a.vault!!.removeMember(memberId)
+    check(eventually { !m.vaults.isMember() && m.noLongerShared > 0 && m.store.waitingShare == null && m.store.sharedQuick == null },
+        "auto: a member removed while connected is told share_removed and leaves")
+    m.biometrics()
+    check(m.quick.lookup("kept.example").isEmpty(), "auto: and Get finds nothing after leaving")
+
+    listOf(a, b, c, m, s).forEach { it.auto.stop() }
+    a.lock(); b.lock()
+    check(eventually { net.autoAds.isEmpty() }, "auto: in the background nothing advertises")
+}

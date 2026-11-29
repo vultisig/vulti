@@ -121,11 +121,6 @@ interface SyncBrowser {
     fun stop()
 }
 
-object NoAdvertiser : Advertiser {
-    override fun start(name: String, port: Int) {}
-    override fun stop() {}
-}
-
 internal fun isEof(e: Throwable): Boolean = e is EOFException || e is java.net.SocketException
 
 /**

@@ -57,8 +57,7 @@ class V4l2CameraTest {
         assertEquals(listOf(2, 0x800, 0x80000), listOf(V4l2LibC.O_RDWR, V4l2LibC.O_NONBLOCK, V4l2LibC.O_CLOEXEC))
         assertEquals(listOf(1, 2, 1), listOf(V4l2LibC.PROT_READ, V4l2LibC.PROT_WRITE, V4l2LibC.MAP_SHARED))
         assertEquals(listOf(1, 8, 16, 32), listOf(V4l2LibC.POLLIN.toInt(), V4l2LibC.POLLERR, V4l2LibC.POLLHUP, V4l2LibC.POLLNVAL))
-        assertEquals(listOf(1, 2, 4, 11, 13, 16, 19),
-            listOf(V4l2LibC.EPERM, V4l2LibC.ENOENT, V4l2LibC.EINTR, V4l2LibC.EAGAIN, V4l2LibC.EACCES, V4l2LibC.EBUSY, V4l2LibC.ENODEV))
+        assertEquals(listOf(1, 4, 11, 13, 16), listOf(V4l2LibC.EPERM, V4l2LibC.EINTR, V4l2LibC.EAGAIN, V4l2LibC.EACCES, V4l2LibC.EBUSY))
     }
 
     @Test fun capabilitiesAndDeviceOrder() {

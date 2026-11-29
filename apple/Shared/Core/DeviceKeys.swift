@@ -96,18 +96,13 @@ final class EnclaveQuickKey: QuickKey, @unchecked Sendable {
 /// by the app only.
 final class SoftwareQuickKey: QuickKey, @unchecked Sendable {
     let key: P256.KeyAgreement.PrivateKey
-    private let lock = NSLock()
-    private var _uses = 0
     init(_ key: P256.KeyAgreement.PrivateKey = P256.KeyAgreement.PrivateKey()) { self.key = key }
     var storage: KeyStorage { .software }
     func publicKey() throws -> Data { key.publicKey.x963Representation }
-    /// Key operations so far (tests).
-    var uses: Int { lock.lock(); defer { lock.unlock() }; return _uses }
 
     func provider(_ grant: AuthGrant) -> DeviceKeyProvider { Provider(owner: self) }
 
     fileprivate func ecdh(_ peerPublicKey: Data) throws -> Data {
-        lock.lock(); _uses += 1; lock.unlock()
         do {
             let peer = try P256.KeyAgreement.PublicKey(x963Representation: peerPublicKey)
             return try key.sharedSecretFromKeyAgreement(with: peer).withUnsafeBytes { Data($0) }
@@ -156,10 +151,5 @@ enum QuickKeyLoader {
         let key = P256.KeyAgreement.PrivateKey()
         try? secrets.set(softwareAccount, key.rawRepresentation)
         return SoftwareQuickKey(key)
-    }
-
-    static func wipe(_ secrets: SecretStore) {
-        secrets.delete(enclaveAccount)
-        secrets.delete(softwareAccount)
     }
 }

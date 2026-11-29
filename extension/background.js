@@ -16,7 +16,9 @@
 // scripts/build-extension.sh adds. This file runs unchanged in both, as
 // Chrome's service worker and as Firefox's background script.
 const NATIVE_HOST = "com.vulti.host";
-const PENDING_TTL_MS = 5 * 60 * 1000;
+const PENDING_TTL_MS = 5 * 60 * 1000; // a captured login waiting to be saved
+const HELD_TTL_MS = 60 * 1000; // several logins, while the user picks one
+const HTTPS_ONLY = "Vulti only works on https pages";
 
 function hostOf(url) {
   try {
@@ -26,6 +28,8 @@ function hostOf(url) {
   } catch {}
   return null;
 }
+
+const tabHost = (tab) => (tab ? hostOf(tab.url) : null);
 
 // The page a login was submitted on, without its query or fragment: sent
 // with a save as the login page. The app normalises it again.
@@ -54,7 +58,6 @@ async function activeTab() {
   return tab;
 }
 
-const HELD_TTL_MS = 60 * 1000;
 let held = null; // { tabId, host, credentials, at } while the user picks a login
 
 const pendingKey = (tabId) => `pending:${tabId}`;
@@ -115,8 +118,8 @@ function fillInPage(username, password) {
 }
 
 async function query(tab) {
-  const host = tab && hostOf(tab.url);
-  if (!host) return { ok: false, error: "Vulti only works on https pages" };
+  const host = tabHost(tab);
+  if (!host) return { ok: false, error: HTTPS_ONLY };
   const reply = await native({ type: "query", host });
   if (!reply.ok) return reply;
   return { ok: true, host, credentials: reply.credentials || [] };
@@ -137,8 +140,8 @@ async function fill(tab, host, credential) {
 // `page`: where a captured login was submitted. A login typed into the
 // popup has none: the open tab need not be the sign-in page.
 async function save(tab, username, password, page) {
-  const host = tab && hostOf(tab.url);
-  if (!host) return { ok: false, error: "Vulti only works on https pages" };
+  const host = tabHost(tab);
+  if (!host) return { ok: false, error: HTTPS_ONLY };
   const message = { type: "save", host, username, password };
   if (page) message.url = page;
   const reply = await native(message);
@@ -169,7 +172,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (sender.tab || sender.url !== chrome.runtime.getURL("popup.html")) return;
     const tab = await activeTab();
     if (msg.type === "state") {
-      const host = tab && hostOf(tab.url);
+      const host = tabHost(tab);
       const pending = host ? await getPending(tab.id, host) : null;
       const status = await native({ type: "status" });
       return {
@@ -200,7 +203,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return fill(tab, mine.host, credential);
     }
     if (msg.type === "save-pending") {
-      const host = tab && hostOf(tab.url);
+      const host = tabHost(tab);
       const pending = host && (await getPending(tab.id, host));
       if (!pending) return { ok: false, error: "Nothing to save" };
       return save(tab, pending.username, pending.password, pending.page);

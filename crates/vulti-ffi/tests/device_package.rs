@@ -11,11 +11,19 @@ struct Key(SoftwareDeviceKey, AtomicU32);
 
 impl Key {
     fn new() -> Arc<Self> {
-        Arc::new(Self(SoftwareDeviceKey::generate(&mut OsRng), AtomicU32::new(0)))
+        Arc::new(Self(
+            SoftwareDeviceKey::generate(&mut OsRng),
+            AtomicU32::new(0),
+        ))
     }
     fn public(&self) -> Vec<u8> {
         use p256::elliptic_curve::sec1::ToEncodedPoint;
-        self.0.public_key().unwrap().to_encoded_point(false).as_bytes().to_vec()
+        self.0
+            .public_key()
+            .unwrap()
+            .to_encoded_point(false)
+            .as_bytes()
+            .to_vec()
     }
     fn uses(&self) -> u32 {
         self.1.load(Ordering::SeqCst)
@@ -35,7 +43,10 @@ struct Identity(p256::ecdsa::SigningKey);
 impl IdentityKeyProvider for Identity {
     fn public_key(&self) -> Result<Vec<u8>, VultiError> {
         use p256::elliptic_curve::sec1::ToEncodedPoint;
-        Ok(p256::PublicKey::from(self.0.verifying_key()).to_encoded_point(false).as_bytes().to_vec())
+        Ok(p256::PublicKey::from(self.0.verifying_key())
+            .to_encoded_point(false)
+            .as_bytes()
+            .to_vec())
     }
     fn sign(&self, message: Vec<u8>) -> Result<Vec<u8>, VultiError> {
         use p256::ecdsa::signature::Signer;
@@ -54,18 +65,10 @@ fn entry(id: &str, host: &str, user: &str, pw: &str) -> Entry {
         host: host.into(),
         username: user.into(),
         password: pw.into(),
-        notes: String::new(),
         quick: true,
         created_at: 100,
         updated_at: 200,
-        deleted: false,
-        file: None,
-        totp: None,
-        passkey: None,
-        edit_of: None,
-        password_history: Vec::new(),
-        item: None,
-        login_url: None,
+        ..Entry::default()
     }
 }
 
@@ -80,14 +83,30 @@ fn entries() -> Vec<Entry> {
         created_at: 10,
     };
     vec![
-        Entry { notes: "pin 1234".into(), ..entry("a", "github.com", "jo", "pw1") },
         Entry {
-            totp: Some(totp_from_secret("JBSWY3DPEHPK3PXP".into(), "Bank".into(), "jo".into()).unwrap()),
+            notes: "pin 1234".into(),
+            ..entry("a", "github.com", "jo", "pw1")
+        },
+        Entry {
+            totp: Some(
+                totp_from_secret("JBSWY3DPEHPK3PXP".into(), "Bank".into(), "jo".into()).unwrap(),
+            ),
             ..entry("c", "bank.co.uk", "jo", "")
         },
-        Entry { host: pk.rp_id.clone(), username: "jo".into(), passkey: Some(pk), ..entry("d", "", "", "") },
-        Entry { quick: false, ..entry("e", "private.example", "jo", "not-quick") },
-        Entry { deleted: true, ..entry("f", "gone.example", "jo", "deleted") },
+        Entry {
+            host: pk.rp_id.clone(),
+            username: "jo".into(),
+            passkey: Some(pk),
+            ..entry("d", "", "", "")
+        },
+        Entry {
+            quick: false,
+            ..entry("e", "private.example", "jo", "not-quick")
+        },
+        Entry {
+            deleted: true,
+            ..entry("f", "gone.example", "jo", "deleted")
+        },
         Entry {
             quick: false,
             file: Some(FileRef {
@@ -106,7 +125,11 @@ fn entries() -> Vec<Entry> {
 #[test]
 fn a_device_package_round_trips_what_the_quick_store_needs() {
     let key = Key::new();
-    let package = DevicePackage { mark: "0123456789abcdef".into(), seq: 1_800_000_000, entries: entries() };
+    let package = DevicePackage {
+        mark: "0123456789abcdef".into(),
+        seq: 1_800_000_000,
+        entries: entries(),
+    };
     let sealed = seal_device_package(key.public(), package.clone()).unwrap();
     let before = key.uses();
     let opened = open_device_package(key.clone(), key.public(), sealed).unwrap();
@@ -116,40 +139,93 @@ fn a_device_package_round_trips_what_the_quick_store_needs() {
 
     // Every field rebuild reads, and nothing else.
     assert_eq!(opened.entries.len(), 4);
-    let gh = opened.entries.iter().find(|e| e.host == "github.com").unwrap();
-    assert_eq!((gh.username.as_str(), gh.password.as_str(), gh.notes.as_str()), ("jo", "pw1", "pin 1234"));
+    let gh = opened
+        .entries
+        .iter()
+        .find(|e| e.host == "github.com")
+        .unwrap();
+    assert_eq!(
+        (
+            gh.username.as_str(),
+            gh.password.as_str(),
+            gh.notes.as_str()
+        ),
+        ("jo", "pw1", "pin 1234")
+    );
     assert!(gh.quick && gh.id.is_empty() && gh.created_at == 0 && gh.updated_at == 0);
-    let bank = opened.entries.iter().find(|e| e.host == "bank.co.uk").unwrap();
+    let bank = opened
+        .entries
+        .iter()
+        .find(|e| e.host == "bank.co.uk")
+        .unwrap();
     assert_eq!(bank.totp, package.entries[1].totp);
     let pk = opened.entries.iter().find(|e| e.passkey.is_some()).unwrap();
     assert_eq!(pk.passkey, package.entries[2].passkey);
     let file = opened.entries.iter().find_map(|e| e.file.clone()).unwrap();
-    assert_eq!((file.label.as_str(), file.name.as_str()), ("Tax return", "tax-2025.pdf"));
+    assert_eq!(
+        (file.label.as_str(), file.name.as_str()),
+        ("Tax return", "tax-2025.pdf")
+    );
     assert!(file.blob.is_empty() && file.key.is_empty() && file.mime.is_empty() && file.size == 0);
-    assert!(!opened.entries.iter().any(|e| e.password == "not-quick" || e.password == "deleted"));
+    assert!(!opened
+        .entries
+        .iter()
+        .any(|e| e.password == "not-quick" || e.password == "deleted"));
 
     // The store built from the package answers as the sender's does.
     let a = QuickStore::rebuild(key.clone(), package.entries.clone(), 0).unwrap();
     let b = QuickStore::rebuild(key.clone(), opened.entries.clone(), 0).unwrap();
     assert_eq!(a.count(), b.count());
-    for q in ["github", "github.com", "bank", "login.example.com", "tax return", "private.example"] {
-        assert_eq!(a.find_with_files(key.clone(), q.into()).unwrap(), b.find_with_files(key.clone(), q.into()).unwrap());
+    for q in [
+        "github",
+        "github.com",
+        "bank",
+        "login.example.com",
+        "tax return",
+        "private.example",
+    ] {
+        assert_eq!(
+            a.find_with_files(key.clone(), q.into()).unwrap(),
+            b.find_with_files(key.clone(), q.into()).unwrap()
+        );
     }
-    let pks = b.passkeys(key.clone(), "login.example.com".into(), vec![]).unwrap();
-    assert_eq!(pks, a.passkeys(key.clone(), "login.example.com".into(), vec![]).unwrap());
+    let pks = b
+        .passkeys(key.clone(), "login.example.com".into(), vec![])
+        .unwrap();
+    assert_eq!(
+        pks,
+        a.passkeys(key.clone(), "login.example.com".into(), vec![])
+            .unwrap()
+    );
     assert_eq!(pks.len(), 1);
 }
 
 #[test]
 fn only_the_receiving_device_opens_it() {
     let (key, other) = (Key::new(), Key::new());
-    let sealed = seal_device_package(key.public(), DevicePackage { mark: "m".into(), seq: 1, entries: entries() }).unwrap();
+    let sealed = seal_device_package(
+        key.public(),
+        DevicePackage {
+            mark: "m".into(),
+            seq: 1,
+            entries: entries(),
+        },
+    )
+    .unwrap();
     assert!(open_device_package(other.clone(), other.public(), sealed.clone()).is_err());
     assert!(open_device_package(key.clone(), other.public(), sealed.clone()).is_err());
     let mut bad = sealed.clone();
     *bad.last_mut().unwrap() ^= 1;
     assert!(open_device_package(key.clone(), key.public(), bad).is_err());
-    assert!(seal_device_package(vec![1, 2, 3], DevicePackage { mark: "m".into(), seq: 1, entries: vec![] }).is_err());
+    assert!(seal_device_package(
+        vec![1, 2, 3],
+        DevicePackage {
+            mark: "m".into(),
+            seq: 1,
+            entries: vec![]
+        }
+    )
+    .is_err());
 }
 
 #[test]
@@ -164,11 +240,24 @@ fn share_and_device_packages_do_not_open_as_each_other() {
         logins: vec![entry("a", "github.com", "jo", "pw")],
     };
     let sealed_share = seal_share_package(key.public(), share).unwrap();
-    assert!(matches!(open_device_package(key.clone(), key.public(), sealed_share), Err(VultiError::Other { .. })));
+    assert!(matches!(
+        open_device_package(key.clone(), key.public(), sealed_share),
+        Err(VultiError::Other { .. })
+    ));
 
-    let sealed_device =
-        seal_device_package(key.public(), DevicePackage { mark: "m".into(), seq: 1, entries: entries() }).unwrap();
-    assert!(matches!(open_share_package(key.clone(), key.public(), sealed_device), Err(VultiError::Other { .. })));
+    let sealed_device = seal_device_package(
+        key.public(),
+        DevicePackage {
+            mark: "m".into(),
+            seq: 1,
+            entries: entries(),
+        },
+    )
+    .unwrap();
+    assert!(matches!(
+        open_share_package(key.clone(), key.public(), sealed_device),
+        Err(VultiError::Other { .. })
+    ));
 }
 
 fn b64_len(n: usize) -> usize {
@@ -181,7 +270,16 @@ fn a_package_that_would_not_fit_one_frame_is_refused() {
     let big = |n: usize| DevicePackage {
         mark: "0123456789abcdef".into(),
         seq: u64::MAX,
-        entries: (0..n).map(|i| entry(&i.to_string(), &format!("site{i}.example"), "someone@example.com", &"p".repeat(64))).collect(),
+        entries: (0..n)
+            .map(|i| {
+                entry(
+                    &i.to_string(),
+                    &format!("site{i}.example"),
+                    "someone@example.com",
+                    &"p".repeat(64),
+                )
+            })
+            .collect(),
     };
     // Each entry is about 150 bytes of JSON: 3,000 fit, 4,000 do not.
     let sealed = seal_device_package(key.public(), big(3_000)).unwrap();
@@ -212,7 +310,9 @@ fn sync_purpose_survives_the_offer_and_the_handshake() {
     assert_eq!(info.identity, host_pk);
 
     let responder = SessionResponder::new(qr, guest.clone(), Some(vec![host_pk.clone()])).unwrap();
-    let done = init.finish(responder.response(), Some(vec![guest_pk])).unwrap();
+    let done = init
+        .finish(responder.response(), Some(vec![guest_pk]))
+        .unwrap();
     let g = responder.complete(done.finish_message).unwrap();
     assert_eq!(done.session.purpose(), SessionPurpose::Sync);
     assert_eq!(g.purpose(), SessionPurpose::Sync);
@@ -225,6 +325,9 @@ fn sync_purpose_survives_the_offer_and_the_handshake() {
     let qr = init.qr();
     let body = qr.strip_prefix("VULTI1:").unwrap();
     let unknown = format!("VULTI1:{}06{}", &body[..2], &body[4..]);
-    assert!(matches!(read_offer(unknown.clone()), Err(VultiError::Malformed { .. })));
+    assert!(matches!(
+        read_offer(unknown.clone()),
+        Err(VultiError::Malformed { .. })
+    ));
     assert!(SessionResponder::new(unknown, guest, None).is_err());
 }

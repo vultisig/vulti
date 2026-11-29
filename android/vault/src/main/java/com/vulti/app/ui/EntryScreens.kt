@@ -1,0 +1,1144 @@
+// The entry screens of docs/APP-UI.md: the Add / Edit forms, the detail of a
+// login, an item or a file, the file preview, and adding a one-time code.
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
+package com.vulti.app.ui
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import com.vulti.app.Screen
+import com.vulti.engine.Items
+import com.vulti.engine.defaultLabel
+import com.vulti.engine.fileSize
+import com.vulti.engine.siteToHost
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import uniffi.vulti_ffi.Entry
+import uniffi.vulti_ffi.LoginHealth
+import uniffi.vulti_ffi.PasswordStyle
+import uniffi.vulti_ffi.PastPassword
+import uniffi.vulti_ffi.Totp
+import uniffi.vulti_ffi.generatePassword
+import uniffi.vulti_ffi.normalizeLoginUrl
+import uniffi.vulti_ffi.openSiteUrl
+import uniffi.vulti_ffi.parseOtpauth
+import uniffi.vulti_ffi.passwordStrength
+import uniffi.vulti_ffi.totpCode
+import uniffi.vulti_ffi.totpFromSecret
+import uniffi.vulti_ffi.wifiQr
+
+// ----------------------------------------------------------- entry form
+
+/**
+ * Add (locked: Site, Username, Password, Notes; unlocked: also Quick
+ * access) and Edit. A full-screen form: Cancel at the top left, Save at the
+ * top right, so both stay in reach with the keyboard up.
+ */
+@Composable
+internal fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, user0: String, pass0: String, a: Actions,
+                      scanTotp: @Composable ((Totp?) -> Unit) -> Unit = {}, saveToChoice: String? = null) {
+    // "Save to": My vault, or the logins <name> shared (their owner gets it). The last choice is kept.
+    val savePrefs = LocalContext.current.getSharedPreferences("saveTo", android.content.Context.MODE_PRIVATE)
+    var toShared by remember(key) { mutableStateOf(savePrefs.getBoolean("shared", false)) }
+    var site by rememberSaveable(key) { mutableStateOf(old?.host ?: site0) }
+    var username by rememberSaveable(key) { mutableStateOf(old?.username ?: user0) }
+    var password by rememberSaveable(key) { mutableStateOf(old?.password ?: pass0) }
+    var notes by rememberSaveable(key) { mutableStateOf(old?.notes ?: (key as? Screen.AddLocked)?.notes ?: "") }
+    // The optional login page, as typed; prefilled from the entry, or from an address shared to Vulti.
+    var loginPage by rememberSaveable(key) {
+        mutableStateOf(old?.loginUrl ?: (key as? Screen.AddLocked)?.loginPage ?: (key as? Screen.Edit)?.loginPage ?: "")
+    }
+    var quick by rememberSaveable(key) { mutableStateOf(old?.quick ?: true) }
+    var reveal by rememberSaveable(key) { mutableStateOf(false) }
+    var error by remember(key) { mutableStateOf<String?>(null) }
+    // The one-time code, if any. Held as its parsed form across recomposition.
+    var totp by remember(key) { mutableStateOf(old?.totp ?: (key as? Screen.Edit)?.totp) }
+    var addingCode by remember(key) { mutableStateOf(false) }
+    var scanning by remember(key) { mutableStateOf(false) }
+    // Locked Edit: username, password and notes; the site stays (another
+    // site would be another login).
+    val lockedEdit = locked && (key as? Screen.AddLocked)?.edit == true
+    val notes0 = (key as? Screen.AddLocked)?.notes ?: ""
+    val canSave = site.isNotBlank() && (!locked || password.isNotEmpty()) &&
+        (!lockedEdit || password != pass0 || username != user0 || notes != notes0)
+    val save = {
+        if (canSave) {
+            error = null
+            if (locked) {
+                if (saveToChoice != null) savePrefs.edit().putBoolean("shared", toShared).apply()
+                a.saveLocked(site, username, password, notes, if (saveToChoice != null) toShared else null,
+                    if (lockedEdit) "" else loginPage) { error = it }
+            }
+            else a.saveEntry((key as? Screen.Edit)?.id, site, username, password, notes, quick, totp, loginPage) { error = it }
+        }
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (old != null || lockedEdit) "Edit" else "Add") },
+                navigationIcon = { IconButton(onClick = { a.back() }) { Icon(Icons.Close, contentDescription = "Cancel") } },
+                actions = {
+                    TextButton(onClick = save, enabled = canSave, modifier = Modifier.padding(end = 4.dp)) {
+                        Text("Save", style = MaterialTheme.typography.titleSmall)
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
+                .verticalScroll(rememberScrollState()).padding(horizontal = Gutter, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val plain = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next)
+            if (saveToChoice != null) SaveToChoice(saveToChoice, toShared) { toShared = it }
+            if (lockedEdit) {
+                FixedRow("Site", site)
+                OutlinedTextField(
+                    value = username, onValueChange = { username = it },
+                    label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = plain.copy(keyboardType = KeyboardType.Email),
+                )
+            } else {
+            OutlinedTextField(
+                value = site, onValueChange = { site = it; error = null },
+                label = { Text("Site") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                isError = error != null, supportingText = error?.let { { Text(it) } },
+                keyboardOptions = plain.copy(keyboardType = KeyboardType.Uri),
+            )
+            // The sign-in address, when it is not simply the site. Says so when what is typed is not kept.
+            val pageKept = loginPage.isBlank() || siteToHost(site)?.let { normalizeLoginUrl(loginPage, it) } != null
+            OutlinedTextField(
+                value = loginPage, onValueChange = { loginPage = it },
+                label = { Text("Login page (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                supportingText = if (pageKept) null else {
+                    { Text("Not kept: it needs an address with a page, such as https://accounts.example.com/signin.") }
+                },
+                keyboardOptions = plain.copy(keyboardType = KeyboardType.Uri),
+            )
+            OutlinedTextField(
+                value = username, onValueChange = { username = it },
+                label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = plain.copy(keyboardType = KeyboardType.Email),
+            )
+            }
+            OutlinedTextField(
+                value = password, onValueChange = { password = it },
+                label = { Text("Password") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
+                trailingIcon = {
+                    IconButton(onClick = { reveal = !reveal }) {
+                        Icon(if (reveal) Icons.VisibilityOff else Icons.Visibility, contentDescription = if (reveal) "Hide" else "Reveal")
+                    }
+                },
+                keyboardOptions = plain.copy(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onDone = { save() }),
+                isError = lockedEdit && error != null,
+                supportingText = if (lockedEdit) { { Text(error ?: "Approve at next unlock.") } } else null,
+            )
+            PasswordGenerator(key) { password = it; reveal = true }
+            run {
+                OutlinedTextField(
+                    value = notes, onValueChange = { notes = it },
+                    label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+            }
+            if (!locked) {
+                ListItem(
+                    headlineContent = { Text("Quick access") },
+                    trailingContent = { Switch(checked = quick, onCheckedChange = null) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                        .selectable(selected = quick, role = Role.Switch) { quick = !quick },
+                )
+                Text("One-time code", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                val code = totp
+                if (code != null) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                        TotpRow(code)
+                    }
+                    TextButton(onClick = { totp = null }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                        Text("Remove code")
+                    }
+                } else if (scanning) {
+                    Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp))) {
+                        scanTotp { t ->
+                            scanning = false
+                            if (t != null) {
+                                totp = t
+                                if (site.isBlank() && t.issuer.isNotBlank()) site = t.issuer
+                                if (username.isBlank() && t.account.isNotBlank()) username = t.account
+                            }
+                        }
+                    }
+                    TextButton(onClick = { scanning = false }) { Text("Cancel scan") }
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { scanning = true }, modifier = Modifier.weight(1f)) { Text("Scan QR") }
+                        TextButton(onClick = { addingCode = true }, modifier = Modifier.weight(1f)) { Text("Enter key") }
+                    }
+                }
+            }
+        }
+    }
+    if (addingCode) {
+        TotpKeyDialog(issuer = site, account = username, onDismiss = { addingCode = false }) { t ->
+            totp = t
+            addingCode = false
+            if (site.isBlank() && t.issuer.isNotBlank()) site = t.issuer
+            if (username.isBlank() && t.account.isNotBlank()) username = t.account
+        }
+    }
+}
+
+/**
+ * Enter a one-time-code setup key by hand, or paste an otpauth:// link (what
+ * a site shows under "can't scan?"). Issuer and account default to the entry.
+ */
+@Composable
+private fun TotpKeyDialog(issuer: String, account: String, onDismiss: () -> Unit, onAdd: (Totp) -> Unit) {
+    var key by remember { mutableStateOf("") }
+    var bad by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("One-time code") },
+        text = {
+            OutlinedTextField(
+                value = key, onValueChange = { key = it; bad = false },
+                label = { Text("Setup key or otpauth:// link") },
+                isError = bad, supportingText = if (bad) ({ Text("That isn't a valid setup key.") }) else null,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val t = parseTotp(key, issuer, account)
+                if (t != null) onAdd(t) else bad = true
+            }, enabled = key.isNotBlank()) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** A full otpauth:// link, or a bare base32 setup key (issuer/account fall back to the entry's). */
+private fun parseTotp(text: String, issuer: String, account: String): Totp? {
+    val t = text.trim()
+    return try {
+        if (t.startsWith("otpauth://", ignoreCase = true)) parseOtpauth(t)
+        else totpFromSecret(t, issuer.trim(), account.trim())
+    } catch (e: Exception) {
+        null
+    }
+}
+
+/**
+ * A live one-time code: grouped digits, a countdown ring that rolls the code
+ * over each period, and a copy button. Shows an error if the secret is bad.
+ */
+@Composable
+internal fun TotpRow(totp: Totp, a: Actions? = null) {
+    var code by remember(totp) { mutableStateOf("") }
+    var remaining by remember(totp) { mutableStateOf(0u) }
+    var period by remember(totp) { mutableStateOf(30u) }
+    var failed by remember(totp) { mutableStateOf(false) }
+    LaunchedEffect(totp) {
+        while (true) {
+            try {
+                val c = totpCode(totp, System.currentTimeMillis().toULong() / 1000u)
+                code = c.code; remaining = c.secondsRemaining; period = c.period; failed = false
+            } catch (e: Exception) {
+                failed = true
+            }
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("One-time code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(2.dp))
+            if (failed) {
+                Text("Invalid code", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
+            } else {
+                SelectionContainer {
+                    Text(grouped(code), style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace)
+                }
+            }
+        }
+        if (!failed) {
+            CountdownRing(remaining, period)
+            if (a != null) {
+                Spacer(Modifier.width(4.dp))
+                IconButton(onClick = { a.copy(code, true) }, enabled = code.isNotEmpty()) {
+                    Icon(Icons.Copy, contentDescription = "Copy code")
+                }
+            }
+        }
+    }
+}
+
+/** A shrinking ring with the seconds left, red in the last five seconds. */
+@Composable
+private fun CountdownRing(remaining: UInt, period: UInt) {
+    val frac = if (period == 0u) 0f else remaining.toFloat() / period.toFloat()
+    val color = if (remaining <= 5u) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    val track = MaterialTheme.colorScheme.outlineVariant
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(32.dp)) {
+        Canvas(Modifier.size(28.dp)) {
+            val stroke = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+            drawArc(track, -90f, 360f, false, style = stroke)
+            drawArc(color, -90f, 360f * frac, false, style = stroke)
+        }
+        Text("$remaining", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** "123 456" / "1234 5678"; left as-is for other lengths. */
+private fun grouped(s: String): String =
+    if (s.length == 6 || s.length == 8) "${s.substring(0, s.length / 2)} ${s.substring(s.length / 2)}" else s
+
+// ------------------------------------------------------------------ detail
+
+/** [inDecoy]: the "Show in decoy" switch; null only when the entry is gone. */
+@Composable
+internal fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: Actions,
+                        shared: Boolean? = null, shareAll: Boolean = false, health: LoginHealth? = null) {
+    var confirm by remember { mutableStateOf(confirmOpen) }
+    // A passkey is not edited (its key is the site's) and never shared.
+    val passkey = e?.passkey
+    @Suppress("NAME_SHADOWING") val shared = if (passkey != null) null else shared
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {},
+                navigationIcon = { BackArrow(a) },
+                actions = {
+                    if (e != null && passkey == null) TextButton(onClick = { a.openEdit(e.id) }, modifier = Modifier.padding(end = 4.dp)) {
+                        Text("Edit", style = MaterialTheme.typography.titleSmall)
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        if (e == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { Hint("Deleted") }
+            return@Scaffold
+        }
+        Column(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState())
+                .padding(horizontal = Gutter).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)) {
+                Monogram(e.host)
+                Spacer(Modifier.width(16.dp))
+                Text(e.host.ifEmpty { dash }, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            }
+            if (passkey != null) {
+                RowCard {
+                    ValueRow("Username", e.username, secret = false, a)
+                    RowDivider()
+                    InfoRow("Passkey", "Sign in to ${passkey.rpId} with Vulti")
+                }
+            } else if (!(e.username.isEmpty() && e.password.isEmpty())) {
+                RowCard {
+                    ValueRow("Username", e.username, secret = false, a)
+                    RowDivider()
+                    ValueRow("Password", e.password, secret = true, a)
+                }
+            }
+            e.totp?.let { code ->
+                RowCard {
+                    TotpRow(code, a)
+                }
+            }
+            if (e.password.isNotEmpty()) HealthCard(e, health, a)
+            // The login page, if the login has one, and Open site: that page, or https://<site>/.
+            val open = if (passkey == null || e.password.isNotEmpty()) openSiteUrl(e.host, e.loginUrl) else null
+            if (open != null) {
+                RowCard {
+                    e.loginUrl?.let { InfoRow("Login page", it) }
+                    TextButton(onClick = { a.openSite(open) }, modifier = Modifier.padding(horizontal = 4.dp)) { Text("Open site") }
+                }
+            }
+            if (e.notes.isNotEmpty()) {
+                RowCard {
+                    Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
+                        Text("Notes", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(4.dp))
+                        SelectionContainer { Text(e.notes, style = MaterialTheme.typography.bodyLarge) }
+                    }
+                }
+            }
+            if (e.passwordHistory.isNotEmpty()) PasswordHistoryCard(e.passwordHistory, a)
+            if (inDecoy != null) {
+                RowCard {
+                    ListItem(
+                        headlineContent = { Text("Show in decoy") },
+                        trailingContent = { Switch(checked = inDecoy, onCheckedChange = null) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.selectable(selected = inDecoy, role = Role.Switch) { a.setInDecoy(e.id, !inDecoy) },
+                    )
+                }
+            }
+            if (shared != null) {
+                // Disabled while "Share all logins" is on.
+                RowCard {
+                    ListItem(
+                        headlineContent = { Text("Shared") },
+                        trailingContent = { Switch(checked = shared, onCheckedChange = null, enabled = !shareAll) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.selectable(selected = shared, enabled = !shareAll, role = Role.Switch) { a.setShared(e.id, !shared) },
+                    )
+                }
+            }
+            if (e.createdAt > 0u) {
+                val date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(e.createdAt.toLong() * 1000))
+                Text("Added $date", Modifier.padding(horizontal = Gutter), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { confirm = true },
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                modifier = Modifier.align(Alignment.CenterHorizontally).then(PageButton),
+            ) {
+                Icon(Icons.Delete, contentDescription = null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Delete")
+            }
+        }
+    }
+    if (confirm && e != null) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Delete ${e.host}?") },
+            confirmButton = {
+                TextButton(onClick = { confirm = false; a.delete(e.id) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/**
+ * "Password history (N)": the login's earlier passwords, folded away until
+ * tapped; each masked until revealed, with Copy, and the date it was replaced.
+ */
+@Composable
+private fun PasswordHistoryCard(history: List<PastPassword>, a: Actions) {
+    var open by remember { mutableStateOf(false) }
+    RowCard {
+        ListItem(
+            headlineContent = { Text("Password history (${history.size})") },
+            supportingContent = { Text("Earlier passwords. Only the current one is filled, shared or shown in the decoy.") },
+            trailingContent = {
+                Icon(Icons.Chevron, contentDescription = if (open) "Hide" else "Show",
+                    Modifier.rotate(if (open) 90f else 0f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            modifier = Modifier.clickable { open = !open },
+        )
+        if (open) {
+            history.forEach { p ->
+                RowDivider()
+                val date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(p.replacedAt.toLong() * 1000))
+                ValueRow("Replaced $date", p.password, secret = true, a)
+            }
+        }
+    }
+}
+
+/** The "+, Take Photo" screen: the camera inside Vulti, and Close. */
+@Composable
+internal fun CameraScreen(a: Actions, camera: @Composable () -> Unit) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Take Photo") },
+                navigationIcon = { IconButton(onClick = { a.back() }) { Icon(Icons.Close, contentDescription = "Close") } },
+            )
+        },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) { camera() }
+    }
+}
+
+// ------------------------------------------------------------------- items
+
+/** The row's, the menu's and the detail's icon for an item kind. */
+internal fun itemIcon(kind: String): ImageVector = when (kind) {
+    "card" -> Icons.CreditCard
+    "identity" -> Icons.IdCard
+    "wifi" -> Icons.Wifi
+    "note" -> Icons.Note
+    "ssh" -> Icons.Terminal
+    else -> Icons.File
+}
+
+/** An item's icon in a tinted circle, like a file's. */
+@Composable
+internal fun ItemIcon(kind: String) {
+    Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiaryContainer), contentAlignment = Alignment.Center) {
+        Icon(itemIcon(kind), contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.size(22.dp))
+    }
+}
+
+/** Card numbers, CVV and PIN are typed on the number pad. */
+private fun digitsOnly(kind: String, key: String) = kind == "card" && key in setOf("number", "cvv", "pin")
+
+/**
+ * Add (from "+" with a kind) or Edit an item: Name (a note's Title), the
+ * kind's fields in order (secrets hidden until revealed; a choice as a
+ * menu), Notes (a note's Text). Unknown fields are kept by the engine.
+ */
+@Composable
+internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions) {
+    val kind = Items.kind(kindName)
+    val isNote = kindName == "note"
+    var title by rememberSaveable(key) { mutableStateOf(old?.item?.title ?: "") }
+    var notes by rememberSaveable(key) { mutableStateOf(old?.notes ?: "") }
+    val values = remember(key) {
+        mutableStateMapOf<String, String>().apply {
+            old?.item?.fields?.let { putAll(it) }
+            kind?.fields?.forEach { f -> if (f.choices.isNotEmpty() && this[f.key] == null) this[f.key] = f.choices.first() }
+        }
+    }
+    val revealed = remember(key) { mutableStateMapOf<String, Boolean>() }
+    var error by remember(key) { mutableStateOf<String?>(null) }
+    var saving by remember(key) { mutableStateOf(false) }
+    val canSave = kind != null && !saving && Items.canSave(title, values, notes)
+    val save = {
+        if (canSave) {
+            error = null
+            saving = true
+            a.saveItem(old?.id, kindName, title, values.toMap(), notes) { error = it; saving = false }
+        }
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (old != null) "Edit" else kind?.name ?: "Add") },
+                navigationIcon = { IconButton(onClick = { a.back() }) { Icon(Icons.Close, contentDescription = "Cancel") } },
+                actions = {
+                    TextButton(onClick = save, enabled = canSave, modifier = Modifier.padding(end = 4.dp)) {
+                        Text("Save", style = MaterialTheme.typography.titleSmall)
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
+                .verticalScroll(rememberScrollState()).padding(horizontal = Gutter, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedTextField(
+                value = title, onValueChange = { title = it; error = null },
+                label = { Text(if (isNote) "Title" else "Name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                isError = error != null, supportingText = error?.let { { Text(it) } },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+            )
+            kind?.fields?.forEach { f ->
+                val value = values[f.key] ?: ""
+                if (f.choices.isNotEmpty()) {
+                    ChoiceField(f.label, value, f.choices) { values[f.key] = it }
+                } else {
+                    val shown = !f.secret || revealed[f.key] == true
+                    OutlinedTextField(
+                        value = value, onValueChange = { values[f.key] = it },
+                        label = { Text(f.label) },
+                        placeholder = if (f.hint.isEmpty()) null else ({ Text(f.hint) }),
+                        singleLine = !f.multiline, minLines = if (f.multiline) 3 else 1, maxLines = if (f.multiline) 12 else 1,
+                        modifier = Modifier.fillMaxWidth(),
+                        visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+                        textStyle = if (f.secret || f.multiline) MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace)
+                            else MaterialTheme.typography.bodyLarge,
+                        trailingIcon = if (!f.secret) null else ({
+                            IconButton(onClick = { revealed[f.key] = !shown }) {
+                                Icon(if (shown) Icons.VisibilityOff else Icons.Visibility, contentDescription = if (shown) "Hide" else "Reveal")
+                            }
+                        }),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
+                            keyboardType = when {
+                                digitsOnly(kindName, f.key) -> KeyboardType.NumberPassword
+                                f.secret && !f.multiline -> KeyboardType.Password
+                                else -> KeyboardType.Text
+                            },
+                            imeAction = if (f.multiline) ImeAction.Default else ImeAction.Next,
+                        ),
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = notes, onValueChange = { notes = it },
+                label = { Text(if (isNote) "Text" else "Notes") },
+                minLines = if (isNote) 6 else 3, maxLines = if (isNote) 20 else 8, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            )
+        }
+    }
+}
+
+/** A field with fixed choices (Wi-Fi security): the value, and a menu to pick another. */
+@Composable
+private fun ChoiceField(label: String, value: String, choices: List<String>, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        RowCard {
+            ListItem(
+                headlineContent = { Text(value.ifEmpty { dash }) },
+                overlineContent = { Text(label) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                modifier = Modifier.clickable { open = true },
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            choices.forEach { c ->
+                DropdownMenuItem(text = { Text(c) }, onClick = { onPick(c); open = false },
+                    trailingIcon = { if (c == value) Icon(Icons.Check, contentDescription = "Selected") })
+            }
+        }
+    }
+}
+
+/**
+ * An item's detail: its fields (secrets masked, with Reveal and Copy; a key
+ * in full once revealed), Show QR for a Wi-Fi network, notes, "Show in
+ * decoy", "Added <date>", Edit and Delete. Items are never shared.
+ */
+@Composable
+internal fun ItemDetail(e: Entry, inDecoy: Boolean, confirmOpen: Boolean, a: Actions) {
+    val item = e.item!!
+    val kind = Items.kind(item.kind)
+    val title = Items.title(item)
+    var confirm by remember { mutableStateOf(confirmOpen) }
+    var qr by remember { mutableStateOf(false) }
+    val filled = kind?.fields?.filter { !item.fields[it.key].isNullOrEmpty() } ?: emptyList()
+    // Fields this version does not know: masked, since it cannot tell whether they are secret.
+    val unknown = item.fields.filterKeys { k -> kind?.fields?.none { it.key == k } ?: true }.filterValues { it.isNotEmpty() }.toSortedMap()
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {},
+                navigationIcon = { BackArrow(a) },
+                actions = {
+                    if (kind != null) TextButton(onClick = { a.openEdit(e.id) }, modifier = Modifier.padding(end = 4.dp)) {
+                        Text("Edit", style = MaterialTheme.typography.titleSmall)
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState())
+                .padding(horizontal = Gutter).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)) {
+                ItemIcon(item.kind)
+                Spacer(Modifier.width(16.dp))
+                Column {
+                    Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+                    Text(Items.subtitle(item), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (filled.isNotEmpty()) {
+                RowCard {
+                    filled.forEachIndexed { i, f ->
+                        if (i > 0) RowDivider()
+                        ValueRow(f.label, item.fields[f.key] ?: "", secret = f.secret, a)
+                    }
+                }
+            }
+            if (unknown.isNotEmpty()) {
+                RowCard {
+                    unknown.entries.forEachIndexed { i, (k, v) ->
+                        if (i > 0) RowDivider()
+                        ValueRow(k, v, secret = true, a)
+                    }
+                }
+            }
+            if (item.kind == "wifi" && wifiQr(item) != null) {
+                OutlinedButton(onClick = { qr = true }, modifier = Modifier.align(Alignment.CenterHorizontally).then(PageButton)) {
+                    Icon(Icons.QrScan, contentDescription = null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Show QR")
+                }
+            }
+            if (e.notes.isNotEmpty()) {
+                RowCard {
+                    Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
+                        Text(if (item.kind == "note") "Text" else "Notes", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(4.dp))
+                        SelectionContainer { Text(e.notes, style = MaterialTheme.typography.bodyLarge) }
+                    }
+                }
+            }
+            RowCard {
+                ListItem(
+                    headlineContent = { Text("Show in decoy") },
+                    trailingContent = { Switch(checked = inDecoy, onCheckedChange = null) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.selectable(selected = inDecoy, role = Role.Switch) { a.setInDecoy(e.id, !inDecoy) },
+                )
+            }
+            if (e.createdAt > 0u) {
+                val date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(e.createdAt.toLong() * 1000))
+                Text("Added $date", Modifier.padding(horizontal = Gutter), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { confirm = true },
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                modifier = Modifier.align(Alignment.CenterHorizontally).then(PageButton),
+            ) {
+                Icon(Icons.Delete, contentDescription = null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Delete")
+            }
+        }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Delete $title?") },
+            text = { Text("Deletes it from all your devices") },
+            confirmButton = {
+                TextButton(onClick = { confirm = false; a.delete(e.id) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
+    }
+    if (qr) {
+        // The standard join code: it carries the password in the clear to whoever sees the screen.
+        AlertDialog(
+            onDismissRequest = { qr = false },
+            title = { Text(item.fields["ssid"] ?: title) },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    wifiQr(item)?.let { QrCard(it) }
+                    Text("Scan with the camera to join", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = { TextButton(onClick = { qr = false }) { Text("Done") } },
+        )
+    }
+}
+
+// ------------------------------------------------------------------- files
+
+/** A labelled value that is not edited or copied (a file's name and size). */
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(2.dp))
+        Text(value.ifEmpty { dash }, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/**
+ * Add a picked file (Label prefilled with the file's name without its
+ * extension; the name and size shown, not editable; Notes) or Edit one (Label
+ * and Notes only). Over 16 MB the form is not shown, only the line saying so.
+ */
+@Composable
+internal fun FileForm(key: Screen, old: Entry?, name: String, size: Long, tooLarge: Boolean, a: Actions) {
+    var label by rememberSaveable(key) { mutableStateOf(old?.file?.label ?: defaultLabel(name)) }
+    var notes by rememberSaveable(key) { mutableStateOf(old?.notes ?: "") }
+    var error by remember(key) { mutableStateOf<String?>(null) }
+    var saving by remember(key) { mutableStateOf(false) }
+    val canSave = !tooLarge && label.isNotBlank() && !saving
+    val save = {
+        if (canSave) {
+            error = null
+            saving = true
+            a.saveFile(old?.id, label, notes) { error = it; saving = false }
+        }
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (old != null) "Edit" else "Add") },
+                navigationIcon = { IconButton(onClick = { a.back() }) { Icon(Icons.Close, contentDescription = "Cancel") } },
+                actions = {
+                    if (!tooLarge) TextButton(onClick = save, enabled = canSave, modifier = Modifier.padding(end = 4.dp)) {
+                        Text("Save", style = MaterialTheme.typography.titleSmall)
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        if (tooLarge) {
+            Box(Modifier.fillMaxSize().padding(padding).padding(24.dp), contentAlignment = Alignment.Center) {
+                Guide(TOO_LARGE, name)
+            }
+            return@Scaffold
+        }
+        Column(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
+                .verticalScroll(rememberScrollState()).padding(horizontal = Gutter, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedTextField(
+                value = label, onValueChange = { label = it; error = null },
+                label = { Text("Label") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                isError = error != null, supportingText = error?.let { { Text(it) } },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+            )
+            RowCard {
+                InfoRow("File", name)
+                RowDivider()
+                InfoRow("Size", fileSize(size))
+            }
+            OutlinedTextField(
+                value = notes, onValueChange = { notes = it },
+                label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            )
+        }
+    }
+}
+
+/**
+ * Label, file name, size, notes, "Added <date>", and one status line: "On this
+ * device", or "Not on this device yet" with its hint and Open / Export
+ * disabled. The line follows [here], which changes when the blob arrives.
+ */
+@Composable
+internal fun FileDetail(e: Entry, here: Boolean, note: String?, confirmOpen: Boolean, a: Actions) {
+    val f = e.file!!
+    var confirm by remember { mutableStateOf(confirmOpen) }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {},
+                navigationIcon = { BackArrow(a) },
+                actions = {
+                    TextButton(onClick = { a.openEdit(e.id) }, modifier = Modifier.padding(end = 4.dp)) {
+                        Text("Edit", style = MaterialTheme.typography.titleSmall)
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState())
+                .padding(horizontal = Gutter).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)) {
+                FileIcon()
+                Spacer(Modifier.width(16.dp))
+                Text(f.label.ifEmpty { dash }, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            }
+            RowCard {
+                InfoRow("File", f.name)
+                RowDivider()
+                InfoRow("Size", fileSize(f.size.toLong()))
+            }
+            if (e.notes.isNotEmpty()) {
+                RowCard {
+                    Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
+                        Text("Notes", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(4.dp))
+                        SelectionContainer { Text(e.notes, style = MaterialTheme.typography.bodyLarge) }
+                    }
+                }
+            }
+            if (e.createdAt > 0u) {
+                val date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(e.createdAt.toLong() * 1000))
+                Text("Added $date", Modifier.padding(horizontal = Gutter), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // The status line.
+            Column(Modifier.padding(horizontal = Gutter).semantics(mergeDescendants = true) {}) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (here) linkedGreen else MaterialTheme.colorScheme.outline))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (here) "On this device" else "Not on this device yet", style = MaterialTheme.typography.bodyLarge)
+                }
+                if (!here) Text("Unlock with a device that has it", Modifier.padding(start = 16.dp, top = 2.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Primary("Open", { a.openFile(e.id) }, enabled = here)
+                Secondary("Export", { a.exportFile(e.id) }, enabled = here)
+                note?.let { Hint(it) }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { confirm = true },
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                modifier = Modifier.align(Alignment.CenterHorizontally).then(PageButton),
+            ) {
+                Icon(Icons.Delete, contentDescription = null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Delete")
+            }
+        }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Delete ${f.label}?") },
+            text = { Text("Deletes it from all your devices") },
+            confirmButton = {
+                TextButton(onClick = { confirm = false; a.delete(e.id) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** Open: an image, a text or a PDF inside Vulti. Back closes it, and the decrypted copy with it. */
+@Composable
+internal fun PreviewScreen(e: Entry?, preview: FilePreview?, a: Actions) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(e?.file?.label ?: "", maxLines = 1) },
+                navigationIcon = { IconButton(onClick = { a.back() }) { Icon(Icons.Close, contentDescription = "Close") } },
+            )
+        },
+    ) { padding ->
+        val body = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+        when (preview) {
+            null -> Box(body, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            is FilePreview.Image -> Image(preview.bitmap, contentDescription = e?.file?.label, modifier = body.padding(8.dp),
+                contentScale = ContentScale.Fit)
+            is FilePreview.Text -> SelectionContainer(body) {
+                Text(preview.text, Modifier.verticalScroll(rememberScrollState()).padding(Gutter),
+                    style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+            }
+            is FilePreview.Pdf -> BoxWithConstraints(body.background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+                val widthPx = with(LocalDensity.current) { (maxWidth - 16.dp).roundToPx() }
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(preview.pageCount) { i -> PdfPage(preview, i, widthPx) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfPage(pdf: FilePreview.Pdf, page: Int, widthPx: Int) {
+    val bitmap by produceState<Bitmap?>(null, pdf, page, widthPx) {
+        value = withContext(Dispatchers.Default) { try { pdf.render(page, widthPx) } catch (e: Exception) { null } }
+    }
+    val b = bitmap
+    if (b == null) {
+        Box(Modifier.fillMaxWidth().height(400.dp).background(Color.White), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+    } else {
+        Image(b.asImageBitmap(), contentDescription = "Page ${page + 1}", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+    }
+}
+
+/**
+ * A site's "set up two-factor" link (otpauth://): which login the code goes
+ * on, or a new login with it. Logins that look like the code's issuer or
+ * account come first.
+ */
+@Composable
+internal fun AddCodeScreen(totp: Totp, entries: List<Entry>, a: Actions) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val logins = remember(entries) { entries.filter { it.file == null && !it.deleted }.sortedBy { it.host } }
+    val suggested = remember(logins, totp) { logins.filter { codeLooksLike(it, totp) } }
+    val others = remember(logins, suggested, query) {
+        val q = query.trim().lowercase()
+        val ids = suggested.map { it.id }.toSet()
+        logins.filter { it.id !in ids && (q.isEmpty() || q in it.host.lowercase() || q in it.username.lowercase()) }.take(200)
+    }
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Add code to") },
+            navigationIcon = { IconButton(onClick = { a.back() }) { Icon(Icons.Close, contentDescription = "Cancel") } })
+    }) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
+            contentPadding = PaddingValues(bottom = 24.dp)) {
+            item(key = "code") {
+                SectionHeader("One-time code")
+                if (totp.issuer.isNotEmpty()) ListItem(headlineContent = { Text("For") },
+                    trailingContent = { Text(totp.issuer, style = MaterialTheme.typography.bodyLarge) },
+                    modifier = Modifier.padding(horizontal = 8.dp))
+                if (totp.account.isNotEmpty()) ListItem(headlineContent = { Text("Account") },
+                    trailingContent = { Text(totp.account, style = MaterialTheme.typography.bodyLarge) },
+                    modifier = Modifier.padding(horizontal = 8.dp))
+                TextButton(onClick = { a.newLoginWithCode(totp) }, modifier = Modifier.padding(horizontal = 16.dp)) {
+                    Icon(Icons.Add, contentDescription = null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("New login with this code")
+                }
+            }
+            if (suggested.isNotEmpty()) {
+                item(key = "suggested") { SectionHeader("Suggested") }
+                items(suggested, key = { "s" + it.id }) { e -> CodeTargetRow(e) { a.addCode(e.id, totp) } }
+            }
+            item(key = "all") {
+                SectionHeader("All logins")
+                OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
+                    placeholder = { Text("Search") }, leadingIcon = { Icon(Icons.Search, contentDescription = null) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp))
+            }
+            items(others, key = { "o" + it.id }) { e -> CodeTargetRow(e) { a.addCode(e.id, totp) } }
+        }
+    }
+}
+
+@Composable
+private fun CodeTargetRow(e: Entry, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(e.host.ifEmpty { dash }) },
+        supportingContent = if (e.username.isEmpty()) null else { { Text(e.username) } },
+        trailingContent = if (e.totp == null) null else {
+            { Text("Replaces its code", style = MaterialTheme.typography.labelMedium, color = reviewAmber) }
+        },
+        modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp),
+    )
+}
+
+/** Same site name as the code's issuer, or (with no issuer) the same account. */
+private fun codeLooksLike(e: Entry, t: Totp): Boolean {
+    fun squash(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+    val issuer = squash(t.issuer)
+    val name = squash(e.host.substringBefore('.'))
+    if (issuer.isNotEmpty() && name.isNotEmpty() && (name in issuer || issuer in name)) return true
+    return issuer.isEmpty() && t.account.isNotEmpty() && e.username.equals(t.account, ignoreCase = true)
+}
+
+/// Generate password, under the password field: a button, then (once used)
+/// the number of words, Numbers and Special character. The options are kept
+/// between forms, since a site's rules tend to repeat.
+@Composable
+private fun PasswordGenerator(key: Screen, onPassword: (String) -> Unit) {
+    val prefs = LocalContext.current.getSharedPreferences("generator", android.content.Context.MODE_PRIVATE)
+    var used by rememberSaveable(key) { mutableStateOf(false) }
+    var words by remember { mutableStateOf(prefs.getInt("words", 3).coerceIn(2, 5)) }
+    var digits by remember { mutableStateOf(prefs.getBoolean("digits", true)) }
+    var special by remember { mutableStateOf(prefs.getBoolean("special", true)) }
+    val style = PasswordStyle(words.toUByte(), digits, special)
+    fun make(s: PasswordStyle = style) {
+        runCatching { generatePassword(s) }.onSuccess { onPassword(it); used = true }
+        prefs.edit().putInt("words", s.words.toInt()).putBoolean("digits", s.digits).putBoolean("special", s.special).apply()
+    }
+    TextButton(onClick = { make() }) { Text(if (used) "Generate another" else "Generate password") }
+    if (!used) return
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text("$words words", modifier = Modifier.weight(1f))
+        TextButton(onClick = { if (words > 2) { words--; make(PasswordStyle(words.toUByte(), digits, special)) } }, enabled = words > 2) { Text("−") }
+        TextButton(onClick = { if (words < 5) { words++; make(PasswordStyle(words.toUByte(), digits, special)) } }, enabled = words < 5) { Text("+") }
+    }
+    for ((label, on, set) in listOf<Triple<String, Boolean, (Boolean) -> Unit>>(
+        Triple("Numbers", digits) { digits = it; make(PasswordStyle(words.toUByte(), it, special)) },
+        Triple("Special character", special) { special = it; make(PasswordStyle(words.toUByte(), digits, it)) },
+    )) {
+        ListItem(
+            headlineContent = { Text(label) },
+            trailingContent = { Switch(checked = on, onCheckedChange = null) },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)).selectable(selected = on, role = Role.Switch) { set(!on) },
+        )
+    }
+    Text(passwordStrength(style) + " Turn off what a site does not allow; add a word to make up for it.",
+         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}

@@ -1,4 +1,4 @@
-// The link (docs/APP-PROTOCOL.md v2, "The link stays open"): after an
+// The link (docs/APP-PROTOCOL.md v3, "The link stays open"): after an
 // unlock both devices keep the session open and keep their logs identical
 // with `summary` / `delta` / `changed`, `ping` every 20 s of silence, lost
 // after 50 s without anything received, and `bye` on lock.
@@ -56,7 +56,7 @@ final class Link: @unchecked Sendable {
     private var toSend: [String] = []
     private var sending = false
 
-    /// Set before `start()`. `paused` stops this side's pings (tests only).
+    /// Set before `start()`. Stops this side's pings (tests only).
     var pausePings = false
 
     init(channel: SecureChannel, session: VaultSession, peerId: UInt8, peerName: String, timing: Timing = Timing()) {
@@ -158,7 +158,7 @@ final class Link: @unchecked Sendable {
             } catch {
                 Log.net("link: \(m.t) failed: \(error)")
                 channel.fail("could not process \(m.t)")
-                finish(.failed((error as? LocalizedError)?.errorDescription ?? "\(error)"))
+                finish(.failed(error.reason))
                 return
             }
         }

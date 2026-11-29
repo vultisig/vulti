@@ -1,5 +1,5 @@
-// The host side of the runs only the Mac's role has: setup and Rename vault,
-// where the desktop shows one code after another and keeps both phones'
+// The host side of setup and Rename vault as this computer runs them, where
+// it shows one code after another and keeps the other devices'
 // connections open (docs/APP-PROTOCOL.md). Unlock and Add device are hosted
 // by the engine (Engine.host, Engine.addDevice); this is the same machinery
 // (listen, advertise, check `hello` against the code shown now, a pump
@@ -125,7 +125,7 @@ class GuestHost(
                 return
             }
             val result = try {
-                o!!.initiator.finish(hello.bytes("response"), o.allowed)
+                o.initiator.finish(hello.bytes("response"), o.allowed)
             } catch (e: VultiException) {
                 c.send(mapOf("t" to "error", "reason" to "unknown device")); c.close()
                 events.put(HostFailed(if (e is VultiException.UnknownDevice) "unknown device" else "handshake failed"))

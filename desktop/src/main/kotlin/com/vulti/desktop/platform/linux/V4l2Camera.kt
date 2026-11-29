@@ -154,12 +154,10 @@ internal interface V4l2LibC : Library {
         const val POLLHUP = 16
         const val POLLNVAL = 32
         const val EPERM = 1
-        const val ENOENT = 2
         const val EINTR = 4
         const val EAGAIN = 11
         const val EACCES = 13
         const val EBUSY = 16
-        const val ENODEV = 19
     }
 }
 

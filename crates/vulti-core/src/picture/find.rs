@@ -24,7 +24,9 @@ impl Gray {
                 for y in gy * k..gy * k + k {
                     for x in gx * k..gx * k + k {
                         let i = (y * w + x) * 4;
-                        sum += 0.2126 * rgba[i] as f32 + 0.7152 * rgba[i + 1] as f32 + 0.0722 * rgba[i + 2] as f32;
+                        sum += 0.2126 * rgba[i] as f32
+                            + 0.7152 * rgba[i + 1] as f32
+                            + 0.0722 * rgba[i + 2] as f32;
                     }
                 }
                 v[gy * gw + gx] = sum / n;
@@ -64,7 +66,11 @@ pub struct Sampler<'a> {
 
 impl Sampler<'_> {
     pub fn ink(&self, u: f32, v: f32) -> f32 {
-        (self.gray.sample(self.ox + u * self.sx, self.oy + v * self.sy) - self.ground) * self.scale
+        (self
+            .gray
+            .sample(self.ox + u * self.sx, self.oy + v * self.sy)
+            - self.ground)
+            * self.scale
     }
 
     /// Mean ink over a small disc of radius `r` (art units): the centre and
@@ -85,9 +91,15 @@ fn grounds(g: &Gray) -> Vec<f32> {
     for &v in &g.v {
         hist[(v as usize / 4).min(63)] += 1;
     }
-    let smooth: Vec<u32> = (0..64usize).map(|i| hist[i.saturating_sub(1)] + 2 * hist[i] + hist[(i + 1).min(63)]).collect();
+    let smooth: Vec<u32> = (0..64usize)
+        .map(|i| hist[i.saturating_sub(1)] + 2 * hist[i] + hist[(i + 1).min(63)])
+        .collect();
     let mut peaks: Vec<usize> = (0..64)
-        .filter(|&i| smooth[i] > 0 && (i == 0 || smooth[i] >= smooth[i - 1]) && (i == 63 || smooth[i] >= smooth[i + 1]))
+        .filter(|&i| {
+            smooth[i] > 0
+                && (i == 0 || smooth[i] >= smooth[i - 1])
+                && (i == 63 || smooth[i] >= smooth[i + 1])
+        })
         .collect();
     peaks.sort_by(|a, b| smooth[*b].cmp(&smooth[*a]));
     let mut out: Vec<usize> = Vec::new();
@@ -123,13 +135,19 @@ fn hollow_squares(g: &Gray, ground: f32) -> Vec<(usize, usize, usize, usize)> {
                 continue;
             }
             if x > 0 && ink[i - 1] {
-                let (a, b) = (root(&mut parent, i as u32), root(&mut parent, (i - 1) as u32));
+                let (a, b) = (
+                    root(&mut parent, i as u32),
+                    root(&mut parent, (i - 1) as u32),
+                );
                 if a != b {
                     parent[a.max(b) as usize] = a.min(b);
                 }
             }
             if y > 0 && ink[i - w] {
-                let (a, b) = (root(&mut parent, i as u32), root(&mut parent, (i - w) as u32));
+                let (a, b) = (
+                    root(&mut parent, i as u32),
+                    root(&mut parent, (i - w) as u32),
+                );
                 if a != b {
                     parent[a.max(b) as usize] = a.min(b);
                 }
@@ -187,7 +205,10 @@ fn hollow_squares(g: &Gray, ground: f32) -> Vec<(usize, usize, usize, usize)> {
                 }
             }
             let _ = r;
-            sides.iter().all(|&s| s * 10 >= steps * 9).then_some((x0, y0, x1, y1))
+            sides
+                .iter()
+                .all(|&s| s * 10 >= steps * 9)
+                .then_some((x0, y0, x1, y1))
         })
         .collect();
     out.sort_by_key(|b| std::cmp::Reverse((b.2 - b.0) * (b.3 - b.1)));
@@ -202,13 +223,23 @@ pub fn frames(g: &Gray) -> Vec<Sampler<'_>> {
     let mut seen: Vec<(usize, usize, usize, usize)> = Vec::new();
     for ground in grounds(g) {
         for b in hollow_squares(g, ground) {
-            if seen.iter().any(|s| s.0.abs_diff(b.0) + s.1.abs_diff(b.1) + s.2.abs_diff(b.2) + s.3.abs_diff(b.3) < 4) {
+            if seen.iter().any(|s| {
+                s.0.abs_diff(b.0) + s.1.abs_diff(b.1) + s.2.abs_diff(b.2) + s.3.abs_diff(b.3) < 4
+            }) {
                 continue;
             }
             seen.push(b);
             let sx = (b.2 + 1 - b.0) as f32 / (1.0 - 2.0 * F0);
             let sy = (b.3 + 1 - b.1) as f32 / (1.0 - 2.0 * F0);
-            let mut s = Sampler { gray: g, ox: b.0 as f32 - F0 * sx, oy: b.1 as f32 - F0 * sy, sx, sy, ground: 0.0, scale: 1.0 };
+            let mut s = Sampler {
+                gray: g,
+                ox: b.0 as f32 - F0 * sx,
+                oy: b.1 as f32 - F0 * sy,
+                sx,
+                sy,
+                ground: 0.0,
+                scale: 1.0,
+            };
             // The ground from the mat inside the frame; the ink scale from
             // the frame line itself.
             let mut mat = Vec::new();

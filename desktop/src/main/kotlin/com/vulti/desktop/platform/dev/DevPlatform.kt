@@ -19,108 +19,57 @@ import com.vulti.desktop.platform.KeyProtection
 import com.vulti.desktop.platform.Platform
 import com.vulti.desktop.platform.SecretStore
 import com.vulti.desktop.platform.UserCheck
+import com.vulti.desktop.platform.common.Ec
+import com.vulti.desktop.platform.common.SoftIdentityKey
 import uniffi.vulti_ffi.IdentityKeyProvider
 import uniffi.vulti_ffi.VultiException
-import java.math.BigInteger
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.attribute.PosixFilePermissions
-import java.security.AlgorithmParameters
 import java.security.KeyFactory
-import java.security.KeyPair
-import java.security.KeyPairGenerator
 import java.security.PrivateKey
-import java.security.Signature
 import java.security.interfaces.ECPublicKey
-import java.security.spec.ECGenParameterSpec
-import java.security.spec.ECParameterSpec
-import java.security.spec.ECPoint
-import java.security.spec.ECPublicKeySpec
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.concurrent.CopyOnWriteArrayList
-import javax.crypto.KeyAgreement
 
-/** P-256 helpers shared by the software keys. */
-object SoftKeys {
-    val p256: ECParameterSpec = AlgorithmParameters.getInstance("EC")
-        .apply { init(ECGenParameterSpec("secp256r1")) }
-        .getParameterSpec(ECParameterSpec::class.java)
-
-    fun fixed32(n: BigInteger): ByteArray {
-        val raw = n.toByteArray()
-        return ByteArray(32).also { out ->
-            val take = minOf(raw.size, 32)
-            raw.copyInto(out, 32 - take, raw.size - take, raw.size)
-        }
+/** The key pair kept under [name] in [secrets] (PKCS#8 then X9.63), made on first use. */
+private fun loadKeyPair(secrets: SecretStore, name: String): Pair<PrivateKey, ByteArray> {
+    secrets.get(name)?.let { blob ->
+        val n = ((blob[0].toInt() and 0xff) shl 8) or (blob[1].toInt() and 0xff)
+        val pk8 = blob.copyOfRange(2, 2 + n)
+        val pub = blob.copyOfRange(2 + n, blob.size)
+        return KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(pk8)) to pub
     }
-
-    fun x963(pub: ECPublicKey): ByteArray = byteArrayOf(4) + fixed32(pub.w.affineX) + fixed32(pub.w.affineY)
-
-    fun fromX963(bytes: ByteArray): java.security.PublicKey {
-        require(bytes.size == 65 && bytes[0] == 4.toByte()) { "not an X9.63 P-256 key" }
-        val point = ECPoint(BigInteger(1, bytes.copyOfRange(1, 33)), BigInteger(1, bytes.copyOfRange(33, 65)))
-        return KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(point, p256))
-    }
-
-    fun generate(): KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
-
-    /** The key pair kept under [name] in [secrets] (PKCS#8 then X9.63), made on first use. */
-    fun load(secrets: SecretStore, name: String): Pair<PrivateKey, ByteArray> {
-        secrets.get(name)?.let { blob ->
-            val n = ((blob[0].toInt() and 0xff) shl 8) or (blob[1].toInt() and 0xff)
-            val pk8 = blob.copyOfRange(2, 2 + n)
-            val pub = blob.copyOfRange(2 + n, blob.size)
-            return KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(pk8)) to pub
-        }
-        val pair = generate()
-        val pk8 = pair.private.encoded
-        val pub = x963(pair.public as ECPublicKey)
-        secrets.put(name, byteArrayOf((pk8.size shr 8).toByte(), pk8.size.toByte()) + pk8 + pub)
-        return pair.private to pub
-    }
-}
-
-/** A software identity key: ECDSA P-256, DER signatures, no user check per use. */
-class SoftwareIdentityKey(private val private: PrivateKey, private val public: ByteArray) : IdentityKeyProvider {
-    override fun publicKey(): ByteArray = public.copyOf()
-    override fun sign(message: ByteArray): ByteArray =
-        Signature.getInstance("SHA256withECDSA").run { initSign(private); update(message); sign() }
-
-    companion object {
-        fun ephemeral(): SoftwareIdentityKey = SoftKeys.generate().let { SoftwareIdentityKey(it.private, SoftKeys.x963(it.public as ECPublicKey)) }
-    }
+    val pair = Ec.generate()
+    val pk8 = pair.private.encoded
+    val pub = Ec.x963(pair.public as ECPublicKey)
+    secrets.put(name, byteArrayOf((pk8.size shr 8).toByte(), pk8.size.toByte()) + pk8 + pub)
+    return pair.private to pub
 }
 
 /**
  * A software device key that works only inside the window opened by
- * [authorize], like the Android keystore's 15 s window. [uses] counts key
- * operations (tests check one site per approval).
+ * [authorize], like the Android keystore's 15 s window.
  */
 class SoftwareDeviceKey(
     private val private: PrivateKey,
     override val publicKey: ByteArray,
     override val protection: KeyProtection = KeyProtection.SOFTWARE_FILE,
-    private val clockMs: () -> Long = System::currentTimeMillis,
 ) : DeviceKey {
     @Volatile private var until = 0L
-    @Volatile var uses = 0
-        private set
 
-    override fun authorize(windowMs: Long) { until = clockMs() + windowMs }
+    override fun authorize(windowMs: Long) { until = System.currentTimeMillis() + windowMs }
     override fun revoke() { until = 0L }
 
     override fun ecdh(peerPublicKey: ByteArray): ByteArray {
-        if (clockMs() > until) throw VultiException.DeviceKey("user not authenticated")
-        uses++
-        return KeyAgreement.getInstance("ECDH").run {
-            init(private); doPhase(SoftKeys.fromX963(peerPublicKey), true); generateSecret()
-        }
+        if (System.currentTimeMillis() > until) throw VultiException.DeviceKey("user not authenticated")
+        return Ec.ecdh(private, peerPublicKey)
     }
 
     companion object {
-        fun ephemeral(): SoftwareDeviceKey = SoftKeys.generate().let { SoftwareDeviceKey(it.private, SoftKeys.x963(it.public as ECPublicKey)) }
+        fun ephemeral(): SoftwareDeviceKey = Ec.generate().let { SoftwareDeviceKey(it.private, Ec.x963(it.public as ECPublicKey)) }
     }
 }
 
@@ -198,11 +147,11 @@ class DevPlatform(
     override val secrets: SecretStore = FileSecretStore(dataDir.resolve("secrets"))
 
     override val identityKey: IdentityKeyProvider by lazy {
-        SoftKeys.load(secrets, "identity.key").let { (k, pub) -> SoftwareIdentityKey(k, pub) }
+        loadKeyPair(secrets, "identity.key").let { (k, pub) -> SoftIdentityKey(pub, k) }
     }
 
     override val deviceKey: SoftwareDeviceKey by lazy {
-        SoftKeys.load(secrets, "device.key").let { (k, pub) -> SoftwareDeviceKey(k, pub) }
+        loadKeyPair(secrets, "device.key").let { (k, pub) -> SoftwareDeviceKey(k, pub) }
     }
 
     override val userCheck = DevUserCheck()

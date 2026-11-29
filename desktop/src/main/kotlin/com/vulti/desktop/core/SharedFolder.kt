@@ -136,8 +136,6 @@ class SharedFolder(val root: Path, private val accounts: Accounts) {
         write(Json.write(linkedMapOf("v" to 1, "uid" to uid, "name" to name, "key" to B64.encode(key))).toByteArray(), card(uid))
     }
 
-    fun removeCard() { if (read(card(uid), uid) != null) remove(card(uid)) }
-
     /** Every other account's valid card, by name. */
     fun cards(): List<Card> = names(people).mapNotNull { file ->
         val id = file.removeSuffix(".json").toLongOrNull() ?: return@mapNotNull null

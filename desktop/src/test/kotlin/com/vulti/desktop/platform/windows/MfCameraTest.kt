@@ -68,9 +68,9 @@ class MfCameraTest {
         assertEquals(131184, Mf.MF_VERSION)
         assertEquals(-4, Mf.FIRST_VIDEO_STREAM)
         assertEquals(-2, Mf.ALL_STREAMS)
-        assertEquals(listOf(1, 2, 0x20, 0x100), listOf(Mf.READERF_ERROR, Mf.READERF_ENDOFSTREAM, Mf.READERF_CURRENTMEDIATYPECHANGED, Mf.READERF_STREAMTICK))
-        assertEquals(listOf(3222091449L, 3222093445L, 3222091524L, 3222093474L, 3222091444L, 2147942405L),
-            listOf(Mf.MF_E_NO_MORE_TYPES, Mf.MF_E_SHUTDOWN, Mf.MF_E_HW_MFT_FAILED_START_STREAMING,
+        assertEquals(listOf(1, 2, 0x20), listOf(Mf.READERF_ERROR, Mf.READERF_ENDOFSTREAM, Mf.READERF_CURRENTMEDIATYPECHANGED))
+        assertEquals(listOf(3222091449L, 3222091524L, 3222093474L, 3222091444L, 2147942405L),
+            listOf(Mf.MF_E_NO_MORE_TYPES, Mf.MF_E_HW_MFT_FAILED_START_STREAMING,
                 Mf.MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED, Mf.MF_E_INVALIDMEDIATYPE, Mf.E_ACCESSDENIED).map { it.toLong() and 0xffffffffL })
         // Media subtypes are FOURCC / D3DFORMAT GUIDs: Data1 the code, then the fixed base.
         fun base(data1: Long) = UUID((data1 shl 32) or 0x00000010L, 0x800000aa00389b71uL.toLong())

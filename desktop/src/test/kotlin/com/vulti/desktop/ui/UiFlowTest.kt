@@ -12,12 +12,13 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.runDesktopComposeUiTest
 import com.vulti.desktop.core.Help
 import com.vulti.desktop.core.Pill
 import com.vulti.desktop.core.Screen
@@ -27,17 +28,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class UiFlowTest {
-    private fun run(state: UiState, block: androidx.compose.ui.test.DesktopComposeUiTest.(FakeActions) -> Unit) =
-        runDesktopComposeUiTest(700, 900) {
-            val fake = FakeActions(state)
-            mainClock.autoAdvance = false
-            setContent { VultiApp(fake.state, fake, FixedEnv) }
-            mainClock.advanceTimeBy(600)
-            block(fake)
-        }
-
     @Test
-    fun searchFiltersTheList() = run(Fixtures.unlocked()) { fake ->
+    fun searchFiltersTheList() = uiTest(Fixtures.unlocked()) { fake ->
         onNodeWithTag("row-a3").assertExists()
         onNodeWithTag("search").performTextInput("mail")
         mainClock.advanceTimeBy(300)
@@ -48,7 +40,7 @@ class UiFlowTest {
     }
 
     @Test
-    fun pillShowsOnlyTheDecoy() = run(Fixtures.unlocked()) { fake ->
+    fun pillShowsOnlyTheDecoy() = uiTest(Fixtures.unlocked()) { fake ->
         onNodeWithTag("pill-DECOY").performClick()
         mainClock.advanceTimeBy(300)
         assertEquals(Pill.DECOY, fake.state.pill)
@@ -57,7 +49,7 @@ class UiFlowTest {
     }
 
     @Test
-    fun vaultNameIsMasked() = run(UiState(screen = Screen.VaultName)) { fake ->
+    fun vaultNameIsMasked() = uiTest(UiState(screen = Screen.VaultName)) { fake ->
         onNodeWithTag("vaultName").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
         onNodeWithTag("vaultName").performTextInput("example-name")
         mainClock.advanceTimeBy(300)
@@ -70,7 +62,7 @@ class UiFlowTest {
     }
 
     @Test
-    fun getIsForTheTypedSite() = run(Fixtures.locked) { fake ->
+    fun getIsForTheTypedSite() = uiTest(Fixtures.locked) { fake ->
         onNodeWithText("Get").assertIsNotEnabled()
         onNodeWithTag("get").performTextInput("bank")
         mainClock.advanceTimeBy(300)
@@ -79,7 +71,7 @@ class UiFlowTest {
     }
 
     @Test
-    fun helpOpensAndCloses() = run(Fixtures.locked) { fake ->
+    fun helpOpensAndCloses() = uiTest(Fixtures.locked) { fake ->
         onNodeWithText("How Vulti works").assertDoesNotExist()
         fake.showHelp(Help.INTRO)
         mainClock.advanceTimeBy(300)
@@ -91,7 +83,7 @@ class UiFlowTest {
     }
 
     @Test
-    fun deleteAsksFirst() = run(Fixtures.unlocked(screen = Screen.Detail("a2"))) { fake ->
+    fun deleteAsksFirst() = uiTest(Fixtures.unlocked(screen = Screen.Detail("a2"))) { fake ->
         onNodeWithText("Delete").performClick()
         mainClock.advanceTimeBy(300)
         onNodeWithText("Delete mail.example?").assertExists()
@@ -101,7 +93,7 @@ class UiFlowTest {
     }
 
     @Test
-    fun sharedSwitchIsOffWhileShareAll() = run(Fixtures.unlocked(screen = Screen.Detail("a3")).copy(shareAll = true)) { fake ->
+    fun sharedSwitchIsOffWhileShareAll() = uiTest(Fixtures.unlocked(screen = Screen.Detail("a3")).copy(shareAll = true)) { fake ->
         onNodeWithTag("shared").performClick()
         onNodeWithTag("decoy").performClick()
         assertTrue(fake.calls.none { it.startsWith("setShared") }, fake.calls.toString())
@@ -109,7 +101,7 @@ class UiFlowTest {
     }
 
     @Test
-    fun generatorShowsStrength() = run(Fixtures.unlocked(screen = Screen.Edit(null))) { _ ->
+    fun generatorShowsStrength() = uiTest(Fixtures.unlocked(screen = Screen.Edit(null))) { _ ->
         onNodeWithTag("strength").assertDoesNotExist()
         onNodeWithTag("generate").performClick()
         mainClock.advanceTimeBy(300)
@@ -118,7 +110,7 @@ class UiFlowTest {
     }
 
     @Test
-    fun reminderSwitchInSettings() = run(Fixtures.unlocked(screen = Screen.Settings)) { fake ->
+    fun reminderSwitchInSettings() = uiTest(Fixtures.unlocked(screen = Screen.Settings)) { fake ->
         onNodeWithText("Remind me about unsynced passwords").assertExists()
         onNodeWithTag("remindUnsynced").assertIsSelected()
         onNodeWithTag("remindUnsynced").performClick()
@@ -128,16 +120,15 @@ class UiFlowTest {
     }
 
     @Test
-    fun memberShowsWhenItWasUpdated() = run(Fixtures.locked.copy(sharedBy = "Robin Example", sharedUpdatedMs = Fixtures.NOW - 3 * 60_000)) { _ ->
+    fun memberShowsWhenItWasUpdated() = uiTest(Fixtures.locked.copy(sharedBy = "Robin Example", sharedUpdatedMs = Fixtures.NOW - 3 * 60_000)) { _ ->
         val text = onNodeWithTag("sharedBy", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
         assertTrue(text.startsWith("Shared by Robin Example · Updated "), text)
     }
 
     @Test
-    fun createVaultOffersTwoDevicesFirst() = run(UiState(screen = Screen.NoVault)) { fake ->
+    fun createVaultOffersTwoDevicesFirst() = uiTest(UiState(screen = Screen.NoVault)) { fake ->
         onNodeWithTag("devices-1").assertIsSelected()
         onNodeWithText(com.vulti.desktop.core.TWO_DEVICES_LINE).assertExists()
-        onNodeWithText(com.vulti.desktop.core.TWO_DEVICES_HINT).assertExists()
         onNodeWithTag("vaultNameAgain").performTextInput("example")
         mainClock.advanceTimeBy(300)
         onNodeWithTag("devices-2").performClick()
@@ -154,7 +145,7 @@ class UiFlowTest {
     }
 
     @Test
-    fun keyFormPictureFirstThenQrNeedsItsPassphrase() = run(Fixtures.unlocked(screen = Screen.KeyForm)) { fake ->
+    fun keyFormPictureFirstThenQrNeedsItsPassphrase() = uiTest(Fixtures.unlocked(screen = Screen.KeyForm)) { fake ->
         onNodeWithTag("keyForm-1").assertIsSelected()
         onNodeWithText("Make key").assertIsEnabled()
         onNodeWithTag("keyForm-2").performClick()
@@ -169,8 +160,60 @@ class UiFlowTest {
     }
 
     @Test
-    fun listSaysTheKeyIsNotSaved() = run(Fixtures.unlocked().copy(keyNotSaved = true)) { _ ->
+    fun settingsShowOneRowPerDeviceAndCountThem() = uiTest(Fixtures.unlocked(screen = Screen.Settings)) { _ ->
+        onAllNodesWithText("Device 1 of", substring = true).assertCountEquals(0)
+        onNodeWithText("EXAMPLE-PC").assertExists()
+        onNodeWithText("Other Example Phone").assertExists()
+        onNodeWithText(com.vulti.desktop.core.ADD_DEVICE_LINE).assertExists()
+        onNodeWithText(com.vulti.desktop.core.DELETE_LINE).assertExists()
+    }
+
+    @Test
+    fun aTwoDeviceVaultSaysSo() {
+        val two = Fixtures.unlocked(screen = Screen.Settings).let { it.copy(devices = it.devices.take(2)) }
+        uiTest(two) { _ ->
+            onNodeWithText("Other Example Phone").assertDoesNotExist()
+            onNodeWithText(com.vulti.desktop.core.ADD_DEVICE_LINE_TWO).assertExists()
+            onNodeWithText(com.vulti.desktop.core.DELETE_LINE_TWO).assertExists()
+        }
+        uiTest(two.copy(screen = Screen.Rename)) { _ -> onNodeWithText("Needs your other device, on this Wi-Fi").assertExists() }
+        uiTest(Fixtures.unlocked(screen = Screen.Rename)) { _ -> onNodeWithText("Needs both other devices, on this Wi-Fi").assertExists() }
+    }
+
+    @Test
+    fun helpFollowsThePill() = uiTest(Fixtures.unlocked()) { fake ->
+        onNodeWithContentDescription("Help: Your vault").performClick()
+        mainClock.advanceTimeBy(300)
+        assertEquals(Help.VAULT, fake.state.help)
+        onNodeWithText("Changes sync with your other device while both are open.").assertExists()
+        fake.closeHelp()
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("pill-SHARED").performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithContentDescription("Help: Sharing").performClick()
+        mainClock.advanceTimeBy(300)
+        assertEquals(Help.SHARING, fake.state.help)
+        fake.closeHelp()
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("pill-DECOY").performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithContentDescription("Help: The decoy vault").assertExists()
+    }
+
+    @Test
+    fun keyScreensSaveToFilesAndScan() = uiTest(Fixtures.unlocked(screen = Screen.KeyShown("VULTIK1:EXAMPLE-ONLY", null, 0))) { fake ->
+        onNodeWithText("Save to Files").assertExists()
+        fake.state = fake.state.copy(screen = Screen.CheckKey())
+        mainClock.advanceTimeBy(300)
+        onNodeWithText(com.vulti.desktop.core.CHECK_KEY_LINE).assertExists()
+        onNodeWithText("Scan").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("scanForCheck" in fake.calls, "${fake.calls}")
+    }
+
+    @Test
+    fun listSaysTheKeyIsNotSaved() = uiTest(Fixtures.unlocked().copy(keyNotSaved = true)) { _ ->
         onNodeWithTag("keyNotSaved").assertExists()
-        onNodeWithText("${com.vulti.desktop.core.KEY_NOT_SAVED} ${com.vulti.desktop.core.KEY_EXPORT_FROM_PHONE}").assertExists()
+        onNodeWithText("${com.vulti.desktop.core.KEY_NOT_SAVED} ${com.vulti.desktop.core.KEY_EXPORT_ELSEWHERE}").assertExists()
     }
 }

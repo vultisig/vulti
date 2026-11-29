@@ -83,31 +83,24 @@ enum BackupTest {
         // Refused: another vault, a changed byte, a file cut short, a CSV.
         let other = try VaultSession.open(stored: second.stored, unlocked: second.unlocked, store: nil)
         let otherBefore = try await other.summary()
-        do {
-            _ = try await VaultBackup.restore(from: full, into: other)
-            check(false, "a backup of another vault must be refused")
-        } catch {
-            check(BackupError.describe(error) == "This backup is from another vault, or it was changed.",
-                  "another vault's backup is refused: \(BackupError.describe(error))")
-        }
+        let changedText = "This backup is from another vault, or it was changed."
+        let fromOther = await thrown { _ = try await VaultBackup.restore(from: full, into: other) }
+        check(fromOther.map(BackupError.describe) == changedText, "another vault's backup is refused")
         check(try await other.summary() == otherBefore, "and nothing in that vault changed")
         var changed = made.data
         changed[40] ^= 1
         let changedURL = dir.appendingPathComponent("changed.vultibackup")
         try changed.write(to: changedURL)
-        do { _ = try await VaultBackup.restore(from: changedURL, into: withBlob); check(false, "a changed backup must be refused") } catch {
-            check(BackupError.describe(error) == "This backup is from another vault, or it was changed.", "a changed byte in the header is refused")
-        }
+        let changedError = await thrown { _ = try await VaultBackup.restore(from: changedURL, into: withBlob) }
+        check(changedError.map(BackupError.describe) == changedText, "a changed byte in the header is refused")
         let cut = dir.appendingPathComponent("cut.vultibackup")
         try made.data.prefix(made.data.count - 3).write(to: cut)
-        do { _ = try await VaultBackup.restore(from: cut, into: withBlob); check(false, "a cut backup must fail") } catch {
-            check((error as? BackupError) == .cutShort, "a backup cut short says its files are damaged")
-        }
+        let cutError = await thrown { _ = try await VaultBackup.restore(from: cut, into: withBlob) }
+        check(cutError as? BackupError == .cutShort, "a backup cut short says its files are damaged")
         let csvURL = dir.appendingPathComponent("not.vultibackup")
         try Data("Title,URL,Username,Password\r\nx,https://x.com,u,p\r\n".utf8).write(to: csvURL)
-        do { _ = try await VaultBackup.restore(from: csvURL, into: withBlob); check(false, "a CSV is not a backup") } catch {
-            check(BackupError.describe(error) == "This file is not a Vulti backup.", "a file that is not a backup is refused")
-        }
+        let csvError = await thrown { _ = try await VaultBackup.restore(from: csvURL, into: withBlob) }
+        check(csvError.map(BackupError.describe) == "This file is not a Vulti backup.", "a file that is not a backup is refused")
 
         // The decoy vault: the same format, and only its own backups open in it.
         let d = try await unlock(host: mac, guest: phone, vault: "not the name")
@@ -119,10 +112,8 @@ enum BackupTest {
         try decoyMade.data.write(to: decoyURL)
         let decoyBack = try await VaultBackup.restore(from: decoyURL, into: d.guest.session)
         check(decoyBack.added == 0, "the decoy restores its own backup")
-        do { _ = try await VaultBackup.restore(from: full, into: d.guest.session); check(false, "the real vault's backup must not open in the decoy") } catch {
-            check(BackupError.describe(error) == "This backup is from another vault, or it was changed.",
-                  "the real vault's backup does not open in the decoy")
-        }
+        let realInDecoy = await thrown { _ = try await VaultBackup.restore(from: full, into: d.guest.session) }
+        check(realInDecoy.map(BackupError.describe) == changedText, "the real vault's backup does not open in the decoy")
         d.lock()
 
         // CSV: awkward fields come back through the importer unchanged.

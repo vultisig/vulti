@@ -13,27 +13,10 @@ import UniformTypeIdentifiers
 enum EmergencyTest {
     static let pass = "copper kettle 1931"
 
-    /// Setup of `typed` with `m` hosting, as `setup` in main.swift does it.
+    /// Setup of `typed` with `m` hosting; the Mac saves two logins and both
+    /// phones get them.
     static func setUp(_ m: Device, _ p: Device, _ a: Device, _ typed: String) async throws {
-        let qrs = [UInt8(2): OneShot<String>(), 3: OneShot<String>()]
-        var hooks = SetupHostHooks()
-        hooks.showQR = { slot, q in qrs[slot]!.resolve(q) }
-        let mf = try m.find(typed)
-        let host = Task { try await SetupHost.run(server: loop, identity: m.identity, store: m.store, name: typed,
-                                                  slot: mf.slot, decoySlot: mf.decoySlot, hooks: hooks) }
-        func guest(_ d: Device, _ n: UInt8) -> Task<SetupGuest.Result, Error> {
-            Task {
-                let s = try splitQr(text: try await qrs[n]!.wait())
-                let f = try d.find(s.vaultName)
-                return try await SetupGuest.run(qr: s.qr, name: s.vaultName, slot: f.slot, decoySlot: f.decoySlot,
-                                                identity: d.identity, locator: locator, hooks: SetupGuestHooks())
-            }
-        }
-        let gp = guest(p, 2), ga = guest(a, 3)
-        let (r, rp, ra) = try await withTimeout(60) { try await (host.value, gp.value, ga.value) }
-        try p.store.saveSetup(rp.stored, decoy: rp.decoy)
-        try a.store.saveSetup(ra.stored, decoy: ra.decoy)
-        for (d, v) in [(m, r.stored), (p, rp.stored), (a, ra.stored)] { try d.store.setMain(v.vault) }
+        let r = try await VultiHarness.setUp(typed, host: m, guests: [p, a]).host
         // Two logins, saved by the Mac straight after setup.
         let d = try await UnlockedDevice.start(stored: r.stored, unlocked: r.unlocked, store: m.store, outcome: nil,
                                                quick: nil, grant: nil, onState: { _ in })
@@ -51,50 +34,17 @@ enum EmergencyTest {
     /// `host` exports from the vault opened as `typed`; `guests` scan in
     /// turn. Returns the key's text.
     static func export(host: Device, typed: String, guests: [Device], passphrase: String = pass) async throws -> String {
-        guard case .qr(let text) = try await export(host: host, typed: typed, guests: guests, form: .qr(passphrase: passphrase))
+        guard case .qr(let text) = try await exportKey(host: host, typed: typed, guests: guests, form: .qr(passphrase: passphrase)).key
         else { throw ProtocolError.unexpected("not a QR") }
         return text
     }
 
     /// The same, as a picture: its PNG, as Save image hands it on.
     static func exportPicture(host: Device, typed: String, guests: [Device]) async throws -> Data {
-        guard case .picture(let key) = try await export(host: host, typed: typed, guests: guests, form: .picture),
+        guard case .picture(let key) = try await exportKey(host: host, typed: typed, guests: guests, form: .picture).key,
               let png = PictureCodec.png(rgba: key.render(size: emergencyPictureSize()), size: Int(emergencyPictureSize()))
         else { throw ProtocolError.unexpected("not a picture") }
         return png
-    }
-
-    static func export(host: Device, typed: String, guests: [Device], form: EmergencyForm) async throws -> EmergencyExport {
-        let server = try HostServer(bonjourName: nil, loopbackOnly: true)
-        let port = try await server.start()
-        defer { server.stop() }
-        let loc = FixedHosts(hosts: [("decoy", ep(decoyPort)), (host.name, ep(port))])
-        let stored = try host.find(typed).vault!
-        let qrs = [UInt8(1): OneShot<String>(), 2: OneShot<String>()]
-        let h = Task {
-            try await EmergencyHost.run(server: server, identity: host.identity, stored: stored, store: host.store,
-                                        form: form, name: host.name,
-                                        showQR: { n, q in qrs[n]!.resolve(q) })
-        }
-        let scans = guests.enumerated().map { i, g in
-            Task {
-                let s = try splitQr(text: try await qrs[UInt8(i + 1)]!.wait())
-                guard let st = try g.find(s.vaultName).vault else { throw VaultNameError.missing }
-                let answer = try await UnlockGuest.answer(
-                    qr: s.qr, identity: g.identity, stored: st, name: g.name, locator: loc, approve: { _ in true },
-                    rename: nil, add: nil, emergency: EmergencyGuest.Hooks(store: g.store, making: { _ in }))
-                guard case .emergencyMade = answer else { throw ProtocolError.unexpected("not an export") }
-            }
-        }
-        do {
-            let text = try await withTimeout(60) { try await h.value }
-            for s in scans { try await withTimeout(10) { try await s.value } }
-            return text
-        } catch {
-            qrs.values.forEach { $0.fail(error) }
-            for s in scans { _ = try? await withTimeout(10) { try await s.value } }
-            throw error
-        }
     }
 
     /// Recovering on `d`: passphrase, then the vault for `typed`, then the
@@ -178,8 +128,8 @@ enum EmergencyTest {
 
         // A passphrase that is the vault's name, or too short, stops the export before any QR.
         for (bad, why) in [("  Family  Vault ", "Use something other than the vault's name"), ("short", "At least 8 characters")] {
-            do { _ = try await export(host: m, typed: "family vault", guests: [p, a], passphrase: bad); check(false, "bad passphrase") }
-            catch { check(FailureText.describe(error) == why, "the passphrase \"\(bad)\" is refused: \(why)") }
+            let refused = await thrown { _ = try await export(host: m, typed: "family vault", guests: [p, a], passphrase: bad) }
+            check(refused.map(FailureText.describe) == why, "the passphrase \"\(bad)\" is refused: \(why)")
         }
         check(try epochs([m, p, a]) == start, "and nothing changed")
 
@@ -204,19 +154,19 @@ enum EmergencyTest {
         check(wrong.stored.isDecoy && wrong.hosts.isEmpty, "a wrong name opens the decoy vault, as anywhere")
 
         // The key alone, a wrong passphrase, a device with no vault.
-        do {
+        let alone = await thrown {
             let k = try EmergencyKeys.open(key1, passphrase: pass).shareFor(own: try p.load("family vault")!.share)
             let v = try p.load("family vault")!.vault
             _ = try v.unlock(publicShares: try k.publicShares(), partials: [try k.partialUnlock(challenge: try v.unlockChallenge())])
-            check(false, "the key alone must not unlock")
-        } catch VultiError.NotEnoughDevices {
-            check(true, "the key alone does not open the vault")
         }
-        do { _ = try recover(p, key1, typed: "family vault", passphrase: "copper kettle 1932"); check(false, "wrong passphrase") }
-        catch { check((error as? EmergencyError) == .wrongPassphrase && FailureText.describe(error) == "Wrong passphrase",
-                      "a wrong passphrase says \"Wrong passphrase\"") }
-        do { _ = try recover(Device("Em Stranger"), key1, typed: "family vault"); check(false, "no vault") }
-        catch { check((error as? VaultNameError) == .missing, "a device with no vault opens nothing with it") }
+        var notEnough = false
+        if case VultiError.NotEnoughDevices? = alone { notEnough = true }
+        check(notEnough, "the key alone does not open the vault")
+        let wrongPass = await thrown { _ = try recover(p, key1, typed: "family vault", passphrase: "copper kettle 1932") }
+        check(wrongPass as? EmergencyError == .wrongPassphrase && wrongPass.map(FailureText.describe) == "Wrong passphrase",
+              "a wrong passphrase says \"Wrong passphrase\"")
+        let noVault = await thrown { _ = try recover(Device("Em Stranger"), key1, typed: "family vault") }
+        check(noVault as? VaultNameError == .missing, "a device with no vault opens nothing with it")
 
         // The decoy vault: the same steps, nothing saved, a key of the same look that opens nothing.
         let fake = try await export(host: p, typed: "not the name", guests: [m, a])
@@ -241,10 +191,9 @@ enum EmergencyTest {
         let n1 = Device("Em New Phone")
         // From the decoy vault: the same steps, then "Could not add the device".
         let inDecoy = try recover(p, key2, typed: "not the name")
-        do { _ = try await addWithKey(p, inDecoy, n1); check(false, "decoy add must fail") } catch {
-            check(try FailureText.describe(error) == "Could not add the device" && n1.slotFiles.isEmpty
-                  && p.load("family vault")!.share.epoch() == 2, "Add device from the decoy vault saves nothing")
-        }
+        let decoyAdd = await thrown { _ = try await addWithKey(p, inDecoy, n1) }
+        check(try decoyAdd.map(FailureText.describe) == "Could not add the device" && n1.slotFiles.isEmpty
+              && p.load("family vault")!.share.epoch() == 2, "Add device from the decoy vault saves nothing")
         let id = try await addWithKey(p, survivor, n1)
         let added = try n1.load("family vault")!
         let phone = try p.load("family vault")!
@@ -260,8 +209,8 @@ enum EmergencyTest {
         both.lock()
         try m.store.save(lostMac)
         try a.store.save(lostAndroid)
-        do { _ = try await unlock(host: p, guest: a, vault: "family vault"); check(false, "the lost Android must not unlock") }
-        catch { check(true, "the lost devices can no longer unlock") }
+        check(await thrown { _ = try await unlock(host: p, guest: a, vault: "family vault") } != nil,
+              "the lost devices can no longer unlock")
         // The third device comes in with the normal Add device.
         let n3 = Device("Em Third")
         let id3 = try await addDevice(host: p, typed: "family vault", survivor: n1, newPhone: n3)

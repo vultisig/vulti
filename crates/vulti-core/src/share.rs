@@ -23,16 +23,36 @@ use zeroize::Zeroize;
 const SHARE_AAD: &[u8] = b"vulti/share/v1";
 
 /// Seal `plaintext` to a member's device key.
-pub fn seal_to_device(recipient: &PublicKey, plaintext: &[u8], rng: &mut impl CryptoRngCore) -> Result<Vec<u8>> {
+pub fn seal_to_device(
+    recipient: &PublicKey,
+    plaintext: &[u8],
+    rng: &mut impl CryptoRngCore,
+) -> Result<Vec<u8>> {
     seal::seal(recipient, plaintext, SHARE_AAD, rng)
 }
 
 /// Open what was sealed to this device's key. One hardware-key operation
 /// (one user approval). `own_public` is that key's public half.
-pub fn open_with_device(device: &dyn DeviceKey, own_public: &PublicKey, sealed: &[u8]) -> Result<Vec<u8>> {
+pub fn open_with_device(
+    device: &dyn DeviceKey,
+    own_public: &PublicKey,
+    sealed: &[u8],
+) -> Result<Vec<u8>> {
+    open_with_key(device, own_public, sealed, SHARE_AAD)
+}
+
+/// Open what was sealed to a hardware key-agreement key under `aad`: one
+/// hardware-key operation. Device packages ([`crate::device`]) open this way
+/// too, under their own label.
+pub(crate) fn open_with_key(
+    device: &dyn DeviceKey,
+    own_public: &PublicKey,
+    sealed: &[u8],
+    aad: &[u8],
+) -> Result<Vec<u8>> {
     let ephemeral = seal::ephemeral_of(sealed)?;
     let mut x = device.ecdh(&ephemeral)?;
-    let opened = seal::open_with_x(&x, own_public, sealed, SHARE_AAD);
+    let opened = seal::open_with_x(&x, own_public, sealed, aad);
     x.zeroize();
     opened
 }

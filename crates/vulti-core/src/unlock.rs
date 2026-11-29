@@ -46,7 +46,14 @@ fn challenge(
 ) -> Scalar {
     hash_to_scalar(
         DLEQ_DST,
-        &[&[id], &enc(vs), &enc(ephemeral), &enc(point), &enc(a1), &enc(a2)],
+        &[
+            &[id],
+            &enc(vs),
+            &enc(ephemeral),
+            &enc(point),
+            &enc(a1),
+            &enc(a2),
+        ],
     )
 }
 
@@ -56,7 +63,11 @@ pub fn partial_unlock(
     ephemeral: &PublicKey,
     rng: &mut impl CryptoRngCore,
 ) -> Result<PartialUnlock> {
-    let vs = share.public.verification_shares.get(&share.id).ok_or(Error::BadDeviceId)?;
+    let vs = share
+        .public
+        .verification_shares
+        .get(&share.id)
+        .ok_or(Error::BadDeviceId)?;
     let point = pk(ephemeral.to_projective() * share.secret)?;
     let k = Scalar::random(&mut *rng);
     let a1 = pk(ProjectivePoint::GENERATOR * k)?;
@@ -66,7 +77,11 @@ pub fn partial_unlock(
         id: share.id,
         epoch: share.public.epoch,
         point,
-        proof: DleqProof { a1, a2, s: k + c * share.secret },
+        proof: DleqProof {
+            a1,
+            a2,
+            s: k + c * share.secret,
+        },
     })
 }
 
@@ -79,7 +94,10 @@ pub fn combine(
 ) -> Result<PublicKey> {
     let need = public.threshold as usize;
     if partials.len() < need {
-        return Err(Error::NotEnoughDevices { need, have: partials.len() });
+        return Err(Error::NotEnoughDevices {
+            need,
+            have: partials.len(),
+        });
     }
     let used = &partials[..need];
     let ids: Vec<DeviceId> = used.iter().map(|p| p.id).collect();
@@ -89,7 +107,10 @@ pub fn combine(
         if p.epoch != public.epoch {
             return Err(Error::EpochMismatch);
         }
-        let vs = public.verification_shares.get(&p.id).ok_or(Error::BadPartial(p.id))?;
+        let vs = public
+            .verification_shares
+            .get(&p.id)
+            .ok_or(Error::BadPartial(p.id))?;
         let c = challenge(p.id, vs, ephemeral, &p.point, &p.proof.a1, &p.proof.a2);
         let ok1 = ProjectivePoint::GENERATOR * p.proof.s
             == p.proof.a1.to_projective() + vs.to_projective() * c;

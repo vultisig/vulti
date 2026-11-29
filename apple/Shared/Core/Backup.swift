@@ -127,7 +127,7 @@ enum VaultBackup {
 
     /// Removes copies the system's save dialog may have left in this app's
     /// temporary directory (iOS writes the document there before handing
-    /// it over). Run when the dialog closes. **[unverified]** on a device.
+    /// it over). Run when the dialog closes.
     static func sweep(named name: String) {
         let tmp = FileManager.default.temporaryDirectory
         guard let walk = FileManager.default.enumerator(at: tmp, includingPropertiesForKeys: nil) else { return }

@@ -5,13 +5,10 @@
 package com.vulti.desktop.ui
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -101,7 +98,11 @@ fun KeyFormScreen(formError: String?, a: DesktopActions) = CenteredPage {
     }
 }
 
-/** The key: its QR, or the picture; Save image and Check key. */
+/**
+ * The key: its QR, or the picture; Save to Files and Check key. Save image
+ * is the share sheet elsewhere; this computer has none, so its "save as"
+ * dialog is Save to Files.
+ */
 @Composable
 fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions) = CenteredPage {
     val env = LocalEnv.current
@@ -117,14 +118,14 @@ fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions) = CenteredPage {
     Hint(KEY_REPLACED_HINT)
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Primary("Check key", { a.checkEmergencyKey() })
-        Secondary("Save image", {
+        Secondary("Save to Files", {
             env.saveFile("Save emergency key", if (s.picture != null) "picture.png" else "emergency-key.png")?.let(a::saveKeyImage)
         }, icon = Icons.Image)
         if (s.picture != null) Secondary("Another", { a.anotherKeyPicture() })
     }
 }
 
-/** "Check your emergency key": the saved key read back from an image (chosen or dropped); a QR asks for its passphrase. */
+/** "Check your emergency key": the saved key read back from an image (chosen or dropped) or scanned; a QR asks for its passphrase. */
 @Composable
 fun CheckKeyScreen(s: Screen.CheckKey, formError: String?, a: DesktopActions) = CenteredPage {
     val env = LocalEnv.current
@@ -142,6 +143,7 @@ fun CheckKeyScreen(s: Screen.CheckKey, formError: String?, a: DesktopActions) = 
     } else {
         formError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
         Primary("Choose image", { env.openFile("Choose image", picture = true)?.let(a::keyImage) }, icon = Icons.Image)
+        Secondary("Scan", { a.scanForCheck() }, icon = Icons.QrScan)
     }
     Secondary("Show key again", { a.showKeyAgain() })
 }

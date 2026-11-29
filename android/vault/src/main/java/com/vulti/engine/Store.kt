@@ -576,7 +576,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     // -------------------------------------------------------------- activity
 
     /** The main vault's activity box, or null: none yet, or not readable. */
-    fun activityBox(): ActivityBox? = files.loadActivity()?.let { try { ActivityBox.fromBytes(it) } catch (e: VultiException) { null } }
+    private fun activityBox(): ActivityBox? = files.loadActivity()?.let { try { ActivityBox.fromBytes(it) } catch (e: VultiException) { null } }
 
     /**
      * The box changed by [change] (a new one if there is none), saved when
@@ -787,13 +787,6 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             out += id to item
         }
         out
-    }
-
-    /** How many saves wait in the inbox for the main vault (the daily reminder); no key needed. */
-    fun mainInboxCount(): Int = synchronized(files) {
-        val main = files.loadMain() ?: return@synchronized 0
-        val mark = inboxMark(main)
-        files.inbox().values.count { it.startsWith(mark) }
     }
 
     // ---------------------------------------------------------------- legacy

@@ -5,17 +5,16 @@
 
 package com.vulti.desktop.ui
 
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.toAwtImage
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.runDesktopComposeUiTest
-import androidx.compose.ui.unit.Density
+import com.vulti.desktop.core.Screen
 import com.vulti.desktop.core.UiState
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 import javax.imageio.ImageIO
 import kotlin.test.Test
@@ -26,37 +25,33 @@ class ScreenshotTest {
 
     /** 560 x 720 dp, the window's default size, at 1.25x. */
     private val scale = 1.25f
-    private val w = (560 * scale).toInt()
-    private val h = (720 * scale).toInt()
 
-    private fun shoot(name: String, state: UiState, dark: Boolean, before: (androidx.compose.ui.test.DesktopComposeUiTest.() -> Unit)? = null) =
-        runDesktopComposeUiTest(w, h) {
-            val fake = FakeActions(state)
-            mainClock.autoAdvance = false
-            setContent {
-                CompositionLocalProvider(LocalDensity provides Density(scale)) {
-                    VultiApp(fake.state, fake, FixedEnv, dark = dark)
-                }
+    private fun shoot(name: String, state: UiState, env: UiEnv = FixedEnv, before: (DesktopComposeUiTest.() -> Unit)? = null) {
+        for (dark in listOf(false, true)) {
+            uiTest(state, env, (560 * scale).toInt(), (720 * scale).toInt(), scale, dark) {
+                mainClock.advanceTimeBy(200)
+                before?.invoke(this)
+                mainClock.advanceTimeBy(800)
+                val f = File(out, "$name-${if (dark) "dark" else "light"}.png")
+                ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", f)
+                assertTrue(f.length() > 0)
             }
-            mainClock.advanceTimeBy(800)
-            before?.invoke(this)
-            mainClock.advanceTimeBy(800)
-            val img = onRoot().captureToImage().toAwtImage()
-            val f = File(out, "$name-${if (dark) "dark" else "light"}.png")
-            ImageIO.write(img, "png", f)
-            assertTrue(f.length() > 0)
         }
+    }
 
     @Test
     fun everyScreen() {
-        for ((name, state) in Fixtures.all()) for (dark in listOf(false, true)) shoot(name, state, dark)
+        for ((name, state) in Fixtures.all()) shoot(name, state)
     }
 
     /** Generate password's options and strength only show once it was used. */
     @Test
-    fun generator() {
-        for (dark in listOf(false, true)) shoot("38b-new-login-generated", Fixtures.unlocked(screen = com.vulti.desktop.core.Screen.Edit(null)), dark) {
-            onNodeWithTag("generate").performClick()
-        }
+    fun generator() = shoot("38b-new-login-generated", Fixtures.unlocked(screen = Screen.Edit(null))) {
+        onNodeWithTag("generate").performClick()
     }
+
+    /** Scan with a camera frame in the preview. */
+    @Test
+    fun scanWithAFrame() =
+        shoot("14b-scan-camera-frame", UiState(screen = Screen.Scan(camera = true)), CameraEnv(MutableStateFlow(cameraFrame())))
 }

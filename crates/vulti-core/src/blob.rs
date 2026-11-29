@@ -32,7 +32,7 @@ pub const MAX_FILE: usize = 16 * 1024 * 1024;
 pub const MAX_BLOB: usize = MAX_FILE + NONCE_LEN + AEAD_TAG;
 
 /// What a vault entry says about its file.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileRef {
     /// What the user calls it. Shown in the list.
     pub label: String,
@@ -56,12 +56,18 @@ pub fn blob_id(blob: &[u8]) -> String {
 /// True for a well-formed blob id. Check ids that come from another device
 /// before using one as a file name.
 pub fn is_blob_id(id: &str) -> bool {
-    id.len() == 64 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    id.len() == 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// Encrypt a file. Returns the blob to store and the blob id and key to put
 /// in the entry's [`FileRef`].
-pub fn seal_file(plaintext: &[u8], rng: &mut impl CryptoRngCore) -> Result<(Vec<u8>, String, String)> {
+pub fn seal_file(
+    plaintext: &[u8],
+    rng: &mut impl CryptoRngCore,
+) -> Result<(Vec<u8>, String, String)> {
     if plaintext.len() > MAX_FILE {
         return Err(Error::FileTooLarge);
     }
@@ -69,8 +75,13 @@ pub fn seal_file(plaintext: &[u8], rng: &mut impl CryptoRngCore) -> Result<(Vec<
     let mut nonce = [0u8; NONCE_LEN];
     rng.fill_bytes(&mut key);
     rng.fill_bytes(&mut nonce);
-    let sealed = XChaCha20Poly1305::new((&key).into())
-        .encrypt(XNonce::from_slice(&nonce), Payload { msg: plaintext, aad: FILE_AAD });
+    let sealed = XChaCha20Poly1305::new((&key).into()).encrypt(
+        XNonce::from_slice(&nonce),
+        Payload {
+            msg: plaintext,
+            aad: FILE_AAD,
+        },
+    );
     let key_hex = hex::encode(key);
     key.zeroize();
     let mut blob = nonce.to_vec();
@@ -88,8 +99,13 @@ pub fn open_file(file: &FileRef, blob: &[u8]) -> Result<Vec<u8>> {
     let mut key = [0u8; 32];
     hex::decode_to_slice(&file.key, &mut key).map_err(|_| Error::Malformed)?;
     let (nonce, body) = blob.split_at(NONCE_LEN);
-    let opened = XChaCha20Poly1305::new((&key).into())
-        .decrypt(XNonce::from_slice(nonce), Payload { msg: body, aad: FILE_AAD });
+    let opened = XChaCha20Poly1305::new((&key).into()).decrypt(
+        XNonce::from_slice(nonce),
+        Payload {
+            msg: body,
+            aad: FILE_AAD,
+        },
+    );
     key.zeroize();
     let plain = opened.map_err(|_| Error::Decrypt)?;
     if plain.len() as u64 != file.size {

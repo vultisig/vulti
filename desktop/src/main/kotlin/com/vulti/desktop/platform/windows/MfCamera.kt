@@ -111,11 +111,9 @@ internal object Mf {
     const val READERF_ERROR = 0x1
     const val READERF_ENDOFSTREAM = 0x2
     const val READERF_CURRENTMEDIATYPECHANGED = 0x20
-    const val READERF_STREAMTICK = 0x100
     const val D3DFMT_X8R8G8B8 = 22 // MFVideoFormat_RGB32's Data1
 
     const val MF_E_NO_MORE_TYPES = 0xC00D36B9.toInt()
-    const val MF_E_SHUTDOWN = 0xC00D3E85.toInt()
     const val MF_E_HW_MFT_FAILED_START_STREAMING = 0xC00D3704.toInt()
     const val MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED = 0xC00D3EA2.toInt()
     const val MF_E_INVALIDMEDIATYPE = 0xC00D36B4.toInt()

@@ -76,7 +76,7 @@ struct ExportEmergencyView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onChange(of: asPicture) { picture in if !picture { focused = true } }
+        .onChange(of: asPicture) { _, picture in if !picture { focused = true } }
     }
 
     /// What to say under the fields, once there is something to say.
@@ -184,20 +184,17 @@ struct EmergencyPictureScreen: View {
 /// On Scan, after a few seconds with no code read: a picture emergency key
 /// cannot be read through the camera, only from the image itself.
 struct ScanPictureHint: View {
-    @ObservedObject var model: AppModel
     @State private var shown = false
 
     var body: some View {
         Group {
             if shown {
-                VStack(spacing: 10) {
-                    Text("An emergency key picture can't be scanned. Choose the image instead.")
-                        .font(.callout)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-                }
-                .transition(.opacity)
+                Text("An emergency key picture can't be scanned. Choose the image instead.")
+                    .font(.callout)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .transition(.opacity)
             }
         }
         .task {
@@ -236,7 +233,7 @@ struct ChoosePictureButton: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .photosPicker(isPresented: $photos, selection: $item, matching: .images, preferredItemEncoding: .current)
-        .onChange(of: item) { picked in
+        .onChange(of: item) { _, picked in
             guard let picked else { return }
             item = nil
             Task {
@@ -271,8 +268,7 @@ struct CheckKeyButtons: View {
 /// a two-device vault, Check key).
 struct EmergencyKeyScreen: View {
     let qr: String
-    var model: AppModel? = nil
-    let done: () -> Void
+    @ObservedObject var model: AppModel
 
     var body: some View {
         ScrollView {
@@ -293,10 +289,10 @@ struct EmergencyKeyScreen: View {
                         }
                     }
                 }
-                if let model, model.keyCheck != nil {
+                if model.keyCheck != nil {
                     CheckKeyButtons(model: model)
                 } else {
-                    Primary("Done", action: done)
+                    Primary("Done") { model.done() }
                 }
             }
             .padding(24)

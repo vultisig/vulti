@@ -9,26 +9,71 @@ use super::{Palette, Rng, Sym, BITS, D0, D1};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 pub struct Style {
+    /// Names the style in test failures.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub name: &'static str,
     /// Some(true): always a dark ground; Some(false): always light.
-    pub(crate) dark: Option<bool>,
-    pub(crate) draw: fn(&mut Canvas, &[u8], &Palette, &mut Rng),
+    pub dark: Option<bool>,
+    pub draw: fn(&mut Canvas, &[u8], &Palette, &mut Rng),
 }
 
 pub const STYLES: [Style; 9] = [
-    Style { name: "arcs", dark: None, draw: truchet },
-    Style { name: "maze", dark: None, draw: maze },
-    Style { name: "rain", dark: None, draw: rain },
-    Style { name: "night sky", dark: Some(true), draw: stars },
-    Style { name: "terrazzo", dark: None, draw: terrazzo },
-    Style { name: "quilt", dark: None, draw: quilt },
-    Style { name: "sheet music", dark: Some(false), draw: music },
-    Style { name: "ridges", dark: None, draw: ridges },
-    Style { name: "bookshelf", dark: None, draw: books },
+    Style {
+        name: "arcs",
+        dark: None,
+        draw: truchet,
+    },
+    Style {
+        name: "maze",
+        dark: None,
+        draw: maze,
+    },
+    Style {
+        name: "rain",
+        dark: None,
+        draw: rain,
+    },
+    Style {
+        name: "night sky",
+        dark: Some(true),
+        draw: stars,
+    },
+    Style {
+        name: "terrazzo",
+        dark: None,
+        draw: terrazzo,
+    },
+    Style {
+        name: "quilt",
+        dark: None,
+        draw: quilt,
+    },
+    Style {
+        name: "sheet music",
+        dark: Some(false),
+        draw: music,
+    },
+    Style {
+        name: "ridges",
+        dark: None,
+        draw: ridges,
+    },
+    Style {
+        name: "bookshelf",
+        dark: None,
+        draw: books,
+    },
 ];
 
-pub const READERS: [fn(&Sampler) -> Vec<Sym>; 7] =
-    [read_truchet, read_maze, read_rain, read_quad, read_music, read_ridges, read_books];
+pub const READERS: [fn(&Sampler) -> Vec<Sym>; 7] = [
+    read_truchet,
+    read_maze,
+    read_rain,
+    read_quad,
+    read_music,
+    read_ridges,
+    read_books,
+];
 
 const A: f32 = D1 - D0;
 
@@ -37,13 +82,22 @@ fn sym(bits: &[u8], k: usize, b: usize, rng: &mut Rng) -> u8 {
     let mut v = 0u8;
     for i in 0..b {
         let j = k * b + i;
-        v = (v << 1) | if j < BITS { bits[j] } else { (rng.next() & 1) as u8 };
+        v = (v << 1)
+            | if j < BITS {
+                bits[j]
+            } else {
+                (rng.next() & 1) as u8
+            };
     }
     v
 }
 
 fn one(value: bool, a: f32, b: f32) -> Sym {
-    Sym { value: value as u8, bits: 1, conf: (a - b).abs() }
+    Sym {
+        value: value as u8,
+        bits: 1,
+        conf: (a - b).abs(),
+    }
 }
 
 /// Which of four scores is highest, with the margin over the second.
@@ -54,8 +108,15 @@ fn best4(s: [f32; 4]) -> Sym {
             idx = i;
         }
     }
-    let second = (0..4).filter(|&i| i != idx).map(|i| s[i]).fold(f32::MIN, f32::max);
-    Sym { value: idx as u8, bits: 2, conf: s[idx] - second }
+    let second = (0..4)
+        .filter(|&i| i != idx)
+        .map(|i| s[i])
+        .fold(f32::MIN, f32::max);
+    Sym {
+        value: idx as u8,
+        bits: 2,
+        conf: s[idx] - second,
+    }
 }
 
 // ------------------------------------------------------------ arcs (Truchet)
@@ -75,10 +136,17 @@ fn truchet(c: &mut Canvas, bits: &[u8], pal: &Palette, rng: &mut Rng) {
             let k = j * TRUCHET + i;
             let o = sym(bits, k, 1, rng);
             let (x0, y0) = (D0 * s + i as f32 * cell, D0 * s + j as f32 * cell);
-            let col = if by_band { band_cols[i + j] } else { pal.mark(rng) };
+            let col = if by_band {
+                band_cols[i + j]
+            } else {
+                pal.mark(rng)
+            };
             // Orientation 0: corners top-left and bottom-right; 1: the other two.
-            let corners: [(f32, f32, f32); 2] =
-                if o == 0 { [(0.0, 0.0, 0.0), (1.0, 1.0, PI)] } else { [(1.0, 0.0, FRAC_PI_2), (0.0, 1.0, -FRAC_PI_2)] };
+            let corners: [(f32, f32, f32); 2] = if o == 0 {
+                [(0.0, 0.0, 0.0), (1.0, 1.0, PI)]
+            } else {
+                [(1.0, 0.0, FRAC_PI_2), (0.0, 1.0, -FRAC_PI_2)]
+            };
             for (cx, cy, a0) in corners {
                 let ctr = p(x0 + cx * cell, y0 + cy * cell);
                 if filled {
@@ -95,7 +163,11 @@ fn truchet(c: &mut Canvas, bits: &[u8], pal: &Palette, rng: &mut Rng) {
                 }
             }
             if dots && rng.chance(0.4) {
-                c.disc(p(x0 + 0.5 * cell, y0 + 0.5 * cell), 0.06 * cell, pal.mark(rng));
+                c.disc(
+                    p(x0 + 0.5 * cell, y0 + 0.5 * cell),
+                    0.06 * cell,
+                    pal.mark(rng),
+                );
             }
         }
     }
@@ -180,7 +252,7 @@ fn rain(c: &mut Canvas, bits: &[u8], pal: &Palette, rng: &mut Rng) {
     let column_colours = rng.chance(0.5);
     let cols: Vec<_> = (0..RAIN_COLS).map(|_| pal.mark(rng)).collect();
     for j in 0..RAIN_ROWS {
-        for i in 0..RAIN_COLS {
+        for (i, &column) in cols.iter().enumerate() {
             let k = j * RAIN_COLS + i;
             let l = if sym(bits, k, 1, rng) == 1 { 1.0 } else { -1.0 };
             let (u, v, cw, ch) = rain_cell(i, j);
@@ -188,7 +260,11 @@ fn rain(c: &mut Canvas, bits: &[u8], pal: &Palette, rng: &mut Rng) {
             let bottom = rng.range(0.86, 0.94);
             let a = p((u + (0.5 + l * LEAN) * cw) * s, (v + top * ch) * s);
             let b = p((u + (0.5 - l * LEAN) * cw) * s, (v + bottom * ch) * s);
-            let col = if column_colours { cols[i] } else { pal.mark(rng) };
+            let col = if column_colours {
+                column
+            } else {
+                pal.mark(rng)
+            };
             c.line(a, b, width * cw * s, col);
         }
     }
@@ -243,7 +319,10 @@ fn stars(c: &mut Canvas, bits: &[u8], pal: &Palette, rng: &mut Rng) {
     let sparkle = rng.range(0.0, 0.6);
     quad_cells(bits, rng, |u, v, cell, q, rng| {
         let (cx, cy) = CORNERS[q];
-        let ctr = p((u + (cx + rng.range(-0.04, 0.04)) * cell) * s, (v + (cy + rng.range(-0.04, 0.04)) * cell) * s);
+        let ctr = p(
+            (u + (cx + rng.range(-0.04, 0.04)) * cell) * s,
+            (v + (cy + rng.range(-0.04, 0.04)) * cell) * s,
+        );
         let r = rng.range(0.08, 0.14) * cell * s;
         let col = pal.mark(rng);
         if rng.chance(sparkle) {
@@ -266,7 +345,10 @@ fn terrazzo(c: &mut Canvas, bits: &[u8], pal: &Palette, rng: &mut Rng) {
     let flecks = rng.range(0.2, 0.7);
     quad_cells(bits, rng, |u, v, cell, q, rng| {
         let (cx, cy) = CORNERS[q];
-        let ctr = p((u + (cx + rng.range(-0.03, 0.03)) * cell) * s, (v + (cy + rng.range(-0.03, 0.03)) * cell) * s);
+        let ctr = p(
+            (u + (cx + rng.range(-0.03, 0.03)) * cell) * s,
+            (v + (cy + rng.range(-0.03, 0.03)) * cell) * s,
+        );
         let n = 5 + rng.below(3);
         let turn = rng.range(0.0, TAU);
         let mut pts = Vec::new();
@@ -277,7 +359,10 @@ fn terrazzo(c: &mut Canvas, bits: &[u8], pal: &Palette, rng: &mut Rng) {
         }
         c.polygon(&pts, pal.mark(rng));
         if rng.chance(flecks) {
-            let f = p((u + rng.range(0.45, 0.55) * cell) * s, (v + rng.range(0.45, 0.55) * cell) * s);
+            let f = p(
+                (u + rng.range(0.45, 0.55) * cell) * s,
+                (v + rng.range(0.45, 0.55) * cell) * s,
+            );
             c.disc(f, rng.range(0.02, 0.04) * cell * s, pal.mark(rng));
         }
     });
@@ -290,13 +375,23 @@ fn quilt(c: &mut Canvas, bits: &[u8], pal: &Palette, rng: &mut Rng) {
     quad_cells(bits, rng, |u, v, cell, q, rng| {
         let (x0, y0, w) = (u * s, v * s, cell * s);
         if tiles {
-            c.rect(x0 + 0.02 * w, y0 + 0.02 * w, x0 + 0.98 * w, y0 + 0.98 * w, 0.08 * w, pal.faint);
+            c.rect(
+                x0 + 0.02 * w,
+                y0 + 0.02 * w,
+                x0 + 0.98 * w,
+                y0 + 0.98 * w,
+                0.08 * w,
+                pal.faint,
+            );
         }
         // The right angle at corner q: 0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left.
         let (sx, sy) = [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)][q];
         let (cx, cy) = [(e, e), (1.0 - e, e), (1.0 - e, 1.0 - e), (e, 1.0 - e)][q];
         let pt = |x: f32, y: f32| p(x0 + x * w, y0 + y * w);
-        c.polygon(&[pt(cx, cy), pt(cx + sx * l, cy), pt(cx, cy + sy * l)], pal.mark(rng));
+        c.polygon(
+            &[pt(cx, cy), pt(cx + sx * l, cy), pt(cx, cy + sy * l)],
+            pal.mark(rng),
+        );
     });
 }
 
@@ -352,16 +447,29 @@ fn music(c: &mut Canvas, bits: &[u8], pal: &Palette, rng: &mut Rng) {
             let t = k as f32 / 23.0;
             let a = t * TAU * 1.6 + rng.range(-0.1, 0.1);
             let r = (0.35 + 0.65 * (1.0 - t)) * 1.6 * sp;
-            pts.push(p((cx + r * 0.55 * a.cos()) * s, (top + 2.2 * sp + r * a.sin() * 0.9 + (t - 0.5) * 2.0 * sp) * s));
+            pts.push(p(
+                (cx + r * 0.55 * a.cos()) * s,
+                (top + 2.2 * sp + r * a.sin() * 0.9 + (t - 0.5) * 2.0 * sp) * s,
+            ));
         }
         c.polyline(&pts, 0.18 * sp * s, line_col);
         let wslot = (A - CLEF) / SLOTS as f32;
         for b in (bars..SLOTS).step_by(bars) {
             let x = (D0 + CLEF + b as f32 * wslot) * s;
-            c.line(p(x, top * s), p(x, (top + 4.0 * sp) * s), lw * sp * s, line_col);
+            c.line(
+                p(x, top * s),
+                p(x, (top + 4.0 * sp) * s),
+                lw * sp * s,
+                line_col,
+            );
         }
         let x_end = D1 * s - 0.2 * sp * s;
-        c.line(p(x_end, top * s), p(x_end, (top + 4.0 * sp) * s), 0.35 * sp * s, line_col);
+        c.line(
+            p(x_end, top * s),
+            p(x_end, (top + 4.0 * sp) * s),
+            0.35 * sp * s,
+            line_col,
+        );
         for i in 0..SLOTS {
             let k = j * SLOTS + i;
             let pitch = sym(bits, k, 2, rng) as f32;
@@ -369,14 +477,28 @@ fn music(c: &mut Canvas, bits: &[u8], pal: &Palette, rng: &mut Rng) {
             let col = pal.mark(rng);
             let (rx, ry) = (0.62 * sp, 0.44 * sp);
             c.ellipse(p(x * s, y * s), rx * s, ry * s, -0.35, col);
-            let up = if rng.chance(0.15) { rng.chance(0.5) } else { pitch >= 2.0 };
+            let up = if rng.chance(0.15) {
+                rng.chance(0.5)
+            } else {
+                pitch >= 2.0
+            };
             let sw = 0.1 * sp * s;
             if up {
                 let sx = (x + rx * 0.92) * s;
-                c.line(p(sx, (y - 0.1 * sp) * s), p(sx, (y - 2.8 * sp) * s), sw, col);
+                c.line(
+                    p(sx, (y - 0.1 * sp) * s),
+                    p(sx, (y - 2.8 * sp) * s),
+                    sw,
+                    col,
+                );
             } else {
                 let sx = (x - rx * 0.92) * s;
-                c.line(p(sx, (y + 0.1 * sp) * s), p(sx, (y + 2.8 * sp) * s), sw, col);
+                c.line(
+                    p(sx, (y + 0.1 * sp) * s),
+                    p(sx, (y + 2.8 * sp) * s),
+                    sw,
+                    col,
+                );
             }
         }
     }
@@ -429,7 +551,15 @@ fn ridges(c: &mut Canvas, bits: &[u8], pal: &Palette, rng: &mut Rng) {
         let b = p(rng.range(0.12, 0.88) * s, rng.range(0.11, 0.22) * s);
         let w = rng.range(0.008, 0.016) * s;
         let col = pal.mark(rng);
-        c.polyline(&[p(b.x - w, b.y - w * 0.5), p(b.x, b.y), p(b.x + w, b.y - w * 0.5)], 0.0025 * s, col);
+        c.polyline(
+            &[
+                p(b.x - w, b.y - w * 0.5),
+                p(b.x, b.y),
+                p(b.x + w, b.y - w * 0.5),
+            ],
+            0.0025 * s,
+            col,
+        );
     }
     let one_colour = rng.chance(0.5);
     let base = pal.mark(rng);
@@ -442,7 +572,10 @@ fn ridges(c: &mut Canvas, bits: &[u8], pal: &Palette, rng: &mut Rng) {
             let y = top + if high { 0.28 } else { 0.72 } * h;
             pts.push(p(peak_x(i) * s, y * s));
             if i + 1 < PEAKS {
-                pts.push(p((peak_x(i) + dx / 2.0) * s, (top + rng.range(0.4, 0.6) * h) * s));
+                pts.push(p(
+                    (peak_x(i) + dx / 2.0) * s,
+                    (top + rng.range(0.4, 0.6) * h) * s,
+                ));
             }
         }
         pts.push(p(D1 * s, (top + rng.range(0.35, 0.65) * h) * s));
@@ -452,7 +585,11 @@ fn ridges(c: &mut Canvas, bits: &[u8], pal: &Palette, rng: &mut Rng) {
             poly.push(p(D0 * s, (top + h) * s));
             c.polygon(&poly, pal.faint);
         }
-        c.polyline(&pts, width * h * s, if one_colour { base } else { pal.mark(rng) });
+        c.polyline(
+            &pts,
+            width * h * s,
+            if one_colour { base } else { pal.mark(rng) },
+        );
     }
 }
 
@@ -491,16 +628,31 @@ fn books(c: &mut Canvas, bits: &[u8], pal: &Palette, rng: &mut Rng) {
         c.rect(D0 * s, base * s, D1 * s, (base + 0.05 * h) * s, 0.0, plank);
         for i in 0..BOOKS {
             let tall = sym(bits, j * BOOKS + i, 1, rng) == 1;
-            let height = if tall { rng.range(0.76, 0.8) } else { rng.range(0.46, 0.5) } * h;
+            let height = if tall {
+                rng.range(0.76, 0.8)
+            } else {
+                rng.range(0.46, 0.5)
+            } * h;
             let bw = rng.range(0.7, 0.92) * wslot;
             let cx = D0 + (i as f32 + 0.5) * wslot;
             let col = pal.mark(rng);
-            let (x0, x1, y0) = ((cx - bw / 2.0) * s, (cx + bw / 2.0) * s, (base - height) * s);
+            let (x0, x1, y0) = (
+                (cx - bw / 2.0) * s,
+                (cx + bw / 2.0) * s,
+                (base - height) * s,
+            );
             c.rect(x0, y0, x1, base * s + 1.0, 0.08 * bw * s, col);
             if bands && rng.chance(0.6) && pal.marks.len() > 1 {
                 let band_col = pal.mark(rng);
                 let y = base - height * rng.range(0.15, 0.85);
-                c.rect(x0, (y - 0.02 * h) * s, x1, (y + 0.02 * h) * s, 0.0, band_col);
+                c.rect(
+                    x0,
+                    (y - 0.02 * h) * s,
+                    x1,
+                    (y + 0.02 * h) * s,
+                    0.0,
+                    band_col,
+                );
             }
         }
     }

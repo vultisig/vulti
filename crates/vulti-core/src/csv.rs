@@ -10,14 +10,17 @@ use crate::totp::{Algorithm, Totp};
 use crate::vault::Entry;
 
 /// The header row.
-pub const HEADER: [&str; 6] = ["Title", "URL", "Username", "Password", "Notes", "OTPAuth"];
+const HEADER: [&str; 6] = ["Title", "URL", "Username", "Password", "Notes", "OTPAuth"];
 
 /// True for what the export calls a login: not a file, not deleted, with
 /// a site, a password or a one-time code. A note alone is left out.
-pub fn is_login(e: &Entry) -> bool {
+fn is_login(e: &Entry) -> bool {
     // Not an item (a card, a key, ...) and not a passkey alone: a CSV cannot carry either.
     let passkey_only = e.passkey.is_some() && e.password.is_empty() && e.totp.is_none();
-    !e.deleted && e.file.is_none() && e.item.is_none() && !passkey_only
+    !e.deleted
+        && e.file.is_none()
+        && e.item.is_none()
+        && !passkey_only
         && (!e.host.is_empty() || !e.password.is_empty() || e.totp.is_some())
 }
 
@@ -46,9 +49,13 @@ fn percent(s: &str) -> String {
 
 /// The `otpauth://totp/` URI for a one-time code, as an authenticator app
 /// or another password manager reads it back.
-pub fn otpauth_uri(t: &Totp) -> String {
-    let secret: String =
-        t.secret.chars().filter(|c| !c.is_whitespace() && *c != '=').collect::<String>().to_ascii_uppercase();
+fn otpauth_uri(t: &Totp) -> String {
+    let secret: String = t
+        .secret
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '=')
+        .collect::<String>()
+        .to_ascii_uppercase();
     let label = if t.issuer.is_empty() {
         percent(&t.account)
     } else {
@@ -63,7 +70,10 @@ pub fn otpauth_uri(t: &Totp) -> String {
     if !t.issuer.is_empty() {
         uri.push_str(&format!("&issuer={}", percent(&t.issuer)));
     }
-    uri.push_str(&format!("&algorithm={algorithm}&digits={}&period={}", t.digits, t.period));
+    uri.push_str(&format!(
+        "&algorithm={algorithm}&digits={}&period={}",
+        t.digits, t.period
+    ));
     uri
 }
 
@@ -80,7 +90,10 @@ pub fn logins_csv(entries: &[Entry]) -> String {
             None => format!("https://{}", e.host),
         };
         let otp = e.totp.as_ref().map(otpauth_uri).unwrap_or_default();
-        for (i, f) in [&e.host, &url, &e.username, &e.password, &e.notes, &otp].into_iter().enumerate() {
+        for (i, f) in [&e.host, &url, &e.username, &e.password, &e.notes, &otp]
+            .into_iter()
+            .enumerate()
+        {
             if i > 0 {
                 out.push(',');
             }
@@ -133,10 +146,6 @@ mod tests {
 
     fn login(host: &str, user: &str, pw: &str, notes: &str) -> Entry {
         Entry {
-            login_url: None,
-            password_history: Vec::new(),
-            passkey: None,
-            item: None,
             id: "x".into(),
             host: host.into(),
             username: user.into(),
@@ -145,24 +154,31 @@ mod tests {
             quick: true,
             created_at: 1,
             updated_at: 1,
-            deleted: false,
-            file: None,
-            totp: None,
-            edit_of: None,
+            ..Entry::default()
         }
     }
 
     #[test]
     fn awkward_fields_round_trip() {
-        let mut a = login("example.com", "a,b", "p\"w,\"x\" y", "line 1\nline 2, \"quoted\"\r\nend");
-        a.totp = Some(Totp::from_secret("JBSW Y3DP EHPK 3PXP", "Ex ample & Co", "me@x.com").unwrap());
+        let mut a = login(
+            "example.com",
+            "a,b",
+            "p\"w,\"x\" y",
+            "line 1\nline 2, \"quoted\"\r\nend",
+        );
+        a.totp =
+            Some(Totp::from_secret("JBSW Y3DP EHPK 3PXP", "Ex ample & Co", "me@x.com").unwrap());
         let b = login("", "", " leading and trailing ", "");
         let note = login("", "", "", "just a note");
         let mut gone = login("gone.com", "u", "p", "");
         gone.deleted = true;
         let csv = logins_csv(&[a.clone(), b.clone(), note, gone]);
         let rows = parse(&csv);
-        assert_eq!(rows.len(), 3, "header and two logins: the note and the deleted one are left out");
+        assert_eq!(
+            rows.len(),
+            3,
+            "header and two logins: the note and the deleted one are left out"
+        );
         assert_eq!(rows[0], HEADER.map(String::from).to_vec());
         assert_eq!(rows[1][0], "example.com");
         assert_eq!(rows[1][1], "https://example.com");
@@ -170,8 +186,14 @@ mod tests {
         assert_eq!(rows[1][3], a.password);
         assert_eq!(rows[1][4], a.notes);
         let t = parse_otpauth(&rows[1][5]).unwrap();
-        assert_eq!((t.issuer.as_str(), t.account.as_str()), ("Ex ample & Co", "me@x.com"));
-        assert_eq!(t.code_at(59).unwrap(), a.totp.as_ref().unwrap().code_at(59).unwrap());
+        assert_eq!(
+            (t.issuer.as_str(), t.account.as_str()),
+            ("Ex ample & Co", "me@x.com")
+        );
+        assert_eq!(
+            t.code_at(59).unwrap(),
+            a.totp.as_ref().unwrap().code_at(59).unwrap()
+        );
         assert_eq!(rows[2][3], b.password);
         assert!(csv.ends_with("\r\n"));
     }
@@ -182,8 +204,14 @@ mod tests {
         a.login_url = Some("https://accounts.example.com/signin".into());
         let b = login("plain.com", "u", "p", "");
         let rows = parse(&logins_csv(&[a, b]));
-        assert_eq!((rows[1][0].as_str(), rows[1][1].as_str()), ("example.com", "https://accounts.example.com/signin"));
-        assert_eq!((rows[2][0].as_str(), rows[2][1].as_str()), ("plain.com", "https://plain.com"));
+        assert_eq!(
+            (rows[1][0].as_str(), rows[1][1].as_str()),
+            ("example.com", "https://accounts.example.com/signin")
+        );
+        assert_eq!(
+            (rows[2][0].as_str(), rows[2][1].as_str()),
+            ("plain.com", "https://plain.com")
+        );
     }
 
     #[test]
@@ -192,12 +220,15 @@ mod tests {
         f.file = Some(crate::blob::FileRef {
             label: "passport".into(),
             name: "p.pdf".into(),
-            mime: String::new(),
             size: 1,
             blob: "0".repeat(64),
             key: "0".repeat(64),
+            ..Default::default()
         });
         assert!(!is_login(&f));
-        assert_eq!(logins_csv(&[f]), "Title,URL,Username,Password,Notes,OTPAuth\r\n");
+        assert_eq!(
+            logins_csv(&[f]),
+            "Title,URL,Username,Password,Notes,OTPAuth\r\n"
+        );
     }
 }

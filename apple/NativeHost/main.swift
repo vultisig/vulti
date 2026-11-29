@@ -33,7 +33,8 @@ func writeAll(_ fd: Int32, _ data: Data) -> Bool {
     }
 }
 
-/// Chrome's framing: 4-byte length in native byte order, then the JSON.
+/// Chrome's framing: 4-byte length in native byte order (little-endian on
+/// every Mac Vulti runs on, so written as such), then the JSON.
 func readFrame(_ fd: Int32) -> Data? {
     guard let header = readExact(fd, 4) else { return nil }
     let n = header.withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self))) }

@@ -97,17 +97,6 @@ final class UnlockedDevice: @unchecked Sendable {
     /// A Get rebuilt the store under its own check.
     func markFresh() { lock.withLock { stale = false } }
 
-    /// This vault became the main vault (rebuild the quick store from it)
-    /// or stopped being it (nil).
-    func useQuick(_ q: QuickTier?) {
-        lock.withLock {
-            _quick = q
-            quickDeclined = false
-            stale = false
-        }
-        if q != nil { scheduleRebuild() } else { PasskeyList.clear() }
-    }
-
     /// The open link (tests): the first by device id.
     var currentLink: Link? { lock.withLock { links.sorted { $0.key < $1.key }.first?.value } }
 
@@ -254,10 +243,8 @@ final class UnlockedDevice: @unchecked Sendable {
     /// A device's name as this vault knows it.
     func name(of id: UInt8) -> String {
         lock.withLock { _state.contents.devices.first { $0.id == id }?.name }
-            ?? session.stored.names[id] ?? DeviceNames.fallback(id)
+            ?? session.stored.names[id] ?? DeviceNames.fallback
     }
-    /// Mac: the shared inbox, when the app comes to the front.
-    @discardableResult func takeInFolder() async throws -> Int { try await session.takeInFolder() }
     /// Mac, the app came to the front: the inbox, and each Mac member's `.seen`.
     func cameToFront() async throws { try await session.cameToFront() }
     /// A member's `lastSeen` / `synced` / `sent` / `sentSeq`; saved only when they change.

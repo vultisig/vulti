@@ -21,15 +21,10 @@
 //! Slots are bound to one device's key and are never synced.
 
 use crate::error::{Error, Result};
-use crate::group::pk;
-use crate::quick::DeviceKey;
+use crate::quick::{blind_slot, DeviceKey};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
-use hkdf::Hkdf;
-use p256::elliptic_curve::hash2curve::{ExpandMsgXmd, GroupDigest};
-use p256::NistP256;
 use rand_core::CryptoRngCore;
-use sha2::Sha256;
 use zeroize::Zeroize;
 
 // A different suite tag from the quick tier's, so a vault name and a host
@@ -41,7 +36,7 @@ const BUCKET: usize = 4096;
 const NONCE_LEN: usize = 24;
 const AEAD_TAG: usize = 16;
 /// Longest vault name, in characters after normalisation.
-pub const MAX_NAME: usize = 64;
+const MAX_NAME: usize = 64;
 /// The name offered when the first vault is created.
 pub const DEFAULT_NAME: &str = "main";
 const QR_SEPARATOR: char = '.';
@@ -52,7 +47,11 @@ const DECOY_INPUT: &[u8] = b"\x00decoy";
 /// lowercase, and runs of whitespace become one space. Control characters
 /// are refused. `" My  Vault "` and `"my vault"` are the same vault.
 pub fn normalize_vault_name(name: &str) -> Result<String> {
-    let n = name.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let n = name
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
     if n.is_empty() || n.chars().count() > MAX_NAME || n.chars().any(char::is_control) {
         return Err(Error::BadVaultName);
     }
@@ -87,16 +86,15 @@ impl VaultSlot {
     }
 
     fn derive_input(device: &dyn DeviceKey, input: &[u8]) -> Result<Self> {
-        let point = NistP256::hash_from_bytes::<ExpandMsgXmd<Sha256>>(&[input], &[H2C_DST])
-            .map_err(|_| Error::BadVaultName)?;
-        let mut z = device.ecdh(&pk(point)?)?;
-        let hk = Hkdf::<Sha256>::new(None, &z);
-        z.zeroize();
-        let mut tag = [0u8; 32];
-        let mut key = [0u8; 32];
-        hk.expand(TAG_INFO, &mut tag).expect("32 bytes is a valid HKDF length");
-        hk.expand(KEY_INFO, &mut key).expect("32 bytes is a valid HKDF length");
-        Ok(Self { tag: hex::encode(tag), key })
+        let (tag, key) = blind_slot(
+            device,
+            input,
+            H2C_DST,
+            TAG_INFO,
+            KEY_INFO,
+            Error::BadVaultName,
+        )?;
+        Ok(Self { tag, key })
     }
 
     /// Where the blob is stored (64 lowercase hex characters). Says nothing
@@ -114,8 +112,13 @@ impl VaultSlot {
         padded.resize(padded.len().div_ceil(BUCKET) * BUCKET, 0);
         let mut nonce = [0u8; NONCE_LEN];
         rng.fill_bytes(&mut nonce);
-        let sealed = XChaCha20Poly1305::new((&self.key).into())
-            .encrypt(XNonce::from_slice(&nonce), Payload { msg: &padded, aad: self.tag.as_bytes() });
+        let sealed = XChaCha20Poly1305::new((&self.key).into()).encrypt(
+            XNonce::from_slice(&nonce),
+            Payload {
+                msg: &padded,
+                aad: self.tag.as_bytes(),
+            },
+        );
         padded.zeroize();
         let mut out = nonce.to_vec();
         out.extend(sealed.map_err(|_| Error::Malformed)?);
@@ -130,7 +133,13 @@ impl VaultSlot {
         }
         let (nonce, body) = blob.split_at(NONCE_LEN);
         let mut padded = XChaCha20Poly1305::new((&self.key).into())
-            .decrypt(XNonce::from_slice(nonce), Payload { msg: body, aad: self.tag.as_bytes() })
+            .decrypt(
+                XNonce::from_slice(nonce),
+                Payload {
+                    msg: body,
+                    aad: self.tag.as_bytes(),
+                },
+            )
             .map_err(|_| Error::Decrypt)?;
         let out = (|| {
             let len = u32::from_be_bytes(padded.get(..4)?.try_into().ok()?) as usize;
@@ -165,13 +174,20 @@ pub fn qr_with_vault(offer_qr: &str, name: &str) -> Result<String> {
     if offer_qr.contains(QR_SEPARATOR) {
         return Err(Error::Malformed);
     }
-    Ok(format!("{offer_qr}{QR_SEPARATOR}{}", hex::encode_upper(name)))
+    Ok(format!(
+        "{offer_qr}{QR_SEPARATOR}{}",
+        hex::encode_upper(name)
+    ))
 }
 
 /// Split scanned QR text into the offer QR and the vault name it carries.
 pub fn split_qr(text: &str) -> Result<(String, String)> {
-    let (offer, name) = text.trim().split_once(QR_SEPARATOR).ok_or(Error::Malformed)?;
-    let name = String::from_utf8(hex::decode(name).map_err(|_| Error::Malformed)?).map_err(|_| Error::Malformed)?;
+    let (offer, name) = text
+        .trim()
+        .split_once(QR_SEPARATOR)
+        .ok_or(Error::Malformed)?;
+    let name = String::from_utf8(hex::decode(name).map_err(|_| Error::Malformed)?)
+        .map_err(|_| Error::Malformed)?;
     if normalize_vault_name(&name).ok().as_deref() != Some(name.as_str()) {
         return Err(Error::BadVaultName);
     }

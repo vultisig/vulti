@@ -1,0 +1,876 @@
+// A vault's devices: rename, Add device, the main vault and delete, the
+// emergency key, and two-device vaults.
+import com.vulti.engine.*
+import uniffi.vulti_ffi.*
+import java.util.concurrent.LinkedBlockingQueue
+
+/**
+ * The Mac's side of "Renaming the vault", steps 1-2 for one phone: it shows an
+ * unlock code carrying [qrName], and after the session opens sends
+ * `rename_request` and waits for `rename_ready`.
+ */
+fun renameOffer(hub: TestHub, d: Device, qrName: String, newName: String, challenge: ByteArray = hub.vault.unlockChallenge()): Pair<HubPeer, LinkedBlockingQueue<Outcome>> {
+    d.renaming = null
+    val out = d.scan(hub.offer(SessionPurpose.UNLOCK, hub.others(), qrName))
+    val p = hub.opened.next()
+    p.send(mapOf("t" to "rename_request", "challenge" to B64.encode(challenge), "name" to newName, "host" to hub.name))
+    hub.expect(p, "rename_ready")
+    return p to out
+}
+
+/** Wait until every one of [peers] has sent [type], in whatever order they arrive. */
+fun expectAll(hub: TestHub, peers: List<HubPeer>, type: String) {
+    val waiting = peers.toMutableSet()
+    while (waiting.isNotEmpty()) {
+        val (p, m) = hub.inbox.next()
+        if (p !in waiting) continue
+        if (m.type == type) waiting.remove(p)
+        else if (m.type == "error" || m.type == "_closed") error("phone sent ${m.type} ${m["reason"] ?: ""} while the Mac expected $type")
+    }
+}
+
+/** Steps 3-4 for the phones that are ready: `rename_commit`, their `renamed`, then `rename_done`. */
+fun renameCommit(hub: TestHub, peers: List<HubPeer>) {
+    peers.forEach { it.send(mapOf("t" to "rename_commit")) }
+    expectAll(hub, peers, "renamed")
+    peers.forEach { it.send(mapOf("t" to "rename_done")) }
+}
+
+/** Rename vault (APP-PROTOCOL.md "Renaming the vault"): the Mac hosts, the phones are guests and stay locked. */
+fun renameTest(net: LocalNet) {
+    val hub = net.hub("Rename Mac")
+    val a = Device("Pixel R", net)
+    val b = Device("Pixel S", net)
+    check(setupVault(hub, a, b, "alpha") && unlockBoth(a, b, "alpha"), "rename: a vault \"alpha\" on two phones, unlocked once")
+    val kept = a.vault!!.add("kept.example", "k", "k3pt", "")
+    a.vault!!.setInDecoy(a.entry(kept.id)!!, true)
+    check(eventually { b.entry(kept.id) != null && b.vault!!.decoyIds() == setOf(kept.id) }, "rename: with a login, marked for the decoy")
+    a.lock(); b.lock()
+    val slotsA = a.store.slotCount
+    val slotsB = b.store.slotCount
+    val beforeA = a.stored("alpha")!!
+    val beforeB = b.stored("alpha")!!
+    val decoyA = a.decoyStored()!!
+    val mainA = a.store.main
+    fun sameState(x: VaultState?, y: VaultState) = x != null && x.vault.contentEquals(y.vault) && x.log.contentEquals(y.log) &&
+        x.share.contentEquals(y.share) && x.deviceId == y.deviceId && x.names == y.names
+
+    // ---- cancelled after only one phone is ready ----
+    val (pC, outC) = renameOffer(hub, a, "alpha", "beta")
+    check(a.renaming == "beta" && a.vault == null, "rename: the phone shows Renaming vault with the new name, and does not unlock")
+    check(a.stored("beta") == null && a.store.slotCount == slotsA, "rename: ready, and nothing is written yet")
+    a.engine.cancel()
+    check(outC.next() == Outcome.Cancelled && sameState(a.stored("alpha"), beforeA) && a.stored("beta") == null && a.store.slotCount == slotsA,
+        "rename: cancelled with one phone ready, nothing changed on that phone")
+    pC.conn.close()
+    val (pE, outE) = renameOffer(hub, a, "alpha", "beta")
+    pE.send(mapOf("t" to "error", "reason" to "cancelled"))
+    check(outE.next() == Outcome.Failed("cancelled") && sameState(a.stored("alpha"), beforeA) && a.stored("beta") == null && a.store.slotCount == slotsA,
+        "rename: cancelled on the Mac before commit, nothing changed either")
+    pE.conn.close()
+    val outX = a.scan(hub.offer(SessionPurpose.UNLOCK, hub.others(), "alpha"))
+    val pX = hub.opened.next()
+    pX.send(mapOf("t" to "rename_request", "challenge" to B64.encode(hub.decoyVault.unlockChallenge()), "name" to "beta", "host" to hub.name))
+    hub.expect(pX, "error")
+    check(outX.next() == Outcome.Failed("challenge does not match this vault") && a.stored("beta") == null, "rename: a challenge that is not the found vault's is refused")
+    pX.conn.close()
+
+    // ---- started from the decoy (the Mac was unlocked with another name) ----
+    val decoyChallenge = hub.decoyVault.unlockChallenge()
+    val approvals = a.approvals
+    val (pD1, outD1) = renameOffer(hub, a, "not alpha", "gamma", decoyChallenge)
+    val (pD2, outD2) = renameOffer(hub, b, "not alpha", "gamma", decoyChallenge)
+    renameCommit(hub, listOf(pD1, pD2))
+    val rD1 = outD1.next(); val rD2 = outD2.next()
+    check(rD1 is Outcome.Renamed && rD1.newName == "gamma" && rD2 is Outcome.Renamed && a.renaming == "gamma" && a.approvals - approvals == 1,
+        "rename in the decoy: the same messages, screens and result, with one approval ($rD1 / $rD2)")
+    val decoyAfter = a.decoyStored()!!
+    check(a.stored("gamma") == null && b.stored("gamma") == null && sameState(a.stored("alpha"), beforeA) && sameState(b.stored("alpha"), beforeB) &&
+        decoyAfter.vault.contentEquals(decoyA.vault) && decoyAfter.log.contentEquals(decoyA.log) &&
+        a.store.slotCount == slotsA && b.store.slotCount == slotsB, "rename in the decoy: no phone wrote or removed anything")
+    check("gamma" !in rD1.toString(), "rename: the outcome's text (which the app logs) does not hold the name")
+
+    // ---- the real rename: both phones ----
+    val (p1, out1) = renameOffer(hub, a, "alpha", "  Beta ")
+    val (p2, out2) = renameOffer(hub, b, "alpha", "  Beta ")
+    check(a.stored("beta") == null && b.stored("beta") == null, "rename: both phones ready, nothing written before commit")
+    p1.send(mapOf("t" to "rename_commit")); p2.send(mapOf("t" to "rename_commit"))
+    expectAll(hub, listOf(p1, p2), "renamed")
+    check(sameState(a.stored("beta"), beforeA) && sameState(a.stored("alpha"), beforeA) && a.store.slotCount == slotsA + 1,
+        "rename: after commit the vault is in the new slot and the old slot is still there")
+    p1.send(mapOf("t" to "rename_done")); p2.send(mapOf("t" to "rename_done"))
+    val r1 = out1.next(); val r2 = out2.next()
+    check(r1 is Outcome.Renamed && r1.newName == "beta" && r2 is Outcome.Renamed && a.vault == null, "rename: both phones end with Renamed and the new name, still locked ($r1 / $r2)")
+    check(sameState(a.stored("beta"), beforeA) && sameState(b.stored("beta"), beforeB) && a.stored("beta")!!.deviceId == 2 && b.stored("beta")!!.deviceId == 3,
+        "rename: the new name opens the real vault, with the same log, share and device id")
+    check(a.stored("alpha") == null && b.stored("alpha") == null && a.store.slotCount == slotsA && b.store.slotCount == slotsB,
+        "rename: the old slot is gone and no filler is written: the slot count is what it was before the rename")
+    a.biometrics()
+    val oldNow = a.vaults.locate("alpha")
+    val newNow = a.vaults.locate("beta")
+    check(oldNow.isDecoy && oldNow.slot.state!!.vault.contentEquals(decoyA.vault) && !newNow.isDecoy && newNow.decoy?.state != null &&
+        a.store.main === mainA && a.vaults.isMain(beforeA.vault), "rename: the old name now opens the decoy; the decoy slot and the main vault's files stayed")
+    oldNow.close(); newNow.close()
+    check(unlockBoth(a, b, "beta") && !a.vault!!.isDecoy && eventually { a.entry(kept.id)?.password == "k3pt" && same(a.entries(), b.entries()) && a.vault!!.decoyIds() == setOf(kept.id) },
+        "rename: an unlock under the new name works and has the vault's entries")
+    a.lock(); b.lock()
+    check(unlockBoth(b, a, "alpha") && a.vault!!.isDecoy && b.vault!!.isDecoy && eventually { a.entries().singleOrNull()?.id == kept.id },
+        "rename: an unlock under the old name opens the decoy on both")
+    a.lock(); b.lock()
+
+    // ---- a new name that is the current name: nothing moves ----
+    val nowA = a.stored("beta")!!
+    val slotsNow = a.store.slotCount
+    val (pS, outS) = renameOffer(hub, a, "beta", "BETA")
+    renameCommit(hub, listOf(pS))
+    val rS = outS.next()
+    check(rS is Outcome.Renamed && sameState(a.stored("beta"), nowA) && a.store.slotCount == slotsNow, "rename to the same name: same messages, nothing written or removed ($rS)")
+
+    // ---- the connection is lost after `renamed`, before `rename_done` ----
+    val (pL, outL) = renameOffer(hub, a, "beta", "delta")
+    pL.send(mapOf("t" to "rename_commit"))
+    hub.expect(pL, "renamed")
+    a.engine.cancel() // too late to cancel: the vault is in both slots
+    pL.conn.close()
+    val rL = outL.next()
+    check(rL == Outcome.Failed("connection closed"), "rename: a connection lost after renamed ends as failed, not cancelled ($rL)")
+    a.biometrics()
+    val viaOld = a.vaults.locate("beta")
+    val viaNew = a.vaults.locate("delta")
+    check(!viaOld.isDecoy && !viaNew.isDecoy && sameState(viaOld.slot.state, nowA) && sameState(viaNew.slot.state, nowA) && a.store.slotCount == slotsNow + 1,
+        "rename: without rename_done the phone keeps both slots, and both names open the real vault")
+    viaOld.close(); viaNew.close()
+    check(unlockBoth(a, b, "beta") && !a.vault!!.isDecoy && !b.vault!!.isDecoy && eventually { same(a.entries(), b.entries()) && a.entry(kept.id) != null },
+        "rename: and the name both phones have still unlocks the vault between them")
+    a.lock(); b.lock()
+}
+
+/**
+ * The Mac's side of "Adding a device", written from the document: [survivor]
+ * scans an unlock code carrying [qrName], then [newPhone] scans the reshare
+ * code. [decoy]: the Mac has the decoy vault open, so it runs steps 1-7 and
+ * then fails with "Could not add the device". Returns both phones' outcomes
+ * and the id the new phone took.
+ */
+fun hubAddDevice(hub: TestHub, survivor: Device, newPhone: Device, qrName: String, decoy: Boolean): Triple<Outcome, Outcome, Int> {
+    val vault = if (decoy) hub.decoyVault else hub.vault
+    // 1. The phone that still has the vault: an ordinary unlock session.
+    val outS = survivor.scan(hub.offer(SessionPurpose.UNLOCK, hub.others(), qrName))
+    val pS = hub.opened.next()
+    val s = hub.roster.entries.first { it.value.contentEquals(pS.session.peerIdentity()) }.key
+    if (s != 2 && s != 3) error("survivor id $s")
+    val lost = 5 - s
+    pS.id = s
+    pS.send(mapOf("t" to "add_request", "challenge" to B64.encode(vault.unlockChallenge()), "host" to hub.name))
+    hub.expect(pS, "add_ready")
+
+    // 2. The new phone: unpinned, like setup.
+    val outN = newPhone.scan(hub.offer(SessionPurpose.RESHARE, null, qrName))
+    val pN = hub.opened.next()
+    hub.expect(pN, "confirmed")
+    val newKey = pN.session.peerIdentity()
+    if (newKey.contentEquals(hub.identity.publicKey()) || newKey.contentEquals(hub.roster.getValue(s))) error("not a new phone")
+    pN.id = lost
+    pN.send(mapOf("t" to "assigned", "device_id" to lost))
+
+    // 3. The new roster, and the key shares as they are now.
+    val roster = hub.roster + (lost to newKey)
+    val oldPublic = hub.share.publicShares()
+    val rosterMsg = mapOf("t" to "roster", "devices" to roster.mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) },
+        "public_shares" to B64.encode(oldPublic))
+    pS.send(rosterMsg); pN.send(rosterMsg)
+
+    // 4-7. Relay the peer link; the dealings; the shares; ready.
+    val participants = byteArrayOf(1, s.toByte())
+    val me = ReshareSession(hub.share, participants)
+    val dealings = mutableMapOf(1 to me.dealing())
+    val mine = mutableMapOf<UByte, ByteArray>(1u.toUByte() to me.shareFor(1u))
+    val readyKeys = mutableMapOf<Int, ByteArray>()
+    val peers = mapOf(s to pS, lost to pN)
+    var relayed = 0
+    while (readyKeys.size < 2 || mine.size < 2) {
+        val (p, m) = hub.inbox.next()
+        if (p !== pS && p !== pN) continue // earlier connections going away
+        when (m.type) {
+            "relay" -> {
+                @Suppress("UNCHECKED_CAST")
+                peers.getValue((m["to"] as Number).toInt()).send(mapOf("t" to "relay", "from" to p.id, "m" to (m["m"] as JsonObject)))
+                relayed++
+            }
+            "dealing" -> {
+                if (p !== pS) error("the new phone dealt")
+                dealings[s] = m.bytes("dealing")
+                val all = mapOf("t" to "dealings", "dealings" to dealings.mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) })
+                pS.send(all); pN.send(all)
+                pS.send(mapOf("t" to "share", "from" to 1, "share" to B64.encode(me.shareFor(s.toUByte()))))
+                pN.send(mapOf("t" to "share", "from" to 1, "share" to B64.encode(me.shareFor(lost.toUByte()))))
+            }
+            "share" -> {
+                if (p !== pS || (m["from"] as Number).toInt() != s) error("share from the wrong device")
+                mine[s.toUByte()] = m.bytes("share")
+            }
+            "ready" -> readyKeys[p.id] = m.bytes("vault_key")
+            "error", "_closed" -> error("phone ${p.id} sent ${m.type} ${m["reason"] ?: ""}")
+        }
+    }
+    val share = reshareFinalize(1u, oldPublic, participants, listOf(1, s).map { dealings.getValue(it) }, mine)
+    if (!share.vaultPublicKey().contentEquals(hub.share.vaultPublicKey()) || readyKeys.values.any { !it.contentEquals(share.vaultPublicKey()) }) {
+        error("vault key mismatch")
+    }
+    if (relayed != 4) error("expected 4 relayed peer messages (offer, response, finish, share), got $relayed")
+
+    // The decoy vault ends here: nothing is saved anywhere.
+    if (decoy) {
+        listOf(pS, pN).forEach { it.send(mapOf("t" to "error", "reason" to "Could not add the device")); it.conn.close() }
+        return Triple(outS.next(), outN.next(), lost)
+    }
+
+    // 8. The new phone saves first.
+    pN.send(mapOf("t" to "vault", "vault" to B64.encode(hub.vault.toBytes()), "decoy" to B64.encode(hub.decoyVault.toBytes())))
+    hub.expect(pN, "saved")
+    // 9. The Mac, then the other phone.
+    hub.share = share
+    hub.roster = roster
+    pS.send(mapOf("t" to "add_commit"))
+    hub.expect(pS, "saved")
+    // 10.
+    listOf(pS, pN).forEach { it.send(mapOf("t" to "done")); it.conn.close() }
+    return Triple(outS.next(), outN.next(), lost)
+}
+
+/** Add device (APP-PROTOCOL.md "Adding a device"): the Mac hosts; a new phone takes the lost phone's place. */
+fun addDeviceTest(net: LocalNet) {
+    val hub = net.hub("Add Mac")
+    val a = Device("Pixel Kept", net)
+    val lostPhone = Device("Pixel Lost", net)
+    check(setupVault(hub, a, lostPhone, "main"), "add device: a vault on two phones")
+    // The phones know each other's names; the Mac has a login.
+    check(unlockBoth(a, lostPhone), "add device: the two phones unlock together once")
+    a.lock(); lostPhone.lock()
+    val l = unlockWithHub(hub, a)
+    val kept = login("kept.example", "k", "k3pt")
+    l.save(kept)
+    check(eventually { a.entry(kept.id) != null && same(a.entries(), hub.entries()) }, "add device: the Mac and the phone share a login")
+    a.lock()
+    waitFor("the Mac's link ends") { l.ended != null }
+    val epoch = hub.share.epoch()
+    val key = hub.share.vaultPublicKey()
+    val oldRoster = hub.roster
+    val lostState = lostPhone.stored("main")!!
+    val beforeA = a.stored("main")!!
+    val decoyBeforeA = a.decoyStored()!!
+
+    // ---- from the decoy vault: the same steps, then a failure, and nothing changes ----
+    val spare = Device("Pixel Spare", net)
+    val spareSlots = spare.store.slotCount
+    val (dS, dN, _) = hubAddDevice(hub, a, spare, "not the name", decoy = true)
+    check(dS == Outcome.Failed("Could not add the device") && dN == Outcome.Failed("Could not add the device") && a.adding && spare.addingHere,
+        "add device from the decoy vault: the same screens, then \"Could not add the device\" on both phones ($dS / $dN)")
+    val afterA = a.stored("main")!!
+    val decoyAfterA = a.decoyStored()!!
+    check(afterA.share.contentEquals(beforeA.share) && decoyAfterA.share.contentEquals(decoyBeforeA.share) &&
+        spare.store.slotCount == spareSlots && spare.decoyStored() == null && spare.stored("main") == null && !spare.vaults.hasMain() &&
+        hub.share.epoch() == epoch, "add device from the decoy vault: nothing was saved on any device")
+
+    // ---- the real run ----
+    a.adding = false
+    val newPhone = Device("Pixel New", net)
+    val approvals = a.approvals
+    val newApprovals = newPhone.approvals
+    val (rS, rN, lost) = hubAddDevice(hub, a, newPhone, "main", decoy = false)
+    check(rS == Outcome.Added && rN == Outcome.AddedHere(3) && lost == 3 && a.adding && newPhone.addingHere,
+        "add device: \"Phone added\" on the phone that has the vault and on the new phone ($rS / $rN)")
+    check(a.approvals - approvals == 1 && newPhone.approvals - newApprovals == 1, "add device: one approval on each phone, right after its scan")
+    check("main" !in rS.toString() && "main" !in rN.toString(), "add device: the outcomes' text (which the app logs) holds no vault name")
+    val added = newPhone.stored("main")!!
+    val kept2 = a.stored("main")!!
+    check(added.deviceId == 3 && kept2.deviceId == 2, "add device: the new phone took the lost phone's id")
+    check(sameRoster(hub.roster, kept2.roster) && sameRoster(hub.roster, added.roster) && hub.roster.getValue(3).contentEquals(newPhone.identity.publicKey()) &&
+        hub.roster.getValue(1).contentEquals(oldRoster.getValue(1)) && hub.roster.getValue(2).contentEquals(oldRoster.getValue(2)),
+        "add device: all three hold the new roster, with only the lost phone's key changed")
+    val shares = listOf(hub.share, KeyShare.fromBytes(kept2.share), KeyShare.fromBytes(added.share))
+    check(shares.all { it.epoch() == epoch + 1u && it.vaultPublicKey().contentEquals(key) },
+        "add device: every share moved to the next epoch (${shares.map { it.epoch() }}); the vault key is the same")
+    check(added.vault.contentEquals(hub.vault.toBytes()) && newPhone.vaults.isMain(hub.vault.toBytes()) && VaultLog.fromBytes(added.log).count() == 0uL,
+        "add device: the new phone holds the same vault, as its main vault, with an empty log")
+    val keptLog = kept2.log.contentEquals(beforeA.log) && kept2.vault.contentEquals(beforeA.vault) && beforeA.names[3] == "Pixel Lost" && kept2.names[3] == null && kept2.names[1] == beforeA.names[1]
+    check(keptLog, "add device: the phone that has the vault keeps its vault and log; the lost phone's name is dropped")
+    val decoyA = a.decoyStored()!!
+    val decoyN = newPhone.decoyStored()!!
+    check(decoyA.share.contentEquals(kept2.share) && sameRoster(decoyA.roster, hub.roster) && decoyA.vault.contentEquals(decoyBeforeA.vault) &&
+        decoyA.log.contentEquals(decoyBeforeA.log) && decoyN.vault.contentEquals(hub.decoyVault.toBytes()) && decoyN.share.contentEquals(added.share),
+        "add device: the decoy slots hold the new share and roster (and the decoy vault the Mac sent, on the new phone)")
+
+    // ---- the vault works with the new phone ----
+    val fresh = unlockWithHub(hub, newPhone)
+    check(eventually { newPhone.entry(kept.id)?.password == "k3pt" && same(newPhone.entries(), hub.entries()) },
+        "add device: the Mac and the new phone unlock together, and the entries reach the new phone")
+    newPhone.lock()
+    waitFor("the Mac's link ends") { fresh.ended != null }
+    check(unlockBoth(newPhone, a) && eventually { same(a.entries(), newPhone.entries()) && a.entry(kept.id) != null },
+        "add device: the other phone and the new phone unlock together")
+    newPhone.lock(); a.lock()
+    check(unlockBoth(a, newPhone, "not the name") && a.vault!!.isDecoy && newPhone.vault!!.isDecoy, "add device: the decoy vault opens with the new phone too")
+    a.lock(); newPhone.lock()
+
+    // ---- Tailscale: addresses learned during an unlock ----
+    check(Tailnet.isTailnet("100.64.0.1") && Tailnet.isTailnet("100.127.255.254") && !Tailnet.isTailnet("100.128.0.1") &&
+        !Tailnet.isTailnet("192.168.1.2") && Tailnet.isTailnet("fd7a:115c:a1e0::1") && !Tailnet.isTailnet("fd00::1") &&
+        !Tailnet.isTailnet("example.com"), "tailscale: only Tailscale's address ranges count")
+    check(Tailnet.parse(listOf("100.64.0.1", "10.0.0.1", 5, "100.64.0.1", "100.64.0.2", "100.64.0.3", "100.64.0.4", "100.64.0.5")) ==
+        listOf("100.64.0.1", "100.64.0.2", "100.64.0.3", "100.64.0.4"), "tailscale: received addresses are Tailscale only, no repeats, at most 4")
+    check(a.stored("main")!!.addrs.isEmpty(), "tailscale: without it no addresses are kept")
+    Tailnet.testAddresses = listOf("100.100.1.2", "fd7a:115c:a1e0::12")
+    check(unlockBoth(a, newPhone), "tailscale: the phones unlock together")
+    a.lock(); newPhone.lock()
+    Tailnet.testAddresses = null
+    val want = listOf("100.100.1.2", "fd7a:115c:a1e0::12")
+    check(eventually { a.stored("main")!!.addrs[3] == want && newPhone.stored("main")!!.addrs[2] == want },
+        "tailscale: each keeps the other's addresses, inside the slot")
+    check(unlockBoth(a, newPhone), "tailscale: and again without Tailscale")
+    a.lock(); newPhone.lock()
+    check(a.stored("main")!!.addrs[3] == want && Tailnet.hubs(want, "x").all { it.address.port == Tailnet.PORT },
+        "tailscale: the known addresses stay, tried on port ${Tailnet.PORT}")
+
+    // ---- the lost phone can no longer unlock ----
+    check(lostPhone.stored("main")!!.share.contentEquals(lostState.share) && KeyShare.fromBytes(lostState.share).epoch() == epoch,
+        "add device: the lost phone still holds its old share")
+    val outL = lostPhone.scan(hub.offer(SessionPurpose.UNLOCK, hub.others()))
+    check(outL.next() is Outcome.Failed && hub.opened.isEmpty(), "add device: the lost phone can no longer unlock with the Mac")
+    val challenge = hub.vault.unlockChallenge()
+    check(throws<VultiException> {
+        hub.vault.unlock(hub.share.publicShares(), listOf(hub.share.partialUnlock(challenge), KeyShare.fromBytes(lostState.share).partialUnlock(challenge)))
+    }, "add device: and its old share no longer combines with the Mac's")
+    val (h3, g3) = hostAndJoin(a, lostPhone)
+    check(h3 == Outcome.Failed("unknown device") && g3 is Outcome.Failed, "add device: nor with the other phone ($h3 / $g3)")
+
+    // ---- a phone hosts: the two phones replace the lost Mac ----
+    // From the decoy vault first: every screen the same, then a failure everywhere, nothing saved.
+    val standIn = Device("Pixel Stand-in", net)
+    val hostedDecoy = phoneAddDevice(newPhone, a, standIn, "not the name")
+    check(hostedDecoy.toList().all { it == Outcome.Failed("Could not add the device") } && standIn.stored("main") == null &&
+        a.stored("main")!!.share.contentEquals(kept2.share) && newPhone.stored("main")!!.share.contentEquals(added.share),
+        "add device hosted by a phone, from the decoy vault: \"Could not add the device\" on all three, nothing saved ($hostedDecoy)")
+    a.adding = false; a.addingFor = null
+    listOf(newPhone, a, standIn).forEach { it.joins.clear() }
+    val (hH, hS, hN) = phoneAddDevice(newPhone, a, standIn, "main")
+    val allJoined = JoinProgress(mapOf(1 to "Pixel Stand-in", 2 to "Pixel Kept", 3 to "Pixel New"), newcomer = 1, complete = true)
+    check(listOf(newPhone, a, standIn).all { it.joins.last() == allJoined } &&
+        listOf(newPhone, a, standIn).all { d -> d.joins.dropLast(1).none { it.complete || it.edge(1, 2) || it.edge(1, 3) } } &&
+        standIn.joins.first() == JoinProgress(mapOf(1 to "Pixel Stand-in"), newcomer = 1),
+        "add device hosted by a phone: the picture ends complete with all three names, the new device's lines last")
+    check(a.stored("main")!!.names[1] == "Pixel Stand-in" && newPhone.stored("main")!!.names[1] == "Pixel Stand-in" &&
+        standIn.stored("main")!!.names == mapOf(2 to "Pixel Kept", 3 to "Pixel New"),
+        "add device: the new device's name is kept, and it learns the others'")
+    check(hH == Outcome.AddedDevice(1) && hS == Outcome.Added && hN == Outcome.AddedHere(1) && a.addingFor == "Pixel New",
+        "add device hosted by a phone: the new device takes the lost Mac's id 1 ($hH / $hS / $hN)")
+    val m = standIn.stored("main")!!
+    val p2 = a.stored("main")!!
+    val p3 = newPhone.stored("main")!!
+    check(sameRoster(m.roster, p2.roster) && sameRoster(m.roster, p3.roster) && m.roster.getValue(1).contentEquals(standIn.identity.publicKey()) &&
+        m.roster.getValue(2).contentEquals(a.identity.publicKey()) && m.roster.getValue(3).contentEquals(newPhone.identity.publicKey()),
+        "add device hosted by a phone: all three hold the roster with the replacement as device 1")
+    val shares2 = listOf(m, p2, p3).map { KeyShare.fromBytes(it.share) }
+    check(shares2.all { it.epoch() == epoch + 2u && it.vaultPublicKey().contentEquals(key) } && shares2.map { it.deviceId().toInt() } == listOf(1, 2, 3),
+        "add device hosted by a phone: the shares moved on once more; the vault key is the same")
+    check(m.vault.contentEquals(hub.vault.toBytes()) && standIn.decoyStored()!!.share.contentEquals(m.share),
+        "add device hosted by a phone: the replacement holds the vault, and its decoy slot the new share")
+    check(unlockBoth(standIn, a) && eventually { standIn.entry(kept.id)?.password == "k3pt" && same(standIn.entries(), a.entries()) },
+        "add device hosted by a phone: the replacement unlocks with a phone and gets the entries")
+    standIn.lock(); a.lock()
+    val outM = a.scan(hub.offer(SessionPurpose.UNLOCK, hub.others()))
+    check(outM.next() is Outcome.Failed && hub.opened.isEmpty(), "add device hosted by a phone: the lost Mac can no longer unlock")
+}
+
+/**
+ * Settings, Add device on [host] (an Android phone): [survivor] scans the
+ * first code, [newDevice] the second. Returns the three outcomes.
+ */
+fun phoneAddDevice(host: Device, survivor: Device, newDevice: Device, vaultName: String): Triple<Outcome, Outcome, Outcome> {
+    host.addQrs.clear()
+    val outH = host.addDevice(vaultName)
+    val (step1, qr1) = host.addQrs.next()
+    val outS = survivor.scan(qr1)
+    val (step2, qr2) = host.addQrs.next()
+    val outN = newDevice.scan(qr2)
+    if (step1 != 1 || step2 != 2) error("add device codes out of order")
+    return Triple(outH.next(), outS.next(), outN.next())
+}
+
+/** The main vault's privileges, delete, and a vault from before slots. */
+fun vaultsTest(net: LocalNet, a: Device, b: Device) {
+    val slotsB = b.store.slotCount
+    val mainBytes = a.stored("main")!!.vault
+
+    // ---- Settings: Use for Get and Add ----
+    check(unlockBoth(a, b) && eventually { same(a.entries(), b.entries()) && a.vault!!.ready }, "main vault unlocks again")
+    check(eventually { !a.quick.isDirty }, "main: its unlock brings the quick store up to date")
+    a.vaults.clearMain(); a.quick.locked()
+    a.quick.noteEntries(a.vault!!.vaultBytes, a.entries())
+    check(!a.vaults.hasMain() && a.store.quick == null && !a.quick.isDirty, "Use for Get and Add off: no main vault and no quick store")
+    val writesA = a.store.quickWrites
+    val rebuildsA = a.quick.rebuilds
+    a.vault!!.add("notmain.example", "n", "m", "")
+    a.biometrics(); a.quick.rebuildIfApproved()
+    check(!a.quick.isDirty && a.quick.rebuilds == rebuildsA && a.store.quickWrites == writesA && a.store.quick == null,
+        "a vault that is not main never touches the quick store")
+    a.biometrics()
+    check(a.quick.lookup("bank.com").isEmpty() && throws<ProtocolException> { a.quick.saveLocked("x.example", "u", "p") },
+        "without a main vault Get finds nothing and a locked save is refused")
+    a.biometrics()
+    a.vaults.setMain(a.vault!!.vaultBytes); a.quick.locked()
+    a.quick.noteEntries(a.vault!!.vaultBytes, a.entries())
+    check(a.quick.rebuildIfApproved(), "Use for Get and Add on: the quick store is rebuilt from this vault")
+    a.biometrics()
+    check(a.quick.lookup("notmain.example").map { it.password } == listOf("m") && a.vaults.isMain(mainBytes), "Use for Get and Add on: Get answers from it again")
+    val vaultBlobsB = b.vault!!.contents.blobs
+    a.lock(); b.lock()
+
+    // ---- delete vault ----
+    val foreign = sealFile(randomBytes(2_000)) // a blob that is not in this vault's list
+    b.store.blobs[foreign.blobId] = foreign.blob
+    b.biometrics()
+    b.quick.saveLocked("gone.example", "x", "y")
+    b.biometrics()
+    val at = b.vaults.locate("main")
+    b.vaults.delete(at.slot, vaultBlobsB, at.decoy)
+    check(b.store.slotCount == slotsB, "delete: a filler takes the place of the vault and of its decoy vault, the slot count stays")
+    check(vaultBlobsB.isNotEmpty() && b.store.blobs.keys == setOf(foreign.blobId) && vaultBlobsB.all { a.store.blobs.containsKey(it) },
+        "delete: that vault's blobs go; a blob it does not list and the other phone's blobs stay")
+    check(b.stored("main") == null && b.decoyStored() == null && !b.vaults.hasMain() && b.store.quick == null && b.store.inboxCount == 0,
+        "delete the main vault: its marker, quick store and inbox go too")
+    check(a.stored("main") != null && a.decoyStored() != null, "delete on one phone leaves the other phone's vault and decoy")
+    val hub4 = net.hub("New Mac")
+    check(setupVault(hub4, b, Device("Pixel G", net), "fresh") && b.store.slotCount == slotsB + 2 &&
+        b.vaults.isMain(hub4.vault.toBytes()), "delete: afterwards the phone can be set up with a new vault, which becomes its main vault")
+
+    // ---- a vault stored before slots existed ----
+    val old = Device("Old Pixel", net)
+    val st = a.stored("main")!!
+    old.store.legacy = LegacyVault(st.share, st.roster, st.vault, st.log)
+    old.store.quick = a.store.quick
+    check(old.vaults.isMain(st.vault) && old.store.main == null, "legacy: the old single vault serves Get and Add before it is migrated")
+    val before = old.store.slotCount
+    old.biometrics()
+    old.vaults.migrateLegacy()
+    val moved = old.stored("main")
+    check(moved != null && moved.vault.contentEquals(st.vault) && moved.share.contentEquals(st.share) && old.store.legacy == null &&
+        old.store.slotCount == before + 1, "legacy: the first approval moves it into the slot for \"main\" and removes the old files")
+    check(old.vaults.isMain(st.vault) && old.store.main != null && old.store.quick === a.store.quick, "legacy: it is the main vault and keeps its quick store")
+    old.vaults.migrateLegacy()
+    check(old.store.slotCount == before + 1, "legacy: nothing more to migrate afterwards")
+}
+
+// ------------------------------------------------------------- emergency key
+
+/**
+ * Settings, Export emergency key on [host]: each of [guests] scans the next
+ * code (two in a vault of three devices, one in a vault of two). Returns the
+ * host's outcome, then each guest's.
+ */
+fun phoneExport(host: Device, guests: List<Device>, vaultName: String, passphrase: String?): List<Outcome> {
+    host.emergencyQrs.clear()
+    val outH = host.async { host.biometrics(); it.exportEmergencyKey(host.vaults.locate(vaultName), passphrase) }
+    val outs = guests.mapIndexed { i, g ->
+        val (step, qr) = host.emergencyQrs.next()
+        if (step != i + 1) error("emergency codes out of order")
+        g.scan(qr)
+    }
+    return listOf(outH.next()) + outs.map { it.next() }
+}
+
+/** "Opening with the emergency key" on [d]: open the key, one approval, the name, then unlock here alone. */
+fun recoverOn(d: Device, qr: String, passphrase: String, vaultName: String = "main"): Outcome.Recovered =
+    recoverWith(d, Emergency.open(qr, passphrase), vaultName)
+
+/** One approval, the vault the name finds, then the vault unlocked here with [key] alone. */
+fun recoverWith(d: Device, key: EmergencyKey, vaultName: String): Outcome.Recovered {
+    d.biometrics()
+    val at = d.vaults.locate(vaultName)
+    return try { Emergency.recover(d.vaults, at, key) } catch (e: Throwable) { at.close(); throw e }
+}
+
+/**
+ * Add device with the emergency key on [survivor], the only device left: it
+ * opens the vault with the key, locks (the app does so before Add device),
+ * and after a new approval shows one code, which [newDevice] scans. Returns
+ * that code's step, then both outcomes.
+ */
+fun addWithKey(survivor: Device, qr: String, passphrase: String, newDevice: Device, vaultName: String): Triple<Int, Outcome, Outcome> {
+    val r = recoverOn(survivor, qr, passphrase, vaultName)
+    r.vault.lock()
+    survivor.addQrs.clear()
+    val outH = survivor.async { survivor.biometrics(); it.addDeviceWithKey(survivor.vaults.locate(vaultName), r.emergency) }
+    val (step, code) = survivor.addQrs.next()
+    val outN = newDevice.scan(code)
+    return Triple(step, outH.next(), outN.next())
+}
+
+/** "Choose image" on [d]: the picture file decoded to RGBA (javax.imageio here; the app uses android.graphics), no passphrase. */
+fun recoverFromPicture(d: Device, file: ByteArray, vaultName: String = "main"): Outcome.Recovered {
+    val img = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(file)) ?: throw NoKeyInPictureException()
+    val (w, h) = img.width to img.height
+    val rgba = ByteArray(w * h * 4)
+    for (y in 0 until h) for (x in 0 until w) {
+        val p = img.getRGB(x, y)
+        val i = (y * w + x) * 4
+        rgba[i] = (p shr 16).toByte(); rgba[i + 1] = (p shr 8).toByte(); rgba[i + 2] = p.toByte(); rgba[i + 3] = -1
+    }
+    return recoverWith(d, Emergency.openPicture(rgba, w, h), vaultName)
+}
+
+/** RGBA from the core as an image of [w] x [h], scaled by [scale]. */
+fun pictureImage(rgba: ByteArray, size: Int, scale: Double = 1.0): java.awt.image.BufferedImage {
+    val img = java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_RGB)
+    for (y in 0 until size) for (x in 0 until size) {
+        val i = (y * size + x) * 4
+        img.setRGB(x, y, (rgba[i].toInt() and 255 shl 16) or (rgba[i + 1].toInt() and 255 shl 8) or (rgba[i + 2].toInt() and 255))
+    }
+    if (scale == 1.0) return img
+    val n = (size * scale).toInt()
+    val out = java.awt.image.BufferedImage(n, n, java.awt.image.BufferedImage.TYPE_INT_RGB)
+    val g = out.createGraphics()
+    g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+    g.drawImage(img, 0, 0, n, n, null)
+    g.dispose()
+    return out
+}
+
+fun pngOf(img: java.awt.image.BufferedImage): ByteArray =
+    java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(img, "png", it) }.toByteArray()
+
+fun jpegOf(img: java.awt.image.BufferedImage, quality: Float): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val writer = javax.imageio.ImageIO.getImageWritersByFormatName("jpeg").next()
+    val param = writer.defaultWriteParam.apply {
+        compressionMode = javax.imageio.ImageWriteParam.MODE_EXPLICIT
+        compressionQuality = quality
+    }
+    javax.imageio.ImageIO.createImageOutputStream(out).use { ios ->
+        writer.output = ios
+        writer.write(null, javax.imageio.IIOImage(img, null, null), param)
+    }
+    writer.dispose()
+    return out.toByteArray()
+}
+
+/** The chunk types of a PNG file. */
+fun pngChunks(png: ByteArray): List<String> {
+    val out = mutableListOf<String>()
+    var i = 8
+    while (i + 8 <= png.size) {
+        val len = ((png[i].toInt() and 255) shl 24) or ((png[i + 1].toInt() and 255) shl 16) or ((png[i + 2].toInt() and 255) shl 8) or (png[i + 3].toInt() and 255)
+        out += String(png, i + 4, 4, Charsets.US_ASCII)
+        i += 12 + len
+    }
+    return out
+}
+
+fun emergencyTest(net: LocalNet) {
+    check(EMERGENCY_ID == emergencyDeviceId().toInt() && Emergency.minPassphrase == 8, "emergency key: id 4, passphrases of at least 8")
+    // ---- three Android devices with one vault: a Mac set it up, then a phone replaced the Mac ----
+    val hub = net.hub("Emergency Mac")
+    val a = Device("Pixel E1", net)
+    val b = Device("Pixel E2", net)
+    val c = Device("Pixel E3", net)
+    val setUp = setupVault(hub, a, b, "main")
+    val (hR, sR, nR) = phoneAddDevice(a, b, c, "main")
+    check(setUp && hR == Outcome.AddedDevice(1) && nR == Outcome.AddedHere(1),
+        "emergency key: a vault on three phones ($hR $sR $nR)")
+    val kept = run {
+        check(unlockBoth(a, b), "emergency key: two phones unlock")
+        val e = a.vault!!.add("emergency.example", "em", "s3cret", "")
+        check(eventually { b.entry(e.id) != null }, "emergency key: the login reaches the second phone")
+        a.lock(); b.lock()
+        check(unlockBoth(a, c) && eventually { c.entry(e.id) != null }, "emergency key: and the third")
+        a.lock(); c.lock()
+        e
+    }
+    val key = KeyShare.fromBytes(a.stored("main")!!.share).vaultPublicKey()
+    val epoch0 = epochsOf(a).first()
+    val pass = "correct horse battery"
+
+    // ---- a seal that fails (a passphrase too short) saves nothing anywhere ----
+    val short = phoneExport(a, listOf(b, c), "main", "short")
+    check(short.all { it is Outcome.Failed } &&
+        listOf(a, b, c).all { epochsOf(it) == listOf(epoch0, epoch0) },
+        "export: a key that cannot be sealed fails before anything is saved ($short)")
+
+    // ---- export, hosted by a phone ----
+    b.makingKeyFor = null; c.makingKeyFor = null
+    val (eH, e1, e2) = phoneExport(a, listOf(b, c), "main", pass)
+    val qr1 = (eH as? Outcome.EmergencyKeyMade)?.qr ?: error("export failed: $eH / $e1 / $e2")
+    check(e1 == Outcome.EmergencyMade && e2 == Outcome.EmergencyMade && b.makingKeyFor == "Pixel E1" && c.makingKeyFor == "Pixel E1",
+        "export: the host shows the key, both others \"Emergency key made\" ($eH / $e1 / $e2)")
+    check(Emergency.isKey(qr1) && qr1.length == 172, "export: the key is a VULTIK1 text of 172 characters")
+    check(listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 1u, epoch0 + 1u) } &&
+        listOf(a, b, c).all { KeyShare.fromBytes(it.stored("main")!!.share).vaultPublicKey().contentEquals(key) },
+        "export: every device holds a new share (vault slot and decoy slot); the vault key is the same")
+
+    // ---- recover with the key and one device ----
+    for (d in listOf(b, c)) {
+        val r = recoverOn(d, qr1, pass)
+        check(r.vault.entry(kept.id)?.password == "s3cret" && !r.vault.isDecoy && r.emergency.deviceId().toInt() == EMERGENCY_ID,
+            "recover: the key, its passphrase and ${d.name} open the vault with its entries")
+        r.vault.lock()
+    }
+    check(throws<WrongPassphraseException> { Emergency.open(qr1, "wrong passphrase") }, "recover: a wrong passphrase fails before anything else")
+    run {
+        val st = b.stored("main")!!
+        val em = Emergency.open(qr1, pass).shareFor(KeyShare.fromBytes(st.share))
+        val v = Vault.fromBytes(st.vault)
+        val ch = v.unlockChallenge()
+        check(throws<VultiException> { v.unlock(em.publicShares(), listOf(em.partialUnlock(ch))) }, "recover: the key alone does not open the vault")
+    }
+
+    // ---- export from the decoy vault: the same steps, nothing saved, a key of nothing ----
+    val (dH, d1, d2) = phoneExport(c, listOf(a, b), "not the name", pass)
+    val decoyQr = (dH as? Outcome.EmergencyKeyMade)?.qr ?: error("decoy export failed: $dH / $d1 / $d2")
+    check(d1 == Outcome.EmergencyMade && d2 == Outcome.EmergencyMade && decoyQr.length == qr1.length && Emergency.isKey(decoyQr),
+        "decoy export: every device shows the same screens, the host a key of the same length ($dH / $d1 / $d2)")
+    check(listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 1u, epoch0 + 1u) }, "decoy export: no device saves anything")
+    check(runCatching { Emergency.open(decoyQr, pass) }.isSuccess && throws<StaleKeyException> { recoverOn(a, decoyQr, pass) },
+        "decoy export: its key opens with the passphrase but opens no vault")
+    check(recoverOn(a, qr1, pass).also { it.vault.lock() }.emergency.epoch() == epoch0 + 1u, "decoy export: the real key still opens the vault")
+
+    // ---- the key as a picture: no passphrase ----
+    val (pH, p1, p2) = phoneExport(a, listOf(b, c), "main", null)
+    val picture = (pH as? Outcome.EmergencyPictureMade)?.picture ?: error("picture export failed: $pH / $p1 / $p2")
+    check(p1 == Outcome.EmergencyMade && p2 == Outcome.EmergencyMade && listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 2u, epoch0 + 2u) },
+        "picture export: the same three-device export, every share moves on ($pH / $p1 / $p2)")
+    check(listOf(a, b, c).all { d -> throws<StaleKeyException> { recoverOn(d, qr1, pass) } }, "picture export: it replaces the QR key")
+    val size = Emergency.pictureSize
+    val rgba = picture.render(size.toUInt())
+    val image = pictureImage(rgba, size)
+    val png = pngOf(image)
+    check(pngChunks(png).toSet().all { it in setOf("IHDR", "IDAT", "IEND", "sRGB", "iCCP", "gAMA", "cHRM") },
+        "picture export: the PNG holds pixels and colour only (${pngChunks(png).toSet()})")
+    for (d in listOf(a, c)) {
+        val r = recoverFromPicture(d, png)
+        check(r.vault.entry(kept.id)?.password == "s3cret" && !r.vault.isDecoy, "picture: the saved PNG and ${d.name} open the vault, with no passphrase")
+        r.vault.lock()
+    }
+    run {
+        val r = recoverFromPicture(b, jpegOf(image, 0.7f))
+        check(r.vault.entry(kept.id)?.password == "s3cret", "picture: a JPEG copy at quality 0.7 opens it too")
+        r.vault.lock()
+        val s = recoverFromPicture(c, jpegOf(pictureImage(rgba, size, 0.45), 0.6f))
+        check(s.vault.entry(kept.id) != null, "picture: and a JPEG copy at 45% size")
+        s.vault.lock()
+    }
+    check(picture.render(size.toUInt()).let { other -> !other.contentEquals(rgba) && recoverFromPicture(b, pngOf(pictureImage(other, size))).let { r -> (r.vault.entry(kept.id) != null).also { r.vault.lock() } } },
+        "picture: Another draws a different picture of the same key")
+    val gradient = java.awt.image.BufferedImage(700, 500, java.awt.image.BufferedImage.TYPE_INT_RGB).also { g ->
+        for (y in 0 until 500) for (x in 0 until 700) g.setRGB(x, y, (x * 255 / 700 shl 16) or (y * 255 / 500 shl 8) or 90)
+    }
+    check(throws<NoKeyInPictureException> { recoverFromPicture(a, pngOf(gradient)) } &&
+        throws<NoKeyInPictureException> { recoverFromPicture(a, "not an image".toByteArray()) } &&
+        NoKeyInPictureException().message == "This picture doesn't open a vault",
+        "picture: an image with no key says \"This picture doesn't open a vault\"")
+    val (qH, q1, q2) = phoneExport(b, listOf(a, c), "not the name", null)
+    val decoyPicture = (qH as? Outcome.EmergencyPictureMade)?.picture ?: error("decoy picture export failed: $qH")
+    check(q1 == Outcome.EmergencyMade && q2 == Outcome.EmergencyMade && listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 2u, epoch0 + 2u) },
+        "decoy picture export: the same screens, nothing saved")
+    check(throws<StaleKeyException> { recoverFromPicture(a, pngOf(pictureImage(decoyPicture.render(size.toUInt()), size))) },
+        "decoy picture export: its picture reads as a key and opens no vault")
+
+    // ---- a second export replaces the first ----
+    val pass2 = "another long passphrase"
+    val fH = phoneExport(b, listOf(c, a), "main", pass2).first()
+    val qr2 = (fH as? Outcome.EmergencyKeyMade)?.qr ?: error("second export failed: $fH")
+    check(listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 3u, epoch0 + 3u) }, "second export: the shares move on")
+    check(listOf(a, b, c).all { d -> throws<StaleKeyException> { recoverFromPicture(d, png) } }, "second export: the picture no longer opens the vault on any device")
+
+    // ---- Add device with the emergency key: only b is left ----
+    val n = Device("Pixel Replacement", net)
+    val (step, aH, aN) = addWithKey(b, qr2, pass2, n, "main")
+    check(step == 2 && aH == Outcome.AddedDevice(1) && aN == Outcome.AddedHere(1),
+        "add device with the key: no first code, the new device takes the lower free id ($step / $aH / $aN)")
+    val sN = n.stored("main")!!
+    val sB2 = b.stored("main")!!
+    check(sameRoster(sN.roster, sB2.roster) && sN.roster.getValue(1).contentEquals(n.identity.publicKey()) &&
+        listOf(sN, sB2).map { KeyShare.fromBytes(it.share) }.all { it.epoch() == epoch0 + 4u && it.vaultPublicKey().contentEquals(key) },
+        "add device with the key: both hold the new roster and shares of the same vault key")
+    check(unlockBoth(n, b) && eventually { n.entry(kept.id)?.password == "s3cret" },
+        "add device with the key: the new device unlocks with the survivor and gets the entries")
+    n.lock(); b.lock()
+    check(throws<StaleKeyException> { recoverOn(b, qr2, pass2) }, "add device with the key: the key is spent")
+    val (oH, oG) = hostAndJoin(b, c)
+    check(oH is Outcome.Failed && oG is Outcome.Failed, "add device with the key: the device it replaced can no longer unlock ($oH / $oG)")
+}
+
+// ------------------------------------------------------- two-device vaults
+
+/** Add vault on [host] (id 1) with [guests] scanning its codes in turn: one guest for two devices, two for three. */
+fun phoneSetup(host: Device, guests: List<Device>, vaultName: String): Pair<Outcome, List<Outcome>> {
+    host.setupQrs.clear()
+    val outH = host.async { host.biometrics(); it.hostSetup(host.vaults.locate(vaultName), guests.size + 1) }
+    val outs = guests.mapIndexed { i, g ->
+        val (step, qr) = host.setupQrs.next()
+        if (step != i + 1) error("setup codes out of order")
+        g.scan(qr)
+    }
+    return outH.next() to outs.map { it.next() }
+}
+
+fun twoDeviceTest(net: LocalNet) {
+    val pass = "two devices passphrase"
+
+    // ---- a phone hosts a three-device setup ----
+    run {
+        val g = Device("Pixel S1", net); val h = Device("Pixel S2", net); val i = Device("Pixel S3", net)
+        val (oG, outs) = phoneSetup(g, listOf(h, i), "three")
+        val hosted = oG as? Outcome.SetupHosted
+        check(hosted != null && hosted.emergency == null && hosted.check == null && outs == listOf(Outcome.SetupDone(2), Outcome.SetupDone(3)),
+            "phone hosts setup, three devices: host unlocked, guests get ids 2 and 3 ($oG / $outs)")
+        check(synchronized(h.stages) { h.stages.toList() } == listOf(Stage.WAITING_FOR_OTHER_PHONE, Stage.CREATING_VAULT),
+            "phone hosts setup, three devices: the first guest waits for the third device")
+        val e = hosted!!.vault.add("three.example", "u", "p3", "")
+        hosted.vault.lock()
+        val sG = g.stored("three")!!
+        check(sG.roster.keys == setOf(1, 2, 3) && sG.deviceId == 1 && membersOf(sG) == listOf(1, 2, 3) && sG.keyUnchecked == null &&
+            sG.names[2] == "Pixel S2" && sG.names[3] == "Pixel S3",
+            "phone hosts setup, three devices: the host saved roster 1-3, no flag, the guests' names")
+        check(h.stored("three")!!.names[1] == "Pixel S1", "phone hosts setup: a guest has the host's name from names")
+        check(unlockBoth(h, g, "three") && eventually { h.entry(e.id)?.password == "p3" },
+            "phone hosts setup, three devices: guest and host unlock, the host's entry arrives")
+        h.lock(); g.lock()
+        check(unlockBoth(h, i, "three"), "phone hosts setup, three devices: the two guests unlock together")
+        h.lock(); i.lock()
+    }
+
+    // ---- a guest too old for two devices (a v2 guest written from the doc) ----
+    run {
+        val h = Device("Pixel Old Host", net)
+        h.setupQrs.clear()
+        val out = h.async { h.biometrics(); it.hostSetup(h.vaults.locate("old"), 2) }
+        val qr = splitQr(h.setupQrs.next().second).qr
+        val c = FrameConnection.connect(net.advertised.getValue("Pixel Old Host"))
+        val responder = SessionResponder(qr, SoftwareIdentity(), null)
+        c.send(mapOf("t" to "hello", "sid" to hex(readOffer(qr).sessionId), "response" to B64.encode(responder.response())))
+        val session = responder.complete(c.receive().bytes("finish"))
+        fun sendIn(m: JsonObject) = c.send(mapOf("t" to "s", "c" to B64.encode(session.seal(Json.write(m).toByteArray()))))
+        fun nextIn(): JsonObject { while (true) { val f = c.receive(); if (f.type == "s") return Json.parseObject(String(session.open(f.bytes("c")))) } }
+        sendIn(mapOf("t" to "confirmed", "name" to "Old Phone"))
+        var m: JsonObject
+        do { m = nextIn() } while (m.type != "roster")
+        // It knows no `devices` and wants ids 1, 2 and 3: it refuses the roster.
+        sendIn(mapOf("t" to "error", "reason" to "roster has the wrong devices"))
+        val o = out.next()
+        check(o == Outcome.Failed(UPDATE_OTHER_DEVICE), "two devices: a guest too old for two devices fails at the roster; the host says to update it ($o)")
+        c.close()
+    }
+
+    // ---- a phone hosts a two-device setup ----
+    val a = Device("Pixel T1", net)
+    val b = Device("Pixel T2", net)
+    val (oA, outsB) = phoneSetup(a, listOf(b), "two")
+    val hosted = oA as? Outcome.SetupHosted ?: error("two-device setup failed: $oA / $outsB")
+    val em = hosted.emergency
+    check(em != null && em.deviceId().toInt() == EMERGENCY_ID && hosted.check != null && outsB == listOf(Outcome.SetupDone(2)),
+        "two devices: the host holds the key's share in memory, the guest is id 2 ($oA / $outsB)")
+    check(synchronized(b.stages) { b.stages.toList() } == listOf(Stage.CREATING_VAULT),
+        "two devices: the guest goes straight to \"Creating vault\" (no \"Now scan with your third device\")")
+    val kept = hosted.vault.add("two.example", "u2", "s3cret2", "")
+    // The key screens, while the host is unlocked: a QR under a passphrase.
+    val qr0 = sealEmergencyKey(em!!, pass, "two")
+    em.destroy()
+    run {
+        val sA = hosted.vault.slot.state!!
+        check(sA.roster.keys == setOf(1, 2) && membersOf(sA) == listOf(1, 2, 4) && sA.keyUnchecked == 0u && sA.keyNotChecked() &&
+            sA.devices() == listOf(1, 2), "two devices: roster 1 and 2, members 1, 2, 4, the flag \"key not checked\" at epoch 0")
+        check(hosted.vault.decoySlot!!.state!!.keyUnchecked == null, "two devices: the decoy slot keeps no flag")
+        val sB = b.stored("two")!!
+        check(sB.roster.keys == setOf(1, 2) && membersOf(sB) == listOf(1, 2, 4) && sB.keyUnchecked == null,
+            "two devices: the guest has the same roster and members, and no flag")
+        check(throws<NotThisVaultKeyException> { hosted.check!!.check(Emergency.open(decoyEmergencyKey(1u, pass, "two"), pass)) } &&
+            hosted.vault.slot.state!!.keyNotChecked(), "two devices: the check refuses a key that isn't this vault's; the flag stays")
+        hosted.check!!.check(Emergency.open(qr0, pass))
+        check(!hosted.vault.slot.state!!.keyNotChecked(), "two devices: the check passes with the saved key and clears the flag")
+        hosted.check!!.close()
+        hosted.vault.lock()
+        check(a.stored("two")!!.keyUnchecked == null, "two devices: the cleared flag is saved")
+    }
+
+    // ---- both unlock; either device and the key open it ----
+    check(unlockBoth(b, a, "two") && eventually { b.entry(kept.id)?.password == "s3cret2" },
+        "two devices: both devices unlock together and the entry arrives")
+    b.lock(); a.lock()
+    for (d in listOf(a, b)) {
+        val r = recoverOn(d, qr0, pass, "two")
+        check(r.vault.entry(kept.id)?.password == "s3cret2", "two devices: ${d.name} and the key open the vault")
+        r.vault.lock()
+    }
+
+    // ---- export with one guest: the old key is revoked, the check ends it ----
+    val (xH, xG) = phoneExport(b, listOf(a), "two", pass)
+    val made = xH as? Outcome.EmergencyKeyMade ?: error("two-device export failed: $xH / $xG")
+    check(xG == Outcome.EmergencyMade && made.check != null, "two-device export: one guest, the host's run ends with the check ($xH / $xG)")
+    check(listOf(a, b).all { d -> throws<StaleKeyException> { recoverOn(d, qr0, pass, "two") } }, "two-device export: the old key is revoked")
+    val sB1 = b.stored("two")!!
+    check(membersOf(sB1) == listOf(1, 2, 4) && sB1.keyNotChecked() && sB1.keyUnchecked == KeyShare.fromBytes(sB1.share).epoch() &&
+        a.stored("two")!!.keyUnchecked == null, "two-device export: members 1, 2, 4 again; the host's flag at the new epoch")
+    check(throws<NotThisVaultKeyException> { made.check!!.check(Emergency.open(qr0, pass)) }, "two-device export: the check refuses the old key")
+    made.check!!.check(Emergency.open(made.qr, pass))
+    made.check!!.close()
+    check(!b.stored("two")!!.keyNotChecked(), "two-device export: the check clears the flag")
+    val qr1 = made.qr
+    check(recoverOn(a, qr1, pass, "two").also { it.vault.lock() }.vault.isDecoy.not(), "two-device export: the new key and the guest open it")
+
+    // ---- the same export from the decoy vault: one scan, a check that passes, nothing saved ----
+    run {
+        val before = listOf(a, b).map { epochsOf(it, "two") }
+        val (dH, dG) = phoneExport(a, listOf(b), "not the name", pass)
+        val dm = dH as? Outcome.EmergencyKeyMade ?: error("decoy two-device export failed: $dH / $dG")
+        check(dG == Outcome.EmergencyMade && dm.check != null, "decoy two-device export: the same screens, with the check")
+        dm.check!!.check(Emergency.open(dm.qr, pass))
+        check(throws<NotThisVaultKeyException> { dm.check!!.check(Emergency.open(qr0, pass)) }, "decoy two-device export: the check answers as in the vault")
+        dm.check!!.close()
+        check(listOf(a, b).map { epochsOf(it, "two") } == before && a.stored("two")!!.keyUnchecked == null && a.decoyStored()!!.keyUnchecked == null,
+            "decoy two-device export: nothing saved, no flag anywhere")
+    }
+
+    // ---- Add device with both: three devices, the key revoked ----
+    val c = Device("Pixel T3", net)
+    val (aH, aS, aN) = phoneAddDevice(a, b, c, "two")
+    check(aH == Outcome.AddedDevice(3) && aS == Outcome.Added && aN == Outcome.AddedHere(3),
+        "two devices, Add device: the new device takes id 3 ($aH / $aS / $aN)")
+    check(listOf(a, b, c).all { d -> d.stored("two")!!.let { it.roster.keys == setOf(1, 2, 3) && membersOf(it) == listOf(1, 2, 3) && !it.keyNotChecked() } },
+        "two devices, Add device: three devices now, members 1, 2, 3")
+    check(listOf(a, b, c).all { d -> throws<StaleKeyException> { recoverOn(d, qr1, pass, "two") } }, "two devices, Add device: the key is revoked")
+    check(unlockBoth(c, b, "two") && eventually { c.entry(kept.id) != null }, "two devices, Add device: the new device unlocks")
+    c.lock(); b.lock()
+
+    // ---- recovery in a two-device vault, then an export makes it a two-device vault with a key ----
+    val d = Device("Pixel R1", net)
+    val e = Device("Pixel R2", net)
+    val (oD, _) = phoneSetup(d, listOf(e), "rec")
+    val hd = oD as? Outcome.SetupHosted ?: error("second two-device setup failed: $oD")
+    val recKept = hd.vault.add("rec.example", "r", "rpw", "")
+    val qrR = sealEmergencyKey(hd.emergency!!, pass, "rec")
+    hd.emergency!!.destroy(); hd.check!!.close(); hd.vault.lock()
+    // The host's entry reaches the other device at their first unlock together.
+    run {
+        check(unlockBoth(e, d, "rec") && eventually { e.entry(recKept.id) != null }, "two devices, recovery: the vault is on both")
+        e.lock(); d.lock()
+    }
+    // d is lost: e and the key.
+    val f = Device("Pixel R3", net)
+    val (_, rH, rN) = addWithKey(e, qrR, pass, f, "rec")
+    check(rH == Outcome.AddedDevice(1) && rN == Outcome.AddedHere(1), "two devices, recovery: the new device takes id 1 ($rH / $rN)")
+    val sE = e.stored("rec")!!
+    check(sE.roster.keys == setOf(1, 2) && membersOf(sE) == listOf(1, 2, 3) && sE.devices() == listOf(1, 2),
+        "two devices, recovery: two devices again, no key")
+    check(unlockBoth(f, e, "rec") && eventually { f.entry(recKept.id)?.password == "rpw" }, "two devices, recovery: the new device unlocks")
+    f.lock(); e.lock()
+    val (yH, yG) = phoneExport(f, listOf(e), "rec", null)
+    val pic = yH as? Outcome.EmergencyPictureMade ?: error("export after recovery failed: $yH / $yG")
+    check(yG == Outcome.EmergencyMade && pic.check != null && listOf(e, f).all { membersOf(it.stored("rec")) == listOf(1, 2, 4) },
+        "two devices, recovery: the next export (both devices) makes it a two-device vault with a key")
+    val size = Emergency.pictureSize
+    val png = pngOf(pictureImage(pic.picture.render(size.toUInt()), size))
+    val rr = recoverFromPicture(e, png, "rec")
+    check(rr.vault.entry(recKept.id)?.password == "rpw", "two devices, recovery: the new picture key opens it")
+    rr.vault.lock()
+    pic.check!!.close()
+}

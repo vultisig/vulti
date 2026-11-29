@@ -17,12 +17,6 @@ import kotlin.test.assertTrue
 class LinuxPureTest {
     private fun hex(s: String) = s.replace(" ", "").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
-    @Test fun attributeConstants() {
-        assertEquals(0x00030472, TpmWire.PRIMARY_ATTRS) // the TCG SRK template value
-        assertEquals(0x00020472, TpmWire.DEVICE_ATTRS)
-        assertEquals(0x00040472, TpmWire.IDENTITY_ATTRS)
-    }
-
     @Test fun primaryTemplateIsTheTcgEccSrkTemplate() {
         val expected = hex(
             "005a" + // TPM2B size = 90

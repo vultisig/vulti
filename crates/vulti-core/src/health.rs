@@ -23,7 +23,9 @@
 //! `abcd`) and keyboard rows, and single characters for the rest. A password
 //! in the generator's shape is measured exactly as the generator measures it.
 
-use crate::genpass::{self, PasswordStyle, CARELESS_GUESSES_PER_SEC, PROPER_GUESSES_PER_SEC, SPECIALS};
+use crate::genpass::{
+    self, PasswordStyle, CARELESS_GUESSES_PER_SEC, PROPER_GUESSES_PER_SEC, SPECIALS,
+};
 use crate::vault::Entry;
 use sha1::{Digest, Sha1};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -47,24 +49,31 @@ pub const OLD_AFTER_SECS: u64 = 365 * 86_400;
 
 /// How long guessing a password takes (on average) if a site's password
 /// list leaks: stored carelessly and stored properly, as the generator says.
-pub fn guess_times(password: &str) -> genpass::CrackTimes {
+fn guess_times(password: &str) -> genpass::CrackTimes {
     let bits = match vulti_style(password) {
         Some(style) => return genpass::crack_times(style),
         None => estimate_bits(password),
     };
     let half = 2f64.powf(bits) / 2.0;
-    genpass::CrackTimes { careless_secs: half / CARELESS_GUESSES_PER_SEC, proper_secs: half / PROPER_GUESSES_PER_SEC }
+    genpass::CrackTimes {
+        careless_secs: half / CARELESS_GUESSES_PER_SEC,
+        proper_secs: half / PROPER_GUESSES_PER_SEC,
+    }
 }
 
 /// The detail's line for a weak password.
-pub fn weak_line(password: &str) -> String {
+fn weak_line(password: &str) -> String {
     let t = guess_times(password);
     let d = genpass::human_duration(t.proper_secs);
-    let d = if d.starts_with("under") { d } else { format!("about {d}") };
+    let d = if d.starts_with("under") {
+        d
+    } else {
+        format!("about {d}")
+    };
     format!("If the site's password list leaks, guessing it takes {d}, even where the site stored it properly.")
 }
 
-pub fn is_weak(password: &str) -> bool {
+fn is_weak(password: &str) -> bool {
     guess_times(password).proper_secs < WEAK_BELOW_SECS
 }
 
@@ -101,7 +110,11 @@ fn vulti_style(pw: &str) -> Option<PasswordStyle> {
             start = i;
         }
     }
-    Some(PasswordStyle { words: count, digits, special })
+    Some(PasswordStyle {
+        words: count,
+        digits,
+        special,
+    })
 }
 
 fn bip39() -> &'static HashSet<&'static str> {
@@ -113,20 +126,134 @@ fn bip39() -> &'static HashSet<&'static str> {
 /// list, which already holds many common English words). Counted as if from
 /// a list of [`COMMON_SIZE`], so a password made of them is weak.
 const COMMON: &[&str] = &[
-    "password", "passwd", "pass", "qwerty", "qwertz", "azerty", "asdf", "asdfgh", "zxcvbn", "qazwsx",
-    "letmein", "welcome", "admin", "administrator", "root", "login", "iloveyou", "love", "monkey",
-    "dragon", "sunshine", "princess", "football", "baseball", "soccer", "hockey", "shadow", "master",
-    "superman", "batman", "trustno", "starwars", "hello", "freedom", "whatever", "secret", "summer",
-    "winter", "spring", "autumn", "michael", "jennifer", "jordan", "hunter", "ranger", "buster",
-    "charlie", "thomas", "robert", "daniel", "jessica", "ashley", "michelle", "nicole", "matthew",
-    "andrew", "joshua", "pepper", "ginger", "cookie", "cheese", "chocolate", "flower", "killer",
-    "computer", "internet", "google", "apple", "facebook", "samsung", "changeme", "default", "guest",
-    "test", "user", "temp", "abc", "qwe", "zaq", "mypass", "mypassword", "passpass", "access",
-    "money", "bailey", "maggie", "tigger", "purple", "orange", "yankees", "lakers", "liverpool",
-    "arsenal", "chelsea", "barcelona", "madrid", "london", "paris", "berlin", "january", "february",
-    "march", "april", "june", "july", "august", "september", "october", "november", "december",
-    "monday", "friday", "sunday", "angel", "baby", "family", "forever", "lovely", "babygirl",
-    "pokemon", "minecraft", "fortnite", "matrix", "ninja", "mustang", "ferrari", "porsche", "harley",
+    "password",
+    "passwd",
+    "pass",
+    "qwerty",
+    "qwertz",
+    "azerty",
+    "asdf",
+    "asdfgh",
+    "zxcvbn",
+    "qazwsx",
+    "letmein",
+    "welcome",
+    "admin",
+    "administrator",
+    "root",
+    "login",
+    "iloveyou",
+    "love",
+    "monkey",
+    "dragon",
+    "sunshine",
+    "princess",
+    "football",
+    "baseball",
+    "soccer",
+    "hockey",
+    "shadow",
+    "master",
+    "superman",
+    "batman",
+    "trustno",
+    "starwars",
+    "hello",
+    "freedom",
+    "whatever",
+    "secret",
+    "summer",
+    "winter",
+    "spring",
+    "autumn",
+    "michael",
+    "jennifer",
+    "jordan",
+    "hunter",
+    "ranger",
+    "buster",
+    "charlie",
+    "thomas",
+    "robert",
+    "daniel",
+    "jessica",
+    "ashley",
+    "michelle",
+    "nicole",
+    "matthew",
+    "andrew",
+    "joshua",
+    "pepper",
+    "ginger",
+    "cookie",
+    "cheese",
+    "chocolate",
+    "flower",
+    "killer",
+    "computer",
+    "internet",
+    "google",
+    "apple",
+    "facebook",
+    "samsung",
+    "changeme",
+    "default",
+    "guest",
+    "test",
+    "user",
+    "temp",
+    "abc",
+    "qwe",
+    "zaq",
+    "mypass",
+    "mypassword",
+    "passpass",
+    "access",
+    "money",
+    "bailey",
+    "maggie",
+    "tigger",
+    "purple",
+    "orange",
+    "yankees",
+    "lakers",
+    "liverpool",
+    "arsenal",
+    "chelsea",
+    "barcelona",
+    "madrid",
+    "london",
+    "paris",
+    "berlin",
+    "january",
+    "february",
+    "march",
+    "april",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+    "monday",
+    "friday",
+    "sunday",
+    "angel",
+    "baby",
+    "family",
+    "forever",
+    "lovely",
+    "babygirl",
+    "pokemon",
+    "minecraft",
+    "fortnite",
+    "matrix",
+    "ninja",
+    "mustang",
+    "ferrari",
+    "porsche",
+    "harley",
 ];
 const COMMON_SIZE: f64 = 10_000.0;
 
@@ -135,7 +262,14 @@ fn common() -> &'static HashSet<&'static str> {
     S.get_or_init(|| COMMON.iter().copied().collect())
 }
 
-const KEYBOARD_ROWS: &[&str] = &["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm", "qwertzuiop", "azertyuiop"];
+const KEYBOARD_ROWS: &[&str] = &[
+    "1234567890",
+    "qwertyuiop",
+    "asdfghjkl",
+    "zxcvbnm",
+    "qwertzuiop",
+    "azertyuiop",
+];
 
 fn class_bits(c: char) -> f64 {
     match c {
@@ -187,7 +321,8 @@ fn estimate_bits(pw: &str) -> f64 {
             let plain: String = chars[i..j].iter().map(|&c| unleet(c)).collect();
             let case_bits = if piece == lower {
                 0.0
-            } else if piece.chars().next().is_some_and(char::is_uppercase) && piece[1..] == lower[1..]
+            } else if piece.chars().next().is_some_and(char::is_uppercase)
+                && piece[1..] == lower[1..]
                 || piece == piece.to_uppercase()
             {
                 1.0
@@ -210,7 +345,10 @@ fn estimate_bits(pw: &str) -> f64 {
                 relax(j, b + case_bits);
             }
             // A year, 1900 to 2099.
-            if j - i == 4 && (lower.starts_with("19") || lower.starts_with("20")) && lower.bytes().all(|c| c.is_ascii_digit()) {
+            if j - i == 4
+                && (lower.starts_with("19") || lower.starts_with("20"))
+                && lower.bytes().all(|c| c.is_ascii_digit())
+            {
                 relax(j, 200f64.log2());
             }
         }
@@ -228,7 +366,8 @@ fn estimate_bits(pw: &str) -> f64 {
             while j < n
                 && chars[j].is_ascii_alphanumeric()
                 && chars[j - 1].is_ascii_alphanumeric()
-                && chars[j].to_ascii_lowercase() as i32 - chars[j - 1].to_ascii_lowercase() as i32 == step
+                && chars[j].to_ascii_lowercase() as i32 - chars[j - 1].to_ascii_lowercase() as i32
+                    == step
             {
                 j += 1;
             }
@@ -330,7 +469,13 @@ fn is_login(e: &Entry) -> bool {
 
 /// The prefixes a breach check asks for, one per distinct password, sorted.
 pub fn breach_prefixes(entries: &[Entry]) -> Vec<String> {
-    entries.iter().filter(|e| is_login(e)).map(|e| breach_prefix(&e.password)).collect::<BTreeSet<_>>().into_iter().collect()
+    entries
+        .iter()
+        .filter(|e| is_login(e))
+        .map(|e| breach_prefix(&e.password))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 /// The health of every login in `entries` at `now` (Unix seconds).
@@ -343,14 +488,19 @@ pub fn analyze(entries: &[Entry], now: u64, ranges: &HashMap<String, String>) ->
         *uses.entry(e.password.as_str()).or_default() += 1;
     }
     let mut weak_cache: HashMap<&str, Option<String>> = HashMap::new();
-    let mut report = Report { checked: logins.len() as u32, ..Report::default() };
+    let mut report = Report {
+        checked: logins.len() as u32,
+        ..Report::default()
+    };
     for e in logins {
         let n = uses[e.password.as_str()];
         let weak = weak_cache
             .entry(e.password.as_str())
             .or_insert_with(|| is_weak(&e.password).then(|| weak_line(&e.password)))
             .clone();
-        let breaches = ranges.get(&breach_prefix(&e.password)).map_or(0, |r| breach_count(&e.password, r));
+        let breaches = ranges
+            .get(&breach_prefix(&e.password))
+            .map_or(0, |r| breach_count(&e.password, r));
         let h = LoginHealth {
             id: e.id.clone(),
             reused: if n > 1 { n } else { 0 },
@@ -358,7 +508,11 @@ pub fn analyze(entries: &[Entry], now: u64, ranges: &HashMap<String, String>) ->
             no_totp: e.totp.is_none(),
             // When the password itself last changed: the history says so
             // once it has changed (6.15); before that, the last edit.
-            old: now.saturating_sub(e.password_history.first().map_or(e.updated_at, |p| p.replaced_at)) > OLD_AFTER_SECS,
+            old: now.saturating_sub(
+                e.password_history
+                    .first()
+                    .map_or(e.updated_at, |p| p.replaced_at),
+            ) > OLD_AFTER_SECS,
             breaches,
         };
         if !h.flagged() {
@@ -382,7 +536,8 @@ pub fn change_password_url(host: &str) -> Option<String> {
     let ok = !h.is_empty()
         && h.len() <= 253
         && h.contains(['.', ':', '['])
-        && h.bytes().all(|c| c.is_ascii_alphanumeric() || b".-:[]".contains(&c));
+        && h.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b".-:[]".contains(&c));
     ok.then(|| format!("https://{h}/"))
 }
 
@@ -393,22 +548,14 @@ mod tests {
 
     fn login(id: &str, host: &str, password: &str, updated_at: u64) -> Entry {
         Entry {
-            login_url: None,
-            password_history: Vec::new(),
-            passkey: None,
-            item: None,
             id: id.into(),
             host: host.into(),
             username: "me".into(),
             password: password.into(),
-            notes: String::new(),
             quick: true,
             created_at: updated_at,
             updated_at,
-            deleted: false,
-            file: None,
-            totp: None,
-            edit_of: None,
+            ..Entry::default()
         }
     }
 
@@ -430,9 +577,24 @@ mod tests {
     #[test]
     fn weak_passwords() {
         for pw in [
-            "123456", "password", "Password1", "P@ssw0rd!", "qwerty123", "Summer2024!", "letmein", "iloveyou",
-            "aaaaaaaaaaaa", "abcdefgh", "monkey99", "Liverpool1892", "zxcvbnm,./", "hello", "Jennifer1987",
-            "1q2w3e4r", "abc", "",
+            "123456",
+            "password",
+            "Password1",
+            "P@ssw0rd!",
+            "qwerty123",
+            "Summer2024!",
+            "letmein",
+            "iloveyou",
+            "aaaaaaaaaaaa",
+            "abcdefgh",
+            "monkey99",
+            "Liverpool1892",
+            "zxcvbnm,./",
+            "hello",
+            "Jennifer1987",
+            "1q2w3e4r",
+            "abc",
+            "",
         ] {
             assert!(is_weak(pw), "{pw} should be weak: {}", weak_line(pw));
         }
@@ -440,10 +602,24 @@ mod tests {
 
     #[test]
     fn strong_passwords() {
-        for pw in ["x7#Kp9!vQ2$m", "correct horse battery staple", "Tr0ub4dor&3xQ", "hT8@qL2!zR5w", "9fK2mX7pQ4vB8nL3"] {
-            assert!(!is_weak(pw), "{pw} should not be weak ({} bits)", estimate_bits(pw));
+        for pw in [
+            "x7#Kp9!vQ2$m",
+            "correct horse battery staple",
+            "Tr0ub4dor&3xQ",
+            "hT8@qL2!zR5w",
+            "9fK2mX7pQ4vB8nL3",
+        ] {
+            assert!(
+                !is_weak(pw),
+                "{pw} should not be weak ({} bits)",
+                estimate_bits(pw)
+            );
         }
-        assert!(weak_line("password").contains("under a second"), "{}", weak_line("password"));
+        assert!(
+            weak_line("password").contains("under a second"),
+            "{}",
+            weak_line("password")
+        );
     }
 
     #[test]
@@ -453,7 +629,10 @@ mod tests {
         let reply = "0018A45C4D1DEF81644B54AB7F969B88D65:1\r\n1E4C9B93F3F0682250B6CF8331B7EE68FD8:9659365\r\n1E4C9B93F3F0682250B6CF8331B7EE68FD9:0\r\n";
         assert_eq!(breach_count("password", reply), 9_659_365);
         assert_eq!(breach_count("password", &reply.to_lowercase()), 9_659_365);
-        assert_eq!(breach_count("password", "1E4C9B93F3F0682250B6CF8331B7EE68FD9:0"), 0);
+        assert_eq!(
+            breach_count("password", "1E4C9B93F3F0682250B6CF8331B7EE68FD9:0"),
+            0
+        );
         assert_eq!(breach_count("password", ""), 0);
         assert_eq!(breach_count("password", "garbage\nlines:x\n"), 0);
     }
@@ -477,9 +656,19 @@ mod tests {
             file,
         ];
         let r = analyze(&entries, NOW, &HashMap::new());
-        assert_eq!(r.checked, 4, "the deleted one, the note and the file are not logins");
-        assert_eq!(r.logins.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), ["a", "b", "w"], "c has nothing wrong");
-        assert_eq!((r.reused, r.weak, r.no_totp, r.old, r.breached), (2, 1, 3, 1, 0));
+        assert_eq!(
+            r.checked, 4,
+            "the deleted one, the note and the file are not logins"
+        );
+        assert_eq!(
+            r.logins.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+            ["a", "b", "w"],
+            "c has nothing wrong"
+        );
+        assert_eq!(
+            (r.reused, r.weak, r.no_totp, r.old, r.breached),
+            (2, 1, 3, 1, 0)
+        );
         assert_eq!(r.at_risk, 3);
         let b = &r.logins[1];
         assert_eq!(b.reused, 2);
@@ -488,20 +677,36 @@ mod tests {
         // A notes edit today does not make an old password new: the history
         // says when the password last changed.
         let mut edited = login("h", "h.example", "Tr0ub4dor&3-horse-staple", NOW);
-        edited.password_history =
-            vec![crate::vault::PastPassword { password: "before".into(), replaced_at: NOW - 2 * OLD_AFTER_SECS }];
+        edited.password_history = vec![crate::vault::PastPassword {
+            password: "before".into(),
+            replaced_at: NOW - 2 * OLD_AFTER_SECS,
+        }];
         assert!(analyze(&[edited], NOW, &HashMap::new()).logins[0].old);
         // A year to the day is not old yet.
-        assert!(!analyze(&[login("y", "y.com", "x7#Kp9!vQ2$m", NOW - 365 * DAY)], NOW, &HashMap::new())
-            .logins
-            .iter()
-            .any(|l| l.old));
+        assert!(!analyze(
+            &[login("y", "y.com", "x7#Kp9!vQ2$m", NOW - 365 * DAY)],
+            NOW,
+            &HashMap::new()
+        )
+        .logins
+        .iter()
+        .any(|l| l.old));
 
         // The breach check: the replies come in by prefix; nothing missing is breached.
-        let want: BTreeSet<String> = ["hT8@qL2!zR5w", "x7#Kp9!vQ2$m", "password"].iter().map(|p| breach_prefix(p)).collect();
-        assert_eq!(breach_prefixes(&entries), want.into_iter().collect::<Vec<_>>(), "one per distinct password, the deleted one's not again");
+        let want: BTreeSet<String> = ["hT8@qL2!zR5w", "x7#Kp9!vQ2$m", "password"]
+            .iter()
+            .map(|p| breach_prefix(p))
+            .collect();
+        assert_eq!(
+            breach_prefixes(&entries),
+            want.into_iter().collect::<Vec<_>>(),
+            "one per distinct password, the deleted one's not again"
+        );
         let mut ranges = HashMap::new();
-        ranges.insert("5BAA6".to_owned(), "1E4C9B93F3F0682250B6CF8331B7EE68FD8:42\r\n".to_owned());
+        ranges.insert(
+            "5BAA6".to_owned(),
+            "1E4C9B93F3F0682250B6CF8331B7EE68FD8:42\r\n".to_owned(),
+        );
         let r = analyze(&entries, NOW, &ranges);
         assert_eq!(r.breached, 1);
         assert_eq!(r.logins.iter().find(|l| l.id == "w").unwrap().breaches, 42);
@@ -509,9 +714,18 @@ mod tests {
 
     #[test]
     fn change_password_urls() {
-        assert_eq!(change_password_url("bank.com").as_deref(), Some("https://bank.com/"));
-        assert_eq!(change_password_url("Login.Bank.co.uk.").as_deref(), Some("https://login.bank.co.uk/"));
-        assert_eq!(change_password_url("192.168.1.10:8443").as_deref(), Some("https://192.168.1.10:8443/"));
+        assert_eq!(
+            change_password_url("bank.com").as_deref(),
+            Some("https://bank.com/")
+        );
+        assert_eq!(
+            change_password_url("Login.Bank.co.uk.").as_deref(),
+            Some("https://login.bank.co.uk/")
+        );
+        assert_eq!(
+            change_password_url("192.168.1.10:8443").as_deref(),
+            Some("https://192.168.1.10:8443/")
+        );
         assert_eq!(change_password_url(""), None);
         assert_eq!(change_password_url("My bank"), None);
         assert_eq!(change_password_url("evil.com/path?x"), None);

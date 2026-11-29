@@ -1,4 +1,21 @@
+# Rust (cargo) output; also scripts/build-extension.sh's target/extension.
 target/
-.DS_Store
+
+# Built by scripts/build-android.sh and scripts/build-ios.sh.
 bindings/android/
 bindings/ios/
+# Fetched JNA jar and old smoke-test output (scripts/build-bindings.sh).
+bindings/kotlin-smoke/lib/
+bindings/kotlin-smoke/out/
+
+# Per-project build output lives in each app's own .gitignore
+# (android/, apple/, desktop/).
+
+# Editors, OS and local tool state.
+.DS_Store
+.idea/
+*.iml
+.vscode/
+*.swp
+.claude/worktrees/
+.claude/settings.local.json

@@ -103,9 +103,6 @@ final class GetThrottle: @unchecked Sendable {
         }
     }
 
-    /// Whether a lookup would be refused now.
-    var isRefused: Bool { (try? check()) == nil }
-
     /// After a lookup: it found something, or nothing.
     func record(found: Bool) {
         lock.withLock {

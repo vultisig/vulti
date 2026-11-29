@@ -197,7 +197,7 @@ internal object WindowsKeys {
             if (key != null) { if (created) Cng.delete(key) else Cng.free(key) }
             Cng.free(provider)
             if (key != null && !created) {
-                throw VultiException.DeviceKey("the stored key failed (${lastError?.message ?: "unknown"})")
+                throw VultiException.DeviceKey("the stored key failed (${lastError.message ?: "unknown"})")
             }
         }
         throw VultiException.DeviceKey("no usable key provider (${lastError?.message ?: "unknown"})")

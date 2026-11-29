@@ -98,7 +98,6 @@ enum class HealthIssue(val title: String) {
     }
 }
 
-private val HealthGutter = 16.dp
 
 /** The vault list's row: "Password health" and how many logins want a new password. */
 @Composable
@@ -107,7 +106,7 @@ fun HealthBanner(h: PasswordHealth, a: Actions) {
         onClick = { a.openHealth() },
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = HealthGutter, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
     ) {
         Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (h.atRisk > 0u) Icons.Alert else Icons.CheckCircle, contentDescription = null,
@@ -140,7 +139,7 @@ fun HealthScreen(state: UiState, a: Actions) {
     }) { padding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
-            contentPadding = PaddingValues(horizontal = HealthGutter, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = Gutter, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (r == null) return@LazyColumn
@@ -159,9 +158,9 @@ fun HealthScreen(state: UiState, a: Actions) {
                         style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 }
                 item(key = "list:${issue.name}") {
-                    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    RowCard {
                         logins.forEachIndexed { i, (e, h) ->
-                            if (i > 0) HorizontalDivider(Modifier.padding(horizontal = HealthGutter), color = MaterialTheme.colorScheme.outlineVariant)
+                            if (i > 0) RowDivider()
                             HealthRow(e, h, issue, a)
                         }
                     }
@@ -179,7 +178,7 @@ private fun HealthRow(e: Entry, h: LoginHealth, issue: HealthIssue, a: Actions) 
         else -> null
     }
     val sub = listOfNotNull(e.username.ifEmpty { null }, extra).joinToString(" · ")
-    Column(Modifier.fillMaxWidth().clickable { a.openDetail(e.id) }.padding(start = HealthGutter, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
+    Column(Modifier.fillMaxWidth().clickable { a.openDetail(e.id) }.padding(start = Gutter, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(e.host.ifEmpty { "—" }, style = MaterialTheme.typography.bodyLarge)
@@ -197,8 +196,8 @@ fun HealthCard(e: Entry, h: LoginHealth?, a: Actions) {
     val lines = h?.let { HealthWords.lines(it) } ?: emptyList()
     val url = openSiteUrl(e.host, e.loginUrl)
     if (lines.isEmpty() && url == null) return
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-        Column(Modifier.padding(horizontal = HealthGutter, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    RowCard {
+        Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             lines.forEach { (text, serious) ->
                 Row(verticalAlignment = Alignment.Top) {
                     Icon(Icons.Alert, contentDescription = null, Modifier.size(18.dp).padding(top = 2.dp),

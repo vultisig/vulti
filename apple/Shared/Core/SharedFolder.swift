@@ -39,7 +39,7 @@ struct SharedFolder: Sendable {
     let accountName: @Sendable (UInt32) -> String?
 
     init(root: URL = SharedFolder.defaultRoot, uid: UInt32 = getuid(), owners: FileOwners = SystemOwners(),
-         accountName: @escaping @Sendable (UInt32) -> String? = SharedFolder.systemName) {
+         accountName: @escaping @Sendable (UInt32) -> String? = { SharedFolder.systemName($0) }) {
         self.root = root
         self.uid = uid
         self.owners = owners
@@ -178,10 +178,6 @@ struct SharedFolder: Sendable {
            old["name"] as? String == name, old["key"] as? String == Wire.b64(key),
            (old["uid"] as? NSNumber)?.uint32Value == uid { return }
         try write(try Wire.json(j), to: card(uid))
-    }
-
-    func removeCard() {
-        if read(card(uid), from: uid) != nil { remove(card(uid)) }
     }
 
     /// Every other account's valid card.

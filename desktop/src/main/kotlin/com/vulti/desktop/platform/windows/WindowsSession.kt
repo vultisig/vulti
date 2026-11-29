@@ -25,7 +25,6 @@ import java.util.concurrent.TimeUnit
 
 /** Which window messages mean "lock now". Pure. */
 object WinLockEvents {
-    const val WM_QUERYENDSESSION = 0x0011
     const val WM_ENDSESSION = 0x0016
     const val WM_POWERBROADCAST = 0x0218
     const val WM_WTSSESSION_CHANGE = 0x02B1

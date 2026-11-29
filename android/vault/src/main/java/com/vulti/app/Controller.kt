@@ -85,8 +85,11 @@ sealed class Screen {
     object Scan : Screen()
     /** Unlock, as host: which vault? The typed name lives in the field only. */
     object VaultName : Screen()
-    /** This phone has neither a vault nor a decoy vault: "No vault on this device", with Scan. */
-    object NoVault : Screen()
+    /**
+     * This phone has neither a vault nor a decoy vault: "No vault on this device".
+     * [name]: the name Unlock was given, to create a vault with (APP-UI.md); null: none was typed, Scan only.
+     */
+    data class NoVault(val name: String? = null) : Screen()
     /** Working. `title` and `hint` say what is happening or what to do next. */
     data class Busy(val title: String? = null, val hint: String? = null, val done: Boolean = false) : Screen()
     /** Host: the unlock QR. */
@@ -250,7 +253,7 @@ class Controller private constructor(context: Context) {
             // An earlier member's files go beside a vault of its own.
             try { vaults.moveMembershipAside(); hasMainCache = null } catch (e: Exception) { Log.w(TAG, "member: ${e::class.java.simpleName}") }
             try { QuickKey.ensure() } catch (e: Exception) { Log.w(TAG, "quick key: ${e::class.java.simpleName}") }
-            try { Reminder.update(app) } catch (e: Exception) { Log.w(TAG, "reminder: ${e::class.java.simpleName}") }
+            updateReminder()
         }
     }
 
@@ -282,12 +285,12 @@ class Controller private constructor(context: Context) {
         }
         /** A locked phone of the vault: its saves were taken; the next Get uses the package. */
         override fun onDeviceSynced(atMs: Long) {
-            try { Reminder.update(app) } catch (_: Exception) {}
+            updateReminder()
             data()
         }
         override fun onMemberUpdated(atMs: Long) {
             prefs.edit().putLong("member_updated", atMs).apply()
-            try { Reminder.update(app) } catch (_: Exception) {}
+            updateReminder()
             data()
         }
         override fun onNoLongerShared() {
@@ -325,9 +328,17 @@ class Controller private constructor(context: Context) {
     var remindUnsynced: Boolean
         get() = Reminder.enabled(app)
         set(v) {
-            prefs.edit().putBoolean("remind_unsynced", v).apply()
-            io.execute { try { Reminder.update(app) } catch (_: Exception) {} }
+            Reminder.setEnabled(app, v)
+            io.execute { updateReminder() }
         }
+
+    /** [typed] as a vault name (trimmed, lowercased), or null when it is not one. */
+    private fun asVaultName(typed: String): String? = try { normalizeVaultName(typed) } catch (e: Exception) { null }
+
+    /** Arms or disarms the daily reminder after the inbox or the setting changed. */
+    private fun updateReminder() {
+        try { Reminder.update(app) } catch (e: Exception) { Log.w(TAG, "reminder: ${e::class.java.simpleName}") }
+    }
 
     val deviceName: String by lazy {
         Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
@@ -401,7 +412,7 @@ class Controller private constructor(context: Context) {
             // Check key: back from its Scan returns to the check.
             Screen.Scan -> if (keyCheck != null) show(Screen.CheckKey()) else cancel()
             is Screen.Busy, is Screen.ShowCode, is Screen.ShareCode, is Screen.ShareAsk -> cancel()
-            Screen.VaultName, Screen.NoVault, is Screen.Result, is Screen.OpenKey, is Screen.EmergencyKeyCode,
+            Screen.VaultName, is Screen.NoVault, is Screen.Result, is Screen.OpenKey, is Screen.EmergencyKeyCode,
             is Screen.KeyPicture, is Screen.OpenPicture, Screen.SaveKey, Screen.AddVault -> home()
             is Screen.CheckKey -> keyScreen?.let { show(it) } ?: home()
             is Screen.CheckPassphrase -> show(Screen.CheckKey())
@@ -512,7 +523,7 @@ class Controller private constructor(context: Context) {
                 when {
                     // One vault per phone: a new one only when it has neither a vault nor a decoy vault.
                     (setup || joining) && !at.isEmpty -> refuse(at, Screen.Result(false, "Already set up"))
-                    !setup && !joining && !at.hasVault -> refuse(at, Screen.NoVault)
+                    !setup && !joining && !at.hasVault -> refuse(at, Screen.NoVault())
                     else -> {
                         if (setup) show(Screen.Busy("Finding other device"))
                         if (joining) show(Screen.Busy("Finding your device"))
@@ -532,14 +543,14 @@ class Controller private constructor(context: Context) {
      * vault's. Only a phone with no vault at all says "No vault on this device".
      */
     fun unlock(typed: String, error: (String) -> Unit) {
-        val name = try { normalizeVaultName(typed) } catch (e: Exception) { return error("Not a vault name") }
+        val name = asVaultName(typed) ?: return error("Not a vault name")
         val u = ui ?: return
         u.authenticate("Unlock $name?") { ok ->
             if (!ok) return@authenticate
             quick.approved()
             show(Screen.Busy())
             run(false, name) { e, at ->
-                if (!at.hasVault) refuse(at, Screen.NoVault) else e.host(at)
+                if (!at.hasVault) refuse(at, Screen.NoVault(name)) else e.host(at)
             }
         }
     }
@@ -569,7 +580,7 @@ class Controller private constructor(context: Context) {
             run(true, name) { e, at ->
                 try {
                     when {
-                        !at.hasVault -> refuse(at, Screen.NoVault)
+                        !at.hasVault -> refuse(at, Screen.NoVault())
                         key != null -> e.addDeviceWithKey(at, key)
                         else -> e.addDevice(at)
                     }
@@ -595,7 +606,7 @@ class Controller private constructor(context: Context) {
     fun openExportKey() = push(Screen.ExportKey)
 
     /** The form's Export is enabled: long enough, both fields the same. */
-    fun passphraseReady(passphrase: String, repeat: String): Boolean =
+    private fun passphraseReady(passphrase: String, repeat: String): Boolean =
         passphrase == repeat && passphrase.trim().let { it.codePointCount(0, it.length) } >= minPassphrase
 
     /**
@@ -609,7 +620,7 @@ class Controller private constructor(context: Context) {
         val name = v.slot.name
         if (!passphraseReady(passphrase, repeat)) return
         // As the core compares them: the QR must never be a way to test vault names.
-        val same = try { normalizeVaultName(passphrase) == name } catch (e: Exception) { false }
+        val same = asVaultName(passphrase) == name
         if (same) return error("Use something other than the vault's name")
         val u = ui ?: return
         u.authenticate("Export emergency key") { ok ->
@@ -618,7 +629,7 @@ class Controller private constructor(context: Context) {
             lock()
             show(Screen.Busy())
             run(true, name) { e, at ->
-                if (!at.hasVault) refuse(at, Screen.NoVault) else e.exportEmergencyKey(at, passphrase)
+                if (!at.hasVault) refuse(at, Screen.NoVault()) else e.exportEmergencyKey(at, passphrase)
             }
         }
     }
@@ -634,7 +645,7 @@ class Controller private constructor(context: Context) {
             lock()
             show(Screen.Busy())
             run(true, name) { e, at ->
-                if (!at.hasVault) refuse(at, Screen.NoVault) else e.exportEmergencyKey(at, null)
+                if (!at.hasVault) refuse(at, Screen.NoVault()) else e.exportEmergencyKey(at, null)
             }
         }
     }
@@ -681,7 +692,7 @@ class Controller private constructor(context: Context) {
      * hosts the setup (id 1) and shows the code(s). [devices] 2 or 3.
      */
     fun addVault(typed: String, devices: Int, error: (String) -> Unit) {
-        val name = try { normalizeVaultName(typed) } catch (e: Exception) { return error("Not a vault name") }
+        val name = asVaultName(typed) ?: return error("Not a vault name")
         val u = ui ?: return
         u.authenticate("Add vault $name?") { ok ->
             if (!ok) return@authenticate
@@ -700,7 +711,7 @@ class Controller private constructor(context: Context) {
         val name = vault?.slot?.name ?: return
         if (!picture) {
             if (!passphraseReady(passphrase, repeat)) return
-            val same = try { normalizeVaultName(passphrase) == name } catch (e: Exception) { false }
+            val same = asVaultName(passphrase) == name
             if (same) return error("Use something other than the vault's name")
         }
         show(Screen.Busy())
@@ -846,7 +857,7 @@ class Controller private constructor(context: Context) {
     /** Open on the picture's "Emergency key" screen: "Open <vault>?", then the vault opens here alone. */
     fun openWithPicture(typed: String, error: (String) -> Unit) {
         val s = screen as? Screen.OpenPicture ?: return
-        val name = try { normalizeVaultName(typed) } catch (e: Exception) { return error("Not a vault name") }
+        val name = asVaultName(typed) ?: return error("Not a vault name")
         val u = ui ?: return
         val key = s.key
         u.authenticate("Open $name?") { ok ->
@@ -855,7 +866,7 @@ class Controller private constructor(context: Context) {
             show(Screen.Busy())
             run(false, name) { _, at ->
                 try {
-                    if (!at.hasVault) refuse(at, Screen.NoVault)
+                    if (!at.hasVault) refuse(at, Screen.NoVault())
                     else try { Emergency.recover(vaults, at, key) } catch (e: StaleKeyException) {
                         at.close(); Outcome.Failed(STALE_KEY)
                     } catch (e: Throwable) { at.close(); throw e }
@@ -870,7 +881,7 @@ class Controller private constructor(context: Context) {
      * vault opens here alone, with no link.
      */
     fun openWithKey(text: String, passphrase: String, typed: String, error: (String) -> Unit) {
-        val name = try { normalizeVaultName(typed) } catch (e: Exception) { return error("Not a vault name") }
+        val name = asVaultName(typed) ?: return error("Not a vault name")
         val u = ui ?: return
         show(Screen.Busy())
         io.execute {
@@ -882,7 +893,7 @@ class Controller private constructor(context: Context) {
                     quick.approved()
                     run(false, name) { _, at ->
                         try {
-                            if (!at.hasVault) refuse(at, Screen.NoVault)
+                            if (!at.hasVault) refuse(at, Screen.NoVault())
                             else try { Emergency.recover(vaults, at, key) } catch (e: StaleKeyException) {
                                 at.close(); Outcome.Failed(STALE_KEY)
                             } catch (e: Throwable) { at.close(); throw e }
@@ -999,7 +1010,7 @@ class Controller private constructor(context: Context) {
                 hasMainCache = null
                 sharedByCache = null
                 qrRunning(false)
-                try { Reminder.update(app) } catch (_: Exception) {}
+                updateReminder()
             }
             if (outcome != null) Log.i(TAG, "outcome: $outcome")
             onMain {
@@ -1067,7 +1078,7 @@ class Controller private constructor(context: Context) {
 
     var onWifi: () -> Boolean = { true }
 
-    fun failureLine(reason: String, setup: Boolean): String = when (reason) {
+    private fun failureLine(reason: String, setup: Boolean): String = when (reason) {
         "no hub found" -> if (!onWifi()) NO_WIFI else if (setup) "Other device not found. Same Wi-Fi? Vulti open?" else "Not found. Same Wi-Fi? Vulti open?"
         "no vault" -> "No vault on this device"
         "name in use", "not a vault name" -> "Not renamed"
@@ -1481,7 +1492,7 @@ class Controller private constructor(context: Context) {
             try { vaults.leave() } catch (e: Exception) { Log.w(TAG, "leave: ${e::class.java.simpleName}") }
             prefs.edit().remove("member_updated").apply()
             auto { it.refresh() }
-            try { Reminder.update(app) } catch (_: Exception) {}
+            updateReminder()
             hasMainCache = null
             sharedByCache = null
             sharedSites = null
@@ -1813,12 +1824,13 @@ class Controller private constructor(context: Context) {
         data()
         io.execute {
             val note = try {
-                app.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                // A CSV has no line of its own (null): "CSV saved" with Delete CSV follows.
+                (app.contentResolver.openOutputStream(uri, "wt") ?: throw IllegalStateException("no stream")).use { out ->
                     if (kind == Export.CSV) { out.write(v.loginsCsv()); null }
                     else v.writeBackup(out, kind == Export.BACKUP).let { m ->
                         "Backup saved." + if (m.missing > 0) " ${if (m.missing == 1) "1 file is" else "${m.missing} files are"} not on this device yet and not in it." else ""
                     }
-                } ?: throw IllegalStateException("no stream")
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "export: ${e::class.java.simpleName}")
                 // A half-written file is no use; take it away again.
@@ -1982,7 +1994,7 @@ class Controller private constructor(context: Context) {
         when (screen) {
             Screen.Scan, is Screen.ShowCode, is Screen.ShareCode, is Screen.ShareAsk -> cancel()
             is Screen.Busy -> if (!runningSetup) cancel() // setup keeps running: the Mac waits for the other phone
-            Screen.VaultName, Screen.NoVault, is Screen.Result, is Screen.OpenKey, is Screen.OpenPicture -> home() // nothing with a vault name or a key stays up
+            Screen.VaultName, is Screen.NoVault, is Screen.Result, is Screen.OpenKey, is Screen.OpenPicture -> home() // nothing with a vault name or a key stays up
             // The key goes with the screen, except while Save image's share sheet is in front.
             is Screen.EmergencyKeyCode, is Screen.KeyPicture, is Screen.CheckKey, is Screen.CheckPassphrase, Screen.AddVault ->
                 if (inSystemDialog) inSystemDialog = false else home()
@@ -2043,7 +2055,7 @@ class Controller private constructor(context: Context) {
         if (password.isEmpty()) return error("Password needed")
         val form = screen as? Screen.AddLocked
         val edit = form?.edit == true
-        val shared = if (edit) form?.shared == true else (toShared ?: !hasOwnVault())
+        val shared = if (edit) form.shared else (toShared ?: !hasOwnVault())
         // Into the shared logins: the save goes to their owner.
         val owner = if (shared) sharedBy() else null
         val u = ui ?: return
@@ -2052,12 +2064,12 @@ class Controller private constructor(context: Context) {
             quick.approved()
             io.execute {
                 try {
-                    if (edit) quick.saveLocked(host, username, password, form?.totp, notes, editOf = form?.username, toShared = shared)
+                    if (edit) quick.saveLocked(host, username, password, form.totp, notes, editOf = form.username, toShared = shared)
                     else quick.saveLocked(host, username, password, notes = notes, toShared = shared, loginUrl = page)
                     // A member's saves reach the owner with its next scan of the owner's code.
                     val note = if (owner != null) "Saved. Scan $owner's code to send it."
                         else if (edit) "Saved. Approve it at next unlock." else "Saved. Joins the vault at next unlock."
-                    try { Reminder.update(app) } catch (_: Exception) {}
+                    updateReminder()
                     // The daily reminder needs notifications: asked the first time a locked save waits for this phone's own vault.
                     val ask = owner == null && sharedBy() == null && Reminder.shouldAsk(app)
                     onMain { stack.clear(); show(Screen.Home(note = note)); if (ask) ui?.askNotifications() }
@@ -2101,15 +2113,15 @@ class Controller private constructor(context: Context) {
 
     // What Settings shows about the unlocked vault. All of it is gone at lock.
     val vaultName: String? get() = vault?.slot?.name
-    val deviceId: Int? get() = vault?.slot?.state?.deviceId
+    private val deviceId: Int? get() = vault?.slot?.state?.deviceId
 
     /** The vault's devices: name and when each last synced (as recorded in the vault). */
     fun devices(): List<DeviceRow> {
         val v = vault ?: return emptyList()
         val me = deviceId
-        val names = v.slot?.state?.names.orEmpty()
+        val names = v.slot.state?.names.orEmpty()
         // The vault's devices: two in a two-device vault.
-        val ids = v.slot?.state?.roster?.keys?.sorted()?.takeIf { it.isNotEmpty() } ?: (1..3).toList()
+        val ids = v.slot.state?.roster?.keys?.sorted()?.takeIf { it.isNotEmpty() } ?: (1..3).toList()
         return ids.map { id ->
             val seen = v.contents.devices.firstOrNull { it.id.toInt() == id }
             DeviceRow(id, seen?.name ?: names[id] ?: if (id == me) deviceName else "Device $id",
@@ -2142,7 +2154,7 @@ class Controller private constructor(context: Context) {
         lock()
         io.execute {
             try { if (wipe) vaults.wipe(slot) else vaults.delete(slot, blobs, decoySlot) } catch (e: Exception) { Log.w(TAG, "delete: ${e::class.java.simpleName}") }
-            try { Reminder.update(app) } catch (_: Exception) {}
+            updateReminder()
             auto { it.refresh() }
             hasMainCache = null
             sharedByCache = null

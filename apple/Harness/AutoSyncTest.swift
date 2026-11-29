@@ -22,10 +22,11 @@ enum AutoSyncTest {
         return (h, ep(p))
     }
 
-    static func guest(_ d: Device, unlocked: UnlockedDevice? = nil, timing: Link.Timing = Link.Timing()) -> (AutoSyncGuest, Events) {
+    static func guest(_ d: Device, unlocked: UnlockedDevice? = nil, timing: Link.Timing = Link.Timing(),
+                      yield: TimeInterval = 3) -> (AutoSyncGuest, Events) {
         let events = Events()
         let key = try! d.key.publicKey()
-        let g = AutoSyncGuest(timing: timing, context: {
+        let g = AutoSyncGuest(timing: timing, yield: yield, context: {
             AutoSyncContext(identity: d.identity, name: d.name, main: d.store.main, ownKey: key, unlocked: unlocked)
         }, events: { events.add($0) })
         return (g, events)
@@ -209,16 +210,28 @@ enum AutoSyncTest {
         try phone.reload(); try android.reload()
         let c = try await unlock(host: phone, guest: android)
         check(await settled(c), "a QR unlock still works while automatic sync runs")
-        // The higher id does not connect to the lower.
-        let (hg, he) = guest(android, unlocked: c.guest)
-        await hg.connect(macAt)
-        check(he.seen.isEmpty && !c.guest.isLinked(to: 1), "the higher device id does not connect")
-        // The Mac (id 1) connects to the phone (id 2).
-        let (ph, phoneAt) = try await host(c.host, phone)
+        // The Android (id 3) waits before it connects to the Mac (id 1); the
+        // Mac connects to it at once meanwhile, so the Android does not link.
+        let (ah, androidAt) = try await host(c.guest, android)
+        let (hg, he) = guest(android, unlocked: c.guest, yield: 2)
+        let waiting = Task { await hg.connect(macAt) }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        check(he.seen.isEmpty && !c.guest.isLinked(to: 1), "the higher device id does not connect at once")
         let (lg, le) = guest(mac, unlocked: macAlone)
-        await lg.connect(phoneAt)
-        check(await eventually { le.count(.linked) == 1 && macAlone.isLinked(to: 2) && c.host.isLinked(to: 1) },
-              "the lower id connects and the two unlocked devices link")
+        await lg.connect(androidAt)
+        check(await eventually { le.count(.linked) == 1 && macAlone.isLinked(to: 3) && c.guest.isLinked(to: 1) },
+              "the lower id connects at once and the two unlocked devices link")
+        _ = await waiting.value
+        check(he.seen.isEmpty && hg.openSessions == 0, "the higher id, after its wait, finds the link and does not connect")
+        // The phone (id 2) and the Mac (id 1): the Mac does not connect, so
+        // the phone links after its wait.
+        let (ph, phoneAt) = try await host(c.host, phone)
+        let (yg, ye) = guest(phone, unlocked: c.host, yield: 1)
+        let started = Date()
+        await yg.connect(macAt)
+        check(Date().timeIntervalSince(started) >= 1 && ye.count(.linked) == 1
+              && macAlone.isLinked(to: 2) && c.host.isLinked(to: 1),
+              "the higher id links after its wait when no link exists by then")
         try await macAlone.save(EntryList.new(site: "auto-link.example", username: "l", password: "link-pw"))
         check(await eventually {
             let x = await hosts(c.host), y = await hosts(c.guest)
@@ -230,7 +243,7 @@ enum AutoSyncTest {
         let (lg2, le2) = guest(mac, unlocked: macAlone)
         await lg2.connect(phoneAt)
         check(le2.seen.isEmpty, "an already linked device does not connect again")
-        mh.stop(); ph.stop()
+        mh.stop(); ph.stop(); ah.stop()
         macAlone.lock()
         c.lock()
         b.server.stop()

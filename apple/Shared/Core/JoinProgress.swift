@@ -23,7 +23,7 @@ struct JoinProgress: Equatable, Sendable {
 
     func with(_ id: UInt8, _ name: String?) -> JoinProgress {
         var p = self
-        p.joined[id] = DeviceNames.clean(name) ?? p.joined[id] ?? DeviceNames.fallback(id)
+        p.joined[id] = DeviceNames.clean(name) ?? p.joined[id] ?? DeviceNames.fallback
         return p
     }
 
@@ -36,7 +36,7 @@ struct JoinProgress: Equatable, Sendable {
     /// The names other devices actually sent, to keep in the vault's
     /// `NameBook` (a fallback name is not one).
     func heard(except me: UInt8) -> [UInt8: String] {
-        joined.filter { $0.key != me && $0.value != DeviceNames.fallback($0.key) }
+        joined.filter { $0.key != me && $0.value != DeviceNames.fallback }
     }
 
     func completed() -> JoinProgress {

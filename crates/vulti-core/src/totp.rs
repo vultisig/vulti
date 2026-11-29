@@ -67,7 +67,11 @@ impl Totp {
     /// The code for the step containing `unix_seconds`, zero-padded to
     /// `digits`, and the whole seconds left before it rolls over (1..=period).
     pub fn code_at(&self, unix_seconds: u64) -> Result<(String, u32)> {
-        let period = if self.period == 0 { DEFAULT_PERIOD } else { self.period } as u64;
+        let period = if self.period == 0 {
+            DEFAULT_PERIOD
+        } else {
+            self.period
+        } as u64;
         let digits = (self.digits.clamp(6, 8)) as u32;
         let key = decode_secret(&self.secret)?;
 
@@ -80,12 +84,14 @@ impl Totp {
                 m.finalize().into_bytes().to_vec()
             }
             Algorithm::Sha256 => {
-                let mut m = Hmac::<Sha256>::new_from_slice(&key).expect("HMAC takes any key length");
+                let mut m =
+                    Hmac::<Sha256>::new_from_slice(&key).expect("HMAC takes any key length");
                 m.update(&msg);
                 m.finalize().into_bytes().to_vec()
             }
             Algorithm::Sha512 => {
-                let mut m = Hmac::<Sha512>::new_from_slice(&key).expect("HMAC takes any key length");
+                let mut m =
+                    Hmac::<Sha512>::new_from_slice(&key).expect("HMAC takes any key length");
                 m.update(&msg);
                 m.finalize().into_bytes().to_vec()
             }
@@ -111,8 +117,11 @@ fn truncate(mac: &[u8], digits: u32) -> String {
 /// Decode a base32 secret, tolerating whitespace, lowercase and padding, as
 /// people paste setup keys by hand.
 fn decode_secret(secret: &str) -> Result<Vec<u8>> {
-    let cleaned: String =
-        secret.chars().filter(|c| !c.is_whitespace() && *c != '=').collect::<String>().to_ascii_uppercase();
+    let cleaned: String = secret
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '=')
+        .collect::<String>()
+        .to_ascii_uppercase();
     if cleaned.is_empty() {
         return Err(Error::BadOtpauth);
     }
@@ -170,7 +179,11 @@ pub fn parse_otpauth(uri: &str) -> Result<Totp> {
 
     Ok(Totp {
         secret,
-        issuer: if issuer.is_empty() { label_issuer } else { issuer },
+        issuer: if issuer.is_empty() {
+            label_issuer
+        } else {
+            issuer
+        },
         account,
         digits: digits.clamp(6, 8),
         period: if period == 0 { DEFAULT_PERIOD } else { period },
@@ -215,10 +228,17 @@ mod tests {
     const RFC_SECRET: &str = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 
     fn code(secret: &str, algo: Algorithm, t: u64) -> String {
-        Totp { secret: secret.into(), issuer: String::new(), account: String::new(), digits: 8, period: 30, algorithm: algo }
-            .code_at(t)
-            .unwrap()
-            .0
+        Totp {
+            secret: secret.into(),
+            issuer: String::new(),
+            account: String::new(),
+            digits: 8,
+            period: 30,
+            algorithm: algo,
+        }
+        .code_at(t)
+        .unwrap()
+        .0
     }
 
     #[test]
@@ -246,17 +266,12 @@ mod tests {
     }
 
     #[test]
-    fn remaining_counts_down_within_the_step() {
+    fn code_is_stable_across_a_step_and_rolls_at_the_boundary() {
         let totp = Totp::from_secret(RFC_SECRET, "", "").unwrap();
         // 30-second steps: at t=0 a full step remains; at t=29, one second.
         assert_eq!(totp.code_at(0).unwrap().1, 30);
         assert_eq!(totp.code_at(29).unwrap().1, 1);
         assert_eq!(totp.code_at(30).unwrap().1, 30);
-    }
-
-    #[test]
-    fn code_is_stable_across_a_step_and_rolls_at_the_boundary() {
-        let totp = Totp::from_secret(RFC_SECRET, "", "").unwrap();
         assert_eq!(totp.code_at(0).unwrap().0, totp.code_at(29).unwrap().0);
         assert_ne!(totp.code_at(29).unwrap().0, totp.code_at(30).unwrap().0);
         // 6 digits by default.

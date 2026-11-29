@@ -24,9 +24,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class BrowserBridgeTest {
+class BrowserBridgeTest : LoopbackHarness() {
     private val closers = mutableListOf<AutoCloseable>()
-    @AfterTest fun tearDown() = closers.reversed().forEach { try { it.close() } catch (_: Exception) {} }
+    @AfterTest fun closeAll() = closers.reversed().forEach { try { it.close() } catch (_: Exception) {} }
 
     private class Fake : BrowserActions {
         val queried = mutableListOf<String>()
@@ -138,8 +138,7 @@ class BrowserBridgeTest {
 
     /** Fill and Save as the model answers them, over the socket. */
     @Test fun modelFillAndSave() {
-        val net = LocalNet()
-        val d = Desk(net, browser = true).also { closers += AutoCloseable { it.close() } }
+        val d = Desk(net, browser = true).also { desks += it }
         val path = d.platform.browserSocket
         assertTrue(eventually { Files.exists(path) }, "socket up")
         fun request(req: JsonObject): JsonObject = LocalSocket.connect(path).use { ch ->
@@ -149,12 +148,7 @@ class BrowserBridgeTest {
         assertEquals("No vault", request(mapOf("type" to "query", "host" to "a.com"))["error"])
         assertEquals("No vault", request(mapOf("type" to "save", "host" to "a.com", "username" to "u", "password" to "p"))["error"])
 
-        val a = Phone("Phone A", net); val b = Phone("Phone B", net)
-        d.model.startUnlock(); d.model.unlock("home"); d.screen<Screen.NoVault>("no vault")
-        d.model.createVault("home", twoDevices = false)
-        a.scan(d.screen<Screen.ShowCode>("1") { it.title == "Scan with phone 1" }.qr)
-        b.scan(d.screen<Screen.ShowCode>("2") { it.title == "Now scan with phone 2" }.qr)
-        d.await("unlocked") { it.screen == Screen.VaultList && it.ready }
+        newVault(d)
 
         // Save while unlocked: the + form prefilled, in front; Save answers locked=false.
         val raised = d.state.raise
@@ -165,7 +159,7 @@ class BrowserBridgeTest {
         assertTrue(d.state.raise > raised, "window raised")
         d.model.saveEntry(null, form.site, form.username, form.password, "", true, null)
         assertEquals(mapOf("ok" to true, "locked" to false), unlockedSave.get(10, TimeUnit.SECONDS))
-        d.model.lock(); d.screen<Screen.Home>("locked")
+        d.lock()
 
         // Fill, locked: one user check for the site, then its login.
         val asked = d.platform.userCheck.asked.size

@@ -18,7 +18,7 @@ struct SetupHostHooks {
 enum SetupError: Error, LocalizedError, Equatable {
     /// Two-device setup with a phone that does not know `devices`.
     case updateOther
-    var errorDescription: String? { "Update Vulti on the phone" }
+    var errorDescription: String? { "Update Vulti on the other device" }
 }
 
 enum SetupHost {
@@ -103,9 +103,8 @@ enum SetupHost {
             for (id, ch) in guests {
                 do {
                     dealings[id] = try await ch.next("dealing").bytes("dealing")
-                } catch ProtocolError.remote(let why) where two {
+                } catch ProtocolError.remote where two {
                     // An older phone refuses a roster of two.
-                    _ = why
                     throw SetupError.updateOther
                 }
             }
@@ -159,7 +158,7 @@ enum SetupHost {
             let log = VaultLog()
             let now = VaultOps.now()
             let record = try decoyEntry(state: DecoyState(vault: try decoy.toBytes(), ids: [], createdAt: now, updatedAt: now))
-            _ = log.add(sealed: try created.unlocked.sealEntry(vault: vault, entry: record))
+            log.add(sealed: try created.unlocked.sealEntry(vault: vault, entry: record))
             let vaultMsg: JSON = ["t": "vault", "vault": Wire.b64(try vault.toBytes()),
                                   "decoy": Wire.b64(try decoy.toBytes())]
             for (_, ch) in guests { try ch.send(vaultMsg) }
@@ -178,7 +177,7 @@ enum SetupHost {
         } catch {
             if let offer { server.withdraw(offer) }
             relays.forEach { $0.cancel() }
-            let reason = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            let reason = error.reason
             channels.values.forEach { $0.fail(reason) }
             throw error
         }
@@ -370,7 +369,7 @@ enum SetupGuest {
             hooks.progress(join.completed())
             return Result(stored: stored, decoy: decoy)
         } catch {
-            ch.fail((error as? LocalizedError)?.errorDescription ?? "\(error)")
+            ch.fail(error.reason)
             throw error
         }
     }

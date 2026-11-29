@@ -4,7 +4,7 @@
 // Host: a device whose vault is unlocked listens on a port of its own and
 // advertises `_vulti._tcp` with TXT `auto=1` under a random 16-hex name.
 // For every connection it speaks first (`offer` with a new
-// `SessionInitiator(.sync)`), pins the vault's other two devices and every
+// `SessionInitiator(.sync)`), pins the vault's other devices and every
 // phone member, and then, by what the guest says in `sync_hello`: answers
 // `sync_none` (another vault, or this is the decoy), links with an unlocked
 // device of the vault, keeps a locked device's quick store up to date with
@@ -15,7 +15,6 @@
 // browses for `auto=1` and connects to each host once per appearance. A
 // locked device and a member store what they are sent; the next Get opens
 // it under its own approval (`PendingPackages`, used by `QuickTier`).
-import CryptoKit
 import Foundation
 import Network
 
@@ -111,7 +110,7 @@ extension SharedContainer {
     /// 8-byte vault prefix (what `device_hello` sends).
     func inboxItems(limit: Int = ShareOps.maxSaves) -> [(url: URL, item: Data)] {
         guard let bytes = vaultBytes() else { return [] }
-        let prefix = Data(SHA256.hash(data: bytes).prefix(8))
+        let prefix = Self.inboxMark(bytes)
         let files = ((try? FileManager.default.contentsOfDirectory(
             at: inboxURL, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
             .filter { $0.pathExtension == "bin" }
@@ -403,7 +402,7 @@ final class AutoSyncHost: @unchecked Sendable {
 
     private var isStopped: Bool { lock.withLock { stopped } }
 
-    /// The pinned peers: the vault's other two devices and every phone member.
+    /// The pinned peers: the vault's other devices and every phone member.
     private func allowedPeers() -> [Data] {
         let stored = device.session.stored
         let members = ShareOps.state(device.state.contents).members
@@ -456,7 +455,7 @@ final class AutoSyncHost: @unchecked Sendable {
                 return
             }
             let peer = ch.session.peerIdentity()
-            if let id = stored.roster.first(where: { $0.value == peer })?.key, id != stored.deviceId {
+            if let id = stored.roster.id(of: peer), id != stored.deviceId {
                 guard (try? hello.int("device")) == Int(id) else { ch.close(); return }
                 if hello["unlocked"] as? Bool == true {
                     // Already linked (an unlock, or the other side connected first).
@@ -663,15 +662,20 @@ final class AutoSyncGuest: @unchecked Sendable {
     }
 
     let timing: Link.Timing
+    /// Two unlocked devices of one vault: how long the one with the higher
+    /// id waits for the lower one to connect before it links itself.
+    let yield: TimeInterval
     private let context: @Sendable () -> AutoSyncContext?
     private let events: @Sendable (Event) -> Void
     private let lock = NSLock()
     private var sessions: [UUID: KeptSession] = [:]
     private var closed = false
 
-    init(timing: Link.Timing = Link.Timing(), context: @escaping @Sendable () -> AutoSyncContext?,
+    init(timing: Link.Timing = Link.Timing(), yield: TimeInterval = 3,
+         context: @escaping @Sendable () -> AutoSyncContext?,
          events: @escaping @Sendable (Event) -> Void) {
         self.timing = timing
+        self.yield = yield
         self.context = context
         self.events = events
     }
@@ -737,7 +741,7 @@ final class AutoSyncGuest: @unchecked Sendable {
             let ch = SecureChannel(conn: conn, session: try responder.complete(finishMessage: try reply.bytes("finish")),
                                    peerName: "auto")
             let host = ch.session.peerIdentity()
-            if let own, ownPeers.contains(host), let hostId = own.roster.first(where: { $0.value == host })?.key {
+            if let own, ownPeers.contains(host), let hostId = own.roster.id(of: host) {
                 try await asOwner(ch, ctx, device: own.device, host: hostId)
             } else if let membership, memberPeers.contains(host) {
                 try await asMember(ch, ctx, membership)
@@ -762,8 +766,13 @@ final class AutoSyncGuest: @unchecked Sendable {
     private func asOwner(_ ch: SecureChannel, _ ctx: AutoSyncContext, device me: UInt8, host: UInt8) async throws {
         guard let mark = ctx.main.mainMark else { ch.close(); return }
         if let unlocked = ctx.unlocked {
-            // Two unlocked devices: only the lower id connects.
-            guard me < host, !unlocked.isLinked(to: host) else { ch.close(); return }
+            // Two unlocked devices: the lower id connects at once, the higher
+            // one after a wait and only if no link between them exists by then.
+            guard !unlocked.isLinked(to: host) else { ch.close(); return }
+            if me > host {
+                try? await Task.sleep(nanoseconds: UInt64(yield * 1_000_000_000))
+                guard !unlocked.isLinked(to: host) else { ch.close(); return }
+            }
             try ch.send(["t": "sync_hello", "mark": mark, "device": Int(me), "unlocked": true, "member": ""])
             let first = try await withTimeout(15) { try await ch.next { _ in true } }
             if first.t == "sync_none" { ch.closeSoon(); events(.synced); return }

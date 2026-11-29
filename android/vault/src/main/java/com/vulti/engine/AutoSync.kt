@@ -137,7 +137,7 @@ class AutoSync(
             if (!wantHost || hosting?.session !== s) {
                 hosting?.stop(); hosting = null
             }
-            if (wantHost && hosting == null) hosting = Hosting(s!!).also { it.start() }
+            if (wantHost && hosting == null) hosting = Hosting(s).also { it.start() }
             val wantBrowse = running && (s != null || hasOwnOrMembership())
             if (restart || !wantBrowse) {
                 guestEnds.forEach { try { it() } catch (_: Exception) {} }
@@ -523,7 +523,7 @@ class AutoSync(
         val myId = ownRoster?.entries?.firstOrNull { it.value.contentEquals(me) }?.key
         val owner = ownRoster != null && ownVault != null && myId != null
         val m = vaults.membership()
-        val ownPeers = if (owner) ownRoster!!.filterKeys { it != myId }.toSortedMap().values.toList() else emptyList()
+        val ownPeers = if (owner) ownRoster.filterKeys { it != myId }.toSortedMap().values.toList() else emptyList()
         val pinned = ownPeers + (m?.pinned() ?: emptyList()).filter { k -> ownPeers.none { it.contentEquals(k) } }
         if (pinned.isEmpty()) return
 
@@ -551,7 +551,7 @@ class AutoSync(
             if (info.purpose != SessionPurpose.SYNC) return
             // Both sides pin: a host that is not ours is not even answered.
             if (pinned.none { it.contentEquals(info.identity) }) return
-            hostId = if (owner) ownRoster!!.entries.firstOrNull { it.value.contentEquals(info.identity) }?.key ?: 0 else 0
+            hostId = if (owner) ownRoster.entries.firstOrNull { it.value.contentEquals(info.identity) }?.key ?: 0 else 0
             val asOwner = hostId != 0 && hostId != myId
             if (asOwner && unlocked != null) {
                 // Two unlocked devices: the lower id connects; the higher one only if the lower one has not.

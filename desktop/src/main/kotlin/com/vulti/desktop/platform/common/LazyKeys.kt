@@ -10,27 +10,20 @@ import uniffi.vulti_ffi.VultiException
 
 class LazyDeviceKey(private val window: KeyWindow, private val load: () -> DeviceKey) : DeviceKey {
     @Volatile private var key: DeviceKey? = null
-    @Volatile private var lastFailure: String? = null
 
     @Synchronized private fun get(): DeviceKey {
         key?.let { return it }
         return try {
-            load().also { key = it; lastFailure = null }
+            load().also { key = it }
         } catch (e: VultiException.DeviceKey) {
-            lastFailure = e.reason
             throw e
         } catch (e: Exception) {
-            lastFailure = e.message ?: e.javaClass.simpleName
-            throw VultiException.DeviceKey(lastFailure!!)
+            throw VultiException.DeviceKey(e.message ?: e.javaClass.simpleName)
         } catch (e: LinkageError) {
             // A native library that does not load (UnsatisfiedLinkError): no key here.
-            lastFailure = e.message ?: e.javaClass.simpleName
-            throw VultiException.DeviceKey(lastFailure!!)
+            throw VultiException.DeviceKey(e.message ?: e.javaClass.simpleName)
         }
     }
-
-    /** The key if it has been opened, without trying to open it. */
-    val loaded: DeviceKey? get() = key
 
     override val unavailableReason: String?
         get() = try { get().unavailableReason } catch (e: VultiException.DeviceKey) { e.reason }

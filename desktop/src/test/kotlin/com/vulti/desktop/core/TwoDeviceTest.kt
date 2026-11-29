@@ -18,20 +18,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class TwoDeviceTest {
-    private val net = LocalNet()
-    private val desks = mutableListOf<Desk>()
-    private val phones = mutableListOf<Phone>()
+class TwoDeviceTest : LoopbackHarness() {
     private val dir: Path = Files.createTempDirectory("vkey")
 
-    private fun desk(name: String = "Test PC", on: LocalNet = net) = Desk(on, name).also { desks += it }
-    private fun phone(name: String, on: LocalNet = net) = Phone(name, on).also { phones += it }
-
-    @AfterTest fun tearDown() {
-        phones.forEach { it.auto.stop(); it.lock() }
-        desks.forEach { it.close() }
-        Fs.deleteTree(dir)
-    }
+    @AfterTest fun deleteDir() = Fs.deleteTree(dir)
 
     /** Unlock, the name, Create vault with Two devices, the phone scans. The desktop ends unlocked on Save your emergency key. */
     private fun setupTwo(d: Desk, p: Phone, name: String) {
@@ -40,7 +30,7 @@ class TwoDeviceTest {
         d.model.unlock(name)
         d.screen<Screen.NoVault>("no vault")
         d.model.createVault(name, twoDevices = true)
-        val code = d.screen<Screen.ShowCode>("phone code") { it.title == "Scan with your phone" }
+        val code = d.screen<Screen.ShowCode>("phone code") { it.title == "Scan with your other device" }
         val q = p.scan(code.qr)
         val o = q.next()
         assertTrue(o is Outcome.SetupDone, "phone set up: $o")
@@ -49,28 +39,13 @@ class TwoDeviceTest {
         assertTrue(s.unlocked)
         assertEquals(1, s.deviceId)
         assertEquals(listOf(1, 2), s.devices.map { it.id }, "a two-device vault")
+        // The setup's `names`: each side keeps the other's name.
+        assertEquals(p.name, s.devices.first { it.id == 2 }.name)
         assertTrue(s.keyNotSaved, "the flag is set at setup")
         d.model.closeHelp()
     }
 
-    private fun unlockHosted(d: Desk, p: Phone, name: String) {
-        d.model.startUnlock()
-        d.screen<Screen.VaultName>("vault name")
-        d.model.unlock(name)
-        val code = d.screen<Screen.ShowCode>("unlock code") { it.title == "Scan with your other device" }
-        val q = p.scan(code.qr)
-        assertTrue(p.adopt(q.next()), "phone unlocked")
-        d.await("linked") { it.screen == Screen.VaultList && it.linkedTo == p.name && it.ready }
-    }
-
-    private fun lockBoth(d: Desk, p: Phone) {
-        d.model.lock()
-        d.screen<Screen.Home>("locked")
-        assertTrue(eventually { p.link?.linked != true }, "the phone's link ended")
-        p.lock()
-    }
-
-    /** Make key, Save image to [file]: the shown key. */
+    /** Make key, Save to Files to [file]: the shown key. */
     private fun makeAndSave(d: Desk, picture: Boolean, passphrase: String, file: Path): Screen.KeyShown {
         d.model.makeEmergencyKey(picture, passphrase, passphrase)
         val shown = d.screen<Screen.KeyShown>("the key") { (it.picture != null) == picture }
@@ -131,16 +106,11 @@ class TwoDeviceTest {
         d.await("list") { it.screen == Screen.VaultList }
 
         // Both devices unlock the vault, either way round; the flag stays cleared.
-        d.model.lock(); d.screen<Screen.Home>("locked")
-        unlockHosted(d, p, "home")
+        d.lock()
+        unlockHosted(d, p)
         assertFalse(d.state.keyNotSaved)
         lockBoth(d, p)
-        val q = p.host("home")
-        val qr = p.qrs.next()
-        d.model.startScan(); d.screen<Screen.Scan>("scan")
-        d.model.scanned(qr)
-        assertTrue(p.adopt(q.next()), "phone unlocked as host")
-        d.await("linked as guest") { it.screen == Screen.VaultList && it.linkedTo == p.name && it.ready }
+        unlockScanned(d, p)
         lockBoth(d, p)
 
         // The saved picture and either device open the vault: here, the phone's share.
@@ -168,6 +138,23 @@ class TwoDeviceTest {
 
         d.model.checkEmergencyKey()
         d.screen<Screen.CheckKey>("check")
+        // Scan: something that is not a key, then Cancel back to the check, then the printed QR.
+        d.model.scanForCheck()
+        d.screen<Screen.Scan>("scan for the check") { it.forKey }
+        d.model.scanned("VULTI1:not-a-key")
+        d.await("not a key") { it.screen == Screen.CheckKey() && it.formError == "That isn't this vault's key" }
+        d.model.scanForCheck()
+        d.screen<Screen.Scan>("scan again") { it.forKey }
+        d.model.back()
+        d.screen<Screen.CheckKey>("back to the check") { !it.askPassphrase }
+        d.model.scanForCheck()
+        d.screen<Screen.Scan>("scan the QR") { it.forKey }
+        d.model.scanned(shown.qr!!)
+        d.screen<Screen.CheckKey>("asks the passphrase after a scan") { it.askPassphrase }
+        d.model.showKeyAgain()
+        d.screen<Screen.KeyShown>("shown again")
+        d.model.checkEmergencyKey()
+        d.screen<Screen.CheckKey>("check by image")
         d.model.keyImage(file)
         d.screen<Screen.CheckKey>("asks the passphrase") { it.askPassphrase }
         d.model.keyPassphrase("not the passphrase")
@@ -188,11 +175,11 @@ class TwoDeviceTest {
         d.model.checkEmergencyKey()
         Thread.sleep(200)
         assertEquals(Screen.VaultList, d.state.screen, "no key screens without the key")
-        d.model.lock(); d.screen<Screen.Home>("locked")
+        d.lock()
         assertFalse(d.state.keyNotSaved)
 
         // After each unlock while the flag holds.
-        unlockHosted(d, p, "home")
+        unlockHosted(d, p)
         assertTrue(d.state.keyNotSaved, "the line after an unlock")
         lockBoth(d, p)
 
@@ -209,10 +196,10 @@ class TwoDeviceTest {
         d.model.done()
 
         // The new key opens with the desktop's new share: both unlock, and the epoch moved on, so no line.
-        unlockHosted(d, p, "home")
+        unlockHosted(d, p)
         assertFalse(d.state.keyNotSaved, "the export moved the epoch on")
         lockBoth(d, p)
-        val picture = (made as Outcome.EmergencyPictureMade).picture
+        val picture = made.picture
         val size = uniffi.vulti_ffi.emergencyPictureSize()
         val key = EmergencyKey.fromPicture(picture.render(size), size, size)
         p.approve()
@@ -225,11 +212,43 @@ class TwoDeviceTest {
         made.check?.close()
     }
 
+    @Test fun renameATwoDeviceVaultTakesOneScan() {
+        val d = desk(); val p = phone("Pixel")
+        setupTwo(d, p, "home")
+        // The phone kept the desktop's name from the setup's `names`.
+        p.approve()
+        val at = p.vaults.locate("home")
+        assertEquals(d.name, at.slot.state!!.names[1])
+        at.close()
+        d.model.done()
+        d.await("list") { it.screen == Screen.VaultList }
+        d.add("keep.com")
+
+        d.model.openSettings(); d.model.openRename()
+        d.screen<Screen.Rename>("rename")
+        d.model.renameVault("cottage", "cottage")
+        val code = d.screen<Screen.ShowCode>("rename code") { it.title == "Scan with another device" }
+        val q = p.scan(code.qr)
+        assertTrue(q.next() is Outcome.Renamed, "the phone renamed")
+        val r = d.screen<Screen.Result>("renamed after one scan") { it.ok }
+        assertEquals("Unlock with cottage from now on", r.hint)
+        assertFalse(d.state.unlocked)
+        d.model.done()
+
+        // The new name opens the vault on both; the old one only the decoy.
+        unlockHosted(d, p, name = "cottage")
+        d.await("renamed vault") { login(it.entries, "keep.com") != null }
+        lockBoth(d, p)
+        unlockHosted(d, p, name = "home")
+        assertNull(login(d.await("old name") { it.ready }.entries, "keep.com"))
+        lockBoth(d, p)
+    }
+
     @Test fun aThirdDeviceJoinsATwoDeviceVault() {
         val d = desk(); val p = phone("Pixel")
         setupTwo(d, p, "home")
         d.model.done()
-        d.model.lock(); d.screen<Screen.Home>("locked")
+        d.lock()
 
         // The phone hosts Add device, the desktop is the other device, the new phone takes id 3.
         val c = phone("Pixel C")
@@ -247,7 +266,7 @@ class TwoDeviceTest {
         d.model.done()
 
         // A three-device vault now, with no flag; the new phone unlocks with the desktop.
-        unlockHosted(d, c, "home")
+        unlockHosted(d, c)
         assertEquals(listOf(1, 2, 3), d.state.devices.map { it.id })
         assertFalse(d.state.keyNotSaved)
         lockBoth(d, c)

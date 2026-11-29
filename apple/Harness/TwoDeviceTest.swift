@@ -7,101 +7,22 @@
 // with two and with three devices. Its own devices and vaults.
 import Foundation
 
-/// What each guest was told (`devices` in `assigned`).
-final class Told: @unchecked Sendable {
-    private let lock = NSLock()
-    private var all: [String: Int] = [:]
-    func set(_ k: String, _ v: Int) { lock.withLock { all[k] = v } }
-    func get(_ k: String) -> Int? { lock.withLock { all[k] } }
-}
-
 enum TwoDeviceTest {
     static let vault = "two vault"
     static let pass = "lantern harbour 77"
-
-    /// Setup of `typed` hosted by `host` (device 1) with `devices` devices;
-    /// the guests scan in order and save, as the apps do.
-    static func setUp(host: Device, guests: [Device], typed: String, devices: Int) async throws
-        -> (host: SetupHost.Result, guests: [SetupGuest.Result]) {
-        let qrs = [UInt8(2): OneShot<String>(), 3: OneShot<String>()]
-        var hooks = SetupHostHooks()
-        hooks.showQR = { slot, q in qrs[slot]!.resolve(q) }
-        let hf = try host.find(typed)
-        let h = Task { try await SetupHost.run(server: loop, identity: host.identity, store: host.store, name: typed,
-                                               slot: hf.slot, decoySlot: hf.decoySlot, deviceName: host.name,
-                                               devices: devices, hooks: hooks) }
-        let assigned = Told()
-        let gs = guests.enumerated().map { i, d in
-            Task {
-                let s = try splitQr(text: try await qrs[UInt8(i + 2)]!.wait())
-                let f = try d.find(s.vaultName)
-                var gh = SetupGuestHooks()
-                gh.assigned = { _, n in assigned.set(d.name, n) }
-                let r = try await SetupGuest.run(qr: s.qr, name: s.vaultName, slot: f.slot, decoySlot: f.decoySlot,
-                                                 deviceName: d.name, identity: d.identity, locator: locator, hooks: gh)
-                try d.store.saveSetup(r.stored, decoy: r.decoy)
-                if !d.store.hasMain { try d.store.setMain(r.stored.vault) }
-                return r
-            }
-        }
-        let r = try await withTimeout(60) { try await h.value }
-        var out: [SetupGuest.Result] = []
-        for g in gs { out.append(try await withTimeout(10) { try await g.value }) }
-        if !host.store.hasMain { try host.store.setMain(r.stored.vault) }
-        check(guests.allSatisfy { assigned.get($0.name) == devices }, "each guest was told \(devices) devices")
-        return (r, out)
-    }
-
-    /// Export from `host` (the vault as `typed`), the guests scanning in
-    /// turn. The key, and its check for a two-device vault.
-    static func export(host: Device, typed: String, guests: [Device], form: EmergencyForm) async throws -> EmergencyMade {
-        let server = try HostServer(bonjourName: nil, loopbackOnly: true)
-        let port = try await server.start()
-        defer { server.stop() }
-        let loc = FixedHosts(hosts: [("decoy", ep(decoyPort)), (host.name, ep(port))])
-        let stored = try host.find(typed).vault!
-        let qrs = [UInt8(1): OneShot<String>(), 2: OneShot<String>()]
-        let shown = Box<[UInt8]>()
-        shown.value = []
-        let h = Task {
-            try await EmergencyHost.export(server: server, identity: host.identity, stored: stored, store: host.store,
-                                           form: form, name: host.name,
-                                           showQR: { n, q in shown.value?.append(n); qrs[n]!.resolve(q) })
-        }
-        let scans = guests.enumerated().map { i, g in
-            Task {
-                let s = try splitQr(text: try await qrs[UInt8(i + 1)]!.wait())
-                guard let st = try g.find(s.vaultName).vault else { throw VaultNameError.missing }
-                let answer = try await UnlockGuest.answer(
-                    qr: s.qr, identity: g.identity, stored: st, name: g.name, locator: loc, approve: { _ in true },
-                    rename: nil, add: nil, emergency: EmergencyGuest.Hooks(store: g.store, making: { _ in }))
-                guard case .emergencyMade = answer else { throw ProtocolError.unexpected("not an export") }
-            }
-        }
-        do {
-            let made = try await withTimeout(60) { try await h.value }
-            for s in scans { try await withTimeout(10) { try await s.value } }
-            check(shown.value == Array(1 ... UInt8(guests.count)), "the export showed \(guests.count) QR(s), one per other device")
-            return made
-        } catch {
-            qrs.values.forEach { $0.fail(error) }
-            for s in scans { _ = try? await withTimeout(10) { try await s.value } }
-            throw error
-        }
-    }
 
     static func qr(_ made: EmergencyMade) throws -> String {
         guard case .qr(let text) = made.key else { throw ProtocolError.unexpected("not a QR") }
         return text
     }
 
-    static func members(_ d: Device) throws -> [UInt8] { [UInt8](try d.load(vault)!.share.members()) }
+    static func members(_ d: Device, _ typed: String = vault) throws -> [UInt8] { [UInt8](try d.load(typed)!.share.members()) }
     static func flagged(_ d: Device) throws -> Bool { try d.load(vault)!.keyNotChecked }
 
     static func run() async throws {
         print("-- two-device vaults: setup, the key and its check, export, recovery, a third device")
         let m = Device("Two Mac"), p = Device("Two Phone")
-        let (r, gs) = try await setUp(host: m, guests: [p], typed: vault, devices: 2)
+        let (r, gs) = try await setUp(vault, host: m, guests: [p], devices: 2)
         let ps = gs[0].stored
         check(r.emergency?.deviceId() == emergencyDeviceId() && r.emergency?.vaultPublicKey() == r.stored.vaultPublicKey,
               "the host ran the emergency key's session too, with the same vault key")
@@ -132,14 +53,13 @@ enum TwoDeviceTest {
 
         // The check: the key read back against the host's share.
         let check0 = EmergencyCheck(share: r.stored.share, decoyEpoch: 0)
-        do { try check0.verify(try EmergencyKeys.open(picture: png)); check(true, "the saved picture passes the check") }
-        catch { check(false, "the saved picture must pass the check: \(error)") }
-        let other = try await setUp(host: Device("Two Other Mac"), guests: [Device("Two Other Phone")], typed: "other", devices: 2)
+        check(await thrown { try check0.verify(try EmergencyKeys.open(picture: png)) } == nil, "the saved picture passes the check")
+        let other = try await setUp("other", host: Device("Two Other Mac"), guests: [Device("Two Other Phone")], devices: 2)
         let otherKey = try EmergencyKeys.seal(other.host.emergency!, decoyEpoch: 0, passphrase: pass, name: "other")
-        do { try check0.verify(try EmergencyKeys.open(otherKey, passphrase: pass)); check(false, "another vault's key must fail") }
-        catch { check(FailureText.describe(error) == "That isn't this vault's key", "another vault's key: \"That isn't this vault's key\"") }
-        do { _ = try EmergencyKeys.open(setupKey, passphrase: "wrong passphrase"); check(false, "wrong passphrase") }
-        catch { check(FailureText.describe(error) == "Wrong passphrase", "a wrong passphrase on the check: \"Wrong passphrase\"") }
+        let otherError = await thrown { try check0.verify(try EmergencyKeys.open(otherKey, passphrase: pass)) }
+        check(otherError.map(FailureText.describe) == "That isn't this vault's key", "another vault's key: \"That isn't this vault's key\"")
+        let wrongError = await thrown { _ = try EmergencyKeys.open(setupKey, passphrase: "wrong passphrase") }
+        check(wrongError.map(FailureText.describe) == "Wrong passphrase", "a wrong passphrase on the check: \"Wrong passphrase\"")
         try m.store.setKeyUnchecked(r.stored, false, reload: false)
         try await d.save(EntryList.new(site: "two-b.example", username: "ann", password: "pw-two-b", notes: ""))
         check(try !flagged(m), "a passing check clears the flag, and the open vault's saves keep it cleared")
@@ -151,7 +71,7 @@ enum TwoDeviceTest {
         pair.lock()
 
         // Export with one guest: both deal, to 1, 2 and 4.
-        let made = try await export(host: m, typed: vault, guests: [p], form: .qr(passphrase: pass))
+        let made = try await exportKey(host: m, typed: vault, guests: [p], form: .qr(passphrase: pass))
         let key1 = try qr(made)
         check(try m.load(vault)!.share.epoch() == 1 && p.load(vault)!.share.epoch() == 1 && members(m) == [1, 2, 4],
               "the export moved both to epoch 1, members 1, 2 and 4")
@@ -159,21 +79,21 @@ enum TwoDeviceTest {
         check([m, p].allSatisfy { dev in EmergencyTest.replaced { try EmergencyTest.recover(dev, setupKey, typed: vault, passphrase: pass) } },
               "the setup's key no longer opens the vault")
         check(try EmergencyTest.recover(p, key1, typed: vault, passphrase: pass).hosts.count == 2, "the new key does")
-        do { try made.check!.verify(try EmergencyKeys.open(key1, passphrase: pass)); check(true, "the new key passes its check") }
-        catch { check(false, "the new key must pass its check: \(error)") }
+        check(await thrown { try made.check!.verify(try EmergencyKeys.open(key1, passphrase: pass)) } == nil,
+              "the new key passes its check")
         try m.store.setKeyUnchecked(try m.load(vault)!, false, reload: true)
         check(try !flagged(m) && m.load(vault)!.share.epoch() == 1, "the check after the export clears the flag (the host is locked)")
 
         // The decoy vault: the same screens and one scan, nothing saved, a check that passes the same way.
-        let fake = try await export(host: p, typed: "not the name", guests: [m], form: .qr(passphrase: pass))
+        let fake = try await exportKey(host: p, typed: "not the name", guests: [m], form: .qr(passphrase: pass))
         let fakeKey = try qr(fake)
         check(fakeKey.count == key1.count && fake.check != nil, "a decoy export looks the same, and ends with the check")
-        do { try fake.check!.verify(try EmergencyKeys.open(fakeKey, passphrase: pass)); check(true, "its key passes its check") }
-        catch { check(false, "the decoy key must pass its own check: \(error)") }
+        check(await thrown { try fake.check!.verify(try EmergencyKeys.open(fakeKey, passphrase: pass)) } == nil,
+              "its key passes its check")
         check(try m.load(vault)!.share.epoch() == 1 && p.load(vault)!.share.epoch() == 1 && !flagged(m) && !flagged(p),
               "and nothing is saved or flagged anywhere")
         check(try EmergencyTest.recover(m, key1, typed: vault, passphrase: pass).hosts.count == 2, "the real key still works")
-        let fakePic = try await export(host: m, typed: "not the name", guests: [p], form: .picture)
+        let fakePic = try await exportKey(host: m, typed: "not the name", guests: [p], form: .picture)
         check(try fakePic.check != nil && (m.load(vault)!.share.epoch()) == 1, "a decoy picture export too, saving nothing")
 
         // One device lost: the phone and the key bring in a new device, which takes id 1.
@@ -187,14 +107,13 @@ enum TwoDeviceTest {
         check(after.isTwoDevice && [UInt8](after.share.members()) == [1, 2, 3], "the vault has two devices and no key")
         check(EmergencyTest.replaced { try EmergencyTest.recover(p, key1, typed: vault, passphrase: pass) }, "the key is used up")
         try m.store.save(lostMac)
-        do { _ = try await unlock(host: p, guest: m, vault: vault); check(false, "the lost device must not unlock") }
-        catch { check(true, "the lost device can no longer unlock") }
+        check(await thrown { _ = try await unlock(host: p, guest: m, vault: vault) } != nil, "the lost device can no longer unlock")
         let back = try await unlock(host: n1, guest: p, vault: vault)
         check(await settled(back), "the phone and the new device unlock together")
         back.lock()
 
         // The next export (both devices) makes it a two-device vault with a key.
-        let made2 = try await export(host: p, typed: vault, guests: [n1], form: .picture)
+        let made2 = try await exportKey(host: p, typed: vault, guests: [n1], form: .picture)
         check(try members(p) == [1, 2, 4] && members(n1) == [1, 2, 4] && made2.check != nil && flagged(p),
               "the export after a recovery: members 1, 2 and 4 again, with the check and the flag")
         guard case .picture(let k2) = made2.key else { throw ProtocolError.unexpected("not a picture") }
@@ -216,13 +135,13 @@ enum TwoDeviceTest {
         check(tSettled && tCount == 2, "the third device unlocks and gets the logins")
         t.lock()
         // With three devices an export needs both others again.
-        let made3 = try await export(host: n1, typed: vault, guests: [p, n3], form: .qr(passphrase: pass))
+        let made3 = try await exportKey(host: n1, typed: vault, guests: [p, n3], form: .qr(passphrase: pass))
         check(try made3.check == nil && (members(n1)) == [1, 2, 3, 4], "a three-device export: two scans, no check")
 
         // Any device hosts: a phone hosts a two-device setup with a Mac as guest...
         print("-- setup hosted by a phone")
         let hp = Device("Host Phone"), gm = Device("Guest Mac")
-        let s2 = try await setUp(host: hp, guests: [gm], typed: "phone first", devices: 2)
+        let s2 = try await setUp("phone first", host: hp, guests: [gm], devices: 2)
         check(s2.host.stored.deviceId == 1 && s2.guests[0].stored.deviceId == 2 && s2.host.emergency != nil
               && s2.guests[0].stored.names[1] == hp.name, "a phone hosts as device 1; the guest has its name")
         let u2 = try await unlock(host: gm, guest: hp, vault: "phone first")
@@ -230,13 +149,11 @@ enum TwoDeviceTest {
         u2.lock()
         // ...and a three-device setup.
         let h3 = Device("Host Android"), g1 = Device("Guest Phone"), g2 = Device("Guest Mac 2")
-        let s3 = try await setUp(host: h3, guests: [g1, g2], typed: "phones three", devices: 3)
+        let s3 = try await setUp("phones three", host: h3, guests: [g1, g2], devices: 3)
         check(try s3.host.emergency == nil && Set(s3.host.stored.roster.keys) == [1, 2, 3] && (members(h3, "phones three")) == [1, 2, 3],
               "a phone hosts a three-device setup, no key")
         let u3 = try await unlock(host: g1, guest: g2, vault: "phones three")
         check(await settled(u3), "its two guests unlock together")
         u3.lock()
     }
-
-    static func members(_ d: Device, _ typed: String) throws -> [UInt8] { [UInt8](try d.load(typed)!.share.members()) }
 }

@@ -2,7 +2,8 @@
 // writes every icon the apps use:
 //   apple/Mac/Assets.xcassets/AppIcon.appiconset     macOS, 16-1024
 //   apple/Phone/Assets.xcassets/AppIcon.appiconset   iOS, 1024 (opaque)
-//   extension/icons/icon-{16,32,48,128}.png          Chrome
+//   extension/icons/icon-{16,32,48,128}.png          browser extension
+//   site/logo.png                                    landing page, 512 (as macOS)
 // Android uses the same shapes as vector drawables (res/drawable/ic_launcher_*.xml).
 //
 //   swift scripts/make-icons.swift            (from the repo root)
@@ -25,9 +26,14 @@ let goldBottom = rgb(0x7D581D) // primary (light)
 let cream = rgb(0xFFF8F2)      // onPrimary (light)
 let brown = rgb(0x563B0F)      // onPrimary (dark): the keyhole
 
+/// (x, y) of the 100 x 100 design, placed in `r`.
+func point(_ x: CGFloat, _ y: CGFloat, in r: CGRect) -> CGPoint {
+    CGPoint(x: r.minX + x / 100 * r.width, y: r.minY + y / 100 * r.height)
+}
+
 /// The shield in a 100 x 100 box (y down), as in the Android vectors.
 func shieldPath(in r: CGRect) -> CGPath {
-    func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + x / 100 * r.width, y: r.minY + y / 100 * r.height) }
+    let p = { (x: CGFloat, y: CGFloat) in point(x, y, in: r) }
     let path = CGMutablePath()
     path.move(to: p(50, 10))
     path.addLine(to: p(84, 22))
@@ -41,7 +47,7 @@ func shieldPath(in r: CGRect) -> CGPath {
 
 /// The keyhole: a circle and a tapered stem.
 func keyholePath(in r: CGRect) -> CGPath {
-    func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + x / 100 * r.width, y: r.minY + y / 100 * r.height) }
+    let p = { (x: CGFloat, y: CGFloat) in point(x, y, in: r) }
     let path = CGMutablePath()
     let c = p(50, 44), radius = 8 / 100 * r.width
     path.addEllipse(in: CGRect(x: c.x - radius, y: c.y - radius, width: radius * 2, height: radius * 2))
@@ -56,7 +62,7 @@ func keyholePath(in r: CGRect) -> CGPath {
 enum Style {
     case fullBleed      // iOS: square, opaque; the system rounds it
     case macSquircle    // macOS: rounded square with margin and shadow
-    case badge          // Chrome toolbar: gold shield alone, transparent
+    case badge          // browser toolbar: gold shield alone, transparent
 }
 
 func render(_ size: Int, _ style: Style) -> CGImage {
@@ -146,11 +152,11 @@ try writeJSON(["images": [["idiom": "universal", "platform": "ios", "size": "102
                "info": info], "\(phone)/AppIcon.appiconset/Contents.json")
 try writeJSON(["info": info], "\(phone)/Contents.json")
 
-// Chrome
+// Browser extension
 for size in [16, 32, 48, 128] {
     try write(render(size, .badge), "extension/icons/icon-\(size).png")
 }
 
-// A preview of all three styles, for docs and review.
-try write(render(512, .macSquircle), "docs/logo.png")
+// The landing page's logo and favicon.
+try write(render(512, .macSquircle), "site/logo.png")
 print("icons written")

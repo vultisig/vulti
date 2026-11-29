@@ -32,12 +32,10 @@ internal interface NCrypt : Library {
         val INSTANCE: NCrypt by lazy { Native.load("ncrypt", NCrypt::class.java) }
 
         const val NCRYPT_SILENT_FLAG = 0x40
-        const val NCRYPT_OVERWRITE_KEY_FLAG = 0x80
 
         const val NTE_BAD_KEYSET = 0x80090016.toInt()
         const val NTE_NO_KEY = 0x8009000D.toInt()
         const val NTE_NOT_FOUND = 0x80090011.toInt()
-        const val NTE_EXISTS = 0x8009000F.toInt()
 
         const val MS_PLATFORM_CRYPTO_PROVIDER = "Microsoft Platform Crypto Provider"
         const val MS_KEY_STORAGE_PROVIDER = "Microsoft Software Key Storage Provider"

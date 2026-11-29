@@ -104,11 +104,11 @@ extension AppModel {
     /// Fill: the Get flow for the browser's site.
     func browserGet(_ host: String) async -> Result<[Credential], BrowserFailure> {
         guard hasVault else { return .failure(BrowserFailure("No vault")) }
-        guard let quick = quickTier else { return .failure(BrowserFailure("No device key")) }
+        guard let quick else { return .failure(BrowserFailure("No device key")) }
         do {
-            let stale = unlockedDevice?.staleEntries()
+            let stale = device?.staleEntries()
             let found = try await quick.get(site: host, rebuildFirst: stale) ?? []
-            if stale != nil { unlockedDevice?.markFresh() }
+            if stale != nil { device?.markFresh() }
             return .success(found)
         } catch is AuthCancelled {
             return .failure(BrowserFailure("Cancelled"))
@@ -120,13 +120,13 @@ extension AppModel {
     /// Save: the Add flow prefilled with the browser's login. The answer
     /// comes when the user saves or closes the form. `url`: the page it was
     /// saved on, shown in the form as the login page when it is one.
-    func browserSave(host: String, username: String, password: String, url: String = "") async -> Result<Bool, BrowserFailure> {
+    func browserSave(host: String, username: String, password: String, url: String) async -> Result<Bool, BrowserFailure> {
         guard hasVault else { return .failure(BrowserFailure("No vault")) }
         guard screen == .locked || screen == .unlocked else { return .failure(BrowserFailure("Vulti is busy")) }
         NSApp.activate()
         NSApp.windows.first { $0.styleMask.contains(.titled) }?.makeKeyAndOrderFront(nil)
         let wasLocked = !isUnlocked
-        let saved = await requestAdd(AddDraft(site: host, username: username, password: password, fromBrowser: true,
+        let saved = await requestAdd(AddDraft(site: host, username: username, password: password,
                                                loginPage: EntryList.loginPage(url, site: host) ?? ""))
         return saved ? .success(wasLocked) : .failure(BrowserFailure("Not saved"))
     }

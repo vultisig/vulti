@@ -1,53 +1,300 @@
 # Vulti app protocol v3 (local network)
 
-How the Mac, iPhone and Android apps talk to each other. The cryptography
-is in `vulti-core`; this document only defines who connects to whom and
-the order of messages, so that independently written apps interoperate.
+How the apps (Mac and iPhone in `apple/`, Android in `android/`, Windows
+and Linux in `desktop/`) talk to each other. The cryptography is in
+`vulti-core` (docs/SPEC.md); this document defines who connects to whom,
+the order of messages and what each device stores, so that independently
+written apps interoperate. The screens are in docs/APP-UI.md.
 
-Changes from v1: setup has no code or fingerprint to confirm; an unlock
-unlocks **both** devices and leaves them **linked** with live sync; any
-device can show the unlock QR, not only the Mac.
+**Version.** The protocol is v3. Everything below is part of it. Features
+were added to v3 compatibly: a device ignores a message type (`t`) and a
+JSON field it does not know, so files (`blob_*`), sharing (purpose
+`share`), automatic sync (purpose `sync`), password history, photos and
+typed items work beside an app that predates them. Two exceptions: a device
+that does not know the emergency-key messages cannot take part in an export,
+and a new device that does not know `"emergency"` in `roster` cannot be
+added from an emergency key; and a device that does not know two-device
+setup (`"devices":2`) fails at `roster` (see "Setup with two devices").
 
-Changes from v2: a device can hold several vaults and keeps no list of
-them (see "Vaults on a device"); every QR carries the vault's name; the
-scanning device asks for its approval once, right after the scan.
+**Every unlocked edit of a login** is `withPasswordHistory(previous: <the
+version shown>, edited: <the edit>, now)` before `sealEntry`, on every
+platform, so the entry carries its earlier passwords (`passwordHistory`,
+newest first, at most 10) and they sync with it (docs/SPEC.md 6.15). Never
+write `passwordHistory` any other way. A delete marker carries none.
 
-Added to v3 (compatible: a device that does not know them ignores the new
-messages): files. See "Files" and the `blob_*` messages of the link.
-
-Added to v3 (compatible): sharing chosen logins with other people. See
-"Sharing". It adds the session purpose `share`.
-
-Added to v3 (compatible): automatic sync on the local network, with no QR.
-See "Automatic sync". It adds the session purpose `sync`.
-
-Added to v3 (compatible: no new message; an older app reads the records
-and ignores the new field): **password history**. Every unlocked edit of a
-login is `withPasswordHistory(previous: <the version shown>, edited:
-<the edit>, now)` before `sealEntry`, on every platform, so the entry
-carries its earlier passwords (`passwordHistory`, newest first, at most
-10) and they sync with it (docs/SPEC.md 6.15). Never write
-`passwordHistory` any other way. A delete marker carries none. And
-**photos**: file entries made from the camera or the photo library, see
-"Files".
-
-Added to v3 (compatible: no new messages): typed items (payment cards, IDs,
-Wi-Fi networks, secure notes, SSH keys), carried as an optional `item` field
-of the entry. See "Items".
-
-Added to v3: the emergency key, a fourth key share kept offline. See "The
-emergency key". Its messages run inside `unlock` and `reshare` sessions; a
-device that does not know them cannot take part in an export, and a new
-device that does not know `"emergency"` in `roster` cannot be added from
-an emergency key.
-
-**The Mac** in this document is the role, not the brand: a Windows or Linux
-computer running the desktop app (`desktop/`, docs/SPEC.md 8.6) takes it on
-the wire exactly as the Mac does: device id `1`, setup host, always the host
-of an unlock. "Mac accounts" are the accounts on that computer, and the
-shared folder is `C:\Users\Public\Vulti` on Windows and
+**Kinds of device.** Any device can take any role below: host or guest of
+setup, of an unlock and of Add device. What differs by app is in
+docs/APP-UI.md "Where each feature exists" (for example, only the
+computers host a rename, and Windows and Linux do not host an emergency-key
+export). A Windows or Linux computer running the desktop app takes the
+Mac's place wherever this document names the Mac for something that is
+not Apple-specific: "Mac accounts" are the other accounts on that
+computer, and the shared folder is `C:\Users\Public\Vulti` on Windows and
 `/var/lib/vulti/shared` on Linux, with the same layout and the same rule
 that a file is trusted only by who owns it.
+
+## Roles and transport
+
+- **Host**: the device showing a QR. It listens on a TCP port and advertises
+  it with Bonjour / DNS-SD as service type `_vulti._tcp` in the local
+  domain, only while a QR is on screen or a link is open, and, as an
+  automatic-sync host, while its vault is unlocked (see "Automatic sync").
+- **Guest**: the device that scans the QR. It browses for `_vulti._tcp` and
+  connects. If several hosts are visible it tries each: a host answers
+  `error` for a session id it does not own.
+- The devices are on the same Wi-Fi network, or reach each other over
+  Tailscale (below).
+- **Setup** can be hosted by any device, which becomes device id `1`. The
+  guests become ids `2` and `3` in the order they scan (two-device vault:
+  only `2`).
+- **Unlock** can be hosted by any device and scanned by any other device:
+  phones with their camera, computers with a built-in or attached camera
+  (or, on Windows and Linux without one, a picture or the clipboard).
+- **Frame**: 4-byte big-endian length, then that many bytes of UTF-8 JSON
+  (one object). Maximum 1 MiB. Binary values are standard padded base64
+  strings. Unknown `t` values are ignored.
+- A QR code contains `qrWithVault(SessionInitiator.qr(), name)`. The scanner
+  calls `splitQr` to get the offer and the vault name. The session id and
+  everything else in this document use the offer part only.
+- **After a scan**, before connecting, the guest asks for biometrics / device
+  passcode once ("Unlock <vault>?" or "Add vault <vault>?"), derives the
+  slot for the name in the QR under that approval, and reads its vault from
+  it, or failing that its decoy vault. For `unlock` a device with neither
+  says "No vault on this device"; for `pair` the device must have neither
+  ("Already set up").
+
+### Over Tailscale
+
+Bonjour does not cross a tailnet, so devices that know each other learn
+where to look instead. Nothing here is needed on one Wi-Fi, and an app
+without it works as before.
+
+- **Addresses.** A device's Tailscale addresses are those on a tunnel
+  interface (`utun*`, `tun*`) in 100.64.0.0/10 or fd7a:115c:a1e0::/48, at
+  most 4. Only addresses in those ranges are sent, kept or tried.
+- **Sent during an unlock.** `unlock_request` (host) and the guest's
+  `partial` carry `"addrs":["100.x.y.z", ...]` when the device has any.
+  Each device keeps the other's in the vault's slot (`"addrs":{"<id>":[...]}`
+  beside `names`), replaced by a newer non-empty list, kept when the peer
+  sends none, and dropped with the device's name when Add device replaces
+  it.
+- **Fixed port.** An app's host listens on TCP **47823** when it is free
+  (one host per app at a time), else on any port as before. Bonjour still
+  advertises whichever it got.
+- **Guest.** After a scan, the guest knows which of the vault's devices
+  showed the code (the offer's identity key). It browses Bonjour as usual;
+  if nothing answers within about 2 seconds (1.5 s on Apple, 2.5 s in the
+  Kotlin engine), it also tries that device's
+  known addresses on port 47823, after any Bonjour hosts. The session is
+  the same pinned, encrypted one either way.
+- Setup and Add device stay on the local network: a new device knows no
+  addresses yet.
+
+## Opening a session (every connection)
+
+Plain frames:
+
+| Dir | Frame |
+|---|---|
+| G→H | `{"t":"hello","sid":"<lowercase hex of OfferInfo.sessionId>","response":"<b64 SessionResponder.response()>"}` |
+| H→G | `{"t":"finish","finish":"<b64 finishMessage>"}` or `{"t":"error","reason":"..."}` then close |
+
+`allowedPeers` is `null` only where a side has no roster to pin yet: a
+`pair` session, the new device's `reshare` session ("Adding a device"),
+and a first `share` ("Sharing"). For `unlock` both sides pass the pinned
+identity keys of the other devices from their stored roster.
+
+After `finish`, every frame in both directions is
+
+```json
+{"t":"s","c":"<b64 SecureSession.seal(utf8 of inner JSON)>"}
+```
+
+Inner messages are listed below. Each side sends strictly in order. An
+`error` may be sent plain before the session is open and sealed after; a
+receiver accepts both.
+
+## Setup (`pair` sessions, any device hosts)
+
+Any device can host setup: a Mac, a Windows or Linux computer, an iPhone
+or an Android phone. The host (H) is id 1 whatever it is; the guests (G)
+are the other devices. There is nothing for the user to confirm: a new
+vault is assumed to be set up in private. The host's user typed a name
+that opens no vault on the host and chose **Two devices** (see "Setup with
+two devices") or **Three devices**. The host shows QR 1; the first guest
+scans and opens a session. Then:
+
+1. G→H `{"t":"confirmed","name":"<device name>"}`, sent immediately.
+2. H→G `{"t":"assigned","device_id":2,"setup_id":"<b64 16 random bytes>","names":{"1":"<host name>","2":"..."}}`.
+   The connection stays open.
+3. The host shows QR 2; the second guest repeats steps 1–2 and gets id `3`
+   and the same `setup_id`.
+4. H→both `{"t":"roster","devices":{"1":"<b64 x963>","2":"...","3":"..."},"names":{"1":"...","2":"...","3":"..."}}`.
+
+`name` and `names` are optional (a receiver shows "Other device" for any id
+it has no name for). They are only for the join picture (APP-UI.md
+"Joining") and the vault's `names`: `names` holds the devices that have
+joined so far, by id; a receiver keeps ids 1 to 3 only, trims each name
+and drops empty ones, at most 64 characters. Each device keeps the names
+the others actually sent in its vault state.
+
+**Peer link (2↔3), relayed by the host.** Relay envelope, inside the
+host's session with each guest: G→H `{"t":"relay","to":N,"m":{...}}`;
+H→G `{"t":"relay","from":N,"m":{...}}`. The host forwards `m` without
+interpreting it.
+
+5. Device 2 creates `SessionInitiator(.pair)` and relays
+   `{"t":"peer_offer","qr":"VULTI1:..."}` to 3.
+6. Device 3 creates `SessionResponder(qr, allowedPeers: [roster[2]])` and
+   relays `{"t":"peer_response","response":"<b64>"}` to 2.
+7. Device 2 calls `finish(response, allowedPeers: [roster[3]])` and relays
+   `{"t":"peer_finish","finish":"<b64>"}`. Device 3 completes. From here,
+   peer payloads are relayed as
+   `{"t":"peer","c":"<b64 peerSession.seal(utf8 inner JSON)>"}`.
+
+**Key generation.** Every device creates `SetupSession(deviceId, setup_id)`.
+
+8. Each guest → host `{"t":"dealing","dealing":"<b64>"}`. When the host has
+   both, H→both
+   `{"t":"dealings","dealings":{"1":"<b64>","2":"...","3":"..."}}`.
+   Pass dealings to `finalize` sorted by device id.
+9. After receiving `dealings`, private shares
+   `{"t":"share","from":A,"share":"<b64 shareFor(B)>"}`: host ↔ each guest
+   inside the host's session; 2 ↔ 3 as a `peer` payload. Each device
+   computes its own `shareFor(self)` locally. Receivers accept shares in
+   any order.
+10. Each device calls `finalize` and keeps its `KeyShare`. G→H
+    `{"t":"ready","vault_key":"<b64 vaultPublicKey()>"}`. The host checks
+    both equal its own; otherwise it sends `error`.
+11. The host calls `createVaultUnlocked(share)`, then `createDecoy(share)`
+    on the unlocked result, and adds `decoyEntry` (no ids) to the new
+    vault's log. H→both
+    `{"t":"vault","vault":"<b64 Vault.toBytes()>","decoy":"<b64 decoy Vault.toBytes()>"}`.
+12. H→both `{"t":"done"}`; every device saves its state (the vault into the
+    slot for its name, the decoy vault with an empty log into the decoy
+    slot) when it has sent or received `done`; connections close. The host
+    goes straight to its vault list, unlocked. The guests show their
+    locked home screen.
+
+Any failure: send `{"t":"error","reason":"..."}`, close, and discard all
+setup state on that device.
+
+### Setup with two devices
+
+SPEC 6.21. The host's user chose **Two devices** (the default) on the name
+screen. Any two devices: two phones, a phone and a computer, two
+computers. The members are 1 (the host), 2 (the other device) and 4 (the
+emergency key, whose session the host runs in memory). Differences from the steps
+above:
+
+- Steps 1–2 once: H→G `assigned` also carries `"devices":2` (absent: 3).
+  The guest then makes `SetupSession.twoDevices(2, setup_id)` (instead of
+  `SetupSession(2, setup_id)`). There is no step 3 (no second guest).
+- Step 4: `roster` has `devices` 1 and 2 only and `"members":[1,2,4]`. The
+  guest checks that `members` is `[1,2,4]` when it was told `devices: 2`.
+- Steps 5–7 (the peer link) are skipped.
+- The host makes `SetupSession.twoDevices(1, setup_id)` and
+  `SetupSession.twoDevices(4, setup_id)`.
+- Step 8: `dealings` has keys 1, 2 and 4.
+- Step 9: H→G `{"t":"share","from":1,...}` and `{"t":"share","from":4,...}`
+  (the key's share for 2). G→H `{"t":"share","from":2,...}` (for 1) and
+  `{"t":"share","from":2,"to":4,...}` (for the key). A `share` with no `to`
+  is for the receiver, as before.
+- Step 10: the host finalizes both its sessions (for 1 and for 4) and
+  checks the guest's `vault_key` against both.
+- Steps 11–12 as above: the vault, the decoy, `done`, every device saves.
+  The host saves the flag "key not checked" (epoch 0) with its vault
+  state, keeps the key's `KeyShare` in memory, and goes on to the key
+  screens (APP-UI.md "Adding a vault") while unlocked. The key share is
+  dropped when the vault locks or the key screens end; it is never saved.
+- **The check.** The user reads the saved key back (Choose image or a drop
+  of the picture or of the QR's image; Scan for a printed QR; a QR also
+  asks for its passphrase): `EmergencyKey.fromPicture` / `open(text,
+  passphrase)`, then `shareFor(host's share)`. Success clears the flag.
+  `StaleShare`: "That isn't this vault's key". Wrong passphrase: "Wrong
+  passphrase". A picture with no key: "This picture doesn't open a vault".
+- **In the decoy vault** (an export from the decoy of a two-device vault)
+  the key shown holds a share of nothing, so `shareFor` cannot pass. The
+  check passes instead for a key that reads back with the epoch of the key
+  shown, and saves nothing; the screens are the same. The decoy keeps no
+  flag, so it never shows the not-saved line.
+- An older device that does not know `devices` answers as for three
+  devices and fails at `roster`; the host shows "Update Vulti on the other device"
+  (or its failure line).
+- **Rename** in a two-device vault asks for one scan, as export does.
+
+## Unlock and link (`unlock` session)
+
+The host's user chose Unlock, typed the vault's name and passed biometrics /
+device passcode (every host, the Mac too: finding the vault needs the device
+key). The device unlocks the vault found for that name: the real one, or
+the decoy for any other name (see "The decoy vault"). The guest scans, approves (see "After a scan") and opens a session
+with the pinned peers of that vault. Then:
+
+1. H→G `{"t":"unlock_request","challenge":"<b64 Vault.unlockChallenge()>","name":"<host device name>","addrs":[...]}`
+   (`addrs` and the guest's in step 3 are optional; see "Over Tailscale").
+2. The guest MUST check that `challenge` equals the `unlockChallenge()` of
+   the vault it opened for the QR's name. It has already been approved by
+   its user for this scan and does not ask again; it shows "Unlocking with
+   <name>".
+3. G→H `{"t":"partial","partial":"<b64 KeyShare.partialUnlock(challenge)>","name":"<guest device name>","addrs":[...]}`
+   or `{"t":"denied"}` (then both close; a host must still accept it).
+4. H→G `{"t":"partial","partial":"<b64 host's own partialUnlock(challenge)>"}`.
+5. Each side calls `Vault.unlock(publicShares, [own partial, peer's partial])`.
+   **Both devices are now unlocked.**
+6. Initial sync, both directions at once: each sends
+   `{"t":"summary","summary":"<b64 VaultLog.summary()>"}` and answers the
+   other's with `{"t":"delta","delta":"<b64 VaultLog.deltaFor(summary)>"}`.
+   On receiving a delta: `VaultLog.apply`, then `UnlockedVault.reconcile`,
+   save the log, refresh the list, rebuild the quick store.
+
+**The link stays open.** While it is open the two devices show each other
+as linked and keep their lists identical:
+
+- After any change to its own log (save, edit, delete, resolve, or a
+  reconcile that changed the log), a device sends `{"t":"changed"}`. Only
+  send it when `VaultLog.summary()` differs from the summary before the
+  operation, so two devices cannot ping-pong.
+- On receiving `changed`, send a fresh `summary`. The other side answers
+  with a `delta`, which is applied and reconciled as in step 6 (which may
+  in turn cause a `changed`).
+- Every 20 s of silence each side sends `{"t":"ping"}`. A side that has
+  received nothing for 50 s treats the link as lost.
+- When a device locks (button, idle timeout, app closed or backgrounded on
+  a phone), it sends `{"t":"bye"}` and closes. The other device stays
+  unlocked until its own lock, and shows that it is no longer linked.
+
+**Blobs over the link.** These are ordinary inner messages of the link.
+
+- After a reconcile that leaves blobs missing, a device sends
+  `{"t":"blob_want","ids":["<blob id>",...]}` with the missing ids it has
+  not yet asked this link for (at most 64 ids per message; send several
+  messages for more). It asks for each id at most once per link.
+- The other side answers each id, in the order asked. For a blob it holds:
+  the blob cut into pieces of at most 262144 bytes, each sent as
+  `{"t":"blob","id":"<blob id>","seq":<0,1,2,...>,"last":<bool>,"data":"<b64 piece>"}`;
+  an empty blob cannot exist, so there is always at least one piece. For a
+  blob it does not hold, or an id that fails `isFileBlobId`:
+  `{"t":"blob_none","id":"<blob id>"}`.
+- The pieces of one blob are sent in `seq` order and the pieces of two
+  blobs are never mixed, but other messages (`ping`, `changed`, `summary`,
+  `delta`, `blob_want`, `bye`) may come between pieces. A device that is
+  sending blobs MUST go on reading and answering: send one piece, then
+  handle whatever has arrived, then the next piece. Sending counts as
+  traffic for the 20 s ping rule.
+- The receiver keeps a blob only if it asked for that id on this link, the
+  pieces arrived with `seq` 0, 1, 2, ... without a gap, the total is at
+  most `maxBlobSize()`, and `fileBlobId(all pieces) == id`. Anything else
+  is dropped without ending the link: a `blob` for an id not asked for, a
+  gap, an oversize or a wrong hash (and the rest of that blob's pieces).
+  After storing a blob the device refreshes its list.
+- Both devices may be asking and sending at the same time.
+- When the link ends, partly received blobs are thrown away. They are
+  asked for again on the next link.
+
+A device that was not part of this unlock receives the changes
+the next time it takes part in an unlock, and the blobs it is missing from
+whichever device it links with, if that device holds them.
 
 ## Vaults on a device
 
@@ -142,77 +389,18 @@ answer once a device has a vault.
   writes new fillers), the main vault's files and the blob store: the device
   is left with no vault either way.
 
-## Activity
-
-What happened with the vault, on each device, for Settings, Activity
-(`docs/APP-UI.md`). The core does the sealing, padding and merging
-(`docs/SPEC.md` 6.19); the apps record events and call it at fixed points.
-
-- **The box.** Beside the main vault's files the device keeps one more file,
-  `activity.bin`: `ActivityBox.toBytes()`, always `activityBoxSize()` bytes.
-  Write a new `ActivityBox()` when a vault becomes the main vault, so the
-  file is there from the start. Remove it with the main vault's other files
-  (no main vault, Delete vault, wipe). Level it with the slots and the quick
-  store at every unlock (`level`).
-- **Recording while locked** (no key, no approval):
-  `box.record(mainVault, kind, site, name, found, now)`, then save the box.
-  The kinds and when to record them:
-  - After a lookup that ran: `get` (Get on the home screen) or `fill`
-    (AutoFill, a browser's Get), with the site looked up and `found` = what
-    it returned. A lookup that found nothing is recorded as `get_none`, with
-    no site.
-  - A lookup refused by the rate limit: `get_refused`, at most once per 10
-    minutes. The rate limit's saved state remembers when one was last
-    recorded.
-  - A locked Add or Edit: `add` or `edit`, with its site.
-  - Add device, on the devices that hold the vault, once the new share is
-    saved: `device_added`.
-  Recording must never fail or delay what it records, and records nothing
-  for a member (its main vault is a published vault, whose owner never reads
-  this device's box).
-- **While unlocked**, events go into the vault's own activity record:
-  `unlocked.addActivity(vault, log, deviceId, events, now)`, then reconcile
-  and save as after any change. It returns false when nothing new was added.
-  Events are made with `activityEvent(kind, site, name, count, at)`:
-  - `unlock` with the other device's name, at every unlock (real or decoy).
-  - `decoy` with the number of logins the decoy shows, after Show in decoy
-    changed.
-  - `shared` and `unshared` with the member's name.
-  - `saves_taken` with the member's name and how many saves were taken in.
-  Write them at the first reconcile, not before: the vault's activity is in
-  the log the peer sends first.
-- **Reading the box.** At every reconcile, if the box's bytes differ from
-  what this session last read, open it with
-  `unlocked.openActivityBox(box, deviceId)` and add what it returns, as
-  above. Do this off the link's thread: it is one key operation per cell.
-  The real and the decoy vault both do this, and neither changes the box.
-- **Keeping the decoy up to date**, a fourth step after `mirror` (in the
-  real vault only), whenever the decoy's vault, the vault's activity ids or
-  the logins it shows have changed since this session last ran it:
-  1. `unlocked.keepDecoyActivity(vault, log, decoyVault, decoyLog, deviceId,
-     wanted, now)`, with `wanted` as for `mirror`. If `decoyChanged`, save
-     the decoy slot. If `realChanged`, reconcile and save the real vault:
-     what happened inside the decoy has come in.
-  2. If the vault is the main vault: `unlocked.setActivityDecoy(box,
-     decoyVault, wanted)`; save the box only if it returns true. Do this off
-     the link's thread too: when the decoy changed it seals every cell again.
-     A device that keeps no box (the desktop app) skips it and records nothing.
-- **Showing it.** `VaultContents.activity` is the list, newest first, at
-  most `activityMaxShown()`. `activityLine(event)` is the row's text; the
-  device is `event.device`, shown by its name from the devices list. Events
-  never appear among `entries`, and `mirror` leaves the activity records
-  alone.
-
 ## Renaming the vault
 
-The name is how each device finds the vault, so all three devices change it
-together, in one sitting, like setup. The Mac hosts, with the vault unlocked
-there (Settings, Rename vault); both phones scan, one after the other. Each
-connection is an ordinary `unlock` session: the QR carries the name the Mac
-unlocked with, the phone asks for its approval once after the scan and
+The name is how each device finds the vault, so every device of the vault
+changes it together, in one sitting, like setup. A computer (Mac, Windows,
+Linux) hosts, with the vault unlocked there (Settings, Rename vault); the
+other devices scan, one after the other: two in a three-device vault, one
+in a two-device vault. Below, "phone" means such a guest, whatever it is.
+Each connection is an ordinary `unlock` session: the QR carries the name the
+host unlocked with, the guest asks for its approval once after the scan and
 finds its vault for that name (see "After a scan"), and peers are pinned.
 
-Per phone, after the session opens:
+Per guest, after the session opens:
 
 1. H→G `{"t":"rename_request","challenge":"<b64 Vault.unlockChallenge()>","name":"<new name, normalised>","host":"<host device name>"}`.
    This comes where `unlock_request` would; a guest accepts either as the
@@ -220,30 +408,30 @@ Per phone, after the session opens:
 2. The guest MUST check that `challenge` equals the `unlockChallenge()` of
    the vault it found, derives the slot for the new name (under the scan's
    approval), shows "Renaming vault" with the new name, and answers
-   G→H `{"t":"rename_ready"}`. The connection stays open. The second phone
+   G→H `{"t":"rename_ready"}`. The connection stays open. A second guest
    must be a different device from the first.
 
-When both phones are ready:
+When every guest is ready:
 
-3. H→both `{"t":"rename_commit"}`. Each phone writes its vault into the new
+3. H→each `{"t":"rename_commit"}`. Each guest writes its vault into the new
    name's slot (the old slot stays for now) and answers `{"t":"renamed"}`.
-4. The Mac writes its own vault into the new slot, then H→both
+4. The host writes its own vault into the new slot, then H→each
    `{"t":"rename_done"}`. Every device, on sending or receiving it, removes
    the old slot (no filler: the new slot took its place, so the number of
-   slots is unchanged). Connections close. The
-   Mac locks; every device shows "Renamed" and the new name once.
+   slots is unchanged). Connections close. The host locks; every device
+   shows "Renamed" and the new name once.
 
 Rules:
 
 - Nothing is written before `rename_commit`. Cancel, an `error` or a lost
   connection before it leaves every device as it was.
-- A phone that wrote the new slot but never gets `rename_done` keeps both
+- A guest that wrote the new slot but never gets `rename_done` keeps both
   slots, so both names open the vault there; it must not delete either.
 - A new name whose slot is the vault's current slot changes nothing on that
   device; the messages are the same.
 - **In the decoy vault** the same screens and messages run and no device
   writes or removes anything (every name already opens the decoy). The
-  phones are in their decoy too, because they found it for the QR's name.
+  guests are in their decoy too, because they found it for the QR's name.
 - Only the real vault's slot moves. The decoy slot, the main vault's files
   and the blobs are not named and stay.
 
@@ -257,7 +445,7 @@ device takes the lost device's id `l`, the third of 1, 2 and 3 (`l = 6 - h -
 s`). The host and the survivor reshare their key shares (SPEC 6.8) to ids 1,
 2 and 3, so the lost device's share no longer combines with anything. `P`,
 the entry key and every record stay as they are. Any device can be any of
-the three: the Mac scans with its camera.
+the three; a computer scans with its camera.
 
 The survivor's connection is an ordinary `unlock` session, as for a rename:
 
@@ -300,10 +488,6 @@ vault (as for setup):
     that the device was added. The new device gets the entries at its first
     unlock.
 
-With the Mac as host (`h = 1`) and a lost phone, every message is the same
-as before this section allowed other hosts, so an older phone still takes
-part.
-
 Rules:
 
 - The order of saving keeps the vault usable: until the host saves, nothing
@@ -315,8 +499,8 @@ Rules:
 - **In the decoy vault** the host runs steps 1-7 the same, then fails with
   "Could not add the device", and nothing is saved on any device. A survivor
   in its decoy vault never saves.
-- A replacement Mac can have any id, and a phone can be id 1: nothing but
-  setup ties an id to a kind of device.
+- Ids are not tied to a kind of device: the setup host is id 1, whatever
+  it is, and a replacement takes the lost device's id.
 - The lost device keeps its quick store and device key; they cannot be
   revoked from here (SPEC 10.3).
 - Add device reshares to ids 1, 2 and 3 only, so it also revokes the
@@ -329,8 +513,10 @@ Rules:
 
 A fourth key share, id `4`, kept offline either as a QR code under a
 passphrase the user picks, or as a picture with no passphrase (SPEC 6.18,
-"The picture"). With it, any one of the three devices opens the vault and
-can then add new devices; on its own it opens nothing.
+"The picture"). With it, any one device of the vault opens the vault and
+can then add new devices; on its own it opens nothing. Windows and Linux
+take part in an export as a guest only: they do not host one or open a
+vault with the key.
 
 ### Exporting (all your devices)
 
@@ -615,9 +801,9 @@ files look the same as a real vault's.
 
 ## Sharing
 
-The vault's **owner** (the person with the three devices) marks logins as
-shared and names **members**: other people's phones, or other accounts on
-the owner's Mac. A member's device gets the shared logins, builds its own
+The vault's **owner** (the person whose devices hold the vault) marks
+logins as shared and names **members**: other people's phones, or other
+accounts on the owner's computer. A member's device gets the shared logins, builds its own
 quick store from them under its own device key, and can then Get them (and
 Fill), propose changes to them and Add new ones. A member never has a key
 share: it cannot unlock, list or delete, and it never sees a login that is
@@ -659,7 +845,7 @@ create it (`createdAt = now`) on the first change.
 ### The package
 
 What a member receives is `sealSharePackage(member.key, SharePackage(vault:
-Vault.toBytes(), roster: <the vault's three identity keys>, from: <owner's
+Vault.toBytes(), roster: <the identity keys of the vault's roster>, from: <owner's
 device or account name>, member: member.id, seq: <now, Unix seconds; above the `seq` its `share_hello` gave (at most an hour ahead), so a package made in the same second still counts>,
 logins: sharedLogins(...)))`. A login's password history is never in it
 (`sharedLogins` clears it; the package carries the current password only).
@@ -675,8 +861,7 @@ A member device, on a package it accepts:
    It refuses a package whose `vault` is its own main vault ("This is your
    own vault").
 2. Keeps what it is given in its own place, beside any vault of the
-   device's own (iPhone and Mac: a `member` folder next to the main vault's
-   files; Android: `member/`): `package.vault` (the public `Vault` bytes
+   device's own (a `member` folder next to the main vault's files): `package.vault` (the public `Vault` bytes
    that Add seals with), a **shared quick store** rebuilt from
    `package.logins` with `QuickStore.rebuild` under the same approval, and
    the sealed package itself (the unlocked vault opens it to list the
@@ -873,7 +1058,7 @@ and "Share with <name>?".
      only), written whenever it saves the main vault; a device without it
      does not take part until its next unlock writes it.
    - A guest that is a member: `P` = its membership's `roster`.
-   - The host: `P` = the other two devices of the unlocked vault's roster,
+   - The host: `P` = the other devices of the unlocked vault's roster,
      plus the `identity` of every `"phone"` member of its `SharedState`.
    A handshake that fails closes the connection with nothing shown. (A
    real-vault member reaching a host in its decoy ends here, since the
@@ -979,258 +1164,63 @@ hasn't"). Nothing in it names the vault, a site or a login.
 - A member's inbox does not remind; nor does the decoy, which has none.
 - This is the only notification Vulti sends.
 
-## Roles and transport
+## Activity
 
-- **Host**: the device showing a QR. It listens on a TCP port and advertises
-  it with Bonjour / DNS-SD as service type `_vulti._tcp` in the local
-  domain, only while a QR is on screen or a link is open, and, as an
-  automatic-sync host, while its vault is unlocked (see "Automatic sync").
-- **Guest**: the device that scans the QR. It browses for `_vulti._tcp` and
-  connects. If several hosts are visible it tries each: a host answers
-  `error` for a session id it does not own.
-- The devices are on the same Wi-Fi network, or reach each other over
-  Tailscale (below).
-- **Setup** is always hosted by the Mac, which is device id `1`. The two
-  phones become ids `2` and `3` in the order they scan.
-- **Unlock** can be hosted by any device and scanned by any other device:
-  phones with their camera, the Mac with its built-in or attached camera.
-- **Frame**: 4-byte big-endian length, then that many bytes of UTF-8 JSON
-  (one object). Maximum 1 MiB. Binary values are standard padded base64
-  strings. Unknown `t` values are ignored.
-- A QR code contains `qrWithVault(SessionInitiator.qr(), name)`. The scanner
-  calls `splitQr` to get the offer and the vault name. The session id and
-  everything else in this document use the offer part only.
-- **After a scan**, before connecting, the guest asks for biometrics / device
-  passcode once ("Unlock <vault>?" or "Add vault <vault>?"), derives the
-  slot for the name in the QR under that approval, and reads its vault from
-  it, or failing that its decoy vault. For `unlock` a device with neither
-  says "No vault on this phone"; for `pair` the device must have neither
-  ("Already set up").
+What happened with the vault, on each device, for Settings, Activity
+(`docs/APP-UI.md`). The core does the sealing, padding and merging
+(`docs/SPEC.md` 6.19); the apps record events and call it at fixed points.
 
-### Over Tailscale
-
-Bonjour does not cross a tailnet, so devices that know each other learn
-where to look instead. Nothing here is needed on one Wi-Fi, and an app
-without it works as before.
-
-- **Addresses.** A device's Tailscale addresses are those on a tunnel
-  interface (`utun*`, `tun*`) in 100.64.0.0/10 or fd7a:115c:a1e0::/48, at
-  most 4. Only addresses in those ranges are sent, kept or tried.
-- **Sent during an unlock.** `unlock_request` (host) and the guest's
-  `partial` carry `"addrs":["100.x.y.z", ...]` when the device has any.
-  Each device keeps the other's in the vault's slot (`"addrs":{"<id>":[...]}`
-  beside `names`), replaced by a newer non-empty list, kept when the peer
-  sends none, and dropped with the device's name when Add device replaces
-  it.
-- **Fixed port.** An app's host listens on TCP **47823** when it is free
-  (one host per app at a time), else on any port as before. Bonjour still
-  advertises whichever it got.
-- **Guest.** After a scan, the guest knows which of the vault's devices
-  showed the code (the offer's identity key). It browses Bonjour as usual;
-  if nothing answers within about 2 seconds, it also tries that device's
-  known addresses on port 47823, after any Bonjour hosts. The session is
-  the same pinned, encrypted one either way.
-- Setup and Add device stay on the local network: a new device knows no
-  addresses yet.
-
-## Opening a session (every connection)
-
-Plain frames:
-
-| Dir | Frame |
-|---|---|
-| G→H | `{"t":"hello","sid":"<lowercase hex of OfferInfo.sessionId>","response":"<b64 SessionResponder.response()>"}` |
-| H→G | `{"t":"finish","finish":"<b64 finishMessage>"}` or `{"t":"error","reason":"..."}` then close |
-
-`allowedPeers` is `null` only for a `pair` session on devices that have no
-roster yet. For `unlock` both sides pass the pinned identity keys of the
-other two devices from their stored roster.
-
-After `finish`, every frame in both directions is
-
-```json
-{"t":"s","c":"<b64 SecureSession.seal(utf8 of inner JSON)>"}
-```
-
-Inner messages are listed below. Each side sends strictly in order. An
-`error` may be sent plain before the session is open and sealed after; a
-receiver accepts both.
-
-## Setup (`pair` sessions, any device hosts)
-
-Any device can host setup: a Mac, a Windows or Linux computer, an iPhone
-or an Android phone. The host is id 1 whatever it is; below, "the Mac"
-means the host and "phone" any guest. There is nothing for the user to
-confirm: a new vault is assumed to be set up in private. The host's user chose Add vault and a name (which must not be
-a vault already on the Mac). The Mac shows QR 1; the first phone scans and opens a
-session. Then:
-
-1. G→H `{"t":"confirmed","name":"<device name>"}`, sent immediately.
-2. H→G `{"t":"assigned","device_id":2,"setup_id":"<b64 16 random bytes>","names":{"1":"<Mac name>","2":"..."}}`.
-   The connection stays open.
-3. The Mac shows QR 2; the second phone repeats steps 1–2 and gets id `3`
-   and the same `setup_id`.
-4. H→both `{"t":"roster","devices":{"1":"<b64 x963>","2":"...","3":"..."},"names":{"1":"...","2":"...","3":"..."}}`.
-
-`name` and `names` are optional (an older app sends none, and the receiver
-uses "device" for any id it has no name for). They are only for the join
-picture (APP-UI.md "Joining") and the vault's `names`: `names` holds the
-devices that have joined so far, by id; a receiver keeps ids 1 to 3 only,
-trims each name and drops empty ones, at most 64 characters. Each device
-keeps the names the others actually sent in its vault state.
-
-**Peer link (2↔3), relayed by the Mac.** Relay envelope, inside the Mac
-session: phone → Mac `{"t":"relay","to":N,"m":{...}}`; Mac → phone
-`{"t":"relay","from":N,"m":{...}}`. The Mac forwards `m` without
-interpreting it.
-
-5. Device 2 creates `SessionInitiator(.pair)` and relays
-   `{"t":"peer_offer","qr":"VULTI1:..."}` to 3.
-6. Device 3 creates `SessionResponder(qr, allowedPeers: [roster[2]])` and
-   relays `{"t":"peer_response","response":"<b64>"}` to 2.
-7. Device 2 calls `finish(response, allowedPeers: [roster[3]])` and relays
-   `{"t":"peer_finish","finish":"<b64>"}`. Device 3 completes. From here,
-   peer payloads are relayed as
-   `{"t":"peer","c":"<b64 peerSession.seal(utf8 inner JSON)>"}`.
-
-**Key generation.** Every device creates `SetupSession(deviceId, setup_id)`.
-
-8. Each phone → Mac `{"t":"dealing","dealing":"<b64>"}`. When the Mac has
-   both, H→both
-   `{"t":"dealings","dealings":{"1":"<b64>","2":"...","3":"..."}}`.
-   Pass dealings to `finalize` sorted by device id.
-9. After receiving `dealings`, private shares
-   `{"t":"share","from":A,"share":"<b64 shareFor(B)>"}`: Mac ↔ each phone
-   inside the Mac session; 2 ↔ 3 as a `peer` payload. Each device computes
-   its own `shareFor(self)` locally. Receivers accept shares in any order.
-10. Each device calls `finalize` and keeps its `KeyShare`. Phone → Mac
-    `{"t":"ready","vault_key":"<b64 vaultPublicKey()>"}`. The Mac checks
-    both equal its own; otherwise it sends `error`.
-11. The Mac calls `createVaultUnlocked(share)`, then `createDecoy(share)`
-    on the unlocked result, and adds `decoyEntry` (no ids) to the new
-    vault's log. H→both
-    `{"t":"vault","vault":"<b64 Vault.toBytes()>","decoy":"<b64 decoy Vault.toBytes()>"}`.
-12. H→both `{"t":"done"}`; every device saves its state (the vault into the
-    slot for its name, the decoy vault with an empty log into the decoy
-    slot) when it has sent or received `done`; connections close. The Mac goes straight to its
-    vault list, unlocked. The phones show their locked home screen.
-
-Any failure: send `{"t":"error","reason":"..."}`, close, and discard all
-setup state on that device.
-
-### Setup with two devices
-
-SPEC 6.21. The host's user chose **Two devices** (the default) on the name
-screen. Any two devices: two phones, a phone and a computer, two
-computers. The members are 1 (the host), 2 (the other device) and 4 (the emergency
-key, whose session the host runs in memory). Differences from the steps
-above:
-
-- Steps 1–2 once: H→G `assigned` also carries `"devices":2` (absent: 3).
-  The guest then makes `SetupSession.twoDevices(2, setup_id)` (instead of
-  `SetupSession(2, setup_id)`). There is no step 3 (no second phone).
-- Step 4: `roster` has `devices` 1 and 2 only and `"members":[1,2,4]`. The
-  guest checks that `members` is `[1,2,4]` when it was told `devices: 2`.
-- Steps 5–7 (the peer link) are skipped.
-- The host makes `SetupSession.twoDevices(1, setup_id)` and
-  `SetupSession.twoDevices(4, setup_id)`.
-- Step 8: `dealings` has keys 1, 2 and 4.
-- Step 9: H→G `{"t":"share","from":1,...}` and `{"t":"share","from":4,...}`
-  (the key's share for 2). G→H `{"t":"share","from":2,...}` (for 1) and
-  `{"t":"share","from":2,"to":4,...}` (for the key). A `share` with no `to`
-  is for the receiver, as before.
-- Step 10: the host finalizes both its sessions (for 1 and for 4) and
-  checks the phone's `vault_key` against both.
-- Steps 11–12 as above: the vault, the decoy, `done`, every device saves.
-  The host saves the flag "key not checked" (epoch 0) with its vault
-  state, keeps the key's `KeyShare` in memory, and goes on to the key
-  screens (APP-UI.md "Adding a vault") while unlocked. The key share is
-  dropped when the vault locks or the key screens end; it is never saved.
-- **The check.** The user reads the saved key back (Choose image or a drop
-  of the picture or of the QR's image; Scan for a printed QR; a QR also
-  asks for its passphrase): `EmergencyKey.fromPicture` / `open(text,
-  passphrase)`, then `shareFor(host's share)`. Success clears the flag.
-  `StaleShare`: "That isn't this vault's key". Wrong passphrase: "Wrong
-  passphrase". A picture with no key: "This picture doesn't open a vault".
-- **In the decoy vault** (an export from the decoy of a two-device vault)
-  the key shown holds a share of nothing, so `shareFor` cannot pass. The
-  check passes instead for a key that reads back with the epoch of the key
-  shown, and saves nothing; the screens are the same. The decoy keeps no
-  flag, so it never shows the not-saved line.
-- An older device that does not know `devices` answers as for three
-  devices and fails at `roster`; the host shows "Update Vulti on the phone"
-  (or its failure line).
-- **Rename** in a two-device vault asks for one scan, as export does.
-
-## Unlock and link (`unlock` session)
-
-The host's user chose Unlock, typed the vault's name and passed biometrics /
-device passcode (every host, the Mac too: finding the vault needs the device
-key). The device unlocks the vault found for that name: the real one, or
-the decoy for any other name (see "The decoy vault"). The guest scans, approves (see "After a scan") and opens a session
-with the pinned peers of that vault. Then:
-
-1. H→G `{"t":"unlock_request","challenge":"<b64 Vault.unlockChallenge()>","name":"<host device name>","addrs":[...]}`
-   (`addrs` and the guest's in step 3 are optional; see "Over Tailscale").
-2. The guest MUST check that `challenge` equals the `unlockChallenge()` of
-   the vault it opened for the QR's name. It has already been approved by
-   its user for this scan and does not ask again; it shows "Unlocking with
-   <name>".
-3. G→H `{"t":"partial","partial":"<b64 KeyShare.partialUnlock(challenge)>","name":"<guest device name>","addrs":[...]}`
-   or `{"t":"denied"}` (then both close; a host must still accept it).
-4. H→G `{"t":"partial","partial":"<b64 host's own partialUnlock(challenge)>"}`.
-5. Each side calls `Vault.unlock(publicShares, [own partial, peer's partial])`.
-   **Both devices are now unlocked.**
-6. Initial sync, both directions at once: each sends
-   `{"t":"summary","summary":"<b64 VaultLog.summary()>"}` and answers the
-   other's with `{"t":"delta","delta":"<b64 VaultLog.deltaFor(summary)>"}`.
-   On receiving a delta: `VaultLog.apply`, then `UnlockedVault.reconcile`,
-   save the log, refresh the list, rebuild the quick store.
-
-**The link stays open.** While it is open the two devices show each other
-as linked and keep their lists identical:
-
-- After any change to its own log (save, edit, delete, resolve, or a
-  reconcile that changed the log), a device sends `{"t":"changed"}`. Only
-  send it when `VaultLog.summary()` differs from the summary before the
-  operation, so two devices cannot ping-pong.
-- On receiving `changed`, send a fresh `summary`. The other side answers
-  with a `delta`, which is applied and reconciled as in step 6 (which may
-  in turn cause a `changed`).
-- Every 20 s of silence each side sends `{"t":"ping"}`. A side that has
-  received nothing for 50 s treats the link as lost.
-- When a device locks (button, idle timeout, app closed or backgrounded on
-  a phone), it sends `{"t":"bye"}` and closes. The other device stays
-  unlocked until its own lock, and shows that it is no longer linked.
-
-**Blobs over the link.** These are ordinary inner messages of the link.
-
-- After a reconcile that leaves blobs missing, a device sends
-  `{"t":"blob_want","ids":["<blob id>",...]}` with the missing ids it has
-  not yet asked this link for (at most 64 ids per message; send several
-  messages for more). It asks for each id at most once per link.
-- The other side answers each id, in the order asked. For a blob it holds:
-  the blob cut into pieces of at most 262144 bytes, each sent as
-  `{"t":"blob","id":"<blob id>","seq":<0,1,2,...>,"last":<bool>,"data":"<b64 piece>"}`;
-  an empty blob cannot exist, so there is always at least one piece. For a
-  blob it does not hold, or an id that fails `isFileBlobId`:
-  `{"t":"blob_none","id":"<blob id>"}`.
-- The pieces of one blob are sent in `seq` order and the pieces of two
-  blobs are never mixed, but other messages (`ping`, `changed`, `summary`,
-  `delta`, `blob_want`, `bye`) may come between pieces. A device that is
-  sending blobs MUST go on reading and answering: send one piece, then
-  handle whatever has arrived, then the next piece. Sending counts as
-  traffic for the 20 s ping rule.
-- The receiver keeps a blob only if it asked for that id on this link, the
-  pieces arrived with `seq` 0, 1, 2, ... without a gap, the total is at
-  most `maxBlobSize()`, and `fileBlobId(all pieces) == id`. Anything else
-  is dropped without ending the link: a `blob` for an id not asked for, a
-  gap, an oversize or a wrong hash (and the rest of that blob's pieces).
-  After storing a blob the device refreshes its list.
-- Both devices may be asking and sending at the same time.
-- When the link ends, partly received blobs are thrown away. They are
-  asked for again on the next link.
-
-The third device, which was not part of this unlock, receives the changes
-the next time it takes part in an unlock, and the blobs it is missing from
-whichever device it links with, if that device holds them.
+- **The box.** Beside the main vault's files the device keeps one more file,
+  `activity.bin`: `ActivityBox.toBytes()`, always `activityBoxSize()` bytes.
+  Write a new `ActivityBox()` when a vault becomes the main vault, so the
+  file is there from the start. Remove it with the main vault's other files
+  (no main vault, Delete vault, wipe). Level it with the slots and the quick
+  store at every unlock (`level`).
+- **Recording while locked** (no key, no approval):
+  `box.record(mainVault, kind, site, name, found, now)`, then save the box.
+  The kinds and when to record them:
+  - After a lookup that ran: `get` (Get on the home screen) or `fill`
+    (AutoFill, a browser's Get), with the site looked up and `found` = what
+    it returned. A lookup that found nothing is recorded as `get_none`, with
+    no site.
+  - A lookup refused by the rate limit: `get_refused`, at most once per 10
+    minutes. The rate limit's saved state remembers when one was last
+    recorded.
+  - A locked Add or Edit: `add` or `edit`, with its site.
+  - Add device, on the devices that hold the vault, once the new share is
+    saved: `device_added`.
+  Recording must never fail or delay what it records, and records nothing
+  for a member (its main vault is a published vault, whose owner never reads
+  this device's box).
+- **While unlocked**, events go into the vault's own activity record:
+  `unlocked.addActivity(vault, log, deviceId, events, now)`, then reconcile
+  and save as after any change. It returns false when nothing new was added.
+  Events are made with `activityEvent(kind, site, name, count, at)`:
+  - `unlock` with the other device's name, at every unlock (real or decoy).
+  - `decoy` with the number of logins the decoy shows, after Show in decoy
+    changed.
+  - `shared` and `unshared` with the member's name.
+  - `saves_taken` with the member's name and how many saves were taken in.
+  Write them at the first reconcile, not before: the vault's activity is in
+  the log the peer sends first.
+- **Reading the box.** At every reconcile, if the box's bytes differ from
+  what this session last read, open it with
+  `unlocked.openActivityBox(box, deviceId)` and add what it returns, as
+  above. Do this off the link's thread: it is one key operation per cell.
+  The real and the decoy vault both do this, and neither changes the box.
+- **Keeping the decoy up to date**, a fourth step after `mirror` (in the
+  real vault only), whenever the decoy's vault, the vault's activity ids or
+  the logins it shows have changed since this session last ran it:
+  1. `unlocked.keepDecoyActivity(vault, log, decoyVault, decoyLog, deviceId,
+     wanted, now)`, with `wanted` as for `mirror`. If `decoyChanged`, save
+     the decoy slot. If `realChanged`, reconcile and save the real vault:
+     what happened inside the decoy has come in.
+  2. If the vault is the main vault: `unlocked.setActivityDecoy(box,
+     decoyVault, wanted)`; save the box only if it returns true. Do this off
+     the link's thread too: when the decoy changed it seals every cell again.
+     A device that keeps no box (the desktop app) skips it and records nothing.
+- **Showing it.** `VaultContents.activity` is the list, newest first, at
+  most `activityMaxShown()`. `activityLine(event)` is the row's text; the
+  device is `event.device`, shown by its name from the devices list. Events
+  never appear among `entries`, and `mirror` leaves the activity records
+  alone.

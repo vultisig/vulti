@@ -303,7 +303,7 @@ class DemoActivity : ComponentActivity(), Detached {
         fun unlocked(): UiState = UiState(
             screen = Screen.VaultList, entries = fakeEntries(), pending = emptyList(),
             linkedTo = "Sam's MacBook Air", syncedAtMs = System.currentTimeMillis() - 4 * 60_000,
-            hasMain = true, vaultName = "main", deviceId = 2, keyStorage = "StrongBox",
+            hasMain = true, vaultName = "main", keyStorage = "StrongBox",
             decoyIds = setOf("e4", "e12"),
             sharedIds = DEMO_SHARED, members = fakeMembers(), sharedDigest = DEMO_DIGEST,
         )
@@ -317,8 +317,8 @@ class DemoActivity : ComponentActivity(), Detached {
                 "home-novault" -> UiState(Screen.Home())
                 "home-novault-nowifi" -> UiState(Screen.Home(), onWifi = false)
                 "name" -> UiState(Screen.VaultName)
-                "no-vault" -> UiState(Screen.NoVault)
-                "no-vault-nowifi" -> UiState(Screen.NoVault, onWifi = false)
+                "no-vault" -> UiState(Screen.NoVault("demo"))
+                "no-vault-nowifi" -> UiState(Screen.NoVault("demo"), onWifi = false)
                 "scan" -> UiState(Screen.Scan)
                 "scan-nowifi" -> UiState(Screen.Scan, onWifi = false)
                 "finding" -> UiState(Screen.Busy("Finding Mac"))

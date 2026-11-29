@@ -139,14 +139,6 @@ enum EmergencyHost {
     /// devices, the "key not checked" flag) and returns the key: its QR text,
     /// or its picture. In the decoy vault the same messages run, nothing is
     /// saved anywhere, and the key holds a share of nothing.
-    static func run(server: HostServer, identity: IdentityKeyProvider, stored: StoredVault, store: VaultStore,
-                    form: EmergencyForm, name: String,
-                    showQR: (_ step: UInt8, _ qr: String) -> Void,
-                    working: @escaping @Sendable () -> Void = {}) async throws -> EmergencyExport {
-        try await export(server: server, identity: identity, stored: stored, store: store, form: form, name: name,
-                         showQR: showQR, working: working).key
-    }
-
     static func export(server: HostServer, identity: IdentityKeyProvider, stored: StoredVault, store: VaultStore,
                        form: EmergencyForm, name: String,
                        showQR: (_ step: UInt8, _ qr: String) -> Void,
@@ -174,7 +166,7 @@ enum EmergencyHost {
                 offer = nil
                 abort.offer = nil
                 abort.add(ch)
-                guard let id = stored.roster.first(where: { $0.value == ch.session.peerIdentity() })?.key, id != h,
+                guard let id = stored.roster.id(of: ch.session.peerIdentity()), id != h,
                       ids.contains(id) else {
                     ch.fail("unknown device")
                     throw VultiError.UnknownDevice
@@ -252,7 +244,7 @@ enum EmergencyHost {
             return EmergencyMade(key: made, check: two ? EmergencyCheck(share: mine, decoyEpoch: stored.share.epoch() + 1) : nil)
         } catch {
             if let offer { server.withdraw(offer) }
-            let reason = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            let reason = error.reason
             guests.forEach { $0.ch.fail(reason) }
             throw error
         }
@@ -271,7 +263,7 @@ enum EmergencyGuest {
     static func take(_ ch: SecureChannel, stored: StoredVault, host h: UInt8, request: JSON, _ hooks: Hooks) async throws {
         let me = stored.deviceId
         guard h != me else { throw ProtocolError.unexpected("emergency_request from this device") }
-        hooks.making(DeviceNames.clean(request["host"] as? String) ?? stored.names[h] ?? DeviceNames.fallback(h))
+        hooks.making(DeviceNames.clean(request["host"] as? String) ?? stored.names[h] ?? DeviceNames.fallback)
         try ch.send(["t": "emergency_ready"])
 
         // 2. The same sharing as the host's; deal to the others and the key.
@@ -382,7 +374,7 @@ extension AddDeviceHost {
             return lost
         } catch {
             if let offer { server.withdraw(offer) }
-            channel?.fail((error as? LocalizedError)?.errorDescription ?? "\(error)")
+            channel?.fail(error.reason)
             throw error
         }
     }

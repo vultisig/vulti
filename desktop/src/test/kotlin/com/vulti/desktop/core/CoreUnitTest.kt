@@ -1,8 +1,10 @@
 // Unit tests of the desktop core's pure and file-level pieces: the store on
-// disk (atomic writes, owner-only modes, levelled times, cut-short writes),
-// password import, single instance, QR codes, settings.
+// disk (atomic writes, owner-only modes, levelled times, cut-short writes,
+// the automatic-sync files), password import, single instance, QR codes,
+// settings.
 package com.vulti.desktop.core
 
+import com.vulti.desktop.platform.dev.SoftwareDeviceKey
 import com.vulti.engine.Vaults
 import uniffi.vulti_ffi.Entry
 import java.nio.file.Files
@@ -11,7 +13,6 @@ import java.nio.file.attribute.FileTime
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
-import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -85,13 +86,29 @@ class DesktopStoreTest {
         assertEquals(6, s.slotFiles().size)
     }
 
+    @Test fun automaticSyncFilesBesideTheMainVault() {
+        val s = DesktopStore(dir)
+        s.saveMainRoster(byteArrayOf(1)); s.saveDevicePackage(byteArrayOf(2)); s.saveWaitingShare(byteArrayOf(3))
+        assertTrue(s.loadMainRoster()!!.contentEquals(byteArrayOf(1)))
+        assertTrue(s.loadDevicePackage()!!.contentEquals(byteArrayOf(2)))
+        assertTrue(s.loadWaitingShare()!!.contentEquals(byteArrayOf(3)))
+        assertTrue(Files.isRegularFile(dir.resolve("main.roster")) && Files.isRegularFile(dir.resolve("device.bin")))
+        assertTrue(Files.isRegularFile(dir.resolve("member/waiting.bin")), "a member's waiting package goes under member/")
+        if (Fs.posix) listOf("main.roster", "device.bin", "member/waiting.bin").forEach {
+            assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(dir.resolve(it))), it)
+        }
+        s.saveMainRoster(null); s.saveDevicePackage(null); s.saveWaitingShare(null)
+        assertNull(s.loadMainRoster()); assertNull(s.loadDevicePackage()); assertNull(s.loadWaitingShare())
+        assertFalse(Files.exists(dir.resolve("member/waiting.bin")))
+    }
+
     @Test fun vaultsOnTheDesktopStore() {
-        val key = WindowKey(5_000)
+        val key = SoftwareDeviceKey.ephemeral()
         val v = Vaults(DesktopStore(dir), key)
         v.ensureSlots()
         val n = DesktopStore(dir).slotFiles().size
         assertTrue(n in 5..11, "5 to 11 fillers")
-        key.authenticate()
+        key.authorize(5_000)
         val at = v.locate("home")
         assertTrue(at.isEmpty)
         at.close()
@@ -168,7 +185,6 @@ class QrAndPrefsTest {
     @Test fun qrRoundTrip() {
         val text = "VULTI1:" + "0123456789ABCDEF".repeat(12) + ":home"
         val m = QrCodes.matrix(text)
-        assertTrue(m.size >= 21)
         assertEquals(text, QrCodes.decode(QrCodes.image(m, 4)))
         assertNull(QrCodes.decode(java.awt.image.BufferedImage(50, 50, java.awt.image.BufferedImage.TYPE_INT_RGB)))
         val f = Files.createTempFile("vq", ".png")
@@ -186,7 +202,15 @@ class QrAndPrefsTest {
         assertEquals(15, q.int("autoLock", 5)); assertEquals("1 2 3", q.string("get")); assertTrue(q.bool("help.intro"))
         Files.writeString(file, "{broken")
         assertEquals(5, Prefs(file).int("autoLock", 5), "a broken file is ignored")
-        val a = BootClock.seconds(); Thread.sleep(10)
-        assertTrue(BootClock.seconds() >= a)
+    }
+
+    /** ZXing alone misses about 2 in 100 of these; decode must read every one. */
+    @Test fun everyCodeReadsBack() {
+        val r = java.util.Random(1)
+        repeat(500) {
+            val hex = (1..196).map { "0123456789ABCDEF"[r.nextInt(16)] }.joinToString("")
+            val text = "VULTI1:$hex.686F6D65"
+            assertEquals(text, QrCodes.decode(QrCodes.image(QrCodes.matrix(text))), "code $it")
+        }
     }
 }

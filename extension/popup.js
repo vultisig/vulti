@@ -28,7 +28,9 @@ async function init() {
   }
 }
 
-// The app answers `locked: true` for a locked save (APP-UI.md: Add).
+// The apps answer `locked: false` when the save went straight into an open
+// vault; a locked save, or the dev host (no `locked`), joins at next unlock
+// (APP-UI.md: Add).
 function savedText(reply) {
   return reply.locked === false ? "Saved." : "Saved. Joins the vault at next unlock.";
 }

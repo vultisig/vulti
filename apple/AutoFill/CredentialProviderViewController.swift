@@ -25,7 +25,6 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         showFill(site: serviceIdentifiers.first.map { Sites.clean($0.identifier) } ?? "", codes: true)
     }
 
-    @available(iOS 17.0, *)
     override func prepareInterfaceToProvideCredential(for credentialRequest: ASCredentialRequest) {
         // A listed passkey the person picked: that one, for its site.
         if let r = credentialRequest as? ASPasskeyCredentialRequest,
@@ -40,7 +39,6 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     }
 
     /// Every fill needs a fresh user check, so never without interaction.
-    @available(iOS 17.0, *)
     override func provideCredentialWithoutUserInteraction(for credentialRequest: ASCredentialRequest) {
         extensionContext.cancelRequest(withError: ASExtensionError(.userInteractionRequired))
     }
@@ -120,8 +118,9 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             case .saved(let pk):
                 do {
                     let answer = try PasskeyAnswer.registration(pk, clientDataHash: request.clientDataHash)
-                    self.extensionContext.completeRegistrationRequest(using: answer, completionHandler: nil)
-                    PasskeyList.add(pk)
+                    // Listed before the request completes: the system may end
+                    // the extension as soon as it does.
+                    PasskeyList.add(pk) { self.extensionContext.completeRegistrationRequest(using: answer, completionHandler: nil) }
                 } catch {
                     self.extensionContext.cancelRequest(withError: ASExtensionError(.failed))
                 }
@@ -176,13 +175,6 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         self.view.addSubview(host.view)
         host.didMove(toParent: self)
     }
-}
-
-enum PasskeySaveOutcome {
-    case saved(Passkey)
-    /// The site says the account already has one of this device's passkeys.
-    case exists
-    case cancelled
 }
 
 /// "Save a passkey for jo at example.com?": the locked Add flow for a new
