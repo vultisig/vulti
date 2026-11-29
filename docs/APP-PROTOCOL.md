@@ -628,15 +628,27 @@ create it (`createdAt = now`) on the first change.
   device key; `identity` is a phone's identity key (empty for `"mac"`);
   `uid` is a Mac account's user id (0 for `"phone"`).
 - **Tracking.** Each member also carries what the owner knows about its
-  device, kept in the same record so every device of the owner shows the
-  same: `lastSeen` (Unix seconds when the member's device last took a
-  package; 0 = never) and `synced` (the `sharedDigest` of the logins it is
-  known to hold; empty = nothing yet). `sharedDigest(state,
-  contents.entries)` changes exactly when what members are given changes.
-  A member is **up to date** when `synced` equals the current digest. For
-  `"mac"` members there are also `sent` and `sentSeq`: the digest and `seq`
-  of the package last written for it. Save the state only when one of
-  these values really changes.
+  device: `lastSeen` (Unix seconds when the member's device last took a
+  package; 0 = never), `synced` (the `sharedDigest` of the logins it is
+  known to hold; empty = nothing yet) and `syncedVersion` (that package's
+  `version`). `sharedDigest(state, contents.entries)` changes exactly when
+  what members are given changes. A member is **up to date** when `synced`
+  equals the current digest. For `"mac"` members there are also `sent` and
+  `sentSeq`: the digest and `seq` of the package last written for it.
+- **Each owner device writes the tracking to its own record**, never to
+  the sharing record: `shareStatusEntry(ShareStatus(device: <its id>,
+  members: [MemberStatus(member, lastSeen, synced, sent, sentSeq,
+  syncedVersion)], ...))`, saved like any edited entry. Two devices noting
+  the same member at once would otherwise each rewrite the whole sharing
+  record from their own view, and one that had not yet synced a change to
+  what is shared would undo it. `reconcile` merges every device's record
+  into `contents.shared.members`: the latest `lastSeen`; `synced` from the
+  highest `syncedVersion`, then the latest `lastSeen` (the member keeps the
+  newest content, whoever reached it last); `sent` from the highest
+  `sentSeq`; between equal ones, the record written last. The tracking an
+  older app wrote into the sharing record counts as one more record.
+  `contents.shareStatus` lists the records, so a device updates its own.
+  Save only when one of these values really changes.
 - **The decoy vault** has all of this too, on what the decoy holds, with
   its own state in its own log. Nothing may differ on screen.
 
@@ -752,8 +764,9 @@ this flow. Transport, `hello` and `finish` are as for every session.
 3. H→G `{"t":"share_package","package":"<b64 sealSharePackage(...)>"}`.
 4. The guest opens and accepts the package (above), deletes the inbox items
    it sent, and answers `{"t":"share_done"}`. Both close. On `share_done`
-   the host sets the member's `lastSeen = now` and `synced` to the
-   `sharedDigest` the package was built from, saves the state, and shows
+   the host sets the member's `lastSeen = now`, `synced` to the
+   `sharedDigest` the package was built from and `syncedVersion` to its
+   `version`, in its own status record, and shows
    "Shared with <name>". Without `share_done` neither value changes.
 
 A phone member also gets changes, and delivers its saves, automatically

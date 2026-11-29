@@ -1273,7 +1273,10 @@ impl UnlockedVault {
             let mut have = self.0.reconcile(&vault.0, &mut log, now, &mut OsRng)?.entries;
             // Activity records are kept by `keep_decoy_activity`, not here.
             have.retain(|e| {
-                e.id != DECOY_ENTRY_ID && e.id != SHARED_ENTRY_ID && activity::record_device(&e.id).is_none()
+                e.id != DECOY_ENTRY_ID
+                    && e.id != SHARED_ENTRY_ID
+                    && status_device(&e.id).is_none()
+                    && activity::record_device(&e.id).is_none()
             });
             let mut writes: Vec<vault::Entry> = Vec::new();
             // Device records (from `device_entry`): the decoy shows the same
@@ -1484,23 +1487,33 @@ impl UnlockedVault {
                 updated_at: e.updated_at,
             })
         });
-        // So is the sharing record.
+        // So is the sharing record, and each device's record of its members' status.
         let shared = got.entries.iter().position(|e| e.id == SHARED_ENTRY_ID).map(|i| got.entries.remove(i));
+        let mut share_status: Vec<ShareStatus> = got
+            .entries
+            .iter()
+            .filter_map(|e| {
+                let device = status_device(&e.id)?;
+                let note: StatusNote = serde_json::from_str(&e.notes).ok()?;
+                Some(ShareStatus { device, members: note.members, created_at: e.created_at, updated_at: e.updated_at })
+            })
+            .collect();
+        share_status.sort_by_key(|s| s.device);
+        got.entries.retain(|e| status_device(&e.id).is_none());
         let shared = shared.and_then(|e| {
             let note: SharedNote = serde_json::from_str(&e.notes).ok()?;
-            Some(SharedState {
-                all: note.all,
-                ids: note.ids,
-                members: note.members.into_iter().map(SharedMember::from).collect(),
-                created_at: e.created_at,
-                updated_at: e.updated_at,
-            })
+            let mut members: Vec<SharedMember> = note.members.into_iter().map(SharedMember::from).collect();
+            for m in &mut members {
+                merge_status(m, &share_status, e.updated_at);
+            }
+            Some(SharedState { all: note.all, ids: note.ids, members, created_at: e.created_at, updated_at: e.updated_at })
         });
         Ok(VaultContents {
             activity,
             decoy,
             devices,
             shared,
+            share_status,
             entries: got.entries.into_iter().map(Entry::from).collect(),
             pending: got
                 .pending
@@ -1811,6 +1824,86 @@ pub fn activity_box_cells() -> u32 {
 // ------------------------------------------------------------------ sharing
 
 const SHARED_ENTRY_ID: &str = "vulti-shared";
+/// `vulti-share-status-<device id>`: one owner device's record of its members' status.
+const SHARE_STATUS_PREFIX: &str = "vulti-share-status-";
+
+fn status_device(id: &str) -> Option<u8> {
+    id.strip_prefix(SHARE_STATUS_PREFIX)?.parse().ok()
+}
+
+/// What one owner device last knew of one member: the tracking fields of
+/// `SharedMember`. Each device writes its own record of these, never the
+/// sharing record, so two devices noting the same member at once cannot
+/// undo a change to what is shared that the other made.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record, serde::Serialize, serde::Deserialize)]
+pub struct MemberStatus {
+    pub member: String,
+    #[serde(default)]
+    pub last_seen: u64,
+    #[serde(default)]
+    pub synced: String,
+    #[serde(default)]
+    pub sent: String,
+    #[serde(default)]
+    pub sent_seq: u64,
+    #[serde(default)]
+    pub synced_version: u64,
+}
+
+/// One owner device's record of its members' status.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ShareStatus {
+    pub device: u8,
+    pub members: Vec<MemberStatus>,
+    pub created_at: u64,
+    pub updated_at: u64,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct StatusNote {
+    #[serde(default)]
+    members: Vec<MemberStatus>,
+}
+
+/// The record that stores `status` in the vault: save it like any edited
+/// entry (seal with a newer `updated_at`, add, reconcile).
+#[uniffi::export]
+pub fn share_status_entry(status: ShareStatus) -> Result<Entry> {
+    let notes = serde_json::to_string(&StatusNote { members: status.members })
+        .map_err(|e| VultiError::Malformed { reason: e.to_string() })?;
+    let mut e = Entry::from(bare_status_entry(&format!("{SHARE_STATUS_PREFIX}{}", status.device), notes));
+    e.created_at = status.created_at;
+    e.updated_at = status.updated_at;
+    Ok(e)
+}
+
+fn bare_status_entry(id: &str, notes: String) -> vault::Entry {
+    // Built from JSON, so fields added to Entry later take their defaults.
+    serde_json::from_value(serde_json::json!({
+        "id": id, "host": "", "username": "", "password": "", "notes": notes,
+        "quick": false, "created_at": 0, "updated_at": 0,
+    }))
+    .expect("a status record is a valid entry")
+}
+
+/// `m` with what every device recorded: the latest `last_seen`; the
+/// `synced` of the highest `synced_version`, then of the latest
+/// `last_seen`; the `sent` of the highest `sent_seq`; between equal ones,
+/// the record written last. The sharing record's own values (from an older
+/// app), written at `shared_at`, count as one more record.
+fn merge_status(m: &mut SharedMember, all: &[ShareStatus], shared_at: u64) {
+    let mut synced = (m.synced_version, m.last_seen, shared_at, m.synced.clone());
+    let mut sent = (m.sent_seq, shared_at, m.sent.clone());
+    for d in all {
+        for s in d.members.iter().filter(|s| s.member == m.id) {
+            m.last_seen = m.last_seen.max(s.last_seen);
+            synced = synced.max((s.synced_version, s.last_seen, d.updated_at, s.synced.clone()));
+            sent = sent.max((s.sent_seq, d.updated_at, s.sent.clone()));
+        }
+    }
+    (m.synced_version, _, _, m.synced) = synced;
+    (m.sent_seq, _, m.sent) = sent;
+}
 /// Largest share package before sealing. Keeps a package inside one
 /// protocol frame after it has been sealed and base64-encoded twice.
 const MAX_SHARE_PACKAGE: usize = 384 * 1024;
@@ -1846,6 +1939,8 @@ struct MemberNote {
     sent: String,
     #[serde(default)]
     sent_seq: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    synced_version: u64,
 }
 
 /// Someone the vault's logins are shared with: one device (a phone) or one
@@ -1881,6 +1976,11 @@ pub struct SharedMember {
     pub sent: String,
     #[uniffi(default = 0)]
     pub sent_seq: u64,
+    /// The `version` of the package behind `synced` (0: not known). Between
+    /// devices' records, the highest one says what the member holds: a
+    /// member keeps the newest content, whoever sent last.
+    #[uniffi(default = 0)]
+    pub synced_version: u64,
 }
 
 impl From<MemberNote> for SharedMember {
@@ -1897,6 +1997,7 @@ impl From<MemberNote> for SharedMember {
             synced: m.synced,
             sent: m.sent,
             sent_seq: m.sent_seq,
+            synced_version: m.synced_version,
         }
     }
 }
@@ -1915,6 +2016,7 @@ impl From<SharedMember> for MemberNote {
             synced: m.synced,
             sent: m.sent,
             sent_seq: m.sent_seq,
+            synced_version: m.synced_version,
         }
     }
 }
@@ -2329,6 +2431,11 @@ pub struct VaultContents {
     /// shared for the first time.
     #[uniffi(default = None)]
     pub shared: Option<SharedState>,
+    /// Each owner device's record of its members' status (`share_status_entry`),
+    /// by device id. `shared.members` already shows them merged; a device
+    /// updates only its own.
+    #[uniffi(default = [])]
+    pub share_status: Vec<ShareStatus>,
     /// What happened with this vault on every device, newest first, at most
     /// `activity_max_shown()` events (`ActivityEvent`).
     #[uniffi(default = [])]
@@ -3012,5 +3119,94 @@ impl UnlockedVault {
             blobs: b.blobs.into_iter().map(Into::into).collect(),
             log: Arc::new(VaultLog(Mutex::new(b.log))),
         })
+    }
+}
+
+#[cfg(test)]
+mod share_status_tests {
+    use super::*;
+
+    fn member(id: &str) -> SharedMember {
+        SharedMember {
+            id: id.into(),
+            name: "M".into(),
+            kind: "phone".into(),
+            key: vec![],
+            identity: vec![],
+            uid: 0,
+            added_at: 1,
+            last_seen: 0,
+            synced: String::new(),
+            sent: String::new(),
+            sent_seq: 0,
+            synced_version: 0,
+        }
+    }
+
+    fn status(device: u8, members: Vec<MemberStatus>) -> ShareStatus {
+        ShareStatus { device, members, created_at: 1, updated_at: 2 }
+    }
+
+    fn seen(member: &str, last_seen: u64, synced: &str) -> MemberStatus {
+        MemberStatus { member: member.into(), last_seen, synced: synced.into(), sent: String::new(), sent_seq: 0, synced_version: 0 }
+    }
+
+    #[test]
+    fn each_devices_status_merges_newest_first() {
+        let all = vec![status(2, vec![seen("m", 10, "old")]), status(3, vec![seen("m", 20, "new"), seen("x", 5, "x")])];
+        let mut m = member("m");
+        merge_status(&mut m, &all, 0);
+        assert_eq!((m.last_seen, m.synced.as_str()), (20, "new"));
+        // In any order.
+        let mut m2 = member("m");
+        merge_status(&mut m2, &all.iter().rev().cloned().collect::<Vec<_>>(), 0);
+        assert_eq!(m, m2);
+        // The sharing record's own values (an older app) count too.
+        let mut legacy = SharedMember { last_seen: 30, synced: "legacy".into(), ..member("m") };
+        merge_status(&mut legacy, &all, 0);
+        assert_eq!((legacy.last_seen, legacy.synced.as_str()), (30, "legacy"));
+        // A member no device has seen keeps nothing.
+        let mut none = member("n");
+        merge_status(&mut none, &all, 0);
+        assert_eq!(none, member("n"));
+    }
+
+    #[test]
+    fn between_equal_times_the_record_written_last_wins() {
+        let older = ShareStatus { updated_at: 5, ..status(2, vec![seen("m", 10, "zzz")]) };
+        let newer = ShareStatus { updated_at: 9, ..status(3, vec![seen("m", 10, "aaa")]) };
+        let mut m = member("m");
+        merge_status(&mut m, &[older, newer], 0);
+        assert_eq!(m.synced, "aaa");
+    }
+
+    #[test]
+    fn synced_comes_from_the_newest_content_not_the_last_contact() {
+        // Device 3 saw the member last, but sent older content the member kept away.
+        let newest = MemberStatus { synced_version: 9, ..seen("m", 10, "new") };
+        let stale = MemberStatus { synced_version: 7, ..seen("m", 20, "old") };
+        let mut m = member("m");
+        merge_status(&mut m, &[status(2, vec![newest]), status(3, vec![stale])], 0);
+        assert_eq!((m.last_seen, m.synced.as_str(), m.synced_version), (20, "new", 9));
+    }
+
+    #[test]
+    fn sent_comes_from_the_highest_seq() {
+        let a = MemberStatus { sent: "a".into(), sent_seq: 5, ..seen("m", 0, "") };
+        let b = MemberStatus { sent: "b".into(), sent_seq: 9, ..seen("m", 0, "") };
+        let mut m = member("m");
+        merge_status(&mut m, &[status(1, vec![b]), status(2, vec![a])], 0);
+        assert_eq!((m.sent.as_str(), m.sent_seq), ("b", 9));
+    }
+
+    #[test]
+    fn a_status_record_round_trips_and_is_not_an_entry_id_of_the_apps() {
+        let e = share_status_entry(status(3, vec![seen("m", 7, "d")])).unwrap();
+        assert_eq!(e.id, "vulti-share-status-3");
+        assert_eq!(status_device(&e.id), Some(3));
+        assert_eq!(status_device("vulti-shared"), None);
+        let note: StatusNote = serde_json::from_str(&e.notes).unwrap();
+        assert_eq!(note.members, vec![seen("m", 7, "d")]);
+        assert_eq!((e.created_at, e.updated_at), (1, 2));
     }
 }

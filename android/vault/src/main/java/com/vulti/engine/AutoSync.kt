@@ -450,7 +450,8 @@ class AutoSync(
         private var lastDigest: String? = null
         private var lastSeq = 0L
         /** The digest of the package sent and not yet confirmed by `share_done`. */
-        private var pending: String? = null
+        /** The digest and version of the package sent and not yet answered. */
+        private var pending: Pair<String, Long>? = null
         private val vl = object : VaultSession.Listener {
             override fun onContents(contents: VaultContents) { changed() }
         }
@@ -462,11 +463,11 @@ class AutoSync(
             when (m.type) {
                 "share_hello" -> { if (hello == null && member == null) { hello = m; serveHello() } }
                 "share_done" -> {
-                    val d = pending ?: return
+                    val (d, v) = pending ?: return
                     pending = null
                     val mem = member ?: return
                     val now = nowSeconds().toULong()
-                    try { session.trackMember(mem.id) { it.copy(lastSeen = now, synced = d) } } catch (_: Exception) {}
+                    try { session.trackMember(mem.id) { it.copy(lastSeen = now, synced = d, syncedVersion = v.toULong()) } } catch (_: Exception) {}
                 }
                 else -> {}
             }
@@ -493,7 +494,7 @@ class AutoSync(
             send(mapOf("t" to "share_package", "package" to B64.encode(sealed.bytes), "version" to sealed.version, "seq" to sealed.seq))
             lastDigest = sealed.digest
             lastSeq = sealed.seq
-            pending = sealed.digest
+            pending = sealed.digest to sealed.version
         }
 
         override fun onChanged() {

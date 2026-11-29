@@ -84,9 +84,9 @@ enum ShareHost {
             ch.closeSoon()
             // Only after share_done: the member holds what this package was
             // built from. Recorded in the vault, so every owner device shows it.
-            let now = VaultOps.now(), digest = sealed.digest
+            let now = VaultOps.now(), digest = sealed.digest, version = sealed.version
             do {
-                try await device.trackMember(member.id) { $0.lastSeen = now; $0.synced = digest }
+                try await device.trackMember(member.id) { $0.lastSeen = now; $0.synced = digest; $0.syncedVersion = version }
             } catch {
                 Log.net("share: track: \(error)")
             }

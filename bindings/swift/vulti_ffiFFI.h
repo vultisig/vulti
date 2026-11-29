@@ -1170,6 +1170,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_seal_file(RustBuffer plaintext, RustCallStat
 RustBuffer uniffi_vulti_ffi_fn_func_seal_share_package(RustBuffer member_key, RustBuffer package, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARE_STATUS_ENTRY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARE_STATUS_ENTRY
+RustBuffer uniffi_vulti_ffi_fn_func_share_status_entry(RustBuffer status, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARED_DIGEST
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARED_DIGEST
 RustBuffer uniffi_vulti_ffi_fn_func_shared_digest(RustBuffer state, RustBuffer entries, RustCallStatus *_Nonnull out_status
@@ -1812,6 +1817,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_seal_file(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_SHARE_PACKAGE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_SHARE_PACKAGE
 uint16_t uniffi_vulti_ffi_checksum_func_seal_share_package(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARE_STATUS_ENTRY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARE_STATUS_ENTRY
+uint16_t uniffi_vulti_ffi_checksum_func_share_status_entry(void
     
 );
 #endif

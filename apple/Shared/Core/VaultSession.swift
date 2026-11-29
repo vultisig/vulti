@@ -279,23 +279,31 @@ actor VaultSession {
         return SealedShare(bytes: bytes, seq: seq, digest: ShareOps.digest(contents), version: version)
     }
 
-    /// A member's tracking (`lastSeen`, `synced`, `sent`, `sentSeq`), as
-    /// `change` makes it. Saved only when one of them really changes (a
-    /// save after every reconcile would never stop); a member that is gone
-    /// meanwhile is left alone. True if it saved.
+    /// A member's tracking (`lastSeen`, `synced`, `syncedVersion`, `sent`,
+    /// `sentSeq`), as `change` makes it from what every device recorded.
+    /// Written to this device's own status record (`shareStatusEntry`),
+    /// never the sharing record, so it cannot undo a change to what is
+    /// shared made on another device that has not reached this one yet.
+    /// Saved only when one of them really changes (a save after every
+    /// reconcile would never stop); a member that is gone meanwhile is left
+    /// alone. True if it saved.
     @discardableResult func trackMember(_ id: String, _ change: (inout SharedMember) -> Void) throws -> Bool {
-        var state = ShareOps.state(contents)
-        guard let i = state.members.firstIndex(where: { $0.id == id }) else { return false }
-        let old = state.members[i]
+        let state = ShareOps.state(contents)
+        guard let old = state.members.first(where: { $0.id == id }) else { return false }
         var new = old
         change(&new)
         guard new.lastSeen != old.lastSeen || new.synced != old.synced || new.sent != old.sent
-                || new.sentSeq != old.sentSeq else { return false }
-        state.members[i].lastSeen = new.lastSeen
-        state.members[i].synced = new.synced
-        state.members[i].sent = new.sent
-        state.members[i].sentSeq = new.sentSeq
-        try save(ShareOps.record(state))
+                || new.sentSeq != old.sentSeq || new.syncedVersion != old.syncedVersion else { return false }
+        let me = stored.deviceId
+        let mine = contents.shareStatus.first { $0.device == me }
+        var members = (mine?.members ?? []).filter { $0.member != id }
+        members.append(MemberStatus(member: id, lastSeen: new.lastSeen, synced: new.synced, sent: new.sent,
+                                    sentSeq: new.sentSeq, syncedVersion: new.syncedVersion))
+        members.sort { $0.member < $1.member }
+        let now = VaultOps.now()
+        // `save` makes updatedAt newer than this.
+        try save(try shareStatusEntry(status: ShareStatus(device: me, members: members, createdAt: mine?.createdAt ?? now,
+                                                          updatedAt: mine?.updatedAt ?? 0)))
         return true
     }
 

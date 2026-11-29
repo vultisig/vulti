@@ -565,21 +565,29 @@ class VaultSession(
 
     /**
      * A member's tracking (`lastSeen`, `synced`, `sent`, `sentSeq`), as
-     * [change] makes it. Saved only when one of them really changes; a
-     * member that is gone meanwhile is left alone. True if it saved.
+     * [change] makes it from what every device recorded. Written to this
+     * device's own status record (`shareStatusEntry`), never the sharing
+     * record, so it cannot undo a change to what is shared made on another
+     * device that has not reached this one yet. Saved only when one of them
+     * really changes; a member that is gone meanwhile is left alone. True if
+     * it saved.
      */
     fun trackMember(id: String, change: (SharedMember) -> SharedMember): Boolean {
-        fun tracked(s: SharedState): SharedState? {
-            val old = s.members.firstOrNull { it.id == id } ?: return null
+        fun status(): Entry? {
+            val old = sharedState().members.firstOrNull { it.id == id } ?: return null
             val new = change(old)
-            if (new.lastSeen == old.lastSeen && new.synced == old.synced && new.sent == old.sent && new.sentSeq == old.sentSeq) return null
-            return s.copy(members = s.members.map {
-                if (it.id == id) old.copy(lastSeen = new.lastSeen, synced = new.synced, sent = new.sent, sentSeq = new.sentSeq) else it
-            })
+            if (new.lastSeen == old.lastSeen && new.synced == old.synced && new.sent == old.sent && new.sentSeq == old.sentSeq &&
+                new.syncedVersion == old.syncedVersion) return null
+            val mine = contents.shareStatus.firstOrNull { it.device == me }
+            val t = now()
+            val at = maxOf(t, (mine?.updatedAt ?: 0u) + 1u)
+            val members = (mine?.members.orEmpty().filter { it.member != id } +
+                MemberStatus(id, new.lastSeen, new.synced, new.sent, new.sentSeq, new.syncedVersion)).sortedBy { it.member }
+            return shareStatusEntry(ShareStatus(me, members, mine?.createdAt ?: t, at))
         }
         // No reconcile when nothing changes: a caller that runs after every reconcile would never stop.
-        if (synchronized(lock) { isLocked || tracked(sharedState()) == null }) return false
-        return mutate { saveShared(::tracked) }
+        if (synchronized(lock) { isLocked || status() == null }) return false
+        return mutate { status()?.let { log.add(unlocked.sealEntry(vault, it)) } }
     }
 
     // ------------------------------------------------------------- export (Backup.kt)

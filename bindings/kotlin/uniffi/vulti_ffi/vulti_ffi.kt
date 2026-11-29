@@ -891,6 +891,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_seal_share_package(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_share_status_entry(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_shared_digest(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_shared_entry(
@@ -1458,6 +1460,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_seal_share_package(`memberKey`: RustBuffer.ByValue,`package`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_share_status_entry(`status`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_shared_digest(`state`: RustBuffer.ByValue,`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_shared_entry(`state`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1761,6 +1765,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_seal_share_package() and 0xFFFF) != 7903) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_share_status_entry() and 0xFFFF) != 28987) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_shared_digest() and 0xFFFF) != 43467) {
@@ -9616,6 +9623,70 @@ public object FfiConverterTypeLoginHealth: FfiConverterRustBuffer<LoginHealth> {
 
 
 /**
+ * What one owner device last knew of one member: the tracking fields of
+ * `SharedMember`. Each device writes its own record of these, never the
+ * sharing record, so two devices noting the same member at once cannot
+ * undo a change to what is shared that the other made.
+ */
+data class MemberStatus (
+    var `member`: kotlin.String
+    , 
+    var `lastSeen`: kotlin.ULong
+    , 
+    var `synced`: kotlin.String
+    , 
+    var `sent`: kotlin.String
+    , 
+    var `sentSeq`: kotlin.ULong
+    , 
+    var `syncedVersion`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMemberStatus: FfiConverterRustBuffer<MemberStatus> {
+    override fun read(buf: ByteBuffer): MemberStatus {
+        return MemberStatus(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MemberStatus) = (
+            FfiConverterString.allocationSize(value.`member`) +
+            FfiConverterULong.allocationSize(value.`lastSeen`) +
+            FfiConverterString.allocationSize(value.`synced`) +
+            FfiConverterString.allocationSize(value.`sent`) +
+            FfiConverterULong.allocationSize(value.`sentSeq`) +
+            FfiConverterULong.allocationSize(value.`syncedVersion`)
+    )
+
+    override fun write(value: MemberStatus, buf: ByteBuffer) {
+            FfiConverterString.write(value.`member`, buf)
+            FfiConverterULong.write(value.`lastSeen`, buf)
+            FfiConverterString.write(value.`synced`, buf)
+            FfiConverterString.write(value.`sent`, buf)
+            FfiConverterULong.write(value.`sentSeq`, buf)
+            FfiConverterULong.write(value.`syncedVersion`, buf)
+    }
+}
+
+
+
+/**
  * Result of [`create_vault_unlocked`].
  */
 data class NewVault (
@@ -10499,6 +10570,57 @@ public object FfiConverterTypeSharePackage: FfiConverterRustBuffer<SharePackage>
 
 
 /**
+ * One owner device's record of its members' status.
+ */
+data class ShareStatus (
+    var `device`: kotlin.UByte
+    , 
+    var `members`: List<MemberStatus>
+    , 
+    var `createdAt`: kotlin.ULong
+    , 
+    var `updatedAt`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeShareStatus: FfiConverterRustBuffer<ShareStatus> {
+    override fun read(buf: ByteBuffer): ShareStatus {
+        return ShareStatus(
+            FfiConverterUByte.read(buf),
+            FfiConverterSequenceTypeMemberStatus.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ShareStatus) = (
+            FfiConverterUByte.allocationSize(value.`device`) +
+            FfiConverterSequenceTypeMemberStatus.allocationSize(value.`members`) +
+            FfiConverterULong.allocationSize(value.`createdAt`) +
+            FfiConverterULong.allocationSize(value.`updatedAt`)
+    )
+
+    override fun write(value: ShareStatus, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`device`, buf)
+            FfiConverterSequenceTypeMemberStatus.write(value.`members`, buf)
+            FfiConverterULong.write(value.`createdAt`, buf)
+            FfiConverterULong.write(value.`updatedAt`, buf)
+    }
+}
+
+
+
+/**
  * Someone the vault's logins are shared with: one device (a phone) or one
  * account on the owner's Mac.
  */
@@ -10556,6 +10678,13 @@ data class SharedMember (
     var `sent`: kotlin.String = "" 
     , 
     var `sentSeq`: kotlin.ULong = 0uL 
+    , 
+    /**
+     * The `version` of the package behind `synced` (0: not known). Between
+     * devices' records, the highest one says what the member holds: a
+     * member keeps the newest content, whoever sent last.
+     */
+    var `syncedVersion`: kotlin.ULong = 0uL 
     
 ){
     
@@ -10583,6 +10712,7 @@ public object FfiConverterTypeSharedMember: FfiConverterRustBuffer<SharedMember>
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
         )
     }
 
@@ -10597,7 +10727,8 @@ public object FfiConverterTypeSharedMember: FfiConverterRustBuffer<SharedMember>
             FfiConverterULong.allocationSize(value.`lastSeen`) +
             FfiConverterString.allocationSize(value.`synced`) +
             FfiConverterString.allocationSize(value.`sent`) +
-            FfiConverterULong.allocationSize(value.`sentSeq`)
+            FfiConverterULong.allocationSize(value.`sentSeq`) +
+            FfiConverterULong.allocationSize(value.`syncedVersion`)
     )
 
     override fun write(value: SharedMember, buf: ByteBuffer) {
@@ -10612,6 +10743,7 @@ public object FfiConverterTypeSharedMember: FfiConverterRustBuffer<SharedMember>
             FfiConverterString.write(value.`synced`, buf)
             FfiConverterString.write(value.`sent`, buf)
             FfiConverterULong.write(value.`sentSeq`, buf)
+            FfiConverterULong.write(value.`syncedVersion`, buf)
     }
 }
 
@@ -10899,6 +11031,13 @@ data class VaultContents (
     var `shared`: SharedState? = null 
     , 
     /**
+     * Each owner device's record of its members' status (`share_status_entry`),
+     * by device id. `shared.members` already shows them merged; a device
+     * updates only its own.
+     */
+    var `shareStatus`: List<ShareStatus> = listOf() 
+    , 
+    /**
      * What happened with this vault on every device, newest first, at most
      * `activity_max_shown()` events (`ActivityEvent`).
      */
@@ -10938,6 +11077,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterOptionalTypeDecoyState.read(buf),
             FfiConverterSequenceTypeDeviceSeen.read(buf),
             FfiConverterOptionalTypeSharedState.read(buf),
+            FfiConverterSequenceTypeShareStatus.read(buf),
             FfiConverterSequenceTypeActivityEvent.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterSequenceString.read(buf),
@@ -10952,6 +11092,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterOptionalTypeDecoyState.allocationSize(value.`decoy`) +
             FfiConverterSequenceTypeDeviceSeen.allocationSize(value.`devices`) +
             FfiConverterOptionalTypeSharedState.allocationSize(value.`shared`) +
+            FfiConverterSequenceTypeShareStatus.allocationSize(value.`shareStatus`) +
             FfiConverterSequenceTypeActivityEvent.allocationSize(value.`activity`) +
             FfiConverterSequenceString.allocationSize(value.`blobs`) +
             FfiConverterSequenceString.allocationSize(value.`goneBlobs`)
@@ -10965,6 +11106,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterOptionalTypeDecoyState.write(value.`decoy`, buf)
             FfiConverterSequenceTypeDeviceSeen.write(value.`devices`, buf)
             FfiConverterOptionalTypeSharedState.write(value.`shared`, buf)
+            FfiConverterSequenceTypeShareStatus.write(value.`shareStatus`, buf)
             FfiConverterSequenceTypeActivityEvent.write(value.`activity`, buf)
             FfiConverterSequenceString.write(value.`blobs`, buf)
             FfiConverterSequenceString.write(value.`goneBlobs`, buf)
@@ -11958,6 +12100,34 @@ public object FfiConverterSequenceTypeLoginHealth: FfiConverterRustBuffer<List<L
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeMemberStatus: FfiConverterRustBuffer<List<MemberStatus>> {
+    override fun read(buf: ByteBuffer): List<MemberStatus> {
+        val len = buf.getInt()
+        return List<MemberStatus>(len) {
+            FfiConverterTypeMemberStatus.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<MemberStatus>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeMemberStatus.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<MemberStatus>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeMemberStatus.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypePasskey: FfiConverterRustBuffer<List<Passkey>> {
     override fun read(buf: ByteBuffer): List<Passkey> {
         val len = buf.getInt()
@@ -12060,6 +12230,34 @@ public object FfiConverterSequenceTypePendingSave: FfiConverterRustBuffer<List<P
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypePendingSave.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeShareStatus: FfiConverterRustBuffer<List<ShareStatus>> {
+    override fun read(buf: ByteBuffer): List<ShareStatus> {
+        val len = buf.getInt()
+        return List<ShareStatus>(len) {
+            FfiConverterTypeShareStatus.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ShareStatus>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeShareStatus.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ShareStatus>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeShareStatus.write(it, buf)
         }
     }
 }
@@ -13024,6 +13222,22 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterByteArray.lower(`memberKey`),
         FfiConverterTypeSharePackage.lower(`package`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The record that stores `status` in the vault: save it like any edited
+         * entry (seal with a newer `updated_at`, add, reconcile).
+         */
+    @Throws(VultiException::class) fun `shareStatusEntry`(`status`: ShareStatus): Entry {
+            return FfiConverterTypeEntry.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_share_status_entry(
+    
+        
+        FfiConverterTypeShareStatus.lower(`status`),_status)
 }
     )
     }

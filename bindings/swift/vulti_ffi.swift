@@ -5714,6 +5714,82 @@ public func FfiConverterTypeLoginHealth_lift(_ buf: RustBuffer) throws -> LoginH
 
 
 /**
+ * What one owner device last knew of one member: the tracking fields of
+ * `SharedMember`. Each device writes its own record of these, never the
+ * sharing record, so two devices noting the same member at once cannot
+ * undo a change to what is shared that the other made.
+ */
+public struct MemberStatus: Equatable, Hashable {
+    public var member: String
+    public var lastSeen: UInt64
+    public var synced: String
+    public var sent: String
+    public var sentSeq: UInt64
+    public var syncedVersion: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(member: String, lastSeen: UInt64, synced: String, sent: String, sentSeq: UInt64, syncedVersion: UInt64) {
+        self.member = member
+        self.lastSeen = lastSeen
+        self.synced = synced
+        self.sent = sent
+        self.sentSeq = sentSeq
+        self.syncedVersion = syncedVersion
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MemberStatus: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMemberStatus: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MemberStatus {
+        return
+            try MemberStatus(
+                member: FfiConverterString.read(from: &buf), 
+                lastSeen: FfiConverterUInt64.read(from: &buf), 
+                synced: FfiConverterString.read(from: &buf), 
+                sent: FfiConverterString.read(from: &buf), 
+                sentSeq: FfiConverterUInt64.read(from: &buf), 
+                syncedVersion: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MemberStatus, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.member, into: &buf)
+        FfiConverterUInt64.write(value.lastSeen, into: &buf)
+        FfiConverterString.write(value.synced, into: &buf)
+        FfiConverterString.write(value.sent, into: &buf)
+        FfiConverterUInt64.write(value.sentSeq, into: &buf)
+        FfiConverterUInt64.write(value.syncedVersion, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMemberStatus_lift(_ buf: RustBuffer) throws -> MemberStatus {
+    return try FfiConverterTypeMemberStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMemberStatus_lower(_ value: MemberStatus) -> RustBuffer {
+    return FfiConverterTypeMemberStatus.lower(value)
+}
+
+
+/**
  * Result of [`create_vault_unlocked`].
  */
 public struct NewVault {
@@ -6875,6 +6951,71 @@ public func FfiConverterTypeSharePackage_lift(_ buf: RustBuffer) throws -> Share
 
 
 /**
+ * One owner device's record of its members' status.
+ */
+public struct ShareStatus: Equatable, Hashable {
+    public var device: UInt8
+    public var members: [MemberStatus]
+    public var createdAt: UInt64
+    public var updatedAt: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(device: UInt8, members: [MemberStatus], createdAt: UInt64, updatedAt: UInt64) {
+        self.device = device
+        self.members = members
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ShareStatus: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeShareStatus: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ShareStatus {
+        return
+            try ShareStatus(
+                device: FfiConverterUInt8.read(from: &buf), 
+                members: FfiConverterSequenceTypeMemberStatus.read(from: &buf), 
+                createdAt: FfiConverterUInt64.read(from: &buf), 
+                updatedAt: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ShareStatus, into buf: inout [UInt8]) {
+        FfiConverterUInt8.write(value.device, into: &buf)
+        FfiConverterSequenceTypeMemberStatus.write(value.members, into: &buf)
+        FfiConverterUInt64.write(value.createdAt, into: &buf)
+        FfiConverterUInt64.write(value.updatedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeShareStatus_lift(_ buf: RustBuffer) throws -> ShareStatus {
+    return try FfiConverterTypeShareStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeShareStatus_lower(_ value: ShareStatus) -> RustBuffer {
+    return FfiConverterTypeShareStatus.lower(value)
+}
+
+
+/**
  * Someone the vault's logins are shared with: one device (a phone) or one
  * account on the owner's Mac.
  */
@@ -6922,6 +7063,12 @@ public struct SharedMember: Equatable, Hashable {
      */
     public var sent: String
     public var sentSeq: UInt64
+    /**
+     * The `version` of the package behind `synced` (0: not known). Between
+     * devices' records, the highest one says what the member holds: a
+     * member keeps the newest content, whoever sent last.
+     */
+    public var syncedVersion: UInt64
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -6957,7 +7104,12 @@ public struct SharedMember: Equatable, Hashable {
         /**
          * Mac accounts only: `shared_digest` of the package last written for
          * this member, and that package's `seq`.
-         */sent: String = "", sentSeq: UInt64 = UInt64(0)) {
+         */sent: String = "", sentSeq: UInt64 = UInt64(0), 
+        /**
+         * The `version` of the package behind `synced` (0: not known). Between
+         * devices' records, the highest one says what the member holds: a
+         * member keeps the newest content, whoever sent last.
+         */syncedVersion: UInt64 = UInt64(0)) {
         self.id = id
         self.name = name
         self.kind = kind
@@ -6969,6 +7121,7 @@ public struct SharedMember: Equatable, Hashable {
         self.synced = synced
         self.sent = sent
         self.sentSeq = sentSeq
+        self.syncedVersion = syncedVersion
     }
 
     
@@ -6997,7 +7150,8 @@ public struct FfiConverterTypeSharedMember: FfiConverterRustBuffer {
                 lastSeen: FfiConverterUInt64.read(from: &buf), 
                 synced: FfiConverterString.read(from: &buf), 
                 sent: FfiConverterString.read(from: &buf), 
-                sentSeq: FfiConverterUInt64.read(from: &buf)
+                sentSeq: FfiConverterUInt64.read(from: &buf), 
+                syncedVersion: FfiConverterUInt64.read(from: &buf)
         )
     }
 
@@ -7013,6 +7167,7 @@ public struct FfiConverterTypeSharedMember: FfiConverterRustBuffer {
         FfiConverterString.write(value.synced, into: &buf)
         FfiConverterString.write(value.sent, into: &buf)
         FfiConverterUInt64.write(value.sentSeq, into: &buf)
+        FfiConverterUInt64.write(value.syncedVersion, into: &buf)
     }
 }
 
@@ -7394,6 +7549,12 @@ public struct VaultContents: Equatable, Hashable {
      */
     public var shared: SharedState?
     /**
+     * Each owner device's record of its members' status (`share_status_entry`),
+     * by device id. `shared.members` already shows them merged; a device
+     * updates only its own.
+     */
+    public var shareStatus: [ShareStatus]
+    /**
      * What happened with this vault on every device, newest first, at most
      * `activity_max_shown()` events (`ActivityEvent`).
      */
@@ -7437,6 +7598,11 @@ public struct VaultContents: Equatable, Hashable {
          * shared for the first time.
          */shared: SharedState? = nil, 
         /**
+         * Each owner device's record of its members' status (`share_status_entry`),
+         * by device id. `shared.members` already shows them merged; a device
+         * updates only its own.
+         */shareStatus: [ShareStatus] = [], 
+        /**
          * What happened with this vault on every device, newest first, at most
          * `activity_max_shown()` events (`ActivityEvent`).
          */activity: [ActivityEvent] = [], 
@@ -7455,6 +7621,7 @@ public struct VaultContents: Equatable, Hashable {
         self.decoy = decoy
         self.devices = devices
         self.shared = shared
+        self.shareStatus = shareStatus
         self.activity = activity
         self.blobs = blobs
         self.goneBlobs = goneBlobs
@@ -7483,6 +7650,7 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
                 decoy: FfiConverterOptionTypeDecoyState.read(from: &buf), 
                 devices: FfiConverterSequenceTypeDeviceSeen.read(from: &buf), 
                 shared: FfiConverterOptionTypeSharedState.read(from: &buf), 
+                shareStatus: FfiConverterSequenceTypeShareStatus.read(from: &buf), 
                 activity: FfiConverterSequenceTypeActivityEvent.read(from: &buf), 
                 blobs: FfiConverterSequenceString.read(from: &buf), 
                 goneBlobs: FfiConverterSequenceString.read(from: &buf)
@@ -7497,6 +7665,7 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
         FfiConverterOptionTypeDecoyState.write(value.decoy, into: &buf)
         FfiConverterSequenceTypeDeviceSeen.write(value.devices, into: &buf)
         FfiConverterOptionTypeSharedState.write(value.shared, into: &buf)
+        FfiConverterSequenceTypeShareStatus.write(value.shareStatus, into: &buf)
         FfiConverterSequenceTypeActivityEvent.write(value.activity, into: &buf)
         FfiConverterSequenceString.write(value.blobs, into: &buf)
         FfiConverterSequenceString.write(value.goneBlobs, into: &buf)
@@ -8414,6 +8583,31 @@ fileprivate struct FfiConverterSequenceTypeLoginHealth: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeMemberStatus: FfiConverterRustBuffer {
+    typealias SwiftType = [MemberStatus]
+
+    public static func write(_ value: [MemberStatus], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMemberStatus.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MemberStatus] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MemberStatus]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMemberStatus.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypePasskey: FfiConverterRustBuffer {
     typealias SwiftType = [Passkey]
 
@@ -8506,6 +8700,31 @@ fileprivate struct FfiConverterSequenceTypePendingSave: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypePendingSave.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeShareStatus: FfiConverterRustBuffer {
+    typealias SwiftType = [ShareStatus]
+
+    public static func write(_ value: [ShareStatus], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeShareStatus.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ShareStatus] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ShareStatus]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeShareStatus.read(from: &buf))
         }
         return seq
     }
@@ -9263,6 +9482,18 @@ public func sealSharePackage(memberKey: Data, package: SharePackage)throws  -> D
 })
 }
 /**
+ * The record that stores `status` in the vault: save it like any edited
+ * entry (seal with a newer `updated_at`, add, reconcile).
+ */
+public func shareStatusEntry(status: ShareStatus)throws  -> Entry  {
+    return try  FfiConverterTypeEntry_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_share_status_entry(
+        FfiConverterTypeShareStatus_lower(status),uniffiCallStatus
+    )
+})
+}
+/**
  * A fingerprint of exactly what members are given: it changes when a
  * shared login is added, removed or changed, and at no other time. Compare
  * it with `SharedMember.synced` to say whether a member is up to date.
@@ -9593,6 +9824,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_seal_share_package() != 7903) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_share_status_entry() != 28987) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_shared_digest() != 43467) {

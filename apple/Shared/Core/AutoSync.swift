@@ -607,8 +607,8 @@ final class AutoSyncHost: @unchecked Sendable {
         let session = KeptSession(channel: ch, timing: timing)
         guard let token = keep(session) else { ch.close(); return }
         let device = self.device, from = self.from
-        /// Digests of the packages sent and not yet answered, oldest first.
-        let waiting = Box<[String]>()
+        /// Digests and versions of the packages sent and not yet answered, oldest first.
+        let waiting = Box<[(digest: String, version: UInt64)]>()
         waiting.value = []
         let lastDigest = Box<String>()
         let push: @Sendable () async -> Void = {
@@ -626,7 +626,7 @@ final class AutoSyncHost: @unchecked Sendable {
             do {
                 let sealed = try await device.session.sealShare(for: m, from: from, after: held)
                 lastDigest.value = sealed.digest
-                waiting.value = (waiting.value ?? []) + [sealed.digest]
+                waiting.value = (waiting.value ?? []) + [(sealed.digest, sealed.version)]
                 session.send(["t": "share_package", "package": Wire.b64(sealed.bytes),
                               "version": sealed.version, "seq": sealed.seq])
             } catch {
@@ -640,10 +640,10 @@ final class AutoSyncHost: @unchecked Sendable {
             guard m.t == "share_done" else { return true }
             var w = waiting.value ?? []
             guard !w.isEmpty else { return true }
-            let digest = w.removeFirst()
+            let (digest, version) = w.removeFirst()
             waiting.value = w
             let now = VaultOps.now()
-            do { try await device.trackMember(memberId) { $0.lastSeen = now; $0.synced = digest } } catch {
+            do { try await device.trackMember(memberId) { $0.lastSeen = now; $0.synced = digest; $0.syncedVersion = version } } catch {
                 Log.net("auto: track: \(error)")
             }
             self?.lock.withLock { self?.served += 1 }

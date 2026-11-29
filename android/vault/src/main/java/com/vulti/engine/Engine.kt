@@ -1491,7 +1491,7 @@ class Engine(
             conn?.close()
             // Only after share_done: the member holds what this package was built from.
             val now = nowSeconds().toULong()
-            try { session.trackMember(member.id) { it.copy(lastSeen = now, synced = sealed.digest) } } catch (e: LockedException) {}
+            try { session.trackMember(member.id) { it.copy(lastSeen = now, synced = sealed.digest, syncedVersion = sealed.version.toULong()) } } catch (e: LockedException) {}
             return Outcome.SharedWith(member.name)
         }
 
