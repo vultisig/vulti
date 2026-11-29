@@ -25,8 +25,8 @@ struct KeyPicture {
 }
 
 extension AppModel {
-    /// Settings, Export emergency key: the other two devices scan in turn,
-    /// then all three reshare. This device locks first: its open vault
+    /// Settings, Export emergency key: the vault's other devices scan in
+    /// turn (two, or one in a two-device vault), then they all reshare. This device locks first: its open vault
     /// would otherwise save the old key share over the new one. Ends on the
     /// key's QR. The decoy vault takes the same steps to a key of the same
     /// look that opens nothing.
@@ -46,7 +46,7 @@ extension AppModel {
                 let server = try HostServer(bonjourName: deviceName)
                 self.server = server
                 _ = try await server.start()
-                let made = try await EmergencyHost.run(
+                let made = try await EmergencyHost.export(
                     server: server, identity: identity, stored: stored, store: store,
                     form: form, name: deviceName,
                     showQR: { step, qr in
@@ -59,9 +59,10 @@ extension AppModel {
                         }
                     })
                 guard id == self.flow else { return }
-                switch made {
+                switch made.key {
                 case .qr(let text):
                     self.stopFlow()
+                    self.shownKeyQR = text
                     self.screen = .emergencyKey(qr: text)
                 case .picture(let key):
                     guard let picture = await KeyPicture.draw(key) else { throw EmergencyError.noKeyInPicture }
@@ -69,6 +70,11 @@ extension AppModel {
                     self.stopFlow()
                     self.keyPicture = picture
                     self.screen = .emergencyPicture
+                }
+                // A two-device vault: the key screens end with the check.
+                if let check = made.check {
+                    self.keyCheck = check
+                    self.checkStored = stored
                 }
             } catch {
                 self.fail(error, id)
@@ -88,8 +94,10 @@ extension AppModel {
 
     /// Choose image, or an image dropped on Scan: a Vulti QR in it (a
     /// screenshot of another device's code, a saved QR key) goes on as if
-    /// the camera had read it; otherwise it is read as a picture key.
+    /// the camera had read it; otherwise it is read as a picture key. On the
+    /// check of a two-device key, it is the key read back.
     func scanImage(_ data: Data) {
+        if checkingKey { checkImage(data); return }
         guard device == nil || screen == .scanning else { return }
         if let text = Self.qrText(in: data) {
             screen = .scanning
@@ -169,6 +177,8 @@ extension AppModel {
         let deviceName = platform.deviceName
         let auth = self.auth
         let decoyVault = contents.decoy?.vault
+        // A two-device vault has its two devices again after this.
+        let two = stored.isTwoDevice
         screen = .working(title: "", hint: nil, done: false)
         task = Task {
             do {
@@ -189,7 +199,8 @@ extension AppModel {
                 guard id == self.flow else { return }
                 self.lock()
                 self.screen = .finished(title: "Device added",
-                                        hint: "Add your third device the same way, then export a new emergency key")
+                                        hint: two ? "Your vault has two devices again. Export a new emergency key with both of them"
+                                                  : "Add your third device the same way, then export a new emergency key")
             } catch {
                 if id == self.flow {
                     self.stopFlow()
@@ -200,5 +211,144 @@ extension AppModel {
                 }
             }
         }
+    }
+
+    // MARK: two-device vaults: the key screens and the check
+
+    /// On a check screen (the choice, a QR's passphrase, or the camera).
+    var checkingKey: Bool {
+        switch screen {
+        case .checkKey, .checkScan: return true
+        default: return false
+        }
+    }
+
+    /// Save your emergency key, Make key: the setup's key share (id 4) as a
+    /// picture or a QR under the passphrase, then the key screen, which ends
+    /// with Check key. Nothing is saved; the share stays in memory.
+    func makeSetupKey(_ form: EmergencyForm) {
+        guard let key = setupKey, let stored, device != nil, screen == .emergencyForm(setup: true) else { return }
+        let check = EmergencyCheck(share: stored.share, decoyEpoch: 0)
+        switch form {
+        case .qr(let passphrase):
+            guard let text = try? EmergencyKeys.seal(key, decoyEpoch: 0, passphrase: passphrase, name: stored.name) else { return }
+            keyCheck = check
+            shownKeyQR = text
+            screen = .emergencyKey(qr: text)
+        case .picture:
+            Task {
+                guard let p = try? EmergencyKeys.picture(key, decoyEpoch: 0), let picture = await KeyPicture.draw(p),
+                      self.setupKey != nil, self.screen == .emergencyForm(setup: true) else { return }
+                self.keyCheck = check
+                self.keyPicture = picture
+                self.screen = .emergencyPicture
+            }
+        }
+    }
+
+    /// Check key, on the key screen: Check your emergency key.
+    func startKeyCheck() {
+        guard keyCheck != nil else { return }
+        checkError = nil
+        screen = .checkKey(text: nil)
+    }
+
+    /// Show key again: back to the key as it was shown.
+    func showKeyAgain() {
+        guard keyCheck != nil else { return }
+        checkError = nil
+        if keyPicture != nil { screen = .emergencyPicture } else if let q = shownKeyQR { screen = .emergencyKey(qr: q) }
+    }
+
+    /// Scan, on the check: the camera, for a printed QR key.
+    func scanForCheck() {
+        guard keyCheck != nil else { return }
+        checkError = nil
+        screen = .checkScan
+    }
+
+    /// The camera read a code on the check.
+    func checkScanned(_ text: String) {
+        guard screen == .checkScan else { return }
+        takeCheckText(text)
+    }
+
+    private func takeCheckText(_ text: String) {
+        if isEmergencyKey(text: text) {
+            checkError = nil
+            screen = .checkKey(text: text)
+        } else {
+            checkError = "That isn't this vault's key"
+            screen = .checkKey(text: nil)
+        }
+    }
+
+    /// Choose image or a drop, on the check: the QR's image (then its
+    /// passphrase) or the picture.
+    func checkImage(_ data: Data) {
+        guard keyCheck != nil else { return }
+        if let text = Self.qrText(in: data) { takeCheckText(text); return }
+        checkError = nil
+        screen = .checkKey(text: nil)
+        Task {
+            do {
+                let key = try await Task.detached(priority: .userInitiated) { try EmergencyKeys.open(picture: data) }.value
+                self.passCheck(key)
+            } catch {
+                if self.checkingKey { self.checkError = FailureText.describe(error) }
+            }
+        }
+    }
+
+    /// The scanned QR key's passphrase, on the check.
+    func checkPassphrase(_ text: String, passphrase: String) {
+        guard keyCheck != nil, screen == .checkKey(text: text) else { return }
+        checkError = nil
+        Task {
+            do {
+                let key = try await Task.detached { try EmergencyKeys.open(text, passphrase: passphrase) }.value
+                self.passCheck(key)
+            } catch {
+                if self.checkingKey { self.checkError = FailureText.describe(error) }
+            }
+        }
+    }
+
+    /// The key read back: if it is this vault's, the flag goes and the tick
+    /// shows; otherwise the check screen says why.
+    private func passCheck(_ key: EmergencyKey) {
+        guard checkingKey, let check = keyCheck else { return }
+        do { try check.verify(key) } catch {
+            checkError = FailureText.describe(error)
+            return
+        }
+        if let s = checkStored {
+            let store = self.store
+            let reload = device == nil
+            // Open here (after setup): the open vault's own copy, saved as it is.
+            let target = reload ? s : (self.stored ?? s)
+            do { try store.setKeyUnchecked(target, false, reload: reload) } catch { Log.net("emergency: flag: \(error)") }
+        }
+        keyUnsaved = false
+        endKeyCheck()
+        keyPicture = nil
+        screen = .finished(title: "Emergency key checked", hint: "Keep it away from your devices.")
+    }
+
+    /// Not now, on the key screens of a two-device vault: the vault is kept,
+    /// and the list says the key is not saved until a check passes.
+    func keyNotNow() {
+        endKeyCheck()
+        keyPicture = nil
+        screen = resting
+    }
+
+    /// The key screens end: the setup's key share and the check go.
+    func endKeyCheck() {
+        setupKey = nil
+        keyCheck = nil
+        checkStored = nil
+        shownKeyQR = nil
+        checkError = nil
     }
 }

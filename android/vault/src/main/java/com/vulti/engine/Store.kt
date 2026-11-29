@@ -24,24 +24,46 @@ class VaultState(
     val deviceId: Int = KeyShare.fromBytes(share).deviceId().toInt(),
     /** The other devices' Tailscale addresses, from unlocks (APP-PROTOCOL.md "Over Tailscale"). */
     val addrs: Map<Int, List<String>> = emptyMap(),
+    /**
+     * Two-device vaults (SPEC.md 6.21): the "key not checked" flag, as the
+     * share's epoch when it was set; null: no flag. It holds only while the
+     * share is still at that epoch ([keyNotChecked]). Never in a decoy slot.
+     */
+    val keyUnchecked: UInt? = null,
 ) {
+    /** The emergency key made at [keyUnchecked] has not been checked, and the share has not moved on since. */
+    fun keyNotChecked(): Boolean = keyUnchecked != null && try {
+        KeyShare.fromBytes(share).epoch() == keyUnchecked
+    } catch (e: Exception) { false }
+
+    /**
+     * The vault's devices (APP-PROTOCOL.md "Exporting"): the roster's ids that
+     * hold a share (`KeyShare.members()`), without the emergency key. Two in
+     * a two-device vault, and after a recovery until the third is added.
+     */
+    fun devices(): List<Int> {
+        val members = KeyShare.fromBytes(share).members().map { it.toInt() and 0xff }.toSet()
+        return roster.keys.filter { it in members && it != EMERGENCY_ID }.sorted()
+    }
+
     /** Pinned identity keys of the two other devices, sorted by id. */
     fun others(): List<ByteArray> = roster.filterKeys { it != deviceId }.toSortedMap().values.toList()
 
     /** Device id whose identity key is [key], or null. */
     fun idOf(key: ByteArray): Int? = roster.entries.firstOrNull { it.value.contentEquals(key) }?.key
 
-    fun with(log: ByteArray = this.log, names: Map<Int, String> = this.names, addrs: Map<Int, List<String>> = this.addrs) =
-        VaultState(share, roster, vault, log, names, deviceId, addrs)
+    fun with(log: ByteArray = this.log, names: Map<Int, String> = this.names, addrs: Map<Int, List<String>> = this.addrs,
+             keyUnchecked: UInt? = this.keyUnchecked) =
+        VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked)
 
     /**
      * Add device: the new key share and roster. The name of a device whose
      * key changed (the lost phone) is dropped; the new phone gives its own at
      * its first unlock.
      */
-    fun reshared(share: ByteArray, roster: Map<Int, ByteArray>) =
+    fun reshared(share: ByteArray, roster: Map<Int, ByteArray>, keyUnchecked: UInt? = null) =
         VaultState(share, roster, vault, log, names.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true }, deviceId,
-            addrs.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true })
+            addrs.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true }, keyUnchecked)
 
     fun toBlob(): ByteArray = Json.write(mapOf(
         "v" to 1,
@@ -51,7 +73,7 @@ class VaultState(
         "roster" to roster.toSortedMap().mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) },
         "names" to names.toSortedMap().mapKeys { it.key.toString() },
         "addrs" to addrs.toSortedMap().mapKeys { it.key.toString() },
-    )).toByteArray(Charsets.UTF_8)
+    ) + (keyUnchecked?.let { mapOf("key_unchecked" to it.toLong()) } ?: emptyMap())).toByteArray(Charsets.UTF_8)
 
     companion object {
         fun fromBlob(plain: ByteArray): VaultState {
@@ -66,6 +88,7 @@ class VaultState(
                 addrs = (j["addrs"] as? Map<*, *>).orEmpty().mapNotNull { (k, v) ->
                     (k as? String)?.toIntOrNull()?.takeIf { it in 1..3 }?.let { id -> Tailnet.parse(v).takeIf { it.isNotEmpty() }?.let { id to it } }
                 }.toMap(),
+                keyUnchecked = (j["key_unchecked"] as? Number)?.toLong()?.takeIf { it in 0..0xFFFF_FFFFL }?.toUInt(),
             )
         }
     }
@@ -484,10 +507,11 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * overwritten, so it is gone from this device. Nothing happens when [at]
      * is the decoy vault.
      */
-    fun reshared(at: Located, share: ByteArray, roster: Map<Int, ByteArray>) {
+    fun reshared(at: Located, share: ByteArray, roster: Map<Int, ByteArray>, keyUnchecked: UInt? = null) {
         if (at.isDecoy) return
         val real = at.slot.state ?: throw ProtocolException("no vault")
-        at.slot.save(real.reshared(share, roster))
+        // The "key not checked" flag is the real vault's only; the decoy slot's copy never has it.
+        at.slot.save(real.reshared(share, roster, keyUnchecked))
         at.decoy?.let { d -> d.state?.let { d.save(it.reshared(share, roster)) } }
         if (isMain(real.vault)) recordActivity("device_added")
     }

@@ -132,4 +132,45 @@ class UiFlowTest {
         val text = onNodeWithTag("sharedBy", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
         assertTrue(text.startsWith("Shared by Robin Example · Updated "), text)
     }
+
+    @Test
+    fun createVaultOffersTwoDevicesFirst() = run(UiState(screen = Screen.NoVault)) { fake ->
+        onNodeWithTag("devices-1").assertIsSelected()
+        onNodeWithText(com.vulti.desktop.core.TWO_DEVICES_LINE).assertExists()
+        onNodeWithText(com.vulti.desktop.core.TWO_DEVICES_HINT).assertExists()
+        onNodeWithTag("vaultNameAgain").performTextInput("example")
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("devices-2").performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithText(com.vulti.desktop.core.THREE_DEVICES_LINE).assertExists()
+        onNodeWithText("Create vault").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("createVault:false" in fake.calls, "${fake.calls}")
+        onNodeWithTag("devices-1").performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithText("Create vault").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("createVault:true" in fake.calls, "${fake.calls}")
+    }
+
+    @Test
+    fun keyFormPictureFirstThenQrNeedsItsPassphrase() = run(Fixtures.unlocked(screen = Screen.KeyForm)) { fake ->
+        onNodeWithTag("keyForm-1").assertIsSelected()
+        onNodeWithText("Make key").assertIsEnabled()
+        onNodeWithTag("keyForm-2").performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithText("Make key").assertIsNotEnabled()
+        onNodeWithTag("passphrase").performTextInput("a long passphrase")
+        onNodeWithTag("passphraseAgain").performTextInput("a long passphrase")
+        mainClock.advanceTimeBy(300)
+        onNodeWithText("Make key").assertIsEnabled().performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("makeEmergencyKey:false" in fake.calls, "${fake.calls}")
+    }
+
+    @Test
+    fun listSaysTheKeyIsNotSaved() = run(Fixtures.unlocked().copy(keyNotSaved = true)) { _ ->
+        onNodeWithTag("keyNotSaved").assertExists()
+        onNodeWithText("${com.vulti.desktop.core.KEY_NOT_SAVED} ${com.vulti.desktop.core.KEY_EXPORT_FROM_PHONE}").assertExists()
+    }
 }

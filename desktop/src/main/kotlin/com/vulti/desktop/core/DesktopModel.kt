@@ -218,6 +218,17 @@ class DesktopModel(
         (try { platform.accounts.name(platform.accounts.currentUid) } catch (e: Exception) { null })?.takeIf { it.isNotBlank() } ?: platform.deviceName
     }
 
+    /**
+     * Two-device setup: the emergency key's share (id 4), from setup to the
+     * end of the key screens (Save your emergency key, the key, the check).
+     * SECRET, memory only; dropped by [show] when those screens go, and at lock.
+     */
+    @Volatile private var emergencyShare: uniffi.vulti_ffi.KeyShare? = null
+    /** The key as last shown (Show key again). Memory only, with [emergencyShare]. */
+    private var keyShown: Screen.KeyShown? = null
+    /** The check read a QR: its text, until its passphrase is typed. Memory only. */
+    private var checkQr: String? = null
+
     /** The name typed on Unlock when it found no vault at all: Create vault uses it. Memory only, gone with [Screen.NoVault]. */
     @Volatile private var noVaultName: String? = null
     /** The file picked for the Add form. Plaintext, in memory only while the form is up. */
@@ -396,6 +407,8 @@ class DesktopModel(
             remindUnsynced = prefs.bool(Reminder.PREF, true),
             offers = if (v == null && membership == null) offers else emptyList(),
             devices = v?.let { devicesOf(it) } ?: emptyList(),
+            // The decoy slot never has the flag, and the decoy vault never shows the line.
+            keyNotSaved = v != null && !v.isDecoy && KeyFlag.pending(v.slot.state),
             genStyle = genStyle,
             hasOwnVault = ownVault,
             saveToShared = saveToShared,
@@ -429,9 +442,12 @@ class DesktopModel(
 
     /** The vault's devices: the name and last sync each recorded in the vault, else the slot's names. */
     private fun devicesOf(v: VaultSession): List<DeviceRow> {
-        val me = v.slot.state?.deviceId
-        val names = v.slot.state?.names.orEmpty()
-        return (1..3).map { id ->
+        val state = v.slot.state
+        val me = state?.deviceId
+        val names = state?.names.orEmpty()
+        // Two in a two-device vault (and after a recovery, until the third is added).
+        val ids = state?.let { s -> try { s.devices() } catch (e: Exception) { null } }?.takeIf { it.isNotEmpty() } ?: (1..3).toList()
+        return ids.map { id ->
             val seen = v.contents.devices.firstOrNull { it.id.toInt() == id }
             DeviceRow(id, seen?.name ?: names[id] ?: if (id == me) platform.deviceName else "Device $id",
                 seen?.syncedAt?.toLong()?.times(1000), id == me)
@@ -460,6 +476,7 @@ class DesktopModel(
         if (s !is Screen.AddFile) picked = null
         if (s !is Screen.NoVault) noVaultName = null
         if (s !is Screen.Scan) stopCamera()
+        if (s !is Screen.KeyForm && s !is Screen.KeyShown && s !is Screen.CheckKey) dropKey()
         val form = screen
         if (browserAnswer != null && s != form && (form is Screen.Edit && form.fromBrowser || form is Screen.AddLocked && form.fromBrowser)) {
             answerBrowser(false)
@@ -575,6 +592,9 @@ class DesktopModel(
             is Screen.Home -> if (s.found != null || s.notFound != null || s.note != null) show(Screen.Home())
             is Screen.Scan, is Screen.Busy, is Screen.ShowCode, is Screen.ShareAsk -> done()
             Screen.VaultName, Screen.NoVault, is Screen.Result -> done()
+            // From the check, back to the key; from the key screens otherwise, out (as Not now).
+            is Screen.CheckKey -> showKeyAgain()
+            Screen.KeyForm, is Screen.KeyShown -> done()
             else -> {
                 val prev = stack.removeLastOrNull()
                 if (prev == null || (prev is Screen.Detail && vault?.entry(prev.id) == null)) home()
@@ -627,8 +647,12 @@ class DesktopModel(
 
     // ------------------------------------------------------------ setup: host
 
-    /** Create vault: a new user check finds the (empty) slots again, then both phones scan in turn. */
-    override fun createVault(again: String) = onMain {
+    /**
+     * Create vault: a new user check finds the (empty) slots again, then the
+     * phones scan: one with [twoDevices] (this computer, one phone and an
+     * emergency key; then the key screens), two otherwise.
+     */
+    override fun createVault(again: String, twoDevices: Boolean) = onMain {
         val name = noVaultName ?: return@onMain
         if (!matchesTypedName(again)) { formError("Not the name you typed before"); return@onMain }
         val id = begin()
@@ -640,13 +664,16 @@ class DesktopModel(
                 if (id != flow) { at.close(); return@execute }
                 val host = newGuestHost()
                 val listener = object : SetupListener {
-                    override fun onSetupQr(phone: Int, qr: String) =
-                        show(Screen.ShowCode(if (phone == 1) "Scan with phone 1" else "Now scan with phone 2", qr), id)
+                    override fun onSetupQr(phone: Int, qr: String) = show(Screen.ShowCode(when {
+                        twoDevices -> "Scan with your phone"
+                        phone == 1 -> "Scan with phone 1"
+                        else -> "Now scan with phone 2"
+                    }, qr), id)
                     override fun onCreating() = show(Screen.Busy("Creating vault"), id)
                 }
                 qrRunning(true)
-                val session = try {
-                    SetupHost(platform.identityKey, vaults, host, listener).run(at)
+                val created = try {
+                    SetupHost(platform.identityKey, vaults, host, listener).run(at, twoDevices)
                 } catch (e: Throwable) {
                     warn("setup", e)
                     cancelRun = null
@@ -662,7 +689,163 @@ class DesktopModel(
                 cancelRun = null
                 qrRunning(false)
                 // Saved: the vault exists now, and this computer opens it at once (it holds the entry key anyway).
-                onMain { hasMain = true; enterUnlocked(session, null, id) }
+                // With two devices, then the key screens, while unlocked.
+                onMain {
+                    hasMain = true
+                    enterUnlocked(created.session, null, id)
+                    val key = created.emergency
+                    if (key == null) return@onMain
+                    if (vault !== created.session) { key.destroy(); return@onMain }
+                    emergencyShare = key
+                    show(Screen.KeyForm)
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------- setup with two devices: the key
+
+    /** The key screens' secrets go: the key's share, the key shown, a QR read for the check. */
+    private fun dropKey() {
+        emergencyShare?.let { k -> emergencyShare = null; try { k.destroy() } catch (_: Exception) {} }
+        keyShown = null
+        checkQr = null
+    }
+
+    /**
+     * Make key on [Screen.KeyForm]: [picture] (no passphrase) or a QR under
+     * [passphrase], typed twice, at least `minPassphraseLength()` and not the
+     * vault's name. Then the key screen.
+     */
+    override fun makeEmergencyKey(picture: Boolean, passphrase: String, again: String) = onMain {
+        val key = emergencyShare ?: return@onMain
+        val v = vault ?: return@onMain
+        if (screen !is Screen.KeyForm) return@onMain
+        val name = v.slot.name
+        if (!picture) {
+            val min = uniffi.vulti_ffi.minPassphraseLength().toInt()
+            when {
+                passphrase.length < min -> { formError("At least $min characters"); return@onMain }
+                passphrase != again -> { formError("Not the same passphrase"); return@onMain }
+                isVaultName(passphrase, name) -> { formError("Use something other than the vault's name"); return@onMain }
+            }
+        }
+        io.execute {
+            val shown = try {
+                if (picture) {
+                    val size = uniffi.vulti_ffi.emergencyPictureSize().toInt()
+                    uniffi.vulti_ffi.EmergencyPicture.fromShare(key).use { Screen.KeyShown(null, it.render(size.toUInt()), size) }
+                } else {
+                    Screen.KeyShown(uniffi.vulti_ffi.sealEmergencyKey(key, passphrase, name), null, 0)
+                }
+            } catch (e: Exception) {
+                warn("emergency key", e)
+                null
+            }
+            onMain {
+                if (emergencyShare !== key || screen !is Screen.KeyForm) return@onMain
+                if (shown == null) { formError(if (picture) "Could not make the key" else "Use something other than the vault's name"); return@onMain }
+                keyShown = shown
+                show(shown)
+            }
+        }
+    }
+
+    private fun isVaultName(passphrase: String, name: String): Boolean =
+        try { normalizeVaultName(passphrase) == name } catch (e: Exception) { false }
+
+    /** Another on the key picture: the same key, drawn again in another style. */
+    override fun anotherKeyPicture() = onMain {
+        val key = emergencyShare ?: return@onMain
+        val s = screen as? Screen.KeyShown ?: return@onMain
+        if (s.picture == null) return@onMain
+        io.execute {
+            val again = try {
+                uniffi.vulti_ffi.EmergencyPicture.fromShare(key).use { Screen.KeyShown(null, it.render(s.size.toUInt()), s.size) }
+            } catch (e: Exception) { warn("emergency key", e); null } ?: return@execute
+            onMain { if (emergencyShare === key && screen === s) { keyShown = again; show(again) } }
+        }
+    }
+
+    /** Save image: the key shown, as a PNG with no metadata, to [target] (the "save as" dialog's choice). */
+    override fun saveKeyImage(target: Path) = onMain {
+        val s = screen as? Screen.KeyShown ?: return@onMain
+        io.execute {
+            val ok = try {
+                val img = if (s.picture != null) EmergencyImages.image(s.picture, s.size) else QrCodes.image(QrCodes.matrix(s.qr!!), 12)
+                Fs.writeAtomic(target, EmergencyImages.png(img))
+                true
+            } catch (e: Exception) {
+                warn("save key", e)
+                false
+            }
+            if (!ok) onMain { error = "Not saved"; publish() }
+        }
+    }
+
+    /** Check key: "Check your emergency key". */
+    override fun checkEmergencyKey() = onMain {
+        if (emergencyShare == null || screen !is Screen.KeyShown) return@onMain
+        checkQr = null
+        show(Screen.CheckKey())
+    }
+
+    /** Show key again, from the check. */
+    override fun showKeyAgain() = onMain {
+        val shown = keyShown ?: return@onMain
+        if (emergencyShare == null || screen !is Screen.CheckKey) return@onMain
+        checkQr = null
+        show(shown)
+    }
+
+    /**
+     * Choose image, or an image dropped on the check: the key picture, or an
+     * image of the key's QR (whose passphrase is asked for next).
+     */
+    override fun keyImage(file: Path) = onMain {
+        if (screen !is Screen.CheckKey) return@onMain
+        io.execute {
+            val read = try { EmergencyImages.read(file) } catch (e: com.vulti.engine.NoKeyInPictureException) { null } catch (e: Exception) { warn("key image", e); null }
+            onMain {
+                if (screen !is Screen.CheckKey || emergencyShare == null) { (read as? KeyRead.Picture)?.key?.destroy(); return@onMain }
+                when (read) {
+                    null -> formError("This picture doesn't open a vault")
+                    is KeyRead.Qr -> { checkQr = read.text; show(Screen.CheckKey(askPassphrase = true)) }
+                    is KeyRead.Picture -> checkKey(read.key)
+                }
+            }
+        }
+    }
+
+    /** The passphrase of the QR the check read. */
+    override fun keyPassphrase(passphrase: String) = onMain {
+        val text = checkQr ?: return@onMain
+        if (screen !is Screen.CheckKey) return@onMain
+        val key = try { com.vulti.engine.Emergency.open(text, passphrase) } catch (e: Exception) { formError("Wrong passphrase"); return@onMain }
+        checkKey(key)
+    }
+
+    /** [key] against this computer's share; a pass clears the flag and ends the key screens. */
+    private fun checkKey(key: uniffi.vulti_ffi.EmergencyKey) {
+        val v = vault
+        if (v == null) { key.destroy(); return }
+        io.execute {
+            val line = try {
+                KeyFlag.check(v.slot, key)
+                null
+            } catch (e: com.vulti.engine.NotThisVaultKeyException) {
+                "That isn't this vault's key"
+            } catch (e: Exception) {
+                warn("key check", e)
+                "That isn't this vault's key"
+            } finally {
+                key.destroy()
+            }
+            onMain {
+                if (vault !== v || screen !is Screen.CheckKey) return@onMain
+                if (line != null) { formError(line); return@onMain }
+                stack.clear()
+                show(Screen.Result(true, "Emergency key checked", "Keep it away from your devices."))
             }
         }
     }
@@ -881,6 +1064,8 @@ class DesktopModel(
                     Outcome.NoLongerShared -> show(Screen.Home(note = "No longer shared"))
                     is Outcome.Unlocked -> enterUnlocked(outcome.vault, outcome.link, id)
                     is Outcome.SetupDone -> show(Screen.Home())
+                    // The engine's setup host is the phones'; this computer hosts setup itself (SetupHost).
+                    is Outcome.SetupHosted -> { outcome.emergency?.destroy(); outcome.check?.close(); outcome.vault.lock(); show(resting()) }
                     // This computer stays locked; the new name is on this screen only, until Done.
                     is Outcome.Renamed -> show(Screen.Result(true, "Renamed", "Unlock with ${outcome.newName} from now on"))
                     is Outcome.Added, is Outcome.AddedDevice -> show(Screen.Result(true, "Device added", "Your lost device can no longer unlock the vault"))
@@ -1311,6 +1496,7 @@ class DesktopModel(
         link?.bye()
         vault?.lock()
         quick.locked()
+        dropKey()
         if (revoke) try { platform.deviceKey.revoke() } catch (_: Exception) {}
         vault = null
         link = null

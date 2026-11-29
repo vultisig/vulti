@@ -341,6 +341,9 @@ Rules:
   revoked from here (SPEC 10.3).
 - Add device reshares to ids 1, 2 and 3 only, so it also revokes the
   emergency key (below). Export a new one afterwards.
+- In a two-device vault (SPEC 6.21) both devices host and survive, and the
+  new device takes id 3 (`l = 6 - h - s`), which the roster did not have:
+  `roster` adds it. The vault then has three devices; its key is revoked.
 
 ## The emergency key
 
@@ -349,14 +352,27 @@ passphrase the user picks, or as a picture with no passphrase (SPEC 6.18,
 "The picture"). With it, any one of the three devices opens the vault and
 can then add new devices; on its own it opens nothing.
 
-### Exporting (all three devices)
+### Exporting (all your devices)
+
+The devices of the vault are the roster's ids that are in
+`KeyShare.members()`, without 4. Three-device vault: `[1,2,3]`, two guests.
+Two-device vault (SPEC 6.21): its two ids, one guest. Below, "both guests"
+and `[1,2,3]` mean every guest and the devices' ids (`participants`); the
+members dealt to are `emergencyMembers(participants)`.
+
+- `emergency_deal` also carries `"participants":[...]` (absent: `[1,2,3]`);
+  a guest uses it for `ReshareSession` and `emergencyFinalize`, and sends
+  shares for every other participant and for 4.
+- In a two-device vault the host's screens end with the check of "Setup
+  with two devices", and the host saves the "key not checked" flag at the
+  new epoch with its share until the check passes.
 
 The host (any device, unlocked, id `h`; Settings, Export emergency key)
 asks which form: **Picture** (no passphrase) or **QR code**, for which it
 asks for the passphrase twice. `sealEmergencyKey` refuses one shorter than
 `minPassphraseLength()` (8) or equal to the vault's name (after
 `normalizeVaultName`); the app checks the same before it starts. Then the
-other two devices scan, one after the other, as for a rename. Each
+other devices scan, one after the other, as for a rename. Each
 connection is an ordinary `unlock` session (QR with the vault name; the
 guest asks for its approval once after the scan and finds its vault for
 that name; peers pinned).
@@ -1060,10 +1076,12 @@ Inner messages are listed below. Each side sends strictly in order. An
 `error` may be sent plain before the session is open and sealed after; a
 receiver accepts both.
 
-## Setup (`pair` sessions, Mac hosts)
+## Setup (`pair` sessions, any device hosts)
 
-There is nothing for the user to confirm: a new vault is assumed to be set
-up in private. The Mac's user chose Add vault and a name (which must not be
+Any device can host setup: a Mac, a Windows or Linux computer, an iPhone
+or an Android phone. The host is id 1 whatever it is; below, "the Mac"
+means the host and "phone" any guest. There is nothing for the user to
+confirm: a new vault is assumed to be set up in private. The host's user chose Add vault and a name (which must not be
 a vault already on the Mac). The Mac shows QR 1; the first phone scans and opens a
 session. Then:
 
@@ -1075,7 +1093,7 @@ session. Then:
 4. H→both `{"t":"roster","devices":{"1":"<b64 x963>","2":"...","3":"..."},"names":{"1":"...","2":"...","3":"..."}}`.
 
 `name` and `names` are optional (an older app sends none, and the receiver
-uses "Mac" for id 1 and "phone" otherwise). They are only for the join
+uses "device" for any id it has no name for). They are only for the join
 picture (APP-UI.md "Joining") and the vault's `names`: `names` holds the
 devices that have joined so far, by id; a receiver keeps ids 1 to 3 only,
 trims each name and drops empty ones, at most 64 characters. Each device
@@ -1119,6 +1137,50 @@ interpreting it.
 
 Any failure: send `{"t":"error","reason":"..."}`, close, and discard all
 setup state on that device.
+
+### Setup with two devices
+
+SPEC 6.21. The host's user chose **Two devices** (the default) on the name
+screen. Any two devices: two phones, a phone and a computer, two
+computers. The members are 1 (the host), 2 (the other device) and 4 (the emergency
+key, whose session the host runs in memory). Differences from the steps
+above:
+
+- Steps 1–2 once: H→G `assigned` also carries `"devices":2` (absent: 3).
+  The guest then makes `SetupSession.twoDevices(2, setup_id)` (instead of
+  `SetupSession(2, setup_id)`). There is no step 3 (no second phone).
+- Step 4: `roster` has `devices` 1 and 2 only and `"members":[1,2,4]`. The
+  guest checks that `members` is `[1,2,4]` when it was told `devices: 2`.
+- Steps 5–7 (the peer link) are skipped.
+- The host makes `SetupSession.twoDevices(1, setup_id)` and
+  `SetupSession.twoDevices(4, setup_id)`.
+- Step 8: `dealings` has keys 1, 2 and 4.
+- Step 9: H→G `{"t":"share","from":1,...}` and `{"t":"share","from":4,...}`
+  (the key's share for 2). G→H `{"t":"share","from":2,...}` (for 1) and
+  `{"t":"share","from":2,"to":4,...}` (for the key). A `share` with no `to`
+  is for the receiver, as before.
+- Step 10: the host finalizes both its sessions (for 1 and for 4) and
+  checks the phone's `vault_key` against both.
+- Steps 11–12 as above: the vault, the decoy, `done`, every device saves.
+  The host saves the flag "key not checked" (epoch 0) with its vault
+  state, keeps the key's `KeyShare` in memory, and goes on to the key
+  screens (APP-UI.md "Adding a vault") while unlocked. The key share is
+  dropped when the vault locks or the key screens end; it is never saved.
+- **The check.** The user reads the saved key back (Choose image or a drop
+  of the picture or of the QR's image; Scan for a printed QR; a QR also
+  asks for its passphrase): `EmergencyKey.fromPicture` / `open(text,
+  passphrase)`, then `shareFor(host's share)`. Success clears the flag.
+  `StaleShare`: "That isn't this vault's key". Wrong passphrase: "Wrong
+  passphrase". A picture with no key: "This picture doesn't open a vault".
+- **In the decoy vault** (an export from the decoy of a two-device vault)
+  the key shown holds a share of nothing, so `shareFor` cannot pass. The
+  check passes instead for a key that reads back with the epoch of the key
+  shown, and saves nothing; the screens are the same. The decoy keeps no
+  flag, so it never shows the not-saved line.
+- An older device that does not know `devices` answers as for three
+  devices and fails at `roster`; the host shows "Update Vulti on the phone"
+  (or its failure line).
+- **Rename** in a two-device vault asks for one scan, as export does.
 
 ## Unlock and link (`unlock` session)
 

@@ -439,6 +439,16 @@ uint8_t uniffi_vulti_ffi_fn_method_keyshare_device_id(uint64_t ptr, RustCallStat
 uint32_t uniffi_vulti_ffi_fn_method_keyshare_epoch(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_HAS_EMERGENCY_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_HAS_EMERGENCY_KEY
+int8_t uniffi_vulti_ffi_fn_method_keyshare_has_emergency_key(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_MEMBERS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_MEMBERS
+RustBuffer uniffi_vulti_ffi_fn_method_keyshare_members(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_PARTIAL_UNLOCK
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_PARTIAL_UNLOCK
 RustBuffer uniffi_vulti_ffi_fn_method_keyshare_partial_unlock(uint64_t ptr, RustBuffer challenge, RustCallStatus *_Nonnull out_status
@@ -660,6 +670,11 @@ void uniffi_vulti_ffi_fn_free_setupsession(uint64_t handle, RustCallStatus *_Non
 uint64_t uniffi_vulti_ffi_fn_constructor_setupsession_new(uint8_t device_id, RustBuffer context, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_SETUPSESSION_TWO_DEVICES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_SETUPSESSION_TWO_DEVICES
+uint64_t uniffi_vulti_ffi_fn_constructor_setupsession_two_devices(uint8_t device_id, RustBuffer context, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SETUPSESSION_DEALING
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SETUPSESSION_DEALING
 RustBuffer uniffi_vulti_ffi_fn_method_setupsession_dealing(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -668,6 +683,11 @@ RustBuffer uniffi_vulti_ffi_fn_method_setupsession_dealing(uint64_t ptr, RustCal
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SETUPSESSION_FINALIZE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SETUPSESSION_FINALIZE
 uint64_t uniffi_vulti_ffi_fn_method_setupsession_finalize(uint64_t ptr, RustBuffer dealings, RustBuffer shares_for_me, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SETUPSESSION_MEMBERS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SETUPSESSION_MEMBERS
+RustBuffer uniffi_vulti_ffi_fn_method_setupsession_members(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SETUPSESSION_SHARE_FOR
@@ -977,6 +997,11 @@ uint8_t uniffi_vulti_ffi_fn_func_emergency_device_id(RustCallStatus *_Nonnull ou
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_FINALIZE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_FINALIZE
 uint64_t uniffi_vulti_ffi_fn_func_emergency_finalize(uint8_t device_id, RustBuffer old_public_shares, RustBuffer participants, RustBuffer dealings, RustBuffer shares_for_me, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_MEMBERS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_MEMBERS
+RustBuffer uniffi_vulti_ffi_fn_func_emergency_members(RustBuffer participants, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_PICTURE_SIZE
@@ -1604,6 +1629,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_emergency_finalize(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_MEMBERS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_MEMBERS
+uint16_t uniffi_vulti_ffi_checksum_func_emergency_members(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_PICTURE_SIZE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_PICTURE_SIZE
 uint16_t uniffi_vulti_ffi_checksum_func_emergency_picture_size(void
@@ -1964,6 +1995,18 @@ uint16_t uniffi_vulti_ffi_checksum_method_keyshare_epoch(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_HAS_EMERGENCY_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_HAS_EMERGENCY_KEY
+uint16_t uniffi_vulti_ffi_checksum_method_keyshare_has_emergency_key(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_MEMBERS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_MEMBERS
+uint16_t uniffi_vulti_ffi_checksum_method_keyshare_members(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_PARTIAL_UNLOCK
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_PARTIAL_UNLOCK
 uint16_t uniffi_vulti_ffi_checksum_method_keyshare_partial_unlock(void
@@ -2123,6 +2166,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_setupsession_dealing(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SETUPSESSION_FINALIZE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SETUPSESSION_FINALIZE
 uint16_t uniffi_vulti_ffi_checksum_method_setupsession_finalize(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SETUPSESSION_MEMBERS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SETUPSESSION_MEMBERS
+uint16_t uniffi_vulti_ffi_checksum_method_setupsession_members(void
     
 );
 #endif
@@ -2375,6 +2424,12 @@ uint16_t uniffi_vulti_ffi_checksum_constructor_sessionresponder_new(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_SETUPSESSION_NEW
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_SETUPSESSION_NEW
 uint16_t uniffi_vulti_ffi_checksum_constructor_setupsession_new(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_SETUPSESSION_TWO_DEVICES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_SETUPSESSION_TWO_DEVICES
+uint16_t uniffi_vulti_ffi_checksum_constructor_setupsession_two_devices(void
     
 );
 #endif

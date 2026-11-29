@@ -167,6 +167,9 @@ private fun Screens(state: UiState, a: DesktopActions) {
             Screen.Settings -> SettingsScreen(state, a)
             Screen.Rename -> RenameScreen(state.formError, a)
             is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a)
+            Screen.KeyForm -> KeyFormScreen(state.formError, a)
+            is Screen.KeyShown -> KeyShownScreen(s, a)
+            is Screen.CheckKey -> CheckKeyScreen(s, state.formError, a)
         }
     }
 }
@@ -183,17 +186,18 @@ private fun Modifier.touches(a: DesktopActions): Modifier = pointerInput(a) {
 
 /**
  * Files dropped on the window: on the Scan screen a picture holding a code;
+ * on Check your emergency key the saved key's image;
  * unlocked, files for the vault ("+", File, without the picker); locked, on
  * the home screen, files kept until the next unlock.
  */
 private fun Modifier.fileDrops(state: UiState, a: DesktopActions): Modifier {
-    val takes = state.screen is Screen.Scan || (state.unlocked && state.ready && state.screen.let { it == Screen.VaultList || it is Screen.Detail }) ||
+    val takes = state.screen is Screen.Scan || (state.screen is Screen.CheckKey && !(state.screen as Screen.CheckKey).askPassphrase) || (state.unlocked && state.ready && state.screen.let { it == Screen.VaultList || it is Screen.Detail }) ||
         (!state.unlocked && state.screen is Screen.Home)
     if (!takes) return this
-    return composedDrop(state.screen is Screen.Scan, a)
+    return composedDrop(state.screen is Screen.Scan, state.screen is Screen.CheckKey, a)
 }
 
-private fun Modifier.composedDrop(scan: Boolean, a: DesktopActions): Modifier = this.then(
+private fun Modifier.composedDrop(scan: Boolean, keyCheck: Boolean, a: DesktopActions): Modifier = this.then(
     Modifier.dragAndDropTarget(
         shouldStartDragAndDrop = { e -> e.dragData() is DragData.FilesList },
         target = object : DragAndDropTarget {
@@ -202,7 +206,11 @@ private fun Modifier.composedDrop(scan: Boolean, a: DesktopActions): Modifier = 
                     try { Paths.get(java.net.URI(uri)) } catch (e: Exception) { null }
                 }.filter { java.nio.file.Files.isRegularFile(it) }
                 if (paths.isEmpty()) return false
-                if (scan) a.scanImage(paths[0]) else a.filesDropped(paths)
+                when {
+                    scan -> a.scanImage(paths[0])
+                    keyCheck -> a.keyImage(paths[0])
+                    else -> a.filesDropped(paths)
+                }
                 return true
             }
         },

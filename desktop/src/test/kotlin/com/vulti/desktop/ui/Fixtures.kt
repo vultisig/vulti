@@ -167,7 +167,29 @@ object Fixtures {
         "56-settings-share-all" to unlocked(screen = Screen.Settings).copy(shareAll = true, sharedIds = entries.filter { it.file == null }.map { it.id }.toSet(),
             members = emptyList(), shareAccounts = emptyList(), keyStorage = "Software (system keyring)", accountLabel = "Linux account"),
         "57-settings-reminder-off" to unlocked(screen = Screen.Settings).copy(remindUnsynced = false),
+        "58-key-form" to emptyTwoDevices(Screen.KeyForm),
+        "59-key-form-error" to emptyTwoDevices(Screen.KeyForm).copy(formError = "Use something other than the vault's name"),
+        "60-key-qr" to emptyTwoDevices(Screen.KeyShown("VULTIK1:EXAMPLE-ONLY-NOT-A-REAL-KEY", null, 0)),
+        "61-key-picture" to emptyTwoDevices(Screen.KeyShown(null, examplePicture, 64)),
+        "62-check-key" to emptyTwoDevices(Screen.CheckKey()).copy(formError = "That isn't this vault's key"),
+        "63-check-key-passphrase" to emptyTwoDevices(Screen.CheckKey(askPassphrase = true)),
+        "64-key-checked" to emptyTwoDevices(Screen.Result(true, "Emergency key checked", "Keep it away from your devices.")),
+        "65-list-key-not-saved" to unlocked().copy(keyNotSaved = true, devices = twoDevices),
+        "66-list-empty-key-not-saved" to emptyTwoDevices(Screen.VaultList).copy(keyNotSaved = true),
+        "67-settings-two-devices" to unlocked(screen = Screen.Settings).copy(devices = twoDevices),
     )
+
+    private val twoDevices = listOf(DeviceRow(1, "EXAMPLE-PC", NOW - 60_000, true), DeviceRow(2, "Example-Phone", NOW - 120_000, false))
+
+    /** Right after a two-device setup: the vault is empty, unlocked, not linked. */
+    private fun emptyTwoDevices(screen: Screen) = unlocked(screen = screen).copy(entries = emptyList(), visible = emptyList(), pending = emptyList(),
+        hasFiles = false, linkedTo = null, syncedAtMs = 0, members = emptyList(), devices = twoDevices)
+
+    /** A made-up 64 x 64 RGBA pattern standing in for the key picture (not a key). */
+    private val examplePicture: ByteArray = ByteArray(64 * 64 * 4) { i ->
+        val p = i / 4; val x = p % 64; val y = p / 64
+        when (i % 4) { 0 -> (if ((x / 8 + y / 8) % 2 == 0) 0xD4 else 0x22).toByte(); 1 -> (x * 4).toByte(); 2 -> (y * 4).toByte(); else -> 0xff.toByte() }
+    }
 }
 
 /**
@@ -189,7 +211,7 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun startUnlock() = note("startUnlock")
     override fun unlock(typed: String) = note("unlock:$typed")
     override fun matchesTypedName(again: String) = again == "example"
-    override fun createVault(again: String) = note("createVault")
+    override fun createVault(again: String, twoDevices: Boolean) = note("createVault:$twoDevices")
     override fun startScan() = note("startScan")
     override fun scanned(text: String) = note("scanned")
     override fun scanImage(file: Path) = note("scanImage")
@@ -236,6 +258,13 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun confirmImport() = note("confirmImport")
     override fun discardImportFile() = note("discardImportFile")
     override fun closeImport() = note("closeImport")
+    override fun makeEmergencyKey(picture: Boolean, passphrase: String, again: String) = note("makeEmergencyKey:$picture")
+    override fun anotherKeyPicture() = note("anotherKeyPicture")
+    override fun saveKeyImage(target: Path) = note("saveKeyImage")
+    override fun checkEmergencyKey() = note("checkEmergencyKey")
+    override fun showKeyAgain() = note("showKeyAgain")
+    override fun keyImage(file: Path) = note("keyImage")
+    override fun keyPassphrase(passphrase: String) = note("keyPassphrase")
     override fun setAutoLock(minutes: Int) = note("setAutoLock:$minutes")
     override fun setRemindUnsynced(on: Boolean) { note("setRemindUnsynced:$on"); state = state.copy(remindUnsynced = on) }
     override fun renameVault(typed: String, again: String) = note("renameVault")

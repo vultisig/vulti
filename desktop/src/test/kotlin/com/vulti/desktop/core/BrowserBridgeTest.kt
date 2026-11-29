@@ -151,7 +151,7 @@ class BrowserBridgeTest {
 
         val a = Phone("Phone A", net); val b = Phone("Phone B", net)
         d.model.startUnlock(); d.model.unlock("home"); d.screen<Screen.NoVault>("no vault")
-        d.model.createVault("home")
+        d.model.createVault("home", twoDevices = false)
         a.scan(d.screen<Screen.ShowCode>("1") { it.title == "Scan with phone 1" }.qr)
         b.scan(d.screen<Screen.ShowCode>("2") { it.title == "Now scan with phone 2" }.qr)
         d.await("unlocked") { it.screen == Screen.VaultList && it.ready }

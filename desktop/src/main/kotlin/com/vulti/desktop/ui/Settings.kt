@@ -121,7 +121,7 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
             SectionHeader("This vault")
             VCard {
                 SettingRow("Name") { TrailingValue(state.vaultName ?: "") }
-                state.deviceId?.let { id -> CardDivider(); SettingRow("Device $id of 3") }
+                state.deviceId?.let { id -> CardDivider(); SettingRow("Device $id of ${state.devices.size.takeIf { it > 0 } ?: 3}") }
                 state.devices.forEach { d ->
                     CardDivider()
                     SettingRow(d.name) {

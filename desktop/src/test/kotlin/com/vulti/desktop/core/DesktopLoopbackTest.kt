@@ -39,7 +39,7 @@ class DesktopLoopbackTest {
         d.screen<Screen.NoVault>("no vault")
         assertFalse(d.model.matchesTypedName("hom"))
         assertTrue(d.model.matchesTypedName(name.uppercase()))
-        d.model.createVault(name)
+        d.model.createVault(name, twoDevices = false)
         val first = d.screen<Screen.ShowCode>("phone 1 code") { it.title == "Scan with phone 1" }
         // Phone 1 reads the code from a picture of it, as a camera would.
         val read = QrCodes.decode(QrCodes.image(QrCodes.matrix(first.qr)))

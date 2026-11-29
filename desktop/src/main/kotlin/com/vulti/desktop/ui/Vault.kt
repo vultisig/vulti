@@ -71,6 +71,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vulti.desktop.core.DesktopActions
+import com.vulti.desktop.core.KEY_EXPORT_FROM_PHONE
+import com.vulti.desktop.core.KEY_NOT_SAVED
 import com.vulti.desktop.core.FilePreview
 import com.vulti.desktop.core.Help
 import com.vulti.desktop.core.NOT_SHARED_YET
@@ -113,6 +115,7 @@ fun VaultList(state: UiState, a: DesktopActions) {
         },
         bottom = { LinkStatus(state.linkedTo, state.syncedAtMs) },
     ) {
+        if (state.keyNotSaved) KeyNotSavedLine()
         when {
             !state.ready -> Waiting("Waiting for your other device")
             empty -> EmptyVault(a, env)
@@ -269,6 +272,15 @@ private fun PendingBanner(count: Int, a: DesktopActions) {
             Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+/**
+ * The list's top line while the emergency key of a two-device vault was
+ * never checked. This computer cannot make one itself: the phone exports it.
+ */
+@Composable
+private fun KeyNotSavedLine() {
+    Warning("$KEY_NOT_SAVED $KEY_EXPORT_FROM_PHONE", Modifier.padding(horizontal = Gutter, vertical = 8.dp).testTag("keyNotSaved"))
 }
 
 /** The `shared` segment is where sharing is run from: Show share code, and who it is shared with. */

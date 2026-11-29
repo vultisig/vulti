@@ -148,6 +148,7 @@ struct VaultList: View {
             Section("Shared with") { SharedWithRows(model: model) }
         }
         if model.openedWithEmergency { EmergencyBanner(model: model) }
+        if model.keyUnsaved && !model.openedWithEmergency { KeyUnsavedBanner(model: model) }
         if !model.contents.pending.isEmpty {
             Section {
                 NavigationLink(value: "pending") {
@@ -1012,10 +1013,12 @@ struct SettingsView: View {
                         HelpButton(topic: .newDevice)
                     }
                 } footer: {
-                    Text("Replaces a lost device. Needs your other device and the new one, on this Wi-Fi. The lost device can no longer unlock the vault.")
+                    Text(model.twoDeviceVault
+                         ? "Adds a third device. Needs your other device and the new one, on this Wi-Fi. Your emergency key stops working."
+                         : "Replaces a lost device. Needs your other device and the new one, on this Wi-Fi. The lost device can no longer unlock the vault.")
                 }
                 ExportSection(model: model)
-                EmergencySettingsSection { exporting = true }
+                EmergencySettingsSection(twoDevices: model.twoDeviceVault) { exporting = true }
                 Section {
                     if deleting {
                         TextField("Type DELETE", text: $typed).plainEntry()
@@ -1029,7 +1032,7 @@ struct SettingsView: View {
                         Button("Delete vault", role: .destructive) { deleting = true }.vultiDestructive()
                     }
                 } footer: {
-                    Text("Your other two devices keep the vault.")
+                    Text(model.twoDeviceVault ? "Your other device keeps the vault." : "Your other two devices keep the vault.")
                 }
             }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
             .formStyle(.grouped)

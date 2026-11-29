@@ -135,6 +135,7 @@
 		66317A036C76FE72AC11F639 /* BackupViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D9C2B007430B16463820FCA /* BackupViews.swift */; };
 		666660BF9296708618917C9E /* SharedContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43EE7867FEDF37D4622BEA20 /* SharedContainer.swift */; };
 		666DA15FAC66F055C5193CB3 /* BackupViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D9C2B007430B16463820FCA /* BackupViews.swift */; };
+		66B703F918169D2F68514D13 /* TwoDeviceTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D3DAFA7B90A3794362E0B03 /* TwoDeviceTest.swift */; };
 		67E25BF1707C2389C6A9B3FD /* BreachCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A71CF563B34B9EB8749654 /* BreachCheck.swift */; };
 		68F8E222FF9C7E67BA4ED934 /* QuickTier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 195B0AEF748D2E675DB0902E /* QuickTier.swift */; };
 		697C1F2AD2BD2F2EBFE05E25 /* Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1219CA35B50923D25714B43 /* Link.swift */; };
@@ -414,6 +415,7 @@
 		49687410191CDE40C1865752 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		4A004C6F2848C99B05E605B8 /* VultiShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = VultiShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		4BE41FE989E10F14D0926E33 /* VultiMacAutoFill.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VultiMacAutoFill.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		4D3DAFA7B90A3794362E0B03 /* TwoDeviceTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwoDeviceTest.swift; sourceTree = "<group>"; };
 		4D9C2B007430B16463820FCA /* BackupViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupViews.swift; sourceTree = "<group>"; };
 		575152957985BF796763DC9F /* HostServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostServer.swift; sourceTree = "<group>"; };
 		578A31EABB104605206B7B70 /* BrowserService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserService.swift; sourceTree = "<group>"; };
@@ -636,6 +638,7 @@
 				E082339914E4EAB7806533C5 /* HistoryPhotoTest.swift */,
 				49687410191CDE40C1865752 /* main.swift */,
 				1CCDB9EFD5B9DAFD914999A7 /* ShareTest.swift */,
+				4D3DAFA7B90A3794362E0B03 /* TwoDeviceTest.swift */,
 				A91118859B5A5D4F0C8DDA19 /* UnsyncedTest.swift */,
 			);
 			path = Harness;
@@ -1027,6 +1030,7 @@
 				C46326990123F6015B898997 /* Sharing.swift in Sources */,
 				1CBA588AA528A13018649CBC /* Storage.swift in Sources */,
 				CED2EA25E8B549931314DDFE /* Tailnet.swift in Sources */,
+				66B703F918169D2F68514D13 /* TwoDeviceTest.swift in Sources */,
 				9A0DFEB2580CC4C3DC700E47 /* Unlock.swift in Sources */,
 				A4A813C0E9CABBC08DF88B1B /* UnlockedDevice.swift in Sources */,
 				45D3B1EC531AB2DAD6785C1F /* UnsyncedReminder.swift in Sources */,
