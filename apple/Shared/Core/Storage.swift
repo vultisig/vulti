@@ -280,6 +280,11 @@ final class VaultStore: @unchecked Sendable {
     /// One writer in `slots/` at a time: `levelLocked` reads and rewrites
     /// every file, and must not put back a slot that was saved meanwhile.
     private let io = NSLock()
+    /// Recent (docs/APP-UI.md "Long lists"): per slot tag, entry id to the
+    /// time it was opened. Read with the slot, written with every save of
+    /// it and by `saveRecent`; here so that a save from an older copy of
+    /// the vault never puts back older ones. Under `io`.
+    private var recents: [String: [String: UInt64]] = [:]
 
     /// Makes every slot file look equally recent. Fillers are written once
     /// and a vault's slot on every change, so times (and file ids, which
@@ -341,6 +346,8 @@ final class VaultStore: @unchecked Sendable {
         guard let blob = try? Data(contentsOf: url(slot)) else { return nil }
         let j = try Wire.parse(try slot.open(blob: blob))
         let share = try KeyShare.fromBytes(bytes: try j.bytes("share"))
+        let used = Self.recentOf(j)
+        io.withLock { recents[slot.tag()] = used }
         let names = (j["names"] as? [String: String]) ?? [:]
         return StoredVault(
             name: try normalizeVaultName(name: name), slot: slot, deviceId: share.deviceId(),
@@ -413,12 +420,47 @@ final class VaultStore: @unchecked Sendable {
         ]
         // Only at the share's own epoch: a later export or reshare clears it.
         if !v.isDecoy, let e = v.keyCheck.epoch, e == v.share.epoch() { j["key_unchecked"] = Int(e) }
-        let sealed = try v.slot.seal(plaintext: try Wire.json(j))
         try io.withLock {
+            if let used = recents[v.slot.tag()], !used.isEmpty { j["recent"] = used.mapValues { Int($0) } }
+            let sealed = try v.slot.seal(plaintext: try Wire.json(j))
             try sealed.write(to: url(v.slot), options: .atomic)
             levelLocked()
         }
         noteMain(v)
+    }
+
+    /// Recent of `v`'s slot: entry id to when it was opened here.
+    func recent(_ v: StoredVault) -> [String: UInt64] { io.withLock { recents[v.slot.tag()] ?? [:] } }
+
+    /// `id` opened now in `v`: kept in memory; written with the vault's next
+    /// save or `saveRecent`.
+    func noteUsed(_ id: String, in v: StoredVault, at: UInt64 = VaultOps.now()) -> [String: UInt64] {
+        io.withLock {
+            let u = EntryList.noting(recents[v.slot.tag()] ?? [:], id, at: at)
+            recents[v.slot.tag()] = u
+            return u
+        }
+    }
+
+    /// Writes `v`'s Recent into its slot file as it is on disk (nothing else
+    /// changes), when the vault locks.
+    func saveRecent(_ v: StoredVault) {
+        io.withLock {
+            let tag = v.slot.tag()
+            guard let used = recents[tag], let blob = try? Data(contentsOf: url(v.slot)),
+                  var j = try? Wire.parse(try v.slot.open(blob: blob)) else { return }
+            let before = Self.recentOf(j)
+            guard before != used else { return }
+            j["recent"] = used.mapValues { Int($0) }
+            guard let sealed = try? v.slot.seal(plaintext: try Wire.json(j)),
+                  (try? sealed.write(to: url(v.slot), options: .atomic)) != nil else { return }
+            levelLocked()
+        }
+    }
+
+    private static func recentOf(_ j: JSON) -> [String: UInt64] {
+        guard let r = j["recent"] as? [String: Any] else { return [:] }
+        return r.compactMapValues { ($0 as? NSNumber)?.uint64Value }
     }
 
     /// The main vault's roster, kept beside its files for automatic sync

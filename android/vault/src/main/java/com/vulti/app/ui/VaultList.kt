@@ -85,6 +85,9 @@ import com.vulti.engine.Kind
 import com.vulti.engine.Sort
 import com.vulti.engine.fileLine
 import com.vulti.engine.hasFiles
+import com.vulti.engine.isLongList
+import com.vulti.engine.recentOf
+import com.vulti.engine.sections
 import com.vulti.engine.pendingTitle
 import com.vulti.engine.shownKinds
 import com.vulti.engine.updateTarget
@@ -109,7 +112,12 @@ internal fun VaultList(state: UiState, a: Actions) {
         else -> null
     }
     val visible = remember(all, state.query, state.sort, kind, only) { visibleEntries(all, state.query, state.sort, kind, only) }
+    // Long lists (APP-UI.md): Recent, letter sections, site rows and the index; otherwise one flat list.
+    val long = isLongList(state.sort, state.query, wholeVault = only == null)
+    val secs = remember(visible, long) { if (long) sections(visible) else emptyList() }
+    val recent = remember(visible, state.recent, long) { if (long) recentOf(visible, state.recent) else emptyList() }
     val empty = state.ready && all.isEmpty()
+    val showHealth = !state.decoyOnly && !state.sharedOnly && (state.health?.checked ?: 0u) > 0u
     // Filling in browsers: once, after the first unlock on this device.
     HelpOnce(HelpTopic.Autofill)
     Scaffold(
@@ -149,7 +157,10 @@ internal fun VaultList(state: UiState, a: Actions) {
                 !state.ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 withMe && state.withMeOnly -> SharedWithMe(state, a)
                 empty -> EmptyVault(state.openDialog == "add", a)
-                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+                else -> LongListBox(secs,
+                    lead = (if (state.pending.isNotEmpty()) 1 else 0) + (if (state.sharedOnly) 1 else 0) + (if (showHealth) 1 else 0),
+                    recentRows = recent.size) { listState ->
+                  LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 88.dp)) {
                     if (state.pending.isNotEmpty()) item(key = "pending") { PendingBanner(state.pending.size, a) }
                     // The shared filter is where sharing is run from: the share code and who gets what, above its list.
                     if (state.sharedOnly) item(key = "sharing") {
@@ -160,23 +171,30 @@ internal fun VaultList(state: UiState, a: Actions) {
                             HorizontalDivider(Modifier.padding(top = 8.dp))
                         }
                     }
-                    if (!state.decoyOnly && !state.sharedOnly) state.health?.let { h -> if (h.checked > 0u) item(key = "health") { HealthBanner(h, a) } }
-                    items(visible, key = { it.id }) { e ->
-                        // null: no label and no menu (a file). Items go in the decoy but are never shared.
-                        val inDecoy = if (e.file == null) e.id in state.decoyIds else null
-                        EntryRow(e, inDecoy, state.openDialog == "row" && e.id == visible.firstOrNull()?.id,
-                            onToggle = { on -> a.setInDecoy(e.id, on) },
-                            shared = if (e.file == null && e.item == null) e.id in state.sharedIds else null, shareAll = state.shareAll,
-                            onShare = { on -> a.setShared(e.id, on) }) { a.openDetail(e.id) }
-                    }
+                    if (showHealth) state.health?.let { h -> item(key = "health") { HealthBanner(h, a) } }
+                    val row: @Composable (Entry) -> Unit = { e -> VaultRow(e, state, a, firstId = visible.firstOrNull()?.id) }
+                    if (long) longListItems(recent, secs, row) { site -> a.openSitePage(site.host) }
+                    else items(visible, key = { it.id }) { e -> row(e) }
                     if (visible.isEmpty()) item(key = "none") {
                         Text("None found", Modifier.fillMaxWidth().padding(top = 48.dp), textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                  }
                 }
             }
         }
     }
+}
+
+/** One entry's row in the vault list, with its decoy and shared labels and its long-press menu. */
+@Composable
+private fun VaultRow(e: Entry, state: UiState, a: Actions, firstId: String?) {
+    // null: no label and no menu (a file). Items go in the decoy but are never shared.
+    val inDecoy = if (e.file == null) e.id in state.decoyIds else null
+    EntryRow(e, inDecoy, state.openDialog == "row" && e.id == firstId,
+        onToggle = { on -> a.setInDecoy(e.id, on) },
+        shared = if (e.file == null && e.item == null) e.id in state.sharedIds else null, shareAll = state.shareAll,
+        onShare = { on -> a.setShared(e.id, on) }) { a.openDetail(e.id) }
 }
 
 /**
@@ -290,7 +308,7 @@ internal fun SharedLabel() = RowLabel(SHARED, linkedGreen)
 
 /** The small "decoy" pill on a row that is in the decoy. */
 @Composable
-private fun DecoyLabel() = RowLabel(DECOY, decoyRed)
+internal fun DecoyLabel() = RowLabel(DECOY, decoyRed)
 
 /** A small tinted pill on a row: green "shared", red "decoy" (the same on Apple). */
 @Composable
@@ -508,7 +526,7 @@ private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (
 }
 
 /** Under a site in the list: its username, and "Passkey" for a passkey's own entry. */
-private fun loginLine(e: Entry): String? = when {
+internal fun loginLine(e: Entry): String? = when {
     e.passkey != null -> listOf(e.username, "Passkey").filter { it.isNotEmpty() }.joinToString(" · ")
     e.username.isEmpty() -> null
     else -> e.username

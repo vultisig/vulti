@@ -246,6 +246,7 @@ class MainActivity : FragmentActivity(), Ui {
             unsynced = controller.unsyncedCount,
             vaultName = controller.vaultName,
             decoyIds = controller.decoyIds(),
+            recent = controller.recentUsed(),
             decoyOnly = controller.decoyOnly,
             sharedIds = controller.sharedIds(),
             sharedOnly = controller.sharedOnly,
@@ -287,7 +288,7 @@ class MainActivity : FragmentActivity(), Ui {
         // screenshots and recents. Debug builds may be captured, to check the UI on a device.
         // The share QR and "Share with <name>?" name no vault and hold no login, so they are not secret
         // (the lists of logins, in the vault and in Settings, are).
-        val secret = s is Screen.Home || s is Screen.AddLocked || s is Screen.Detail || s is Screen.Edit ||
+        val secret = s is Screen.Home || s is Screen.AddLocked || s is Screen.Detail || s is Screen.Site || s is Screen.Edit ||
             s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview || s == Screen.Camera ||
             s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.Health || s == Screen.ActivityPage || (s is Screen.Busy && s.hint != null) ||
             s == Screen.ExportKey || s is Screen.EmergencyKeyCode || s is Screen.OpenKey || s is Screen.KeyPicture || s is Screen.OpenPicture ||
@@ -378,6 +379,7 @@ class MainActivity : FragmentActivity(), Ui {
                                 loginPage: String, error: (String) -> Unit) =
             c.saveLocked(site, username, password, notes, toShared, loginPage, error)
         override fun openDetail(id: String) = c.openDetail(id)
+        override fun openSitePage(host: String) = c.openSitePage(host)
         override fun openEdit(id: String?) = c.openEdit(id)
         override fun openPending() = c.openPending()
         override fun openSettings() = c.openSettings()

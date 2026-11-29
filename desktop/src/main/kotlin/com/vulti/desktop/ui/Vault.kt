@@ -85,6 +85,9 @@ import com.vulti.engine.Kind
 import com.vulti.engine.Sort
 import com.vulti.engine.fileLine
 import com.vulti.engine.fileSize
+import com.vulti.engine.isLongList
+import com.vulti.engine.recentOf
+import com.vulti.engine.sections
 import com.vulti.engine.updateTarget
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.SaveResolution
@@ -122,17 +125,26 @@ fun VaultList(state: UiState, a: DesktopActions) {
             else -> {
                 FilterPill(state.vaultName ?: "", state.pill, a)
                 SearchField(state.query, a)
-                LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 24.dp)) {
+                // Long lists (docs/APP-UI.md): Recent, letter sections, site rows and the index; otherwise one flat list.
+                val long = isLongList(state.sort, state.query, wholeVault = state.pill == Pill.ALL)
+                val secs = remember(state.visible, long) { if (long) sections(state.visible) else emptyList() }
+                val recent = remember(state.visible, state.recent, long) { if (long) recentOf(state.visible, state.recent) else emptyList() }
+                LongListBox(secs, lead = (if (state.pending.isNotEmpty()) 1 else 0) + (if (state.pill == Pill.SHARED) 1 else 0),
+                    recentRows = recent.size) { listState ->
+                  LazyColumn(Modifier.fillMaxSize().testTag("list"), state = listState, contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 24.dp)) {
                     if (state.pending.isNotEmpty()) item(key = "pending") { PendingBanner(state.pending.size, a) }
                     if (state.pill == Pill.SHARED) item(key = "sharing") { SharedHeader(state, a) }
-                    items(state.visible, key = { it.id }) { e ->
+                    val row: @Composable (Entry) -> Unit = { e ->
                         EntryRow(e, state, a)
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     }
+                    if (long) longListItems(recent, secs, row) { site -> a.openSitePage(site.host) }
+                    else items(state.visible, key = { it.id }) { e -> row(e) }
                     if (state.visible.isEmpty()) item(key = "none") {
                         Text("None found", Modifier.fillMaxWidth().padding(top = 48.dp), textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                  }
                 }
             }
         }
@@ -317,7 +329,7 @@ fun MemberRows(members: List<SharedRow>, remove: ((SharedRow) -> Unit)?, env: Ui
 }
 
 @Composable
-private fun Monogram(host: String) {
+internal fun Monogram(host: String) {
     Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
         Text(host.firstOrNull()?.uppercase() ?: DASH, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
     }
@@ -346,7 +358,7 @@ fun RowLabel(text: String) {
  * on). A file offers neither.
  */
 @Composable
-private fun EntryRow(e: Entry, state: UiState, a: DesktopActions) {
+internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions) {
     var menu by remember { mutableStateOf(false) }
     val f = e.file
     val inDecoy = e.id in state.decoyIds

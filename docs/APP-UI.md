@@ -291,6 +291,28 @@ devices and Android (Windows and Linux create a vault through Unlock:
 
 - Search field. Sort menu: **Name** (default), **Newest**, **Recently
   changed**.
+- **Long lists.** With sort **Name**, no search and the pill on **All**:
+  - **Recent** comes first: up to 5 entries of the current filter opened
+    on this device in this vault, newest first, hidden while there are
+    none. An entry counts as used when its detail opens. The ids and times
+    (at most 20) are kept with the vault's state on this device, sealed
+    like the rest of it, never synced and never in a member's package; the
+    decoy vault keeps its own. A deleted entry drops out. They are written
+    with the vault's next save or when the vault locks, not on every open.
+  - Then the entries in **letter sections**: A to Z by the row's title
+    (site, file label or item title; letters folded, so "é" is under E),
+    and **#** for anything else, first, each under a header with its
+    letter.
+  - **One row per site:** logins (not files or items) with the same site,
+    two or more, are one row: the site and "N accounts". It opens a page
+    titled with the site listing those logins (username, then their own
+    detail), sorted by username. Shared and decoy labels show on the logins
+    in it, not on the site row.
+  - The **letter index**: when the sections hold 40 rows or more, the
+    letters present run down the list's trailing edge; tapping one, or
+    dragging along them, scrolls to its section.
+  - Any other sort, a search or another pill: one flat list of entries, as
+    before (no Recent, sections, site rows or index).
 - Row: site, username. Tap/click: detail with username, password (masked,
   reveal), Copy buttons, notes, "Added <date>", **Edit**, **Delete**
   (confirm).

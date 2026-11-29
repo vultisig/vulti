@@ -30,6 +30,12 @@ class VaultState(
      * share is still at that epoch ([keyNotChecked]). Never in a decoy slot.
      */
     val keyUnchecked: UInt? = null,
+    /**
+     * Recent (APP-UI.md "Long lists"): entry id to when its detail was opened
+     * on this device (unix seconds), at most [RECENT_KEPT]. This device only:
+     * never synced, never in a package. [Slot] keeps the current one in memory.
+     */
+    val recent: Map<String, Long> = emptyMap(),
 ) {
     /** The emergency key made at [keyUnchecked] has not been checked, and the share has not moved on since. */
     fun keyNotChecked(): Boolean = keyUnchecked != null && try {
@@ -54,7 +60,9 @@ class VaultState(
 
     fun with(log: ByteArray = this.log, names: Map<Int, String> = this.names, addrs: Map<Int, List<String>> = this.addrs,
              keyUnchecked: UInt? = this.keyUnchecked) =
-        VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked)
+        VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent)
+
+    fun withRecent(recent: Map<String, Long>) = VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent)
 
     /**
      * Add device: the new key share and roster. The name of a device whose
@@ -63,7 +71,7 @@ class VaultState(
      */
     fun reshared(share: ByteArray, roster: Map<Int, ByteArray>, keyUnchecked: UInt? = null) =
         VaultState(share, roster, vault, log, names.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true }, deviceId,
-            addrs.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true }, keyUnchecked)
+            addrs.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true }, keyUnchecked, recent)
 
     fun toBlob(): ByteArray = Json.write(mapOf(
         "v" to 1,
@@ -73,7 +81,8 @@ class VaultState(
         "roster" to roster.toSortedMap().mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) },
         "names" to names.toSortedMap().mapKeys { it.key.toString() },
         "addrs" to addrs.toSortedMap().mapKeys { it.key.toString() },
-    ) + (keyUnchecked?.let { mapOf("key_unchecked" to it.toLong()) } ?: emptyMap())).toByteArray(Charsets.UTF_8)
+    ) + (keyUnchecked?.let { mapOf("key_unchecked" to it.toLong()) } ?: emptyMap())
+        + (if (recent.isEmpty()) emptyMap() else mapOf("recent" to recent.toSortedMap()))).toByteArray(Charsets.UTF_8)
 
     companion object {
         fun fromBlob(plain: ByteArray): VaultState {
@@ -89,7 +98,16 @@ class VaultState(
                     (k as? String)?.toIntOrNull()?.takeIf { it in 1..3 }?.let { id -> Tailnet.parse(v).takeIf { it.isNotEmpty() }?.let { id to it } }
                 }.toMap(),
                 keyUnchecked = (j["key_unchecked"] as? Number)?.toLong()?.takeIf { it in 0..0xFFFF_FFFFL }?.toUInt(),
+                recent = recentOf(j["recent"]),
             )
+        }
+
+        /** A stored "recent" (absent in vaults from before it): ids to non-negative whole seconds, the newest [RECENT_KEPT]. */
+        internal fun recentOf(v: Any?): Map<String, Long> {
+            val m = (v as? Map<*, *>).orEmpty().mapNotNull { (k, t) ->
+                (k as? String)?.let { id -> (t as? Number)?.takeIf { it !is Double }?.toLong()?.takeIf { it >= 0 }?.let { id to it } }
+            }.toMap()
+            return mergeRecent(m, emptyMap())
         }
     }
 }
@@ -289,6 +307,32 @@ interface DeviceStore {
 }
 
 /**
+ * Recent (APP-UI.md "Long lists") of every slot read or saved in this
+ * process, by device store and slot tag: read with the slot, written with
+ * every save of it, so that a save from an older copy of its state never puts
+ * older ones back. Memory only; gone with the slot's file.
+ */
+internal object Recents {
+    private val byStore = java.util.WeakHashMap<DeviceStore, HashMap<String, Map<String, Long>>>()
+
+    @Synchronized fun get(files: DeviceStore, tag: String): Map<String, Long>? = byStore[files]?.get(tag)
+
+    @Synchronized fun set(files: DeviceStore, tag: String, recent: Map<String, Long>) {
+        byStore.getOrPut(files) { HashMap() }[tag] = recent
+    }
+
+    /** What a slot read from disk holds, with any opened since (another copy of the slot) kept. */
+    @Synchronized fun load(files: DeviceStore, tag: String, stored: Map<String, Long>) {
+        val now = get(files, tag)
+        set(files, tag, if (now == null) stored else mergeRecent(now, stored))
+    }
+
+    @Synchronized fun drop(files: DeviceStore, tag: String) { byStore[files]?.remove(tag) }
+
+    @Synchronized fun dropAll(files: DeviceStore) { byStore.remove(files) }
+}
+
+/**
  * The slot for one vault name, derived with one device-key operation. [state]
  * is null when there is no vault with that name on this device. Kept in memory
  * while its vault is being set up or is unlocked (the blob is written again
@@ -304,13 +348,17 @@ class Slot internal constructor(
     private var closed = false
 
     @Volatile var state: VaultState? = files.readSlot(tag)?.let { VaultState.fromBlob(handle.open(it)) }
+        ?.also { Recents.load(files, tag, it.recent) }
         private set
 
     @Synchronized
     fun save(s: VaultState) {
         if (closed) throw LockedException()
-        files.writeSlot(tag, handle.seal(s.toBlob()))
-        state = s
+        // Recent as it is now, not as [s] had it: a save from an older copy never puts back older ones.
+        val out = (Recents.get(files, tag) ?: s.recent).let { r -> if (r == s.recent) s else s.withRecent(r) }
+        files.writeSlot(tag, handle.seal(out.toBlob()))
+        Recents.set(files, tag, out.recent)
+        state = out
         // Automatic sync: a locked device pins its main vault's roster, kept beside it.
         try { MainRoster.keep(files, s.vault, s.roster) } catch (e: Exception) {}
     }
@@ -333,6 +381,34 @@ class Slot internal constructor(
         val n = deviceName.take(64)
         val a = if (addrs.isEmpty()) s.addrs else s.addrs + (deviceId to addrs)
         if (s.names[deviceId] != n || a != s.addrs) save(s.with(names = s.names + (deviceId to n), addrs = a))
+    }
+
+    /** Recent of this slot's vault (APP-UI.md "Long lists"): entry id to when it was opened here. */
+    fun recent(): Map<String, Long> = Recents.get(files, tag) ?: state?.recent ?: emptyMap()
+
+    /** [id]'s detail opened at [at] (unix seconds): in memory only, written with the next [save] or [saveRecent]. */
+    @Synchronized
+    fun noteUsed(id: String, at: Long): Map<String, Long> {
+        if (closed || state == null) return recent()
+        val r = noting(recent(), id, at)
+        Recents.set(files, tag, r)
+        return r
+    }
+
+    /**
+     * At lock: Recent into the slot's blob as it is on disk, nothing else
+     * changed (no write when it is already there).
+     */
+    @Synchronized
+    fun saveRecent() {
+        if (closed) return
+        val r = Recents.get(files, tag) ?: return
+        val blob = files.readSlot(tag) ?: return
+        val j = Json.parseObject(String(handle.open(blob), Charsets.UTF_8)).toMutableMap()
+        if (VaultState.recentOf(j["recent"]) == r) return
+        if (r.isEmpty()) j.remove("recent") else j["recent"] = r.toSortedMap()
+        files.writeSlot(tag, handle.seal(Json.write(j).toByteArray(Charsets.UTF_8)))
+        state = state?.withRecent(r)
     }
 
     /** Forget the slot key. */
@@ -455,6 +531,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         slot.close()
         decoy?.close()
         blobIds.forEach { blobs.delete(it) }
+        Recents.drop(files, slot.tag)
+        decoy?.let { Recents.drop(files, it.tag) }
         synchronized(files) {
             files.deleteSlot(slot.tag)
             decoyVaultSlot().let { files.writeSlot(it.tag, it.blob) }
@@ -479,6 +557,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      */
     fun wipe(vararg open: Slot?) {
         open.forEach { it?.close() }
+        Recents.dropAll(files)
         synchronized(files) {
             files.deleteAllSlots()
             files.saveMain(null)
@@ -504,6 +583,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      */
     fun retire(old: Slot) {
         old.close()
+        Recents.drop(files, old.tag)
         synchronized(files) { files.deleteSlot(old.tag) }
     }
 
