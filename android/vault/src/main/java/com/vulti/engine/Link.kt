@@ -41,6 +41,10 @@ class Link internal constructor(
     private val deadMs: Long = 50_000,
     /** Runs once when the link ends (host: stop listening and advertising). */
     private val onEnd: () -> Unit = {},
+    /** The other device's id in the vault's roster (0: not known). */
+    val peerId: Int = 0,
+    /** Inner messages already read off [channel] before the link took it over (automatic sync), handled first. */
+    private val pending: List<JsonObject> = emptyList(),
 ) {
     private object LocalChanged
     private object Bye
@@ -108,6 +112,7 @@ class Link internal constructor(
             // Step 6: initial sync, both directions at once.
             send(mapOf("t" to "summary", "summary" to B64.encode(vault.summary())))
             lastReceived = System.currentTimeMillis()
+            pending.forEach { handle(it) }
             while (linked) {
                 val ev = events.poll(1, TimeUnit.SECONDS)
                 when (ev) {

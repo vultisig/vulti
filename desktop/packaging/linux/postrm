@@ -1,7 +1,8 @@
 #!/bin/sh
 # Vulti package post-remove: the .deb's postrm and the .rpm's %postun
 # (repack.sh appends it to jpackage's own, run in its own /bin/sh).
-# Removes what postinst installed outside /opt/vulti, when the package goes:
+# Removes what postinst installed outside /opt/vulti (the reminder timer
+# too, disabled for every user first), when the package goes:
 #   Debian  $1 = remove or purge (not upgrade, failed-upgrade, abort-*, disappear)
 #   RPM     $1 = 0, erase (1 or more: an upgrade; the new version's %post
 #           has already run and its files must stay)
@@ -15,6 +16,11 @@ case "$1" in
         rm -f /usr/share/polkit-1/actions/org.vulti.desktop.policy
         rm -f /usr/share/applications/vulti.desktop
         rm -f /usr/share/icons/hicolor/512x512/apps/vulti.png
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl --global disable vulti-remind.timer >/dev/null 2>&1 || true
+        fi
+        rm -f /etc/systemd/user/timers.target.wants/vulti-remind.timer
+        rm -f /usr/lib/systemd/user/vulti-remind.service /usr/lib/systemd/user/vulti-remind.timer
         command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications || true
         ;;
 esac

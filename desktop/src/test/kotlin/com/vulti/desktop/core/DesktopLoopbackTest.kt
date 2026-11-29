@@ -25,7 +25,7 @@ class DesktopLoopbackTest {
     private fun phone(name: String) = Phone(name, net).also { phones += it }
 
     @AfterTest fun tearDown() {
-        phones.forEach { it.lock() }
+        phones.forEach { it.auto.stop(); it.lock() }
         desks.forEach { it.close() }
     }
 
@@ -513,9 +513,11 @@ class DesktopLoopbackTest {
         // The account with no vault publishes its card; the owner sees it.
         assertTrue(eventually { Files.exists(folder.card(7002)) }, "card written")
         fun mode(p: java.nio.file.Path) = java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(p))
+        // makeSharedFile writes the file whole (owner-only), then opens it to all: wait for the second step.
+        fun fileMode(p: java.nio.file.Path): String { eventually(2_000) { mode(p) == "rw-r--r--" }; return mode(p) }
         assertEquals("rwxrwxrwx", mode(root))
         assertEquals("rwxrwxrwx", mode(folder.people))
-        assertEquals("rw-r--r--", mode(folder.card(7002)))
+        assertEquals("rw-r--r--", fileMode(folder.card(7002)))
         // A card not owned by its account does not count.
         val fake = folder.card(7003)
         Files.write(fake, Files.readAllBytes(folder.card(7002)).toString(Charsets.UTF_8).replace("7002", "7003").toByteArray())
@@ -535,7 +537,7 @@ class DesktopLoopbackTest {
         val mark = com.vulti.engine.vaultMark(d.model.vaults.mainVault()!!)
         d.model.shareWithAccount(7002)
         assertTrue(eventually { Files.exists(folder.packageFile(7002, mark)) }, "package written")
-        assertEquals("rw-r--r--", mode(folder.packageFile(7002, mark)))
+        assertEquals("rw-r--r--", fileMode(folder.packageFile(7002, mark)))
         assertEquals("rwxrwxrwx", mode(folder.shares(7002)))
         val r0 = d.await("member row") { row(it, "Member Account") != null }.let { row(it, "Member Account")!! }
         assertEquals(d.state.accountLabel, r0.kind)
@@ -596,7 +598,7 @@ class DesktopLoopbackTest {
         acct.screen<Screen.Home>("saved") { it.note == "Saved. Owner Account gets it at their next unlock." }
         val inbox = folder.inbox(mark, setOf(7002))
         assertEquals(1, inbox.size)
-        assertEquals("rw-r--r--", mode(inbox.single().first))
+        assertEquals("rw-r--r--", fileMode(inbox.single().first))
         assertTrue(acct.model.vaults.sharedSaves().isEmpty(), "and leaves the account's own inbox")
         d.model.cameToFront()
         val took = d.await("taken in") { login(it.entries, "acct-new.example") != null }
@@ -628,7 +630,7 @@ class DesktopLoopbackTest {
         assertTrue(Regex("^([A-Z][a-z]+){3}[0-9]{3}[!@#$%&*?]$").matches(pw), pw)
         d.model.setGenStyle(GenStyle(2, digits = false, special = false))
         assertTrue(Regex("^([A-Z][a-z]+){2}$").matches(d.model.generatePassword()))
-        assertTrue(d.await("style") { it.genStyle.words == 2 }.genStyle.strengthLine.startsWith("If a site's password list leaks, guessing this takes under a second where the site stored it carelessly, about 21 seconds"))
+        assertEquals("Takes about 21 seconds to guess. Turn off what a site does not allow; add a word to make up for it.", d.await("style") { it.genStyle.words == 2 }.genStyle.strengthLine)
         d.model.saveEntry(null, "site.com", "old", "p0", "old notes", true, null)
         d.screen<Screen.Detail>("saved")
         d.model.lock()
@@ -704,5 +706,211 @@ class DesktopLoopbackTest {
         other.model.leaveSharing()
         other.await("left") { it.sharedBy == null && !it.hasMain }
         assertFalse(other.model.vaults.isMember())
+    }
+
+    // ------------------------------------------------------- automatic sync
+
+    /** The desktop's own auto=1 instance: advertised while its vault is unlocked, under 16 random hex characters. */
+    private fun deskInstance(d: Desk): String? = net.autoAds.keys.firstOrNull { k -> phones.none { it.auto.instance == k } }
+
+    /**
+     * The desktop as the automatic host (APP-PROTOCOL.md "Automatic sync"),
+     * with the engine's own SyncAdvertiser / SyncBrowser over the in-memory
+     * network: a locked phone's inbox and Get, a member's update with no
+     * scan, two unlocked devices linking by themselves, the decoy vault
+     * giving nothing, and QR unlocks still working.
+     */
+    @Test fun automaticSyncWithTheDesktopAsHost() {
+        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
+        val m = phone("Member One")
+        setup(d, a, b)
+        assertTrue(eventually { deskInstance(d) != null }, "the unlocked desktop advertises auto=1")
+        assertTrue(deskInstance(d)!!.matches(Regex("[0-9a-f]{16}")))
+        d.model.saveEntry(null, "kept.example", "k", "k33p", "", true, null)
+        d.screen<Screen.Detail>("kept")
+
+        // ---- a locked phone: its inbox reaches the desktop's vault, a device package comes back
+        assertTrue(a.vaults.mainRoster() != null, "the phone keeps its roster beside its main vault")
+        a.addLocked("phone-locked.example", "pa", "pl0cked")
+        assertEquals(1, a.store.inboxCount)
+        val approvalsBefore = a.approvals
+        a.auto.start()
+        d.await("the phone's locked save joined the vault") { login(it.entries, "phone-locked.example")?.password == "pl0cked" }
+        assertTrue(eventually { a.store.devicePackage != null && a.store.inboxCount == 0 && a.deviceSynced > 0 }, "package stored, inbox taken")
+        assertNull(a.auto.instance, "a locked phone never advertises")
+        d.await("Settings shows the phone's sync") { s -> s.devices.firstOrNull { it.id == 2 }?.syncedAtMs != null }
+        // A change while connected: a new package, and the phone's next Get finds it.
+        val first = a.store.devicePackage
+        d.model.saveEntry(null, "desk-new.example", "dn", "d3sk", "", true, null)
+        d.screen<Screen.Detail>("desk-new")
+        assertTrue(eventually { a.store.devicePackage != null && !a.store.devicePackage!!.contentEquals(first) }, "a new package while connected")
+        assertEquals(listOf("d3sk"), a.get("desk-new.example").map { it.password }, "the phone's Get opens the package first")
+        assertNull(a.store.devicePackage, "used, then deleted")
+        assertEquals(listOf("k33p"), a.get("kept.example").map { it.password })
+        assertEquals(approvalsBefore + 2, a.approvals, "nothing asked but the phone's own Gets")
+
+        // ---- a member: joins by the share code once, then is updated with no scan
+        val ek = login(d.state.entries, "kept.example")!!
+        val en = login(d.state.entries, "desk-new.example")!!
+        d.model.setShared(ek.id, true)
+        d.await("shared") { ek.id in it.sharedIds }
+        d.model.openSettings()
+        d.screen<Screen.Settings>("settings")
+        val q = m.joinShare(showCode(d))
+        d.screen<Screen.ShareAsk>("asked")
+        d.model.answerShare(true)
+        assertTrue(q.next() is Outcome.SharedBy, "joined")
+        // The share run has ended here (and with it the pause of automatic sync) once its result shows.
+        // A guest that connects while the host is paused is closed and does not retry that appearance (AutoSync).
+        d.screen<Screen.Result>("shared with") { it.ok }
+        Thread.sleep(300)
+        d.model.done()
+        m.auto.start()
+        assertTrue(eventually { m.memberUpdated > 0 }, "the member connects to the desktop by itself")
+        val updates = m.memberUpdated
+        d.model.setShared(en.id, true)
+        assertTrue(eventually { m.memberUpdated > updates && m.store.waitingShare != null }, "a change to what is shared reaches it, stored sealed")
+        assertEquals(listOf("d3sk"), m.get("desk-new.example").map { it.password }, "its next Get opens the waiting package")
+        assertNull(m.store.waitingShare)
+        d.await("the owner's row: up to date") { row(it, "Member One")?.status == ShareStatus.UP_TO_DATE }
+        assertEquals(1, m.shareApprovals, "the member was asked once, at the scan")
+
+        // ---- a QR unlock between the phones while the desktop advertises: the guest gets past it
+        a.auto.paused = true // a QR session comes first
+        a.qrs.clear()
+        val hq = a.host("home")
+        val gq = b.scan(a.qrs.next())
+        val ho = hq.next(); val go = gq.next()
+        a.auto.paused = false
+        assertTrue(net.autoAds.isNotEmpty() && b.adopt(go) && a.adopt(ho), "QR unlock with an automatic host on the network ($ho / $go)")
+        // Two unlocked devices of the vault link by themselves; the desktop shows it like the unlock's link.
+        // The desktop's setup records no device names, so the name is the one the phone recorded in the vault, else "phone".
+        d.await("linked by automatic sync") { it.linkedTo != null }
+        assertTrue(eventually { a.liveAutoLinks().singleOrNull()?.peerId == 1 }, "one link, with device 1")
+        d.model.saveEntry(null, "over-auto.example", "o", "0ver", "", true, null)
+        assertTrue(eventually { login(a.entries(), "over-auto.example") != null }, "the automatic link syncs")
+        d.await("Synced <time>") { it.syncedAtMs > 0 }
+        a.lock(); b.lock()
+        d.await("the link ends when the phone locks") { it.linkedTo == null }
+
+        // ---- the desktop in its decoy vault: nothing taken, nothing stored, nothing shown
+        d.model.lock()
+        d.screen<Screen.Home>("locked")
+        assertTrue(eventually { net.autoAds.isEmpty() }, "nothing advertises once everything is locked")
+        a.addLocked("waits.example", "w", "w8")
+        val synced = a.deviceSynced
+        val pkg = a.store.devicePackage
+        val mSeq = m.vaults.membership()!!.seq
+        val mUpdated = m.memberUpdated
+        unlockHosted(d, b, name = "not my vault")
+        assertTrue(eventually { deskInstance(d) != null }, "the decoy vault advertises like any vault")
+        Thread.sleep(1_500)
+        assertEquals(1, a.store.inboxCount, "the phone's save stays in its inbox")
+        assertEquals(synced, a.deviceSynced)
+        assertTrue(a.store.devicePackage.contentEquals(pkg))
+        assertNull(login(d.state.entries, "waits.example"))
+        assertEquals(mSeq, m.vaults.membership()!!.seq)
+        assertEquals(mUpdated, m.memberUpdated)
+        assertTrue(m.vaults.isMember())
+        lockBoth(d, b)
+
+        // ---- the real vault again (a QR unlock while the phones browse): now the save is taken
+        unlockHosted(d, b)
+        d.await("the waiting save arrives") { login(it.entries, "waits.example") != null }
+        assertTrue(eventually { a.store.inboxCount == 0 && m.memberUpdated > mUpdated }, "and the member is updated again")
+        lockBoth(d, b)
+    }
+
+    /** The desktop locked, as a guest: its locked saves reach an unlocked phone, and its next Get sees the phone's new login. */
+    @Test fun automaticSyncWithTheDesktopAsGuest() {
+        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
+        setup(d, a, b)
+        d.model.saveEntry(null, "first.example", "f", "f1rst", "", true, null)
+        d.screen<Screen.Detail>("first")
+        d.model.lock()
+        d.screen<Screen.Home>("locked")
+        assertTrue(Files.isRegularFile(d.dir.resolve("store/main.roster")), "the roster beside the main vault")
+        d.model.openAddLocked("desk-locked.example")
+        d.screen<Screen.AddLocked>("add")
+        d.model.saveLocked("desk-locked.example", "dl", "dl0cked")
+        d.screen<Screen.Home>("saved") { it.note == "Saved. Joins the vault at next unlock." }
+        // The locked home says so, and the save has its note beside it.
+        val inbox = d.dir.resolve("store/inbox")
+        fun notes() = Files.list(inbox).use { s -> s.filter { it.fileName.toString().endsWith(".note") }.count() }
+        assertTrue(eventually { d.model.state.value.unsynced == 1 } && notes() == 1L, "one unsynced change, with its note")
+        d.model.openUnsynced()
+        val listed = d.screen<Screen.Unsynced>("unsynced").list
+        assertEquals(listOf("desk-locked.example dl Added"), listed.changes.map { "${it.site} ${it.username} ${it.what}" })
+        d.model.back()
+        d.screen<Screen.Home>("home again")
+
+        // The phones unlock with each other; phone A hosts automatic sync.
+        a.auto.start()
+        a.qrs.clear()
+        val hq = a.host("home")
+        val gq = b.scan(a.qrs.next())
+        assertTrue(a.adopt(hq.next()) && b.adopt(gq.next()), "the phones unlock")
+        assertTrue(eventually { login(a.entries(), "desk-locked.example")?.password == "dl0cked" }, "the desktop's locked save reached the phone")
+        assertTrue(eventually { DesktopStore.unsyncedSaves(d.dir.resolve("store")).isEmpty() && Files.isRegularFile(d.dir.resolve("store/device.bin")) },
+            "the desktop's inbox was taken and its device package stored")
+        assertTrue(eventually { d.model.state.value.unsynced == 0 } && notes() == 0L,
+            "the note went with the save, and the label is gone without anything done here")
+        val pkg = d.dir.resolve("store/device.bin")
+        val before = Files.readAllBytes(pkg)
+        a.vault!!.add("phone-new.example", "pn", "ph0ne", "")
+        assertTrue(eventually { Files.isRegularFile(pkg) && !Files.readAllBytes(pkg).contentEquals(before) }, "a new package while connected")
+        val asked = d.platform.userCheck.asked.size
+        d.model.get("phone-new.example")
+        assertEquals(listOf("ph0ne"), d.screen<Screen.Home>("found the phone's login") { it.found != null }.found!!.logins.map { it.password })
+        assertEquals(asked + 1, d.platform.userCheck.asked.size, "one check: the Get's own")
+        assertFalse(Files.exists(pkg), "the package was used and deleted")
+    }
+
+    /** The daily reminder: a locked save older than 12 hours at 10:00 shows it once that day; the inbox emptying removes it. */
+    @Test fun dailyReminder() {
+        val d = desk(); val a = phone("Phone A"); val b = phone("Phone B")
+        setup(d, a, b)
+        d.model.lock()
+        d.screen<Screen.Home>("locked")
+        d.model.openAddLocked("later.example")
+        d.screen<Screen.AddLocked>("add")
+        d.model.saveLocked("later.example", "l", "l8r")
+        d.screen<Screen.Home>("saved") { it.note != null }
+        val reminders = d.platform.reminders
+        Thread.sleep(300)
+        assertTrue(reminders.none { it != null }, "not yet: the save is new")
+
+        // Two days later at 10:05.
+        val zone = java.time.ZoneId.systemDefault()
+        val at = java.time.LocalDate.now(zone).plusDays(2).atTime(10, 5).atZone(zone).toInstant().toEpochMilli()
+        d.now.set(at)
+        d.model.reminderCheckNow()
+        assertTrue(eventually { reminders.lastOrNull() == Reminder.text(1) }, "shown: ${reminders}")
+        assertEquals("1 password saved on this computer hasn't synced yet. Open Vulti near your other devices to sync them.", reminders.last())
+        d.model.reminderCheckNow()
+        d.now.set(at + 3 * 60 * 60_000)
+        d.model.reminderCheckNow()
+        Thread.sleep(300)
+        assertEquals(1, reminders.count { it != null }, "once a day")
+        // The next day again, while it waits.
+        d.now.set(at + 24 * 60 * 60_000)
+        d.model.reminderCheckNow()
+        assertTrue(eventually { reminders.count { it != null } == 2 }, "again the next day")
+
+        // Off: removed, and not shown.
+        d.model.setRemindUnsynced(false)
+        d.await("switch off") { !it.remindUnsynced }
+        assertTrue(eventually { reminders.lastOrNull() == null }, "removed when switched off")
+        d.now.set(at + 2 * 24 * 60 * 60_000)
+        d.model.reminderCheckNow()
+        Thread.sleep(300)
+        assertEquals(2, reminders.count { it != null })
+        d.model.setRemindUnsynced(true)
+        assertTrue(eventually { reminders.count { it != null } == 3 }, "on again: today's")
+
+        // The unlock takes the inbox in: the reminder goes.
+        unlockHosted(d, a)
+        assertTrue(eventually { reminders.lastOrNull() == null }, "cancelled when the inbox is empty")
+        lockBoth(d, a)
     }
 }

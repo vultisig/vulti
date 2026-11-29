@@ -16,6 +16,8 @@
 //! * [`vaults`] — blind vault slots: several vaults on one device, none listed.
 //! * [`emergency`] — the emergency key: a fourth share, kept offline.
 //! * [`share`] — sharing chosen logins with other people's devices.
+//! * [`device`] — device packages: a locked device's quick store, from an
+//!   unlocked device of the same vault (automatic sync).
 //! * [`health`] — password health: reused, weak, old, no code, breached.
 //! * [`seal`] — the public-key sealing primitive the tiers build on.
 //!
@@ -24,6 +26,7 @@
 pub mod backup;
 pub mod activity;
 pub mod blob;
+pub mod device;
 pub mod csv;
 pub mod emergency;
 pub mod error;

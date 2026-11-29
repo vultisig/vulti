@@ -204,6 +204,7 @@ class DemoActivity : ComponentActivity(), Detached {
             state = state.copy(decoyIds = if (on) state.decoyIds + id else state.decoyIds - id, openDialog = null)
         }
         override fun setAutoLock(minutes: Int) { state = state.copy(autoLockMinutes = minutes) }
+        override fun setRemindUnsynced(on: Boolean) { state = state.copy(remindUnsynced = on) }
         override fun deleteVault() { stack.clear(); state = demoState(if (state.hasMain) "home-novault" else "home") }
         override fun copy(text: String, secret: Boolean) {}
     }
@@ -419,6 +420,8 @@ class DemoActivity : ComponentActivity(), Detached {
                 "share-denied" -> UiState(Screen.Result(false, "Not shared"))
                 "share-removed" -> UiState(Screen.Result(false, "No longer shared"))
                 "home-member" -> home.copy(sharedBy = "Sam's Pixel")
+                // Automatic sync brought the owner's logins (or nothing new) at 9:41 today.
+                "home-member-updated" -> home.copy(sharedBy = "Sam's Pixel", sharedUpdatedMs = System.currentTimeMillis() - 20 * 60_000)
                 "home-member-saved" -> home.copy(screen = Screen.Home(note = "Saved. Scan Sam's Pixel's code to send it."), sharedBy = "Sam's Pixel")
                 "home-member-leave" -> home.copy(sharedBy = "Sam's Pixel", openDialog = "leave")
                 else -> u

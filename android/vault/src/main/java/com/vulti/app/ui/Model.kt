@@ -61,6 +61,10 @@ data class UiState(
     val sharedDigest: String = "",
     /** This phone is a member: whose logins it holds ("with me", and Leave). */
     val sharedBy: String? = null,
+    /** A member: when its owner's logins last came, by a scan or automatic sync (ms; 0 = not known): "Updated <time>". */
+    val sharedUpdatedMs: Long = 0,
+    /** Settings, "Remind me about unsynced passwords" (this device only). */
+    val remindUnsynced: Boolean = true,
     /** The pill is on "with me": the sites someone shared with this phone. */
     val withMeOnly: Boolean = false,
     /** Those sites, names only; null until loaded. */
@@ -173,6 +177,8 @@ interface Actions {
     /** The + form, prefilled from an otpauth:// link. */
     fun newLoginWithCode(totp: Totp) {}
     fun setAutoLock(minutes: Int)
+    /** Settings, "Remind me about unsynced passwords". */
+    fun setRemindUnsynced(on: Boolean) {}
     fun deleteVault()
     /** Settings, Add device: replace a lost device. */
     fun addDevice() {}
@@ -192,6 +198,8 @@ interface Actions {
     fun openWithKey(text: String, passphrase: String, vaultName: String, error: (String) -> Unit) {}
     /** Save image on the emergency key screen: the share sheet. */
     fun saveKeyImage() {}
+    /** Save to Files on the emergency key screen: the system "save as" dialog. */
+    fun saveKeyFile() {}
     /** The export form's Export with Picture chosen: no passphrase. */
     fun exportPicture() {}
     /** Another, on the picture screen: the same key drawn anew. */
@@ -253,7 +261,7 @@ const val NOT_SHARED_YET = "Not shared with anyone yet"
  * 2 hours ago". [ago] words a time in ms ("2 hours ago").
  */
 fun memberLine(m: SharedMember, digest: String, ago: (Long) -> String): String =
-    (if (m.kind == "mac") "Mac account" else "Phone") + " · " + ShareStatus.of(m, digest).label + " · " +
+    (if (m.kind == "mac") "Account here" else "Device") + " · " + ShareStatus.of(m, digest).label + " · " +
         if (m.lastSeen == 0uL) "Never connected" else "Last connected " + ago(m.lastSeen.toLong() * 1000)
 
 /** One row of Settings, Activity: what happened ([activityLine]), on which device, when. */

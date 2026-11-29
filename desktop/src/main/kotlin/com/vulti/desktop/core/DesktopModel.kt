@@ -17,6 +17,17 @@
 // id when it starts; Cancel, Lock and a new flow move the id on, and the late
 // results of an older flow are dropped (AppModel.begin / show(_:_:)).
 //
+// Automatic sync (docs/APP-PROTOCOL.md "Automatic sync (no QR)"): the
+// desktop takes the Mac's role. It hosts whenever its vault is unlocked,
+// window shown or not, and is a guest whenever it has a main vault or a
+// membership, for as long as the app runs. A QR session comes first: every
+// engine run, setup and rename pauses it. Its links show like the unlock's
+// link (status line, this computer's sync record in the vault); a locked
+// device's saves and a member's update need nothing from the person here.
+//
+// The daily reminder (Reminder.kt): checked at launch, every minute, after
+// anything that changes the inbox, and when `Vulti --remind` hands over.
+//
 // Secrets: a vault name exists only on the screens that need it and with the
 // unlocked vault; it is never logged or saved, and nothing is ever logged but
 // an exception's class. Whether the open vault is the decoy is known only to
@@ -26,6 +37,8 @@ package com.vulti.desktop.core
 
 import com.vulti.desktop.platform.Platform
 import com.vulti.engine.Advertiser
+import com.vulti.engine.AutoSync
+import com.vulti.engine.AutoSyncListener
 import com.vulti.engine.Engine
 import com.vulti.engine.EngineConfig
 import com.vulti.engine.EngineListener
@@ -43,6 +56,8 @@ import com.vulti.engine.Preview
 import com.vulti.engine.QuickTier
 import com.vulti.engine.Sort
 import com.vulti.engine.Stage
+import com.vulti.engine.SyncAdvertiser
+import com.vulti.engine.SyncBrowser
 import com.vulti.engine.VaultSession
 import com.vulti.engine.Vaults
 import com.vulti.engine.fullSite
@@ -106,6 +121,11 @@ class ModelConfig(
     val clock: () -> Long = System::currentTimeMillis,
     /** Move CSV to Trash: true when the file is gone. */
     val trash: (Path) -> Boolean = ::moveToTrash,
+    /** Automatic sync: one advertiser (auto=1) and one browser for the app's life. */
+    val syncAdvertiser: () -> SyncAdvertiser = { JmdnsSyncAdvertiser() },
+    val syncBrowser: () -> SyncBrowser = { JmdnsSyncBrowser() },
+    /** How often the daily reminder is looked at (it fires at 10:00, so a minute is close enough, and survives sleep and clock changes). */
+    val reminderCheckMs: Long = 60_000,
 )
 
 /** The system's trash where it has one (Desktop.moveToTrash), otherwise deleted. */
@@ -139,7 +159,9 @@ class DesktopModel(
     val vaults = Vaults(store, platform.deviceKey)
     /** The approval lasts a little less than the key's window, so the model never asks the key outside it. */
     val quick = QuickTier(vaults, platform.deviceKey, config.keyWindowMs - 1_000,
-        throttle = GetThrottle(load = { prefs.string("get") }, save = { prefs.set("get", it) }, clock = BootClock::seconds))
+        throttle = GetThrottle(load = { prefs.string("get") }, save = { prefs.set("get", it) }, clock = BootClock::seconds),
+        // A device package from automatic sync is sealed to the device key's public half; the next Get opens it.
+        publicKey = { platform.deviceKey.publicKey })
 
     private val _state = MutableStateFlow(UiState())
     /** Everything the window shows. */
@@ -220,6 +242,18 @@ class DesktopModel(
     private var cameraThread: Thread? = null
     @Volatile private var closed = false
 
+    // ---- automatic sync
+    /** Every AutoSync call, in order, off the model thread (the identity key may be slow the first time). */
+    private val autoExec = Executors.newSingleThreadExecutor(named("vulti-auto"))
+    /** Links automatic sync made while this vault is unlocked (the unlock's own is [link]). */
+    private val autoLinks = java.util.concurrent.CopyOnWriteArrayList<Link>()
+    private val autoSync: AutoSync by lazy {
+        AutoSync(platform.identityKey, vaults, config.syncAdvertiser(), config.syncBrowser(), platform.deviceName, autoListener,
+            config.engine, deviceKey = { platform.deviceKey.publicKey }).also { a -> a.log = { log.fine("auto: $it") } }
+    }
+    /** The daily reminder is showing (this process showed it). */
+    @Volatile private var reminderShown = false
+
     // ------------------------------------------------------------------ start
 
     /**
@@ -254,6 +288,11 @@ class DesktopModel(
         idleTimer = timers.scheduleWithFixedDelay({ onMain { checkIdle() } }, config.idleCheckMs, config.idleCheckMs, TimeUnit.MILLISECONDS)
         if (config.browserBridge) io.execute { startBrowser() }
         io.execute { refreshSharing() }
+        // Automatic sync for as long as the app runs: a guest now, a host once unlocked.
+        auto { it.start() }
+        // The reminder: a launch after 10:00 catches up today's, then every minute.
+        io.execute { checkReminder() }
+        timers.scheduleWithFixedDelay({ io.execute { checkReminder() } }, config.reminderCheckMs, config.reminderCheckMs, TimeUnit.MILLISECONDS)
     }
 
     private fun startBrowser() {
@@ -284,6 +323,10 @@ class DesktopModel(
         val done = CompletableFuture<Unit>()
         main.execute { try { closeVault(); stopFlow() } finally { done.complete(Unit) } }
         try { done.get(5, TimeUnit.SECONDS) } catch (_: Exception) {}
+        // Every automatic session ends with `bye`, and nothing advertises.
+        try { autoExec.execute { try { autoSync.stop() } catch (e: Exception) { warn("auto", e) } } } catch (_: Exception) {}
+        autoExec.shutdown()
+        try { autoExec.awaitTermination(3, TimeUnit.SECONDS) } catch (_: InterruptedException) {}
         bridge?.close()
         sessionLock?.close()
         idleTimer?.cancel(false)
@@ -293,6 +336,8 @@ class DesktopModel(
 
     /** A second launch of the app: bring the window forward, and take its otpauth:// argument if any. */
     fun raise(args: List<String> = emptyList()) = onMain {
+        // The systemd timer's `Vulti --remind` while this one runs: the reminder, not the window.
+        if (REMIND_ARG in args) { io.execute { checkReminder() }; return@onMain }
         raise++
         publish()
         cameToFront()
@@ -322,17 +367,18 @@ class DesktopModel(
         val sharedIds = if (v != null && shared != null) uniffi.vulti_ffi.sharedLogins(shared, entries).map { it.id }.toSet() else emptySet()
         val only = when (pill) { Pill.ALL -> null; Pill.SHARED -> sharedIds; Pill.DECOY -> decoyIds }
         val inPill = if (only == null) entries else entries.filter { it.id in only }
-        val l = link
+        val links = listOfNotNull(link) + autoLinks
         _state.value = UiState(
             screen = screen,
             hasMain = hasMain,
+            unsynced = unsynced,
             unlocked = v != null,
             entries = entries,
             visible = visibleEntries(entries, query, sort, kind, only),
             pending = contents.pending,
             ready = v?.ready ?: true,
-            linkedTo = l?.takeIf { it.linked }?.peerName,
-            syncedAtMs = l?.syncedAtMs ?: 0,
+            linkedTo = links.firstOrNull { it.linked }?.let { linkName(v, it) },
+            syncedAtMs = links.maxOfOrNull { it.syncedAtMs } ?: 0,
             query = query,
             sort = sort,
             kind = kind,
@@ -346,6 +392,8 @@ class DesktopModel(
             accountSharing = folder != null,
             accountLabel = accountLabel,
             sharedBy = if (v == null) membership?.from else null,
+            sharedUpdatedMs = if (v == null && membership != null) prefs.long(MEMBER_UPDATED, 0) else 0,
+            remindUnsynced = prefs.bool(Reminder.PREF, true),
             offers = if (v == null && membership == null) offers else emptyList(),
             devices = v?.let { devicesOf(it) } ?: emptyList(),
             genStyle = genStyle,
@@ -367,6 +415,16 @@ class DesktopModel(
             raise = raise,
             asking = asking,
         )
+    }
+
+    /**
+     * "Linked to <name>": the link's own name, unless automatic sync could
+     * only give the role ("phone": the slot has no names, as after this
+     * computer's setup); then the name that device recorded in the vault.
+     */
+    private fun linkName(v: VaultSession?, l: Link): String {
+        if (v == null || l.peerId == 0 || l.peerName != com.vulti.engine.roleName(l.peerId)) return l.peerName
+        return v.contents.devices.firstOrNull { it.id.toInt() == l.peerId }?.name?.takeIf { it.isNotBlank() } ?: l.peerName
     }
 
     /** The vault's devices: the name and last sync each recorded in the vault, else the slot's names. */
@@ -409,7 +467,36 @@ class DesktopModel(
         if (s !is Screen.Edit) saveToMain = false
         formError = null
         screen = s
+        // Whatever led back to the home may have saved, taken in or delivered something.
+        if (s is Screen.Home) refreshUnsynced()
         publish()
+    }
+
+    /**
+     * Saves made while locked that have not joined their vault yet: the
+     * label above the Get field. A count only, read without any key
+     * (Vaults.unsyncedCount, the same saves the daily reminder counts).
+     */
+    @Volatile private var unsynced = 0
+
+    private fun refreshUnsynced() {
+        try {
+            io.execute {
+                val n = try { vaults.unsyncedCount() } catch (e: Exception) { 0 }
+                if (n != unsynced) onMain { unsynced = n; publish() }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {}
+    }
+
+    /** A click on the label: one user check, then the list. */
+    override fun openUnsynced() = onMain {
+        if (vault != null) return@onMain
+        val id = begin()
+        val folder = membership?.owner != null
+        approve("Show unsynced changes", id) {
+            val list = try { quick.unsynced() } catch (e: Exception) { warn("unsynced", e); null }
+            onMain { if (id == flow && list != null && screen is Screen.Home) push(Screen.Unsynced(list, folder)) }
+        }
     }
 
     /** Shows [s] if flow [id] is still the current one. */
@@ -557,11 +644,13 @@ class DesktopModel(
                         show(Screen.ShowCode(if (phone == 1) "Scan with phone 1" else "Now scan with phone 2", qr), id)
                     override fun onCreating() = show(Screen.Busy("Creating vault"), id)
                 }
+                qrRunning(true)
                 val session = try {
                     SetupHost(platform.identityKey, vaults, host, listener).run(at)
                 } catch (e: Throwable) {
                     warn("setup", e)
                     cancelRun = null
+                    qrRunning(false)
                     onMain {
                         hasMain = anyVault(hasMain)
                         if (id == flow) {
@@ -571,6 +660,7 @@ class DesktopModel(
                     return@execute
                 }
                 cancelRun = null
+                qrRunning(false)
                 // Saved: the vault exists now, and this computer opens it at once (it holds the entry key anyway).
                 onMain { hasMain = true; enterUnlocked(session, null, id) }
             }
@@ -753,6 +843,7 @@ class DesktopModel(
     private fun runEngine(id: Int, at: Located?, shareHost: Boolean = false, body: (Engine) -> Outcome) {
         worker.execute {
             val outcome = if (id != flow) { at?.close(); Outcome.Cancelled } else try {
+                qrRunning(true)
                 body(newEngine(id, if (shareHost) shareHostListener(id) else engineListener(id)))
             } catch (t: Throwable) {
                 warn("engine", t)
@@ -761,8 +852,14 @@ class DesktopModel(
             } finally {
                 cancelRun = null
                 engine = null
+                qrRunning(false)
             }
             val member = try { vaults.membership() } catch (_: Exception) { null }
+            if (outcome is Outcome.SharedBy) prefs.set(MEMBER_UPDATED, System.currentTimeMillis())
+            if (member == null) prefs.set(MEMBER_UPDATED, null)
+            // A main vault or a membership may have come or gone; an unlock took in the inbox.
+            auto { it.refresh() }
+            io.execute { checkReminder() }
             log.info("outcome: $outcome")
             onMain {
                 hasMain = anyVault(hasMain)
@@ -842,7 +939,11 @@ class DesktopModel(
         folderOwner = owner
         // A computer has one real vault, and it is the one Get, Add and the browser use.
         // Set before the first contents arrive, so the quick store is built from it.
-        if (!session.isDecoy) try { if (!vaults.isMain(session.vaultBytes)) vaults.setMain(session.vaultBytes) } catch (e: Exception) { warn("main", e) }
+        if (!session.isDecoy) try {
+            if (!vaults.isMain(session.vaultBytes)) vaults.setMain(session.vaultBytes)
+            // Its roster beside it, so this computer, locked, can find its own devices (automatic sync).
+            session.slot.state?.roster?.let { vaults.setMainIfNone(session.vaultBytes, it) }
+        } catch (e: Exception) { warn("main", e) }
         hasMain = anyVault(hasMain)
         // Every unlock, real or decoy, leaves the same trace in the files.
         io.execute { try { vaults.level() } catch (e: Exception) { warn("level", e) } }
@@ -861,28 +962,125 @@ class DesktopModel(
                 onMain { publish() }
             }
         })
+        autoLinks.clear()
         if (l != null) {
-            l.listeners.add(object : LinkListener {
-                override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) {
-                    onMain { publish() }
-                    // Synced: this computer's record in the vault, for the other devices' Settings.
-                    val me = session.slot.state?.deviceId
-                    if (linked && syncedAtMs > 0 && me != null) io.execute {
-                        if (vault === session) try { session.noteSynced(me, platform.deviceName, syncedAtMs / 1000) } catch (e: Exception) { warn("synced", e) }
-                    }
-                }
-            })
+            watchLink(session, l)
             l.start()
             // No initial delta (the link dropped at once): show the list anyway.
             timers.schedule({ io.execute { if (vault === session) session.ensureReady() } }, config.firstContentsMs, TimeUnit.MILLISECONDS)
         } else {
             io.execute { if (vault === session) session.ensureReady() }
         }
+        // Host for the vault's other devices and its phone members; the unlock's link counts as the link with its peer.
+        auto { it.setUnlocked(session, l) }
         lastActivity = config.clock()
         stack.clear()
         show(Screen.VaultList)
         if (!prefs.bool("help.browsers")) { prefs.set("help.browsers", true); help = Help.BROWSERS; publish() }
         pendingCode?.let { pendingCode = null; push(Screen.AddCode(it)) }
+        pendingDrops.takeIf { it.isNotEmpty() }?.let { pendingDrops = emptyList(); deliverDrops(it) }
+    }
+
+    /** A link of [session], the unlock's or automatic sync's: the status line, and this computer's sync record in the vault. */
+    private fun watchLink(session: VaultSession, l: Link) {
+        l.listeners.add(object : LinkListener {
+            override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) {
+                onMain { publish() }
+                // Synced: this computer's record in the vault, for the other devices' Settings.
+                val me = session.slot.state?.deviceId
+                if (linked && syncedAtMs > 0 && me != null) io.execute {
+                    if (vault === session) try { session.noteSynced(me, platform.deviceName, syncedAtMs / 1000) } catch (e: Exception) { warn("synced", e) }
+                }
+            }
+        })
+    }
+
+    // ------------------------------------------------------- automatic sync
+
+    private fun auto(body: (AutoSync) -> Unit) {
+        if (closed) return
+        try {
+            autoExec.execute { try { body(autoSync) } catch (e: Exception) { warn("auto", e) } }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {}
+    }
+
+    /** A QR session comes first: automatic connections wait while one runs. */
+    private fun qrRunning(on: Boolean) = auto { it.paused = on; if (!on) it.refresh() }
+
+    /** Never a prompt, a sound or a notification: only what the screens show anyway. */
+    private val autoListener = object : AutoSyncListener {
+        /** On the automatic-sync thread, before the link starts: listen now, show it on the model thread. */
+        override fun onLink(link: Link) {
+            val v = vault
+            if (v == null) { link.bye(); return }
+            watchLink(v, link)
+            autoLinks.add(link)
+            onMain { publish() }
+        }
+        /** Locked, with a device of the vault: its saves were taken (the reminder may go); the next Get uses the package. */
+        override fun onDeviceSynced(atMs: Long) {
+            io.execute { checkReminder() }
+            // The host took the inbox, notes and all: the label follows.
+            refreshUnsynced()
+        }
+        /** A member: "Updated <time>", whether or not anything changed. */
+        override fun onMemberUpdated(atMs: Long) {
+            prefs.set(MEMBER_UPDATED, atMs)
+            refreshUnsynced() // the owner took this member's saves
+            onMain { publish() }
+        }
+        override fun onNoLongerShared() {
+            prefs.set(MEMBER_UPDATED, null)
+            io.execute {
+                val main = anyVault()
+                onMain {
+                    membership = null
+                    hasMain = main
+                    if (vault == null && screen is Screen.Home) show(Screen.Home(note = "No longer shared")) else publish()
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------- daily reminder
+
+    /**
+     * Shows the reminder if Reminder.decide says so, removes it once nothing
+     * waits (or the setting is off). On the io thread. Reads the inbox's
+     * files only: no key, no approval.
+     */
+    private fun checkReminder() {
+        if (closed) return
+        val on = prefs.bool(Reminder.PREF, true)
+        val saves = if (on) try { store.unsyncedSaves() } catch (e: Exception) { emptyList() } else emptyList()
+        val now = config.clock()
+        val d = Reminder.decide(saves, now, prefs.long(Reminder.FIRED, 0))
+        if (d.nextAtMs == null) {
+            if (reminderShown) {
+                reminderShown = false
+                try { platform.clearReminder() } catch (e: Exception) { warn("reminder", e) }
+            }
+            return
+        }
+        if (!d.fire) return
+        prefs.set(Reminder.FIRED, now)
+        reminderShown = true
+        try {
+            platform.showReminder(Reminder.text(saves.size), onOpen = { raise() }, onClosed = { reminderShown = false })
+        } catch (e: Exception) {
+            warn("reminder", e)
+        }
+    }
+
+    /** Tests: the reminder's check now, as the minute's tick would do it. */
+    internal fun reminderCheckNow() = io.execute { checkReminder() }
+
+    override fun setRemindUnsynced(on: Boolean) {
+        io.execute {
+            prefs.set(Reminder.PREF, on)
+            checkReminder()
+            onMain { publish() }
+        }
     }
 
     /** After every reconcile: what the quick store should hold, and the rebuild if an approval allows it. */
@@ -959,6 +1157,42 @@ class DesktopModel(
                     bytes.size > max -> push(Screen.AddFile(name, bytes.size.toLong(), tooLarge = true))
                     else -> { push(Screen.AddFile(name, bytes.size.toLong())); picked = Picked(name, mime, bytes) }
                 }
+            }
+        }
+    }
+
+    /** Files dropped while locked. Paths only; they are read once the vault is open. */
+    private var pendingDrops: List<Path> = emptyList()
+
+    override fun filesDropped(files: List<Path>) = onMain {
+        if (files.isEmpty()) return@onMain
+        if (vault == null) {
+            pendingDrops = files.take(MAX_DROP)
+            stack.clear()
+            show(Screen.Home(note = if (files.size > 1) "Unlock to add the files" else "Unlock to add the file"))
+            return@onMain
+        }
+        deliverDrops(files)
+    }
+
+    private fun deliverDrops(files: List<Path>) {
+        if (files.size == 1) { filePicked(files[0]); return }
+        val v = vault ?: return
+        io.execute {
+            val max = maxFileSize().toLong()
+            var failed = 0
+            files.take(MAX_DROP).forEach { file ->
+                val name = file.fileName?.toString()?.takeIf { it.isNotBlank() } ?: "file"
+                try {
+                    if (Files.size(file) > max) throw IllegalStateException("too large")
+                    val bytes = Files.readAllBytes(file)
+                    if (bytes.size > max) throw IllegalStateException("too large")
+                    val mime = java.net.URLConnection.guessContentTypeFromName(name) ?: try { Files.probeContentType(file) } catch (e: Exception) { null } ?: ""
+                    v.addFile("", name, mime, bytes, "")
+                } catch (e: Exception) { warn("drop", e); failed++ }
+            }
+            if (failed > 0) onMain {
+                if (vault === v) { error = if (failed == 1) "1 file was not added" else "$failed files were not added"; publish() }
             }
         }
     }
@@ -1070,6 +1304,10 @@ class DesktopModel(
      * (not when the same user check still has to find the vault again).
      */
     private fun closeVault(revoke: Boolean = true) {
+        // Automatic sessions end with `bye`; hosting stops; this computer browses as a locked device.
+        if (vault != null) auto { it.setUnlocked(null) }
+        autoLinks.forEach { it.bye() }
+        autoLinks.clear()
         link?.bye()
         vault?.lock()
         quick.locked()
@@ -1253,6 +1491,8 @@ class DesktopModel(
         val m = try { vaults.membership() } catch (e: Exception) { null }
         val main = anyVault()
         val found = try { fm?.offers().orEmpty() } catch (e: Exception) { emptyList() }
+        // A membership that came or went: browse for its owner or stop.
+        auto { it.refresh() }
         onMain {
             membership = m
             hasMain = main
@@ -1275,6 +1515,7 @@ class DesktopModel(
                 warn("use share", e)
                 false
             }
+            if (ok) prefs.set(MEMBER_UPDATED, System.currentTimeMillis())
             io.execute { refreshSharing() }
             onMain { if (id == flow) { stack.clear(); if (ok) show(Screen.Home()) else show(Screen.Result(false, "Not shared")) } }
         }
@@ -1290,6 +1531,7 @@ class DesktopModel(
     override fun leaveSharing() {
         io.execute {
             try { folderMember?.leave() ?: vaults.leave() } catch (e: Exception) { warn("leave", e) }
+            prefs.set(MEMBER_UPDATED, null)
             refreshSharing()
             onMain { stack.clear(); show(Screen.Home()) }
         }
@@ -1445,6 +1687,7 @@ class DesktopModel(
                         show(Screen.ShowCode(if (phone == 1) "Scan with phone 1" else "Now scan with phone 2", qr), id)
                     override fun onCommitting() = show(Screen.Busy("Renaming vault"), id)
                 }
+                qrRunning(true)
                 val failure = try {
                     RenameHost(host, platform.deviceName, listener).run(session, newSlot, newName) {
                         // Locked first, so nothing is saved into the old slot after the copy.
@@ -1461,6 +1704,7 @@ class DesktopModel(
                 } finally {
                     newSlot.close()
                     cancelRun = null
+                    qrRunning(false)
                 }
                 onMain {
                     val stillOpen = vault === session && !session.isLocked
@@ -1526,6 +1770,8 @@ class DesktopModel(
         show(Screen.Loading)
         io.execute {
             try { if (wipe) vaults.wipe(slot) else vaults.delete(slot, blobs, decoySlot) } catch (e: Exception) { warn("delete vault", e) }
+            auto { it.refresh() }
+            checkReminder()
             val main = anyVault()
             onMain { hasMain = main; home() }
         }
@@ -1612,6 +1858,7 @@ class DesktopModel(
                     edit -> "Saved. Approve it at next unlock."
                     else -> "Saved. Joins the vault at next unlock."
                 }
+                io.execute { checkReminder() }
                 onMain {
                     if (form?.fromBrowser == true) answerBrowser(true)
                     if (id == flow) { stack.clear(); show(Screen.Home(note = note)) }
@@ -1712,8 +1959,14 @@ class DesktopModel(
     override fun dismissError() = onMain { error = null; publish() }
 
     companion object {
+        /** At most this many files from one drop. */
+        private const val MAX_DROP = 20
         /** The extension's id, fixed by the `key` in extension/manifest.json (apple/Mac/BrowserService.swift). */
         const val EXTENSION_ID = "cdjidhmjomifpbpcpkfaafcplpjeffge"
+        /** The argument the Linux reminder timer starts the app with (Main.kt). */
+        const val REMIND_ARG = "--remind"
+        /** Prefs: when a member's shared logins last came, by a scan or automatic sync (ms): "Updated <time>". */
+        const val MEMBER_UPDATED = "member.updated"
         /** How long Scan waits for the camera before showing its preview with a spinner. */
         const val CAMERA_WAIT_MS = 600L
 

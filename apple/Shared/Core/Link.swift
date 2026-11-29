@@ -40,6 +40,8 @@ final class Link: @unchecked Sendable {
     let peerName: String
     private let timing: Timing
     private let lock = NSLock()
+    /// This link's `changed` hook on the session.
+    private let hook = UUID()
     private var ended = false
     private var tasks: [Task<Void, Never>] = []
     private var onSynced: (@Sendable (Date) -> Void)?
@@ -88,7 +90,7 @@ final class Link: @unchecked Sendable {
         lock.lock(); tasks = [reader, timers]; lock.unlock()
         Task.detached { [weak self] in
             guard let self else { return }
-            await self.session.setOnLogChanged { [weak self] in
+            await self.session.setOnLogChanged(self.hook) { [weak self] in
                 self?.changed()
                 Task.detached { [weak self] in await self?.wantMissing() }
             }
@@ -130,7 +132,7 @@ final class Link: @unchecked Sendable {
                     let d = try await session.delta(for: try m.bytes("summary"))
                     try channel.send(["t": "delta", "delta": Wire.b64(d)])
                 case "delta":
-                    try await session.receive(delta: try m.bytes("delta"))
+                    try await session.receive(delta: try m.bytes("delta"), from: hook)
                     let cb = lock.withLock { onSynced }
                     cb?(Date())
                     await wantMissing()
@@ -305,7 +307,7 @@ final class Link: @unchecked Sendable {
         awaited = []
         toSend = []
         lock.unlock()
-        Task.detached { [session] in await session.setOnLogChanged(nil) }
+        Task.detached { [session, hook] in await session.setOnLogChanged(hook, nil) }
         if why == .closed || why == .bye {
             channel.closeSoon() // let `bye` drain
         } else {

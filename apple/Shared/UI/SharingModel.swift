@@ -79,7 +79,9 @@ extension AppModel {
         hasMain = store.hasMain
         notice = nil
         refreshUnsynced()
+        memberUpdated = nil
         refreshSharing()
+        startAutoSync()
     }
 
     /// Phone: a scanned share QR. One approval ("Get shared logins?")
@@ -115,6 +117,7 @@ extension AppModel {
                 // The scan delivered this device's saves to their owner.
                 self.refreshUnsynced()
                 if id == self.flow { self.task = nil }
+                if self.autoSync.browser == nil { self.startAutoSync() }
                 switch outcome {
                 case .shared(let name): self.show(.finished(title: "Shared by \(name)", hint: ""), id)
                 case .updated: self.show(.finished(title: "Updated", hint: ""), id)
@@ -155,6 +158,7 @@ extension AppModel {
             }
             self.hasMain = self.store.hasMain
             self.refreshSharing()
+            if self.autoSync.browser == nil { self.startAutoSync() }
         }
     }
 
@@ -167,6 +171,7 @@ extension AppModel {
     /// Mac: the app came to the front. Unlocked: take in the shared inbox;
     /// locked: look at the shared folder again.
     func cameToFront() {
+        remindAboutInbox()
         if let device {
             Task {
                 do { try await device.cameToFront() } catch { Log.net("share: \(error)") }

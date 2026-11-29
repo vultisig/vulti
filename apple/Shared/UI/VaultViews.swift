@@ -126,8 +126,9 @@ struct VaultList: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
-            HelpButton(topic: pill == .shared ? .sharing : .decoy)
-                .id(pill == .shared)
+            // Each pill's own help: the vault, sharing, or the decoy.
+            let topic: HelpTopic = pill == .decoy ? .decoy : pill == .all ? .vault : .sharing
+            HelpButton(topic: topic).id(topic)
             // Someone else's logins: apart from this vault's, at the right end.
             if model.membership != nil {
                 Spacer(minLength: 8)
@@ -920,6 +921,7 @@ struct TotpScanSheet: View {
                 .fixedSize()
                 .padding()
         }
+        .overlay(alignment: .bottomLeading) { GalleryButton(onCode: onCode).padding(24) }
     }
 }
 #endif
@@ -940,6 +942,8 @@ struct SettingsView: View {
                     Text("5 minutes").tag(5)
                     Text("15 minutes").tag(15)
                 }
+                // On this device only, not in the vault.
+                Toggle("Remind me about unsynced passwords", isOn: $model.remindUnsynced)
                 Section("AutoFill") {
                     HStack {
                         Label {
@@ -1094,7 +1098,7 @@ struct RenameVaultView: View {
         VStack(spacing: 28) {
             VStack(spacing: 14) {
                 Badge(systemImage: "pencil")
-                Guide(title: "Rename vault", hint: "Needs both phones, on this Wi-Fi")
+                Guide(title: "Rename vault", hint: "Needs both other devices, on this Wi-Fi")
             }
             VStack(spacing: 14) {
                 CapsuleField(icon: "key", prompt: "New name", text: $name, focused: $focused, secure: true)
@@ -1193,13 +1197,13 @@ struct SharingSection: View {
             let accounts = model.shareAccounts.filter { c in !model.sharedState.members.contains { $0.name == c.name && $0.kind == "mac" } }
             ForEach(accounts) { card in
                 HStack {
-                    SettingText(title: card.name, detail: "Mac account")
+                    SettingText(title: card.name, detail: "Account here")
                     Spacer()
                     Button("Share") { model.shareWithAccount(card) }.vultiLink()
                 }
             }
             if accounts.isEmpty {
-                Text("No other account on this Mac has opened Vulti").foregroundStyle(.secondary)
+                Text("No other account on this device has opened Vulti").foregroundStyle(.secondary)
             }
             #endif
             Button("Show share code", action: sharePhone)
@@ -1245,7 +1249,7 @@ struct SharedWithRows: View {
     /// "Phone · Up to date · Last connected 2 hr. ago". `digest`: what is
     /// shared now (`sharedDigest`).
     static func detail(_ m: SharedMember, digest: String) -> String {
-        let kind = m.kind == "mac" ? "Mac account" : "Phone"
+        let kind = m.kind == "mac" ? "Account here" : "Device"
         let status = m.synced.isEmpty ? "Nothing received yet" : m.synced == digest ? "Up to date" : "Update waiting"
         let seen = m.lastSeen == 0 ? "Never connected"
             : "Last connected \(Date(timeIntervalSince1970: TimeInterval(m.lastSeen)).ago)"

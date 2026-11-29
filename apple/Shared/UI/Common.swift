@@ -276,11 +276,14 @@ struct PrimaryStyle: ButtonStyle {
 
 /// Get on the home screen: filled like Primary, as tall as the search field.
 struct GetStyle: ButtonStyle {
+    /// Get and the (+) under it share this width.
+    static let width: CGFloat = 96
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.title3.weight(.semibold))
             .padding(.horizontal, 26)
+            .frame(minWidth: Self.width)
             .frame(height: 60)
             .foregroundStyle(Palette.onPrimary)
             .background(Palette.primary.opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.4), in: Capsule())
@@ -309,6 +312,20 @@ struct SecondaryStyle: ButtonStyle {
 
 /// A word in gold with no outline: the home screen's Unlock and Scan, so
 /// they sit quietly under the search field instead of matching its shape.
+/// The locked home's (+) under Get: Get's width, a plain gold sign (the
+/// secondary look: no fill, no outline).
+struct PlusStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.title2.weight(.semibold))
+            .frame(width: GetStyle.width, height: 44)
+            .foregroundStyle(Palette.primary)
+            .opacity(enabled ? (configuration.isPressed ? 0.5 : 1) : 0.4)
+            .contentShape(Capsule())
+    }
+}
+
 struct WordStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {

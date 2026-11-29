@@ -23,6 +23,15 @@ sealed class Screen {
     object Loading : Screen()
 
     /**
+     * The locked home's unsynced changes, after their user check (docs/APP-UI.md
+     * "Locked home"): what was saved here and has not joined its vault, and
+     * how it syncs. [folder]: the saves for shared logins go through this
+     * computer's shared folder, not a scan. Not a data class: the sites must
+     * never be logged.
+     */
+    class Unsynced(val list: com.vulti.engine.UnsyncedList, val folder: Boolean = false) : Screen() { override fun toString() = "Unsynced" }
+
+    /**
      * Locked home. Get (a site field, "Get") and its results only when the
      * state's `hasMain`; always "Unlock" and "Scan".
      * [found]: Get's logins, each with Copy; [notFound]: "None found" with Add
@@ -32,7 +41,8 @@ sealed class Screen {
      *
      * Sharing (docs/APP-UI.md "Sharing", "On the other person's device"):
      * while the state's `sharedBy` is set this computer is a member: one line
-     * under Get and Add, "Shared by <name>", and a small **Leave** (confirm
+     * under Get and Add, "Shared by <name>" (with " · Updated <time>" once
+     * `sharedUpdatedMs` is known), and a small **Leave** (confirm
      * "Remove the shared logins from this device?", then
      * [DesktopActions.leaveSharing]). While the state's `offers` is not empty
      * (no vault here, another account shared with this one), each shows
@@ -156,7 +166,9 @@ sealed class Screen {
     object Pending : Screen()
 
     /**
-     * Settings: Auto-lock 1 / 5 / 15 minutes; this vault's name, "Device N of
+     * Settings: Auto-lock 1 / 5 / 15 minutes; **Remind me about unsynced
+     * passwords** (`remindUnsynced`, [DesktopActions.setRemindUnsynced]), on
+     * this computer only; this vault's name, "Device N of
      * 3", key storage; the vault's devices (the state's `devices`, each with
      * "Synced <time>" or "Not synced yet"); Rename vault; Add device with
      * [ADD_DEVICE_LINE]; Browsers (AutoFill); Sharing; Delete vault (type
@@ -274,6 +286,8 @@ data class UiState(
     val screen: Screen = Screen.Loading,
     /** This computer has a main vault: the locked home offers Get. */
     val hasMain: Boolean = false,
+    /** Saves made while locked that have not joined their vault yet: the locked home's label. */
+    val unsynced: Int = 0,
     /** A vault is unlocked (the list and its screens). */
     val unlocked: Boolean = false,
     /** The unlocked vault's entries, all of them. */
@@ -312,6 +326,14 @@ data class UiState(
     val accountLabel: String = "",
     /** Locked: this computer is a member; "Shared by <name>" and Leave on the home. Null: not a member. */
     val sharedBy: String? = null,
+    /**
+     * A member: when its owner's logins last came, by a scan or automatic
+     * sync (ms; 0 = not known): "Shared by <name> · Updated <time>", the same
+     * line whether or not anything changed.
+     */
+    val sharedUpdatedMs: Long = 0,
+    /** Settings, "Remind me about unsynced passwords" (this computer only, not in the vault). */
+    val remindUnsynced: Boolean = true,
     /** This computer has a vault of its own (beside any shared logins): with [sharedBy], Add offers "Save to". */
     val hasOwnVault: Boolean = false,
     /** Add's "Save to" last chosen: the shared logins rather than this computer's own vault. */
@@ -386,6 +408,8 @@ interface DesktopActions {
 
     /** Get on the locked home: the user check, then one lookup. */
     fun get(site: String)
+    /** The locked home's "unsynced changes" label: one user check, then the list. */
+    fun openUnsynced() {}
     /** Add under "None found", prefilled with [site]. */
     fun openAddLocked(site: String)
     /** Edit on a Get result: a new username, password or notes for it, held for approval at the next unlock. */
@@ -424,6 +448,8 @@ interface DesktopActions {
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?)
     /** "+", File: the file the picker chose. Then the form, or "Too large. 16 MB at most". */
     fun filePicked(file: Path)
+    /** Files dropped on the window. One: as [filePicked]. Several: each saved as its own file. Locked: kept until the next unlock. */
+    fun filesDropped(files: List<Path>)
     /** Save on [Screen.AddFile] ([id] null: the picked file) or on a file's Edit (label and notes only). */
     fun saveFile(id: String?, label: String, notes: String)
     /** Open a file: images and text inside Vulti, anything else "No preview. Use Export". */
@@ -484,6 +510,8 @@ interface DesktopActions {
 
     /** 1, 5 or 15. */
     fun setAutoLock(minutes: Int)
+    /** Settings, "Remind me about unsynced passwords": the daily reminder on this computer. */
+    fun setRemindUnsynced(on: Boolean)
     /** Rename on [Screen.Rename]: both names typed. */
     fun renameVault(typed: String, again: String)
     /** Add device: replaces a lost device. */

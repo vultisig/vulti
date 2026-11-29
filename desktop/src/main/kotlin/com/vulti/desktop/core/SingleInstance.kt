@@ -77,6 +77,9 @@ class SingleInstance(private val dataDir: Path) : AutoCloseable {
         }
     }
 
+    /** Gives [args] to the running app without taking its place (`Vulti --remind`). False: none is running, or it could not be reached. */
+    fun tell(args: List<String>): Boolean = forward(args)
+
     /** Gives [args] to the running app. False when it could not be reached. */
     private fun forward(args: List<String>): Boolean = try {
         val (port, tok) = Files.readString(dataDir.resolve("app.port")).trim().split(' ').let { it[0].toInt() to it[1] }

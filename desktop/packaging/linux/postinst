@@ -16,6 +16,9 @@
 #     only an entry's owner can delete or rename it.
 #  2. The polkit action org.vulti.desktop.verify (the user check).
 #  3. The desktop entry (with the otpauth:// handler) and the icon.
+#  4. The daily reminder's systemd user timer (vulti-remind.timer at 10:00),
+#     enabled for every user; each user's systemd picks it up at their next
+#     login. Skipped where there is no systemd.
 set -e
 
 APP=/opt/vulti
@@ -55,5 +58,14 @@ if icon=$(find_file vulti.png); then
     command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
 fi
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications || true
+
+# 4. Reminder timer.
+if service=$(find_file vulti-remind.service) && timer=$(find_file vulti-remind.timer); then
+    install -D -o root -g root -m 0644 "$service" /usr/lib/systemd/user/vulti-remind.service
+    install -D -o root -g root -m 0644 "$timer" /usr/lib/systemd/user/vulti-remind.timer
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl --global enable vulti-remind.timer >/dev/null 2>&1 || true
+    fi
+fi
 
 exit 0

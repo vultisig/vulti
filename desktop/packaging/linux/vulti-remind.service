@@ -1,0 +1,14 @@
+# The daily unsynced reminder (docs/APP-PROTOCOL.md "Daily reminder: saves
+# not synced yet") when Vulti is not running at 10:00. Started by
+# vulti-remind.timer in each user's session; postinst enables it for every
+# user (systemctl --global). `Vulti --remind` hands over to a running Vulti,
+# or checks the inbox once (no key, no approval), shows the notification if
+# a save has waited more than 12 hours, and exits once it is clicked or
+# closed (at most an hour).
+[Unit]
+Description=Vulti: remind about passwords not synced yet
+ConditionPathExists=/opt/vulti/bin/Vulti
+
+[Service]
+Type=simple
+ExecStart=/opt/vulti/bin/Vulti --remind

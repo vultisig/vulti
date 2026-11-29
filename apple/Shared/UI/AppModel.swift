@@ -125,6 +125,8 @@ final class AppModel: ObservableObject {
     private var lastExchange: UUID?
     /// An otpauth:// setup link that arrived while locked. Memory only.
     private var pendingCode: Totp?
+    /// Files opened with or dropped on Vulti while it was locked. Memory only.
+    private var pendingFiles: [FileDraft] = []
     @Published var codeDraft: CodeDraft?
     @Published private(set) var linkedTo: String?
     @Published private(set) var lastSync: Date?
@@ -182,7 +184,7 @@ final class AppModel: ObservableObject {
     let platform: PlatformInfo
     var isMac: Bool { platform.isMac }
     /// "Mac" or "phone", in "Add this phone to <vault>?" and the like.
-    var thisDevice: String { isMac ? "Mac" : "phone" }
+    var thisDevice: String { "device" }
     var store: VaultStore { platform.store }
     let auth = DeviceOwnerAuthenticator()
     var identity: IdentityKeyProvider?
@@ -195,7 +197,17 @@ final class AppModel: ObservableObject {
     /// Bumped whenever a flow starts or stops; late results of an older
     /// flow are dropped.
     var flow = 0
-    var server: HostServer?
+    var server: HostServer? {
+        // A QR session on screen comes first (docs/APP-PROTOCOL.md "Who
+        // advertises, who connects").
+        didSet { autoSync.qrShowing = server != nil }
+    }
+    /// Automatic sync (AutoSyncModel.swift).
+    let autoSync = AutoSyncState()
+    /// Locked owner device: when it last synced automatically ("Synced <time>").
+    @Published var lockedSync: Date?
+    /// Member: when its shared logins were last brought up to date ("Updated <time>").
+    @Published var memberUpdated: Date?
     /// The unlock host keeps listening (and advertising) while its link is
     /// open, so a second scanner gets "unknown session".
     private var linkServer: HostServer?
@@ -247,6 +259,29 @@ final class AppModel: ObservableObject {
         setUpSharing()
         refreshUnsynced()
         screen = resting
+        memberUpdated = store.member.lastUpdated()
+        startAutoSync()
+        remindAboutInbox()
+    }
+
+    /// The daily reminder follows the inbox; a save made only in AutoFill
+    /// gets its permission question here.
+    func remindAboutInbox() {
+        let main = store.main
+        Task.detached {
+            UnsyncedReminder.askOnce(main)
+            UnsyncedReminder.reschedule(main)
+        }
+    }
+
+    /// Settings: "Remind me about unsynced passwords" (this device only).
+    var remindUnsynced: Bool {
+        get { UnsyncedReminder.isOn(store.main) }
+        set {
+            objectWillChange.send()
+            UnsyncedReminder.setOn(newValue, main: store.main)
+            if newValue { remindAboutInbox() }
+        }
     }
 
     /// One user check, then what `name` opens here: the vault with that
@@ -377,8 +412,9 @@ final class AppModel: ObservableObject {
 
     /// The first vault set up on a device becomes its main vault.
     private func adoptFirstVault(_ v: StoredVault) {
-        if !store.hasMain { try? store.setMain(v.vault) }
+        if !store.hasMain { try? store.setMain(v) }
         hasMain = store.hasMain
+        startAutoSync()
     }
 
     /// Scan (the Mac with its camera).
@@ -437,12 +473,12 @@ final class AppModel: ObservableObject {
     private func join(_ qr: String, _ name: String, _ found: VaultStore.Found, _ identity: IdentityKeyProvider,
                       _ id: Int) async throws {
         let store = self.store
-        show(.working(title: "Finding Mac", hint: nil, done: false), id)
+        show(.working(title: "Finding other device", hint: nil, done: false), id)
         var hooks = SetupGuestHooks()
         hooks.assigned = { me in
             Task { @MainActor in
                 self.show(me == 2
-                    ? .working(title: "Paired", hint: "Now scan the Mac with your other phone", done: true)
+                    ? .working(title: "Paired", hint: "Now scan with your third device", done: true)
                     : .working(title: "Creating vault", hint: nil, done: false), id)
             }
         }
@@ -507,7 +543,7 @@ final class AppModel: ObservableObject {
                     showQR: { qr in Task { @MainActor in self.show(.hosting(qr: qr), id) } },
                     accepted: {
                         Task { @MainActor in
-                            self.show(.working(title: "Approve on your phone", hint: nil, done: false), id)
+                            self.show(.working(title: "Approve on your other device", hint: nil, done: false), id)
                         }
                     })
                 try await self.enterUnlocked(stored, outcome.unlocked, outcome: outcome, grant: grant, id)
@@ -570,8 +606,14 @@ final class AppModel: ObservableObject {
         // Only the main vault feeds the quick store, and takes the saves
         // made while locked.
         // A device has one real vault, and it is the one Get and Add use.
-        if !stored.isDecoy, !store.isMain(stored.vault) { try? store.setMain(stored.vault) }
+        if !stored.isDecoy, !store.isMain(stored.vault) { try? store.setMain(stored) }
         let isMain = store.isMain(stored.vault)
+        if isMain {
+            // Its roster beside it for automatic sync; a device package
+            // waiting is older than what this unlock gives.
+            store.noteMain(stored)
+            store.main.dropDevicePackage()
+        }
         hasMain = store.hasMain
         // Every unlock, real or decoy, leaves the same trace in the files.
         await Task.detached { store.level() }.value
@@ -580,6 +622,7 @@ final class AppModel: ObservableObject {
             await Task.detached {
                 do { try store.main.importProposals(into: stored, store: store) } catch { Log.net("inbox: \(error)") }
             }.value
+            remindAboutInbox()
         }
         let d = try await UnlockedDevice.start(stored: stored, unlocked: unlocked, store: store, outcome: outcome,
                                                quick: quick, grant: grant, ownName: platform.deviceName, sharing: shareContext,
@@ -609,7 +652,9 @@ final class AppModel: ObservableObject {
         screen = .unlocked
         if let t = pendingExchange { fetchExchange(t) }
         if let t = pendingCode { pendingCode = nil; codeDraft = CodeDraft(totp: t) }
+        if !pendingFiles.isEmpty { let f = pendingFiles; pendingFiles = []; Task { await offerFiles(f) } }
         refreshShareAccounts()
+        unlockedForAutoSync(d, stored)
     }
 
     private func refresh() {
@@ -624,6 +669,7 @@ final class AppModel: ObservableObject {
     /// Lock: forget the vault key, `bye` to the linked device.
     func lock() {
         stopFlow()
+        lockedForAutoSync()
         device?.lock()
         device = nil
         stored = nil
@@ -673,6 +719,7 @@ final class AppModel: ObservableObject {
     func backgrounded() {
         unsyncedList = nil
         if device != nil { lock() }
+        stopAutoSync()
         switch screen {
         case .scanning, .hosting, .approve, .working, .setupQR, .showQR, .failed, .finished, .vaultName, .noSuchVault,
              .sharing, .shareAsk, .emergencyOpen: done()
@@ -807,6 +854,67 @@ final class AppModel: ObservableObject {
                 self.error = FailureText.describe(error)
             }
         }
+    }
+
+    /// Files from outside the app: Open With, the share sheet, a drop on
+    /// the window or the Dock icon. Each is read into memory; a copy the
+    /// system made inside Vulti's own folders (the iPhone's Inbox) is
+    /// deleted at once. Unlocked: one opens the file form, several are each
+    /// saved as their own file. Locked: held until the next unlock.
+    func receiveFiles(_ urls: [URL]) {
+        let urls = urls.filter(\.isFileURL)
+        guard !urls.isEmpty else { return }
+        Task {
+            let read: [Result<FileDraft, Error>] = await Task.detached {
+                urls.prefix(20).map { url in
+                    Result {
+                        let scoped = url.startAccessingSecurityScopedResource()
+                        defer {
+                            if scoped { url.stopAccessingSecurityScopedResource() }
+                            AppModel.dropOwnCopy(url)
+                        }
+                        if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, UInt64(size) > maxFileSize() {
+                            throw FileError.tooLarge
+                        }
+                        let data = try Data(contentsOf: url)
+                        guard UInt64(data.count) <= maxFileSize() else { throw FileError.tooLarge }
+                        let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? ""
+                        return FileDraft(name: url.lastPathComponent, mime: mime, data: data)
+                    }
+                }
+            }.value
+            let drafts = read.compactMap { try? $0.get() }
+            if drafts.isEmpty {
+                if case .failure(let e)? = read.first { self.error = FailureText.describe(e) }
+                return
+            }
+            if self.device != nil {
+                await self.offerFiles(drafts)
+            } else {
+                self.pendingFiles = drafts
+                self.notice = drafts.count == 1 ? "Unlock to add the file." : "Unlock to add the files."
+            }
+        }
+    }
+
+    private func offerFiles(_ drafts: [FileDraft]) async {
+        guard let device else { return }
+        if drafts.count == 1 { fileDraft = drafts[0]; return }
+        for d in drafts {
+            do { _ = try await device.addFile(d.data, name: d.name, mime: d.mime, label: "", notes: "") }
+            catch { self.error = FailureText.describe(error) }
+        }
+    }
+
+    /// A file the system copied into Vulti's own folders to open it
+    /// (Documents/Inbox, tmp): it is in the vault now, so no plain copy stays.
+    nonisolated static func dropOwnCopy(_ url: URL) {
+        let fm = FileManager.default
+        let own = [fm.urls(for: .documentDirectory, in: .userDomainMask).first, fm.temporaryDirectory]
+            .compactMap { $0?.standardizedFileURL.path }
+        let path = url.standardizedFileURL.path
+        guard own.contains(where: { path.hasPrefix($0 + "/") }) else { return }
+        try? fm.removeItem(at: url)
     }
 
     // MARK: password import

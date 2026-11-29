@@ -55,6 +55,25 @@ and Linux arm64, and runs the tests there.
 | Shared between accounts | `C:\Users\Public\Vulti` | `/var/lib/vulti/shared` |
 | Browser socket | `%LOCALAPPDATA%\Vulti\browser.sock` | `$XDG_RUNTIME_DIR/vulti/browser.sock` |
 
+## Automatic sync and the reminder
+
+As the Mac (`docs/APP-PROTOCOL.md` "Automatic sync (no QR)"): while its vault
+is unlocked the PC is an automatic-sync host (`_vulti._tcp`, TXT `auto=1`,
+`core/Mdns.kt`), window shown or not; while it has a main vault or a
+membership it is a guest. The engine's `AutoSync` does the protocol;
+`DesktopModel` starts it with the app, pauses it during every QR session,
+and shows its links like the unlock's.
+
+The daily reminder (`core/Reminder.kt`: a locked save more than 12 hours old
+at 10:00, once a day, gone when the inbox empties; Settings switch on this
+computer only) is checked at launch and every minute while the app runs, and
+shown through `Platform.showReminder`: Linux `org.freedesktop.Notifications`
+over D-Bus (else the tray), Windows and the default an AWT tray icon's
+message (a toast on Windows 10 and 11). On Linux the package also installs a
+systemd user timer (`packaging/linux/vulti-remind.timer`, 10:00) that runs
+`Vulti --remind` when the app is not running. Windows has no scheduler entry:
+a reminder missed at 10:00 comes when the app next starts that day.
+
 ## Camera and browsers
 
 Scan uses the camera: Media Foundation on Windows (`windows/MfCamera.kt`),
@@ -75,7 +94,9 @@ of `extension/` to `target/extension/` (Firefox add-on id `vulti@vulti.app`).
   sync with files, the inbox, Get and its rate limit, a wrong name opening the
   decoy, rename, Add device in all three roles, import, auto-lock, sharing
   with a phone and with another account through a folder with simulated
-  owners, generate password, locked edit.
+  owners, generate password, locked edit, automatic sync (the PC as host
+  for a locked phone and a member, as a locked guest, in its decoy vault,
+  QR unlocks beside it) and the daily reminder.
 - **Browser bridge tests.** Over a real Unix socket, with the real relay.
 - **Store tests.** Atomic writes and modes.
 - **Platform tests.** The OS-independent parts of the Windows and Linux layers.

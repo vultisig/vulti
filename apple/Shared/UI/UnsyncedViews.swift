@@ -28,14 +28,18 @@ enum UnsyncedText {
     /// This device's own vault.
     static func own(_ device: String) -> [String] {
         ["Saved on this \(device) while locked.",
-         "They join the vault the next time you unlock it here with another of your devices."]
+         // Automatic sync first: it needs nothing done here.
+         "Open Vulti near your other devices to sync them: when one is unlocked on the same Wi-Fi, they sync by themselves.",
+         "Or unlock here with another of your devices."]
     }
 
     /// Saves for the owner of the shared logins. `folder`: a Mac account,
     /// which hands them over through the Mac itself.
     static func shared(from: String, folder: Bool) -> [String] {
         folder ? ["Saved for \(from).", "\(from) gets them at their next unlock."]
-               : ["Saved for \(from).", "Scan \(from)'s share code to send them."]
+               : ["Saved for \(from).",
+                  "Open Vulti near \(from)'s device to send them: when it is unlocked on the same Wi-Fi, they go by themselves.",
+                  "Or scan \(from)'s share code."]
     }
 }
 

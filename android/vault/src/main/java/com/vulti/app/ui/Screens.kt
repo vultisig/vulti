@@ -108,6 +108,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -219,7 +220,7 @@ fun VultiApp(
                 is Screen.ShareAsk -> ShareAskScreen(s.name, a)
                 is Screen.Result -> ResultScreen(s, a, state.join)
                 is Screen.Home -> LockedHome(s, state.hasMain, state.onWifi, a, state.sharedBy, state.openDialog == "leave",
-                    state.hasOwnVault, state.unsynced)
+                    state.hasOwnVault, state.sharedUpdatedMs, state.unsynced)
                 is Screen.Unsynced -> UnsyncedScreen(s.list, state.sharedBy, a)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp,
                     // Add on a device with its own vault and shared logins: where to save it.
@@ -395,7 +396,7 @@ private fun VaultNameScreen(a: Actions) = CenteredPage {
     val go = { if (name.isNotBlank()) a.unlock(name) { error = it } }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Badge(Icons.Lock)
-        Guide("Unlock vault", "Enter your vault name")
+        Guide("Unlock vault")
     }
     OutlinedTextField(
         value = name,
@@ -445,7 +446,7 @@ private fun Badge(icon: ImageVector) {
 /** Only on a phone that has no vault at all: with one, every name opens something. */
 @Composable
 private fun NoVaultScreen(wifiHint: String?, a: Actions) = CenteredPage {
-    Guide("No vault on this phone", wifiHint ?: "Click Add vault on your Mac, then scan it")
+    Guide("No vault on this device", wifiHint ?: "Create the vault on your other device, then scan it")
     Primary("Scan", { a.startScan() }, Icons.QrScan)
     CancelButton { a.back() }
 }
@@ -469,11 +470,26 @@ private fun ScanScreen(wifiHint: String?, camera: @Composable (Modifier) -> Unit
                 Text(wifiHint ?: "Point at the Vulti code", Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                     style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
             }
-            Button(
-                onClick = { a.cancel() },
-                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                modifier = PageButton,
-            ) { Text("Cancel", style = MaterialTheme.typography.titleMedium) }
+            // After a few seconds with no code: a picture emergency key is read from the image, not the camera.
+            var slow by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { kotlinx.coroutines.delay(4_000); slow = true }
+            if (slow) {
+                Surface(shape = RoundedCornerShape(16.dp), color = Color.Black.copy(alpha = 0.6f), contentColor = Color.White) {
+                    Text("An emergency key picture can't be scanned. Choose the image instead.",
+                        Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                }
+            }
+            // Choose image on the left; an equal space on the right keeps Cancel centred.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GalleryIcon { a.choosePicture() }
+                Button(
+                    onClick = { a.cancel() },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                    modifier = PageButton,
+                ) { Text("Cancel", style = MaterialTheme.typography.titleMedium) }
+                Spacer(Modifier.size(56.dp))
+            }
         }
     }
 }
@@ -518,7 +534,7 @@ private fun ShowCodeScreen(qr: String, title: String, wifiHint: String?, a: Acti
 /** Owner: the share QR (APP-UI.md "Sharing", "Share with a phone"). */
 @Composable
 private fun ShareCodeScreen(qr: String, wifiHint: String?, a: Actions) = CenteredPage {
-    Guide("Scan with their phone", wifiHint ?: "A phone that already shares scans it again to update")
+    Guide("Scan with their device", wifiHint ?: "A device that already shares scans it again to update")
     QrCard(qr)
     CancelButton { a.cancel() }
 }
@@ -560,13 +576,14 @@ private fun ResultScreen(s: Screen.Result, a: Actions, join: JoinProgress? = nul
 /** Get and Add belong to the main vault; a phone without one shows only Scan and Unlock. */
 @Composable
 private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions,
-                       sharedBy: String? = null, leaveOpen: Boolean = false, hasOwnVault: Boolean = true, unsynced: Int = 0) {
+                       sharedBy: String? = null, leaveOpen: Boolean = false, hasOwnVault: Boolean = true, updatedMs: Long = 0,
+                       unsynced: Int = 0) {
     // How Vulti works: opens by itself the first time, then from the (?).
     HelpOnce(HelpTopic.HowItWorks)
     Box(Modifier.fillMaxSize()) {
         // Shared logins are not named here: Get just finds them. A phone whose
         // only logins are shared ones has Leave at the foot of How Vulti works.
-        LockedHomeContent(s, hasMain, onWifi, a, if (hasOwnVault) null else sharedBy, leaveOpen, unsynced)
+        LockedHomeContent(s, hasMain, onWifi, a, if (hasOwnVault) null else sharedBy, leaveOpen, updatedMs, unsynced)
     }
 }
 
@@ -615,7 +632,7 @@ fun VultiMark(modifier: Modifier = Modifier) {
 
 @Composable
 private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions,
-                              sharedBy: String?, leaveOpen: Boolean, unsynced: Int = 0) {
+                              sharedBy: String?, leaveOpen: Boolean, updatedMs: Long = 0, unsynced: Int = 0) {
     if (!hasMain) {
         CenteredPage { Brand(); UnlockButtons(null, onWifi, a) }
         return
@@ -660,18 +677,18 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                 AnimatedVisibility(!showingResult,
                     enter = fadeIn(tween(320)) + expandVertically(tween(320)),
                     exit = fadeOut(tween(200)) + shrinkVertically(tween(320))) {
-                    Brand(Modifier.padding(bottom = 56.dp), leave = sharedBy?.let { from -> { SharedByLine(from, leaveOpen, a) } })
+                    Brand(Modifier.padding(bottom = 56.dp), leave = sharedBy?.let { from -> { SharedByLine(from, leaveOpen, a, updatedMs) } })
                 }
                 // Saves made while locked that have not joined the vault yet; a tap lists them.
                 if (unsynced > 0 && !showingResult) UnsyncedLabel(unsynced, a)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.Top) {
                     OutlinedTextField(
                         value = site,
                         onValueChange = { site = it },
                         // Get is what the home screen is for: the biggest field and the filled button.
                         modifier = Modifier.weight(1f).heightIn(min = 64.dp).onFocusChanged { searching = it.isFocused },
                         textStyle = MaterialTheme.typography.titleMedium,
-                        placeholder = { Text("Site, e.g. bank", style = MaterialTheme.typography.titleMedium) },
+                        placeholder = { Text("Site, App or File", style = MaterialTheme.typography.titleMedium) },
                         leadingIcon = { Icon(Icons.Search, contentDescription = null, Modifier.size(26.dp)) },
                         colors = OutlinedTextFieldDefaults.colors(
                             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -689,12 +706,23 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                         keyboardActions = KeyboardActions(onSearch = { get() }),
                     )
                     Spacer(Modifier.width(8.dp))
-                    // Greyed while this site's result is showing: it has already been got.
-                    Button(onClick = get, enabled = site.isNotBlank() && !showingResult, modifier = Modifier.height(64.dp),
-                        contentPadding = PaddingValues(horizontal = 26.dp)) {
-                        Text("Get", style = MaterialTheme.typography.titleMedium)
+                    Column(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        // Greyed while this site's result is showing: it has already been got.
+                        Button(onClick = get, enabled = site.isNotBlank() && !showingResult,
+                            modifier = Modifier.height(64.dp).widthIn(min = 96.dp).fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 26.dp)) {
+                            Text("Get", style = MaterialTheme.typography.titleMedium)
+                        }
+                        // Add while locked; gone while searching (focused, text typed or a result showing).
+                        if (!showingResult && !searching && site.isEmpty()) {
+                            TextButton(onClick = { focus.clearFocus(); a.openAddLocked("") },
+                                modifier = Modifier.height(44.dp).fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
+                                Icon(Icons.Add, contentDescription = "Add", Modifier.size(28.dp))
+                            }
+                        }
                     }
-                    HelpButton(HelpTopic.WhileLocked)
+                    Box(Modifier.height(64.dp), contentAlignment = Alignment.Center) { HelpButton(HelpTopic.WhileLocked) }
                 }
                 AnimatedVisibility(shownFound != null,
                     enter = fadeIn(tween(320, delayMillis = 80)) + slideInVertically(tween(320, delayMillis = 80)) { it / 8 },
@@ -767,12 +795,19 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
     }
 }
 
-/** "Shared by <name>" and Leave, confirmed: under "with me", and at the foot of How Vulti works on a phone with no vault of its own. */
+/**
+ * "Shared by <name> · Updated <time>" and Leave, confirmed: under "with me", and at the foot of How
+ * Vulti works on a phone with no vault of its own. [updatedMs]: when the owner's logins last came,
+ * by a scan or automatic sync, whether or not anything changed (0: not known, no time shown).
+ */
 @Composable
-private fun SharedByLine(from: String, openAtStart: Boolean, a: Actions) {
+private fun SharedByLine(from: String, openAtStart: Boolean, a: Actions, updatedMs: Long = 0) {
     var confirm by remember { mutableStateOf(openAtStart) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Shared by $from", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val updated = if (updatedMs > 0) " · Updated " + android.text.format.DateUtils.formatSameDayTime(updatedMs, System.currentTimeMillis(),
+            java.text.DateFormat.SHORT, java.text.DateFormat.SHORT) else ""
+        Text("Shared by $from$updated", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         TextButton(onClick = { confirm = true },
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
             Text("Leave", style = MaterialTheme.typography.labelLarge)
@@ -829,11 +864,8 @@ private fun UnlockButtons(note: String?, onWifi: Boolean, a: Actions) {
         note?.let { Hint(it, Modifier.padding(bottom = 24.dp)) }
         // Get above is the lead; unlocking is the way to the full list.
         // Plain gold words, no outline: they sit quietly under the search field.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Word("Scan", { a.startScan() }, icon = Icons.QrScan)
-            Word("Choose image", { a.choosePicture() })
-        }
-        Word("Unlock", { a.startUnlock() }, Modifier.padding(top = 4.dp))
+        Word("Scan", { a.startScan() }, icon = Icons.QrScan)
+        Word("Unlock", { a.startUnlock() }, Modifier.padding(top = 4.dp), icon = Icons.Lock)
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Hint(if (onWifi) "Scan a Vulti code, or Unlock to show one" else NO_WIFI)
             HelpButton(HelpTopic.Unlocking)
@@ -854,13 +886,16 @@ private fun UnsyncedLabel(count: Int, a: Actions) {
 /** How this phone's own unsynced changes sync, one short line each, in the order shown. */
 private fun unsyncedOwnLines(): List<String> = listOf(
     "Saved on this phone while locked.",
-    "They join the vault the next time you unlock it here with another of your devices.",
+    // Automatic sync first: it needs nothing done here.
+    "Open Vulti near your other devices to sync them: when one is unlocked on the same Wi-Fi, they sync by themselves.",
+    "Or unlock here with another of your devices.",
 )
 
 /** The same for saves to the logins [from] shares with this phone. */
 private fun unsyncedSharedLines(from: String): List<String> = listOf(
     "Saved for $from.",
-    "Scan $from's share code to send them.",
+    "Open Vulti near $from's device to send them: when it is unlocked on the same Wi-Fi, they go by themselves.",
+    "Or scan $from's share code.",
 )
 
 /** The list behind the label: what was saved (never a password), then how it syncs. */
@@ -1348,7 +1383,9 @@ private fun DecoyPill(vaultName: String, decoyOnly: Boolean, sharedOnly: Boolean
             }
         }
         // The shared segment has its own help; the others the decoy's.
-        if (current == 1) HelpButton(HelpTopic.Sharing) else HelpButton(HelpTopic.Decoy)
+        // Each pill's own help: the vault, sharing, or the decoy.
+        val topic = when (current) { 0 -> HelpTopic.Vault; 2 -> HelpTopic.Decoy; else -> HelpTopic.Sharing }
+        key(topic) { HelpButton(topic) }
         // Someone else's logins: apart from this vault's, at the right end.
         if (withMe != null) {
             Spacer(Modifier.weight(0.01f).widthIn(min = 4.dp))
@@ -1389,7 +1426,7 @@ private fun SharedWithMe(state: UiState, a: Actions) {
                 ListItem(headlineContent = { Text(site) })
             }
         }
-        item { Box(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) { SharedByLine(from, state.openDialog == "leave", a) } }
+        item { Box(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) { SharedByLine(from, state.openDialog == "leave", a, state.sharedUpdatedMs) } }
     }
 }
 
@@ -2421,6 +2458,12 @@ private fun SettingsScreen(state: UiState, a: Actions) {
                     modifier = Modifier.selectable(selected = selected, role = Role.RadioButton) { a.setAutoLock(m) }.padding(horizontal = 8.dp),
                 )
             }
+            // On this phone only, not in the vault: the daily reminder about locked saves not synced yet.
+            ListItem(
+                headlineContent = { Text("Remind me about unsynced passwords") },
+                trailingContent = { Switch(checked = state.remindUnsynced, onCheckedChange = null) },
+                modifier = Modifier.selectable(selected = state.remindUnsynced, role = Role.Switch) { a.setRemindUnsynced(!state.remindUnsynced) }.padding(horizontal = 8.dp),
+            )
             SectionHeader("AutoFill")
             AutofillRow()
             BreachCheckRow(state.breachCheck, a)
@@ -2813,7 +2856,10 @@ private fun EmergencyKeyScreen(qr: String, a: Actions) = CenteredPage {
     Hint("Exporting again or adding a device replaces this key.")
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Primary("Done", { a.home() })
-        Secondary("Save image", { a.saveKeyImage() })
+        Row {
+            Secondary("Save image", { a.saveKeyImage() })
+            Secondary("Save to Files", { a.saveKeyFile() })
+        }
     }
 }
 
@@ -2833,6 +2879,7 @@ private fun KeyPictureScreen(image: android.graphics.Bitmap, a: Actions) = Cente
             Secondary("Another", { a.anotherPicture() })
             Secondary("Save image", { a.saveKeyImage() })
         }
+        Secondary("Save to Files", { a.saveKeyFile() })
     }
 }
 

@@ -6,6 +6,8 @@ package com.vulti.desktop.core
 
 import com.vulti.desktop.platform.dev.DevPlatform
 import com.vulti.engine.Advertiser
+import com.vulti.engine.AutoSync
+import com.vulti.engine.AutoSyncListener
 import com.vulti.engine.DeviceStore
 import com.vulti.engine.Engine
 import com.vulti.engine.EngineConfig
@@ -15,6 +17,9 @@ import com.vulti.engine.HubFinder
 import com.vulti.engine.Link
 import com.vulti.engine.Outcome
 import com.vulti.engine.QuickTier
+import com.vulti.engine.SyncAdvertiser
+import com.vulti.engine.SyncBrowser
+import com.vulti.engine.SyncInstance
 import com.vulti.engine.VaultSession
 import com.vulti.engine.Vaults
 import com.vulti.engine.readScan
@@ -100,6 +105,17 @@ class MemoryStore : DeviceStore {
     @Synchronized override fun saveSharedQuick(bytes: ByteArray?) { sharedQuick = bytes }
     @Synchronized override fun loadPackage() = pkg
     @Synchronized override fun savePackage(bytes: ByteArray?) { pkg = bytes }
+    // Automatic sync.
+    @Volatile var mainRoster: ByteArray? = null
+    @Volatile var devicePackage: ByteArray? = null
+    @Volatile var waitingShare: ByteArray? = null
+    override fun loadMainRoster() = mainRoster
+    override fun saveMainRoster(bytes: ByteArray?) { mainRoster = bytes }
+    override fun loadDevicePackage() = devicePackage
+    override fun saveDevicePackage(bytes: ByteArray?) { devicePackage = bytes }
+    override fun loadWaitingShare() = waitingShare
+    override fun saveWaitingShare(bytes: ByteArray?) { waitingShare = bytes }
+    val inboxCount: Int @Synchronized get() = items.size
     @Synchronized override fun inbox(): Map<String, ByteArray> = items.toMap()
     @Synchronized override fun addInbox(item: ByteArray) { items["item${next++}"] = item }
     @Synchronized override fun removeInbox(id: String) { items.remove(id) }
@@ -110,7 +126,12 @@ class MemoryStore : DeviceStore {
     override fun deleteAllBlobs() { blobs.clear() }
 }
 
-/** The local network: every advertised host, found by every device. */
+/**
+ * The local network: every advertised host, found by every device. And for
+ * automatic sync, the instances with TXT auto=1 (android/engine-test's
+ * LocalNet): seen by every SyncBrowser, and, being `_vulti._tcp` like any
+ * host, by a QR guest's finder too, which must get past them.
+ */
 class LocalNet {
     val advertised = ConcurrentHashMap<String, InetSocketAddress>()
     val finder = HubFinder { advertised.map { (n, a) -> HubCandidate(n, a) } }
@@ -119,9 +140,34 @@ class LocalNet {
         override fun start(name: String, port: Int) { mine = name; advertised[name] = InetSocketAddress(InetAddress.getLoopbackAddress(), port) }
         override fun stop() { mine?.let { advertised.remove(it) } }
     }
+
+    val autoAds = ConcurrentHashMap<String, InetSocketAddress>()
+    private val browsers = java.util.concurrent.CopyOnWriteArrayList<Pair<(SyncInstance) -> Unit, (String) -> Unit>>()
+    fun syncAdvertiser(): SyncAdvertiser = object : SyncAdvertiser {
+        var mine: String? = null
+        override fun start(instance: String, port: Int) {
+            val a = InetSocketAddress(InetAddress.getLoopbackAddress(), port)
+            mine = instance; autoAds[instance] = a; advertised[instance] = a
+            browsers.forEach { it.first(SyncInstance(instance, a)) }
+        }
+        override fun stop() {
+            val n = mine ?: return
+            mine = null; autoAds.remove(n); advertised.remove(n)
+            browsers.forEach { it.second(n) }
+        }
+    }
+    fun syncBrowser(): SyncBrowser = object : SyncBrowser {
+        var mine: Pair<(SyncInstance) -> Unit, (String) -> Unit>? = null
+        override fun start(found: (SyncInstance) -> Unit, lost: (String) -> Unit) {
+            val p = found to lost
+            mine = p; browsers.add(p)
+            autoAds.forEach { (n, a) -> found(SyncInstance(n, a)) }
+        }
+        override fun stop() { mine?.let { browsers.remove(it) }; mine = null }
+    }
 }
 
-val fast = EngineConfig(helloTimeoutMs = 5_000, pingMs = 300, deadMs = 1_200, bindAddress = InetAddress.getLoopbackAddress())
+val fast = EngineConfig(helloTimeoutMs = 5_000, pingMs = 300, deadMs = 1_200, bindAddress = InetAddress.getLoopbackAddress(), autoYieldMs = 300)
 
 /** A phone with the real engine, used as its app uses it: one approval per scan or Unlock. */
 class Phone(val name: String, net: LocalNet) {
@@ -129,7 +175,7 @@ class Phone(val name: String, net: LocalNet) {
     val store = MemoryStore()
     val key = WindowKey(windowMs = 3_000)
     val vaults = Vaults(store, key)
-    val quick = QuickTier(vaults, key, authWindowMs = 3_000)
+    val quick = QuickTier(vaults, key, authWindowMs = 3_000, publicKey = { key.publicKey })
     val qrs = LinkedBlockingQueue<String>()
     val addQrs = LinkedBlockingQueue<Pair<Int, String>>()
     @Volatile var renaming: String? = null
@@ -142,6 +188,20 @@ class Phone(val name: String, net: LocalNet) {
     val shareAsks = LinkedBlockingQueue<String>()
     /** Share guest: how many times it was asked "Get shared logins?". */
     @Volatile var shareApprovals = 0
+    /** How many times it was asked for its approval at all. */
+    @Volatile var approvals = 0
+    /** Automatic sync, as the Android app runs it (started by the test): what it told the app. */
+    @Volatile var deviceSynced = 0
+    @Volatile var memberUpdated = 0
+    @Volatile var noLongerShared = 0
+    val autoLinks = java.util.concurrent.CopyOnWriteArrayList<Link>()
+    fun liveAutoLinks() = autoLinks.filter { it.linked }
+    val auto = AutoSync(identity, vaults, net.syncAdvertiser(), net.syncBrowser(), name, object : AutoSyncListener {
+        override fun onLink(link: Link) { autoLinks.add(link) }
+        override fun onDeviceSynced(atMs: Long) { deviceSynced++ }
+        override fun onMemberUpdated(atMs: Long) { memberUpdated++ }
+        override fun onNoLongerShared() { noLongerShared++ }
+    }, fast, { key.publicKey }).also { a -> if (System.getenv("AUTO_LOG") != null) a.log = { println("      [$name] $it") } }
 
     init {
         vaults.ensureSlots()
@@ -168,7 +228,7 @@ class Phone(val name: String, net: LocalNet) {
     /** Add on the locked home. */
     fun addLocked(site: String, username: String, password: String) = run { approve(); quick.saveLocked(site, username, password) }
 
-    fun approve() { key.authenticate(); quick.approved() }
+    fun approve() { approvals++; key.authenticate(); quick.approved() }
 
     /** A scanned code: one approval, what its name finds here, then the engine's answer. */
     fun scan(text: String) = async { val s = readScan(text); approve(); it.answer(s, vaults.locate(s.vaultName)) }
@@ -192,10 +252,12 @@ class Phone(val name: String, net: LocalNet) {
             override fun onContents(contents: VaultContents) { quick.noteEntries(u.vault.vaultBytes, contents.entries); quick.rebuildIfApproved() }
         })
         u.link.start()
+        // As the app: automatic sync hosts this vault now (if the test started it).
+        auto.setUnlocked(u.vault, u.link)
         return true
     }
 
-    fun lock() { link?.bye(); vault?.lock(); quick.locked(); link = null; vault = null }
+    fun lock() { if (vault != null) auto.setUnlocked(null); link?.bye(); vault?.lock(); quick.locked(); link = null; vault = null }
     fun entries(): List<Entry> = vault?.contents?.entries ?: emptyList()
 }
 
@@ -219,10 +281,17 @@ class Desk(net: LocalNet, val name: String = "Test PC", val dir: Path = Files.cr
         finder = net.finder, advertiser = { net.advertiser() }, engine = fast,
         browserBridge = browser, registerBrowsers = false, firstContentsMs = 1_000, clipboardClearMs = 300,
         clock = { now.get() }, trash = { Files.deleteIfExists(it); true },
+        syncAdvertiser = { net.syncAdvertiser() }, syncBrowser = { net.syncBrowser() },
     ))
     val state get() = model.state.value
 
-    init { model.start(); await("home") { it.screen is Screen.Home } }
+    init {
+        if (System.getenv("AUTO_LOG") != null) java.util.logging.Logger.getLogger("vulti").apply {
+            level = java.util.logging.Level.FINE
+            addHandler(java.util.logging.ConsoleHandler().apply { level = java.util.logging.Level.FINE })
+        }
+        model.start(); await("home") { it.screen is Screen.Home }
+    }
 
     /** Waits for a state that [ok] accepts; fails with [what] and the screen it got. */
     fun await(what: String, timeoutMs: Long = 20_000, ok: (UiState) -> Boolean): UiState {

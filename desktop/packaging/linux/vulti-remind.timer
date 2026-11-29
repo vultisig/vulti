@@ -1,0 +1,11 @@
+# 10:00 local time, every day (vulti-remind.service). Not Persistent: a
+# missed 10:00 is caught up by Vulti's own check when it next starts.
+[Unit]
+Description=Vulti: daily reminder about passwords not synced yet
+
+[Timer]
+OnCalendar=*-*-* 10:00:00
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

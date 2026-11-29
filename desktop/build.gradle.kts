@@ -57,6 +57,8 @@ tasks.test {
     systemProperty("jna.library.path", rootDir.resolve("../target/debug").canonicalPath)
     // The relay test runs the real binary when it has been built for this Mac.
     systemProperty("vulti.relay", rootDir.resolve("../target/debug/vulti-relay").canonicalPath)
+    // DevPlatform records the reminder instead of showing it in the tray.
+    systemProperty("vulti.test", "1")
     maxHeapSize = "2g"
     testLogging {
         events("passed", "failed", "skipped")

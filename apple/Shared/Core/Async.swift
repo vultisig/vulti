@@ -130,6 +130,20 @@ final class Mailbox: @unchecked Sendable {
     func next(_ type: String) async throws -> JSON {
         try await next { $0.t == type }
     }
+
+    /// Returns a message taken with `next` to the front of the queue, for
+    /// the next reader (a waiting reader that wants it gets it at once).
+    func putBack(_ message: JSON) {
+        lock.lock()
+        if let i = waiters.firstIndex(where: { $0.match(message) }) {
+            let w = waiters.remove(at: i)
+            lock.unlock()
+            w.continuation.resume(returning: message)
+        } else {
+            queue.insert(message, at: 0)
+            lock.unlock()
+        }
+    }
 }
 
 /// Runs `body` with a deadline.

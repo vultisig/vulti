@@ -83,6 +83,17 @@ class WindowsPlatform : Platform {
         onLock()
     }
 
+    /**
+     * The daily reminder: a tray icon's message, which Windows 10 and 11 show
+     * as a toast and keep in the notification centre. A WinRT toast
+     * (ToastNotificationManager.CreateToastNotifier(AUMID)) was not used: it
+     * needs the Start-menu shortcut to carry that AUMID (jpackage's does
+     * not) and COM activation of WinRT classes through JNA.
+     */
+    override fun showReminder(text: String, onOpen: () -> Unit, onClosed: () -> Unit) =
+        com.vulti.desktop.platform.common.TrayReminder.show("Vulti", text, onOpen)
+    override fun clearReminder() = com.vulti.desktop.platform.common.TrayReminder.clear()
+
     override val browserSocket: Path get() = dataDir.resolve("browser.sock")
 
     /**

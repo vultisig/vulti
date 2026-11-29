@@ -30,6 +30,8 @@ import com.vulti.app.ui.ActivityRow
 import com.vulti.app.ui.DeviceRow
 import com.vulti.app.ui.FilePreview
 import com.vulti.app.ui.NO_PREVIEW
+import com.vulti.engine.AutoSync
+import com.vulti.engine.AutoSyncListener
 import com.vulti.engine.Emergency
 import com.vulti.engine.NoKeyInPictureException
 import com.vulti.engine.Engine
@@ -84,7 +86,7 @@ sealed class Screen {
     object Scan : Screen()
     /** Unlock, as host: which vault? The typed name lives in the field only. */
     object VaultName : Screen()
-    /** This phone has neither a vault nor a decoy vault: "No vault on this phone", with Scan. */
+    /** This phone has neither a vault nor a decoy vault: "No vault on this device", with Scan. */
     object NoVault : Screen()
     /** Working. `title` and `hint` say what is happening or what to do next. */
     data class Busy(val title: String? = null, val hint: String? = null, val done: Boolean = false) : Screen()
@@ -170,6 +172,8 @@ interface Ui {
     fun pickPhotos(): Boolean
     /** The system "save as" dialog; the answer comes back in [Controller.exported]. */
     fun exportFile(name: String, mime: String): Boolean
+    /** The system's notification permission question (Android 13+), for the daily reminder. */
+    fun askNotifications() {}
     /** The share sheet with one PNG named [name] (the emergency key's Save image). False: it could not open. */
     fun shareImage(png: ByteArray, name: String): Boolean = false
     /** The system photo picker (one image); the answer comes back in [Controller.picturePicked]. */
@@ -191,6 +195,7 @@ class Controller private constructor(context: Context) {
             load = { throttlePrefs.getString("get", null) },
             save = { throttlePrefs.edit().putString("get", it).commit() },
             clock = { android.os.SystemClock.elapsedRealtime() / 1000.0 }),
+        // A device package from automatic sync, and a locked save's unsynced note, are sealed to the quick key's public half.
         publicKey = QuickKey::publicKey)
 
     @Volatile private var engine: Engine? = null
@@ -244,8 +249,89 @@ class Controller private constructor(context: Context) {
             // An earlier member's files go beside a vault of its own.
             try { vaults.moveMembershipAside(); hasMainCache = null } catch (e: Exception) { Log.w(TAG, "member: ${e::class.java.simpleName}") }
             try { QuickKey.ensure() } catch (e: Exception) { Log.w(TAG, "quick key: ${e::class.java.simpleName}") }
+            try { Reminder.update(app) } catch (e: Exception) { Log.w(TAG, "reminder: ${e::class.java.simpleName}") }
         }
     }
+
+    // ------------------------------------------------------- automatic sync
+    // APP-PROTOCOL.md "Automatic sync": with the app in front, an unlocked vault
+    // is offered on the network, and this phone finds its own vault's other
+    // devices and its owner's. Never a prompt, a sound or a notification.
+
+    /** All automatic-sync calls run here, in order (the identity key may be slow the first time). */
+    private val autoExec = Executors.newSingleThreadExecutor()
+    /** Links automatic sync made while this vault is unlocked (the unlock's own is [link]). */
+    private val autoLinks = java.util.concurrent.CopyOnWriteArrayList<Link>()
+
+    private val autoListener = object : AutoSyncListener {
+        /** On the automatic-sync thread, before the link starts: listen now, show it on main. */
+        override fun onLink(link: Link) {
+            val v = vault ?: return
+            link.listeners.add(object : LinkListener {
+                override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) {
+                    data()
+                    val me = deviceId
+                    if (linked && syncedAtMs > 0 && me != null) io.execute {
+                        if (vault === v) runCatching { v.noteSynced(me, deviceName, syncedAtMs / 1000) }
+                    }
+                }
+            })
+            autoLinks.add(link)
+            data()
+        }
+        /** A locked phone of the vault: its saves were taken; the next Get uses the package. */
+        override fun onDeviceSynced(atMs: Long) {
+            try { Reminder.update(app) } catch (_: Exception) {}
+            // The host took the inbox, notes and all: the label follows.
+            refreshUnsynced()
+            data()
+        }
+        override fun onMemberUpdated(atMs: Long) {
+            prefs.edit().putLong("member_updated", atMs).apply()
+            try { Reminder.update(app) } catch (_: Exception) {}
+            // The owner took this member's saves.
+            refreshUnsynced()
+            data()
+        }
+        override fun onNoLongerShared() {
+            hasMainCache = null
+            sharedByCache = null
+            sharedSites = null
+            withMeOnly = false
+            prefs.edit().remove("member_updated").apply()
+            refreshUnsynced()
+            onMain { if (vault == null && screen is Screen.Home) show(Screen.Home()) else data() }
+        }
+    }
+
+    private val autoSync: AutoSync by lazy {
+        AutoSync(KeystoreIdentity.getOrCreate(), vaults, NsdSyncAdvertiser(app), NsdSyncBrowser(app), deviceName, autoListener,
+            deviceKey = QuickKey::publicKey).also { a -> a.log = { Log.i(TAG, "auto: $it") } }
+    }
+
+    private fun auto(body: (AutoSync) -> Unit) = autoExec.execute {
+        try { body(autoSync) } catch (e: Exception) { Log.w(TAG, "auto: ${e::class.java.simpleName}") }
+    }
+
+    /** A QR session comes first: automatic connections wait while one runs. */
+    private fun qrRunning(on: Boolean) = auto { it.paused = on; if (!on) it.refresh() }
+
+    /** The linked device's name ("Linked to <name>"): the unlock's link or one automatic sync made. */
+    fun linkedTo(): String? = (listOfNotNull(link) + autoLinks).firstOrNull { it.linked }?.peerName
+
+    /** When the last delta came over any link (ms, 0 = never): "Synced <time>". */
+    fun syncedAtMs(): Long = (listOfNotNull(link) + autoLinks).maxOfOrNull { it.syncedAtMs } ?: 0L
+
+    /** A member: when its owner's logins last came (ms, 0 = never), "Updated <time>". */
+    fun sharedUpdatedMs(): Long = if (sharedBy() == null) 0L else prefs.getLong("member_updated", 0L)
+
+    /** Settings, "Remind me about unsynced passwords" (this device only). */
+    var remindUnsynced: Boolean
+        get() = Reminder.enabled(app)
+        set(v) {
+            prefs.edit().putBoolean("remind_unsynced", v).apply()
+            io.execute { try { Reminder.update(app) } catch (_: Exception) {} }
+        }
 
     val deviceName: String by lazy {
         Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
@@ -335,7 +421,7 @@ class Controller private constructor(context: Context) {
 
     private val listener = object : EngineListener {
         override fun onStage(stage: Stage) = show(when (stage) {
-            Stage.WAITING_FOR_OTHER_PHONE -> Screen.Busy("Paired", "Now scan the Mac with your other phone", done = true)
+            Stage.WAITING_FOR_OTHER_PHONE -> Screen.Busy("Paired", "Now scan with your third device", done = true)
             Stage.CREATING_VAULT -> Screen.Busy("Creating vault")
         })
         override fun onFinding(device: String) = show(Screen.Busy("Finding $device"))
@@ -350,7 +436,7 @@ class Controller private constructor(context: Context) {
             runningSetup = true
             show(Screen.Busy("Adding a device", "Now scan $hostName with the new device"))
         }
-        override fun onAddingThisPhone() = show(Screen.Busy("Adding this phone"))
+        override fun onAddingThisPhone() = show(Screen.Busy("Adding this device"))
         override fun onAddQr(step: Int, qr: String) =
             show(Screen.ShowCode(qr, when {
                 step == 1 -> "Scan with your other device"
@@ -406,7 +492,7 @@ class Controller private constructor(context: Context) {
         show(Screen.Busy())
         val question = when {
             setup -> "Add vault ${scan.vaultName}?"
-            joining -> "Add this phone to ${scan.vaultName}?"
+            joining -> "Add this device to ${scan.vaultName}?"
             else -> "Unlock ${scan.vaultName}?"
         }
         u.authenticate(question) { ok ->
@@ -419,7 +505,7 @@ class Controller private constructor(context: Context) {
                     (setup || joining) && !at.isEmpty -> refuse(at, Screen.Result(false, "Already set up"))
                     !setup && !joining && !at.hasVault -> refuse(at, Screen.NoVault)
                     else -> {
-                        if (setup) show(Screen.Busy("Finding Mac"))
+                        if (setup) show(Screen.Busy("Finding other device"))
                         if (joining) show(Screen.Busy("Finding your device"))
                         e.answer(scan, at)
                     }
@@ -434,7 +520,7 @@ class Controller private constructor(context: Context) {
     /**
      * Host: the typed name, then biometrics, then the QR, whatever was typed:
      * the vault's name shows the vault's code, any other name the decoy
-     * vault's. Only a phone with no vault at all says "No vault on this phone".
+     * vault's. Only a phone with no vault at all says "No vault on this device".
      */
     fun unlock(typed: String, error: (String) -> Unit) {
         val name = try { normalizeVaultName(typed) } catch (e: Exception) { return error("Not a vault name") }
@@ -565,7 +651,7 @@ class Controller private constructor(context: Context) {
 
     /** Choose image, on the home screen: the system photo picker. */
     fun choosePicture() {
-        if (vault != null) return
+        if (vault != null && screen != Screen.Scan) return
         ui?.pickPicture()
     }
 
@@ -574,11 +660,15 @@ class Controller private constructor(context: Context) {
      * the vault name is asked. Holds none (or is not an image): one message.
      */
     fun picturePicked(bytes: ByteArray?) {
-        if (bytes == null || vault != null) return
+        if (bytes == null || (vault != null && screen != Screen.Scan)) return
         show(Screen.Busy())
         io.execute {
-            val key = try {
-                val px = com.vulti.app.PictureCodec.rgba(bytes) ?: throw NoKeyInPictureException()
+            val px = com.vulti.app.PictureCodec.rgba(bytes)
+            // A Vulti QR in the image goes on as if the camera had read it.
+            val qr = px?.let { com.vulti.app.PictureCodec.qrText(it) }
+            if (qr != null) { onMain { scanned(qr) }; return@execute }
+            val key = if (vault != null) null else try {
+                px ?: throw NoKeyInPictureException()
                 Emergency.openPicture(px.rgba, px.width, px.height)
             } catch (e: Exception) { null }
             onMain {
@@ -649,20 +739,48 @@ class Controller private constructor(context: Context) {
         if (s !is Screen.EmergencyKeyCode && s !is Screen.KeyPicture) return
         val u = ui ?: return
         io.execute {
-            val png = try {
-                val bmp = if (s is Screen.KeyPicture) s.image else com.vulti.app.qrBitmap((s as Screen.EmergencyKeyCode).qr, 1024)
-                com.vulti.app.PictureCodec.png(bmp)
-            } catch (e: Exception) { null }
+            val png = try { keyImagePng(s) } catch (e: Exception) { null }
             onMain {
                 if (png == null || screen !== s) return@onMain
                 inSystemDialog = true
-                if (!u.shareImage(png, if (s is Screen.KeyPicture) "picture.png" else "emergency-key.png")) inSystemDialog = false
+                if (!u.shareImage(png, keyImageName(s))) inSystemDialog = false
             }
         }
     }
 
-    /** What Save image left in the cache. */
+    /** The key's PNG while the "save as" dialog is up for Save to Files. */
+    private var keyPng: ByteArray? = null
+
+    /**
+     * Save to Files on the emergency key screen: the system "save as"
+     * dialog, then the PNG written into the chosen file. The device is
+     * locked here, so this does not go through the vault's export.
+     */
+    fun saveKeyFile() {
+        val s = screen
+        if (s !is Screen.EmergencyKeyCode && s !is Screen.KeyPicture) return
+        val u = ui ?: return
+        io.execute {
+            val png = try { keyImagePng(s) } catch (e: Exception) { null }
+            onMain {
+                if (png == null || screen !== s) return@onMain
+                keyPng = png
+                inSystemDialog = true
+                if (!u.exportFile(keyImageName(s), "image/png")) { inSystemDialog = false; keyPng = null }
+            }
+        }
+    }
+
+    private fun keyImagePng(s: Screen): ByteArray {
+        val bmp = if (s is Screen.KeyPicture) s.image else com.vulti.app.qrBitmap((s as Screen.EmergencyKeyCode).qr, 1024)
+        return com.vulti.app.PictureCodec.png(bmp)
+    }
+
+    private fun keyImageName(s: Screen) = if (s is Screen.KeyPicture) "picture.png" else "emergency-key.png"
+
+    /** What Save image left in the cache, and a key PNG waiting for Save to Files. */
     private fun dropKeyImage() {
+        keyPng = null
         try { java.io.File(app.cacheDir, "share").deleteRecursively() } catch (e: Exception) {}
     }
 
@@ -681,6 +799,11 @@ class Controller private constructor(context: Context) {
     @Volatile private var cancelRequested = false
     /** Set by VultiApp: some Vulti activity is started. */
     @Volatile var foreground = false
+        set(v) {
+            val was = field
+            field = v
+            if (v != was) auto { if (v) it.start() else it.stop() }
+        }
 
     /**
      * Call right after an approval: what [vaultName] finds here (its slot and
@@ -692,6 +815,7 @@ class Controller private constructor(context: Context) {
         runningSetup = setup
         cancelRequested = false
         join = null
+        qrRunning(true)
         worker.execute {
             val outcome = try {
                 // A vault from before slots existed moves into its slot under this same approval.
@@ -710,6 +834,8 @@ class Controller private constructor(context: Context) {
                 runningSetup = false
                 hasMainCache = null
                 sharedByCache = null
+                qrRunning(false)
+                try { Reminder.update(app) } catch (_: Exception) {}
             }
             if (outcome != null) Log.i(TAG, "outcome: $outcome")
             onMain {
@@ -729,7 +855,7 @@ class Controller private constructor(context: Context) {
                             if (addingWithKey) "Add your third device the same way, then export a new emergency key"
                             else "Your lost device can no longer unlock the vault"))
                     }
-                    is Outcome.AddedHere -> { stack.clear(); show(Screen.Result(true, "Phone added", "Unlock with one of your devices to bring your passwords over")) }
+                    is Outcome.AddedHere -> { stack.clear(); show(Screen.Result(true, "Device added", "Unlock with one of your devices to bring your passwords over")) }
                     // Export emergency key: the host is locked; the key is on this screen only, until Done.
                     is Outcome.EmergencyKeyMade -> { stack.clear(); if (foreground) show(Screen.EmergencyKeyCode(outcome.qr)) else home() }
                     is Outcome.EmergencyPictureMade -> { stack.clear(); if (foreground) { show(Screen.Busy()); drawPicture(outcome.picture) } else home() }
@@ -753,8 +879,8 @@ class Controller private constructor(context: Context) {
     var onWifi: () -> Boolean = { true }
 
     fun failureLine(reason: String, setup: Boolean): String = when (reason) {
-        "no hub found" -> if (!onWifi()) NO_WIFI else if (setup) "Mac not found. Same Wi-Fi? Vulti open?" else "Not found. Same Wi-Fi? Vulti open?"
-        "no vault" -> "No vault on this phone"
+        "no hub found" -> if (!onWifi()) NO_WIFI else if (setup) "Other device not found. Same Wi-Fi? Vulti open?" else "Not found. Same Wi-Fi? Vulti open?"
+        "no vault" -> "No vault on this device"
         "name in use", "not a vault name" -> "Not renamed"
         "unknown device" -> "Not one of this vault's devices"
         "challenge does not match this vault" -> "A different vault"
@@ -812,12 +938,15 @@ class Controller private constructor(context: Context) {
             }
         })
         if (l != null) startLink(uv, l)
+        autoLinks.clear()
+        auto { it.setUnlocked(uv, l) }
         // If no initial delta arrives (link dropped at once, or no link), show the list anyway.
         main.postDelayed({ io.execute { if (vault === uv) uv.ensureReady() } }, if (l == null) 0L else 5_000L)
         touch()
         stack.clear()
         show(Screen.VaultList)
         pendingCode?.let { pendingCode = null; push(Screen.AddCode(it)) }
+        offerShared()
     }
 
     private fun startLink(uv: VaultSession, l: Link) {
@@ -893,7 +1022,7 @@ class Controller private constructor(context: Context) {
         io.execute {
             try {
                 // Save never uses the decoy vault: the login also waits for the main vault (no key needed).
-                if (alsoForMain) try { quick.saveForMain(host, username, password) } catch (e: Exception) {}
+                if (alsoForMain) try { quick.saveForMain(host, username, password); Reminder.update(app) } catch (e: Exception) {}
                 val old = id?.let { v.entry(it) }
                 val saved = if (old != null) v.edit(old, host, username, password, notes, quickAccess, totp, page)
                 else v.add(host, username, password, notes, quickAccess, totp, page)
@@ -1069,6 +1198,7 @@ class Controller private constructor(context: Context) {
         runningSetup = false
         cancelRequested = false
         push(Screen.Busy())
+        qrRunning(true)
         val l = object : EngineListener {
             override fun onQr(qr: String) = onMain { if (vault === v) show(Screen.ShareCode(qr)) }
             override fun onShareAsk(name: String) = onMain { if (vault === v) show(Screen.ShareAsk(name)) }
@@ -1084,6 +1214,7 @@ class Controller private constructor(context: Context) {
             } finally {
                 engine = null
                 running = false
+                qrRunning(false)
             }
             Log.i(TAG, "outcome: $outcome")
             onMain {
@@ -1122,6 +1253,7 @@ class Controller private constructor(context: Context) {
             running = true
             runningSetup = false
             cancelRequested = false
+            qrRunning(true)
             worker.execute {
                 val outcome = try {
                     val e = newEngine()
@@ -1136,7 +1268,9 @@ class Controller private constructor(context: Context) {
                     hasMainCache = null
                     sharedByCache = null
                     sharedSites = null
+                    qrRunning(false)
                 }
+                if (outcome is Outcome.SharedBy) prefs.edit().putLong("member_updated", System.currentTimeMillis()).apply()
                 Log.i(TAG, "outcome: $outcome")
                 onMain {
                     stack.clear()
@@ -1156,6 +1290,9 @@ class Controller private constructor(context: Context) {
     fun leave() {
         io.execute {
             try { vaults.leave() } catch (e: Exception) { Log.w(TAG, "leave: ${e::class.java.simpleName}") }
+            prefs.edit().remove("member_updated").apply()
+            auto { it.refresh() }
+            try { Reminder.update(app) } catch (_: Exception) {}
             hasMainCache = null
             sharedByCache = null
             sharedSites = null
@@ -1227,6 +1364,92 @@ class Controller private constructor(context: Context) {
                         push(Screen.AddFile(fileName, bytes.size.toLong()))
                     }
                 }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- shared files
+
+    /** Files shared to Vulti (share sheet, Open with) that wait for an unlock. Memory only. */
+    private var sharedFiles: List<Picked> = emptyList()
+    private var sharedTooLarge: String? = null
+
+    /**
+     * Files another app shared with Vulti. They are read into memory at once
+     * (the permission to read them ends with the share). Unlocked: one opens
+     * the file form, several are each saved as their own file. Locked: held
+     * until the next unlock.
+     */
+    fun filesShared(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        io.execute {
+            val r = app.contentResolver
+            val max = maxFileSize().toLong()
+            var tooLarge: String? = null
+            val read = uris.take(SHARE_LIMIT).mapNotNull { uri ->
+                val name = try {
+                    r.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 && !c.isNull(it) }?.let { c.getString(it) } else null
+                    }
+                } catch (e: Exception) { null }?.takeIf { it.isNotBlank() }
+                    ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "file"
+                val bytes = try {
+                    r.openInputStream(uri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (total <= max) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            total += n
+                        }
+                        out.toByteArray()
+                    }
+                } catch (e: Exception) { Log.w(TAG, "shared: ${e::class.java.simpleName}"); null }
+                when {
+                    bytes == null -> null
+                    bytes.size > max -> { tooLarge = name; null }
+                    else -> Picked(name, r.getType(uri) ?: "", bytes)
+                }
+            }
+            onMain {
+                sharedFiles = read
+                sharedTooLarge = tooLarge
+                if (vault != null) offerShared()
+                else if (read.isNotEmpty() || tooLarge != null) {
+                    stack.clear()
+                    show(Screen.Home(note = if (read.size > 1) "Unlock to add the files." else "Unlock to add the file."))
+                }
+            }
+        }
+    }
+
+    /** The shared files, now that the vault is open. */
+    private fun offerShared() {
+        val v = vault ?: return
+        val files = sharedFiles
+        val big = sharedTooLarge
+        sharedFiles = emptyList()
+        sharedTooLarge = null
+        when {
+            files.size == 1 -> {
+                stack.clear(); stack.addLast(Screen.VaultList)
+                show(Screen.AddFile(files[0].name, files[0].bytes.size.toLong()))
+                picked = files[0]
+            }
+            files.size > 1 -> {
+                stack.clear(); show(Screen.VaultList)
+                io.execute {
+                    files.forEach { f ->
+                        try { v.addFile("", f.name, f.mime, f.bytes, "") }
+                        catch (e: Exception) { Log.w(TAG, "add shared: ${e::class.java.simpleName}") }
+                    }
+                }
+            }
+            big != null -> {
+                stack.clear(); stack.addLast(Screen.VaultList)
+                show(Screen.AddFile(big, maxFileSize().toLong() + 1, tooLarge = true))
             }
         }
     }
@@ -1404,7 +1627,7 @@ class Controller private constructor(context: Context) {
                 app.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                     if (kind == Export.CSV) { out.write(v.loginsCsv()); null }
                     else v.writeBackup(out, kind == Export.BACKUP).let { m ->
-                        "Backup saved." + if (m.missing > 0) " ${if (m.missing == 1) "1 file is" else "${m.missing} files are"} not on this phone yet and not in it." else ""
+                        "Backup saved." + if (m.missing > 0) " ${if (m.missing == 1) "1 file is" else "${m.missing} files are"} not on this device yet and not in it." else ""
                     }
                 } ?: throw IllegalStateException("no stream")
             } catch (e: Exception) {
@@ -1462,6 +1685,17 @@ class Controller private constructor(context: Context) {
     /** Where to write the decrypted copy (null: cancelled). This is the only way a file leaves the app. */
     fun exported(uri: Uri?) {
         inSystemDialog = false
+        keyPng?.let { png ->
+            keyPng = null
+            if (uri != null) io.execute {
+                try { app.contentResolver.openOutputStream(uri, "wt")?.use { it.write(png) } ?: throw IllegalStateException("no stream") }
+                catch (e: Exception) {
+                    Log.w(TAG, "key image: ${e::class.java.simpleName}")
+                    try { android.provider.DocumentsContract.deleteDocument(app.contentResolver, uri) } catch (_: Exception) {}
+                }
+            }
+            return
+        }
         pendingExport?.let { kind -> pendingExport = null; if (uri != null) writeExport(kind, uri); return }
         val id = exportId ?: return
         exportId = null
@@ -1514,6 +1748,8 @@ class Controller private constructor(context: Context) {
     fun lock() {
         engine?.cancel()
         link?.bye()
+        if (vault != null) auto { it.setUnlocked(null) }
+        autoLinks.clear()
         vault?.lock()
         quick.locked()
         vault = null
@@ -1666,7 +1902,10 @@ class Controller private constructor(context: Context) {
                     // A member's saves reach the owner with its next scan of the owner's code.
                     val note = if (owner != null) "Saved. Scan $owner's code to send it."
                         else if (edit) "Saved. Approve it at next unlock." else "Saved. Joins the vault at next unlock."
-                    onMain { stack.clear(); show(Screen.Home(note = note)) }
+                    try { Reminder.update(app) } catch (_: Exception) {}
+                    // The daily reminder needs notifications: asked the first time a locked save waits for this phone's own vault.
+                    val ask = owner == null && sharedBy() == null && Reminder.shouldAsk(app)
+                    onMain { stack.clear(); show(Screen.Home(note = note)); if (ask) ui?.askNotifications() }
                 } catch (e: Exception) {
                     Log.w(TAG, "locked save: ${e::class.java.simpleName}")
                     onMain { error("Not saved") }
@@ -1746,6 +1985,8 @@ class Controller private constructor(context: Context) {
         lock()
         io.execute {
             try { if (wipe) vaults.wipe(slot) else vaults.delete(slot, blobs, decoySlot) } catch (e: Exception) { Log.w(TAG, "delete: ${e::class.java.simpleName}") }
+            try { Reminder.update(app) } catch (_: Exception) {}
+            auto { it.refresh() }
             hasMainCache = null
             sharedByCache = null
             onMain { home() }
@@ -1755,7 +1996,9 @@ class Controller private constructor(context: Context) {
     fun entries(): List<Entry> = vault?.contents?.entries ?: emptyList()
 
     companion object {
-        const val NO_WIFI = "No Wi-Fi. Join the Mac's network"
+        const val NO_WIFI = "No Wi-Fi. Join the other device's network"
+        /** At most this many files from one share. */
+        const val SHARE_LIMIT = 20
         const val STALE_KEY = "This key no longer opens the vault"
 
         @Volatile private var instance: Controller? = null

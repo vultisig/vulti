@@ -2,6 +2,7 @@
 // "Opening with the emergency key"), laid out like Rename vault and Unlock.
 import CoreImage
 import CoreImage.CIFilterBuiltins
+import ImageIO
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -115,6 +116,20 @@ struct PicturePNG: Transferable {
     }
 }
 
+/// Save to Files: the system "save as" dialog with the key's PNG, so it can
+/// go to a folder of the user's choosing (iCloud Drive, a USB stick).
+struct SaveKeyFileButton: View {
+    let png: Data
+    let name: String
+    @State private var saving = false
+
+    var body: some View {
+        Button { saving = true } label: { Label("Save to Files", systemImage: "folder") }
+            .buttonStyle(SecondaryStyle())
+            .fileExporter(isPresented: $saving, document: ExportedFile(data: png), contentType: .png, defaultFilename: name) { _ in }
+    }
+}
+
 /// The key just made, as a picture: Another, Save image, Done.
 struct EmergencyPictureScreen: View {
     @ObservedObject var model: AppModel
@@ -142,6 +157,7 @@ struct EmergencyPictureScreen: View {
                         }
                         .buttonStyle(SecondaryStyle())
                     }
+                    SaveKeyFileButton(png: picture.png, name: "Picture.png")
                 }
                 Primary("Done") { model.done() }
             }
@@ -151,10 +167,38 @@ struct EmergencyPictureScreen: View {
     }
 }
 
-/// Choose image, on the locked home: a picture of the emergency key from
-/// Photos or Files.
+/// On Scan, after a few seconds with no code read: a picture emergency key
+/// cannot be read through the camera, only from the image itself.
+struct ScanPictureHint: View {
+    @ObservedObject var model: AppModel
+    @State private var shown = false
+
+    var body: some View {
+        Group {
+            if shown {
+                VStack(spacing: 10) {
+                    Text("An emergency key picture can't be scanned. Choose the image instead.")
+                        .font(.callout)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .transition(.opacity)
+            }
+        }
+        .task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            withAnimation { shown = true }
+        }
+    }
+}
+
+/// Choose image, on Scan: a picture of the emergency key, or a saved
+/// Vulti QR, from Photos or Files. `icon`: the gallery square over the
+/// phone's camera, beside Cancel.
 struct ChoosePictureButton: View {
     @ObservedObject var model: AppModel
+    var icon = false
     @State private var photos = false
     @State private var files = false
     @State private var item: PhotosPickerItem?
@@ -164,7 +208,16 @@ struct ChoosePictureButton: View {
             Button { photos = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
             Button { files = true } label: { Label("Files", systemImage: "folder") }
         } label: {
-            Label("Choose image", systemImage: "photo")
+            if icon {
+                Image(systemName: "photo.on.rectangle")
+                    .font(.title2)
+                    .foregroundStyle(.white)
+                    .frame(width: 56, height: 56)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .accessibilityLabel("Choose image")
+            } else {
+                Label("Choose image", systemImage: "photo")
+            }
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -173,14 +226,14 @@ struct ChoosePictureButton: View {
             guard let picked else { return }
             item = nil
             Task {
-                if let data = try? await picked.loadTransferable(type: Data.self) { model.choosePicture(data) }
+                if let data = try? await picked.loadTransferable(type: Data.self) { model.scanImage(data) }
             }
         }
         .fileImporter(isPresented: $files, allowedContentTypes: [.image]) { result in
             guard case .success(let url) = result else { return }
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            if let data = try? Data(contentsOf: url) { model.choosePicture(data) }
+            if let data = try? Data(contentsOf: url) { model.scanImage(data) }
         }
     }
 }
@@ -199,10 +252,15 @@ struct EmergencyKeyScreen: View {
                 Hint("Exporting again or adding a device replaces this key.")
                 if let image = EmergencyImage.render(qr) {
                     let picture = Image(decorative: image, scale: 1)
-                    ShareLink(item: picture, preview: SharePreview("Vulti emergency key", image: picture)) {
-                        Label("Save image", systemImage: "square.and.arrow.down")
+                    HStack(spacing: 12) {
+                        ShareLink(item: picture, preview: SharePreview("Vulti emergency key", image: picture)) {
+                            Label("Save image", systemImage: "square.and.arrow.down")
+                        }
+                        .buttonStyle(SecondaryStyle())
+                        if let png = EmergencyImage.png(image) {
+                            SaveKeyFileButton(png: png, name: "Emergency key.png")
+                        }
                     }
-                    .buttonStyle(SecondaryStyle())
                 }
                 Primary("Done", action: done)
             }
@@ -225,6 +283,14 @@ enum EmergencyImage {
         let white = CIImage(color: .white).cropped(to: canvas)
         let placed = scaled.transformed(by: CGAffineTransform(translationX: margin, y: margin)).composited(over: white)
         return CIContext().createCGImage(placed, from: canvas)
+    }
+
+    /// The picture as PNG bytes, with no metadata.
+    static func png(_ image: CGImage) -> Data? {
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, nil)
+        return CGImageDestinationFinalize(dest) ? out as Data : nil
     }
 }
 

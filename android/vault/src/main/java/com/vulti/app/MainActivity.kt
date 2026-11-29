@@ -24,7 +24,11 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import com.vulti.engine.PhotoClean
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +52,8 @@ import uniffi.vulti_ffi.FoundLogin
 import java.util.concurrent.Executors
 
 const val EXTRA_SAVE_TOKEN = "com.vulti.app.SAVE_TOKEN"
+/** Files shared to Vulti, passed on by ShareActivity with read permission. */
+const val EXTRA_SHARED_FILES = "com.vulti.app.SHARED_FILES"
 
 class MainActivity : FragmentActivity(), Ui {
     private lateinit var controller: Controller
@@ -62,6 +68,13 @@ class MainActivity : FragmentActivity(), Ui {
     }
 
     // "+", File: the system picker, one file of any type.
+    /** The daily reminder: whatever the answer, nothing else changes. */
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    override fun askNotifications() {
+        if (android.os.Build.VERSION.SDK_INT >= 33) try { notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) } catch (_: Exception) {}
+    }
+
     private val openDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> controller.filePicked(uri) }
     /** Choose image: the system photo picker; the image is read into memory, no copy is kept. */
     private val pickVisual = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -110,12 +123,14 @@ class MainActivity : FragmentActivity(), Ui {
         })
         handleSaveIntent(intent)
         handleOtpauth(intent)
+        handleSharedFiles(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleSaveIntent(intent)
         handleOtpauth(intent)
+        handleSharedFiles(intent)
     }
 
     /** A site's otpauth:// setup link (Vulti picked to open them). */
@@ -123,6 +138,13 @@ class MainActivity : FragmentActivity(), Ui {
         val uri = intent?.data?.takeIf { it.scheme.equals("otpauth", ignoreCase = true) } ?: return
         intent.data = null
         controller.receiveOtpauth(uri.toString())
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleSharedFiles(intent: Intent?) {
+        val uris = intent?.getParcelableArrayListExtra<android.net.Uri>(EXTRA_SHARED_FILES) ?: return
+        intent.removeExtra(EXTRA_SHARED_FILES)
+        controller.filesShared(uris)
     }
 
     private fun handleSaveIntent(intent: Intent?) {
@@ -206,14 +228,13 @@ class MainActivity : FragmentActivity(), Ui {
 
     private fun snapshot(): UiState {
         val v = controller.vault
-        val l = controller.link
         return UiState(
             screen = controller.screen,
             entries = controller.entries(),
             pending = v?.contents?.pending ?: emptyList(),
             ready = v?.ready == true,
-            linkedTo = l?.takeIf { it.linked }?.peerName,
-            syncedAtMs = l?.syncedAtMs ?: 0L,
+            linkedTo = controller.linkedTo(),
+            syncedAtMs = controller.syncedAtMs(),
             onWifi = onWifi(),
             query = controller.query,
             sort = controller.sort,
@@ -237,6 +258,8 @@ class MainActivity : FragmentActivity(), Ui {
             members = controller.members(),
             sharedDigest = controller.sharedDigest(),
             sharedBy = controller.sharedBy(),
+            sharedUpdatedMs = controller.sharedUpdatedMs(),
+            remindUnsynced = controller.remindUnsynced,
             deviceId = controller.deviceId,
             devices = controller.devices(),
             activity = controller.activity(),
@@ -312,7 +335,7 @@ class MainActivity : FragmentActivity(), Ui {
         }
         val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
         LaunchedEffect(Unit) { if (!granted) launcher.launch(Manifest.permission.CAMERA) }
-        if (granted) {
+        if (granted) Box(Modifier.fillMaxSize()) {
             AndroidView(
                 factory = { ctx ->
                     val pv = PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
@@ -327,6 +350,9 @@ class MainActivity : FragmentActivity(), Ui {
                 modifier = Modifier.fillMaxSize(),
                 onRelease = { pv -> (pv.tag as? QrScanner)?.stop() },
             )
+            com.vulti.app.ui.GalleryButton(Modifier.align(Alignment.BottomStart).padding(12.dp)) { qr ->
+                onResult(runCatching { parseOtpauth(qr) }.getOrNull())
+            }
         }
     }
 
@@ -389,6 +415,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun addCode(id: String, totp: Totp) = c.addCode(id, totp)
         override fun newLoginWithCode(totp: Totp) = c.newLoginWithCode(totp)
         override fun setAutoLock(minutes: Int) { c.autoLockMinutes = minutes; render() }
+        override fun setRemindUnsynced(on: Boolean) { c.remindUnsynced = on; render() }
         override fun deleteVault() = c.deleteVault()
         override fun addDevice() = c.addDevice()
         override fun saveBackup(withFiles: Boolean) = c.saveBackup(withFiles)
@@ -400,6 +427,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun openWithKey(text: String, passphrase: String, vaultName: String, error: (String) -> Unit) =
             c.openWithKey(text, passphrase, vaultName, error)
         override fun saveKeyImage() = c.saveKeyImage()
+        override fun saveKeyFile() = c.saveKeyFile()
         override fun exportPicture() = c.exportPicture()
         override fun anotherPicture() = c.anotherPicture()
         override fun choosePicture() = c.choosePicture()
