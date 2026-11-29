@@ -130,6 +130,8 @@ class QuickTier(
     }
 
     private var approvedAt = 0L
+    /** The key's answers this unlocked session, for [rebuildIfApproved]; cleared at lock. */
+    private val memo = QuickKeyMemo()
     private var approvalUnused = false
     /** What the store was last built from during this unlock; null = not built since unlock. */
     private var built: List<List<String>>? = null
@@ -416,7 +418,8 @@ class QuickTier(
         val sites = entries.filter { it.quick && !it.deleted && inQuick(it) }
             .mapNotNull { siteKey(it.host) }.toSet().size
         val fresh = try {
-            QuickStore.rebuild(key, entries, decoysFor(sites).toUInt())
+            // Only new sites cost a key operation: with a big vault a full rebuild is thousands.
+            QuickStore.rebuildWith(key, memo, entries, decoysFor(sites).toUInt())
         } catch (e: VultiException.DeviceKey) {
             return false // window passed; stays dirty
         }
@@ -438,6 +441,7 @@ class QuickTier(
     fun locked() {
         wanted = null
         built = null
+        memo.clear()
         approvalUnused = false
     }
 

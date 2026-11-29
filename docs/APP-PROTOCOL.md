@@ -244,7 +244,10 @@ with the pinned peers of that vault. Then:
    **Both devices are now unlocked.**
 6. Initial sync, both directions at once: each sends
    `{"t":"summary","summary":"<b64 VaultLog.summary()>"}` and answers the
-   other's with `{"t":"delta","delta":"<b64 VaultLog.deltaFor(summary)>"}`.
+   other's with `{"t":"delta","delta":"<b64 part>"}` once for each part
+   of `VaultLog.deltaPartsFor(summary, maxBytes: 524288)` (half a frame,
+   since base64 adds a third): a big vault's delta does not fit one frame.
+   Each part is a delta of its own and there is always at least one.
    On receiving a delta: `VaultLog.apply`, then `UnlockedVault.reconcile`,
    save the log, refresh the list, rebuild the quick store.
 

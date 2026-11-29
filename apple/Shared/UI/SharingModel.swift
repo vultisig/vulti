@@ -213,7 +213,7 @@ extension AppModel {
     var sharedState: SharedState { ShareOps.state(contents) }
 
     /// Ids of what members get now (`sharedLogins`).
-    var sharedIds: Set<String> { Set(ShareOps.logins(contents).map(\.id)) }
+    var sharedIds: Set<String> { idSets.shared }
 
     /// The "Shared" switch: marked (or everything shared).
     func isMarkedShared(_ e: Entry) -> Bool { sharedState.all || sharedState.ids.contains(e.id) }

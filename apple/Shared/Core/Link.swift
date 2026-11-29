@@ -129,8 +129,10 @@ final class Link: @unchecked Sendable {
             do {
                 switch m.t {
                 case "summary":
-                    let d = try await session.delta(for: try m.bytes("summary"))
-                    try channel.send(["t": "delta", "delta": Wire.b64(d)])
+                    // A big vault's delta does not fit one frame: in parts, each a delta of its own.
+                    for d in try await session.deltaParts(for: try m.bytes("summary")) {
+                        try channel.send(["t": "delta", "delta": Wire.b64(d)])
+                    }
                 case "delta":
                     try await session.receive(delta: try m.bytes("delta"), from: hook)
                     let cb = lock.withLock { onSynced }

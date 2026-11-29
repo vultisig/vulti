@@ -118,7 +118,14 @@ final class AppModel: ObservableObject {
     }
     /// Setup and Add device: who has joined, for the three-dot picture.
     @Published var join: JoinProgress?
-    @Published private(set) var contents = VaultContents(entries: [], pending: [], accepted: 0, dropped: 0)
+    @Published private(set) var contents = VaultContents(entries: [], pending: [], accepted: 0, dropped: 0) {
+        // Once per change, not per list row: with a big vault each is a pass over every entry.
+        didSet {
+            idSets = (shared: Set(ShareOps.logins(contents).map(\.id)), decoy: Set(contents.decoy?.ids ?? []))
+        }
+    }
+    /// The shared and the decoy entry ids of `contents` (`sharedIds`, `decoyIds`).
+    private(set) var idSets: (shared: Set<String>, decoy: Set<String>) = ([], [])
     /// Blob ids of files that have not reached this device yet.
     @Published private(set) var missingBlobs: Set<String> = []
     /// A file to show the add form for.
@@ -1189,7 +1196,7 @@ final class AppModel: ObservableObject {
     // MARK: decoy
 
     /// Ids of the entries that also show in the decoy vault.
-    var decoyIds: Set<String> { Set(contents.decoy?.ids ?? []) }
+    var decoyIds: Set<String> { idSets.decoy }
 
     /// The vault's devices for Settings: name, and when each last synced
     /// (as it recorded in the vault; nil if it never has).
