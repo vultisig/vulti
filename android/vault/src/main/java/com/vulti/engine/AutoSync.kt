@@ -171,10 +171,10 @@ class AutoSync(
 
     private fun lost(name: String) { synchronized(lock) { seen.remove(name) } }
 
-    /** Sees [inst] again after `config.autoRetryMs`, unless it went away or the role changed meanwhile. */
-    private fun retryLater(inst: SyncInstance, gen: Int) {
+    /** Sees [inst] again after [delayMs], unless it went away or the role changed meanwhile. */
+    private fun retryLater(inst: SyncInstance, gen: Int, delayMs: Long = config.autoRetryMs) {
         thread(name = "vulti-auto-retry", isDaemon = true) {
-            Thread.sleep(config.autoRetryMs)
+            Thread.sleep(delayMs)
             synchronized(lock) {
                 if (!running || gen != generation || !seen.remove(inst.name)) return@thread
             }
@@ -568,7 +568,14 @@ class AutoSync(
             c.send(mapOf("t" to "hello", "sid" to hex(info.sessionId), "response" to B64.encode(responder.response())))
             var reply: JsonObject
             do { reply = c.receive() } while (reply.type != "finish" && reply.type != "error")
-            if (reply.type != "finish") { note("guest: refused by the host"); return }
+            if (reply.type != "finish") {
+                // An owner device that has not yet learned of this membership
+                // (or of this device) refuses; a sync from another device
+                // brings it, so try again, less often.
+                note("guest: refused by the host")
+                retryLater(inst, gen, config.autoRetryMs * 6)
+                return
+            }
             val secure = try { responder.complete(reply.bytes("finish")) } catch (_: VultiException) { return }
             if (!secure.peerIdentity().contentEquals(info.identity)) return
             c.setReadTimeout(0)
