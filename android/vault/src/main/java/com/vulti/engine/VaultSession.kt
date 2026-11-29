@@ -549,18 +549,18 @@ class VaultSession(
     fun sharePackage(member: SharedMember, from: String, after: Long = 0): ByteArray = sealShare(member, from, after).bytes
 
     /** A sealed package with its `seq` and the `sharedDigest` it was built from (a member's `synced`, a Mac member's `sent`). */
-    class SealedShare(val bytes: ByteArray, val seq: Long, val digest: String)
+    class SealedShare(val bytes: ByteArray, val seq: Long, val digest: String, val version: Long = 0)
 
     /** [sharePackage], and what the owner records about it: both from the same state and entries. */
     fun sealShare(member: SharedMember, from: String, after: Long = 0): SealedShare {
-        val (state, entries) = synchronized(lock) {
+        val (state, entries, version) = synchronized(lock) {
             if (isLocked) throw LockedException()
-            sharedState() to contents.entries
+            Triple(sharedState(), contents.entries, log.version())
         }
         val roster = slot.state!!.roster.map { (id, key) -> id.toUByte() to key }.toMap()
         val seq = maxOf(clock(), after + 1)
-        val pkg = SharePackage(vaultBytes, roster, from, member.id, seq.toULong(), sharedLogins(state, entries))
-        return SealedShare(sealSharePackage(member.key, pkg), seq, sharedDigest(state, entries))
+        val pkg = SharePackage(vaultBytes, roster, from, member.id, seq.toULong(), sharedLogins(state, entries), version)
+        return SealedShare(sealSharePackage(member.key, pkg), seq, sharedDigest(state, entries), version.toLong())
     }
 
     /**

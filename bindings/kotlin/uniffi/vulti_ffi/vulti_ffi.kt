@@ -1039,6 +1039,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_vaultlog_to_bytes(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_method_vaultlog_version(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_method_vaultslot_open(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_vaultslot_seal(
@@ -1332,6 +1334,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_vaultlog_to_bytes(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_vaultlog_version(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_vulti_ffi_fn_clone_vaultslot(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_free_vaultslot(`handle`: Long,uniffi_out_err: Pointer, 
@@ -1979,6 +1983,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_vaultlog_to_bytes() and 0xFFFF) != 48528) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_vaultlog_version() and 0xFFFF) != 6693) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_vaultslot_open() and 0xFFFF) != 43133) {
@@ -7832,6 +7839,12 @@ public interface VaultLogInterface {
     
     fun `toBytes`(): kotlin.ByteArray
     
+    /**
+     * Records held plus records known retired: only grows, and equal on
+     * two copies that hold the same records. A share package's `version`.
+     */
+    fun `version`(): kotlin.ULong
+    
     companion object
 }
 
@@ -8047,6 +8060,23 @@ open class VaultLog: Disposable, AutoCloseable, VaultLogInterface
     callWithHandle {
     uniffiRustCallWithError(VultiException) { _status ->
     UniffiLib.uniffi_vulti_ffi_fn_method_vaultlog_to_bytes(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Records held plus records known retired: only grows, and equal on
+     * two copies that hold the same records. A share package's `version`.
+     */override fun `version`(): kotlin.ULong {
+            return FfiConverterULong.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_vaultlog_version(
         it,
         _status)
 }
@@ -10401,8 +10431,8 @@ data class SharePackage (
     var `member`: kotlin.String
     , 
     /**
-     * Unix seconds when the package was made. A member ignores a package
-     * that is not newer than the one it has.
+     * Unix seconds when the package was made: the tie-break between two
+     * packages of the same `version`.
      */
     var `seq`: kotlin.ULong
     , 
@@ -10411,6 +10441,14 @@ data class SharePackage (
      * are carried; everything else is blank, `quick` is true.
      */
     var `logins`: List<Entry>
+    , 
+    /**
+     * `VaultLog.version()` of the owner's copy it was made from (0: an
+     * older owner app). A member keeps the package with the highest
+     * `(version, seq)`, so a device that has not yet synced a change
+     * cannot replace what another device already sent.
+     */
+    var `version`: kotlin.ULong = 0uL 
     
 ){
     
@@ -10433,6 +10471,7 @@ public object FfiConverterTypeSharePackage: FfiConverterRustBuffer<SharePackage>
             FfiConverterString.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterSequenceTypeEntry.read(buf),
+            FfiConverterULong.read(buf),
         )
     }
 
@@ -10442,7 +10481,8 @@ public object FfiConverterTypeSharePackage: FfiConverterRustBuffer<SharePackage>
             FfiConverterString.allocationSize(value.`from`) +
             FfiConverterString.allocationSize(value.`member`) +
             FfiConverterULong.allocationSize(value.`seq`) +
-            FfiConverterSequenceTypeEntry.allocationSize(value.`logins`)
+            FfiConverterSequenceTypeEntry.allocationSize(value.`logins`) +
+            FfiConverterULong.allocationSize(value.`version`)
     )
 
     override fun write(value: SharePackage, buf: ByteBuffer) {
@@ -10452,6 +10492,7 @@ public object FfiConverterTypeSharePackage: FfiConverterRustBuffer<SharePackage>
             FfiConverterString.write(value.`member`, buf)
             FfiConverterULong.write(value.`seq`, buf)
             FfiConverterSequenceTypeEntry.write(value.`logins`, buf)
+            FfiConverterULong.write(value.`version`, buf)
     }
 }
 

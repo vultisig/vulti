@@ -367,6 +367,9 @@ class AutoSync(
     }
 
     /** The `seq` the other side says it holds, no further ahead than an hour. */
+    /** A whole number from a message, else 0. */
+    private fun number(v: Any?): Long = (v as? Number)?.takeIf { it !is Double }?.toLong()?.coerceAtLeast(0L) ?: 0L
+
     private fun heldSeq(m: JsonObject): Long =
         ((m["seq"] as? Number)?.takeIf { it !is Double }?.toLong() ?: 0L).coerceIn(0L, nowSeconds() + 3600)
 
@@ -487,7 +490,7 @@ class AutoSync(
         private fun sendShare(after: Long) {
             val mem = member ?: return
             val sealed = session.sealShare(mem, myName, after)
-            send(mapOf("t" to "share_package", "package" to B64.encode(sealed.bytes)))
+            send(mapOf("t" to "share_package", "package" to B64.encode(sealed.bytes), "version" to sealed.version, "seq" to sealed.seq))
             lastDigest = sealed.digest
             lastSeq = sealed.seq
             pending = sealed.digest
@@ -677,7 +680,7 @@ class AutoSync(
                     listener.onNoLongerShared()
                 }
                 "share_package" -> {
-                    vaults.storeWaitingShare(msg.bytes("package"))
+                    vaults.storeWaitingShare(msg.bytes("package"), number(msg["version"]), number(msg["seq"]))
                     sentIds?.let { vaults.removeInbox(it) }
                     sentIds = null
                     send(mapOf("t" to "share_done"))

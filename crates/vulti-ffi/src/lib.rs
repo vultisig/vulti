@@ -2022,12 +2022,18 @@ pub struct SharePackage {
     pub from: String,
     /// The receiving member's id.
     pub member: String,
-    /// Unix seconds when the package was made. A member ignores a package
-    /// that is not newer than the one it has.
+    /// Unix seconds when the package was made: the tie-break between two
+    /// packages of the same `version`.
     pub seq: u64,
     /// The shared logins: `id`, `host`, `username`, `password` and `totp`
     /// are carried; everything else is blank, `quick` is true.
     pub logins: Vec<Entry>,
+    /// `VaultLog.version()` of the owner's copy it was made from (0: an
+    /// older owner app). A member keeps the package with the highest
+    /// `(version, seq)`, so a device that has not yet synced a change
+    /// cannot replace what another device already sent.
+    #[uniffi(default = 0)]
+    pub version: u64,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -2040,6 +2046,12 @@ struct PackageNote {
     member: String,
     seq: u64,
     logins: Vec<LoginNote>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    version: u64,
+}
+
+fn is_zero(v: &u64) -> bool {
+    *v == 0
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -2077,6 +2089,7 @@ pub fn seal_share_package(member_key: Vec<u8>, package: SharePackage) -> Result<
         from: package.from,
         member: package.member,
         seq: package.seq,
+        version: package.version,
         logins: package
             .logins
             .into_iter()
@@ -2116,6 +2129,7 @@ pub fn open_share_package(key: Arc<dyn DeviceKeyProvider>, own_key: Vec<u8>, sea
         from: note.from,
         member: note.member,
         seq: note.seq,
+        version: note.version,
         logins: note
             .logins
             .into_iter()
@@ -2370,6 +2384,12 @@ impl VaultLog {
 
     pub fn count(&self) -> u64 {
         self.lock().len() as u64
+    }
+
+    /// Records held plus records known retired: only grows, and equal on
+    /// two copies that hold the same records. A share package's `version`.
+    pub fn version(&self) -> u64 {
+        self.lock().version()
     }
 
     /// Add a record from `Vault.seal_entry` (locked) or

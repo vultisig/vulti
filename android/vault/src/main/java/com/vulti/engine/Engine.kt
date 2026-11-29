@@ -1609,7 +1609,7 @@ class Engine(
                 return Outcome.Failed("own vault")
             }
             // 4. Accept: its own member id, and newer than what it has; otherwise keep what it has.
-            val accept = m == null || (pkg.member == m.member && pkg.seq.toLong() > m.seq)
+            val accept = m == null || (pkg.member == m.member && m.older(pkg.version.toLong(), pkg.seq.toLong()))
             if (accept) {
                 // Under the same approval; asked again only if it has lapsed meanwhile.
                 val store = try { q.buildShared(pkg.logins) } catch (e: NotApprovedException) { approved { q.buildShared(pkg.logins) } }

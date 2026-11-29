@@ -314,7 +314,7 @@ class QuickTier(
                 val pkg = openSharePackage(key, m.key, ws)
                 val roster = pkg.roster.mapKeys { it.key.toInt() }
                 Vault.fromBytes(pkg.vault).unlockChallenge() // parses and is usable
-                if (vaultMark(pkg.vault) == m.mark && pkg.member == m.member && pkg.seq.toLong() > m.seq &&
+                if (vaultMark(pkg.vault) == m.mark && pkg.member == m.member && m.older(pkg.version.toLong(), pkg.seq.toLong()) &&
                     roster.keys == setOf(1, 2, 3) && roster.values.all { it.size == 65 && it[0] == 4.toByte() } &&
                     main?.contentEquals(pkg.vault) != true) {
                     val sites = pkg.logins.filter { it.quick && !it.deleted && inQuick(it) }.mapNotNull { siteKey(it.host) }.toSet().size

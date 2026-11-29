@@ -162,6 +162,7 @@ fn share_and_device_packages_do_not_open_as_each_other() {
         member: "m".into(),
         seq: 1,
         logins: vec![entry("a", "github.com", "jo", "pw")],
+        version: 7,
     };
     let sealed_share = seal_share_package(key.public(), share).unwrap();
     assert!(matches!(open_device_package(key.clone(), key.public(), sealed_share), Err(VultiError::Other { .. })));

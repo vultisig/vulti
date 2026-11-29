@@ -142,6 +142,15 @@ impl VaultLog {
         self.records.is_empty()
     }
 
+    /// How much of the vault this copy has seen: every record it holds plus
+    /// every record it knows was retired. Only ever grows (a retirement
+    /// moves a record, and every change adds one), and two copies that
+    /// hold the same records give the same number. A share package carries
+    /// it, so a member keeps the newest content whichever device sent it.
+    pub fn version(&self) -> u64 {
+        (self.records.len() + self.retired.len()) as u64
+    }
+
     /// Add a sealed record, e.g. from [`VaultPublic::seal_entry`]. Works
     /// while locked. Returns `false` if the record was already retired.
     pub fn add(&mut self, sealed: &[u8]) -> bool {

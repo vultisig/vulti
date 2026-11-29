@@ -34,7 +34,7 @@ enum AutoSync {
 ///   roster.json   {"v":1,"device":N,"roster":{"1":"<b64>",...}}  public keys
 ///   device.bin    the last device package, still sealed
 ///   device.json   {"v":1,"mark":"<main mark when device.bin came>","used":<seq>,"usedMark":"<mark>"}
-///   member/pending.bin   the last share package, still sealed
+///   member/pending.bin   the newest share package, still sealed, after "VWS1", its version and seq
 ///   member/updated.json  {"v":1,"at":<Unix seconds of the last automatic sync>}
 extension SharedContainer {
     var rosterURL: URL { dir.appendingPathComponent("roster.json") }
@@ -133,6 +133,41 @@ extension SharedContainer {
         return Date(timeIntervalSince1970: at)
     }
 
+    /// Member: a share package from automatic sync, kept sealed for the
+    /// next Get with the `version` and `seq` its host sent beside it, as
+    /// "VWS1", version and seq (8 bytes each, big-endian), then the package.
+    /// Two owner devices may both send one: it replaces what waits, and
+    /// counts at all, only if it is newer than both what waits and the
+    /// membership's, so a device that has not yet synced a change cannot
+    /// undo another's. The Get checks the package's own version and seq
+    /// again. False: kept what it has.
+    @discardableResult
+    func storePending(_ sealed: Data, version: UInt64, seq: UInt64) throws -> Bool {
+        guard let m = membership() else { return false }
+        func newer(_ v: UInt64, _ s: UInt64) -> Bool { version > v || (version == v && seq > s) }
+        if let held = pending(), !newer(held.version, held.seq) { return false }
+        guard m.isOlder(than: version, seq) else { return false }
+        var out = Data(Self.pendingMagic)
+        withUnsafeBytes(of: version.bigEndian) { out.append(contentsOf: $0) }
+        withUnsafeBytes(of: seq.bigEndian) { out.append(contentsOf: $0) }
+        out.append(sealed)
+        try out.write(to: pendingURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+        return true
+    }
+
+    private static let pendingMagic = Data("VWS1".utf8)
+
+    /// The waiting share package; an earlier app's bare package reads as version 0, seq 0.
+    func pending() -> (sealed: Data, version: UInt64, seq: UInt64)? {
+        guard let d = try? Data(contentsOf: pendingURL) else { return nil }
+        let m = Self.pendingMagic
+        guard d.count >= m.count + 16, d.prefix(m.count) == m else { return (d, 0, 0) }
+        func u64(_ at: Int) -> UInt64 {
+            d.subdata(in: d.startIndex + at ..< d.startIndex + at + 8).reduce(0) { $0 << 8 | UInt64($1) }
+        }
+        return (d.subdata(in: d.startIndex + m.count + 16 ..< d.endIndex), u64(m.count), u64(m.count + 8))
+    }
+
     func noteUpdated(_ at: Date = Date()) {
         guard FileManager.default.fileExists(atPath: membershipURL.path) else { return }
         try? Wire.json(["v": 1, "at": UInt64(at.timeIntervalSince1970)]).write(to: updatedURL, options: .atomic)
@@ -195,7 +230,7 @@ struct PendingPackages: Sendable {
 
     private func member(key: DeviceKeyProvider) -> QuickRefresh? {
         let member = main.member
-        guard let sealed = try? Data(contentsOf: member.pendingURL) else { return nil }
+        guard let sealed = member.pending()?.sealed else { return nil }
         let drop = { try? FileManager.default.removeItem(at: member.pendingURL) }
         guard let m = member.membership() else { drop(); return nil }
         do {
@@ -592,7 +627,8 @@ final class AutoSyncHost: @unchecked Sendable {
                 let sealed = try await device.session.sealShare(for: m, from: from, after: held)
                 lastDigest.value = sealed.digest
                 waiting.value = (waiting.value ?? []) + [sealed.digest]
-                session.send(["t": "share_package", "package": Wire.b64(sealed.bytes)])
+                session.send(["t": "share_package", "package": Wire.b64(sealed.bytes),
+                              "version": sealed.version, "seq": sealed.seq])
             } catch {
                 Log.net("auto: share package: \(error)")
                 session.close()
@@ -826,10 +862,12 @@ final class AutoSyncGuest: @unchecked Sendable {
                     delivered.value = true
                     member.removeItems(queued.map(\.url))
                 }
-                // Stored, not opened: the next Get opens it.
-                guard let sealed = try? msg.bytes("package"),
-                      (try? sealed.write(to: member.pendingURL, options: [.atomic, .completeFileProtectionUnlessOpen])) != nil
-                else { return false }
+                // Stored, not opened: the next Get opens it. Kept only if
+                // newer than what waits and what is in use.
+                guard let sealed = try? msg.bytes("package") else { return false }
+                let version = (msg["version"] as? NSNumber)?.uint64Value ?? 0
+                let seq = (msg["seq"] as? NSNumber)?.uint64Value ?? 0
+                do { try member.storePending(sealed, version: version, seq: seq) } catch { return false }
                 session.send(["t": "share_done"])
                 member.noteUpdated()
                 events(.updated)

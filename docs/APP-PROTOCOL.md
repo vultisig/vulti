@@ -645,7 +645,11 @@ create it (`createdAt = now`) on the first change.
 What a member receives is `sealSharePackage(member.key, SharePackage(vault:
 Vault.toBytes(), roster: <the vault's three identity keys>, from: <owner's
 device or account name>, member: member.id, seq: <now, Unix seconds; above the `seq` its `share_hello` gave (at most an hour ahead), so a package made in the same second still counts>,
-logins: sharedLogins(...)))`. A login's password history is never in it
+logins: sharedLogins(...), version: <VaultLog.version() of the owner device's log>))`.
+`version` counts every record the device's log holds plus every record it
+knows was retired: it only grows, and two owner devices that hold the same
+records give the same number, so it orders content, not sending times. A
+package from an older app has `version` 0. A login's password history is never in it
 (`sharedLogins` clears it; the package carries the current password only).
 Only the member's device opens it:
 `openSharePackage(deviceKey, ownPublicKey, sealed)`, one device-key
@@ -654,8 +658,10 @@ operation, so under a user approval.
 A member device, on a package it accepts:
 
 1. Checks `package.member` is its own member id (when it has one) and that
-   `package.seq` is greater than the `seq` it last stored. Otherwise it
-   keeps what it has.
+   the package is newer than the one it last stored: a greater
+   `package.version`, or the same `version` and a greater `package.seq`.
+   Otherwise it keeps what it has. So when two owner devices both send one,
+   a device that has not yet synced a change cannot undo the other's.
    It refuses a package whose `vault` is its own main vault ("This is your
    own vault").
 2. Keeps what it is given in its own place, beside any vault of the
@@ -665,7 +671,7 @@ A member device, on a package it accepts:
    `package.logins` with `QuickStore.rebuild` under the same approval, and
    the sealed package itself (the unlocked vault opens it to list the
    shared sites).
-3. Stores its **membership** there too (never in a slot): `{"v":1,"member":"<id>","from":"<package.from>","seq":<seq>,"key":"<b64 own public key>","roster":{"1":"<b64>",...},"owner":<owner's uid, Mac only>,"mark":"<vault mark>"}`.
+3. Stores its **membership** there too (never in a slot): `{"v":1,"member":"<id>","from":"<package.from>","seq":<seq>,"key":"<b64 own public key>","roster":{"1":"<b64>",...},"owner":<owner's uid, Mac only>,"mark":"<vault mark>","version":<version, left out when 0>}`.
    The **vault mark** is the first 8 bytes of SHA-256(`Vault.toBytes()`) as
    16 lowercase hex characters.
 
@@ -928,6 +934,12 @@ The same as steps 1, 3 and 4 of the `share` session (`share_hello`,
 differences: a host never asks a question (a guest whose `member` is not a
 current member, or whose identity or key differ, gets `share_removed` as
 before), and the guest **stores** the sealed package instead of opening it.
+`share_package` here also carries, outside the seal, the package's
+`"version"` and `"seq"`: the guest stores the package only if it is newer
+(as in step 1 of "The package") than both the one waiting and the one in
+use, and keeps it as `"VWS1"`, version and seq (8 bytes each, big-endian),
+then the sealed package. The Get checks the package's own `version` and
+`seq` again.
 The next Get opens it and rebuilds the quick store under its own approval,
 as for a Mac account member. On `share_done` the host updates `lastSeen`
 and `synced` as for a scanned share. The host keeps the connection open and

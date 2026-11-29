@@ -404,7 +404,7 @@ class FolderMember(val folder: SharedFolder, private val vaults: Vaults, private
         if (hash == opened) return false
         val pkg = quick.openShare(m.key, sealed)
         // Another vault's, another member's, or not newer: keep what it has.
-        if (vaultMark(pkg.vault) == m.mark && pkg.member == m.member && pkg.seq.toLong() > m.seq) {
+        if (vaultMark(pkg.vault) == m.mark && pkg.member == m.member && m.older(pkg.version.toLong(), pkg.seq.toLong())) {
             vaults.acceptShare(pkg, sealed, quick.buildShared(pkg.logins), m.key, owner)
             seen(m.mark, pkg.seq.toLong())
         }

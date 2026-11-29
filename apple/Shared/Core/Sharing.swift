@@ -70,10 +70,10 @@ enum ShareOps {
 
     /// The sealed package for `member`.
     static func package(_ c: VaultContents, vault: Vault, roster: [UInt8: Data], member: SharedMember,
-                        from: String, seq: UInt64) throws -> Data {
+                        from: String, seq: UInt64, version: UInt64 = 0) throws -> Data {
         try sealSharePackage(memberKey: member.key, package: SharePackage(
             vault: try vault.toBytes(), roster: roster, from: from, member: member.id, seq: seq,
-            logins: logins(c)))
+            logins: logins(c), version: version))
     }
 }
 
@@ -110,11 +110,21 @@ struct Membership: Equatable, Sendable {
     /// Mac: the owner's account (the package file's owner).
     var owner: UInt32?
     var mark: String
+    /// The `version` (the owner's vault log version) of the package it
+    /// holds; 0 from an older owner app.
+    var version: UInt64 = 0
+
+    /// A package of `version` and `seq` holds newer content than this one:
+    /// version first, then seq.
+    func isOlder(than version: UInt64, _ seq: UInt64) -> Bool {
+        version > self.version || (version == self.version && seq > self.seq)
+    }
 
     func json() throws -> Data {
         var j: JSON = ["v": 1, "member": member, "from": from, "seq": seq, "key": Wire.b64(key),
                        "roster": Wire.idMap(roster), "mark": mark]
         if let owner { j["owner"] = owner }
+        if version > 0 { j["version"] = version }
         return try Wire.json(j)
     }
 
@@ -125,7 +135,8 @@ struct Membership: Equatable, Sendable {
               let roster = try? Wire.parseIdMap(j["roster"], field: "roster"), let mark = j["mark"] as? String
         else { return nil }
         return Membership(member: member, from: from, seq: seq, key: key, roster: roster,
-                          owner: (j["owner"] as? NSNumber)?.uint32Value, mark: mark)
+                          owner: (j["owner"] as? NSNumber)?.uint32Value, mark: mark,
+                          version: (j["version"] as? NSNumber)?.uint64Value ?? 0)
     }
 }
 
@@ -196,11 +207,11 @@ enum MemberOps {
     static func check(_ p: SharePackage, sealed: Data, current: Membership?, ownKey: Data,
                       owner: UInt32?) throws -> Accepted? {
         if let current {
-            guard p.member == current.member, p.seq > current.seq else { return nil }
+            guard p.member == current.member, current.isOlder(than: p.version, p.seq) else { return nil }
         }
         let vault = try Vault.fromBytes(bytes: p.vault)
         let m = Membership(member: p.member, from: p.from, seq: p.seq, key: ownKey, roster: p.roster,
-                           owner: owner ?? current?.owner, mark: ShareOps.mark(p.vault))
+                           owner: owner ?? current?.owner, mark: ShareOps.mark(p.vault), version: p.version)
         return Accepted(entries: p.logins, membership: m, vault: vault, sealed: sealed)
     }
 

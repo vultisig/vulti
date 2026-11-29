@@ -264,6 +264,8 @@ actor VaultSession {
         let bytes: Data
         let seq: UInt64
         let digest: String
+        /// The vault log's version it was made from.
+        var version: UInt64 = 0
     }
 
     /// `sharePackage`, and what the owner records about it: both from the
@@ -271,9 +273,10 @@ actor VaultSession {
     func sealShare(for member: SharedMember, from: String, after: UInt64 = 0) throws -> SealedShare {
         let seq = max(VaultOps.now(), lastSeq + 1, after + 1)
         lastSeq = seq
+        let version = stored.log.version()
         let bytes = try ShareOps.package(contents, vault: stored.vault, roster: stored.roster, member: member,
-                                         from: from, seq: seq)
-        return SealedShare(bytes: bytes, seq: seq, digest: ShareOps.digest(contents))
+                                         from: from, seq: seq, version: version)
+        return SealedShare(bytes: bytes, seq: seq, digest: ShareOps.digest(contents), version: version)
     }
 
     /// A member's tracking (`lastSeen`, `synced`, `sent`, `sentSeq`), as

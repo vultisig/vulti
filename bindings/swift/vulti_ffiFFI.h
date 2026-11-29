@@ -846,6 +846,11 @@ RustBuffer uniffi_vulti_ffi_fn_method_vaultlog_summary(uint64_t ptr, RustCallSta
 RustBuffer uniffi_vulti_ffi_fn_method_vaultlog_to_bytes(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_VAULTLOG_VERSION
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_VAULTLOG_VERSION
+uint64_t uniffi_vulti_ffi_fn_method_vaultlog_version(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_VAULTSLOT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_VAULTSLOT
 uint64_t uniffi_vulti_ffi_fn_clone_vaultslot(uint64_t handle, RustCallStatus *_Nonnull out_status
@@ -2251,6 +2256,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_vaultlog_summary(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTLOG_TO_BYTES
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTLOG_TO_BYTES
 uint16_t uniffi_vulti_ffi_checksum_method_vaultlog_to_bytes(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTLOG_VERSION
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTLOG_VERSION
+uint16_t uniffi_vulti_ffi_checksum_method_vaultlog_version(void
     
 );
 #endif

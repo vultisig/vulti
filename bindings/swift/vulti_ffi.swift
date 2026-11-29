@@ -3770,6 +3770,12 @@ public protocol VaultLogProtocol: AnyObject, Sendable {
     
     func toBytes() throws  -> Data
     
+    /**
+     * Records held plus records known retired: only grows, and equal on
+     * two copies that hold the same records. A share package's `version`.
+     */
+    func version()  -> UInt64
+    
 }
 /**
  * This device's copy of the vault: ciphertext only, safe to store in a
@@ -3914,6 +3920,19 @@ open func toBytes()throws  -> Data  {
     return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_method_vaultlog_to_bytes(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Records held plus records known retired: only grows, and equal on
+     * two copies that hold the same records. A share package's `version`.
+     */
+open func version() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_vaultlog_version(
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
@@ -6745,8 +6764,8 @@ public struct SharePackage: Equatable, Hashable {
      */
     public var member: String
     /**
-     * Unix seconds when the package was made. A member ignores a package
-     * that is not newer than the one it has.
+     * Unix seconds when the package was made: the tie-break between two
+     * packages of the same `version`.
      */
     public var seq: UInt64
     /**
@@ -6754,6 +6773,13 @@ public struct SharePackage: Equatable, Hashable {
      * are carried; everything else is blank, `quick` is true.
      */
     public var logins: [Entry]
+    /**
+     * `VaultLog.version()` of the owner's copy it was made from (0: an
+     * older owner app). A member keeps the package with the highest
+     * `(version, seq)`, so a device that has not yet synced a change
+     * cannot replace what another device already sent.
+     */
+    public var version: UInt64
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -6773,19 +6799,26 @@ public struct SharePackage: Equatable, Hashable {
          * The receiving member's id.
          */member: String, 
         /**
-         * Unix seconds when the package was made. A member ignores a package
-         * that is not newer than the one it has.
+         * Unix seconds when the package was made: the tie-break between two
+         * packages of the same `version`.
          */seq: UInt64, 
         /**
          * The shared logins: `id`, `host`, `username`, `password` and `totp`
          * are carried; everything else is blank, `quick` is true.
-         */logins: [Entry]) {
+         */logins: [Entry], 
+        /**
+         * `VaultLog.version()` of the owner's copy it was made from (0: an
+         * older owner app). A member keeps the package with the highest
+         * `(version, seq)`, so a device that has not yet synced a change
+         * cannot replace what another device already sent.
+         */version: UInt64 = UInt64(0)) {
         self.vault = vault
         self.roster = roster
         self.from = from
         self.member = member
         self.seq = seq
         self.logins = logins
+        self.version = version
     }
 
     
@@ -6809,7 +6842,8 @@ public struct FfiConverterTypeSharePackage: FfiConverterRustBuffer {
                 from: FfiConverterString.read(from: &buf), 
                 member: FfiConverterString.read(from: &buf), 
                 seq: FfiConverterUInt64.read(from: &buf), 
-                logins: FfiConverterSequenceTypeEntry.read(from: &buf)
+                logins: FfiConverterSequenceTypeEntry.read(from: &buf), 
+                version: FfiConverterUInt64.read(from: &buf)
         )
     }
 
@@ -6820,6 +6854,7 @@ public struct FfiConverterTypeSharePackage: FfiConverterRustBuffer {
         FfiConverterString.write(value.member, into: &buf)
         FfiConverterUInt64.write(value.seq, into: &buf)
         FfiConverterSequenceTypeEntry.write(value.logins, into: &buf)
+        FfiConverterUInt64.write(value.version, into: &buf)
     }
 }
 
@@ -9780,6 +9815,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_vaultlog_to_bytes() != 48528) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_vaultlog_version() != 6693) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_vaultslot_open() != 43133) {

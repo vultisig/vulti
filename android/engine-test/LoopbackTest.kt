@@ -582,7 +582,7 @@ class TestHub(val name: String = "Test Mac") {
      * [share] is the owner's answer for a new phone; [seq] goes in the package.
      * Returns "shared", "denied" or "removed".
      */
-    fun serveShare(p: HubPeer, share: Boolean = true, seq: Long = nowSeconds()): String {
+    fun serveShare(p: HubPeer, share: Boolean = true, seq: Long = nowSeconds(), version: Long? = null): String {
         val hello = expect(p, "share_hello")
         val key = hello.bytes("key")
         val memberId = hello.str("member")
@@ -617,7 +617,7 @@ class TestHub(val name: String = "Test Mac") {
             else -> { p.send(mapOf("t" to "share_removed")); p.conn.close(); return "removed" }
         }
         val pkg = SharePackage(vault.toBytes(), roster.map { (k, v) -> k.toUByte() to v }.toMap(), name, member.id, seq.toULong(),
-            sharedLogins(sharedState()!!, entries()))
+            sharedLogins(sharedState()!!, entries()), (version ?: synchronized(logLock) { log.version().toLong() }).toULong())
         p.send(mapOf("t" to "share_package", "package" to B64.encode(sealSharePackage(member.key, pkg))))
         expect(p, "share_done")
         p.conn.close()
@@ -2634,8 +2634,9 @@ fun shareTest(net: LocalNet) {
         ms.roster.getValue(2).contentEquals(a.identity.publicKey()) && ms.roster.getValue(1).contentEquals(hub.identity.publicKey()) &&
         m.store.slotCount == slotsM, "share: the membership is stored beside the main vault's files (published vault, roster, mark), never in a slot")
     val mj = Json.parseObject(String(m.store.membership!!))
-    check(mj.keys == setOf("v", "member", "from", "seq", "key", "roster", "mark") && mj["v"] == 1L && (mj["mark"] as String).length == 16,
-        "share: the membership file has the document's fields (no owner on a phone)")
+    check(mj.keys == setOf("v", "member", "from", "seq", "key", "roster", "mark", "version") && mj["v"] == 1L && (mj["mark"] as String).length == 16 &&
+        (mj["version"] as Long) > 0,
+        "share: the membership file has the document's fields (no owner on a phone; the package's version)")
     val phoneMember = a.vault!!.sharedState().members.firstOrNull { it.kind == "phone" }
     check(phoneMember != null && phoneMember.name == "Pixel M" && phoneMember.identity.contentEquals(m.identity.publicKey()) &&
         phoneMember.key.contentEquals(m.key.publicKey) && phoneMember.uid == 0u && phoneMember.id == ms!!.member && phoneMember.id.length == 32 &&
@@ -2733,9 +2734,11 @@ fun shareTest(net: LocalNet) {
     check(eventually { link.ended == "bye" || link.ended == "closed" }, "share: the phone locks; the Mac's link has stopped reading (${link.ended})")
     val heldQuick = m.store.sharedQuick
     val seqBefore = m.vaults.membership()!!.seq
+    val versionBefore = m.vaults.membership()!!.version
     hub.changeShared { it.copy(ids = it.ids + mail.id) }
     val outOld = m.shareScan(hub.shareOffer())
-    val older = hub.serveShare(hub.opened.next(), seq = seqBefore - 100)
+    // The same version as the member's, and an older seq: not newer.
+    val older = hub.serveShare(hub.opened.next(), seq = seqBefore - 100, version = versionBefore)
     val oOld = outOld.next()
     check(older == "shared" && oOld is Outcome.SharedBy && m.store.sharedQuick === heldQuick && m.vaults.membership()!!.seq == seqBefore,
         "share: a package not newer than the one the member has is ignored ($oOld)")
@@ -3051,6 +3054,14 @@ fun autoSyncTest(net: LocalNet) {
     a.vault!!.setShared(a.entry(added.id)!!, true)
     check(eventually { m.memberUpdated > updates && m.store.waitingShare != null }, "auto: a change to what is shared reaches M while connected, stored sealed")
     settled { m.store.waitingShare } // both owner phones send one
+    // A device that has not yet synced the change sends later, with a later seq but older content: it must not replace it.
+    val waitingNow = m.store.waitingShare
+    val held = WaitingShare.from(waitingNow)!!
+    check(held.version > 0 && !m.vaults.storeWaitingShare(byteArrayOf(1, 2, 3), held.version - 1, nowSeconds() + 1000) &&
+        m.store.waitingShare.contentEquals(waitingNow),
+        "auto: a later package with older content (lower version) does not replace the waiting one (version ${held.version})")
+    check(!m.vaults.storeWaitingShare(byteArrayOf(1, 2, 3), held.version, held.seq) && m.store.waitingShare.contentEquals(waitingNow),
+        "auto: nor does one of the same version and seq")
     m.biometrics()
     val gotM = m.quick.lookup("added.example").map { it.password }
     check(gotM == listOf(added2.password) && m.store.waitingShare == null,

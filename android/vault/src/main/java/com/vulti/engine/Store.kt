@@ -90,7 +90,12 @@ class Membership(
     val mark: String,
     /** The owner's uid: a Mac account only. */
     val owner: Long? = null,
+    /** The `version` (the owner's vault log version) of the package it holds; 0 from an older owner app. */
+    val version: Long = 0,
 ) {
+    /** A package of [version] and [seq] holds newer content than this one: version first, then seq. */
+    fun older(version: Long, seq: Long): Boolean = version > this.version || (version == this.version && seq > this.seq)
+
     /** The identity keys a later `share` session may reach, sorted by id. */
     fun pinned(): List<ByteArray> = roster.toSortedMap().values.toList()
 
@@ -102,6 +107,7 @@ class Membership(
         put("key", B64.encode(key))
         put("roster", roster.toSortedMap().mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) })
         if (owner != null) put("owner", owner)
+        if (version > 0) put("version", version)
         put("mark", mark)
     }).toByteArray(Charsets.UTF_8)
 
@@ -112,7 +118,7 @@ class Membership(
             return Membership(
                 j.str("member"), j.str("from"), (j["seq"] as? Number)?.toLong() ?: 0L, j.bytes("key"),
                 j.obj("roster").map { (k, v) -> (k.toIntOrNull() ?: throw ProtocolException("bad roster")) to B64.decode(v as? String ?: "") }.toMap(),
-                j.str("mark"), (j["owner"] as? Number)?.toLong(),
+                j.str("mark"), (j["owner"] as? Number)?.toLong(), (j["version"] as? Number)?.toLong() ?: 0L,
             )
         }
     }
@@ -667,7 +673,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.savePackage(sealed)
         files.saveMembership(Membership(pkg.member, pkg.from, pkg.seq.toLong(), ownKey,
             // [owner]: a desktop account's owner, pinned at Use and kept from then on.
-            pkg.roster.mapKeys { it.key.toInt() }, vaultMark(pkg.vault), owner ?: membership()?.owner).toBytes())
+            pkg.roster.mapKeys { it.key.toInt() }, vaultMark(pkg.vault), owner ?: membership()?.owner, pkg.version.toLong()).toBytes())
     }
 
     /** Leaving: the membership, the shared vault, its quick store, package and saves go. */
@@ -734,14 +740,29 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     }
 
     /** A member's share package from an automatic sync, kept sealed until the next Get. */
-    fun storeWaitingShare(sealed: ByteArray) = synchronized(files) { if (isMember()) files.saveWaitingShare(sealed) }
+    /**
+     * A package from automatic sync, kept sealed for the next Get, with the
+     * `version` and `seq` its host sent beside it. Two owner devices may
+     * both send one: it replaces the waiting one, and counts at all, only
+     * if it is newer than both the waiting one and the one in use, so a
+     * device that has not yet synced a change cannot undo another's. The
+     * Get checks the package's own `version` and `seq` again. False: kept
+     * what it has.
+     */
+    fun storeWaitingShare(sealed: ByteArray, version: Long = 0, seq: Long = 0): Boolean = synchronized(files) {
+        val m = membership() ?: return@synchronized false
+        val held = WaitingShare.from(files.loadWaitingShare())
+        val newer = (held == null || held.older(version, seq)) && m.older(version, seq)
+        if (newer) files.saveWaitingShare(WaitingShare(sealed, version, seq).toBytes())
+        newer
+    }
 
-    fun waitingShare(): ByteArray? = synchronized(files) { if (isMember()) files.loadWaitingShare() else null }
+    fun waitingShare(): ByteArray? = synchronized(files) { if (isMember()) WaitingShare.from(files.loadWaitingShare())?.sealed else null }
 
     /** Remove the waiting share package if it is still [sealed]. */
     fun dropWaitingShare(sealed: ByteArray? = null) = synchronized(files) {
-        val held = files.loadWaitingShare()
-        if (held != null && (sealed == null || held.contentEquals(sealed))) files.saveWaitingShare(null)
+        val held = WaitingShare.from(files.loadWaitingShare())
+        if (held != null && (sealed == null || held.sealed.contentEquals(sealed))) files.saveWaitingShare(null)
     }
 
     /**
@@ -806,3 +827,26 @@ private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
 
 /** A device's own name as sent in `unlock_request` / `partial` and shown as "Linked to <name>". */
 fun roleName(deviceId: Int?): String = "Other device"
+
+/**
+ * The waiting share package on disk: "VWS1", the `version` and `seq` its
+ * host sent (8 bytes each, big-endian), then the sealed package. Anything
+ * else is an earlier app's bare package, read as version 0, seq 0.
+ */
+class WaitingShare(val sealed: ByteArray, val version: Long, val seq: Long) {
+    fun older(version: Long, seq: Long): Boolean = version > this.version || (version == this.version && seq > this.seq)
+
+    fun toBytes(): ByteArray = java.nio.ByteBuffer.allocate(MAGIC.size + 16 + sealed.size)
+        .put(MAGIC).putLong(version).putLong(seq).put(sealed).array()
+
+    companion object {
+        private val MAGIC = "VWS1".toByteArray(Charsets.US_ASCII)
+
+        fun from(bytes: ByteArray?): WaitingShare? {
+            bytes ?: return null
+            if (bytes.size < MAGIC.size + 16 || !bytes.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) return WaitingShare(bytes, 0, 0)
+            val b = java.nio.ByteBuffer.wrap(bytes, MAGIC.size, 16)
+            return WaitingShare(bytes.copyOfRange(MAGIC.size + 16, bytes.size), b.long, b.long)
+        }
+    }
+}
