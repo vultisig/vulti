@@ -6,6 +6,7 @@
 //   {"type":"status"}                                  -> {"ok":true}
 //   {"type":"query","host":H}                          -> {"ok":true,"credentials":[{username,password}]}
 //   {"type":"save","host":H,"username":U,"password":P} -> {"ok":true,"locked":Bool}
+//     optional "url": the page it was saved on, for the form's Login page
 //   errors                                             -> {"ok":false,"error":"..."}
 #if os(macOS)
 import Darwin
@@ -17,7 +18,8 @@ protocol BrowserActions: Sendable {
     /// The Get flow for `host`. Empty when there is no login.
     func query(host: String) async -> Result<[Credential], BrowserFailure>
     /// The Add flow prefilled; `locked` says it was a locked save.
-    func save(host: String, username: String, password: String) async -> Result<Bool, BrowserFailure>
+    /// `url`: the page the browser saved on (empty: not given).
+    func save(host: String, username: String, password: String, url: String) async -> Result<Bool, BrowserFailure>
 }
 
 struct BrowserFailure: Error, Equatable {
@@ -43,7 +45,7 @@ enum BrowserRequests {
             guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }
             guard let password = req["password"] as? String, !password.isEmpty else { return fail("empty password") }
             let username = req["username"] as? String ?? ""
-            switch await actions.save(host: host, username: username, password: password) {
+            switch await actions.save(host: host, username: username, password: password, url: req["url"] as? String ?? "") {
             case .success(let locked): return ["ok": true, "locked": locked]
             case .failure(let e): return fail(e.message)
             }

@@ -5,6 +5,7 @@
 //   main.vault    the main vault's public Vault.toBytes() (absent: no main vault)
 //   quick.bin     the main vault's quick store (opaque ciphertext)
 //   inbox/<id>    locked saves for the main vault, until its next unlock
+//   activity.bin  the main vault's activity box: locked events, sealed (fixed size)
 //   member.json   a member's membership (APP-PROTOCOL.md "Sharing"; absent: not a member)
 //   member/       what was shared with it: the owner's vault, its quick store,
 //                 the last package (sealed to this device); beside any vault of its own
@@ -45,6 +46,7 @@ class FileStore(context: Context) : DeviceStore {
     private val sharedFile = File(memberDir, "main.vault")
     private val sharedQuickFile = File(memberDir, "quick.bin")
     private val packageFile = File(memberDir, "package.bin")
+    private val activityFile = File(dir, "activity.bin")
     private val blobsDir = File(dir, "blobs")
     private val mainRosterFile = File(dir, "main.roster")
     private val devicePackageFile = File(dir, "device.bin")
@@ -83,6 +85,11 @@ class FileStore(context: Context) : DeviceStore {
         if (quickFile.isFile) {
             try { write(quickFile, quickFile.readBytes()) } catch (e: IOException) {}
             quickFile.setLastModified(now)
+        }
+        // A real unlock may write the box (the decoy's key and logins), a decoy unlock never: so it is levelled too.
+        if (activityFile.isFile) {
+            try { write(activityFile, activityFile.readBytes()) } catch (e: IOException) {}
+            activityFile.setLastModified(now)
         }
     }
 
@@ -148,6 +155,14 @@ class FileStore(context: Context) : DeviceStore {
 
     @Synchronized
     override fun savePasskeys(bytes: ByteArray?) = put(passkeysFile, bytes)
+
+    override val keepsActivity: Boolean get() = true
+
+    @Synchronized
+    override fun loadActivity(): ByteArray? = activityFile.takeIf { it.isFile }?.readBytes()
+
+    @Synchronized
+    override fun saveActivity(bytes: ByteArray?) = put(activityFile, bytes)
 
     @Synchronized
     override fun loadMembership(): ByteArray? = memberFile.takeIf { it.isFile }?.readBytes()

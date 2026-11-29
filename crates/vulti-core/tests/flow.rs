@@ -27,6 +27,7 @@ fn run_dkg() -> Vec<KeyShare> {
 
 fn entry(host: &str) -> Entry {
     Entry {
+        login_url: None,
         id: "e1".into(),
         host: host.into(),
         username: "alice".into(),
@@ -40,6 +41,8 @@ fn entry(host: &str) -> Entry {
         totp: None,
         edit_of: None,
         passkey: None,
+        password_history: Vec::new(),
+        item: None,
     }
 }
 

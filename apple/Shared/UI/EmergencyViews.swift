@@ -1,0 +1,325 @@
+// The emergency key's screens (docs/APP-UI.md "Export emergency key",
+// "Opening with the emergency key"), laid out like Rename vault and Unlock.
+import CoreImage
+import CoreImage.CIFilterBuiltins
+import ImageIO
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Settings: Export emergency key, with its line.
+struct EmergencySettingsSection: View {
+    let export: () -> Void
+    var body: some View {
+        Section {
+            Button("Export emergency key", action: export)
+        } footer: {
+            Text("For when two of your devices are lost. Needs all three devices, on this Wi-Fi.")
+        }
+    }
+}
+
+/// Picture or QR code; for the QR, the passphrase twice. Then Export.
+struct ExportEmergencyView: View {
+    @ObservedObject var model: AppModel
+    let cancel: () -> Void
+    let export: (EmergencyForm) -> Void
+    @State private var asPicture = true
+    @State private var passphrase = ""
+    @State private var again = ""
+    @FocusState private var focused: Bool
+    @FocusState private var focusedAgain: Bool
+
+    var body: some View {
+        VStack(spacing: 28) {
+            VStack(spacing: 14) {
+                Badge(systemImage: "key.fill")
+                Guide(title: "Export emergency key", hint: "Needs all three devices, on this Wi-Fi")
+            }
+            VStack(spacing: 14) {
+                Picker("Form", selection: $asPicture) {
+                    Text("Picture").tag(true)
+                    Text("QR code").tag(false)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                if asPicture {
+                    Warning(EmergencyCopy.pictureWarning)
+                } else {
+                    CapsuleField(icon: "key", prompt: "Passphrase", text: $passphrase, focused: $focused, secure: true)
+                        .onSubmit { focusedAgain = true }
+                    CapsuleField(icon: "key", prompt: "Repeat passphrase", text: $again, focused: $focusedAgain, secure: true)
+                        .onSubmit(submit)
+                    if let why = problem { Hint(why) }
+                    Warning("You need this passphrase to use the key. It cannot be shown or recovered. Do not use the vault's name.")
+                }
+            }
+            .frame(maxWidth: 400)
+            VStack(spacing: 8) {
+                Primary("Export", action: submit).disabled(!valid)
+                Button("Cancel", role: .cancel, action: cancel)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Palette.primary)
+                    .frame(width: PageButton.width, height: 44)
+                    .contentShape(Rectangle())
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: asPicture) { picture in if !picture { focused = true } }
+    }
+
+    /// What to say under the fields, once there is something to say.
+    private var problem: String? {
+        guard !passphrase.isEmpty else { return nil }
+        if let why = EmergencyKeys.problem(passphrase, name: model.vaultName) { return why }
+        if !again.isEmpty && again != passphrase { return "The two are not the same" }
+        return nil
+    }
+
+    private var valid: Bool {
+        asPicture || (EmergencyKeys.problem(passphrase, name: model.vaultName) == nil && again == passphrase)
+    }
+
+    private func submit() {
+        guard valid else { return }
+        export(asPicture ? .picture : .qr(passphrase: passphrase))
+    }
+}
+
+enum EmergencyCopy {
+    static let pictureWarning =
+        "Anyone who has this picture and one of your devices can open the vault. Keep it off your devices."
+}
+
+/// A line that must be read: a warning sign and the text, tinted.
+struct Warning: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+            .font(.callout.weight(.medium))
+            .foregroundStyle(Palette.review)
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.review.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+/// The picture as a PNG file for the share sheet (Save Image, Save to
+/// Files, Print): the bytes as made, no metadata.
+struct PicturePNG: Transferable {
+    let data: Data
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .png) { $0.data }
+            .suggestedFileName("Picture.png")
+    }
+}
+
+/// Save to Files: the system "save as" dialog with the key's PNG, so it can
+/// go to a folder of the user's choosing (iCloud Drive, a USB stick).
+struct SaveKeyFileButton: View {
+    let png: Data
+    let name: String
+    @State private var saving = false
+
+    var body: some View {
+        Button { saving = true } label: { Label("Save to Files", systemImage: "folder") }
+            .buttonStyle(SecondaryStyle())
+            .fileExporter(isPresented: $saving, document: ExportedFile(data: png), contentType: .png, defaultFilename: name) { _ in }
+    }
+}
+
+/// The key just made, as a picture: Another, Save image, Done.
+struct EmergencyPictureScreen: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                Guide(title: "Emergency key",
+                      hint: "This picture is the key. With any one of your devices it opens the vault, with no passphrase.")
+                if let picture = model.keyPicture {
+                    Image(decorative: picture.image, scale: 1)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(1, contentMode: .fit)
+                        .frame(maxWidth: 420)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    Warning(EmergencyCopy.pictureWarning)
+                    Hint("Exporting again or adding a device replaces this key.")
+                    HStack(spacing: 12) {
+                        Button { model.redrawKeyPicture() } label: { Label("Another", systemImage: "shuffle") }
+                            .buttonStyle(SecondaryStyle())
+                        ShareLink(item: PicturePNG(data: picture.png),
+                                  preview: SharePreview("Picture", image: Image(decorative: picture.image, scale: 1))) {
+                            Label("Save image", systemImage: "square.and.arrow.down")
+                        }
+                        .buttonStyle(SecondaryStyle())
+                    }
+                    SaveKeyFileButton(png: picture.png, name: "Picture.png")
+                }
+                Primary("Done") { model.done() }
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// Choose image, on the locked home: a picture of the emergency key from
+/// Photos or Files.
+struct ChoosePictureButton: View {
+    @ObservedObject var model: AppModel
+    @State private var photos = false
+    @State private var files = false
+    @State private var item: PhotosPickerItem?
+
+    var body: some View {
+        Menu {
+            Button { photos = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
+            Button { files = true } label: { Label("Files", systemImage: "folder") }
+        } label: {
+            Label("Choose image", systemImage: "photo")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .photosPicker(isPresented: $photos, selection: $item, matching: .images, preferredItemEncoding: .current)
+        .onChange(of: item) { picked in
+            guard let picked else { return }
+            item = nil
+            Task {
+                if let data = try? await picked.loadTransferable(type: Data.self) { model.choosePicture(data) }
+            }
+        }
+        .fileImporter(isPresented: $files, allowedContentTypes: [.image]) { result in
+            guard case .success(let url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            if let data = try? Data(contentsOf: url) { model.choosePicture(data) }
+        }
+    }
+}
+
+/// The key just made: its QR, what to do with it, Save image, Done.
+struct EmergencyKeyScreen: View {
+    let qr: String
+    let done: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                Guide(title: "Emergency key",
+                      hint: "Keep it away from your devices: print it, or keep the picture somewhere safe. The key, its passphrase and any one of your devices open the vault.")
+                QRImage(text: qr)
+                Hint("Exporting again or adding a device replaces this key.")
+                if let image = EmergencyImage.render(qr) {
+                    let picture = Image(decorative: image, scale: 1)
+                    HStack(spacing: 12) {
+                        ShareLink(item: picture, preview: SharePreview("Vulti emergency key", image: picture)) {
+                            Label("Save image", systemImage: "square.and.arrow.down")
+                        }
+                        .buttonStyle(SecondaryStyle())
+                        if let png = EmergencyImage.png(image) {
+                            SaveKeyFileButton(png: png, name: "Emergency key.png")
+                        }
+                    }
+                }
+                Primary("Done", action: done)
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// The key's QR as a picture big enough to print, with a white margin.
+enum EmergencyImage {
+    static func render(_ text: String) -> CGImage? {
+        let f = CIFilter.qrCodeGenerator()
+        f.message = Data(text.utf8)
+        f.correctionLevel = "M"
+        guard let code = f.outputImage else { return nil }
+        let scaled = code.transformed(by: CGAffineTransform(scaleX: 12, y: 12))
+        let margin: CGFloat = 48
+        let canvas = CGRect(x: 0, y: 0, width: scaled.extent.width + 2 * margin, height: scaled.extent.height + 2 * margin)
+        let white = CIImage(color: .white).cropped(to: canvas)
+        let placed = scaled.transformed(by: CGAffineTransform(translationX: margin, y: margin)).composited(over: white)
+        return CIContext().createCGImage(placed, from: canvas)
+    }
+
+    /// The picture as PNG bytes, with no metadata.
+    static func png(_ image: CGImage) -> Data? {
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, nil)
+        return CGImageDestinationFinalize(dest) ? out as Data : nil
+    }
+}
+
+/// A scanned key: its passphrase and the vault's name, then Open. From a
+/// picture (`text` nil): the vault's name only.
+struct EmergencyOpenView: View {
+    @ObservedObject var model: AppModel
+    let text: String?
+    @State private var passphrase = ""
+    @State private var name = ""
+    @FocusState private var focused: Bool
+    @FocusState private var focusedName: Bool
+
+    var body: some View {
+        VStack(spacing: 28) {
+            VStack(spacing: 14) {
+                Badge(systemImage: "key.fill")
+                Guide(title: "Emergency key", hint: text == nil ? "Your vault name" : "Its passphrase, and your vault name")
+            }
+            VStack(spacing: 14) {
+                if text != nil {
+                    CapsuleField(icon: "key", prompt: "Passphrase", text: $passphrase, focused: $focused, secure: true)
+                        .onSubmit { focusedName = true }
+                }
+                CapsuleField(icon: "lock", prompt: "Vault name", text: $name, focused: $focusedName, secure: true)
+                    .onSubmit(submit)
+            }
+            .frame(maxWidth: 400)
+            VStack(spacing: 8) {
+                Primary("Open", action: submit).disabled(!valid)
+                Button("Cancel", role: .cancel) { model.done() }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Palette.primary)
+                    .frame(width: PageButton.width, height: 44)
+                    .contentShape(Rectangle())
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { if text == nil { focusedName = true } else { focused = true } }
+    }
+
+    private var valid: Bool {
+        (text == nil || !passphrase.trimmingCharacters(in: .whitespaces).isEmpty) && VaultNames.valid(name)
+    }
+
+    private func submit() {
+        guard valid else { return }
+        model.openWithEmergencyKey(text, passphrase: passphrase, name: name)
+    }
+}
+
+/// At the top of the list of a vault opened with the emergency key.
+struct EmergencyBanner: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        Section {
+            HStack(spacing: 10) {
+                Label("Opened with your emergency key", systemImage: "key.fill")
+                    .foregroundStyle(Palette.review)
+                Spacer(minLength: 8)
+                Button("Add device") { model.addDevice() }
+                    #if os(iOS)
+                    .buttonStyle(.borderless)
+                    #endif
+            }
+        }
+    }
+}

@@ -9,7 +9,7 @@
 //! The vault is fixed at 2-of-3 with device ids 1, 2 and 3.
 
 use p256::elliptic_curve::sec1::ToEncodedPoint;
-use rand_core::OsRng;
+use rand_core::{OsRng, RngCore};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
@@ -18,9 +18,12 @@ use vulti_core::pairing::{self, IdentityKey};
 use vulti_core::quick::DeviceKey;
 use vulti_core::sharing::{self, DealerSecret, Dealing, PublicShares};
 use vulti_core::unlock::PartialUnlock;
-use vulti_core::{vault, PublicKey, Scalar};
+use vulti_core::{activity, vault, PublicKey, Scalar};
 
 uniffi::setup_scaffolding!();
+
+mod health;
+pub use health::*;
 
 const THRESHOLD: u8 = 2;
 const MEMBERS: [u8; 3] = [1, 2, 3];
@@ -517,6 +520,159 @@ pub struct Entry {
     /// read from an unlocked vault.
     #[uniffi(default = None)]
     pub edit_of: Option<String>,
+    /// A login's earlier passwords, newest first (at most 10). Read-only for
+    /// the apps: an edit goes through `with_password_history`, which sets
+    /// it. Empty on deletion markers and locked saves.
+    #[uniffi(default = [])]
+    pub password_history: Vec<PastPassword>,
+    /// Set when the entry is a typed item: a card, an ID, a Wi-Fi network,
+    /// a secure note or an SSH key (`item_kinds()`). An item entry has an
+    /// empty host, username and password, `quick = false` and no file. On
+    /// the deletion marker set it to `None`.
+    #[uniffi(default = None)]
+    pub item: Option<Item>,
+    /// The login page: the true sign-in address, when the user gave one.
+    /// Always set it from `normalize_login_url`; open it with
+    /// `open_site_url`. Only in the vault: never in the quick store or a
+    /// share package. Keep it unchanged on an edit that does not touch it.
+    #[uniffi(default = None)]
+    pub login_url: Option<String>,
+}
+
+/// One earlier password of a login.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PastPassword {
+    pub password: String,
+    /// Unix seconds when it stopped being the login's password.
+    pub replaced_at: u64,
+}
+
+impl From<PastPassword> for vault::PastPassword {
+    fn from(p: PastPassword) -> Self {
+        Self { password: p.password, replaced_at: p.replaced_at }
+    }
+}
+
+impl From<vault::PastPassword> for PastPassword {
+    fn from(p: vault::PastPassword) -> Self {
+        Self { password: p.password, replaced_at: p.replaced_at }
+    }
+}
+
+/// `edited` (an unlocked edit built from `previous`, the version shown)
+/// with its password history set: `previous`'s, plus `previous.password`
+/// replaced at `now` when the password changed. Call it on every unlocked
+/// edit before sealing; every platform must, so all keep the same history.
+#[uniffi::export]
+pub fn with_password_history(previous: Entry, edited: Entry, now: u64) -> Entry {
+    let previous: vault::Entry = previous.into();
+    let mut edited: vault::Entry = edited.into();
+    edited.carry_password_history(&previous, now);
+    edited.into()
+}
+
+/// What an item entry carries (see `item_kinds()` for the fields of each
+/// kind). Keep fields and kinds you do not know unchanged on an edit.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Item {
+    /// "card", "identity", "wifi", "note" or "ssh"; anything else is a kind
+    /// this version does not know: show its title and notes only.
+    pub kind: String,
+    /// What the user calls it; may be empty (`item_title`).
+    pub title: String,
+    /// The kind's fields by key. Leave out empty ones.
+    pub fields: HashMap<String, String>,
+}
+
+impl From<Item> for vulti_core::item::Item {
+    fn from(i: Item) -> Self {
+        Self {
+            kind: i.kind,
+            title: i.title,
+            fields: i.fields.into_iter().filter(|(_, v)| !v.is_empty()).collect(),
+        }
+    }
+}
+
+impl From<vulti_core::item::Item> for Item {
+    fn from(i: vulti_core::item::Item) -> Self {
+        Self { kind: i.kind, title: i.title, fields: i.fields.into_iter().collect() }
+    }
+}
+
+/// One field of an item kind, as the add and edit forms show it.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ItemField {
+    /// The key in `Item.fields`.
+    pub key: String,
+    pub label: String,
+    /// Hidden until revealed and copied as a secret, like a password.
+    pub secret: bool,
+    /// Several lines (keys).
+    pub multiline: bool,
+    /// Placeholder for the form; may be empty.
+    pub hint: String,
+    /// When not empty, the value is one of these: offer a picker.
+    pub choices: Vec<String>,
+}
+
+/// A kind of item and its fields, in form order.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ItemKind {
+    /// The value of `Item.kind`.
+    pub kind: String,
+    /// "Card", "ID", "Wi-Fi", "Secure note", "SSH key".
+    pub name: String,
+    /// The filter's word: "Cards", "IDs", "Wi-Fi", "Notes", "SSH keys".
+    pub plural: String,
+    pub fields: Vec<ItemField>,
+}
+
+/// Every item kind, in the order the + menu offers them. Every platform
+/// builds its item forms, details and filters from this.
+#[uniffi::export]
+pub fn item_kinds() -> Vec<ItemKind> {
+    vulti_core::item::kinds()
+        .iter()
+        .map(|k| ItemKind {
+            kind: k.kind.into(),
+            name: k.name.into(),
+            plural: k.plural.into(),
+            fields: k
+                .fields
+                .iter()
+                .map(|f| ItemField {
+                    key: f.key.into(),
+                    label: f.label.into(),
+                    secret: f.secret,
+                    multiline: f.multiline,
+                    hint: f.hint.into(),
+                    choices: f.choices.iter().map(|c| c.to_string()).collect(),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// What an item's row is called: its title, else its first non-secret
+/// field with a value (a network's name), else the kind's name.
+#[uniffi::export]
+pub fn item_title(item: Item) -> String {
+    vulti_core::item::Item::from(item).display_title()
+}
+
+/// The lowercased text search looks in: title, kind name and non-secret
+/// fields. Never a secret.
+#[uniffi::export]
+pub fn item_search_text(item: Item) -> String {
+    vulti_core::item::Item::from(item).search_text()
+}
+
+/// A Wi-Fi item's join-network QR text (`WIFI:T:WPA;S:<name>;P:<password>;;`),
+/// or `None` for another kind or a network with no name.
+#[uniffi::export]
+pub fn wifi_qr(item: Item) -> Option<String> {
+    vulti_core::item::Item::from(item).wifi_qr()
 }
 
 /// What a file entry says about its file.
@@ -604,6 +760,7 @@ pub fn max_blob_size() -> u64 {
 impl From<Entry> for vault::Entry {
     fn from(e: Entry) -> Self {
         Self {
+            login_url: e.login_url,
             id: e.id,
             host: e.host,
             username: e.username,
@@ -617,6 +774,8 @@ impl From<Entry> for vault::Entry {
             totp: e.totp.map(Into::into),
             passkey: e.passkey.map(Into::into),
             edit_of: e.edit_of,
+            password_history: e.password_history.into_iter().map(Into::into).collect(),
+            item: e.item.map(Into::into),
         }
     }
 }
@@ -637,8 +796,28 @@ impl From<vault::Entry> for Entry {
             totp: e.totp.map(Into::into),
             passkey: e.passkey.map(Into::into),
             edit_of: e.edit_of,
+            password_history: e.password_history.into_iter().map(Into::into).collect(),
+            item: e.item.map(Into::into),
+            login_url: e.login_url,
         }
     }
+}
+
+/// The login page to store for an address the user gave (typed, shared
+/// from a browser, a CSV row's URL), for a login whose site is `site`:
+/// scheme, host and path only; the query, the fragment and credentials
+/// are dropped; only https and http. `None`: store nothing (not an
+/// address, or just `https://<site>/`).
+#[uniffi::export]
+pub fn normalize_login_url(address: String, site: String) -> Option<String> {
+    vulti_core::login_page::normalize_login_url(&address, &site)
+}
+
+/// What "Open site" and "Change password on site" open: the login page if
+/// the login has one, otherwise `https://<host>/`. `None` without either.
+#[uniffi::export]
+pub fn open_site_url(host: String, login_url: Option<String>) -> Option<String> {
+    vulti_core::login_page::open_url(&host, login_url.as_deref())
 }
 
 /// The string that is hashed for a quick-tier lookup: lowercase registrable
@@ -801,6 +980,157 @@ pub fn reshare_finalize(
     Ok(Arc::new(KeyShare(share)))
 }
 
+// ------------------------------------------------------------ emergency key
+
+/// The id of the emergency key's share (docs/SPEC.md 6.18): 4.
+#[uniffi::export]
+pub fn emergency_device_id() -> u8 {
+    vulti_core::emergency::EMERGENCY_ID
+}
+
+/// The shortest emergency-key passphrase, in characters after trimming.
+#[uniffi::export]
+pub fn min_passphrase_length() -> u32 {
+    vulti_core::emergency::MIN_PASSPHRASE as u32
+}
+
+/// Export emergency key: like `reshare_finalize`, but the new set is the
+/// three devices and the emergency key (ids 1, 2, 3 and 4). Every device of
+/// the export calls it for its own id; the host also calls it for id 4,
+/// whose share it then passes to `seal_emergency_key`.
+#[uniffi::export]
+pub fn emergency_finalize(
+    device_id: u8,
+    old_public_shares: Vec<u8>,
+    participants: Vec<u8>,
+    dealings: Vec<Vec<u8>>,
+    shares_for_me: HashMap<u8, Vec<u8>>,
+) -> Result<Arc<KeyShare>> {
+    let share = sharing::reshare_finalize(
+        device_id,
+        &from_blob::<PublicShares>(&old_public_shares)?,
+        &participants,
+        THRESHOLD,
+        &vulti_core::emergency::EXPORT_MEMBERS,
+        &parse_all::<Dealing>(&dealings)?,
+        &parse_shares(shares_for_me)?,
+    )?;
+    Ok(Arc::new(KeyShare(share)))
+}
+
+fn passphrase_ok(passphrase: &str, vault_name: &str) -> Result<()> {
+    if passphrase.trim().chars().count() < vulti_core::emergency::MIN_PASSPHRASE {
+        return Err(VultiError::Other { reason: "passphrase too short".into() });
+    }
+    // The QR can be attacked offline; it must never be a way to test names.
+    let same = vulti_core::vaults::normalize_vault_name(passphrase).ok()
+        == vulti_core::vaults::normalize_vault_name(vault_name).ok();
+    if same {
+        return Err(VultiError::Other { reason: "passphrase is the vault name".into() });
+    }
+    Ok(())
+}
+
+/// The QR text of the emergency share (id 4) under `passphrase`. Refuses a
+/// passphrase shorter than `min_passphrase_length()` or equal to the
+/// vault's name.
+#[uniffi::export]
+pub fn seal_emergency_key(share: &KeyShare, passphrase: String, vault_name: String) -> Result<String> {
+    passphrase_ok(&passphrase, &vault_name)?;
+    Ok(vulti_core::emergency::seal_emergency_key(&share.0, &passphrase, &mut OsRng)?)
+}
+
+/// What Export emergency key shows in the decoy vault: the same kind of
+/// text, under the same rules, holding a share of nothing. `epoch` is the
+/// epoch a real export would have given (the current one + 1).
+#[uniffi::export]
+pub fn decoy_emergency_key(epoch: u32, passphrase: String, vault_name: String) -> Result<String> {
+    passphrase_ok(&passphrase, &vault_name)?;
+    Ok(vulti_core::emergency::decoy_emergency_key(epoch, &passphrase, &mut OsRng)?)
+}
+
+/// The side, in pixels, of the emergency key's picture as the apps save it.
+#[uniffi::export]
+pub fn emergency_picture_size() -> u32 {
+    2048
+}
+
+/// The emergency key as a picture: no passphrase; the picture and any one
+/// device open the vault. Each `render` draws a new picture (style,
+/// palette, decoration) of the same key.
+#[derive(uniffi::Object)]
+pub struct EmergencyPicture(vulti_core::emergency::PictureKey);
+
+#[uniffi::export]
+impl EmergencyPicture {
+    /// The picture form of the emergency share (id 4).
+    #[uniffi::constructor]
+    pub fn from_share(share: &KeyShare) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self(vulti_core::emergency::PictureKey::from_share(&share.0)?)))
+    }
+
+    /// What Export emergency key draws in the decoy vault: a share of
+    /// nothing of the same size. `epoch` as for `decoy_emergency_key`.
+    #[uniffi::constructor]
+    pub fn decoy(epoch: u32) -> Arc<Self> {
+        Arc::new(Self(vulti_core::emergency::PictureKey::decoy(epoch, &mut OsRng)))
+    }
+
+    /// A new `size` x `size` RGBA picture (256 to 4096), opaque.
+    pub fn render(&self, size: u32) -> Vec<u8> {
+        self.0.render(OsRng.next_u64(), size.clamp(256, 4096))
+    }
+}
+
+/// Whether scanned text is an emergency key.
+#[uniffi::export]
+pub fn is_emergency_key(text: String) -> bool {
+    vulti_core::emergency::is_emergency_key(&text)
+}
+
+/// A scanned emergency key, opened with its passphrase.
+#[derive(uniffi::Object)]
+pub struct EmergencyKey(vulti_core::emergency::OpenedKey);
+
+#[uniffi::export]
+impl EmergencyKey {
+    /// `Malformed` if `text` is not an emergency key; `Other` ("wrong
+    /// passphrase") if the passphrase does not open it.
+    #[uniffi::constructor]
+    pub fn open(text: String, passphrase: String) -> Result<Arc<Self>> {
+        match vulti_core::emergency::open_emergency_key(&text, &passphrase) {
+            Ok(k) => Ok(Arc::new(Self(k))),
+            Err(vulti_core::Error::Decrypt) => Err(VultiError::Other { reason: "wrong passphrase".into() }),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// The key drawn in a picture (RGBA, `width` x `height`), with no
+    /// passphrase. `Other` ("no key in this picture") when none is found;
+    /// the message is the same for any image that holds no key.
+    #[uniffi::constructor]
+    pub fn from_picture(rgba: Vec<u8>, width: u32, height: u32) -> Result<Arc<Self>> {
+        let (w, h) = (width as usize, height as usize);
+        if rgba.len() != w * h * 4 {
+            return Err(VultiError::Malformed { reason: "RGBA size".into() });
+        }
+        vulti_core::emergency::open_picture(&rgba, w, h)
+            .map(|k| Arc::new(Self(k)))
+            .ok_or_else(|| VultiError::Other { reason: "no key in this picture".into() })
+    }
+
+    pub fn epoch(&self) -> u32 {
+        self.0.epoch
+    }
+
+    /// The emergency share, as a `KeyShare` of the vault `own` belongs to.
+    /// `StaleShare` if the key was replaced (a later export, Add device) or
+    /// is another vault's.
+    pub fn share_for(&self, own: &KeyShare) -> Result<Arc<KeyShare>> {
+        Ok(Arc::new(KeyShare(self.0.share_for(&own.0)?)))
+    }
+}
+
 // ---------------------------------------------------------------- full tier
 
 /// Public vault material. Not secret; store and sync it freely.
@@ -846,7 +1176,7 @@ impl Vault {
             &from_blob::<PublicShares>(&public_shares)?,
             &parse_all::<PartialUnlock>(&partials)?,
         )?;
-        Ok(Arc::new(UnlockedVault(unlocked)))
+        Ok(Arc::new(UnlockedVault::new(unlocked)))
     }
 }
 
@@ -864,13 +1194,49 @@ pub struct NewVault {
 #[uniffi::export]
 pub fn create_vault_unlocked(share: &KeyShare) -> Result<NewVault> {
     let (vault, unlocked) = vault::VaultPublic::create_unlocked(&share.0.public.group_public, &mut OsRng)?;
-    Ok(NewVault { vault: Arc::new(Vault(vault)), unlocked: Arc::new(UnlockedVault(unlocked)) })
+    Ok(NewVault { vault: Arc::new(Vault(vault)), unlocked: Arc::new(UnlockedVault::new(unlocked)) })
 }
 
 /// An unlocked session. Holds the entry key in memory; release the object to
 /// lock again.
 #[derive(uniffi::Object)]
-pub struct UnlockedVault(vault::UnlockedVault);
+pub struct UnlockedVault(vault::UnlockedVault, ActivityMemo);
+
+/// The activity records of each vault this session last reconciled, by
+/// `Vault.to_bytes()`. Reading a vault opens every record in its log, so
+/// the activity calls start from these instead of reconciling again.
+type ActivityMemo = Mutex<HashMap<Vec<u8>, Vec<vault::Entry>>>;
+
+impl UnlockedVault {
+    fn new(inner: vault::UnlockedVault) -> Self {
+        Self(inner, Mutex::new(HashMap::new()))
+    }
+
+    /// `vault`'s activity records as of its last reconcile here, or by
+    /// reconciling now when there is none.
+    fn activity_records(&self, vault: &Vault, log: &mut vulti_core::sync::VaultLog, now: u64) -> Result<Vec<vault::Entry>> {
+        if let Some(r) = self.1.lock().expect("not poisoned").get(&vault.to_bytes().unwrap_or_default()) {
+            return Ok(r.clone());
+        }
+        let entries = self.0.reconcile(&vault.0, log, now, &mut OsRng)?.entries;
+        Ok(self.remember(vault, &entries))
+    }
+
+    /// Keeps the activity records among a vault's reconciled entries.
+    fn remember(&self, vault: &Vault, entries: &[vault::Entry]) -> Vec<vault::Entry> {
+        let r: Vec<vault::Entry> = entries.iter().filter(|e| activity::record_device(&e.id).is_some()).cloned().collect();
+        self.1.lock().expect("not poisoned").insert(vault.to_bytes().unwrap_or_default(), r.clone());
+        r
+    }
+
+    /// A record just written by this session replaces the one it had.
+    fn wrote(&self, vault: &Vault, entry: vault::Entry) {
+        let mut memo = self.1.lock().expect("not poisoned");
+        let r = memo.entry(vault.to_bytes().unwrap_or_default()).or_default();
+        r.retain(|e| e.id != entry.id);
+        r.push(entry);
+    }
+}
 
 #[uniffi::export]
 impl UnlockedVault {
@@ -883,13 +1249,14 @@ impl UnlockedVault {
     /// An unlocked session of this vault's decoy vault, with no second
     /// device. Fails if `decoy` belongs to another vault.
     pub fn open_decoy(&self, decoy: &Vault) -> Result<Arc<UnlockedVault>> {
-        Ok(Arc::new(UnlockedVault(self.0.open_decoy(&decoy.0)?)))
+        Ok(Arc::new(UnlockedVault::new(self.0.open_decoy(&decoy.0)?)))
     }
 
     /// Call on the DECOY vault's session (from `open_decoy`), with the decoy
     /// vault and its log: makes the decoy hold exactly `wanted` (the real
     /// vault's entries chosen for it), adding, updating and deleting as
-    /// needed. Files, and the quick flag, are never copied; the decoy vault's
+    /// needed. Logins and items are copied; files, and the quick flag, are
+    /// never copied; the decoy vault's
     /// own decoy record is kept. Pass the real vault's device records too
     /// (`device_entry` of each `VaultContents.devices`), so the decoy shows
     /// the same devices and sync times. Returns true if the log changed;
@@ -904,7 +1271,10 @@ impl UnlockedVault {
             // The decoy vault's own decoy record (what makes it look like any
             // vault) is not a copy of anything and is left alone.
             let mut have = self.0.reconcile(&vault.0, &mut log, now, &mut OsRng)?.entries;
-            have.retain(|e| e.id != DECOY_ENTRY_ID && e.id != SHARED_ENTRY_ID);
+            // Activity records are kept by `keep_decoy_activity`, not here.
+            have.retain(|e| {
+                e.id != DECOY_ENTRY_ID && e.id != SHARED_ENTRY_ID && activity::record_device(&e.id).is_none()
+            });
             let mut writes: Vec<vault::Entry> = Vec::new();
             // Device records (from `device_entry`): the decoy shows the same
             // devices and sync times as the real vault. Only ever moved
@@ -914,16 +1284,24 @@ impl UnlockedVault {
                 if old.is_none_or(|e| e.updated_at < w.updated_at || e.username != w.username) {
                     let mut e: vault::Entry = w.clone().into();
                     e.updated_at = w.updated_at.max(old.map_or(0, |o| o.updated_at + 1));
+                    e.password_history.clear();
                     writes.push(e);
                 }
             }
             for w in wanted.iter().filter(|w| !w.deleted && w.file.is_none() && device_of(&w.id).is_none()) {
                 let old = have.iter().find(|e| e.id == w.id);
+                let item: Option<vulti_core::item::Item> = w.item.clone().map(Into::into);
                 let same = old.is_some_and(|e| {
-                    e.host == w.host && e.username == w.username && e.password == w.password && e.notes == w.notes
+                    e.host == w.host
+                        && e.username == w.username
+                        && e.password == w.password
+                        && e.notes == w.notes
+                        && e.item == item
+                        && e.login_url == w.login_url
                 });
                 if !same {
                     writes.push(vault::Entry {
+                        login_url: w.login_url.clone(),
                         id: w.id.clone(),
                         host: w.host.clone(),
                         username: w.username.clone(),
@@ -937,6 +1315,11 @@ impl UnlockedVault {
                         totp: w.totp.clone().map(Into::into),
                         passkey: w.passkey.clone().map(Into::into),
                         edit_of: None,
+                        // Never a password history: not the real vault's,
+                        // and not one of the decoy's own either, which
+                        // would be the real vault's earlier passwords.
+                        password_history: Vec::new(),
+                        item,
                     });
                 }
             }
@@ -946,6 +1329,7 @@ impl UnlockedVault {
                 .filter(|e| !wanted.iter().any(|w| w.id == e.id && !w.deleted && w.file.is_none()))
             {
                 writes.push(vault::Entry {
+                    login_url: None,
                     id: e.id.clone(),
                     host: String::new(),
                     username: String::new(),
@@ -959,6 +1343,8 @@ impl UnlockedVault {
                     totp: None,
                     passkey: None,
                     edit_of: None,
+                    password_history: Vec::new(),
+                    item: None,
                 });
             }
             if writes.is_empty() {
@@ -974,6 +1360,65 @@ impl UnlockedVault {
             self.0.reconcile(&vault.0, &mut log, now + 2, &mut OsRng)?;
         }
         Ok(changed)
+    }
+
+    /// Adds `events` to this device's activity record in `log` (`device`:
+    /// this device's id; an event with device 0 gets it). Writes only when
+    /// something is new; returns true then. Reconcile and persist the log
+    /// afterwards, as after any save.
+    pub fn add_activity(&self, vault: &Vault, log: &VaultLog, device: u8, events: Vec<ActivityEvent>, now: u64) -> Result<bool> {
+        let events = events.into_iter().map(activity::Event::from).collect();
+        let mut log = log.lock();
+        let records = self.activity_records(vault, &mut log, now)?;
+        let written = activity::add_to(&self.0, &vault.0, &mut log, &records, device, events, now, &mut OsRng)?;
+        let changed = written.is_some();
+        if let Some(e) = written {
+            self.wrote(vault, e);
+        }
+        Ok(changed)
+    }
+
+    /// The locked events in this device's box that this vault can read
+    /// (the real vault reads its own, the decoy vault those it may show).
+    /// Pass them to `add_activity` at every unlock; the box is not changed.
+    pub fn open_activity_box(&self, activity_box: &ActivityBox, device: u8) -> Vec<ActivityEvent> {
+        activity_box.lock().open(&self.0, device).into_iter().map(ActivityEvent::from).collect()
+    }
+
+    /// Real vault only, when it keeps its decoy up to date: tells the box
+    /// the decoy vault's key and which logins it shows (`wanted`, as for
+    /// `mirror`). Returns true if the box changed; save it then.
+    pub fn set_activity_decoy(&self, activity_box: &ActivityBox, decoy: &Vault, wanted: Vec<Entry>) -> Result<bool> {
+        let wanted: Vec<vault::Entry> = wanted.into_iter().map(Into::into).collect();
+        Ok(activity_box.lock().set_decoy(&self.0, &decoy.0, &activity::logins_of(&wanted))?)
+    }
+
+    /// Real vault only, after `mirror`: the decoy vault's activity (its own
+    /// events, and copies of the real events it may show, in as many
+    /// records of the same size as this vault has), and the events that
+    /// happened inside the decoy into this device's record, marked
+    /// `in_decoy`. Save each log the result says changed (the real one
+    /// through a reconcile).
+    pub fn keep_decoy_activity(
+        &self,
+        vault: &Vault,
+        log: &VaultLog,
+        decoy: &Vault,
+        decoy_log: &VaultLog,
+        device: u8,
+        wanted: Vec<Entry>,
+        now: u64,
+    ) -> Result<DecoyActivity> {
+        let wanted: Vec<vault::Entry> = wanted.into_iter().map(Into::into).collect();
+        let mut log = log.lock();
+        let records = self.activity_records(vault, &mut log, now)?;
+        let (got, written) = activity::keep_decoy_with(
+            &self.0, &vault.0, &mut log, &records, &decoy.0, &mut decoy_log.lock(), device, &wanted, now, &mut OsRng,
+        )?;
+        if let Some(e) = written {
+            self.wrote(vault, e);
+        }
+        Ok(DecoyActivity { decoy_changed: got.decoy_changed, real_changed: got.real_changed })
     }
 
     pub fn open_entry(&self, sealed: Vec<u8>) -> Result<Entry> {
@@ -1015,6 +1460,7 @@ impl UnlockedVault {
     /// `pending` and change nothing until `resolve` is called.
     pub fn reconcile(&self, vault: &Vault, log: &VaultLog, now: u64) -> Result<VaultContents> {
         let mut got = self.0.reconcile(&vault.0, &mut log.lock(), now, &mut OsRng)?;
+        self.remember(vault, &got.entries);
         // The decoy record is the vault's own bookkeeping, never a login.
         let decoy = got.entries.iter().position(|e| e.id == DECOY_ENTRY_ID).map(|i| got.entries.remove(i));
         // Device records too: which device last synced when, never logins.
@@ -1025,6 +1471,9 @@ impl UnlockedVault {
             .collect();
         devices.sort_by_key(|d| d.id);
         got.entries.retain(|e| device_of(&e.id).is_none());
+        // Activity records: what happened, never logins.
+        let activity = activity::events_of(&got.entries).into_iter().map(ActivityEvent::from).collect();
+        got.entries.retain(|e| activity::record_device(&e.id).is_none());
         let decoy = decoy.and_then(|e| {
             let note: DecoyNote = serde_json::from_str(&e.notes).ok()?;
             let live: std::collections::BTreeSet<&str> = got.entries.iter().map(|e| e.id.as_str()).collect();
@@ -1048,6 +1497,7 @@ impl UnlockedVault {
             })
         });
         Ok(VaultContents {
+            activity,
             decoy,
             devices,
             shared,
@@ -1150,6 +1600,7 @@ pub struct DeviceSeen {
 #[uniffi::export]
 pub fn device_entry(seen: DeviceSeen) -> Entry {
     Entry {
+        login_url: None,
         id: format!("{DEVICE_ENTRY_PREFIX}{}", seen.id),
         host: String::new(),
         username: seen.name.chars().take(64).collect(),
@@ -1163,6 +1614,8 @@ pub fn device_entry(seen: DeviceSeen) -> Entry {
         totp: None,
         passkey: None,
         edit_of: None,
+        password_history: Vec::new(),
+        item: None,
     }
 }
 
@@ -1213,6 +1666,7 @@ pub fn decoy_entry(state: DecoyState) -> Result<Entry> {
     let notes = serde_json::to_string(&DecoyNote { vault: state.vault, ids: state.ids })
         .map_err(|e| VultiError::Malformed { reason: e.to_string() })?;
     Ok(Entry {
+        login_url: None,
         id: DECOY_ENTRY_ID.to_owned(),
         host: String::new(),
         username: String::new(),
@@ -1226,7 +1680,132 @@ pub fn decoy_entry(state: DecoyState) -> Result<Entry> {
         totp: None,
         passkey: None,
         edit_of: None,
+        password_history: Vec::new(),
+        item: None,
     })
+}
+
+// ----------------------------------------------------------------- activity
+
+/// One thing that happened, for the Activity list (`VaultContents.activity`).
+/// Show `activity_line(event)`, the time `at` and the device named by
+/// `device`.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ActivityEvent {
+    pub id: String,
+    /// Unix seconds, from the clock of the device it happened on.
+    pub at: u64,
+    /// The device it happened on (1 to 3); 0 until it is recorded.
+    pub device: u8,
+    /// "unlock", "get", "get_none", "get_refused", "fill", "add", "edit",
+    /// "device_added", "shared", "unshared", "saves_taken", "decoy",
+    /// "renamed"; a newer app may add others.
+    pub kind: String,
+    pub site: String,
+    pub name: String,
+    pub count: u32,
+    /// Only in the real vault: this happened inside its decoy vault.
+    pub in_decoy: bool,
+}
+
+impl From<activity::Event> for ActivityEvent {
+    fn from(e: activity::Event) -> Self {
+        Self { id: e.id, at: e.at, device: e.device, kind: e.kind, site: e.site, name: e.name, count: e.count, in_decoy: e.in_decoy }
+    }
+}
+
+impl From<ActivityEvent> for activity::Event {
+    fn from(e: ActivityEvent) -> Self {
+        Self { id: e.id, at: e.at, device: e.device, kind: e.kind, site: e.site, name: e.name, count: e.count, in_decoy: e.in_decoy }
+    }
+}
+
+/// A new event (random id) for something that happened while unlocked;
+/// record it with `UnlockedVault.add_activity`.
+#[uniffi::export]
+pub fn activity_event(kind: String, site: String, name: String, count: u32, at: u64) -> ActivityEvent {
+    activity::Event::new(&kind, &site, &name, count, at, &mut OsRng).into()
+}
+
+/// The row text, without time or device: "Get for westpac.com.au",
+/// "Unlocked with Test Phone", "In the decoy vault: ...".
+#[uniffi::export]
+pub fn activity_line(event: ActivityEvent) -> String {
+    activity::Event::from(event).line()
+}
+
+/// The most events `VaultContents.activity` holds.
+#[uniffi::export]
+pub fn activity_max_shown() -> u32 {
+    activity::MAX_SHOWN as u32
+}
+
+/// Result of `UnlockedVault.keep_decoy_activity`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DecoyActivity {
+    /// The decoy vault's log changed: save the decoy slot.
+    pub decoy_changed: bool,
+    /// This vault's log changed: reconcile and save.
+    pub real_changed: bool,
+}
+
+/// This device's locked events (docs/SPEC.md "Activity"): one file of a
+/// fixed size beside the main vault's files, sealed to the main vault's
+/// public key, so recording needs no key and no approval and only an
+/// unlocked vault reads it. Persist `to_bytes()` after `record` and after
+/// `set_activity_decoy` returns true; nothing else changes it.
+#[derive(uniffi::Object)]
+pub struct ActivityBox(Mutex<activity::ActivityBox>);
+
+impl ActivityBox {
+    fn lock(&self) -> std::sync::MutexGuard<'_, activity::ActivityBox> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+#[uniffi::export]
+impl ActivityBox {
+    /// A box of filler only, the size of any box.
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self(Mutex::new(activity::ActivityBox::new(&mut OsRng))))
+    }
+
+    #[uniffi::constructor]
+    pub fn from_bytes(bytes: Vec<u8>) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self(Mutex::new(activity::ActivityBox::from_bytes(&bytes)?))))
+    }
+
+    /// Always `activity_box_size()` bytes.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.lock().to_bytes()
+    }
+
+    /// Records a locked event for the main vault `vault`: `kind` as in
+    /// `ActivityEvent`, `site` what was looked up or saved, `name` as in
+    /// `ActivityEvent` (usually empty), `found` what a Get or AutoFill
+    /// returned (as `FoundLogin`s; `site` of each is its site). The oldest
+    /// cell is pushed out.
+    pub fn record(&self, vault: &Vault, kind: String, site: String, name: String, found: Vec<FoundLogin>, now: u64) -> Result<()> {
+        let event = activity::Event::new(&kind, &site, &name, 0, now, &mut OsRng);
+        let logins: Vec<activity::Login> = found
+            .into_iter()
+            .map(|f| (if f.site.is_empty() { site.clone() } else { f.site }, f.username, f.password))
+            .collect();
+        Ok(self.lock().record(&vault.0, &event, &logins, &mut OsRng)?)
+    }
+}
+
+/// The size of every activity box file.
+#[uniffi::export]
+pub fn activity_box_size() -> u64 {
+    activity::BOX_SIZE as u64
+}
+
+/// How many locked events a box keeps.
+#[uniffi::export]
+pub fn activity_box_cells() -> u32 {
+    activity::BOX_CELLS as u32
 }
 
 // ------------------------------------------------------------------ sharing
@@ -1365,6 +1944,7 @@ pub fn shared_entry(state: SharedState) -> Result<Entry> {
     })
     .map_err(|e| VultiError::Malformed { reason: e.to_string() })?;
     Ok(Entry {
+        login_url: None,
         id: SHARED_ENTRY_ID.to_owned(),
         host: String::new(),
         username: String::new(),
@@ -1378,19 +1958,24 @@ pub fn shared_entry(state: SharedState) -> Result<Entry> {
         totp: None,
         passkey: None,
         edit_of: None,
+        password_history: Vec::new(),
+        item: None,
     })
 }
 
 /// The logins that go to members: every login when `state.all`, otherwise
-/// those in `state.ids`. Never a file, and never an entry with neither a
-/// password nor a one-time code. Sorted by id. Every platform must use this.
+/// those in `state.ids`. Never a file or an item (card, ID, ...), and never
+/// an entry with neither a password nor a one-time code. Sorted by id.
+/// Every platform must use this.
 #[uniffi::export]
 pub fn shared_logins(state: SharedState, entries: Vec<Entry>) -> Vec<Entry> {
     let ids: std::collections::BTreeSet<&str> = state.ids.iter().map(String::as_str).collect();
     let mut out: Vec<Entry> = entries
         .into_iter()
-        .filter(|e| !e.deleted && e.file.is_none() && (!e.password.is_empty() || e.totp.is_some()))
+        .filter(|e| !e.deleted && e.file.is_none() && e.item.is_none() && (!e.password.is_empty() || e.totp.is_some()))
         .filter(|e| state.all || ids.contains(e.id.as_str()))
+        // Members get the current password only, and no login page.
+        .map(|e| Entry { password_history: Vec::new(), login_url: None, ..e })
         .collect();
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
@@ -1535,6 +2120,7 @@ pub fn open_share_package(key: Arc<dyn DeviceKeyProvider>, own_key: Vec<u8>, sea
             .logins
             .into_iter()
             .map(|l| Entry {
+                login_url: None,
                 id: l.id,
                 host: l.host,
                 username: l.username,
@@ -1548,6 +2134,8 @@ pub fn open_share_package(key: Arc<dyn DeviceKeyProvider>, own_key: Vec<u8>, sea
                 totp: l.totp.map(Into::into),
                 passkey: None,
                 edit_of: None,
+                password_history: Vec::new(),
+                item: None,
             })
             .collect(),
     })
@@ -1696,6 +2284,9 @@ pub fn open_device_package(key: Arc<dyn DeviceKeyProvider>, own_key: Vec<u8>, se
                 totp: n.totp.map(Into::into),
                 passkey: n.passkey.map(Into::into),
                 edit_of: None,
+                password_history: Vec::new(),
+                item: None,
+                login_url: None,
             })
             .collect(),
     })
@@ -1724,6 +2315,10 @@ pub struct VaultContents {
     /// shared for the first time.
     #[uniffi(default = None)]
     pub shared: Option<SharedState>,
+    /// What happened with this vault on every device, newest first, at most
+    /// `activity_max_shown()` events (`ActivityEvent`).
+    #[uniffi(default = [])]
+    pub activity: Vec<ActivityEvent>,
     /// Blob ids of the files of live entries: what this device should hold.
     /// Ask a linked device for the ones that are missing.
     #[uniffi(default = [])]
@@ -2303,4 +2898,99 @@ pub struct ScannedQr {
 pub fn split_qr(text: String) -> Result<ScannedQr> {
     let (qr, vault_name) = vulti_core::vaults::split_qr(&text)?;
     Ok(ScannedQr { qr, vault_name })
+}
+
+// ---------------------------------------------------------------------------
+// Export: encrypted backups and the plain CSV (docs/SPEC.md 6.17).
+
+/// One blob of a backup file, in the order they follow the header.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct BackupBlob {
+    pub id: String,
+    pub size: u64,
+}
+
+impl From<BackupBlob> for vulti_core::backup::BackupBlob {
+    fn from(b: BackupBlob) -> Self {
+        Self { id: b.id, size: b.size }
+    }
+}
+
+impl From<vulti_core::backup::BackupBlob> for BackupBlob {
+    fn from(b: vulti_core::backup::BackupBlob) -> Self {
+        Self { id: b.id, size: b.size }
+    }
+}
+
+/// An opened backup header (`UnlockedVault.open_backup`).
+#[derive(uniffi::Record)]
+pub struct OpenedBackup {
+    /// When it was made, Unix seconds.
+    pub created_at: u64,
+    /// False when files were left out when it was made.
+    pub with_files: bool,
+    /// The blobs that follow the header in the file, in order: read each
+    /// (`size` bytes), check `file_blob_id`, keep the ones the vault wants.
+    pub blobs: Vec<BackupBlob>,
+    /// The vault log the backup holds. Merge it like a peer's log:
+    /// `log.apply(vault, backup.delta_for(log.summary()))`, then reconcile.
+    pub log: Arc<VaultLog>,
+}
+
+/// How many bytes a backup starts with before its header.
+#[uniffi::export]
+pub fn backup_preamble_length() -> u64 {
+    vulti_core::backup::PREAMBLE_LEN as u64
+}
+
+/// The length of the sealed header that follows the preamble (the first
+/// `backup_preamble_length()` bytes of the file). Throws for a file that
+/// is not a Vulti backup, or one from a newer version.
+#[uniffi::export]
+pub fn backup_header_length(preamble: Vec<u8>) -> Result<u64> {
+    Ok(vulti_core::backup::header_len(&preamble)? as u64)
+}
+
+/// The logins of `entries` (from `reconcile`) as a CSV other password
+/// managers import: Title, URL, Username, Password, Notes, OTPAuth. Files,
+/// notes and deleted entries are left out. Plain text: every password is
+/// readable in it.
+#[uniffi::export]
+pub fn logins_csv(entries: Vec<Entry>) -> String {
+    let entries: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
+    vulti_core::csv::logins_csv(&entries)
+}
+
+#[uniffi::export]
+impl UnlockedVault {
+    /// The start of a backup file of `vault` and `log`: write it, then each
+    /// blob of `blobs` unchanged and in that order. `blobs` are the blobs
+    /// this device holds of `VaultContents.blobs`, or none with
+    /// `with_files = false`. `now` is Unix seconds.
+    pub fn backup_header(
+        &self,
+        vault: &Vault,
+        log: &VaultLog,
+        blobs: Vec<BackupBlob>,
+        with_files: bool,
+        now: u64,
+    ) -> Result<Vec<u8>> {
+        let blobs: Vec<vulti_core::backup::BackupBlob> = blobs.into_iter().map(Into::into).collect();
+        let log = log.lock().clone();
+        Ok(self.0.backup_header(&vault.0, &log, &blobs, with_files, now, &mut OsRng)?)
+    }
+
+    /// Open the start of a backup file: its preamble and header, exactly
+    /// `backup_preamble_length() + backup_header_length(..)` bytes. Throws
+    /// unless an unlocked session of this same vault wrote it and nothing in
+    /// it was changed (a backup of another vault is refused).
+    pub fn open_backup(&self, vault: &Vault, head: Vec<u8>) -> Result<OpenedBackup> {
+        let b = self.0.open_backup(&vault.0, &head)?;
+        Ok(OpenedBackup {
+            created_at: b.created_at,
+            with_files: b.with_files,
+            blobs: b.blobs.into_iter().map(Into::into).collect(),
+            log: Arc::new(VaultLog(Mutex::new(b.log))),
+        })
+    }
 }

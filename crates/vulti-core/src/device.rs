@@ -42,7 +42,7 @@ pub fn open_on_own_device(device: &dyn DeviceKey, own_public: &PublicKey, sealed
 /// `device` tests check that rebuilding from [`quick_view`] gives the same
 /// store.
 fn in_quick(e: &Entry) -> bool {
-    e.quick && (!e.password.is_empty() || e.totp.is_some() || e.passkey.is_some())
+    e.quick && e.item.is_none() && (!e.password.is_empty() || e.totp.is_some() || e.passkey.is_some())
 }
 
 /// The entries a device package carries, cut down to what
@@ -83,6 +83,9 @@ pub fn quick_view(entries: &[Entry]) -> Vec<Entry> {
                 totp: if login { e.totp.clone() } else { None },
                 passkey: if login { e.passkey.clone() } else { None },
                 edit_of: None,
+                password_history: Vec::new(),
+                item: None,
+                login_url: None,
             }
         })
         .collect()

@@ -8,22 +8,36 @@
 //! * [`totp`] — time-based one-time codes carried as an entry field.
 //! * [`passkey`] — passkeys (WebAuthn) carried as an entry field.
 //! * [`pairing`] — device identities, QR handshake, encrypted sessions.
+//! * [`item`] — typed items (cards, IDs, Wi-Fi, notes, SSH keys) on an entry.
+//! * [`login_page`] — a login's optional login page, cut down to scheme, host and path.
+//! * [`activity`] — what happened with the vault, sealed so only an unlocked vault reads it.
 //! * [`blob`] — files: encrypted blobs named by their hash.
+//! * [`backup`] — encrypted backups of a whole vault; [`csv`] — plain export.
 //! * [`vaults`] — blind vault slots: several vaults on one device, none listed.
+//! * [`emergency`] — the emergency key: a fourth share, kept offline.
 //! * [`share`] — sharing chosen logins with other people's devices.
 //! * [`device`] — device packages: a locked device's quick store, from an
 //!   unlocked device of the same vault (automatic sync).
+//! * [`health`] — password health: reused, weak, old, no code, breached.
 //! * [`seal`] — the public-key sealing primitive the tiers build on.
 //!
 //! This code has NOT been independently audited.
 
+pub mod backup;
+pub mod activity;
 pub mod blob;
 pub mod device;
+pub mod csv;
+pub mod emergency;
 pub mod error;
 pub mod genpass;
 mod group;
+pub mod health;
+pub mod item;
+pub mod login_page;
 pub mod pairing;
 pub mod passkey;
+pub mod picture;
 pub mod quick;
 pub mod seal;
 pub mod share;

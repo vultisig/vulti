@@ -38,7 +38,7 @@
 		<string>_vulti._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Vulti scans the code on your other device.</string>
+	<string>Vulti scans the code on your other device, and takes photos you add to the vault.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Vulti checks it is you before unlocking or showing a login.</string>
 	<key>NSLocalNetworkUsageDescription</key>

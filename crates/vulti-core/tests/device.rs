@@ -27,6 +27,9 @@ fn entry(id: &str, host: &str, user: &str, pw: &str) -> Entry {
         totp: None,
         passkey: None,
         edit_of: None,
+        password_history: Vec::new(),
+        item: None,
+        login_url: None,
     }
 }
 

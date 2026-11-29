@@ -68,7 +68,7 @@ enum ShareHost {
                       m.identity == peer, m.key == key {
                 let saves = ((hello["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves)
                     .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
-                try await device.takeIn(saves)
+                try await device.takeIn(saves, from: m.name)
                 member = m
             } else {
                 try? ch.send(["t": "share_removed"])

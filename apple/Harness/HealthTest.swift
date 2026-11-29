@@ -1,0 +1,103 @@
+// Password health (docs/APP-UI.md "Password health"): the core's analysis
+// through the bindings, the breach check with an injected fetch (never the
+// network), and the app's model: nothing while locked, nothing sent unless
+// switched on, quiet failures, everything gone at lock.
+import CryptoKit
+import Foundation
+
+enum HealthTest {
+    /// A fetch that answers from a table and records what it was asked.
+    final class FakeRange: @unchecked Sendable {
+        private let lock = NSLock()
+        private var asked: [String] = []
+        var replies: [String: String] = [:]
+        var failing: Set<String> = []
+        var calls: [String] { lock.lock(); defer { lock.unlock() }; return asked }
+        func reset() { lock.lock(); asked = []; lock.unlock() }
+        var fetch: BreachCheck.Fetch {
+            { [self] prefix in
+                lock.withLock { asked.append(prefix) }
+                if failing.contains(prefix) { throw URLError(.notConnectedToInternet) }
+                return replies[prefix] ?? "0000000000000000000000000000000000A:0\r\n"
+            }
+        }
+    }
+
+    static func login(_ host: String, _ password: String, updated: UInt64, code: Totp? = nil) -> Entry {
+        var e = EntryList.new(site: host, username: "me", password: password, now: updated)
+        e.totp = code
+        return e
+    }
+
+    @MainActor
+    static func run() async throws {
+        print("-- password health")
+        let now = UInt64(Date().timeIntervalSince1970)
+        let day: UInt64 = 86_400
+        let strong = try generatePassword(style: defaultPasswordStyle())
+        let code = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "code.example", account: "me")
+        let reusedA = login("a.example", "hT8@qL2!zR5w", updated: now)
+        let reusedB = login("b.example", "hT8@qL2!zR5w", updated: now - 400 * day)
+        let weak = login("weak.example", "Summer2024!", updated: now - 10 * day)
+        let fine = login("fine.example", strong, updated: now, code: code)
+        let note = EntryList.new(site: "", username: "", password: "", notes: "a note", now: now)
+        let codeAlone = login("otp.example", "", updated: now, code: code)
+        let entries = [reusedA, reusedB, weak, fine, note, codeAlone]
+
+        let r = passwordHealth(entries: entries, now: now, ranges: [:])
+        check(r.checked == 4, "health looks at logins only: not a note or a code saved alone (\(r.checked))")
+        check(Set(r.logins.map(\.id)) == [reusedA.id, reusedB.id, weak.id], "a generated password with a code has nothing wrong")
+        check(r.reused == 2 && r.logins.first { $0.id == reusedA.id }?.reused == 2, "reused: the same password on two logins")
+        let w = r.logins.first { $0.id == weak.id }
+        check(r.weak == 1 && w?.weak?.contains("guessing it takes") == true, "weak: Summer2024! (\(w?.weak ?? "-"))")
+        check(r.old == 1 && r.logins.first { $0.id == reusedB.id }?.old == true, "old: unchanged for over \(healthOldAfterDays()) days")
+        check(r.noTotp == 3 && r.atRisk == 3, "no one-time code: 3; a missing code alone is not counted at risk")
+        check(changePasswordUrl(host: "login.bank.com") == "https://login.bank.com/" && changePasswordUrl(host: "") == nil
+              && changePasswordUrl(host: "evil.com/x") == nil, "Change password on site opens https://<host>/ only")
+
+        // The breach check: five hex characters out, suffixes matched here.
+        // SHA-1("Summer2024!") starts with the prefix the core names.
+        let prefixes = breachPrefixes(entries: entries)
+        check(prefixes.count == 3 && prefixes.allSatisfy(BreachCheck.isPrefix), "one five-hex prefix per distinct password")
+        let fake = FakeRange()
+        let weakPrefix = breachPrefixes(entries: [weak])[0]
+        let full = Insecure.SHA1.hash(data: Data(weak.password.utf8)).map { String(format: "%02X", $0) }.joined()
+        fake.replies[weakPrefix] = "0018A45C4D1DEF81644B54AB7F969B88D65:0\r\n\(full.dropFirst(5)):1234\r\n"
+        let strongPrefix = breachPrefixes(entries: [fine])[0]
+        fake.failing = [strongPrefix]
+        let got = await BreachCheck.ranges(prefixes + ["NOTHEX", "5BAA61"], fetch: fake.fetch)
+        check(Set(fake.calls) == Set(prefixes), "only the five-character prefixes are asked for, each once (\(fake.calls))")
+        check(got[strongPrefix] == nil && got.count == 2, "a failed fetch is left out quietly")
+        let r2 = passwordHealth(entries: entries, now: now, ranges: got)
+        check(r2.breached == 1 && r2.logins.first { $0.id == weak.id }?.breaches == 1234, "breached: the suffix found in its range")
+
+        // The app's model.
+        let defaults = UserDefaults(suiteName: "vulti-harness-health-\(UUID().uuidString)")!
+        fake.reset()
+        let model = HealthModel(fetch: fake.fetch, defaults: defaults)
+        check(!model.breachCheck, "the breach check is off by default")
+        model.update(entries, unlocked: true)
+        await model.settle()
+        check(model.report.atRisk == 3 && fake.calls.isEmpty, "unlocked with the check off: health shows, nothing is sent")
+        model.update([], unlocked: false)
+        model.breachCheck = true
+        model.update(entries, unlocked: false)
+        await model.settle()
+        check(fake.calls.isEmpty && model.report.checked == 0, "locked: nothing is analysed and nothing is sent, even with the check on")
+        model.update(entries, unlocked: true)
+        await model.settle()
+        check(Set(fake.calls) == Set(prefixes) && model.report.breached == 1, "switched on and unlocked: each prefix is asked for once")
+        check(model.health(of: weak.id)?.breaches == 1234, "the detail's flag: seen 1234 times")
+        fake.reset()
+        fake.failing = []
+        model.update(entries + [login("new.example", "x7#Kp9!vQ2$m", updated: now)], unlocked: true)
+        await model.settle()
+        check(fake.calls.count == 2, "a change asks only for what is new, and again for what failed (\(fake.calls.count))")
+        check(defaults.bool(forKey: HealthModel.breachKey), "the switch is a device setting")
+        model.update([], unlocked: false)
+        check(model.ranges.isEmpty && model.report.logins.isEmpty, "at lock the replies and the report are gone")
+        model.breachCheck = false
+        check(model.ranges.isEmpty, "switched off: nothing kept")
+    }
+}
+

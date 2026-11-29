@@ -74,7 +74,9 @@ object Clip {
 
 /** A save request waiting for the user, by one-time token. Held in memory for 5 minutes. */
 object SaveHandoff {
-    class Request(val site: String, val username: String, val password: String, val at: Long = System.currentTimeMillis())
+    /** [loginPage]: the address shared to Vulti ("" from autofill, which is given the site only). */
+    class Request(val site: String, val username: String, val password: String, val loginPage: String = "",
+                  val at: Long = System.currentTimeMillis())
 
     private val held = HashMap<String, Request>()
 

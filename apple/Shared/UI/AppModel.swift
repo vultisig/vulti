@@ -32,6 +32,8 @@ struct AddDraft: Identifiable, Equatable {
     var notes = ""
     /// A locked Edit of a login from the shared logins: it goes to their owner.
     var shared = false
+    /// The page the browser saved on, for the form's Login page field.
+    var loginPage = ""
 }
 
 /// An otpauth:// setup link, waiting for the person to pick the login it
@@ -94,6 +96,13 @@ final class AppModel: ObservableObject {
         case sharing(qr: String)
         /// Owner: a phone that is not a member scanned: "Share with <name>?".
         case shareAsk(name: String)
+        /// The emergency key just made (EmergencyModel.swift).
+        case emergencyKey(qr: String)
+        /// The emergency key just made, as a picture (`keyPicture`).
+        case emergencyPicture
+        /// A scanned emergency key: its passphrase and the vault name. Nil:
+        /// a chosen picture (`pictureKey`), only the vault name.
+        case emergencyOpen(text: String?)
         case locked
         case unlocked
     }
@@ -151,6 +160,16 @@ final class AppModel: ObservableObject {
     var shareAnswer: OneShot<Bool>?
     /// Offers answered with Not now (this run only).
     var offersPutOff: Set<String> = []
+    /// Password health of the unlocked vault (HealthViews.swift). Never stored.
+    lazy var health = HealthModel(model: self)
+    /// Opened with the emergency key: its share, in memory until lock
+    /// (EmergencyModel.swift).
+    var emergencyShare: KeyShare?
+    /// Export emergency key as a picture: the key and the picture shown.
+    @Published var keyPicture: KeyPicture?
+    /// A chosen picture that holds a key, waiting for the vault name.
+    var pictureKey: EmergencyKey?
+    @Published var openedWithEmergency = false
     @Published var autoLockMinutes: Int {
         didSet { UserDefaults.standard.set(autoLockMinutes, forKey: "autoLockMinutes") }
     }
@@ -226,7 +245,7 @@ final class AppModel: ObservableObject {
         self.quickKey = quickKey
         if let quickKey {
             quick = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: quickKey, auth: auth,
-                              throttle: GetThrottle(secrets: store.quickSecrets), container: store.main)
+                              throttle: GetThrottle(secrets: store.quickSecrets), activity: store.main)
         }
         keyStorage = idKind == .software || quickKey?.storage != .secureEnclave ? .software : .secureEnclave
         self.hasMain = hasMain
@@ -260,7 +279,7 @@ final class AppModel: ObservableObject {
     /// One user check, then what `name` opens here: the vault with that
     /// name, or the decoy vault for any other name, or nothing on a device
     /// with no vault.
-    private func open(_ name: String, reason: String) async throws -> (AuthGrant, VaultStore.Found) {
+    func open(_ name: String, reason: String) async throws -> (AuthGrant, VaultStore.Found) {
         guard let key = quickKey else { throw StorageError(message: "No device key") }
         let grant = try await auth.authenticate(reason: reason)
         let store = self.store
@@ -291,6 +310,8 @@ final class AppModel: ObservableObject {
     func stopFlow() {
         flow += 1
         join = nil
+        keyPicture = nil
+        pictureKey = nil
         shareAnswer?.fail(ProtocolError.cancelled)
         shareAnswer = nil
         task?.cancel()
@@ -400,6 +421,10 @@ final class AppModel: ObservableObject {
     func scanned(_ text: String) {
         guard screen == .scanning, let identity else { return }
         let id = begin()
+        if isEmergencyKey(text: text) {
+            screen = .emergencyOpen(text: text)
+            return
+        }
         // A share QR carries no vault name: `splitQr` fails on it.
         if (try? splitQr(text: text)) == nil, let info = try? readOffer(qr: text), info.purpose == .share {
             scannedShare(text, id)
@@ -546,7 +571,9 @@ final class AppModel: ObservableObject {
             Task { @MainActor in
                 self.show(.working(title: "Adding a device", hint: "Now scan \(host) with the new device", done: false), id)
             }
-        }, name: platform.deviceName, progress: joinHook(id)))
+        }, name: platform.deviceName, progress: joinHook(id)), emergency: EmergencyGuest.Hooks(store: store, making: { _ in
+            Task { @MainActor in self.show(.working(title: "Making an emergency key", hint: nil, done: false), id) }
+        }))
         switch answer {
         case .unlocked(let outcome):
             try await enterUnlocked(stored, outcome.unlocked, outcome: outcome, grant: grant, id)
@@ -558,10 +585,14 @@ final class AppModel: ObservableObject {
             grant.invalidate()
             if id == flow { task = nil }
             show(.finished(title: "Device added", hint: "Your lost device can no longer unlock the vault"), id)
+        case .emergencyMade:
+            grant.invalidate()
+            if id == flow { task = nil }
+            show(.finished(title: "Emergency key made", hint: ""), id)
         }
     }
 
-    private func enterUnlocked(_ stored: StoredVault, _ unlocked: UnlockedVault, outcome: UnlockOutcome?,
+    func enterUnlocked(_ stored: StoredVault, _ unlocked: UnlockedVault, outcome: UnlockOutcome?,
                                grant: AuthGrant?, _ id: Int) async throws {
         let store = self.store
         // Only the main vault feeds the quick store, and takes the saves
@@ -644,6 +675,8 @@ final class AppModel: ObservableObject {
         linkedTo = nil
         lastSync = nil
         cancelDraft()
+        emergencyShare = nil
+        openedWithEmergency = false
         screen = resting
     }
 
@@ -675,7 +708,7 @@ final class AppModel: ObservableObject {
         stopAutoSync()
         switch screen {
         case .scanning, .hosting, .approve, .working, .setupQR, .showQR, .failed, .finished, .vaultName, .noSuchVault,
-             .sharing, .shareAsk: done()
+             .sharing, .shareAsk, .emergencyOpen: done()
         default: break
         }
     }
@@ -703,8 +736,9 @@ final class AppModel: ObservableObject {
 
     /// Locked Add, or a normal save when unlocked. Returns true when saved.
     func add(site: String, username: String, password: String, notes: String = "", quick isQuick: Bool = true,
-             totp: Totp? = nil, editOf: String? = nil, toShared: Bool? = nil) async -> Bool {
-        var entry = EntryList.new(site: site, username: username, password: password, notes: notes, quick: isQuick, totp: totp)
+             totp: Totp? = nil, editOf: String? = nil, toShared: Bool? = nil, loginPage: String = "") async -> Bool {
+        var entry = EntryList.new(site: site, username: username, password: password, notes: notes, quick: isQuick, totp: totp,
+                                  loginPage: loginPage)
         if let device {
             do { try await device.save(entry); return true } catch {
                 self.error = FailureText.describe(error)
@@ -896,6 +930,56 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Photos from the camera, the photo library or Continuity Camera, as
+    /// the picker gave them (in memory). Each is re-encoded without its
+    /// metadata (`Photos.clean`). One photo opens the file form, like a
+    /// picked file; several are each saved at once as their own file entry.
+    func addPhotos(_ photos: [Data]) async {
+        guard let device, !photos.isEmpty else { return }
+        let when = Date()
+        let cleaned: [(Int, Result<Data, Error>)] = await Task.detached {
+            photos.enumerated().map { i, d in (i, Result { try Photos.clean(d) }) }
+        }.value
+        let good = cleaned.compactMap { i, r in (try? r.get()).map { (i, $0) } }
+        let failed = cleaned.count - good.count
+        if photos.count == 1, let (_, data) = good.first {
+            fileDraft = FileDraft(name: Photos.name(at: when), mime: Photos.mime, data: data)
+            return
+        }
+        var added = 0
+        for (i, data) in good {
+            do {
+                _ = try await device.addFile(data, name: Photos.name(at: when, index: i), mime: Photos.mime, label: "", notes: "")
+                added += 1
+            } catch {
+                self.error = FailureText.describe(error)
+            }
+        }
+        if added > 0 { notice = added == 1 ? "1 photo added" : "\(added) photos added" }
+        if failed > 0 { error = failed == 1 ? "1 photo could not be read" : "\(failed) photos could not be read" }
+    }
+
+    /// The decrypted image of a photo entry, for its detail. In memory only.
+    func imageData(_ e: Entry) async -> Data? {
+        guard let device, let f = e.file, Photos.isImage(f), isHere(e) else { return nil }
+        return try? await device.fileData(e)
+    }
+
+    // MARK: items
+
+    /// Save on a new item's form (unlocked only). Returns the new entry's id.
+    func addItem(kind: String, title: String, fields: [String: String], notes: String) async -> String? {
+        guard let device else { return nil }
+        let entry = Items.new(kind: kind, title: title, fields: fields, notes: notes)
+        do {
+            try await device.save(entry)
+            return entry.id
+        } catch {
+            self.error = FailureText.describe(error)
+            return nil
+        }
+    }
+
     /// "On this device" (true) or "Not on this device yet".
     func isHere(_ e: Entry) -> Bool { e.file.map { !missingBlobs.contains($0.blob) } ?? true }
 
@@ -985,6 +1069,24 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Settings, Activity: what happened, newest first, and on which device
+    /// (docs/APP-UI.md "Activity"). The same in the decoy vault, on what it
+    /// holds.
+    struct ActivityRow: Identifiable {
+        let id: String
+        let text: String
+        let device: String
+        let at: Date
+    }
+
+    var activityRows: [ActivityRow] {
+        let names = Dictionary(devices.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        return contents.activity.map { e in
+            ActivityRow(id: e.id, text: activityLine(event: e), device: names[e.device] ?? "Device \(e.device)",
+                        at: Date(timeIntervalSince1970: TimeInterval(e.at)))
+        }
+    }
+
     /// The real vault decides what the decoy vault shows.
     func setDecoy(_ e: Entry, _ on: Bool) {
         guard let device, e.file == nil else { return }
@@ -1050,6 +1152,7 @@ final class AppModel: ObservableObject {
     /// a lost one: the other device that still has the vault scans, then
     /// the new device. This device locks when it is done.
     func addDevice() {
+        if emergencyShare != nil { addDeviceWithEmergencyKey(); return }
         guard let identity, let stored, device != nil else { return }
         let id = begin()
         let store = self.store

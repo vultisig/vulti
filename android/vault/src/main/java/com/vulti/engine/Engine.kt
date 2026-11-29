@@ -58,6 +58,15 @@ interface EngineListener {
     fun onAddQr(step: Int, qr: String) {}
     /** Add device, host: both have scanned ("Adding the new device"). */
     fun onAddWorking() {}
+    /**
+     * Export emergency key, host: show [qr]; [step] 1 "Scan with your other
+     * device", 2 "Now scan with your third device".
+     */
+    fun onEmergencyQr(step: Int, qr: String) {}
+    /** Export emergency key, host: both have scanned ("Making the emergency key"). */
+    fun onEmergencyWorking() {}
+    /** Export emergency key, guest: the host's request checked out ("Making an emergency key"). */
+    fun onMakingKey(hostName: String) {}
     /** Host: show this QR (it carries the vault's name; a share QR carries none) until a guest connects. */
     fun onQr(qr: String) {}
     /** Host: a guest connected; waiting for its user. */
@@ -103,6 +112,24 @@ sealed class Outcome {
      * ("Phone added", "Unlock with one of your devices to bring your passwords over").
      */
     data class AddedHere(val deviceId: Int) : Outcome()
+    /**
+     * Export emergency key, host: the key to show as a QR. The host is left
+     * locked (its key share changed). Not a data class: the text is secret.
+     */
+    class EmergencyKeyMade(val qr: String) : Outcome() { override fun toString() = "EmergencyKeyMade" }
+    /**
+     * Export emergency key as a picture, host: the key, drawn anew by each
+     * `render` (Another). The host is left as for [EmergencyKeyMade].
+     */
+    class EmergencyPictureMade(val picture: EmergencyPicture) : Outcome() { override fun toString() = "EmergencyPictureMade" }
+    /** Export emergency key, guest ("Emergency key made"). The phone stays locked. */
+    object EmergencyMade : Outcome() { override fun toString() = "EmergencyMade" }
+    /**
+     * Opened with the emergency key on this device alone, no link
+     * ([recover]). [emergency] is the emergency share, kept in memory
+     * for Add device until the vault locks.
+     */
+    class Recovered(val vault: VaultSession, val emergency: KeyShare) : Outcome() { override fun toString() = "Recovered" }
     /** Share host: the package went to the phone ("Shared with <name>"). */
     class SharedWith(val name: String) : Outcome() { override fun toString() = "SharedWith" }
     /**
@@ -244,7 +271,21 @@ class Engine(
      * the user's approval (the caller has locked it). Shows two codes via
      * onAddQr; the new device takes the lost device's id.
      */
-    fun addDevice(at: Located): Outcome = exec(at) { it.hostAddDevice(at) }
+    fun addDevice(at: Located): Outcome = exec(at) { it.hostAddDevice(at, null) }
+
+    /**
+     * Add device with the emergency key ("Add device with the emergency
+     * key"): [emergency] is the emergency share this vault was opened with;
+     * no other device scans first. [at] as for [addDevice].
+     */
+    fun addDeviceWithKey(at: Located, emergency: KeyShare): Outcome = exec(at) { it.hostAddDevice(at, emergency) }
+
+    /**
+     * Export emergency key, host: [at] as for [addDevice]; both other devices
+     * scan in turn. [passphrase] must pass the rules of `sealEmergencyKey`
+     * (checked by the caller first).
+     */
+    fun exportEmergencyKey(at: Located, passphrase: String?): Outcome = exec(at) { it.hostEmergency(at, passphrase) }
 
     /** Host: show a QR (via onQr) and wait for a guest. */
     fun host(at: Located): Outcome = exec(at) { it.host(at) }
@@ -561,6 +602,8 @@ class Engine(
             var publicShares: ByteArray? = null
             /** Add device: `add_commit` came (the phone that has the vault). */
             var commit = false
+            /** Add device with the emergency key: the other participant is id 4, dealt by the host. */
+            var emergency = false
             var dealings: Map<Int, ByteArray>? = null
             var hubShare: ByteArray? = null
             var peerShare: ByteArray? = null
@@ -573,6 +616,8 @@ class Engine(
 
             /** The other guest. */
             val peerId get() = 6 - hostId - myId
+            /** The new device: who deals besides the host (the other guest, or the emergency key). */
+            val otherDealer get() = if (emergency) EMERGENCY_ID else peerId
 
             fun handle(m: JsonObject) {
                 when (m.type) {
@@ -602,6 +647,7 @@ class Engine(
                         if (role == Role.SETUP) listener.onStage(Stage.CREATING_VAULT)
                         else publicShares = m.bytes("public_shares")
                         if (role == Role.NEW_PHONE) {
+                            emergency = m["emergency"] == true
                             val key = hostKey!!
                             hostId = roster!!.entries.firstOrNull { it.value.contentEquals(key) }?.key
                                 ?: throw ProtocolException("roster has the wrong hub key")
@@ -616,9 +662,15 @@ class Engine(
                     "dealings" -> {
                         if (dealings != null) throw ProtocolException("dealings twice")
                         // Setup: all three deal. Add device: the host and the other device that has the vault.
-                        dealings = idMap(m.obj("dealings"), if (role == Role.SETUP) setOf(1, 2, 3) else setOf(hostId, if (role == Role.SURVIVOR) myId else peerId))
+                        dealings = idMap(m.obj("dealings"), if (role == Role.SETUP) setOf(1, 2, 3) else setOf(hostId, if (role == Role.SURVIVOR) myId else otherDealer))
                     }
                     "share" -> {
+                        // With the emergency key the host also sends the emergency key's share (from 4).
+                        if (emergency && m.int("from") == EMERGENCY_ID) {
+                            if (peerShare != null) throw ProtocolException("emergency share twice")
+                            peerShare = m.bytes("share")
+                            return
+                        }
                         if (m.int("from") != hostId) throw ProtocolException("hub share has wrong sender")
                         if (hubShare != null) throw ProtocolException("hub share twice")
                         hubShare = m.bytes("share")
@@ -697,11 +749,14 @@ class Engine(
 
             // The first message says what the Mac's code was for: an unlock, Rename vault or Add device.
             var request: JsonObject
-            do { request = next() } while (request.type !in setOf("unlock_request", "rename_request", "add_request"))
+            do { request = next() } while (request.type !in setOf("unlock_request", "rename_request", "add_request", "emergency_request"))
             val challenge = request.bytes("challenge")
             val vault = Vault.fromBytes(state.vault)
             if (!challenge.contentEquals(vault.unlockChallenge())) throw ProtocolException("challenge does not match this vault")
             if (request.type == "rename_request") return rename(at, request)
+            if (request.type == "emergency_request") {
+                return emergencyGuest(at, state, peerId, (request["host"] as? String)?.takeIf { it.isNotBlank() } ?: state.names[peerId] ?: roleName(peerId))
+            }
             if (request.type == "add_request") {
                 return survive(at, state, peerId, (request["host"] as? String)?.takeIf { it.isNotBlank() } ?: state.names[peerId] ?: roleName(peerId))
             }
@@ -848,15 +903,16 @@ class Engine(
             pump(s) { s.roster != null }
             val roster = s.roster!!
             val h = s.hostId
-            val other = s.peerId
+            val other = s.otherDealer
             if (!roster.getValue(me).contentEquals(identity.publicKey())) throw ProtocolException("roster has the wrong key for this device")
             if (roster.values.map { hex(it) }.toSet().size != 3) throw ProtocolException("roster keys are not distinct")
             val oldPublic = s.publicShares!!
             join = join.merging(s.rosterNames - me).with(h, null).with(other, null)
             listener.onJoin(join)
 
-            // 4. Peer link to the other device that has the vault.
-            peerLink(s, roster)
+            // 4. Peer link to the other device that has the vault; none with the emergency key,
+            // whose share comes from the host.
+            if (!s.emergency) peerLink(s, roster)
 
             // 5-6. Dealings (this device deals nothing), and one share from each.
             pump(s) { s.dealings != null && s.hubShare != null && s.peerShare != null }
@@ -1021,11 +1077,12 @@ class Engine(
          * to 1, 2 and 3. In the decoy vault steps 1-7 run the same, then the
          * run fails and nothing is saved anywhere.
          */
-        fun hostAddDevice(at: Located): Outcome {
+        fun hostAddDevice(at: Located, emergency: KeyShare?): Outcome {
             val state = at.slot.state ?: throw ProtocolException("no vault")
             val h = state.deviceId
             var join = JoinProgress().with(h, myName)
             listener.onJoin(join)
+            if (emergency != null) return hostAddWithKey(at, state, emergency)
             listenForGuests()
 
             // 1. The other device that still has the vault: an unlock session.
@@ -1111,6 +1168,171 @@ class Engine(
             for (g in listOf(gS, gN)) { try { g.send(mapOf("t" to "done")) } catch (_: Exception) {} }
             Thread.sleep(200) // let `done` leave before the connections close
             return Outcome.AddedDevice(lost)
+        }
+
+        // ------------------------------------------------------ emergency key
+
+        /**
+         * "Add device with the emergency key", host: the emergency share is
+         * the second participant (id 4). Only the new device scans; it takes
+         * the lower of the two ids that are not this device's.
+         */
+        private fun hostAddWithKey(at: Located, state: VaultState, emergency: KeyShare): Outcome {
+            val h = state.deviceId
+            if (emergency.deviceId().toInt() != EMERGENCY_ID) throw ProtocolException("not the emergency key")
+            val lost = (1..3).first { it != h }
+            listenForGuests()
+            listener.onAddQr(2, offer(SessionPurpose.RESHARE, null, at.slot.name))
+            val gN = acceptGuest()
+            stopHosting()
+            expect(gN, "confirmed")
+            val newKey = gN.session.peerIdentity()
+            if (newKey.contentEquals(identity.publicKey()) || state.roster.values.any { it.contentEquals(newKey) }) {
+                throw ProtocolException("Scan with the new device")
+            }
+            gN.id = lost
+            gN.send(mapOf("t" to "assigned", "device_id" to lost))
+            listener.onAddWorking()
+
+            val roster = state.roster + (lost to newKey)
+            val current = KeyShare.fromBytes(state.share)
+            val oldPublic = current.publicShares()
+            gN.send(mapOf("t" to "roster", "devices" to idJson(roster), "public_shares" to B64.encode(oldPublic), "emergency" to true))
+
+            // 5-6. Both dealers are here: this device and the emergency key.
+            val participants = byteArrayOf(h.toByte(), EMERGENCY_ID.toByte())
+            val me = ReshareSession(current, participants)
+            val em = ReshareSession(emergency, participants)
+            val dealings = mapOf(h to me.dealing(), EMERGENCY_ID to em.dealing())
+            gN.send(mapOf("t" to "dealings", "dealings" to idJson(dealings)))
+            gN.send(mapOf("t" to "share", "from" to h, "share" to B64.encode(me.shareFor(lost.toUByte()))))
+            gN.send(mapOf("t" to "share", "from" to EMERGENCY_ID, "share" to B64.encode(em.shareFor(lost.toUByte()))))
+            val mine = mapOf<UByte, ByteArray>(h.toUByte() to me.shareFor(h.toUByte()), EMERGENCY_ID.toUByte() to em.shareFor(h.toUByte()))
+
+            // 7.
+            val share = reshareFinalize(h.toUByte(), oldPublic, participants, listOf(h, EMERGENCY_ID).map { dealings.getValue(it) }, mine)
+            val key = share.vaultPublicKey()
+            if (!key.contentEquals(current.vaultPublicKey())) throw ProtocolException("vault key mismatch")
+            if (!expect(gN, "ready").bytes("vault_key").contentEquals(key)) throw ProtocolException("vault key mismatch")
+
+            if (at.isDecoy) throw ProtocolException("Could not add the device")
+
+            // 8-10. No survivor to commit.
+            val vaultMsg = mutableMapOf<String, Any?>("t" to "vault", "vault" to B64.encode(state.vault))
+            at.decoy?.state?.vault?.let { vaultMsg["decoy"] = B64.encode(it) }
+            gN.send(vaultMsg)
+            expect(gN, "saved")
+            vaults.reshared(at, share.toBytes(), roster)
+            try { gN.send(mapOf("t" to "done")) } catch (_: Exception) {}
+            Thread.sleep(200)
+            return Outcome.AddedDevice(lost)
+        }
+
+        /**
+         * "Exporting (all three devices)", host. In the decoy vault the same
+         * messages run, nothing is saved and the key is a share of nothing.
+         */
+        fun hostEmergency(at: Located, passphrase: String?): Outcome {
+            val state = at.slot.state ?: throw ProtocolException("no vault")
+            val h = state.deviceId
+            val name = at.slot.name
+            val vault = Vault.fromBytes(state.vault)
+            val challenge = vault.unlockChallenge()
+            listenForGuests()
+            val byId = sortedMapOf<Int, Guest>()
+            for (step in 1..2) {
+                listener.onEmergencyQr(step, offer(SessionPurpose.UNLOCK, state.others(), name))
+                val g = acceptGuest()
+                val id = state.idOf(g.session.peerIdentity())
+                if (id == null || id == h) throw ProtocolException("unknown device")
+                if (id in byId) throw ProtocolException("Scan with your third device")
+                g.id = id
+                g.send(mapOf("t" to "emergency_request", "challenge" to B64.encode(challenge), "host" to myName))
+                expect(g, "emergency_ready")
+                byId[id] = g
+            }
+            stopHosting()
+            listener.onEmergencyWorking()
+
+            // 2. Every device deals; this one to 1, 2, 3 and 4.
+            val current = KeyShare.fromBytes(state.share)
+            val oldPublic = current.publicShares()
+            for (g in byId.values) g.send(mapOf("t" to "emergency_deal", "public_shares" to B64.encode(oldPublic)))
+            val all = byteArrayOf(1, 2, 3)
+            val me = ReshareSession(current, all)
+            val dealings = sortedMapOf(h to me.dealing())
+            val sharesFrom = mutableMapOf(h to EXPORT_IDS.associateWith { me.shareFor(it.toUByte()) })
+            for ((id, g) in byId) {
+                val m = expect(g, "dealing")
+                dealings[id] = m.bytes("dealing")
+                sharesFrom[id] = idMap(m.obj("shares"), EXPORT_IDS.toSet() - id)
+            }
+
+            // 3. Each guest gets the dealings and its two shares.
+            for ((id, g) in byId) {
+                val forIt = (setOf(1, 2, 3) - id).associateWith { d -> sharesFrom.getValue(d).getValue(id) }
+                g.send(mapOf("t" to "dealings", "dealings" to idJson(dealings), "shares" to idJson(forIt)))
+            }
+            val key = current.vaultPublicKey()
+            for (g in byId.values) {
+                if (!expect(g, "ready").bytes("vault_key").contentEquals(key)) throw ProtocolException("vault key mismatch")
+            }
+            fun finalize(id: Int) = emergencyFinalize(id.toUByte(), oldPublic, all, dealings.values.toList(),
+                sharesFrom.mapKeys { it.key.toUByte() }.mapValues { it.value.getValue(id) })
+            // The key, before anything is saved anywhere: a QR under the
+            // passphrase, or with none ([passphrase] null) a picture.
+            val newShare: KeyShare?
+            val made: Outcome
+            if (at.isDecoy) {
+                newShare = null
+                made = if (passphrase != null) Outcome.EmergencyKeyMade(decoyEmergencyKey(current.epoch() + 1u, passphrase, name))
+                       else Outcome.EmergencyPictureMade(EmergencyPicture.decoy(current.epoch() + 1u))
+            } else {
+                newShare = finalize(h)
+                if (!newShare.vaultPublicKey().contentEquals(key)) throw ProtocolException("vault key mismatch")
+                val emergency = finalize(EMERGENCY_ID)
+                made = if (passphrase != null) Outcome.EmergencyKeyMade(sealEmergencyKey(emergency, passphrase, name))
+                       else Outcome.EmergencyPictureMade(EmergencyPicture.fromShare(emergency))
+            }
+
+            // 4-5. The guests save, then this device.
+            for (g in byId.values) g.send(mapOf("t" to "emergency_commit"))
+            for (g in byId.values) expect(g, "saved", cancellable = false)
+            if (newShare != null) vaults.reshared(at, newShare.toBytes(), state.roster)
+            for (g in byId.values) { try { g.send(mapOf("t" to "done")) } catch (_: Exception) {} }
+            Thread.sleep(200)
+            return made
+        }
+
+        /** "Exporting", on one of the two other devices, after `emergency_request` from [h]. */
+        fun emergencyGuest(at: Located, state: VaultState, h: Int, hostName: String): Outcome {
+            val me = state.deviceId
+            listener.onMakingKey(hostName)
+            send(mapOf("t" to "emergency_ready"))
+            var m: JsonObject
+            do { m = next() } while (m.type != "emergency_deal")
+            val current = KeyShare.fromBytes(state.share)
+            val pub = current.publicShares()
+            if (!m.bytes("public_shares").contentEquals(pub)) throw ProtocolException("key shares differ")
+            val all = byteArrayOf(1, 2, 3)
+            val session = ReshareSession(current, all)
+            val myDealing = session.dealing()
+            send(mapOf("t" to "dealing", "dealing" to B64.encode(myDealing),
+                "shares" to idJson((EXPORT_IDS.toSet() - me).associateWith { session.shareFor(it.toUByte()) })))
+            do { m = next() } while (m.type != "dealings")
+            val dealings = idMap(m.obj("dealings"))
+            if (!dealings.getValue(me).contentEquals(myDealing)) throw ProtocolException("hub changed this device's dealing")
+            val mine = idMap(m.obj("shares"), setOf(1, 2, 3) - me) + (me to session.shareFor(me.toUByte()))
+            val share = emergencyFinalize(me.toUByte(), pub, all, (1..3).map { dealings.getValue(it) },
+                mine.mapKeys { it.key.toUByte() })
+            if (share.deviceId().toInt() != me) throw ProtocolException("key share has the wrong id")
+            sendVaultKey(share)
+            do { m = next() } while (m.type != "emergency_commit")
+            if (!at.isDecoy) vaults.reshared(at, share.toBytes(), state.roster)
+            send(mapOf("t" to "saved"))
+            do { m = next(cancellable = false) } while (m.type != "done")
+            conn?.close()
+            return Outcome.EmergencyMade
         }
 
         // ------------------------------------------------------------ unlock: host
@@ -1251,7 +1473,7 @@ class Engine(
                     SharedMember(newEntryId(), name, "phone", key, peer, 0u, nowSeconds().toULong()).also { session.addMember(it) }
                 }
                 known != null && known.identity.contentEquals(peer) && known.key.contentEquals(key) -> {
-                    session.takeIn(savesOf(hello))
+                    session.takeIn(savesOf(hello), from = known.name)
                     known
                 }
                 else -> {
@@ -1416,7 +1638,9 @@ class Engine(
             }
             // With its decoy slot the session is the real vault's and keeps the decoy up to date;
             // without one it is the decoy vault's, which manages nothing.
-            val session = VaultSession(vault, log, unlocked, slot, vaults.blobs, at.decoy)
+            val session = VaultSession(vault, log, unlocked, slot, vaults.blobs, at.decoy, activity = vaults)
+            // The activity list: who this unlock was with; written at the first reconcile, with what the box holds.
+            session.note("unlock", peerName)
             val link = Link(ch, events, peerName, session, config.pingMs, config.deadMs, onEnd, peerId = peerId)
             return Outcome.Unlocked(session, link)
         }

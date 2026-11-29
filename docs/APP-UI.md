@@ -66,7 +66,8 @@ screen says which of the two is open.
   its row.
 - **Add / remove**: swipe a row (Mac: right-click) for **Add to decoy** /
   **Remove from decoy**; the same as a switch "Show in decoy" on the item's
-  detail. No confirmation. Files cannot be in the decoy and offer neither.
+  detail. No confirmation. Cards, IDs, Wi-Fi, notes and SSH keys can be in
+  the decoy like logins. Files cannot be in the decoy and offer neither.
 - Inside the decoy vault all of this is present and works on what the decoy
   holds (the pill shows the name as typed). Settings are the same too;
   Delete vault there removes every vault from the device.
@@ -77,14 +78,15 @@ The owner chooses logins to share and people to share them with
 (docs/APP-PROTOCOL.md, "Sharing"). Those people can Get the shared logins
 on their own device, Edit them and Add new ones; every change reaches the
 owner, who takes it in. They cannot unlock, list or delete, and they never
-see anything that is not shared. Files are never shared.
+see anything that is not shared. Files and items (cards, IDs, Wi-Fi, notes,
+SSH keys) are never shared.
 
 **In the owner's vault (unlocked):**
 
 - **Row label**: a shared item has a small "shared" pill on its row.
 - **Add / remove**: swipe a row (Mac: right-click) for **Share** / **Stop
   sharing**; the same as a switch "Shared" on the item's detail. No
-  confirmation. Files offer neither.
+  confirmation. Files and items offer neither.
 - **The `shared` filter** (the middle segment of the pill) is where
   sharing is run from. Above its list:
   - the button **Show share code**: a QR with "Scan with their phone" and
@@ -204,11 +206,32 @@ without one the screen is just the Unlock part.
 - Row: site, username. Tap/click: detail with username, password (masked,
   reveal), Copy buttons, notes, "Added <date>", **Edit**, **Delete**
   (confirm).
-- **+** offers **Login**, **File** and **Import Passwords…** (see
-  "Importing passwords" below). Login adds an entry: Site, Username,
+- **Password history**: once a login's password has been changed, its
+  detail has a folded section **Password history (N)** under the notes,
+  with the line "Earlier passwords. Only the current one is filled, shared
+  or shown in the decoy." Opened, it lists the earlier passwords newest
+  first (at most 10), each as "Replaced <date>", masked until revealed,
+  with Copy (cleared from the clipboard like the password). It changes
+  only through an edit that changes the password (`withPasswordHistory`);
+  there is nothing to edit or delete in it, and a deleted login takes its
+  history with it. Never in the quick tier (Get, Fill), a member's
+  package or the decoy vault.
+- **+** offers **Login**, **File**, **Take Photo** (phones with a camera),
+  **Choose from Photos** (see "Photos" below), **Card**, **ID**, **Wi-Fi**,
+  **Secure note**, **SSH key** and **Import Passwords…** (see "Files",
+  "Cards, IDs, Wi-Fi, notes and SSH keys" and "Importing passwords" below).
+  Login adds an entry: Site, Username,
   Password, Notes. New entries have
   `quick = true` and `createdAt = now`. Edit keeps `id` and `createdAt`.
   The form has a "Quick access" switch (default on) for `quick`.
+- **Login page** (Mac, iPhone, Android): an optional field under Site, in
+  Add (locked or unlocked) and in Edit, for the sign-in address when it is
+  not simply the site. What is kept is the address through
+  `normalizeLoginUrl` (scheme, host and path; SPEC 6.20); when that is
+  nothing, the form says "Not kept: it needs an address with a page, such
+  as https://accounts.example.com/signin." A locked Edit does not show it.
+  The detail shows **Login page** when there is one, and **Open site**,
+  which opens it, or `https://<site>/` without one, in the browser.
 - **Generate password** (Add, Edit and the locked Change password): a wand
   beside the password (Apple) or a "Generate password" button under it
   (Android) fills in `generatePassword(style)` and shows it. The default is
@@ -224,10 +247,12 @@ without one the screen is just the Unlock part.
   the like), e.g. "about 34 seconds … about 11 years" for the default, then
   "Turn off what a site does not allow; add a word to make up for it." The
   options are kept for the next form.
-- Files are in the same list (see "Files" below). When the vault holds a
-  file or a one-time code, a filter sits beside the sort menu:
-  **Passwords**, **Files**, **2FA** (anything with a one-time code), **All**
-  (default). A code saved alone is under 2FA only.
+- Files and items are in the same list (see below). When the vault holds
+  a file, a one-time code or an item, a filter sits beside the sort menu:
+  **Passwords**, **Files**, **2FA** (anything with a one-time code), then
+  **Cards**, **IDs**, **Wi-Fi**, **Notes**, **SSH keys** (each listed only
+  while the vault holds one), **All** (default). A code saved alone is
+  under 2FA only; Passwords never shows a file or an item.
 - **Link status**, always visible, small: a green dot and "Linked to
   <device name>", or a grey dot and "Not linked". Under it or on tap:
   "Synced <time>".
@@ -239,6 +264,50 @@ without one the screen is just the Unlock part.
   lock when the app goes to the background, and the Mac when its screen
   locks, it sleeps, or another account is switched to.
 - An empty vault shows "Nothing here yet" and a prominent **+**.
+- **Password health** row above the entries (see "Password health").
+
+## Password health (unlocked only)
+
+Computed from the unlocked vault each time it changes; nothing about it is
+stored or synced, and none of it exists while locked (Get and AutoFill
+never see it). The decoy vault shows the same on what it holds.
+
+- **The list**: a "Password health" row above the entries (in the
+  `<vault name>` segment of the pill), with the number of logins whose
+  password wants changing (breached, reused, weak or old; a missing code
+  alone does not count). Shown once the vault holds a login.
+- **The page**: one line, "N of M logins need a new password." (or "No
+  password needs changing."), and "Turn on the breach check in Settings."
+  while it is off. Then one section per issue, with its count, in this
+  order: **Breached**, **Reused**, **Weak**, **Old**, **No one-time code**.
+  A login can be in several. Each row: site, then username (and for
+  Breached "Seen N times in leaked password lists", for Reused "Also used on
+  N other logins"); tap it for the detail. Every row except under No
+  one-time code has **Change password on site**.
+- **What counts**: reused: the same password on another login; weak:
+  guessing it takes under a year if the site's list leaks and the site
+  stored it properly (the generator's measure: its default passes, three
+  bare words do not); old: the login unchanged for over a year; no
+  one-time code: the login has none; breached: the breach check found it.
+- **The detail** of a login: a small block under the password (and code)
+  with one line per issue, the serious ones (breached, reused, weak) in
+  red: "Seen N times in leaked password lists", "Also used on N other
+  logins", "Weak. If the site's password list leaks, guessing it takes
+  about 2 minutes, even where the site stored it properly.", "Unchanged for
+  over a year", "No one-time code". Then, on any login with a site, **Change
+  password on site**, and "After changing it on the site, Edit this login to
+  save the new password."
+- **Change password on site** opens the login's login page if it has one,
+  otherwise `https://<the login's site>/`, in the
+  browser (the default one: Safari unless changed on Mac and iPhone; the
+  default browser on Android). The phones lock when the browser comes up,
+  as whenever Vulti leaves the screen; after changing it the user unlocks
+  and edits the login as usual.
+- **Settings, Password health**: a switch **Check for breached
+  passwords**, off by default, with the one line "Sends Have I Been Pwned
+  the first 5 characters of each password's SHA-1 hash, never the password,
+  and compares the rest here." A setting of the device, the same in every
+  vault on it. See docs/SPEC.md 6.14 for what it sends.
 
 ## Files (unlocked only)
 
@@ -271,6 +340,79 @@ the same way. Nothing about files is available while locked.
 - A decrypted copy made for a preview lives only in the app's own
   temporary directory and is removed when the preview closes, when the
   vault locks and at app start.
+- **A photo's detail** (an image file: `mime` image/*, or an image
+  extension) shows the picture above its label, decrypted into memory, when
+  the blob is on this device (Apple). Android shows it with **Open**, also
+  from memory.
+
+### Photos (unlocked only)
+
+Photos are files (one file entry per photo) and follow everything above.
+
+- **Take Photo** (iPhone, Android): the camera. iPhone: the system camera
+  sheet (`UIImagePickerController`), which saves nothing to the photo
+  library. Android: a camera screen inside Vulti (CameraX, the QR
+  scanner's library) titled "Take Photo", with a **Take Photo** shutter and
+  Close; the camera permission is asked the first time (the app already
+  holds `CAMERA` for scanning). Refused: back to the list.
+- **Choose from Photos** (iPhone, Mac, Android): the system photo picker,
+  images only, up to 20 at once. It runs outside Vulti and needs no
+  photo-library permission; only the chosen photos reach the app.
+- **Mac**: also File > **Import from iPhone or iPad** > Take Photo
+  (Continuity Camera), while the vault is unlocked.
+- **One photo** opens the file form, as a picked file does: Label
+  (prefilled "Photo 2026-11-28 140312"), the name and size, Notes, Save.
+  **Several photos** are each saved at once as their own file entry
+  ("Photo … .jpg", "Photo …-2.jpg", ...), without a form; the Apple apps
+  say "N photos added". A photo that cannot be read is skipped with "1
+  photo could not be read".
+- **What is stored**: the photo re-encoded as a JPEG with no metadata (no
+  location, time, camera or comment; orientation applied), at most 4096
+  pixels on its longest side (a 12 MP photo keeps its size), quality 0.85
+  (`docs/SPEC.md` 6.10). Nothing is written unencrypted: the photo is read,
+  re-encoded and sealed in memory, and never saved to the photo library,
+  the gallery or a cache.
+
+## Cards, IDs, Wi-Fi, notes and SSH keys (unlocked only)
+
+Typed items, stored and synced like logins (docs/APP-PROTOCOL.md "Items").
+Nothing about them is available while locked: Get, Fill and the locked Add
+never show them, and they are never in the quick store.
+
+- **Add**: **+**, then the kind. A form with **Name** (a note: **Title**),
+  the kind's fields in order, and **Notes** (a note: **Text**, larger):
+  - Card: Cardholder, Number, Expiry (MM/YY), CVV, PIN (optional).
+  - ID: Kind (Passport, driver's licence...), Name, Number, Issuer or
+    country, Issued, Expires.
+  - Wi-Fi: Network name, Password, Security (WPA, WEP, None; a menu,
+    default WPA).
+  - Secure note: no fields.
+  - SSH key: Private key, Public key (both several lines, monospaced),
+    Passphrase.
+  Secret fields (card number, CVV, PIN, Wi-Fi password, private key,
+  passphrase) are masked while typing, with a reveal button; the number
+  pad for card number, CVV and PIN. Save once anything is filled in. After
+  Save the list shows the item and opens its detail.
+- **Row**: the kind's icon (card, ID, Wi-Fi, note, key / terminal), the
+  title (without one: the first field that is not secret, e.g. the network
+  name; then the kind's name) and under it the kind: "Card", "Wi-Fi". The
+  "decoy" pill as for a login. Search matches the title, the kind and the
+  fields that are not secret, and the notes; never a secret. Sort by Name
+  uses the title.
+- **Detail**: title and kind; each filled-in field with **Copy**, secrets
+  masked with a reveal button (a key shows in full, monospaced, once
+  revealed); notes ("Text" for a note); **Show in decoy**; "Added <date>";
+  **Edit**; **Delete** (confirm: "Deletes it from all three devices"). No
+  "Shared" switch.
+  - Wi-Fi: **Show QR**: the network's join code (`WIFI:T:WPA;S:...;P:...;;`)
+    large, with the network name and "Scan with the camera to join".
+  - SSH key: **Copy** on the public key copies it as plain text; the
+    private key and passphrase copy as secrets.
+  - A field this version does not know (written by a newer app) is shown
+    masked under "Other fields" and kept on Edit. An item of a kind this
+    version does not know shows its title and notes, with no Edit.
+- **Edit**: the same form, filled in. **Delete** removes it everywhere.
+- Copied secrets leave the clipboard after 60 s where the platform allows.
 
 ## Importing passwords (unlocked only; Apple apps so far)
 
@@ -288,6 +430,10 @@ the same way. Nothing about files is available while locked.
   quick-store rebuild) and sync like any other edit.
 - After Import, the sheet offers **Move CSV to Trash** (iPhone: **Delete
   CSV**) and says the file holds every password in plain text.
+- The CSV that Settings, **Export passwords as CSV…** writes is in this
+  layout and imports back unchanged (commas, quotes and line breaks
+  included). Moving a whole vault, files included, is the encrypted backup
+  instead ("Settings").
 - **From another app** (iOS / macOS 26+): Passwords > **Export to app**
   (or any app using Apple's credential exchange) lists Vulti once its
   AutoFill extension is turned on in AutoFill & Passwords. The system opens
@@ -303,8 +449,23 @@ the same way. Nothing about files is available while locked.
 ## Settings (from the list; a gear)
 
 - Auto-lock: 1 / 5 (default) / 15 minutes.
+- Password health: **Check for breached passwords** (see "Password health").
 - This vault: its name, "Device N of 3", key storage ("Secure Enclave" /
   "StrongBox" / "Software").
+- **Activity** (every device, under This vault): a row "Activity" with the
+  line "Unlocks, Gets and changes, on each device", opening a page titled
+  "Activity". It lists what happened with the vault, newest first. Each row
+  is one line of what happened, for example "Unlocked with Pixel A",
+  "Get for bank.com", "Get found nothing", "Get refused (too many tries)",
+  "Locked Add for shop.example", "AutoFill for bank.com", "Device added",
+  "Shared with Sam", "Sam's saves taken in (2)", "Decoy now shows 3 logins",
+  or "In the decoy vault: Unlocked with Pixel A". Under it is the device it
+  happened on and when ("Pixel B · 28 Nov 2026, 14:05"). With nothing yet:
+  "Nothing yet". Footer: "The last 100 events. Something you did not do here
+  may mean someone else has one of your devices." The list is read only and
+  is gone at lock. In the decoy vault the page looks the same and holds what
+  the decoy may show (`docs/SPEC.md` 6.19): no site it does not hold, no
+  locked Add, nothing about the real vault's settings.
 - **Rename vault** (Mac only): a "New name" field, the warning "Do not
   forget this name. It is the only way into the vault and cannot be shown or
   recovered.", and the button "Rename". Then biometrics / device passcode,
@@ -329,10 +490,97 @@ the same way. Nothing about files is available while locked.
   Mac) to <name>?", shows "Adding this phone (Mac)", then "Phone (Mac) added
   / Unlock with one of your devices to bring your passwords over". In the
   decoy vault the same screens end with "Could not add the device".
+- **Backup and export** (every device; `docs/SPEC.md` 6.17), on the vault
+  that is open (the decoy vault: on what it holds, with the same screens).
+  Footer: "A backup is encrypted. It opens only in this vault, unlocked with
+  two of your devices. Restoring adds what is missing and never undoes a
+  newer change."
+  - **Include files** (a switch, on; only while the vault holds a file on
+    this device), "N files, 12.3 MB".
+  - **Save encrypted backup…**: the save panel (Mac), the Files save dialog
+    (iPhone) or the system "save as" (Android), named "Vulti backup
+    <yyyy-mm-dd>.vultibackup". Then "Backup saved as <file>." and, if some
+    files are not on this device, "N files are not on this device yet and
+    not in the backup."
+  - **Restore from backup…**: the file picker, then one line: "Backup of
+    <date>: N items added." (or "nothing was missing."), "N files
+    restored.", "This backup has no files." Refused: "This backup is from
+    another vault, or it was changed." / "This file is not a Vulti backup."
+    / "The backup's files are damaged or cut short. Its logins were
+    restored."
+  - **Export passwords as CSV…**: first "Export every password in plain
+    text?" / "The CSV is not encrypted: anyone who gets the file can read
+    every password in it. Delete it as soon as the other app has imported
+    it." with **Export CSV** (red) and Cancel; then the save dialog
+    ("Vulti passwords <yyyy-mm-dd>.csv": Title, URL, Username, Password,
+    Notes, OTPAuth; logins only, no notes alone, no files); then "CSV
+    saved" / "It holds every password in plain text. Delete it as soon as
+    the other app has imported it." with **Move CSV to Trash** (Mac),
+    **Delete CSV** (iPhone, Android) or Keep, as after a CSV import.
+- **Export emergency key** (every device), with the line "For when two of your devices are lost. Needs all three
+  devices, on this Wi-Fi." A form with a two-way choice, **Picture**
+  (first, chosen) and **QR code**. Picture: the warning "Anyone who has
+  this picture and one of your devices can open the vault. Keep it off
+  your devices." and **Export**, always enabled. QR code: **Passphrase**
+  and **Repeat passphrase** (typed like a vault name: dots, with an eye),
+  the warning "You need this passphrase to use the key. It cannot be shown
+  or recovered. Do not use the vault's name.", and the button **Export**
+  (enabled at 8 characters, both fields the same; the vault's name is
+  refused with "Use something other than the vault's name"). Then
+  biometrics / device passcode, the QR with "Scan with your other device",
+  then "Now scan with your third device", then "Making the emergency key",
+  then the **emergency key screen**: the key's QR, "Emergency key", the
+  line "Keep it away from your devices: print it, or keep the picture
+  somewhere safe. The key, its passphrase and any one of your devices open
+  the vault.", the hint "Exporting again or adding a device replaces this
+  key.", **Save image** (Apple: the share sheet, with Save Image and Print;
+  Android: the share sheet), **Save to Files** (the system "save as"
+  dialog with a PNG, Emergency key.png on Apple and emergency-key.png on
+  Android, to a folder the user picks) and **Done**. For a picture, the **emergency
+  key picture screen** instead: "Emergency key", the line "This picture is
+  the key. With any one of your devices it opens the vault, with no
+  passphrase.", the picture, the same warning as on the form, the hint
+  "Exporting again or adding a device replaces this key.", **Another**
+  (the same key drawn again in another style and colours), **Save image**
+  (the share sheet with a PNG named Picture.png: Save Image, Save to
+  Files), **Save to Files** (the "save as" dialog with the same PNG) and
+  **Done**. The device locks as the export
+  starts (its key share is about to change; Apple before biometrics,
+  Android right after them); Done returns to the locked home. Each
+  other device, after its scan and approval: "Making an emergency key" with
+  a spinner, then a tick "Emergency key made". Cancelling before the commit
+  changes nothing anywhere. Nothing in Settings says whether a key exists,
+  and the decoy vault shows the same item and the same screens, ending with
+  a key of the same look (a QR, or a picture in a random style).
 - **Delete vault** (red, confirm by typing DELETE): removes this
   vault from this device only (its slot; and, if it is the main vault, the
   quick store), together with its decoy vault, and returns to the locked home. The device's identity key
   and quick key stay: other vaults use them. Line under it: "Your other two devices keep the vault."
+
+## Opening with the emergency key
+
+When two devices are lost. On the locked home of the one that is left,
+**Scan** the emergency key's QR (a printout, or the picture shown on another
+screen), or **Choose image** beside Scan for the picture (Apple: a menu,
+Photos or Files; Android: the system photo picker). A picture that holds
+no key: a cross, "This picture doesn't open a vault". Then one screen,
+"Emergency key": **Passphrase** (QR only), **Vault name** (both typed like
+a vault name), the button **Open**, Cancel. Then
+biometrics / device passcode ("Open <vault>?"), then the vault list,
+unlocked, with no link and one line at the top: "Opened with your
+emergency key" and the button **Add device**.
+
+- Wrong passphrase: a cross, "Wrong passphrase" (asked before biometrics).
+- A key that was replaced, or another vault's: a cross, "This key no longer
+  opens the vault". As always, a name that is not the vault's opens the
+  decoy vault, here too.
+- **Add device** (the line's button, or Settings) skips "Scan with your
+  other device": the QR with "Scan with the new device" at once, then
+  "Adding the new device" and the tick "Device added / Add your third
+  device the same way, then export a new emergency key", and this device
+  locks. The new device sees exactly what it sees in Add device. The key is
+  used up by this: the vault now has two devices, and Add device (with the
+  two) brings in the third.
 
 ## One-time-code setup links (otpauth://)
 
@@ -397,4 +645,25 @@ answers "No vault".
   "None found".
 - **Save** = the Add flow prefilled with site, username and password. If
   the device is unlocked it is saved as a normal (authenticated) entry;
-  if locked, as a locked save.
+  if locked, as a locked save. Where the full address of the page is given
+  (the browser extension's captured login on the Mac, iOS AutoFill Save for
+  a URL), the form's Login page field is prefilled with it.
+
+## Share sheet (iPhone and Android)
+
+Sharing a web address to Vulti (Safari's share button, a browser's Share)
+shows the page's site and two choices. Not on the Mac.
+
+- **Get**: the user check, then the login saved for that site, with
+  **Copy** for the username, the password and the current one-time code.
+  Nothing is filled. A copy leaves the clipboard after a minute and stays
+  on the device. No login: "None found" (the iPhone lists logins saved for
+  similar sites, as AutoFill does, with the same warning). Too many tries:
+  the Get limit's line.
+- **New login**: the Add form with Site and Login page filled in from the
+  shared address; the user types or generates the password. iPhone: saved
+  from the share sheet as a locked save, then shown once with Copy
+  ("Saved. Joins the vault at next unlock."). Android: the app opens on
+  its Add form, as for a browser's Save.
+- Without a vault on the phone: "No vault on this phone". Shared text with
+  no web address: "Vulti works with a web page's address."

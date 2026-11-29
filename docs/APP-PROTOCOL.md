@@ -21,6 +21,26 @@ Added to v3 (compatible): sharing chosen logins with other people. See
 Added to v3 (compatible): automatic sync on the local network, with no QR.
 See "Automatic sync". It adds the session purpose `sync`.
 
+Added to v3 (compatible: no new message; an older app reads the records
+and ignores the new field): **password history**. Every unlocked edit of a
+login is `withPasswordHistory(previous: <the version shown>, edited:
+<the edit>, now)` before `sealEntry`, on every platform, so the entry
+carries its earlier passwords (`passwordHistory`, newest first, at most
+10) and they sync with it (docs/SPEC.md 6.15). Never write
+`passwordHistory` any other way. A delete marker carries none. And
+**photos**: file entries made from the camera or the photo library, see
+"Files".
+
+Added to v3 (compatible: no new messages): typed items (payment cards, IDs,
+Wi-Fi networks, secure notes, SSH keys), carried as an optional `item` field
+of the entry. See "Items".
+
+Added to v3: the emergency key, a fourth key share kept offline. See "The
+emergency key". Its messages run inside `unlock` and `reshare` sessions; a
+device that does not know them cannot take part in an export, and a new
+device that does not know `"emergency"` in `roster` cannot be added from
+an emergency key.
+
 **The Mac** in this document is the role, not the brand: a Windows or Linux
 computer running the desktop app (`desktop/`, docs/SPEC.md 8.6) takes it on
 the wire exactly as the Mac does: device id `1`, setup host, always the host
@@ -52,8 +72,8 @@ name. Nothing on the device lists the vaults or their names.
   nothing is offered or remembered, when creating a vault or unlocking.
 - **Main vault.** At most one vault per device is the main vault: the one
   Get, Add, Fill and Save use while locked. For it the device also keeps,
-  outside the slots: `Vault.toBytes()` (public), the quick store, and an
-  inbox of locked saves. Each inbox item is the first 8 bytes of
+  outside the slots: `Vault.toBytes()` (public), the quick store, an
+  inbox of locked saves, and the activity box ("Activity"). Each inbox item is the first 8 bytes of
   SHA-256(`Vault.toBytes()`) followed by `Vault.sealEntry(...)`. When a vault
   is unlocked, inbox items with its prefix are added to its log (before the
   first reconcile) and removed. The quick store is rebuilt only from the main
@@ -100,7 +120,10 @@ answer once a device has a vault.
   3. `openDecoy(...).mirror(decoyVault, decoyLog, wanted, now)` with
      `wanted` = the real entries whose ids are in `contents.decoy.ids`. If it
      returns true, save the decoy slot.
-  Files are never in the decoy (`mirror` skips them). A device that is not
+  4. Its activity, and the activity box's decoy key (see "Activity").
+  Files are never in the decoy (`mirror` skips them); items are, like
+  logins. No password history: every decoy copy has an empty
+  `passwordHistory`. A device that is not
   part of an unlock catches up at its next real unlock; two devices that
   open the decoy together sync it over the link like any vault.
 - **The decoy vault looks like any vault.** No screen may differ between
@@ -118,6 +141,67 @@ answer once a device has a vault.
   real slot cannot be found, so Delete vault there removes every slot (and
   writes new fillers), the main vault's files and the blob store: the device
   is left with no vault either way.
+
+## Activity
+
+What happened with the vault, on each device, for Settings, Activity
+(`docs/APP-UI.md`). The core does the sealing, padding and merging
+(`docs/SPEC.md` 6.19); the apps record events and call it at fixed points.
+
+- **The box.** Beside the main vault's files the device keeps one more file,
+  `activity.bin`: `ActivityBox.toBytes()`, always `activityBoxSize()` bytes.
+  Write a new `ActivityBox()` when a vault becomes the main vault, so the
+  file is there from the start. Remove it with the main vault's other files
+  (no main vault, Delete vault, wipe). Level it with the slots and the quick
+  store at every unlock (`level`).
+- **Recording while locked** (no key, no approval):
+  `box.record(mainVault, kind, site, name, found, now)`, then save the box.
+  The kinds and when to record them:
+  - After a lookup that ran: `get` (Get on the home screen) or `fill`
+    (AutoFill, a browser's Get), with the site looked up and `found` = what
+    it returned. A lookup that found nothing is recorded as `get_none`, with
+    no site.
+  - A lookup refused by the rate limit: `get_refused`, at most once per 10
+    minutes. The rate limit's saved state remembers when one was last
+    recorded.
+  - A locked Add or Edit: `add` or `edit`, with its site.
+  - Add device, on the devices that hold the vault, once the new share is
+    saved: `device_added`.
+  Recording must never fail or delay what it records, and records nothing
+  for a member (its main vault is a published vault, whose owner never reads
+  this device's box).
+- **While unlocked**, events go into the vault's own activity record:
+  `unlocked.addActivity(vault, log, deviceId, events, now)`, then reconcile
+  and save as after any change. It returns false when nothing new was added.
+  Events are made with `activityEvent(kind, site, name, count, at)`:
+  - `unlock` with the other device's name, at every unlock (real or decoy).
+  - `decoy` with the number of logins the decoy shows, after Show in decoy
+    changed.
+  - `shared` and `unshared` with the member's name.
+  - `saves_taken` with the member's name and how many saves were taken in.
+  Write them at the first reconcile, not before: the vault's activity is in
+  the log the peer sends first.
+- **Reading the box.** At every reconcile, if the box's bytes differ from
+  what this session last read, open it with
+  `unlocked.openActivityBox(box, deviceId)` and add what it returns, as
+  above. Do this off the link's thread: it is one key operation per cell.
+  The real and the decoy vault both do this, and neither changes the box.
+- **Keeping the decoy up to date**, a fourth step after `mirror` (in the
+  real vault only), whenever the decoy's vault, the vault's activity ids or
+  the logins it shows have changed since this session last ran it:
+  1. `unlocked.keepDecoyActivity(vault, log, decoyVault, decoyLog, deviceId,
+     wanted, now)`, with `wanted` as for `mirror`. If `decoyChanged`, save
+     the decoy slot. If `realChanged`, reconcile and save the real vault:
+     what happened inside the decoy has come in.
+  2. If the vault is the main vault: `unlocked.setActivityDecoy(box,
+     decoyVault, wanted)`; save the box only if it returns true. Do this off
+     the link's thread too: when the decoy changed it seals every cell again.
+     A device that keeps no box (the desktop app) skips it and records nothing.
+- **Showing it.** `VaultContents.activity` is the list, newest first, at
+  most `activityMaxShown()`. `activityLine(event)` is the row's text; the
+  device is `event.device`, shown by its name from the devices list. Events
+  never appear among `entries`, and `mirror` leaves the activity records
+  alone.
 
 ## Renaming the vault
 
@@ -235,6 +319,159 @@ Rules:
   setup ties an id to a kind of device.
 - The lost device keeps its quick store and device key; they cannot be
   revoked from here (SPEC 10.3).
+- Add device reshares to ids 1, 2 and 3 only, so it also revokes the
+  emergency key (below). Export a new one afterwards.
+
+## The emergency key
+
+A fourth key share, id `4`, kept offline either as a QR code under a
+passphrase the user picks, or as a picture with no passphrase (SPEC 6.18,
+"The picture"). With it, any one of the three devices opens the vault and
+can then add new devices; on its own it opens nothing.
+
+### Exporting (all three devices)
+
+The host (any device, unlocked, id `h`; Settings, Export emergency key)
+asks which form: **Picture** (no passphrase) or **QR code**, for which it
+asks for the passphrase twice. `sealEmergencyKey` refuses one shorter than
+`minPassphraseLength()` (8) or equal to the vault's name (after
+`normalizeVaultName`); the app checks the same before it starts. Then the
+other two devices scan, one after the other, as for a rename. Each
+connection is an ordinary `unlock` session (QR with the vault name; the
+guest asks for its approval once after the scan and finds its vault for
+that name; peers pinned).
+
+Per guest, after the session opens:
+
+1. H→G `{"t":"emergency_request","challenge":"<b64 Vault.unlockChallenge()>","host":"<host device name>"}`
+   where `unlock_request` would come (a guest accepts it there, like
+   `rename_request` and `add_request`). The guest MUST check the challenge
+   as for an unlock, shows "Making an emergency key" and answers
+   G→H `{"t":"emergency_ready"}`. The host takes the guest's id from its
+   pinned identity; the second guest must be a different device from the
+   first.
+
+When both guests are ready (ids `a` and `b`; all three deal, participants
+`[1,2,3]`):
+
+2. H→both `{"t":"emergency_deal","public_shares":"<b64 host's KeyShare.publicShares()>"}`.
+   Each guest checks that it equals its own `publicShares()`, creates
+   `ReshareSession(share, [1,2,3])` and answers
+   G→H `{"t":"dealing","dealing":"<b64>","shares":{"<id>":"<b64 shareFor(id)>",...}}`
+   with the shares for the other two devices and for `4` (not its own).
+3. The host makes its own `ReshareSession(share, [1,2,3])`. H→each guest
+   `{"t":"dealings","dealings":{"1":"<b64>","2":"...","3":"..."},"shares":{"<from>":"<b64>",...}}`,
+   `shares` being the two shares for that guest from the other two
+   dealers. Each guest calls `emergencyFinalize(me, public_shares,
+   [1,2,3], dealings in id order, shares with its own shareFor(me))` and
+   answers G→H `{"t":"ready","vault_key":"<b64 vaultPublicKey()>"}`. The
+   host checks both against its vault key, and computes its own new share
+   and the emergency share with `emergencyFinalize(h, ...)` and
+   `emergencyFinalize(4, ...)`.
+4. H→both `{"t":"emergency_commit"}`. Each guest saves its new share in its
+   vault's slot and its decoy vault's slot (as `add_commit` does, roster
+   unchanged) and answers `{"t":"saved"}`.
+5. The host saves its new share the same way, then H→both
+   `{"t":"done"}`. Connections close. The host locks (its share changed)
+   and shows `sealEmergencyKey(emergency share, passphrase, vault name)` as
+   a QR, or for a picture `EmergencyPicture.fromShare(emergency share)`
+   drawn with `render(emergencyPictureSize())` (2048). Each guest shows
+   "Emergency key made"; the guests cannot tell which form was asked for.
+
+The host holds the emergency share and its own new share, and sees the
+guests' new shares on the way through: it holds two shares of the new set
+in any case, since it shows the key.
+
+Rules:
+
+- Nothing is written before `emergency_commit`. Cancel, an `error` or a
+  lost connection before it leaves every device as it was; the old
+  emergency key, if any, still works.
+- The host saves only after both `saved`. A guest that saved but whose
+  `saved` never arrived holds a share the others do not: it cannot unlock
+  with them, and is replaced with Add device.
+- Every export moves the shares to the next epoch with a new polynomial,
+  so the previous emergency key stops working with every device. So does
+  Add device. Nothing else changes: `P`, the entry key, the roster and
+  every record stay.
+- **In the decoy vault** the same screens and messages run (the guests are
+  in their decoy too, having found it for the QR's name). Guests do not
+  save but still answer `saved`; the host saves nothing, computes no
+  emergency share, and shows `decoyEmergencyKey(epoch + 1, passphrase,
+  name)`: the same kind of text under the same passphrase, holding a share
+  of nothing; or for a picture `EmergencyPicture.decoy(epoch + 1)`, a
+  picture in a random style of a random share. The real vault's emergency
+  key, if there is one, is untouched.
+- Nothing on any screen says whether a vault has an emergency key.
+
+### The picture
+
+- `EmergencyPicture.render(size)` returns opaque RGBA, `size` x `size`,
+  drawn anew each call: a new style, palette and decoration of the same key
+  (**Another**). The app turns it into a PNG with the platform's encoder
+  and keeps only the image and colour chunks (`IHDR`, `PLTE`, `IDAT`,
+  `IEND`, `sRGB`, `iCCP`, `gAMA`, `cHRM`): ImageIO on Apple adds an
+  `eXIf` chunk on its own, which is dropped. No text, time, location or
+  software tag; the file name offered is a plain `Picture.png` /
+  `picture.png`.
+- Save image hands the PNG to the share sheet (Save Image, Save to Files,
+  Print, ...). Apple shares it from memory; Android writes it to the app's
+  cache for the share sheet and deletes it when the screen goes, as for
+  the QR.
+- Reading: the app decodes any image file (PNG, JPEG, HEIC, a screenshot)
+  with the platform's decoder, upright, to sRGB, drawn over white, at most
+  4096 pixels on the long side, and passes the RGBA to
+  `EmergencyKey.fromPicture(rgba, width, height)`. In memory; no copy of
+  the picked file is kept.
+
+### Recovering (one device and the key)
+
+On the locked home, **Scan** reads the key: text for which
+`isEmergencyKey` is true. **Choose image** (Apple: Photos or Files;
+Android: the system photo picker) reads a picture:
+`EmergencyKey.fromPicture`, before anything else; an image that holds no
+key, or is not an image, is "This picture doesn't open a vault" and
+nothing more happens. For a QR the device asks for the passphrase and the
+vault name on one screen, for a picture only the vault name, then:
+
+1. `EmergencyKey.open(text, passphrase)`; a failure is "Wrong passphrase"
+   (before any approval: no device key is used). A picture was already
+   read; there is no passphrase.
+2. One approval; find the vault for the name (the real vault, or the decoy
+   for any other name, see "The decoy vault"). A device with neither says
+   "No vault on this device".
+3. `key.shareFor(stored.share)`; `StaleShare` is "This key no longer opens
+   the vault" (it was replaced, or is another vault's). The same answer for
+   any name.
+4. Unlock with the two shares on this device alone:
+   `Vault.unlock(publicShares, [share.partialUnlock(challenge),
+   emergency.partialUnlock(challenge)])`. The device is unlocked with no
+   link, keeps the emergency share in memory until it locks, and runs as
+   after any unlock (inbox, reconcile, quick store, decoy upkeep). Its
+   list says "Opened with your emergency key" with **Add device**.
+
+### Add device with the emergency key
+
+Unlocked this way, Add device needs no other device: the emergency key is
+the second participant (`s = 4`), in the host's memory. Step 1 of "Adding
+a device" is skipped: the host shows the reshare QR at once. The new
+device takes `l`, the lower of the two ids that are not `h`. Then, from
+step 2:
+
+- The `roster` message carries `"emergency":true`; `devices` is the old
+  roster with `l` now the new device's key (the third id keeps its lost
+  device's key until it is replaced in turn).
+- No peer link (step 4 is skipped).
+- Step 5: H→N `{"t":"dealings","dealings":{"<h>":...,"4":...}}`, from
+  `ReshareSession(share, [h, 4])` and `ReshareSession(emergency, [h, 4])`.
+- Step 6: H→N `{"t":"share","from":h,...}` and `{"t":"share","from":4,...}`.
+- Step 7: N calls `reshareFinalize(l, public_shares, [h, 4], dealings,
+  shares)`. Steps 8 to 10 are as usual (there is no survivor to commit).
+
+The new set is ids 1, 2 and 3, so the emergency key is spent and the
+third id's old share is dead. Add the third device with the normal Add
+device (the host and the new device), then export a new emergency key. In
+the decoy vault the run ends with "Could not add the device", as always.
 
 ## Files
 
@@ -255,6 +492,14 @@ like any other and syncs with it. The blob is not in the log.
   before reading it into memory where the platform gives its size.
 - **Editing** changes `file.label` and `notes` only. The blob, name, size
   and key never change.
+- **Photos** are files. Before `sealFile`, every photo (camera, photo
+  library, Continuity Camera) is re-encoded as a JPEG without metadata:
+  turned upright, at most 4096 px on its longest side, quality 0.85, then
+  every APP1 to APP15 segment (EXIF, GPS, XMP, IPTC, MPF) and comment
+  removed, keeping APP0 and an ICC profile (SPEC.md 6.10). Saved as
+  `name` "Photo <yyyy-MM-dd HHmmss>.jpg" (later ones of one pick
+  "…-2.jpg", "…-3.jpg"), `mime` "image/jpeg". Photos are read and
+  re-encoded in memory; nothing is written outside the blob store.
 - **Deleting** saves the entry again with `deleted = true` and `file` left
   in place.
 - **After every reconcile** (`VaultContents`): delete from the blob store
@@ -265,6 +510,92 @@ like any other and syncs with it. The blob is not in the log.
   exactly the one the entry names.
 - **Delete vault** also deletes the blobs in that vault's last `blobs`
   list.
+
+## Items
+
+A payment card, an ID, a Wi-Fi network, a secure note or an SSH key is an
+entry with `item` set to an `Item(kind, title, fields)`. Nothing else about
+the entry changes: it is sealed, synced, reconciled, edited and deleted like
+a login, and needs no new message.
+
+- **Kinds and fields** come from `itemKinds()`: every platform builds its
+  forms, details, filter and secrets from it, so they agree. `kind` is one
+  of:
+
+  | kind | name | fields (key: label; **secret**) |
+  |---|---|---|
+  | `card` | Card | `cardholder`, **`number`**, `expiry` (MM/YY), **`cvv`**, **`pin`** |
+  | `identity` | ID | `document` (Passport, driver's licence...), `name`, `number`, `issuer` (issuer or country), `issued`, `expires` (YYYY-MM-DD) |
+  | `wifi` | Wi-Fi | `ssid` (network name), **`password`**, `security` (one of `WPA`, `WEP`, `None`) |
+  | `note` | Secure note | none: the text is the entry's `notes` |
+  | `ssh` | SSH key | **`private_key`** (several lines), `public_key` (several lines), **`passphrase`** |
+
+  `title` is what the user calls it and may be empty; a row shows
+  `itemTitle(item)` (the title, else the first non-secret field with a
+  value, else the kind's name). Every kind also has the entry's `notes`.
+- **Writing one** (unlocked only): `host`, `username` and `password` empty,
+  `quick = false`, no `file`, no `totp`; `createdAt = updatedAt = now`. Leave
+  out empty fields.
+- **Editing** replaces the kind's own fields, the title and the notes. Keep
+  every field whose key the kind does not list, and keep an item of a kind
+  this version does not know unchanged (such an item can be shown by title
+  and notes, and deleted, but not edited).
+- **Deleting**: the usual deletion marker, with `item = null`.
+- **Secrets** (the fields marked secret) are masked until revealed, copied
+  as secrets (cleared from the clipboard after 60 s where the platform
+  allows) and never searched. Search uses `itemSearchText(item)`: the
+  title, the kind's name and the non-secret fields.
+- **Wi-Fi**: `wifiQr(item)` gives the join code
+  `WIFI:T:<WPA|WEP|nopass>;S:<ssid>;P:<password>;;` with `\ ; , : "`
+  escaped (no `P:` for an open network).
+- **Not while locked.** Items never go into the quick store
+  (`QuickStore.rebuild` skips them), are never offered by Get, Fill or a
+  locked Add, and a locked device's proposal that carries an `item` is
+  dropped at reconcile.
+- **Not shared.** `sharedLogins` never returns an item, whatever `all` and
+  `ids` say; the owner's apps offer no Share control for one.
+- **The decoy.** An item can be in the decoy like a login: its id goes into
+  `DecoyState.ids` and `mirror` copies it, item included.
+- **Older apps** read an item entry as a login with no site, username or
+  password, and keep syncing it. An older app that edits one writes it back
+  without `item` (its fields are lost); update every device before using
+  items.
+
+## Backup and export
+
+Unlocked only, on the vault that is open (`docs/SPEC.md` 6.17). The decoy
+vault backs up and exports what it holds, through the same calls, and its
+files look the same as a real vault's.
+
+- **Backup file** (`.vultibackup`): `"VULTIBAK"` | version (u32 BE, 1) |
+  header length (u32 BE) | sealed header | the blobs, one after another, in
+  the header's order. `backupPreambleLength()` is 16;
+  `backupHeaderLength(preamble)` checks the magic and version and returns
+  the header length.
+- **Writing**: `unlocked.backupHeader(vault, log, blobs, withFiles, now)`
+  with `blobs` the `BackupBlob(id, size)` of each blob in `VaultContents.blobs`
+  that the blob store holds (none when files are left out); write its result,
+  then each blob's bytes in that order. A blob that is missing is left out
+  and counted. Write straight to the place the user picked (save panel,
+  share sheet, Android "save as"); never to a temporary file.
+- **Restoring**: read the preamble and header; `unlocked.openBackup(vault,
+  head)` returns `OpenedBackup(createdAt, withFiles, blobs, log)` or fails
+  ("another vault, or it was changed" / "not a Vulti backup" / "newer
+  version"). Then, as for a sync from another device:
+  `log.apply(vault, opened.log.deltaFor(log.summary()))`, reconcile, and
+  save. Newest-authenticated-wins and deletion markers mean a backup never
+  undoes a newer edit or brings back a deleted entry. Then read the blobs in
+  order; keep one only if `fileBlobId(bytes)` equals its id and the
+  reconciled `blobs` list names it and the store lacks it. A cut-short file
+  keeps what was restored and says the files are damaged.
+- A backup made before devices were replaced opens after the reshare (the
+  entry key stays). A backup of another vault, the decoy's in the real
+  vault or the real one's in the decoy is refused: there is no way to
+  restore into a different vault.
+- **CSV export**: `loginsCsv(entries)` over the reconciled entries: header
+  `Title,URL,Username,Password,Notes,OTPAuth`, CRLF, logins only (not
+  deleted, not a file). Saved only after a plain-text warning, then the
+  app offers to delete the file, as after a CSV import.
 
 ## Sharing
 
@@ -287,7 +618,8 @@ has `shared == null`; treat that as `all = false`, no ids, no members, and
 create it (`createdAt = now`) on the first change.
 
 - **What is shared** is always `sharedLogins(state, contents.entries)`: no
-  files, and nothing without a password or a one-time code.
+  files, no items (cards, IDs, ...), and nothing without a password or a
+  one-time code.
 - **Marking** an entry adds its id to `ids`; unmarking removes it. `ids`
   may name entries that do not exist; never prune it.
 - A **member** is `SharedMember(id, name, kind, key, identity, uid,
@@ -313,7 +645,9 @@ create it (`createdAt = now`) on the first change.
 What a member receives is `sealSharePackage(member.key, SharePackage(vault:
 Vault.toBytes(), roster: <the vault's three identity keys>, from: <owner's
 device or account name>, member: member.id, seq: <now, Unix seconds; above the `seq` its `share_hello` gave (at most an hour ahead), so a package made in the same second still counts>,
-logins: sharedLogins(...)))`. Only the member's device opens it:
+logins: sharedLogins(...)))`. A login's password history is never in it
+(`sharedLogins` clears it; the package carries the current password only).
+Only the member's device opens it:
 `openSharePackage(deviceKey, ownPublicKey, sealed)`, one device-key
 operation, so under a user approval.
 

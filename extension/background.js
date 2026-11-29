@@ -27,6 +27,16 @@ function hostOf(url) {
   return null;
 }
 
+// The page a login was submitted on, without its query or fragment: sent
+// with a save as the login page. The app normalises it again.
+function pageOf(url) {
+  try {
+    const u = new URL(url);
+    return u.origin + u.pathname;
+  } catch {}
+  return "";
+}
+
 function native(message) {
   return new Promise((resolve) => {
     chrome.runtime.sendNativeMessage(NATIVE_HOST, message, (reply) => {
@@ -124,10 +134,14 @@ async function fill(tab, host, credential) {
   return { ok: true, filledUser: false, filledPassword: false, ...result?.result };
 }
 
-async function save(tab, username, password) {
+// `page`: where a captured login was submitted. A login typed into the
+// popup has none: the open tab need not be the sign-in page.
+async function save(tab, username, password, page) {
   const host = tab && hostOf(tab.url);
   if (!host) return { ok: false, error: "Vulti only works on https pages" };
-  const reply = await native({ type: "save", host, username, password });
+  const message = { type: "save", host, username, password };
+  if (page) message.url = page;
+  const reply = await native(message);
   if (reply.ok) await clearPending(tab.id);
   return reply;
 }
@@ -141,6 +155,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       await chrome.storage.session.set({
         [pendingKey(sender.tab.id)]: {
           host,
+          page: pageOf(sender.url),
           username: String(msg.username || ""),
           password: msg.password,
           at: Date.now(),
@@ -188,7 +203,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const host = tab && hostOf(tab.url);
       const pending = host && (await getPending(tab.id, host));
       if (!pending) return { ok: false, error: "Nothing to save" };
-      return save(tab, pending.username, pending.password);
+      return save(tab, pending.username, pending.password, pending.page);
     }
     if (msg.type === "dismiss-pending") {
       if (tab) await clearPending(tab.id);

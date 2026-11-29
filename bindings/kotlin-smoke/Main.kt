@@ -109,6 +109,26 @@ fun main() {
     check(unlock(fresh[0], fresh[2]).openEntry(sealed) == entry, "new device unlocks the old entry")
     check(throws<VultiException.StaleShare> { unlock(fresh[0], shares[2]) }, "lost device's share is rejected as stale")
 
+    // --- emergency key: all three deal to 1, 2, 3 and 4; the QR plus any one device opens ---
+    val all = byteArrayOf(1, 2, 3)
+    val emPublic = fresh[0].publicShares()
+    val em = fresh.map { ReshareSession(it, all) }
+    val emDealings = em.map { it.dealing() }
+    val emShares = (ids + emergencyDeviceId()).map { me ->
+        emergencyFinalize(me, emPublic, all, emDealings, ids.zip(em).associate { (d, s) -> d to s.shareFor(me) })
+    }
+    val emQr = sealEmergencyKey(emShares[3], "lantern 42 river", "main")
+    check(isEmergencyKey(emQr) && emQr.length == 172, "the emergency key is a ${emQr.length}-character QR")
+    val opened4 = EmergencyKey.open(emQr, "lantern 42 river")
+    check(unlock(emShares[1], opened4.shareFor(emShares[1])).openEntry(sealed) == entry, "the emergency key and one device unlock")
+    check(throws<VultiException.Other> { EmergencyKey.open(emQr, "lantern 42 rivers") }, "a wrong passphrase is refused")
+    check(throws<VultiException.StaleShare> { opened4.shareFor(fresh[0]) }, "the key does not belong to the shares from before the export")
+    val picture = EmergencyPicture.fromShare(emShares[3]).render(600u)
+    check(picture.size == 600 * 600 * 4, "the picture is RGBA")
+    val fromPicture = EmergencyKey.fromPicture(picture, 600u, 600u)
+    check(unlock(emShares[2], fromPicture.shareFor(emShares[2])).openEntry(sealed) == entry, "the picture, with no passphrase, and one device unlock")
+    check(throws<VultiException.Other> { EmergencyKey.fromPicture(ByteArray(300 * 300 * 4) { 128.toByte() }, 300u, 300u) }, "an image with no key in it is refused")
+
     // --- quick tier through a JCA key ---
     val key = SoftwareKey()
     val store = QuickStore()

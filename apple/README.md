@@ -7,8 +7,9 @@ One SwiftUI codebase. The Mac and the iPhone run the same app
 |---|---|---|---|
 | `Vulti` | macOS 14+ | `com.vulti.mac` | The app (device 1; hosts setup). Bundles `vulti-native-host`. |
 | `VultiNativeHost` | macOS CLI | `com.vulti.native-host` | Chrome native-messaging helper, in `Vulti.app/Contents/MacOS`. |
-| `VultiPhone` | iOS 17+ | `com.vulti.phone` | The app (device 2 or 3). Embeds `VultiAutoFill`. |
+| `VultiPhone` | iOS 17+ | `com.vulti.phone` | The app (device 2 or 3). Embeds `VultiAutoFill` and `VultiShare`. |
 | `VultiAutoFill` | iOS 17+ | `com.vulti.phone.autofill` | AutoFill Credential Provider (Fill; Save on iOS 26.2+). |
+| `VultiShare` | iOS 17+ | `com.vulti.phone.share` | The share sheet's Vulti action, for one web address: Get, or New login. |
 | `VultiHarness` | macOS CLI | – | Loopback test of every engine. |
 
 The Rust core is linked from `../bindings/ios/VultiFFI.xcframework`, and
@@ -18,29 +19,37 @@ startup with a UniFFI checksum error.
 
 ## Layout
 
-- `Shared/Core/`: UI-free engines (also built into the harness and the AutoFill extension).
+- `Shared/Core/`: UI-free engines (also built into the harness and the extensions).
   - `Wire.swift`, `Connection.swift`, `Async.swift`: framing, `FramedConnection`, `SecureChannel`, mailbox.
   - `HostServer.swift`: NWListener + Bonjour `_vulti._tcp`; created only while a QR is shown.
   - `HostLocator.swift`: NWBrowser and the "try every host" connect loop.
   - `Setup.swift`: setup, Mac host (`SetupHost`) and phone guest (`SetupGuest`).
   - `Unlock.swift`: `UnlockHost` / `UnlockGuest` (partials both ways), device names, failure lines.
   - `AddDevice.swift`: Add device in all three roles, from any device: host (`AddDeviceHost`), the other device that has the vault, the new device (`AddDeviceGuest`). A lost Mac is replaced the same way.
+  - `EmergencyKey.swift`: the emergency key: Export as host (`EmergencyHost`) and guest (`EmergencyGuest`, inside the unlock answer), opening a scanned key, and Add device with the key (`AddDeviceHost.runWithEmergencyKey`).
   - `Link.swift`: the open link: `summary`/`delta`/`changed`, `ping` (20 s), lost (50 s), `bye`; files with `blob_want`/`blob`/`blob_none` (pieces of 262144 bytes, sent by their own task so the link keeps reading).
   - `VaultSession.swift`: actor that serialises every log operation of an unlocked device.
   - `UnlockedDevice.swift`: session + link + quick-store rebuilds; what the apps mirror.
   - `QuickTier.swift`, `DeviceKeys.swift`: Get, locked Add, rebuild; Secure Enclave key-agreement key and `LAContext` grants.
-  - `EntryList.swift`: search, sort, new/edited entries.
+  - `EntryList.swift`: search, sort, the list filter, new/edited entries, and the login page as stored (`loginPage`, the core's `normalizeLoginUrl`).
+  - `Clipboard.swift`: Copy; a secret stays on the device and leaves the clipboard after 60 s.
+  - `Items.swift`: cards, IDs, Wi-Fi, notes and SSH keys: new and edited item entries from the core's `itemKinds()`.
   - `SharedContainer.swift`: the main vault's files (public vault, quick store, inbox of locked saves); on the iPhone in the App Group, shared with AutoFill.
   - `BrowserBridge.swift`: Mac socket server for the native-messaging helper, with the peer check.
   - `Storage.swift`, `VaultOps.swift`: identity key, the blind vault slots (`VaultStore`), the main vault; entry operations.
   - `Sharing.swift`: sharing chosen logins (`ShareOps`: the vault's `SharedState`, packages, vault mark); a member's `Membership` (`member/membership.json`, beside the main vault's files) and `MemberOps` (accept a package, list its sites, leave).
   - `ShareSession.swift`: the `share` session: `ShareHost` (owner, unlocked: Share / Don't, update, `share_removed`, taking in saves) and `ShareGuest` (another person's phone).
   - `SharedFolder.swift`: Mac accounts through `/Users/Shared/Vulti` (cards, packages, `.removed`, the shared inbox; only regular files, not links, at most 1 MiB, owned by the right account); `MacMember` (offer, Use, refresh at Get, deliver, leave). Root and file-owner check are injectable for the harness.
+  - `HealthModel.swift`, `BreachCheck.swift`: password health of the unlocked vault (the core's report, memory only) and the optional Have I Been Pwned range check (fetch injectable; never used by Get or AutoFill).
   - `BlobStore.swift`: the `blobs` directory (app's own directory, never the App Group), one file per blob id; `VaultFiles` (seal, edit, open a file entry).
-- `Shared/UI/`: the app's model and every view, shared by Mac and iPhone. `FileViews.swift`: the file form and detail (Quick Look, Export). `SharingModel.swift`: sharing in the model (owner's Settings, Sharing and the share QR; a member's "with me" list and Leave).
+  - `Backup.swift`: the encrypted backup (made in memory, restored from the file a blob at a time through the sync path) and the logins CSV.
+  - `Photos.swift`: a photo made ready to seal, in memory: turned upright, at most 4096 px, JPEG 0.85 through ImageIO, then `Photos.strip` drops every metadata segment (EXIF, GPS, XMP, IPTC, comments).
+- `Shared/UI/`: the app's model and every view, shared by Mac and iPhone. `FileViews.swift`: the file form and detail (Quick Look, Export). `EmergencyModel.swift`, `EmergencyViews.swift`: Export emergency key, the key's QR and Save image, opening with the key. `SharingModel.swift`: sharing in the model (owner's Settings, Sharing and the share QR; a member's "with me" list and Leave). `BackupViews.swift`: Settings, Backup and export. `ItemViews.swift`: the item form and detail (secrets masked, Copy, Wi-Fi Show QR). `HealthViews.swift`: the Password health row and page, the detail's flags, Change password on site, the breach switch. `PhotoViews.swift`: + Take Photo (iPhone camera sheet), + Choose from Photos (`PhotosPicker`, up to 20, no photo-library permission), the Mac's Continuity Camera import (File > Import from iPhone or iPad), and a photo's picture in its detail. `VaultViews.swift` `PasswordHistorySection`: a login's earlier passwords; edits go through `withPasswordHistory` (`EntryList.edited`). `VaultViews.swift` `LoginPageField`, `OpenSiteSection`: the form's optional Login page and the detail's Open site.
+- `Shared/Extension/`: what the iPhone's two extensions share, built into them only: `ExtensionEnvironment` (the App Group files and the quick key), the Get list (`FillView`) and the locked Add form (`SaveView`, with the Login page field).
+- `ShareAction/`: the share sheet's Vulti action (`ShareViewController`): the shared page's site, then Get (the login to copy from) or New login.
 - `Mac/VultiMacApp.swift` also locks the vault when the screen locks, the Mac sleeps or another account is switched to.
 - `Mac/`, `Phone/`: app entry points and platform glue, each with its `QRScanner` (the Mac's uses its camera with Vision). `NativeHost/`: the helper. `AutoFill/`: the extension.
-- `Harness/`: loopback test (`main.swift`), sharing (`ShareTest.swift`: phones over the loopback, Mac accounts through a temp shared folder with simulated file owners) and the browser-relay test.
+- `Harness/`: loopback test (`main.swift`), password health (`HealthTest.swift`, the breach check with a fake fetch), password history across two devices and photo metadata stripping (`HistoryPhotoTest.swift`), sharing (`ShareTest.swift`: phones over the loopback, Mac accounts through a temp shared folder with simulated file owners), backup and export (`BackupTest.swift`), the emergency key (`EmergencyTest.swift`: export, recovery with one device, revocation, the decoy) and the browser-relay test.
 
 ## Build
 
@@ -94,6 +103,20 @@ the key icon / Passwords and choose Vulti: Face ID, then the login for that
 site. The extension shares the quick store (App Group `group.com.vulti.shared`)
 and the quick device key (keychain group `<team>.com.vulti.shared`) with the
 app; the key share stays in the app's own keychain group.
+
+## iPhone share sheet
+
+In Safari (or any app sharing a web address) tap Share and choose Vulti; if
+it is not in the row, More > Edit Actions adds it. It is offered only for a
+single web address. The sheet shows the site and two choices. **Get**: Face
+ID, then the login for that site with Copy for the username, password and
+one-time code (copies stay on the phone and leave the clipboard after a
+minute). **New login**: the locked Add form with the site and, as the login
+page, the shared address without its query or fragment; Save queues it for
+the app like an AutoFill Save. The extension has the App Group and the
+shared keychain group, as AutoFill has, and never the key share. It builds
+and is embedded in `VultiPhone.app/PlugIns`; it has not been run on a
+device.
 
 ## Storage
 

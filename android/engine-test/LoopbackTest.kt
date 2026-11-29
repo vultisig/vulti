@@ -16,6 +16,8 @@
 //  - add device: the test Mac hosts, the phone that has the vault and a new
 //    phone reshare with it; the lost phone's share stops working; the decoy;
 //  - quick tier (Get, locked Add, rebuild), pending saves, list sort/search;
+//  - items (cards, IDs, Wi-Fi, notes, SSH keys): save, sync, edit, reload,
+//    decoy, never in the quick tier or a share;
 //  - files: blobs asked for and sent in pieces over the link in both
 //    directions, bad blobs dropped, delete, delete vault, list rules.
 // Software P-256 keys stand in for AndroidKeyStore.
@@ -139,6 +141,10 @@ class MemoryStore : DeviceStore {
     override fun saveDevicePackage(bytes: ByteArray?) { devicePackage = bytes }
     override fun loadWaitingShare() = waitingShare
     override fun saveWaitingShare(bytes: ByteArray?) { waitingShare = bytes }
+    @Volatile var activity: ByteArray? = null
+    override val keepsActivity get() = true
+    override fun loadActivity() = activity
+    override fun saveActivity(bytes: ByteArray?) { activity = bytes }
     override fun legacyVault() = legacy?.vault
     override fun loadLegacy() = legacy
     override fun deleteLegacy() { legacy = null }
@@ -250,6 +256,9 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000) {
     val qrs = LinkedBlockingQueue<String>()
     /** Add device, host: the codes for step 1 and step 2, in order. */
     val addQrs = LinkedBlockingQueue<Pair<Int, String>>()
+    /** Export emergency key, host: the two codes, in order; guest: the host's name from "Making an emergency key". */
+    val emergencyQrs = LinkedBlockingQueue<Pair<Int, String>>()
+    @Volatile var makingKeyFor: String? = null
     /** Add device, survivor: the host's name from "Now scan <host> with the new device". */
     @Volatile var addingFor: String? = null
     val stages = mutableListOf<Stage>()
@@ -295,6 +304,8 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000) {
             override fun onAddQr(step: Int, qr: String) { addQrs.put(step to qr) }
             override fun onAddingThisPhone() { addingHere = true }
             override fun onJoin(progress: JoinProgress) { joins.add(progress) }
+            override fun onEmergencyQr(step: Int, qr: String) { emergencyQrs.put(step to qr) }
+            override fun onMakingKey(hostName: String) { makingKeyFor = hostName }
             override fun onQr(qr: String) { this@Device.qr = qr; qrs.put(qr) }
             override fun onShareAsk(name: String) { asked.put(name) }
             // "Get shared logins?" when the package arrives; the first [staleApprovals] answers come with a lapsed approval.
@@ -877,15 +888,78 @@ fun main(args: Array<String>) {
         listTests()
         // `auto`: only the automatic-sync checks (quicker while working on them).
         if (args.firstOrNull() == "auto") autoSyncTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
-        else for (r in 1..rounds) {
+        else {
+        healthTest()
+        photoTests()
+        for (r in 1..rounds) {
             println("---- round $r of $rounds")
             runAll()
+        }
         }
     } catch (e: Throwable) {
         e.printStackTrace(); println("FAIL  test aborted: $e"); exitProcess(1)
     }
     println(if (failures == 0) "all $checks checks passed" else "$failures of $checks check(s) FAILED")
     exitProcess(if (failures == 0) 0 else 1)
+}
+
+/**
+ * Password health (docs/APP-UI.md "Password health"): the core's analysis
+ * through the bindings, and the breach check with an injected fetch (never
+ * the network): only five-hex prefixes asked for, failures quiet, nothing
+ * kept after clear (lock).
+ */
+fun healthTest() {
+    val now = nowSeconds()
+    val day = 86_400L
+    val strong = generatePassword(defaultPasswordStyle())
+    val code = totpFromSecret("JBSWY3DPEHPK3PXP", "code.example", "me")
+    val reusedA = login("a.example", "me", "hT8@qL2!zR5w", at = now)
+    val reusedB = login("b.example", "me", "hT8@qL2!zR5w", at = now - 400 * day)
+    val weak = login("weak.example", "me", "Summer2024!", at = now - 10 * day)
+    val fine = login("fine.example", "me", strong, at = now).copy(totp = code)
+    val note = login("", "", "", at = now).copy(notes = "a note")
+    val codeAlone = login("otp.example", "me", "", at = now).copy(totp = code)
+    val entries = listOf(reusedA, reusedB, weak, fine, note, codeAlone)
+
+    val r = passwordHealth(entries, now.toULong(), emptyMap())
+    check(r.checked == 4u, "health: logins only, not a note or a code saved alone")
+    check(r.logins.map { it.id }.toSet() == setOf(reusedA.id, reusedB.id, weak.id), "health: a generated password with a code has nothing wrong")
+    check(r.reused == 2u && r.logins.first { it.id == reusedA.id }.reused == 2u, "health: reused, the same password on two logins")
+    val w = r.logins.first { it.id == weak.id }.weak
+    check(r.weak == 1u && w?.contains("guessing it takes") == true, "health: Summer2024! is weak ($w)")
+    check(r.old == 1u && r.logins.first { it.id == reusedB.id }.old, "health: old after ${healthOldAfterDays()} days unchanged")
+    check(r.noTotp == 3u && r.atRisk == 3u, "health: no one-time code on 3; a missing code alone is not at risk")
+    check(changePasswordUrl("login.bank.com") == "https://login.bank.com/" && changePasswordUrl("") == null &&
+        changePasswordUrl("evil.com/x") == null, "health: Change password on site opens https://<host>/ only")
+
+    val prefixes = breachPrefixes(entries)
+    check(prefixes.size == 3 && prefixes.all(BreachCheck::isPrefix), "breach check: one five-hex prefix per distinct password")
+    val sha = java.security.MessageDigest.getInstance("SHA-1").digest(weak.password.toByteArray()).joinToString("") { "%02X".format(it) }
+    val weakPrefix = sha.take(5)
+    val strongPrefix = breachPrefixes(listOf(fine)).single()
+    val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
+    var failing = setOf(strongPrefix)
+    val fetch: (String) -> String = { p ->
+        asked += p
+        if (p in failing) throw java.io.IOException("offline")
+        if (p == weakPrefix) "0018A45C4D1DEF81644B54AB7F969B88D65:0\r\n${sha.drop(5)}:1234\r\n" else "0000000000000000000000000000000000A:0\r\n"
+    }
+    val got = BreachCheck.ranges(prefixes + listOf("NOTHEX", "5BAA61"), fetch = fetch)
+    check(asked.toSet() == prefixes.toSet() && asked.size == 3, "breach check: only the five-character prefixes are asked for, each once")
+    check(strongPrefix !in got && got.size == 2, "breach check: a failed fetch is left out quietly")
+
+    asked.clear()
+    val h = Health(fetch = fetch, now = { now })
+    check(h.report(entries).breached == 0u && asked.isEmpty(), "breach check: nothing is sent until it runs")
+    check(h.check(entries) && h.report(entries).logins.first { it.id == weak.id }.breaches == 1234uL,
+        "breach check: Summer2024! seen 1234 times, matched here by its suffix")
+    asked.clear(); failing = emptySet()
+    check(h.check(entries + login("new.example", "me", "x7#Kp9!vQ2\$m", at = now)) && asked.size == 2,
+        "breach check: a change asks only for what is new, and again for what failed")
+    check(!h.check(entries) , "breach check: nothing more to ask for")
+    h.clear()
+    check(h.held == 0 && h.report(entries).breached == 0u, "breach check: at lock the replies are gone")
 }
 
 fun listTests() {
@@ -1216,6 +1290,19 @@ fun runAll() {
     check(eventually { a.entries().any { it.id == gift.id && it.notes == "notes" } }, "an add on the guest appears on the host")
     a.vault!!.edit(a.vault!!.entry(gift.id)!!, "gift.example", "carol", "g1ft-2", "notes", true)
     check(eventually { b.entry(gift.id)?.password == "g1ft-2" }, "an edit on the host appears on the guest")
+    // Password history travels with the login.
+    check(b.entry(gift.id)?.passwordHistory?.map { it.password } == listOf("g1ft") &&
+        b.entry(gift.id)!!.passwordHistory[0].replacedAt >= gift.updatedAt,
+        "history: the guest has the replaced password, dated, under Password history")
+    b.vault!!.edit(b.entry(gift.id)!!, "gift.example", "carol", "g1ft-2", "notes changed", true)
+    check(eventually { a.entry(gift.id)?.notes == "notes changed" } && a.entry(gift.id)!!.passwordHistory.size == 1,
+        "history: an edit that keeps the password adds nothing")
+    b.vault!!.edit(b.entry(gift.id)!!, "gift.example", "carol", "g1ft-3", "notes", true)
+    check(eventually { a.entry(gift.id)?.passwordHistory?.map { it.password } == listOf("g1ft-2", "g1ft") },
+        "history: a change on the guest reaches the host with both earlier passwords, newest first")
+    check(sharedLogins(SharedState(true, emptyList(), emptyList(), 0u, 0u), a.entries()).let { s ->
+            s.any { it.id == gift.id } && s.all { it.passwordHistory.isEmpty() } },
+        "history: what members get carries no earlier password")
     b.vault!!.delete(b.vault!!.entry(gift.id)!!)
     check(eventually { a.vault!!.entry(gift.id) == null }, "a delete on the guest disappears on the host")
     check(eventually { same(a.entries(), b.entries()) }, "lists identical after edits on both sides")
@@ -1318,12 +1405,16 @@ fun runAll() {
     a.lock()
 
     filesTest(hub, a, b)
+    itemsTest(hub, a, b)
     decoyTest(net, hub, a, b, bank.id)
+    activityTest(a, b)
     renameTest(net)
     addDeviceTest(net)
     vaultsTest(net, a, b)
     shareTest(net)
     autoSyncTest(net)
+    backupTest(net)
+    emergencyTest(net)
 }
 
 /** Files: the entry syncs with the log, the blob is asked for and sent in pieces over the link. */
@@ -1473,6 +1564,121 @@ fun filesTest(hub: TestHub, a: Device, b: Device) {
 }
 
 /**
+ * Cards, IDs, Wi-Fi networks, secure notes and SSH keys (APP-PROTOCOL.md
+ * "Items"): each kind is saved, syncs with the test Mac and between the two
+ * phones, is edited, reads back from storage at the next unlock, can be in
+ * the decoy, and never reaches the quick tier or a member. Older entries
+ * read unchanged.
+ */
+fun itemsTest(hub: TestHub, a: Device, b: Device) {
+    // ---- with the Mac (written from the document): an item is an entry like any other ----
+    unlockWithHub(hub, b)
+    check(eventually { same(b.entries(), hub.entries()) }, "items: phone linked to the Mac")
+    val loginsBefore = b.entries()
+    check(loginsBefore.isNotEmpty() && loginsBefore.all { it.item == null },
+        "items: entries saved before items existed (and by the Mac, which has no items) read with no item (${loginsBefore.size})")
+    val v = b.vault!!
+    val card = v.addItem("card", " Visa ", mapOf("cardholder" to "A Smith", "number" to "4111 1111 1111 1111",
+        "expiry" to "08/29", "cvv" to "123", "pin" to ""), "travel card")
+    val passport = v.addItem("identity", "", mapOf("document" to "Passport", "name" to "Alice Smith", "number" to "PA1234567",
+        "issuer" to "New Zealand", "issued" to "2021-03-01", "expires" to "2031-03-01"), "")
+    val wifi = v.addItem("wifi", "", mapOf("ssid" to "Home;5G", "password" to "correct horse", "security" to "WPA"), "")
+    val note = v.addItem("note", "Safe", emptyMap(), "12-34-56\nturn left first")
+    val ssh = v.addItem("ssh", "github", mapOf(
+        "private_key" to "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----\n",
+        "public_key" to "ssh-ed25519 AAAAC3NzaC1 alice@pixel", "passphrase" to "hunter2"), "")
+    val made = listOf(card, passport, wifi, note, ssh)
+    check(made.all { it.host.isEmpty() && it.username.isEmpty() && it.password.isEmpty() && !it.quick && it.file == null } &&
+        card.item!!.title == "Visa" && "pin" !in card.item!!.fields,
+        "items: an item entry has no site, username or password, is not quick, its title is trimmed and empty fields are left out")
+    check(Items.kinds.map { it.kind } == listOf("card", "identity", "wifi", "note", "ssh") &&
+        Items.kind("card")!!.fields.filter { it.secret }.map { it.key } == listOf("number", "cvv", "pin") &&
+        Items.kind("ssh")!!.fields.filter { it.secret }.map { it.key } == listOf("private_key", "passphrase") &&
+        Items.kind("wifi")!!.fields.filter { it.secret }.map { it.key } == listOf("password"),
+        "items: five kinds; card number, CVV, PIN, Wi-Fi password, private key and passphrase are secret")
+    check(eventually { made.all { e -> hub.entries().any { it.id == e.id && it.item == e.item && it.notes == e.notes && it.createdAt == e.createdAt } } },
+        "items: all five kinds reach the test Mac unchanged")
+    b.lock()
+
+    // ---- phone with phone: the other phone gets them from this one ----
+    val (h1, g1) = hostAndJoin(a, b)
+    check(a.adopt(h1) && b.adopt(g1), "items: two phones linked ($h1 / $g1)")
+    for (e in made) {
+        check(eventually { a.entry(e.id)?.item == e.item && a.entry(e.id)?.notes == e.notes },
+            "items: the ${Items.subtitle(e.item!!)} arrives on the other phone unchanged")
+    }
+    val all = a.entries()
+    check(titleOf(card) == "Visa" && titleOf(passport) == "Passport" && titleOf(wifi) == "Home;5G" && titleOf(note) == "Safe",
+        "items: an item is called by its title, else its first field (an ID's kind, a network's name)")
+    val byKind = mapOf(Kind.CARDS to card.id, Kind.IDS to passport.id, Kind.WIFI to wifi.id, Kind.NOTES to note.id, Kind.SSH to ssh.id)
+    check(byKind.all { (k, id) -> visibleEntries(all, "", Sort.NAME, k).map { it.id } == listOf(id) },
+        "items: each item filter shows exactly its kind")
+    check(visibleEntries(all, "", Sort.NAME, Kind.PASSWORDS).none { it.item != null } && visibleEntries(all, "", Sort.NAME, Kind.FILES).none { it.item != null },
+        "items: Passwords and Files show no items")
+    check(hasFiles(made) && Kind.SSH in shownKinds(all, Kind.ALL) && Kind.CARDS !in shownKinds(loginsBefore, Kind.ALL) &&
+        Kind.CARDS in shownKinds(loginsBefore, Kind.CARDS),
+        "items: the filter offers an item kind once the vault holds one")
+    check(visibleEntries(all, "new zealand", Sort.NAME).map { it.id } == listOf(passport.id) &&
+        visibleEntries(all, "wi-fi", Sort.NAME).map { it.id } == listOf(wifi.id) &&
+        visibleEntries(all, "turn left", Sort.NAME).map { it.id } == listOf(note.id),
+        "items: search finds an item by a field, its kind or its notes")
+    check(visibleEntries(all, "4111", Sort.NAME).isEmpty() && visibleEntries(all, "hunter2", Sort.NAME).isEmpty() &&
+        visibleEntries(all, "correct horse", Sort.NAME).isEmpty(), "items: search never looks in a secret")
+    val names = visibleEntries(made, "", Sort.NAME).map(::titleOf)
+    check(names == listOf("github", "Home;5G", "Passport", "Safe", "Visa"), "items: items sort by their title ($names)")
+    check(wifiQr(wifi.item!!) == "WIFI:T:WPA;S:Home\\;5G;P:correct horse;;" && wifiQr(card.item!!) == null,
+        "items: Show QR gives the standard Wi-Fi join code, escaped")
+
+    // ---- edit on one phone, seen on the other; unknown fields kept ----
+    val withUnknown = card.copy(item = card.item!!.copy(fields = card.item!!.fields + ("billing_zip" to "1010")))
+    val keep = Items.edited(withUnknown, "Visa", mapOf("cvv" to "999"), "x", 1u)
+    check(keep.item!!.fields["billing_zip"] == "1010" && keep.item!!.fields["cardholder"] == null && keep.item!!.fields["cvv"] == "999",
+        "items: an edit replaces the kind's fields and keeps unknown ones")
+    val edited = a.vault!!.editItem(a.entry(card.id)!!, "Visa Gold", a.entry(card.id)!!.item!!.fields + ("cvv" to "999"), "travel card")
+    check(eventually { b.entry(card.id)?.item?.fields?.get("cvv") == "999" && b.entry(card.id)?.item?.title == "Visa Gold" } &&
+        b.entry(card.id)!!.createdAt == card.createdAt && b.entry(card.id)!!.updatedAt > card.updatedAt,
+        "items: an edited card syncs, with the same id and date added")
+    check(throws<ProtocolException> { a.vault!!.editItem(a.entries().first { it.item == null && it.file == null }, "x", emptyMap(), "") },
+        "items: a login is not edited as an item")
+
+    // ---- never in the quick tier, never shared ----
+    a.biometrics()
+    check(QuickStore.rebuild(a.key, made, 0u).count() == 0uL, "items: no item reaches the quick store")
+    a.biometrics(); a.quick.noteEntries(a.vault!!.vaultBytes, a.entries()); a.quick.rebuildIfApproved()
+    a.biometrics()
+    val visa = a.quick.find("visa gold")
+    a.biometrics()
+    check(visa.isEmpty() && a.quick.find("safe").isEmpty(), "items: Get finds no item, not even by its title")
+    check(sharedLogins(SharedState(true, made.map { it.id }, emptyList(), 0u, 0u), a.entries()).none { it.item != null } &&
+        throws<ProtocolException> { a.vault!!.setShared(a.entry(wifi.id)!!, true) },
+        "items: items are never shared, even with Share all logins, and cannot be marked shared")
+
+    // ---- in the decoy, like a login ----
+    check(a.vault!!.setInDecoy(a.entry(wifi.id)!!, true) && eventually { b.vault!!.decoyIds().contains(wifi.id) },
+        "items: putting the Wi-Fi network in the decoy syncs")
+    check(eventually { decoyShows(hub, a)?.any { it.id == wifi.id && it.item == wifi.item && !it.quick } == true },
+        "items: the decoy vault holds a copy of the item")
+    a.lock(); b.lock()
+
+    // ---- read back from storage at the next unlock, the other way round ----
+    val (h2, g2) = hostAndJoin(b, a)
+    check(b.adopt(h2) && a.adopt(g2), "items: the phones link again ($h2 / $g2)")
+    check(eventually { a.vault!!.ready && b.vault!!.ready } &&
+        listOf(edited, passport, wifi, note, ssh).all { e -> b.entry(e.id)?.item == e.item && a.entry(e.id)?.item == e.item },
+        "items: every kind reads back from storage unchanged on both phones")
+    check(loginsBefore.all { l -> a.entry(l.id)?.let { it.item == null && it.password == l.password } == true },
+        "items: the logins are unchanged by all this")
+
+    // ---- delete: gone everywhere, and out of the decoy ----
+    check(b.vault!!.setInDecoy(b.entry(wifi.id)!!, false), "items: the Wi-Fi network leaves the decoy")
+    for (e in made) b.vault!!.delete(b.entry(e.id)!!)
+    check(eventually { a.entries().none { it.item != null } } && b.entries().none { it.item != null },
+        "items: a delete on one phone removes the item on the other")
+    check(eventually { decoyShows(hub, b)?.none { it.id == wifi.id } == true }, "items: and from the decoy vault")
+    a.lock(); b.lock()
+}
+
+/**
  * The decoy vault (APP-PROTOCOL.md "The decoy vault"). [a] and [b] hold the
  * vault "main" of [hub] and, since setup, its decoy vault.
  */
@@ -1548,12 +1754,19 @@ fun decoyTest(net: LocalNet, hub: TestHub, a: Device, b: Device, bankId: String)
     val copyA = decoyShows(hub, a)!!.singleOrNull()
     check(copyA != null && copyA.id == shown.id && copyA.host == "news.example" && copyA.username == "reader" && copyA.password == "n3ws" &&
         copyA.notes == "harmless" && !copyA.quick && copyA.file == null, "decoy: the chosen login is in this phone's decoy vault at once")
+    val decoyHealth = Health(fetch = { error("no network in tests") }).report(decoyShows(hub, a)!!)
+    check(decoyHealth.checked == 1u && decoyHealth.weak == 1u && decoyHealth.logins.single().id == shown.id,
+        "decoy: password health works the same on what the decoy holds (n3ws is weak)")
     check(eventually { b.vault!!.decoyIds() == setOf(shown.id) && decoyShows(hub, b)?.singleOrNull()?.password == "n3ws" },
         "decoy: after sync the linked phone marks it too and has it in its own decoy slot")
     check(!a.vault!!.setInDecoy(a.entry(shown.id)!!, true) && a.vault!!.decoyIds() == setOf(shown.id), "decoy: adding it twice changes nothing")
     b.vault!!.edit(b.entry(shown.id)!!, "news.example", "reader", "n3ws-2", "harmless", true)
     check(eventually { decoyShows(hub, a)?.singleOrNull()?.password == "n3ws-2" && decoyShows(hub, b)?.singleOrNull()?.password == "n3ws-2" },
         "decoy: a password changed in the real vault (on the other phone) changes the decoy copy on both")
+    check(a.entry(shown.id)?.passwordHistory?.firstOrNull()?.password == "n3ws" &&
+        decoyShows(hub, a)?.singleOrNull()?.passwordHistory?.isEmpty() == true &&
+        decoyShows(hub, b)?.singleOrNull()?.passwordHistory?.isEmpty() == true,
+        "decoy: the real login keeps the replaced password in its history; the decoy copy has none")
 
     // A file is never in the decoy: not offered, and not copied even if a record lists it.
     val paper = a.vault!!.addFile("paper", "paper.txt", "text/plain", "not for the decoy".toByteArray(), "")
@@ -1699,6 +1912,97 @@ fun decoyTest(net: LocalNet, hub: TestHub, a: Device, b: Device, bankId: String)
     f.biometrics()
     check(f.quick.lookup("old.example").isEmpty() && f.vaults.locate("fresh").let { l -> l.isEmpty.also { l.close() } },
         "wipe: Get finds nothing, and the phone can be set up again")
+}
+
+/**
+ * SPEC.md 6.19: locked events go sealed into the activity box and only an
+ * unlocked vault reads them; the decoy vault shows the same kind of rows and
+ * no real site, and a decoy unlock leaves the box as it was.
+ */
+fun activityTest(a: Device, b: Device) {
+    val size = activityBoxSize().toInt()
+    check(a.store.activity?.size == size && b.store.activity?.size == size,
+        "activity: every phone with a main vault has an activity box, all of one size")
+    // Locked on B: a Get that finds, a Get that finds nothing, a locked Add, a refused Get.
+    var t = 1000.0
+    var state: String? = null
+    val tier = QuickTier(b.vaults, b.key, authWindowMs = 2_000, throttle = GetThrottle({ state }, { state = it }, { t }))
+    fun approve() { b.approvals++; b.key.authenticate(); tier.approved() }
+    approve(); val found = tier.find("bank.com")
+    approve(); tier.find("nowhere-at-all.example")
+    // As New login from the share sheet saves it: the shared address is the login page.
+    approve(); tier.saveLocked("activity-add.example", "act", "act-pw",
+        loginUrl = normalizeLoginUrl("https://jo:pw@Activity-Add.example/signin?next=/home#form", "activity-add.example"))
+    for (i in 0 until 4) { approve(); tier.find("miss$i.example") }
+    val refused = throws<GetThrottledException> { tier.find("one-more.example") }
+    try { tier.find("and-another.example") } catch (e: GetThrottledException) {} // refused again at once: not recorded twice
+    val locked = b.store.activity!!
+    val text = String(locked, Charsets.ISO_8859_1)
+    check(found.isNotEmpty() && refused && locked.size == size && "bank.com" !in text && "activity-add" !in text,
+        "activity: locked events go into the box sealed: the same size, nothing readable")
+
+    fun lines(d: Device) = d.vault?.contents?.activity.orEmpty().map { activityLine(it) }
+    fun count(l: List<String>, s: String) = l.count { it == s }
+
+    val (hR, gR) = hostAndJoin(a, b)
+    check(a.adopt(hR) && b.adopt(gR) && !b.vault!!.isDecoy, "activity: the real vault unlocks ($hR / $gR)")
+    val want = listOf("Get for bank.com", "Get found nothing", "Locked Add for activity-add.example", "Get refused (too many tries)", "Unlocked with Pixel A")
+    check(eventually { lines(b).containsAll(want) }, "activity: the phone's unlock reads what happened while it was locked: ${lines(b)}")
+    check(eventually { lines(a).containsAll(want) && "Unlocked with Pixel B" in lines(a) },
+        "activity: the other phone shows those events too (synced), and its own unlock")
+    check(eventually { listOf(a, b).all { d -> d.entries().firstOrNull { it.host == "activity-add.example" }?.loginUrl == "https://activity-add.example/signin" } },
+        "login page: a locked save brings it into the vault, on both phones, without the query, fragment or credentials")
+    val events = a.vault!!.contents.activity
+    check(events.count { it.kind == "get_refused" } == 1, "activity: a refusal is recorded once per 10 minutes")
+    check(events.filter { it.kind == "add" && it.site == "activity-add.example" }.map { it.device.toInt() } == listOf(3) && events.any { it.kind == "unlock" && it.device.toInt() == 2 },
+        "activity: each event says which device it happened on")
+    check(events.zipWithNext().all { (x, y) -> x.at >= y.at }, "activity: newest first")
+    check(eventually { a.vault!!.contents.activity.map { it.id }.toSet() == b.vault!!.contents.activity.map { it.id }.toSet() },
+        "activity: both phones show the same list")
+    Thread.sleep(500)
+    a.lock(); b.lock()
+    val afterReal = b.store.activity!!.copyOf()
+
+    // A wrong name: the decoy vault, which leaves the box exactly as it was.
+    val (hD, gD) = hostAndJoin(a, b, "a wrong name")
+    check(a.adopt(hD) && b.adopt(gD) && b.vault!!.isDecoy, "activity: a wrong name opens the decoy vault")
+    check(eventually { "Unlocked with Pixel A" in lines(b) && "Get refused (too many tries)" in lines(b) },
+        "activity: the decoy vault records its own unlock, and has the refusal: ${lines(b)}")
+    val dl = lines(b)
+    check(dl.none { "bank.com" in it || "activity-add" in it || "Locked" in it || "decoy" in it } && "Get found nothing" in dl,
+        "activity: inside the decoy the list has the same kind of rows, and no real site: $dl")
+    Thread.sleep(500)
+    a.lock(); b.lock()
+    check(b.store.activity!!.contentEquals(afterReal), "activity: a decoy unlock does not change the box")
+
+    // A refusal made now reaches the decoy straight from the box, as the real vault's.
+    t += 700
+    try { approve(); tier.find("late-miss.example") } catch (e: GetThrottledException) {}
+    try { tier.find("late.example") } catch (e: GetThrottledException) {}
+    val (hD2, gD2) = hostAndJoin(a, b, "another wrong name")
+    check(a.adopt(hD2) && b.adopt(gD2) && eventually { count(lines(b), "Get refused (too many tries)") == 2 },
+        "activity: the decoy reads the new refusal from the box itself: ${lines(b)}")
+    Thread.sleep(300)
+    a.lock(); b.lock()
+    val (hR2, gR2) = hostAndJoin(a, b)
+    check(a.adopt(hR2) && b.adopt(gR2) && eventually { count(lines(b), "Get refused (too many tries)") == 2 },
+        "activity: the real vault shows the same refusals")
+    check(eventually { "In the decoy vault: Unlocked with Pixel A" in lines(a) },
+        "activity: the owner sees that the decoy vault was opened, and with which device")
+    Thread.sleep(500)
+    a.lock(); b.lock()
+
+    // The bound: the box keeps its size, the list its length.
+    // Each a second apart (events alike to the second are one), and newer than anything before.
+    val base = nowSeconds()
+    repeat(activityBoxCells().toInt() + 30) { b.vaults.recordActivity("get_none", now = base + 1 + it) }
+    check(b.store.activity!!.size == size, "activity: the box keeps its size however much happens")
+    val (hR3, gR3) = hostAndJoin(a, b)
+    check(a.adopt(hR3) && b.adopt(gR3) && eventually { count(lines(b), "Get found nothing") > 20 }, "activity: the new events are read")
+    val shown = b.vault!!.contents.activity.size
+    check(shown <= activityMaxShown().toInt(), "activity: at most ${activityMaxShown()} events are kept ($shown)")
+    Thread.sleep(300)
+    a.lock(); b.lock()
 }
 
 /**
@@ -2834,4 +3138,478 @@ fun autoSyncTest(net: LocalNet) {
     listOf(a, b, c, m, s).forEach { it.auto.stop() }
     a.lock(); b.lock()
     check(eventually { net.autoAds.isEmpty() }, "auto: in the background nothing advertises")
+}
+
+// ---------------------------------------------------------------- photos
+
+/** One JPEG segment: marker, length, body. */
+fun segment(marker: Int, body: ByteArray): ByteArray {
+    val len = body.size + 2
+    return byteArrayOf(0xFF.toByte(), marker.toByte(), (len shr 8).toByte(), len.toByte()) + body
+}
+
+/** A little-endian TIFF (EXIF) with a camera make and a GPS latitude, as a phone writes it. */
+fun exifWithGps(): ByteArray {
+    val b = java.nio.ByteBuffer.allocate(104).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    b.put("II".toByteArray()); b.putShort(42); b.putInt(8)
+    // IFD0 at 8: Make, GPSInfo.
+    b.putShort(2)
+    b.putShort(0x010F); b.putShort(2); b.putInt(12); b.putInt(68)
+    b.putShort(0x8825.toShort()); b.putShort(4); b.putInt(1); b.putInt(38)
+    b.putInt(0)
+    // GPS IFD at 38: GPSLatitudeRef "N", GPSLatitude 51/1 30/1 2/1.
+    b.putShort(2)
+    b.putShort(1); b.putShort(2); b.putInt(2); b.put("N".toByteArray()); b.put(0); b.putShort(0)
+    b.putShort(2); b.putShort(5); b.putInt(3); b.putInt(80)
+    b.putInt(0)
+    b.put("TestMakeCam".toByteArray()); b.put(0)
+    for (v in listOf(51, 30, 2)) { b.putInt(v); b.putInt(1) }
+    return "Exif\u0000\u0000".toByteArray(Charsets.ISO_8859_1) + b.array()
+}
+
+/**
+ * Photos (APP-UI.md "Photos"): PhotoClean.strip, the step every photo goes
+ * through last before it is sealed, fed a photo with GPS EXIF. The app's
+ * decode and re-encode (PhotoPrep, android.graphics) cannot run here.
+ */
+fun photoTests() {
+    // A plain JPEG (JFIF only), then the same with EXIF + GPS, XMP, IPTC, MPF, an ICC profile and a comment.
+    val img = java.awt.image.BufferedImage(64, 48, java.awt.image.BufferedImage.TYPE_INT_RGB)
+    img.createGraphics().apply { color = java.awt.Color.RED; fillRect(0, 0, 32, 48); color = java.awt.Color.BLUE; fillRect(32, 0, 32, 48); dispose() }
+    val plainOut = java.io.ByteArrayOutputStream()
+    javax.imageio.ImageIO.write(img, "jpg", plainOut)
+    val plain = plainOut.toByteArray()
+    check(PhotoClean.metadata(plain).isEmpty(), "photo: a re-encoded JPEG has no metadata segment")
+    // Inserted after SOI and APP0, where a camera puts them.
+    val app0End = 2 + 2 + (((plain[4].toInt() and 0xFF) shl 8) or (plain[5].toInt() and 0xFF))
+    val icc = segment(0xE2, "ICC_PROFILE\u0000\u0001\u0001profile".toByteArray(Charsets.ISO_8859_1))
+    val tagged = plain.copyOfRange(0, app0End) +
+        segment(0xE1, exifWithGps()) +
+        segment(0xE1, "http://ns.adobe.com/xap/1.0/\u0000<x:xmpmeta><exif:GPSLatitude>51,30N</exif:GPSLatitude></x:xmpmeta>".toByteArray(Charsets.ISO_8859_1)) +
+        segment(0xED, "Photoshop 3.0\u0000IPTC city TestCity".toByteArray(Charsets.ISO_8859_1)) +
+        segment(0xE2, "MPF\u0000second picture".toByteArray(Charsets.ISO_8859_1)) +
+        icc +
+        segment(0xFE, "secret comment".toByteArray()) +
+        plain.copyOfRange(app0End, plain.size)
+    val found = PhotoClean.metadata(tagged)
+    check(found.any { it.startsWith("APP1 Exif") } && found.any { it.startsWith("APP1 http") } && "COM" in found &&
+        javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(tagged)) != null,
+        "photo: the test photo carries EXIF with GPS, XMP, IPTC and a comment and still decodes: $found")
+    val clean = PhotoClean.strip(tagged)
+    val text = String(clean, Charsets.ISO_8859_1)
+    check(PhotoClean.metadata(clean).isEmpty(), "photo: after strip no metadata segment is left")
+    check(listOf("Exif", "TestMakeCam", "xmpmeta", "GPS", "TestCity", "secret comment", "MPF").none { it in text },
+        "photo: no trace of the location, camera, XMP, IPTC or comment in the bytes")
+    check("ICC_PROFILE" in text, "photo: the colour profile is kept")
+    val decoded = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(clean))
+    check(decoded != null && decoded.width == 64 && decoded.height == 48, "photo: the stripped photo decodes at the same size")
+    check(clean.contentEquals(plain.copyOfRange(0, app0End) + icc + plain.copyOfRange(app0End, plain.size)),
+        "photo: the image data is kept byte for byte")
+    check(PhotoClean.strip(clean).contentEquals(clean), "photo: stripping twice changes nothing")
+    check(runCatching { PhotoClean.strip("not a photo".toByteArray()) }.isFailure &&
+        runCatching { PhotoClean.strip(tagged.copyOfRange(0, 30)) }.isFailure,
+        "photo: something that is not a whole JPEG is refused")
+    check(PhotoClean.targetSide(6000, 3000) == 4096 && PhotoClean.targetSide(4032, 3024) == 4032 && PhotoClean.targetSide(300, 4500) == 4096,
+        "photo: very large photos are scaled to 4096 px on the longest side; a 12 MP photo keeps its size")
+    check(PhotoClean.name(0, 0).startsWith("Photo ") && PhotoClean.name(0, 0).endsWith(".jpg") && PhotoClean.name(0, 2).endsWith("-3.jpg") &&
+        previewOf(FileRef("x", PhotoClean.name(0), PhotoClean.MIME, 1u, "0".repeat(64), "k")) == Preview.IMAGE,
+        "photo: named \"Photo <date time>.jpg\" (\"-2\", \"-3\" for later ones of a pick) and shown as an image")
+}
+
+/** RFC 4180, as other password managers read the exported CSV. */
+fun parseCsv(text: String): List<List<String>> {
+    val rows = mutableListOf<List<String>>()
+    var row = mutableListOf<String>()
+    val field = StringBuilder()
+    var quoted = false
+    var i = 0
+    while (i < text.length) {
+        val c = text[i]
+        if (quoted) {
+            if (c == '"') { if (i + 1 < text.length && text[i + 1] == '"') { field.append('"'); i++ } else quoted = false }
+            else field.append(c)
+        } else when (c) {
+            '"' -> quoted = true
+            ',' -> { row.add(field.toString()); field.clear() }
+            '\r' -> {}
+            '\n' -> { row.add(field.toString()); field.clear(); rows.add(row); row = mutableListOf() }
+            else -> field.append(c)
+        }
+        i++
+    }
+    return rows
+}
+
+/** Export (SPEC.md 6.17, APP-UI.md "Settings"): the encrypted backup, restore, refusals, the decoy, the CSV. */
+fun backupTest(net: LocalNet) {
+    val hub = TestHub("Backup Mac")
+    net.fixed += HubCandidate(hub.name, hub.address)
+    val a = Device("Backup A", net)
+    val b = Device("Backup B", net)
+    val (sA, sB) = setupVault(hub, a, b, "safe")
+    val (h0, g0) = hostAndJoin(a, b, "safe")
+    check(sA == Outcome.SetupDone(2) && sB == Outcome.SetupDone(3) && a.adopt(h0) && b.adopt(g0), "backup: a vault on two phones, unlocked")
+    val keep = a.vault!!.add("keep.example", "k", "keep-old-secret", "")
+    val gone = a.vault!!.add("gone.example", "g", "gone-secret", "")
+    val doc = "backup me: contract text".toByteArray()
+    val file = a.vault!!.addFile("Contract", "contract.txt", "text/plain", doc, "")
+    val blobId = file.file!!.blob
+    check(eventually { b.entry(file.id) != null && b.store.blobs.containsKey(blobId) && same(a.entries(), b.entries()) },
+        "backup: two logins and a file on both phones")
+
+    val full = java.io.ByteArrayOutputStream().also { out ->
+        val made = a.vault!!.writeBackup(out, true)
+        check(made.files == 1 && made.missing == 0, "backup: it holds the file")
+    }.toByteArray()
+    check(full.copyOf(8).contentEquals("VULTIBAK".toByteArray()), "backup: the file starts with its magic (${full.size} bytes)")
+    check(a.vault!!.backupFiles() == (1 to doc.size.toLong()), "backup: Include files counts 1 file of ${doc.size} bytes")
+    val asText = String(full, Charsets.ISO_8859_1)
+    check(listOf("keep.example", "keep-old-secret", "gone-secret", "contract", "Contract").none { asText.contains(it) },
+        "backup: no site, password or file name is readable in it")
+
+    // After the backup: one login edited, one deleted, one added.
+    a.vault!!.edit(a.entry(keep.id)!!, "keep.example", "k", "keep-new", "", true)
+    a.vault!!.delete(a.entry(gone.id)!!)
+    a.vault!!.add("after.example", "a", "after-pw", "")
+    check(eventually { same(a.entries(), b.entries()) && b.entry(gone.id) == null }, "backup: the changes sync")
+    val before = b.entries()
+    val r = b.vault!!.restoreBackup(java.io.ByteArrayInputStream(full))
+    check(r.added == 0 && r.files == 0 && r.withFiles && same(b.entries(), before), "restore: after newer changes it adds nothing ($r)")
+    check(b.entry(keep.id)?.password == "keep-new" && b.entry(gone.id) == null, "restore: the edit keeps its new password, the deleted login stays gone")
+    check(eventually { same(a.entries(), b.entries()) && a.vault!!.summary().contentEquals(b.vault!!.summary()) }, "restore: the phones stay in step")
+    check(BackupText.restored(r).endsWith("nothing was missing."), "restore: Settings says nothing was missing")
+
+    // The blob is lost on both phones: the backup brings it back.
+    a.store.blobs.remove(blobId); b.store.blobs.remove(blobId)
+    val r2 = b.vault!!.restoreBackup(java.io.ByteArrayInputStream(full))
+    check(r2.files == 1 && b.store.blobs.containsKey(blobId) && b.vault!!.readFile(b.entry(file.id)!!)!!.contentEquals(doc),
+        "restore: a lost file comes back and opens to the same bytes")
+
+    // Files left out.
+    // Phone A still lacks the blob: a backup made there says the file is not on it.
+    val fromA = java.io.ByteArrayOutputStream().let { a.vault!!.writeBackup(it, true) }
+    check(fromA.files == 0 && fromA.missing == 1, "backup: a file not on this phone is counted as missing, not written")
+    val lean = java.io.ByteArrayOutputStream().also { b.vault!!.writeBackup(it, false) }.toByteArray()
+    val now = java.io.ByteArrayOutputStream().also { b.vault!!.writeBackup(it, true) }.toByteArray()
+    val rl = a.vault!!.restoreBackup(java.io.ByteArrayInputStream(lean))
+    check(lean.size < now.size - doc.size && !rl.withFiles && rl.files == 0 && BackupText.restored(rl).endsWith("This backup has no files."),
+        "backup: without files it is smaller (${lean.size} < ${now.size}) and says so when restored ($rl)")
+
+    // Refused, with nothing changed.
+    val summary = b.vault!!.summary()
+    fun refused(bytes: ByteArray): String = try {
+        b.vault!!.restoreBackup(java.io.ByteArrayInputStream(bytes)); "restored"
+    } catch (e: Exception) { BackupText.describe(e) }
+    val changed = full.copyOf().also { it[40] = (it[40].toInt() xor 1).toByte() }
+    check(refused(changed) == "This backup is from another vault, or it was changed.", "restore: a changed byte in the header is refused")
+    check(refused("Title,URL,Username,Password\r\nx,https://x.com,u,p\r\n".toByteArray()) == BackupText.NOT_BACKUP &&
+        refused(full.copyOf(10)) == BackupText.NOT_BACKUP, "restore: a CSV or a stub is not a backup")
+    check(refused(full.copyOf(full.size - 3)) == BackupText.CUT_SHORT, "restore: a backup cut short says its files are damaged")
+    check(b.vault!!.summary().contentEquals(summary), "restore: a refused file changes nothing")
+    val head = full.copyOf(16 + backupHeaderLength(full.copyOf(16)).toInt())
+    val other = TestHub("Other Mac")
+    net.fixed += HubCandidate(other.name, other.address)
+    setupVault(other, Device("Other A", net), Device("Other B", net), "other")
+    check(throws<VultiException.Other> { other.unlocked.openBackup(other.vault, head) } &&
+        throws<VultiException.Other> { other.unlocked.openBackup(hub.vault, head) },
+        "restore: another vault's session cannot open it, even naming this vault")
+    check(hub.unlocked.openBackup(hub.vault, head).log.count() > 0u, "restore: the vault's third device (the Mac) opens it")
+    a.lock(); b.lock()
+
+    // The decoy vault: the same format; only its own backups open in it.
+    val (hD, gD) = hostAndJoin(a, b, "not safe")
+    check(a.adopt(hD) && b.adopt(gD) && a.vault!!.isDecoy && eventually { a.vault!!.ready && b.vault!!.ready }, "backup: the decoy vault unlocks")
+    val decoyFile = java.io.ByteArrayOutputStream().also { a.vault!!.writeBackup(it, true) }.toByteArray()
+    check(decoyFile.copyOf(12).contentEquals(full.copyOf(12)), "backup: a decoy backup has the same preamble as a real one")
+    check(b.vault!!.restoreBackup(java.io.ByteArrayInputStream(decoyFile)).added == 0, "restore: the decoy restores its own backup")
+    check(refused(full) == "This backup is from another vault, or it was changed.", "restore: the real vault's backup does not open in the decoy")
+    a.lock(); b.lock()
+
+    // CSV: every login, with commas, quotes and line breaks, reads back field for field.
+    val (h1, g1) = hostAndJoin(a, b, "safe")
+    check(a.adopt(h1) && b.adopt(g1) && eventually { a.vault!!.ready }, "csv: the vault unlocks again")
+    val code = parseOtpauth("otpauth://totp/Acme%20%26%20Co:me%40x.com?secret=GEZDGNBVGY3TQOJQ&issuer=Acme%20%26%20Co")
+    val awkward = a.vault!!.add("comma.example", "a,b", "p\"w,\"x\" y", "line 1\nline 2, \"quoted\"", totp = code)
+    a.vault!!.add("spaces.example", "s", "  spaced  ", "")
+    a.vault!!.add("crlf.example", "c", "multi\nline", "a\r\nb")
+    a.vault!!.add("", "", "", "a note alone", quick = false)
+    val rows = parseCsv(String(a.vault!!.loginsCsv(), Charsets.UTF_8))
+    check(rows.first() == listOf("Title", "URL", "Username", "Password", "Notes", "OTPAuth"), "csv: Safari's columns")
+    val logins = a.entries().filter { it.file == null && (it.host.isNotEmpty() || it.password.isNotEmpty()) }
+    val back = rows.drop(1).map { listOf(it[1].removePrefix("https://"), it[2], it[3], it[4]) }.toSet()
+    check(back == logins.map { listOf(it.host, it.username, it.password, it.notes) }.toSet() && rows.size == logins.size + 1,
+        "csv: every login reads back unchanged (${rows.size - 1})")
+    val row = rows.first { it[0] == "comma.example" }
+    val t = parseOtpauth(row[5])
+    check(t.secret == "GEZDGNBVGY3TQOJQ" && t.issuer == "Acme & Co" && t.account == "me@x.com" &&
+        totpCode(t, 59u).code == totpCode(awkward.totp!!, 59u).code, "csv: the one-time code reads back as the same code")
+    check(rows.none { r -> r.any { it == "a note alone" } }, "csv: a note alone is not exported")
+
+    // The login page (SPEC.md 6.20): in the vault, through an edit, in the CSV; never in the quick store.
+    check(normalizeLoginUrl("https://u:p@Accounts.Page.example/signin?next=1#top", "page.example") == "https://accounts.page.example/signin" &&
+        normalizeLoginUrl("https://page.example/", "page.example") == null && normalizeLoginUrl("ftp://page.example/x", "page.example") == null &&
+        normalizeLoginUrl("javascript:alert(1)", "page.example") == null,
+        "login page: scheme, host and path only; https or http only; the site alone is nothing")
+    val paged = a.vault!!.add("page.example", "p", "page-pw", "", loginUrl = normalizeLoginUrl("https://accounts.page.example/signin?x=1", "page.example"))
+    val pagedEdit = a.vault!!.edit(a.vault!!.entry(paged.id)!!, "page.example", "p", "page-pw2", "", true)
+    check(pagedEdit.loginUrl == "https://accounts.page.example/signin" && a.entry(paged.id)?.loginUrl == pagedEdit.loginUrl &&
+        eventually { b.entry(paged.id)?.let { it.password == "page-pw2" && it.loginUrl == pagedEdit.loginUrl } == true },
+        "login page: it round trips through the vault, an edit that does not touch it keeps it, and it syncs")
+    check(parseCsv(String(a.vault!!.loginsCsv(), Charsets.UTF_8)).first { it[0] == "page.example" }[1] == "https://accounts.page.example/signin",
+        "login page: the CSV's URL column")
+    check(openSiteUrl("page.example", pagedEdit.loginUrl) == "https://accounts.page.example/signin" &&
+        openSiteUrl("page.example", null) == "https://page.example/" && openSiteUrl("page.example", "javascript:alert(1)") == "https://page.example/",
+        "login page: Open site opens it, or https://<site>/ without one")
+    a.biometrics()
+    a.quick.noteEntries(a.vault!!.vaultBytes, a.entries()); a.quick.rebuildIfApproved()
+    a.biometrics()
+    val pageGot = a.quick.find("page.example")
+    check(pageGot.map { it.site to it.password } == listOf("page.example" to "page-pw2") &&
+        "signin" !in String(a.store.quick!!, Charsets.ISO_8859_1),
+        "login page: Get returns the site, username and password; the quick store is built without it")
+    check(a.vault!!.edit(a.vault!!.entry(paged.id)!!, "page.example", "p", "page-pw2", "", true, loginUrl = null).loginUrl == null,
+        "login page: an edit can remove it")
+    check(sharedAddress("https://shop.example/login?x=1") == "https://shop.example/login?x=1" &&
+        sharedAddress("Sign in - Shop\nhttps://shop.example/login") == "https://shop.example/login" &&
+        sharedAddress("just some text") == null && sharedAddress("ftp://shop.example/x") == null && sharedAddress("https:// shop.example") == null,
+        "share: the web address in shared text, or none")
+    a.lock(); b.lock()
+}
+
+// ------------------------------------------------------------- emergency key
+
+/**
+ * Settings, Export emergency key on [host]: [g1] scans the first code, [g2]
+ * the second. Returns the three outcomes.
+ */
+fun phoneExport(host: Device, g1: Device, g2: Device, vaultName: String, passphrase: String?): Triple<Outcome, Outcome, Outcome> {
+    host.emergencyQrs.clear()
+    val outH = host.async { host.biometrics(); it.exportEmergencyKey(host.vaults.locate(vaultName), passphrase) }
+    val (step1, qr1) = host.emergencyQrs.next()
+    val out1 = g1.scan(qr1)
+    if (step1 != 1) error("emergency codes out of order")
+    val (step2, qr2) = host.emergencyQrs.next()
+    if (step2 != 2) error("emergency codes out of order")
+    val out2 = g2.scan(qr2)
+    return Triple(outH.next(), out1.next(), out2.next())
+}
+
+/** "Opening with the emergency key" on [d]: open the key, one approval, the name, then unlock here alone. */
+fun recoverOn(d: Device, qr: String, passphrase: String, vaultName: String = "main"): Outcome.Recovered {
+    val key = Emergency.open(qr, passphrase)
+    d.biometrics()
+    val at = d.vaults.locate(vaultName)
+    return try { Emergency.recover(d.vaults, at, key) } catch (e: Throwable) { at.close(); throw e }
+}
+
+/** "Choose image" on [d]: the picture file decoded to RGBA (javax.imageio here; the app uses android.graphics), no passphrase. */
+fun recoverFromPicture(d: Device, file: ByteArray, vaultName: String = "main"): Outcome.Recovered {
+    val img = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(file)) ?: throw NoKeyInPictureException()
+    val (w, h) = img.width to img.height
+    val rgba = ByteArray(w * h * 4)
+    for (y in 0 until h) for (x in 0 until w) {
+        val p = img.getRGB(x, y)
+        val i = (y * w + x) * 4
+        rgba[i] = (p shr 16).toByte(); rgba[i + 1] = (p shr 8).toByte(); rgba[i + 2] = p.toByte(); rgba[i + 3] = -1
+    }
+    val key = Emergency.openPicture(rgba, w, h)
+    d.biometrics()
+    val at = d.vaults.locate(vaultName)
+    return try { Emergency.recover(d.vaults, at, key) } catch (e: Throwable) { at.close(); throw e }
+}
+
+/** RGBA from the core as an image of [w] x [h], scaled by [scale]. */
+fun pictureImage(rgba: ByteArray, size: Int, scale: Double = 1.0): java.awt.image.BufferedImage {
+    val img = java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_RGB)
+    for (y in 0 until size) for (x in 0 until size) {
+        val i = (y * size + x) * 4
+        img.setRGB(x, y, (rgba[i].toInt() and 255 shl 16) or (rgba[i + 1].toInt() and 255 shl 8) or (rgba[i + 2].toInt() and 255))
+    }
+    if (scale == 1.0) return img
+    val n = (size * scale).toInt()
+    val out = java.awt.image.BufferedImage(n, n, java.awt.image.BufferedImage.TYPE_INT_RGB)
+    val g = out.createGraphics()
+    g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+    g.drawImage(img, 0, 0, n, n, null)
+    g.dispose()
+    return out
+}
+
+fun pngOf(img: java.awt.image.BufferedImage): ByteArray =
+    java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(img, "png", it) }.toByteArray()
+
+fun jpegOf(img: java.awt.image.BufferedImage, quality: Float): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val writer = javax.imageio.ImageIO.getImageWritersByFormatName("jpeg").next()
+    val param = writer.defaultWriteParam.apply {
+        compressionMode = javax.imageio.ImageWriteParam.MODE_EXPLICIT
+        compressionQuality = quality
+    }
+    javax.imageio.ImageIO.createImageOutputStream(out).use { ios ->
+        writer.output = ios
+        writer.write(null, javax.imageio.IIOImage(img, null, null), param)
+    }
+    writer.dispose()
+    return out.toByteArray()
+}
+
+/** The chunk types of a PNG file. */
+fun pngChunks(png: ByteArray): List<String> {
+    val out = mutableListOf<String>()
+    var i = 8
+    while (i + 8 <= png.size) {
+        val len = ((png[i].toInt() and 255) shl 24) or ((png[i + 1].toInt() and 255) shl 16) or ((png[i + 2].toInt() and 255) shl 8) or (png[i + 3].toInt() and 255)
+        out += String(png, i + 4, 4, Charsets.US_ASCII)
+        i += 12 + len
+    }
+    return out
+}
+
+/** Every share this device holds for "main", in the vault's slot and its decoy slot. */
+fun epochsOf(d: Device): List<UInt> = listOf(d.stored("main")!!, d.decoyStored()!!).map { KeyShare.fromBytes(it.share).epoch() }
+
+fun emergencyTest(net: LocalNet) {
+    fun sameRoster(x: Map<Int, ByteArray>, y: Map<Int, ByteArray>) = x.keys == y.keys && x.all { (k, v) -> v.contentEquals(y.getValue(k)) }
+    check(EMERGENCY_ID == emergencyDeviceId().toInt() && Emergency.minPassphrase == 8, "emergency key: id 4, passphrases of at least 8")
+    // ---- three Android devices with one vault: a Mac set it up, then a phone replaced the Mac ----
+    val hub = TestHub("Emergency Mac")
+    net.fixed += HubCandidate(hub.name, hub.address)
+    val a = Device("Pixel E1", net)
+    val b = Device("Pixel E2", net)
+    val c = Device("Pixel E3", net)
+    val (sA, sB) = setupVault(hub, a, b, "main")
+    val (hR, sR, nR) = phoneAddDevice(a, b, c, "main")
+    check(sA == Outcome.SetupDone(2) && sB == Outcome.SetupDone(3) && hR == Outcome.AddedDevice(1) && nR == Outcome.AddedHere(1),
+        "emergency key: a vault on three phones ($sA $sB $hR $sR $nR)")
+    val kept = run {
+        val (h, g) = hostAndJoin(a, b)
+        check(a.adopt(h) && b.adopt(g), "emergency key: two phones unlock ($h / $g)")
+        val e = a.vault!!.add("emergency.example", "em", "s3cret", "")
+        check(eventually { b.entry(e.id) != null }, "emergency key: the login reaches the second phone")
+        a.lock(); b.lock()
+        val (h2, g2) = hostAndJoin(a, c)
+        check(a.adopt(h2) && c.adopt(g2) && eventually { c.entry(e.id) != null }, "emergency key: and the third ($h2 / $g2)")
+        a.lock(); c.lock()
+        e
+    }
+    val key = KeyShare.fromBytes(a.stored("main")!!.share).vaultPublicKey()
+    val epoch0 = epochsOf(a).first()
+    val pass = "correct horse battery"
+
+    // ---- a seal that fails (a passphrase too short) saves nothing anywhere ----
+    val short = phoneExport(a, b, c, "main", "short")
+    check(short.first is Outcome.Failed && short.second is Outcome.Failed && short.third is Outcome.Failed &&
+        listOf(a, b, c).all { epochsOf(it) == listOf(epoch0, epoch0) },
+        "export: a key that cannot be sealed fails before anything is saved ($short)")
+
+    // ---- export, hosted by a phone ----
+    b.makingKeyFor = null; c.makingKeyFor = null
+    val (eH, e1, e2) = phoneExport(a, b, c, "main", pass)
+    val qr1 = (eH as? Outcome.EmergencyKeyMade)?.qr ?: error("export failed: $eH / $e1 / $e2")
+    check(e1 == Outcome.EmergencyMade && e2 == Outcome.EmergencyMade && b.makingKeyFor == "Pixel E1" && c.makingKeyFor == "Pixel E1",
+        "export: the host shows the key, both others \"Emergency key made\" ($eH / $e1 / $e2)")
+    check(Emergency.isKey(qr1) && qr1.length == 172, "export: the key is a VULTIK1 text of 172 characters")
+    check(listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 1u, epoch0 + 1u) } &&
+        listOf(a, b, c).all { KeyShare.fromBytes(it.stored("main")!!.share).vaultPublicKey().contentEquals(key) },
+        "export: every device holds a new share (vault slot and decoy slot); the vault key is the same")
+
+    // ---- recover with the key and one device ----
+    for (d in listOf(b, c)) {
+        val r = recoverOn(d, qr1, pass)
+        check(r.vault.entry(kept.id)?.password == "s3cret" && !r.vault.isDecoy && r.emergency.deviceId().toInt() == EMERGENCY_ID,
+            "recover: the key, its passphrase and ${d.name} open the vault with its entries")
+        r.vault.lock()
+    }
+    check(throws<WrongPassphraseException> { Emergency.open(qr1, "wrong passphrase") }, "recover: a wrong passphrase fails before anything else")
+    run {
+        val st = b.stored("main")!!
+        val em = Emergency.open(qr1, pass).shareFor(KeyShare.fromBytes(st.share))
+        val v = Vault.fromBytes(st.vault)
+        val ch = v.unlockChallenge()
+        check(throws<VultiException> { v.unlock(em.publicShares(), listOf(em.partialUnlock(ch))) }, "recover: the key alone does not open the vault")
+    }
+
+    // ---- export from the decoy vault: the same steps, nothing saved, a key of nothing ----
+    val (dH, d1, d2) = phoneExport(c, a, b, "not the name", pass)
+    val decoyQr = (dH as? Outcome.EmergencyKeyMade)?.qr ?: error("decoy export failed: $dH / $d1 / $d2")
+    check(d1 == Outcome.EmergencyMade && d2 == Outcome.EmergencyMade && decoyQr.length == qr1.length && Emergency.isKey(decoyQr),
+        "decoy export: every device shows the same screens, the host a key of the same length ($dH / $d1 / $d2)")
+    check(listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 1u, epoch0 + 1u) }, "decoy export: no device saves anything")
+    check(runCatching { Emergency.open(decoyQr, pass) }.isSuccess && throws<StaleKeyException> { recoverOn(a, decoyQr, pass) },
+        "decoy export: its key opens with the passphrase but opens no vault")
+    check(recoverOn(a, qr1, pass).also { it.vault.lock() }.emergency.epoch() == epoch0 + 1u, "decoy export: the real key still opens the vault")
+
+    // ---- the key as a picture: no passphrase ----
+    val (pH, p1, p2) = phoneExport(a, b, c, "main", null)
+    val picture = (pH as? Outcome.EmergencyPictureMade)?.picture ?: error("picture export failed: $pH / $p1 / $p2")
+    check(p1 == Outcome.EmergencyMade && p2 == Outcome.EmergencyMade && listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 2u, epoch0 + 2u) },
+        "picture export: the same three-device export, every share moves on ($pH / $p1 / $p2)")
+    check(listOf(a, b, c).all { d -> throws<StaleKeyException> { recoverOn(d, qr1, pass) } }, "picture export: it replaces the QR key")
+    val size = Emergency.pictureSize
+    val rgba = picture.render(size.toUInt())
+    val image = pictureImage(rgba, size)
+    val png = pngOf(image)
+    check(pngChunks(png).toSet().all { it in setOf("IHDR", "IDAT", "IEND", "sRGB", "iCCP", "gAMA", "cHRM") },
+        "picture export: the PNG holds pixels and colour only (${pngChunks(png).toSet()})")
+    for (d in listOf(a, c)) {
+        val r = recoverFromPicture(d, png)
+        check(r.vault.entry(kept.id)?.password == "s3cret" && !r.vault.isDecoy, "picture: the saved PNG and ${d.name} open the vault, with no passphrase")
+        r.vault.lock()
+    }
+    run {
+        val r = recoverFromPicture(b, jpegOf(image, 0.7f))
+        check(r.vault.entry(kept.id)?.password == "s3cret", "picture: a JPEG copy at quality 0.7 opens it too")
+        r.vault.lock()
+        val s = recoverFromPicture(c, jpegOf(pictureImage(rgba, size, 0.45), 0.6f))
+        check(s.vault.entry(kept.id) != null, "picture: and a JPEG copy at 45% size")
+        s.vault.lock()
+    }
+    check(picture.render(size.toUInt()).let { other -> !other.contentEquals(rgba) && recoverFromPicture(b, pngOf(pictureImage(other, size))).let { r -> (r.vault.entry(kept.id) != null).also { r.vault.lock() } } },
+        "picture: Another draws a different picture of the same key")
+    val gradient = java.awt.image.BufferedImage(700, 500, java.awt.image.BufferedImage.TYPE_INT_RGB).also { g ->
+        for (y in 0 until 500) for (x in 0 until 700) g.setRGB(x, y, (x * 255 / 700 shl 16) or (y * 255 / 500 shl 8) or 90)
+    }
+    check(throws<NoKeyInPictureException> { recoverFromPicture(a, pngOf(gradient)) } &&
+        throws<NoKeyInPictureException> { recoverFromPicture(a, "not an image".toByteArray()) } &&
+        NoKeyInPictureException().message == "This picture doesn't open a vault",
+        "picture: an image with no key says \"This picture doesn't open a vault\"")
+    val (qH, q1, q2) = phoneExport(b, a, c, "not the name", null)
+    val decoyPicture = (qH as? Outcome.EmergencyPictureMade)?.picture ?: error("decoy picture export failed: $qH")
+    check(q1 == Outcome.EmergencyMade && q2 == Outcome.EmergencyMade && listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 2u, epoch0 + 2u) },
+        "decoy picture export: the same screens, nothing saved")
+    check(throws<StaleKeyException> { recoverFromPicture(a, pngOf(pictureImage(decoyPicture.render(size.toUInt()), size))) },
+        "decoy picture export: its picture reads as a key and opens no vault")
+
+    // ---- a second export replaces the first ----
+    val pass2 = "another long passphrase"
+    val (fH, _, _) = phoneExport(b, c, a, "main", pass2)
+    val qr2 = (fH as? Outcome.EmergencyKeyMade)?.qr ?: error("second export failed: $fH")
+    check(listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 3u, epoch0 + 3u) }, "second export: the shares move on")
+    check(listOf(a, b, c).all { d -> throws<StaleKeyException> { recoverFromPicture(d, png) } }, "second export: the picture no longer opens the vault on any device")
+
+    // ---- Add device with the emergency key: only b is left ----
+    val r = recoverOn(b, qr2, pass2)
+    val em = r.emergency
+    r.vault.lock() // the app locks before Add device, under a new approval
+    b.addQrs.clear()
+    val outH = b.async { b.biometrics(); it.addDeviceWithKey(b.vaults.locate("main"), em) }
+    val (step, codeN) = b.addQrs.next()
+    val n = Device("Pixel Replacement", net)
+    val outN = n.scan(codeN)
+    val aH = outH.next()
+    val aN = outN.next()
+    check(step == 2 && aH == Outcome.AddedDevice(1) && aN == Outcome.AddedHere(1),
+        "add device with the key: no first code, the new device takes the lower free id ($step / $aH / $aN)")
+    val sN = n.stored("main")!!
+    val sB2 = b.stored("main")!!
+    check(sameRoster(sN.roster, sB2.roster) && sN.roster.getValue(1).contentEquals(n.identity.publicKey()) &&
+        listOf(sN, sB2).map { KeyShare.fromBytes(it.share) }.all { it.epoch() == epoch0 + 4u && it.vaultPublicKey().contentEquals(key) },
+        "add device with the key: both hold the new roster and shares of the same vault key")
+    val (uH, uG) = hostAndJoin(n, b)
+    check(n.adopt(uH) && b.adopt(uG) && eventually { n.entry(kept.id)?.password == "s3cret" },
+        "add device with the key: the new device unlocks with the survivor and gets the entries ($uH / $uG)")
+    n.lock(); b.lock()
+    check(throws<StaleKeyException> { recoverOn(b, qr2, pass2) }, "add device with the key: the key is spent")
+    val (oH, oG) = hostAndJoin(b, c)
+    check(oH is Outcome.Failed && oG is Outcome.Failed, "add device with the key: the device it replaced can no longer unlock ($oH / $oG)")
 }

@@ -276,8 +276,11 @@ final class VaultStore: @unchecked Sendable {
         let now = Date()
         let same: [FileAttributeKey: Any] = [.creationDate: now, .modificationDate: now]
         for f in files + [slotsURL] { try? fm.setAttributes(same, ofItemAtPath: f.path) }
-        // Times only: the quick store has its own writers (QuickTier, AutoFill).
-        if fm.fileExists(atPath: main.quickURL.path) { try? fm.setAttributes(same, ofItemAtPath: main.quickURL.path) }
+        // Times only: the quick store and the activity box have their own
+        // writers (QuickTier, AutoFill), and a real unlock may rewrite the box.
+        for u in [main.quickURL, main.activityURL] where fm.fileExists(atPath: u.path) {
+            try? fm.setAttributes(same, ofItemAtPath: u.path)
+        }
     }
     private func url(_ slot: VaultSlot) -> URL { slotsURL.appendingPathComponent(slot.tag()) }
 
@@ -514,6 +517,7 @@ final class VaultStore: @unchecked Sendable {
         try? FileManager.default.removeItem(at: main.quickURL)
         try? FileManager.default.removeItem(at: main.vaultURL)
         main.clearSyncFiles()
+        try? FileManager.default.removeItem(at: main.activityURL)
     }
 
     // MARK: vaults stored before slots existed

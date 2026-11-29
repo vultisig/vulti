@@ -283,6 +283,37 @@ typedef struct UniffiVTableCallbackInterfaceIdentityKeyProvider {
 } UniffiVTableCallbackInterfaceIdentityKeyProvider;
 
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_ACTIVITYBOX
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_ACTIVITYBOX
+uint64_t uniffi_vulti_ffi_fn_clone_activitybox(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_ACTIVITYBOX
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_ACTIVITYBOX
+void uniffi_vulti_ffi_fn_free_activitybox(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_ACTIVITYBOX_FROM_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_ACTIVITYBOX_FROM_BYTES
+uint64_t uniffi_vulti_ffi_fn_constructor_activitybox_from_bytes(RustBuffer bytes, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_ACTIVITYBOX_NEW
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_ACTIVITYBOX_NEW
+uint64_t uniffi_vulti_ffi_fn_constructor_activitybox_new(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ACTIVITYBOX_RECORD
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ACTIVITYBOX_RECORD
+void uniffi_vulti_ffi_fn_method_activitybox_record(uint64_t ptr, uint64_t vault, RustBuffer kind, RustBuffer site, RustBuffer name, RustBuffer found, uint64_t now, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ACTIVITYBOX_TO_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ACTIVITYBOX_TO_BYTES
+RustBuffer uniffi_vulti_ffi_fn_method_activitybox_to_bytes(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_DEVICEKEYPROVIDER
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_DEVICEKEYPROVIDER
 uint64_t uniffi_vulti_ffi_fn_clone_devicekeyprovider(uint64_t handle, RustCallStatus *_Nonnull out_status
@@ -301,6 +332,61 @@ void uniffi_vulti_ffi_fn_init_callback_vtable_devicekeyprovider(const UniffiVTab
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_DEVICEKEYPROVIDER_ECDH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_DEVICEKEYPROVIDER_ECDH
 RustBuffer uniffi_vulti_ffi_fn_method_devicekeyprovider_ecdh(uint64_t ptr, RustBuffer peer_public_key, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_EMERGENCYKEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_EMERGENCYKEY
+uint64_t uniffi_vulti_ffi_fn_clone_emergencykey(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_EMERGENCYKEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_EMERGENCYKEY
+void uniffi_vulti_ffi_fn_free_emergencykey(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYKEY_FROM_PICTURE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYKEY_FROM_PICTURE
+uint64_t uniffi_vulti_ffi_fn_constructor_emergencykey_from_picture(RustBuffer rgba, uint32_t width, uint32_t height, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYKEY_OPEN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYKEY_OPEN
+uint64_t uniffi_vulti_ffi_fn_constructor_emergencykey_open(RustBuffer text, RustBuffer passphrase, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYKEY_EPOCH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYKEY_EPOCH
+uint32_t uniffi_vulti_ffi_fn_method_emergencykey_epoch(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYKEY_SHARE_FOR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYKEY_SHARE_FOR
+uint64_t uniffi_vulti_ffi_fn_method_emergencykey_share_for(uint64_t ptr, uint64_t own, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_EMERGENCYPICTURE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_EMERGENCYPICTURE
+uint64_t uniffi_vulti_ffi_fn_clone_emergencypicture(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_EMERGENCYPICTURE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_EMERGENCYPICTURE
+void uniffi_vulti_ffi_fn_free_emergencypicture(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYPICTURE_DECOY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYPICTURE_DECOY
+uint64_t uniffi_vulti_ffi_fn_constructor_emergencypicture_decoy(uint32_t epoch, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYPICTURE_FROM_SHARE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYPICTURE_FROM_SHARE
+uint64_t uniffi_vulti_ffi_fn_constructor_emergencypicture_from_share(uint64_t share, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYPICTURE_RENDER
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYPICTURE_RENDER
+RustBuffer uniffi_vulti_ffi_fn_method_emergencypicture_render(uint64_t ptr, uint32_t size, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_IDENTITYKEYPROVIDER
@@ -599,9 +685,24 @@ uint64_t uniffi_vulti_ffi_fn_clone_unlockedvault(uint64_t handle, RustCallStatus
 void uniffi_vulti_ffi_fn_free_unlockedvault(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_ADD_ACTIVITY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_ADD_ACTIVITY
+int8_t uniffi_vulti_ffi_fn_method_unlockedvault_add_activity(uint64_t ptr, uint64_t vault, uint64_t log, uint8_t device, RustBuffer events, uint64_t now, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_BACKUP_HEADER
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_BACKUP_HEADER
+RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_backup_header(uint64_t ptr, uint64_t vault, uint64_t log, RustBuffer blobs, int8_t with_files, uint64_t now, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_CREATE_DECOY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_CREATE_DECOY
 uint64_t uniffi_vulti_ffi_fn_method_unlockedvault_create_decoy(uint64_t ptr, uint64_t share, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_KEEP_DECOY_ACTIVITY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_KEEP_DECOY_ACTIVITY
+RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_keep_decoy_activity(uint64_t ptr, uint64_t vault, uint64_t log, uint64_t decoy, uint64_t decoy_log, uint8_t device, RustBuffer wanted, uint64_t now, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MEMBER_SAVE_ALLOWED
@@ -612,6 +713,16 @@ int8_t uniffi_vulti_ffi_fn_method_unlockedvault_member_save_allowed(uint64_t ptr
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MIRROR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MIRROR
 int8_t uniffi_vulti_ffi_fn_method_unlockedvault_mirror(uint64_t ptr, uint64_t vault, uint64_t log, RustBuffer wanted, uint64_t now, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_OPEN_ACTIVITY_BOX
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_OPEN_ACTIVITY_BOX
+RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_open_activity_box(uint64_t ptr, uint64_t activity_box, uint8_t device, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_OPEN_BACKUP
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_OPEN_BACKUP
+RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_open_backup(uint64_t ptr, uint64_t vault, RustBuffer head, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_OPEN_DECOY
@@ -637,6 +748,11 @@ void uniffi_vulti_ffi_fn_method_unlockedvault_resolve(uint64_t ptr, uint64_t vau
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_SEAL_ENTRY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_SEAL_ENTRY
 RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_seal_entry(uint64_t ptr, uint64_t vault, RustBuffer entry, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_SET_ACTIVITY_DECOY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_SET_ACTIVITY_DECOY
+int8_t uniffi_vulti_ffi_fn_method_unlockedvault_set_activity_decoy(uint64_t ptr, uint64_t activity_box, uint64_t decoy, RustBuffer wanted, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_VAULT
@@ -770,6 +886,45 @@ RustBuffer uniffi_vulti_ffi_fn_method_vaultslot_tag(uint64_t ptr, RustCallStatus
 RustBuffer uniffi_vulti_ffi_fn_func_accepted_entry_id(RustBuffer sealed, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_BOX_CELLS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_BOX_CELLS
+uint32_t uniffi_vulti_ffi_fn_func_activity_box_cells(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_BOX_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_BOX_SIZE
+uint64_t uniffi_vulti_ffi_fn_func_activity_box_size(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_EVENT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_EVENT
+RustBuffer uniffi_vulti_ffi_fn_func_activity_event(RustBuffer kind, RustBuffer site, RustBuffer name, uint32_t count, uint64_t at, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_LINE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_LINE
+RustBuffer uniffi_vulti_ffi_fn_func_activity_line(RustBuffer event, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_MAX_SHOWN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_MAX_SHOWN
+uint32_t uniffi_vulti_ffi_fn_func_activity_max_shown(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_BACKUP_HEADER_LENGTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_BACKUP_HEADER_LENGTH
+uint64_t uniffi_vulti_ffi_fn_func_backup_header_length(RustBuffer preamble, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_BACKUP_PREAMBLE_LENGTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_BACKUP_PREAMBLE_LENGTH
+uint64_t uniffi_vulti_ffi_fn_func_backup_preamble_length(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_BASE64URL
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_BASE64URL
 RustBuffer uniffi_vulti_ffi_fn_func_base64url(RustBuffer data, RustCallStatus *_Nonnull out_status
@@ -778,6 +933,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_base64url(RustBuffer data, RustCallStatus *_
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CREATE_VAULT_UNLOCKED
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CREATE_VAULT_UNLOCKED
 RustBuffer uniffi_vulti_ffi_fn_func_create_vault_unlocked(uint64_t share, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DECOY_EMERGENCY_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DECOY_EMERGENCY_KEY
+RustBuffer uniffi_vulti_ffi_fn_func_decoy_emergency_key(uint32_t epoch, RustBuffer passphrase, RustBuffer vault_name, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DECOY_ENTRY
@@ -808,6 +968,23 @@ RustBuffer uniffi_vulti_ffi_fn_func_default_vault_name(RustCallStatus *_Nonnull 
 RustBuffer uniffi_vulti_ffi_fn_func_device_entry(RustBuffer seen, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_DEVICE_ID
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_DEVICE_ID
+uint8_t uniffi_vulti_ffi_fn_func_emergency_device_id(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_FINALIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_FINALIZE
+uint64_t uniffi_vulti_ffi_fn_func_emergency_finalize(uint8_t device_id, RustBuffer old_public_shares, RustBuffer participants, RustBuffer dealings, RustBuffer shares_for_me, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_PICTURE_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_PICTURE_SIZE
+uint32_t uniffi_vulti_ffi_fn_func_emergency_picture_size(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_BLOB_ID
 RustBuffer uniffi_vulti_ffi_fn_func_file_blob_id(RustBuffer blob, RustCallStatus *_Nonnull out_status
@@ -818,9 +995,35 @@ RustBuffer uniffi_vulti_ffi_fn_func_file_blob_id(RustBuffer blob, RustCallStatus
 RustBuffer uniffi_vulti_ffi_fn_func_generate_password(RustBuffer style, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IS_EMERGENCY_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IS_EMERGENCY_KEY
+int8_t uniffi_vulti_ffi_fn_func_is_emergency_key(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IS_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IS_FILE_BLOB_ID
 int8_t uniffi_vulti_ffi_fn_func_is_file_blob_id(RustBuffer id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_KINDS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_KINDS
+RustBuffer uniffi_vulti_ffi_fn_func_item_kinds(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_SEARCH_TEXT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_SEARCH_TEXT
+RustBuffer uniffi_vulti_ffi_fn_func_item_search_text(RustBuffer item, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_TITLE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_TITLE
+RustBuffer uniffi_vulti_ffi_fn_func_item_title(RustBuffer item, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LOGINS_CSV
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LOGINS_CSV
+RustBuffer uniffi_vulti_ffi_fn_func_logins_csv(RustBuffer entries, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MAX_BLOB_SIZE
@@ -835,9 +1038,20 @@ uint64_t uniffi_vulti_ffi_fn_func_max_file_size(RustCallStatus *_Nonnull out_sta
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MIN_PASSPHRASE_LENGTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MIN_PASSPHRASE_LENGTH
+uint32_t uniffi_vulti_ffi_fn_func_min_passphrase_length(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_HOST
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_HOST
 RustBuffer uniffi_vulti_ffi_fn_func_normalize_host(RustBuffer host, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_LOGIN_URL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_LOGIN_URL
+RustBuffer uniffi_vulti_ffi_fn_func_normalize_login_url(RustBuffer address, RustBuffer site, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_VAULT_NAME
@@ -858,6 +1072,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_open_file(RustBuffer file, RustBuffer blob, 
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_SHARE_PACKAGE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_SHARE_PACKAGE
 RustBuffer uniffi_vulti_ffi_fn_func_open_share_package(uint64_t key, RustBuffer own_key, RustBuffer sealed, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_SITE_URL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_SITE_URL
+RustBuffer uniffi_vulti_ffi_fn_func_open_site_url(RustBuffer host, RustBuffer login_url, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PARSE_OTPAUTH
@@ -931,6 +1150,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_roster_fingerprint(RustBuffer devices, RustB
 RustBuffer uniffi_vulti_ffi_fn_func_seal_device_package(RustBuffer device_key, RustBuffer package, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_EMERGENCY_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_EMERGENCY_KEY
+RustBuffer uniffi_vulti_ffi_fn_func_seal_emergency_key(uint64_t share, RustBuffer passphrase, RustBuffer vault_name, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_FILE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_FILE
 RustBuffer uniffi_vulti_ffi_fn_func_seal_file(RustBuffer plaintext, RustCallStatus *_Nonnull out_status
@@ -969,6 +1193,37 @@ RustBuffer uniffi_vulti_ffi_fn_func_totp_code(RustBuffer totp, uint64_t unix_sec
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TOTP_FROM_SECRET
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TOTP_FROM_SECRET
 RustBuffer uniffi_vulti_ffi_fn_func_totp_from_secret(RustBuffer secret, RustBuffer issuer, RustBuffer account, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WIFI_QR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WIFI_QR
+RustBuffer uniffi_vulti_ffi_fn_func_wifi_qr(RustBuffer item, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WITH_PASSWORD_HISTORY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WITH_PASSWORD_HISTORY
+RustBuffer uniffi_vulti_ffi_fn_func_with_password_history(RustBuffer previous, RustBuffer edited, uint64_t now, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_BREACH_PREFIXES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_BREACH_PREFIXES
+RustBuffer uniffi_vulti_ffi_fn_func_breach_prefixes(RustBuffer entries, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CHANGE_PASSWORD_URL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CHANGE_PASSWORD_URL
+RustBuffer uniffi_vulti_ffi_fn_func_change_password_url(RustBuffer host, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_HEALTH_OLD_AFTER_DAYS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_HEALTH_OLD_AFTER_DAYS
+uint32_t uniffi_vulti_ffi_fn_func_health_old_after_days(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSWORD_HEALTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSWORD_HEALTH
+RustBuffer uniffi_vulti_ffi_fn_func_password_health(RustBuffer entries, uint64_t now, RustBuffer ranges, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_VULTI_FFI_RUSTBUFFER_ALLOC
@@ -1237,6 +1492,48 @@ uint16_t uniffi_vulti_ffi_checksum_func_accepted_entry_id(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_BOX_CELLS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_BOX_CELLS
+uint16_t uniffi_vulti_ffi_checksum_func_activity_box_cells(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_BOX_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_BOX_SIZE
+uint16_t uniffi_vulti_ffi_checksum_func_activity_box_size(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_EVENT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_EVENT
+uint16_t uniffi_vulti_ffi_checksum_func_activity_event(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_LINE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_LINE
+uint16_t uniffi_vulti_ffi_checksum_func_activity_line(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_MAX_SHOWN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_MAX_SHOWN
+uint16_t uniffi_vulti_ffi_checksum_func_activity_max_shown(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_BACKUP_HEADER_LENGTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_BACKUP_HEADER_LENGTH
+uint16_t uniffi_vulti_ffi_checksum_func_backup_header_length(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_BACKUP_PREAMBLE_LENGTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_BACKUP_PREAMBLE_LENGTH
+uint16_t uniffi_vulti_ffi_checksum_func_backup_preamble_length(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_BASE64URL
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_BASE64URL
 uint16_t uniffi_vulti_ffi_checksum_func_base64url(void
@@ -1246,6 +1543,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_base64url(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CREATE_VAULT_UNLOCKED
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CREATE_VAULT_UNLOCKED
 uint16_t uniffi_vulti_ffi_checksum_func_create_vault_unlocked(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DECOY_EMERGENCY_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DECOY_EMERGENCY_KEY
+uint16_t uniffi_vulti_ffi_checksum_func_decoy_emergency_key(void
     
 );
 #endif
@@ -1279,6 +1582,24 @@ uint16_t uniffi_vulti_ffi_checksum_func_device_entry(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_DEVICE_ID
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_DEVICE_ID
+uint16_t uniffi_vulti_ffi_checksum_func_emergency_device_id(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_FINALIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_FINALIZE
+uint16_t uniffi_vulti_ffi_checksum_func_emergency_finalize(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_PICTURE_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_PICTURE_SIZE
+uint16_t uniffi_vulti_ffi_checksum_func_emergency_picture_size(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
 uint16_t uniffi_vulti_ffi_checksum_func_file_blob_id(void
@@ -1291,9 +1612,39 @@ uint16_t uniffi_vulti_ffi_checksum_func_generate_password(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_IS_EMERGENCY_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_IS_EMERGENCY_KEY
+uint16_t uniffi_vulti_ffi_checksum_func_is_emergency_key(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_IS_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_IS_FILE_BLOB_ID
 uint16_t uniffi_vulti_ffi_checksum_func_is_file_blob_id(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_KINDS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_KINDS
+uint16_t uniffi_vulti_ffi_checksum_func_item_kinds(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_SEARCH_TEXT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_SEARCH_TEXT
+uint16_t uniffi_vulti_ffi_checksum_func_item_search_text(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_TITLE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_TITLE
+uint16_t uniffi_vulti_ffi_checksum_func_item_title(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LOGINS_CSV
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LOGINS_CSV
+uint16_t uniffi_vulti_ffi_checksum_func_logins_csv(void
     
 );
 #endif
@@ -1309,9 +1660,21 @@ uint16_t uniffi_vulti_ffi_checksum_func_max_file_size(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MIN_PASSPHRASE_LENGTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MIN_PASSPHRASE_LENGTH
+uint16_t uniffi_vulti_ffi_checksum_func_min_passphrase_length(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_HOST
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_HOST
 uint16_t uniffi_vulti_ffi_checksum_func_normalize_host(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_LOGIN_URL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_LOGIN_URL
+uint16_t uniffi_vulti_ffi_checksum_func_normalize_login_url(void
     
 );
 #endif
@@ -1336,6 +1699,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_open_file(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_SHARE_PACKAGE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_SHARE_PACKAGE
 uint16_t uniffi_vulti_ffi_checksum_func_open_share_package(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_SITE_URL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_SITE_URL
+uint16_t uniffi_vulti_ffi_checksum_func_open_site_url(void
     
 );
 #endif
@@ -1423,6 +1792,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_seal_device_package(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_EMERGENCY_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_EMERGENCY_KEY
+uint16_t uniffi_vulti_ffi_checksum_func_seal_emergency_key(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_FILE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_FILE
 uint16_t uniffi_vulti_ffi_checksum_func_seal_file(void
@@ -1471,9 +1846,75 @@ uint16_t uniffi_vulti_ffi_checksum_func_totp_from_secret(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_WIFI_QR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_WIFI_QR
+uint16_t uniffi_vulti_ffi_checksum_func_wifi_qr(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_WITH_PASSWORD_HISTORY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_WITH_PASSWORD_HISTORY
+uint16_t uniffi_vulti_ffi_checksum_func_with_password_history(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_BREACH_PREFIXES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_BREACH_PREFIXES
+uint16_t uniffi_vulti_ffi_checksum_func_breach_prefixes(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CHANGE_PASSWORD_URL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CHANGE_PASSWORD_URL
+uint16_t uniffi_vulti_ffi_checksum_func_change_password_url(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_HEALTH_OLD_AFTER_DAYS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_HEALTH_OLD_AFTER_DAYS
+uint16_t uniffi_vulti_ffi_checksum_func_health_old_after_days(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_HEALTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_HEALTH
+uint16_t uniffi_vulti_ffi_checksum_func_password_health(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ACTIVITYBOX_RECORD
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ACTIVITYBOX_RECORD
+uint16_t uniffi_vulti_ffi_checksum_method_activitybox_record(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ACTIVITYBOX_TO_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ACTIVITYBOX_TO_BYTES
+uint16_t uniffi_vulti_ffi_checksum_method_activitybox_to_bytes(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_DEVICEKEYPROVIDER_ECDH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_DEVICEKEYPROVIDER_ECDH
 uint16_t uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYKEY_EPOCH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYKEY_EPOCH
+uint16_t uniffi_vulti_ffi_checksum_method_emergencykey_epoch(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYKEY_SHARE_FOR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYKEY_SHARE_FOR
+uint16_t uniffi_vulti_ffi_checksum_method_emergencykey_share_for(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYPICTURE_RENDER
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYPICTURE_RENDER
+uint16_t uniffi_vulti_ffi_checksum_method_emergencypicture_render(void
     
 );
 #endif
@@ -1669,9 +2110,27 @@ uint16_t uniffi_vulti_ffi_checksum_method_setupsession_share_for(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_ADD_ACTIVITY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_ADD_ACTIVITY
+uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_add_activity(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_BACKUP_HEADER
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_BACKUP_HEADER
+uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_CREATE_DECOY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_CREATE_DECOY
 uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_KEEP_DECOY_ACTIVITY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_KEEP_DECOY_ACTIVITY
+uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_keep_decoy_activity(void
     
 );
 #endif
@@ -1684,6 +2143,18 @@ uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_member_save_allowed(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_MIRROR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_MIRROR
 uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_mirror(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_OPEN_ACTIVITY_BOX
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_OPEN_ACTIVITY_BOX
+uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_open_activity_box(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_OPEN_BACKUP
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_OPEN_BACKUP
+uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_open_backup(void
     
 );
 #endif
@@ -1714,6 +2185,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_resolve(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_SEAL_ENTRY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_SEAL_ENTRY
 uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_seal_entry(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_SET_ACTIVITY_DECOY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_SET_ACTIVITY_DECOY
+uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_set_activity_decoy(void
     
 );
 #endif
@@ -1792,6 +2269,42 @@ uint16_t uniffi_vulti_ffi_checksum_method_vaultslot_seal(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTSLOT_TAG
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTSLOT_TAG
 uint16_t uniffi_vulti_ffi_checksum_method_vaultslot_tag(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_ACTIVITYBOX_FROM_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_ACTIVITYBOX_FROM_BYTES
+uint16_t uniffi_vulti_ffi_checksum_constructor_activitybox_from_bytes(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_ACTIVITYBOX_NEW
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_ACTIVITYBOX_NEW
+uint16_t uniffi_vulti_ffi_checksum_constructor_activitybox_new(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYKEY_FROM_PICTURE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYKEY_FROM_PICTURE
+uint16_t uniffi_vulti_ffi_checksum_constructor_emergencykey_from_picture(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYKEY_OPEN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYKEY_OPEN
+uint16_t uniffi_vulti_ffi_checksum_constructor_emergencykey_open(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYPICTURE_DECOY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYPICTURE_DECOY
+uint16_t uniffi_vulti_ffi_checksum_constructor_emergencypicture_decoy(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYPICTURE_FROM_SHARE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYPICTURE_FROM_SHARE
+uint16_t uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_share(void
     
 );
 #endif

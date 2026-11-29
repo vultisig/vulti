@@ -13,14 +13,18 @@ struct VaultList: View {
     @State private var pill: ListPill = .all
     @State private var path: [String] = []
     @State private var adding = false
+    /// The item kind whose add form is open (+, Card / ID / ...).
+    @State private var addingItem: ItemKind?
     /// What the one file picker is open for. SwiftUI honours only one
     /// `fileImporter` per view tree, so File and Import share it.
     @State private var pickTarget: PickTarget = .file
     @State private var picking = false
+    @State private var choosingPhotos = false
+    @State private var takingPhoto = false
     @State private var settings = false
     @State private var help: HelpTopic?
 
-    /// The filter is only offered while the vault holds a file or a code.
+    /// The filter is only offered while the vault holds a file, a code or an item.
     private var hasFiles: Bool { EntryFilter.offered(model.contents.entries) }
     /// What each filter option would show (the pill applies; the search does not).
     private func count(_ f: EntryFilter) -> Int {
@@ -71,11 +75,18 @@ struct VaultList: View {
         }
     }
 
-    /// "+": Login or File.
+    /// "+": Login, File, or one of the item kinds.
     private func addMenu<L: View>(@ViewBuilder label: () -> L) -> some View {
         Menu {
-            Button("Login") { adding = true }
-            Button("File") { pickTarget = .file; picking = true }
+            Button("Login", systemImage: "person.badge.key") { adding = true }
+            Button("File", systemImage: "doc") { pickTarget = .file; picking = true }
+            #if os(iOS)
+            if CameraView.available { Button("Take Photo", systemImage: "camera") { takingPhoto = true } }
+            #endif
+            Button("Choose from Photos", systemImage: "photo") { choosingPhotos = true }
+            ForEach(Items.kinds) { k in
+                Button(k.name, systemImage: ItemLook.symbol(k.kind)) { addingItem = k }
+            }
             Divider()
             Button("Import Passwords…") { pickTarget = .passwords; picking = true }
             Button("How to import", systemImage: "questionmark.circle") { help = .importing }
@@ -93,8 +104,9 @@ struct VaultList: View {
 
     /// Share / Stop sharing, for a login. Disabled while every login is shared.
     /// Not for a passkey: shared logins do not carry passkeys.
+    /// Files and items are never shared.
     @ViewBuilder private func shareButton(_ e: Entry) -> some View {
-        if e.file == nil && e.passkey == nil {
+        if e.file == nil && e.passkey == nil && e.item == nil {
             let on = model.isMarkedShared(e)
             Button(on ? "Stop sharing" : "Share") { model.setShared(e, !on) }
                 .disabled(model.sharedState.all)
@@ -134,6 +146,7 @@ struct VaultList: View {
             }
             Section("Shared with") { SharedWithRows(model: model) }
         }
+        if model.openedWithEmergency { EmergencyBanner(model: model) }
         if !model.contents.pending.isEmpty {
             Section {
                 NavigationLink(value: "pending") {
@@ -142,6 +155,7 @@ struct VaultList: View {
                 }
             }
         }
+        if pill == .all { HealthListRow(health: model.health) }
         Section {
             ForEach(visible, id: \.id) { e in
                 NavigationLink(value: e.id) {
@@ -152,6 +166,17 @@ struct VaultList: View {
                                 Text(f.label)
                                 Text(EntryList.fileSummary(f)).font(.caption).foregroundStyle(.secondary)
                             }
+                        }
+                    } else if let item = e.item {
+                        HStack(spacing: 10) {
+                            Image(systemName: ItemLook.symbol(item.kind)).foregroundStyle(.secondary)
+                                .frame(width: 22)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(Items.title(item))
+                                Text(ItemLook.subtitle(item)).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 8)
+                            if model.decoyIds.contains(e.id) { DecoyLabel() }
                         }
                     } else {
                         HStack {
@@ -216,9 +241,13 @@ struct VaultList: View {
             .navigationDestination(for: String.self) { id in
                 if id == "pending" {
                     PendingList(model: model)
+                } else if id == HealthPage.route {
+                    HealthPage(model: model, health: model.health, path: $path)
                 } else if let e = model.contents.entries.first(where: { $0.id == id }) {
                     if let f = e.file {
                         FileDetail(model: model, entry: e, file: f, path: $path)
+                    } else if let item = e.item {
+                        ItemDetail(model: model, entry: e, item: item, path: $path)
                     } else {
                         EntryDetail(model: model, entry: e, path: $path)
                     }
@@ -245,7 +274,9 @@ struct VaultList: View {
                     if hasFiles {
                         Menu {
                             Picker("Show", selection: $filter) {
-                                ForEach(EntryFilter.allCases) { Text("\($0.rawValue) (\(count($0)))").tag($0) }
+                                ForEach(EntryFilter.shown(model.contents.entries, current: filter)) {
+                                    Text("\($0.label) (\(count($0)))").tag($0)
+                                }
                             }
                             .pickerStyle(.inline)
                         } label: { Image(systemName: "line.3.horizontal.decrease.circle") }
@@ -270,6 +301,10 @@ struct VaultList: View {
             // Browser Save while unlocked: the normal + form, prefilled.
             EntryForm(model: model, editing: nil, draft: d, locked: false).vultiTheme()
         }
+        .sheet(item: $addingItem) { k in
+            // After Save the list shows the item and opens its detail.
+            ItemForm(model: model, kind: k, editing: nil) { id in path = [id] }.vultiTheme()
+        }
         .sheet(isPresented: $settings) { SettingsView(model: model).vultiTheme() }
         .sheet(item: $help) { HelpSheet(topic: $0).vultiTheme() }
         .sheet(item: $model.codeDraft) { AddCodeSheet(model: model, draft: $0).vultiTheme() }
@@ -286,6 +321,7 @@ struct VaultList: View {
             // After Save the list shows the file and opens its detail.
             FileForm(model: model, draft: d, editing: nil) { id in path = [id] }.vultiTheme()
         }
+        .modifier(PhotoSources(model: model, choosing: $choosingPhotos, taking: $takingPhoto))
     }
 }
 
@@ -364,8 +400,13 @@ struct EntryDetail: View {
             if let totp = entry.totp {
                 Section { TotpRow(totp: totp) }
             }
+            HealthSection(health: model.health, entry: entry)
+            if entry.passkey == nil || !entry.password.isEmpty { OpenSiteSection(entry: entry) }
             if !entry.notes.isEmpty {
                 Section("Notes") { Text(entry.notes).textSelection(.enabled) }
+            }
+            if !entry.passwordHistory.isEmpty {
+                PasswordHistorySection(history: entry.passwordHistory)
             }
             if entry.passkey == nil {
                 Section {
@@ -408,6 +449,68 @@ struct EntryDetail: View {
     }
 }
 
+/// On a login's detail: its login page, if it has one, and "Open site",
+/// which opens that page, or https://<site>/ without one.
+struct OpenSiteSection: View {
+    let entry: Entry
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        if let s = openSiteUrl(host: entry.host, loginUrl: entry.loginUrl), let url = URL(string: s) {
+            Section {
+                if let page = entry.loginUrl {
+                    LabeledContent("Login page") {
+                        Text(page).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                    }
+                }
+                Button { openURL(url) } label: { Label("Open site", systemImage: "safari") }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(Palette.primary)
+            }
+        }
+    }
+}
+
+/// The form's optional "Login page" field, under Site: the sign-in address
+/// when it is not simply the site. Says so when what is typed is not kept.
+struct LoginPageField: View {
+    @Binding var text: String
+    let site: String
+
+    var body: some View {
+        TextField("Login page (optional)", text: $text).plainEntry()
+            #if os(iOS)
+            .keyboardType(.URL)
+            #endif
+        if !text.trimmingCharacters(in: .whitespaces).isEmpty, EntryList.loginPage(text, site: site) == nil {
+            Text("Not kept: it needs an address with a page, such as https://accounts.example.com/signin.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// "Password history": the login's earlier passwords, folded away until
+/// opened; each masked until revealed, with Copy.
+struct PasswordHistorySection: View {
+    let history: [PastPassword]
+    @State private var open = false
+
+    var body: some View {
+        Section {
+            DisclosureGroup(isExpanded: $open) {
+                ForEach(Array(history.enumerated()), id: \.offset) { _, p in
+                    CopyRow(label: EntryList.replacedLine(p), value: p.password, secret: true)
+                }
+            } label: {
+                Text("Password history (\(history.count))")
+            }
+        } footer: {
+            Text("Earlier passwords of this login. Only the current one is filled, shared or shown in the decoy.")
+        }
+    }
+}
+
 /// Add (locked or unlocked) and Edit.
 struct EntryForm: View {
     @ObservedObject var model: AppModel
@@ -420,6 +523,8 @@ struct EntryForm: View {
     @State private var username = ""
     @State private var password = ""
     @State private var notes = ""
+    /// The optional login page, as typed.
+    @State private var loginPage = ""
     @State private var quick = true
     @State private var reveal = false
     @State private var saving = false
@@ -472,6 +577,7 @@ struct EntryForm: View {
                     #if os(iOS)
                     .keyboardType(.URL)
                     #endif
+                LoginPageField(text: $loginPage, site: site)
                 TextField("Username", text: $username).plainEntry()
                     #if os(iOS)
                     .textContentType(.username)
@@ -585,8 +691,9 @@ struct EntryForm: View {
     private func fill() {
         if let e = editing {
             site = e.host; username = e.username; password = e.password; notes = e.notes; quick = e.quick; totp = e.totp
+            loginPage = e.loginUrl ?? ""
         } else if let d = draft {
-            site = d.site; username = d.username; password = d.password; notes = d.notes
+            site = d.site; username = d.username; password = d.password; notes = d.notes; loginPage = d.loginPage
             if let t = d.totp { totp = t }
         }
     }
@@ -594,7 +701,7 @@ struct EntryForm: View {
     private func save() {
         if let e = editing {
             model.save(EntryList.edited(e, site: site, username: username, password: password, notes: notes,
-                                        quick: quick, totp: totp))
+                                        quick: quick, totp: totp, loginPage: loginPage))
             close(saved: true)
             return
         }
@@ -604,7 +711,8 @@ struct EntryForm: View {
                                      notes: notes, quick: locked ? true : quick,
                                      totp: locked ? (lockedEdit ? totp : nil) : totp,
                                      editOf: lockedEdit ? draft?.username : nil,
-                                     toShared: lockedEdit ? draft?.shared == true : (saveToChoice != nil ? saveToShared : nil))
+                                     toShared: lockedEdit ? draft?.shared == true : (saveToChoice != nil ? saveToShared : nil),
+                                     loginPage: lockedEdit ? "" : loginPage)
             saving = false
             if ok { close(saved: true) }
         }
@@ -822,6 +930,7 @@ struct SettingsView: View {
     @State private var deleting = false
     @State private var typed = ""
     @State private var renaming = false
+    @State private var exporting = false
 
     var body: some View {
         NavigationStack {
@@ -857,6 +966,7 @@ struct SettingsView: View {
                         }
                     }
                 }
+                BreachCheckSection(health: model.health)
                 SharingSection(model: model) {
                     dismiss()
                     model.shareWithPhone()
@@ -879,6 +989,13 @@ struct SettingsView: View {
                         }
                     }
                     LabeledContent("Key storage", value: model.keyStorage.rawValue)
+                    NavigationLink {
+                        ActivityView(model: model).vultiTheme()
+                    } label: {
+                        Label {
+                            SettingText(title: "Activity", detail: "Unlocks, Gets and changes, on each device")
+                        } icon: { Image(systemName: "clock.arrow.circlepath") }
+                    }
                 }
                 Section {
                     HStack {
@@ -895,6 +1012,8 @@ struct SettingsView: View {
                 } footer: {
                     Text("Replaces a lost device. Needs your other device and the new one, on this Wi-Fi. The lost device can no longer unlock the vault.")
                 }
+                ExportSection(model: model)
+                EmergencySettingsSection { exporting = true }
                 Section {
                     if deleting {
                         TextField("Type DELETE", text: $typed).plainEntry()
@@ -916,6 +1035,14 @@ struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.vultiAction() }
             }
+            .navigationDestination(isPresented: $exporting) {
+                ExportEmergencyView(model: model, cancel: { exporting = false }) { form in
+                    dismiss()
+                    model.exportEmergencyKey(form)
+                }
+                .navigationBarBackButtonHidden()
+                .vultiTheme()
+            }
             .navigationDestination(isPresented: $renaming) {
                 RenameVaultView(model: model, cancel: { renaming = false }) { name in
                     dismiss()
@@ -928,6 +1055,30 @@ struct SettingsView: View {
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 480)
         #endif
+    }
+}
+
+/// Settings, Activity (docs/APP-UI.md "Activity"): what happened with the
+/// vault on each device, newest first. Readable only while unlocked.
+struct ActivityView: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        Form { Group {
+            Section {
+                if model.activityRows.isEmpty {
+                    Text("Nothing yet").foregroundStyle(.secondary)
+                }
+                ForEach(model.activityRows) { row in
+                    SettingText(title: row.text,
+                                detail: "\(row.device) · \(row.at.formatted(date: .abbreviated, time: .shortened))")
+                }
+            } footer: {
+                Text("The last \(activityMaxShown()) events. Something you did not do here may mean someone else has one of your devices.")
+            }
+        }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
+        .formStyle(.grouped)
+        .navigationTitle("Activity")
     }
 }
 

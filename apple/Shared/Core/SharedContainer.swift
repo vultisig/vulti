@@ -17,10 +17,48 @@ struct SharedContainer: Sendable {
     /// Locked saves made in the extension, waiting for the app to add them
     /// to its vault log.
     var inboxURL: URL { dir.appendingPathComponent("inbox", isDirectory: true) }
+    /// This device's locked events (`ActivityBox`, docs/SPEC.md 6.19): one
+    /// file of a fixed size, sealed to the main vault's public key, so
+    /// recording needs no key and only an unlocked vault reads it. The
+    /// AutoFill extension writes it too.
+    var activityURL: URL { dir.appendingPathComponent("activity.bin") }
 
     func publish(_ vault: Vault) throws {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try vault.toBytes().write(to: vaultURL, options: .atomic)
+        // There from the start, so its being there says nothing.
+        if activityBox() == nil { try? saveActivity(ActivityBox()) }
+    }
+
+    func activityBox() -> ActivityBox? {
+        guard let d = try? Data(contentsOf: activityURL) else { return nil }
+        return try? ActivityBox.fromBytes(bytes: d)
+    }
+
+    func saveActivity(_ box: ActivityBox) throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try box.toBytes().write(to: activityURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+    }
+
+    /// Records a locked event for the main vault (Get, a refused Get,
+    /// locked Add, AutoFill). `found`: what the lookup returned, which
+    /// decides whether the decoy vault may see it. Does nothing without a
+    /// main vault, and never fails the action it records.
+    func recordActivity(_ kind: String, site: String = "", name: String = "", found: [FoundLogin] = []) {
+        guard let vault = vault() else { return }
+        let box = activityBox() ?? ActivityBox()
+        do {
+            try box.record(vault: vault, kind: kind, site: site, name: name, found: found,
+                           now: UInt64(max(0, Date().timeIntervalSince1970)))
+            try saveActivity(box)
+        } catch {
+            Log.net("activity: \(error)")
+        }
+    }
+
+    /// When the box last changed (nil: there is none).
+    func activityChanged() -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: activityURL.path))?[.modificationDate] as? Date
     }
 
     func vaultBytes() -> Data? { try? Data(contentsOf: vaultURL) }
@@ -59,7 +97,7 @@ struct SharedContainer: Sendable {
     }
 
     func wipe() {
-        for u in [quickURL, vaultURL, inboxURL] { try? FileManager.default.removeItem(at: u) }
+        for u in [quickURL, vaultURL, inboxURL, activityURL] { try? FileManager.default.removeItem(at: u) }
         clearSyncFiles()
     }
 

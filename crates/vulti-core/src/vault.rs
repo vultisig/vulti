@@ -87,6 +87,63 @@ pub struct Entry {
     /// entry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edit_of: Option<String>,
+    /// The login's earlier passwords, newest first, at most
+    /// [`PASSWORD_HISTORY`]. Kept in the entry itself because reconcile
+    /// retires every superseded version: the log does not keep old
+    /// passwords. Maintained by [`Entry::carry_password_history`]; empty
+    /// on a deletion marker, on a locked save and on older records. Never
+    /// copied into the quick tier, a sharing package or a decoy vault.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub password_history: Vec<PastPassword>,
+    /// Set when the entry is a typed item (a card, an ID, a Wi-Fi network,
+    /// a secure note, an SSH key): see [`crate::item`]. An item entry has
+    /// an empty host, username and password, `quick = false` and no file.
+    /// Absent on logins, files and older records, which open unchanged; a
+    /// version without the field reads an item as an empty login and keeps
+    /// syncing it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<crate::item::Item>,
+    /// The login page: the true sign-in address, when the user gave one
+    /// (see [`crate::login_page`]). Scheme, host and path only. Opened by
+    /// "Open site" in place of `https://<host>/`. Kept only in the vault:
+    /// never copied into the quick tier or a sharing package. Absent on
+    /// older records, which open unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_url: Option<String>,
+}
+
+/// How many earlier passwords a login keeps.
+pub const PASSWORD_HISTORY: usize = 10;
+
+/// One earlier password of a login.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PastPassword {
+    pub password: String,
+    /// Unix seconds when it stopped being the login's password.
+    pub replaced_at: u64,
+}
+
+impl Entry {
+    /// Make `self` (an edit of `previous`) carry the password history:
+    /// `previous`'s history, plus `previous.password` (replaced `now`) if
+    /// the password changed. Whatever history `self` already had is
+    /// ignored, so an app cannot drop or invent entries by accident. An
+    /// earlier password equal to the new one is left out, the list is
+    /// newest first without repeats, and at most [`PASSWORD_HISTORY`] long.
+    /// A file or a deletion marker has no history.
+    pub fn carry_password_history(&mut self, previous: &Entry, now: u64) {
+        let mut history = previous.password_history.clone();
+        if !previous.password.is_empty() && previous.password != self.password {
+            history.insert(0, PastPassword { password: previous.password.clone(), replaced_at: now });
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        history.retain(|p| !p.password.is_empty() && p.password != self.password && seen.insert(p.password.clone()));
+        history.truncate(PASSWORD_HISTORY);
+        if self.deleted || self.file.is_some() {
+            history.clear();
+        }
+        self.password_history = history;
+    }
 }
 
 /// What is actually sealed: the entry as JSON, plus an optional tag.
@@ -268,6 +325,12 @@ impl UnlockedVault {
         entry: &Entry,
         rng: &mut impl CryptoRngCore,
     ) -> Result<Vec<u8>> {
+        if entry.deleted && (!entry.password_history.is_empty() || entry.login_url.is_some()) {
+            // A deletion marker stays in the log for ever: it carries no
+            // earlier passwords and no login page.
+            let marker = Entry { password_history: Vec::new(), login_url: None, ..entry.clone() };
+            return seal_record(&vault.entry_public, &marker, Some(&self.author), rng);
+        }
         seal_record(&vault.entry_public, entry, Some(&self.author), rng)
     }
 
@@ -292,8 +355,59 @@ impl UnlockedVault {
         Ok((entry, authenticated))
     }
 
+    /// Open something sealed to this vault's entry key under `aad` (the
+    /// activity box, `crate::activity`).
+    pub(crate) fn open_sealed(&self, sealed: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
+        seal::open_with_secret(&self.secret, sealed, aad)
+    }
+
+    /// A 32-byte key for `label` that only an unlocked session of this
+    /// vault can compute (derived from the author key, never stored).
+    pub(crate) fn derived_key(&self, label: &[u8]) -> [u8; 32] {
+        Sha256::new().chain_update(label).chain_update(self.author).finalize().into()
+    }
+
     pub fn open_entry(&self, sealed: &[u8]) -> Result<Entry> {
         Ok(self.open_record(sealed)?.0)
+    }
+
+    /// True if `vault` is the vault this session unlocked.
+    pub(crate) fn owns(&self, vault: &VaultPublic) -> bool {
+        pk(ProjectivePoint::GENERATOR * self.secret).is_ok_and(|e| e == vault.entry_public)
+    }
+
+    /// Seal `body` like an authenticated record (sealed to the entry key,
+    /// tagged with the author key) but under `aad`, so it can never be
+    /// taken for a record. Only an unlocked session can write one. Used for
+    /// backups ([`crate::backup`]).
+    pub(crate) fn seal_authored(
+        &self,
+        vault: &VaultPublic,
+        body: String,
+        aad: &[u8],
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<Vec<u8>> {
+        let mut mac = Hmac::<Sha256>::new_from_slice(&self.author).expect("any key length is valid");
+        mac.update(body.as_bytes());
+        let auth = Some(hex::encode(mac.finalize().into_bytes()));
+        let mut json = serde_json::to_vec(&Record { body, auth }).map_err(|_| Error::Malformed)?;
+        let out = seal::seal(&vault.entry_public, &json, aad, rng);
+        json.zeroize();
+        out
+    }
+
+    /// Open what [`Self::seal_authored`] wrote. Fails unless it was sealed
+    /// to this vault and its tag verifies.
+    pub(crate) fn open_authored(&self, sealed: &[u8], aad: &[u8]) -> Result<String> {
+        let mut json = seal::open_with_secret(&self.secret, sealed, aad)?;
+        let record = serde_json::from_slice::<Record>(&json).map_err(|_| Error::Malformed);
+        json.zeroize();
+        let record = record?;
+        let tag = hex::decode(record.auth.ok_or(Error::Decrypt)?).map_err(|_| Error::Malformed)?;
+        let mut mac = Hmac::<Sha256>::new_from_slice(&self.author).expect("any key length is valid");
+        mac.update(record.body.as_bytes());
+        mac.verify_slice(&tag).map_err(|_| Error::Decrypt)?;
+        Ok(record.body)
     }
 }
 

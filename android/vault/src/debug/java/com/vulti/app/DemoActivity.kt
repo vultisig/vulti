@@ -135,7 +135,8 @@ class DemoActivity : ComponentActivity(), Detached {
             stack.clear(); stack.addLast(Screen.Home())
             show(Screen.AddLocked(login.site, login.username, login.password, edit = true, totp = login.totp, notes = login.notes))
         }
-        override fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?, error: (String) -> Unit) {
+        override fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?,
+                                loginPage: String, error: (String) -> Unit) {
             if (!site.contains('.')) return error("Not a site")
             val from = state.sharedBy
             stack.clear(); show(Screen.Home(note = if (from != null) "Saved. Scan $from's code to send it." else "Saved. Joins the vault at next unlock."))
@@ -144,7 +145,8 @@ class DemoActivity : ComponentActivity(), Detached {
         override fun openEdit(id: String?) = push(Screen.Edit(id))
         override fun openPending() = push(Screen.Pending)
         override fun openSettings() = push(Screen.SettingsPage)
-        override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?, error: (String) -> Unit) {
+        override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
+                               loginPage: String, error: (String) -> Unit) {
             if (!site.contains('.')) return error("Not a site")
             val now = System.currentTimeMillis().toULong() / 1000u
             val old = state.entries.firstOrNull { it.id == id }
@@ -154,6 +156,8 @@ class DemoActivity : ComponentActivity(), Detached {
             stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(e.id))
         }
         override fun pickFile() = push(Screen.AddFile(PICKED_NAME, PICKED_SIZE))
+        override fun takePhoto() = push(Screen.AddFile("Photo 2026-11-28 140312.jpg", 1_843_200))
+        override fun pickPhotos() = push(Screen.AddFile("Photo 2026-11-28 140312.jpg", 1_843_200))
         override fun saveFile(id: String?, label: String, notes: String, error: (String) -> Unit) {
             val now = System.currentTimeMillis().toULong() / 1000u
             val old = state.entries.firstOrNull { it.id == id }

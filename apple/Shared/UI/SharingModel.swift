@@ -213,7 +213,7 @@ extension AppModel {
     func isMarkedShared(_ e: Entry) -> Bool { sharedState.all || sharedState.ids.contains(e.id) }
 
     func setShared(_ e: Entry, _ on: Bool) {
-        guard let device, e.file == nil, !sharedState.all else { return }
+        guard let device, e.file == nil, e.item == nil, !sharedState.all else { return }
         Task {
             do { try await device.setShared(e.id, on) } catch { self.error = FailureText.describe(error) }
         }

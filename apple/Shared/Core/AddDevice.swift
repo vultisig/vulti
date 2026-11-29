@@ -140,6 +140,7 @@ enum AddDeviceHost {
             try store.reshared(stored, share: share, roster: roster)
             if let n = join.heard(except: h)[lost] { store.saveName(n, for: lost, in: (try? store.load(stored.slot, name: stored.name)) ?? stored) }
             progress(join.completed())
+            store.main.recordActivity("device_added")
             try chS.send(["t": "add_commit"])
             _ = try await chS.next("saved")
 
@@ -220,6 +221,7 @@ enum AddDeviceGuest {
         _ = try await ch.next("add_commit")
         if !stored.isDecoy {
             try s.store.reshared(stored, share: share, roster: roster)
+            s.store.main.recordActivity("device_added")
             if let n = join.heard(except: me)[lost], let v = try? s.store.load(stored.slot, name: stored.name) {
                 s.store.saveName(n, for: lost, in: v)
             }
@@ -270,13 +272,20 @@ enum AddDeviceGuest {
             guard Set(roster.keys) == [1, 2, 3], roster[me] == myIdentity, Set(roster.values).count == 3,
                   let h = roster.first(where: { $0.value == ch.session.peerIdentity() })?.key, h != me
             else { throw ProtocolError.mismatch("roster") }
-            let other = thirdId(h, me)
             let oldPublic = try rosterMsg.bytes("public_shares")
+            // From a device opened with the emergency key, the key (id 4,
+            // in the host's memory) is the other participant: no peer
+            // link, and both shares come from the host.
+            let withKey = rosterMsg["emergency"] as? Bool == true
+            let other = withKey ? emergencyDeviceId() : thirdId(h, me)
             join = join.merging(JoinProgress.parse(rosterMsg["names"]).filter { $0.key != me }).with(h, nil).with(other, nil)
             hooks.progress(join)
 
             // 4. Peer link to the other device that has the vault.
-            let peer = try await SetupGuest.peerLink(ch, me: me, other: other, roster: roster, identity: identity)
+            var peer: SecureSession?
+            if !withKey {
+                peer = try await SetupGuest.peerLink(ch, me: me, other: other, roster: roster, identity: identity)
+            }
 
             // 5. Dealings (this device deals nothing).
             let dealings = try Wire.parseIdMap(try await ch.next("dealings")["dealings"], field: "dealings")
@@ -287,11 +296,17 @@ enum AddDeviceGuest {
             let fromHost = try await ch.next("share")
             guard try fromHost.deviceId("from") == h else { throw ProtocolError.mismatch("host share sender") }
             mine[h] = try fromHost.bytes("share")
-            let fromPeer = try await SetupGuest.nextPeer(ch, from: other, peer: peer)
-            guard fromPeer.t == "share", try fromPeer.deviceId("from") == other else {
-                throw ProtocolError.unexpected("peer sent \(fromPeer.t)")
+            if let peer {
+                let fromPeer = try await SetupGuest.nextPeer(ch, from: other, peer: peer)
+                guard fromPeer.t == "share", try fromPeer.deviceId("from") == other else {
+                    throw ProtocolError.unexpected("peer sent \(fromPeer.t)")
+                }
+                mine[other] = try fromPeer.bytes("share")
+            } else {
+                let fromKey = try await ch.next("share")
+                guard try fromKey.int("from") == Int(other) else { throw ProtocolError.mismatch("key share sender") }
+                mine[other] = try fromKey.bytes("share")
             }
-            mine[other] = try fromPeer.bytes("share")
 
             // 7. This device's share. `reshareFinalize` checks that it adds
             // up to the vault key in `oldPublic`.

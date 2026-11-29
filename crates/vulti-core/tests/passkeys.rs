@@ -34,6 +34,9 @@ fn setup() -> (VaultPublic, UnlockedVault) {
 
 fn login(id: &str, host: &str, user: &str, pw: &str) -> Entry {
     Entry {
+        login_url: None,
+        password_history: Vec::new(),
+        item: None,
         id: id.into(),
         host: host.into(),
         username: user.into(),
