@@ -34,6 +34,9 @@ final class UnlockedDevice: @unchecked Sendable {
     private var rebuilding = false
     private var rebuildAgain = false
     private var quickDeclined = false
+    /// The quick key's answers this session: a rebuild after a save asks the
+    /// key only for new sites. Cleared at lock.
+    private let quickMemo = QuickKeyMemo()
     private var stale = false
     private var locked = false
     /// Contents have been reported at least once (the first reconcile).
@@ -179,6 +182,7 @@ final class UnlockedDevice: @unchecked Sendable {
         }
         if sendBye { all.forEach { $0.close() } }
         grant.invalidate()
+        quickMemo.clear()
     }
 
     // MARK: internals
@@ -276,7 +280,7 @@ final class UnlockedDevice: @unchecked Sendable {
             while let self {
                 let entries = self.lock.withLock { self._state.contents.entries }
                 do {
-                    try await quick.rebuild(entries: entries, session: self.grant)
+                    try await quick.rebuild(entries: entries, session: self.grant, memo: self.quickMemo)
                     // No longer the main vault: what was just written goes.
                     // Otherwise the system lists this vault's passkeys.
                     if self.quick == nil {

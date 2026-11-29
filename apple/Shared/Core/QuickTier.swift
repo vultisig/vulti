@@ -301,19 +301,22 @@ actor QuickTier {
     /// operation per site; all of them run under the session's one grant,
     /// which is asked for only if there is at least one site to write and
     /// no grant yet.
-    func rebuild(entries: [Entry], session: SessionGrant) async throws {
+    func rebuild(entries: [Entry], session: SessionGrant, memo: QuickKeyMemo? = nil) async throws {
         let grant: AuthGrant
         if Self.quickSites(entries) == 0 {
             grant = AuthGrant(context: nil) // no key operation will run
         } else {
             grant = try await session.grant(auth, reason: "Update quick access")
         }
-        try rebuild(entries, grant)
+        try rebuild(entries, grant, memo: memo)
     }
 
-    private func rebuild(_ entries: [Entry], _ grant: AuthGrant, to at: URL? = nil) throws {
+    /// `memo`: the session's remembered key answers, so only new sites
+    /// cost a key operation (with a big vault a full rebuild is thousands).
+    private func rebuild(_ entries: [Entry], _ grant: AuthGrant, to at: URL? = nil, memo: QuickKeyMemo? = nil) throws {
         let decoys = UInt32(16 - Self.quickSites(entries) % 16)
-        let s = try QuickStore.rebuild(key: key.provider(grant), entries: entries, decoys: decoys)
+        let s = try memo.map { try QuickStore.rebuildWith(key: key.provider(grant), memo: $0, entries: entries, decoys: decoys) }
+            ?? QuickStore.rebuild(key: key.provider(grant), entries: entries, decoys: decoys)
         try save(s, to: at)
     }
 

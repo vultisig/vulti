@@ -447,6 +447,10 @@ actor VaultSession {
     func summary() throws -> Data { try stored.log.summary() }
 
     func delta(for theirSummary: Data) throws -> Data { try stored.log.deltaFor(theirSummary: theirSummary) }
+    /// The same, cut to fit link frames (base64 adds a third).
+    func deltaParts(for theirSummary: Data) throws -> [Data] {
+        try stored.log.deltaPartsFor(theirSummary: theirSummary, maxBytes: UInt64(Wire.maxFrame / 2))
+    }
 
     /// A peer's delta: apply, reconcile, save, refresh. The link it came
     /// on (`from`) hears of a log change only when the reconcile itself

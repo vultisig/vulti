@@ -1935,6 +1935,163 @@ public func FfiConverterTypeKeyShare_lift(_ handle: UInt64) throws -> KeyShare {
 
 
 /**
+ * The device key's answers during one unlocked session, for
+ * `QuickStore.rebuild_with`: a site's key operation always gives the same
+ * result, so a rebuild after a save asks the key only for sites it has not
+ * seen (with a big vault a full rebuild is thousands of hardware
+ * operations). Holds secrets: keep one per unlocked session, for one
+ * device key, and `clear` it (or drop it) at lock.
+ */
+public protocol QuickKeyMemoProtocol: AnyObject, Sendable {
+    
+    func clear() 
+    
+    /**
+     * Answers remembered (tests).
+     */
+    func count()  -> UInt64
+    
+}
+/**
+ * The device key's answers during one unlocked session, for
+ * `QuickStore.rebuild_with`: a site's key operation always gives the same
+ * result, so a rebuild after a save asks the key only for sites it has not
+ * seen (with a big vault a full rebuild is thousands of hardware
+ * operations). Holds secrets: keep one per unlocked session, for one
+ * device key, and `clear` it (or drop it) at lock.
+ */
+open class QuickKeyMemo: QuickKeyMemoProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_vulti_ffi_fn_clone_quickkeymemo(self.handle, $0) }
+    }
+public convenience init() {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_constructor_quickkeymemo_new(uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_vulti_ffi_fn_free_quickkeymemo(handle, $0) }
+    }
+
+    
+
+    
+open func clear()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_quickkeymemo_clear(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Answers remembered (tests).
+     */
+open func count() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_quickkeymemo_count(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeQuickKeyMemo: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = QuickKeyMemo
+
+    public static func lift(_ handle: UInt64) throws -> QuickKeyMemo {
+        return QuickKeyMemo(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: QuickKeyMemo) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> QuickKeyMemo {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: QuickKeyMemo, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeQuickKeyMemo_lift(_ handle: UInt64) throws -> QuickKeyMemo {
+    return try FfiConverterTypeQuickKeyMemo.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeQuickKeyMemo_lower(_ value: QuickKeyMemo) -> UInt64 {
+    return FfiConverterTypeQuickKeyMemo.lower(value)
+}
+
+
+
+
+
+
+/**
  * This device's quick store. Never synced: it only works with this
  * device's hardware key. Persist `to_bytes()` after every change.
  */
@@ -2085,6 +2242,23 @@ public static func rebuild(key: DeviceKeyProvider, entries: [Entry], decoys: UIn
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_constructor_quickstore_rebuild(
         FfiConverterTypeDeviceKeyProvider_lower(key),
+        FfiConverterSequenceTypeEntry.lower(entries),
+        FfiConverterUInt32.lower(decoys),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * `rebuild`, asking `key` only for the sites `memo` has no answer for
+     * yet: after the first rebuild of a session, a save costs a key
+     * operation only for a new site. The store is the same as `rebuild`'s.
+     */
+public static func rebuildWith(key: DeviceKeyProvider, memo: QuickKeyMemo, entries: [Entry], decoys: UInt32)throws  -> QuickStore  {
+    return try  FfiConverterTypeQuickStore_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_constructor_quickstore_rebuild_with(
+        FfiConverterTypeDeviceKeyProvider_lower(key),
+        FfiConverterTypeQuickKeyMemo_lower(memo),
         FfiConverterSequenceTypeEntry.lower(entries),
         FfiConverterUInt32.lower(decoys),uniffiCallStatus
     )
@@ -3885,6 +4059,13 @@ public protocol VaultLogProtocol: AnyObject, Sendable {
      */
     func deltaFor(theirSummary: Data) throws  -> Data
     
+    /**
+     * `delta_for(their_summary)` cut into deltas of at most about
+     * `max_bytes` each, to send as one `delta` message apiece: a big vault's
+     * delta does not fit one frame. Each part is applied on its own.
+     */
+    func deltaPartsFor(theirSummary: Data, maxBytes: UInt64) throws  -> [Data]
+    
     func summary() throws  -> Data
     
     func toBytes() throws  -> Data
@@ -4022,6 +4203,22 @@ open func deltaFor(theirSummary: Data)throws  -> Data  {
     uniffi_vulti_ffi_fn_method_vaultlog_delta_for(
             self.uniffiCloneHandle(),
         FfiConverterData.lower(theirSummary),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * `delta_for(their_summary)` cut into deltas of at most about
+     * `max_bytes` each, to send as one `delta` message apiece: a big vault's
+     * delta does not fit one frame. Each part is applied on its own.
+     */
+open func deltaPartsFor(theirSummary: Data, maxBytes: UInt64)throws  -> [Data]  {
+    return try  FfiConverterSequenceData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_vaultlog_delta_parts_for(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(theirSummary),
+        FfiConverterUInt64.lower(maxBytes),uniffiCallStatus
     )
 })
 }
@@ -10185,6 +10382,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_keyshare_vault_public_key() != 20060) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_method_quickkeymemo_clear() != 11052) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_quickkeymemo_count() != 26250) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_method_quickstore_add_decoys() != 33930) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10326,6 +10529,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_vaultlog_delta_for() != 13550) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_method_vaultlog_delta_parts_for() != 36086) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_method_vaultlog_summary() != 59903) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10368,6 +10574,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_constructor_keyshare_from_bytes() != 62368) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_constructor_quickkeymemo_new() != 31688) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_constructor_quickstore_from_bytes() != 47069) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10375,6 +10584,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_quickstore_rebuild() != 46399) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_constructor_quickstore_rebuild_with() != 36342) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_resharesession_new() != 46338) {

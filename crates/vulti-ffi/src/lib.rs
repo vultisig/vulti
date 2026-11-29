@@ -3149,6 +3149,18 @@ impl VaultLog {
         to_blob(&self.lock().delta_for(&from_blob(&their_summary)?))
     }
 
+    /// `delta_for(their_summary)` cut into deltas of at most about
+    /// `max_bytes` each, to send as one `delta` message apiece: a big vault's
+    /// delta does not fit one frame. Each part is applied on its own.
+    pub fn delta_parts_for(&self, their_summary: Vec<u8>, max_bytes: u64) -> Result<Vec<Vec<u8>>> {
+        let delta = self.lock().delta_for(&from_blob(&their_summary)?);
+        delta
+            .split(max_bytes as usize)
+            .iter()
+            .map(to_blob)
+            .collect()
+    }
+
     /// Merge a peer's delta. Removals are only honoured if signed by an
     /// unlocked session of this vault; otherwise nothing changes and this
     /// throws.
@@ -3187,6 +3199,61 @@ impl DeviceKey for Adapter<'_> {
             .map_err(|e| vulti_core::Error::DeviceKey(e.to_string()))?;
         out.try_into()
             .map_err(|_| vulti_core::Error::DeviceKey("shared secret must be 32 bytes".into()))
+    }
+}
+
+/// The device key's answers during one unlocked session, for
+/// `QuickStore.rebuild_with`: a site's key operation always gives the same
+/// result, so a rebuild after a save asks the key only for sites it has not
+/// seen (with a big vault a full rebuild is thousands of hardware
+/// operations). Holds secrets: keep one per unlocked session, for one
+/// device key, and `clear` it (or drop it) at lock.
+#[derive(uniffi::Object, Default)]
+pub struct QuickKeyMemo(Mutex<HashMap<Vec<u8>, [u8; 32]>>);
+
+#[uniffi::export]
+impl QuickKeyMemo {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self::default())
+    }
+
+    /// Answers remembered (tests).
+    pub fn count(&self) -> u64 {
+        self.lock().len() as u64
+    }
+
+    pub fn clear(&self) {
+        let mut m = self.lock();
+        m.values_mut()
+            .for_each(|v| *v = std::hint::black_box([0; 32]));
+        m.clear();
+    }
+}
+
+impl QuickKeyMemo {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Vec<u8>, [u8; 32]>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
+impl Drop for QuickKeyMemo {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
+struct Memoized<'a>(&'a dyn DeviceKeyProvider, &'a QuickKeyMemo);
+
+impl DeviceKey for Memoized<'_> {
+    fn ecdh(&self, peer: &PublicKey) -> vulti_core::Result<[u8; 32]> {
+        let point = x963(peer);
+        if let Some(z) = self.1.lock().get(&point) {
+            return Ok(*z);
+        }
+        let z = Adapter(self.0).ecdh(peer)?;
+        self.1.lock().insert(point, z);
+        Ok(z)
     }
 }
 
@@ -3230,6 +3297,26 @@ impl QuickStore {
         let entries: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
         let store = vulti_core::quick::QuickStore::rebuild(
             &Adapter(key.as_ref()),
+            &entries,
+            decoys as usize,
+            &mut OsRng,
+        )?;
+        Ok(Arc::new(Self(Mutex::new(store))))
+    }
+
+    /// `rebuild`, asking `key` only for the sites `memo` has no answer for
+    /// yet: after the first rebuild of a session, a save costs a key
+    /// operation only for a new site. The store is the same as `rebuild`'s.
+    #[uniffi::constructor]
+    pub fn rebuild_with(
+        key: Arc<dyn DeviceKeyProvider>,
+        memo: Arc<QuickKeyMemo>,
+        entries: Vec<Entry>,
+        decoys: u32,
+    ) -> Result<Arc<Self>> {
+        let entries: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
+        let store = vulti_core::quick::QuickStore::rebuild(
+            &Memoized(key.as_ref(), &memo),
             &entries,
             decoys as usize,
             &mut OsRng,
@@ -4023,5 +4110,7 @@ mod share_status_tests {
     }
 }
 
+#[cfg(test)]
+mod big_vault_tests;
 #[cfg(test)]
 mod shared_tests;

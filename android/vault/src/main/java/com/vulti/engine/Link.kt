@@ -148,7 +148,8 @@ class Link internal constructor(
 
     private fun handle(m: JsonObject) {
         when (m.type) {
-            "summary" -> send(mapOf("t" to "delta", "delta" to B64.encode(vault.deltaFor(m.bytes("summary")))))
+            // A big vault's delta does not fit one frame: in parts, each a delta of its own.
+            "summary" -> vault.deltaPartsFor(m.bytes("summary")).forEach { send(mapOf("t" to "delta", "delta" to B64.encode(it))) }
             "delta" -> {
                 val reconcileChanged = vault.applyDelta(m.bytes("delta"))
                 syncedAtMs = System.currentTimeMillis()

@@ -661,6 +661,9 @@ class VaultSession(
     fun summary(): ByteArray = synchronized(lock) { log.summary() }
 
     fun deltaFor(theirSummary: ByteArray): ByteArray = synchronized(lock) { log.deltaFor(theirSummary) }
+    /** The same, cut to fit link frames (base64 adds a third). */
+    fun deltaPartsFor(theirSummary: ByteArray): List<ByteArray> =
+        synchronized(lock) { log.deltaPartsFor(theirSummary, (MAX_FRAME / 2).toULong()) }
 
     /**
      * A peer's delta: apply, reconcile, save, refresh. Returns true when the

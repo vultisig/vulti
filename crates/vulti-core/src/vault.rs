@@ -306,6 +306,12 @@ pub struct UnlockedVault {
     secret: Scalar,
     pub(crate) retire: SigningKey,
     author: [u8; 32],
+    /// Records already opened, by the SHA-256 of their sealed bytes (their
+    /// record id), with whether they were authenticated. A record never
+    /// changes, so reading the vault again opens only the new ones: each
+    /// open costs a scalar multiplication, which with a big vault made
+    /// every save slow.
+    opened: std::sync::Mutex<std::collections::HashMap<[u8; 32], (Entry, bool)>>,
 }
 
 impl UnlockedVault {
@@ -314,6 +320,7 @@ impl UnlockedVault {
             secret,
             retire: retire_key(&secret)?,
             author: author_key(&secret),
+            opened: Default::default(),
         })
     }
 
@@ -423,6 +430,30 @@ impl UnlockedVault {
             .into()
     }
 
+    /// [`Self::open_record`], from the session's cache when this record was
+    /// opened before. After a full read of the log the cache is trimmed to
+    /// the records just read ([`Self::trim_opened`]).
+    pub(crate) fn open_record_cached(&self, sealed: &[u8]) -> Result<(Entry, bool)> {
+        let id: [u8; 32] = Sha256::digest(sealed).into();
+        if let Some(hit) = self.cache().get(&id) {
+            return Ok(hit.clone());
+        }
+        let opened = self.open_record(sealed)?;
+        self.cache().insert(id, opened.clone());
+        Ok(opened)
+    }
+
+    /// Forget opened records that are no longer in the log (retired ones).
+    pub(crate) fn trim_opened(&self, live: &std::collections::HashSet<[u8; 32]>) {
+        self.cache().retain(|id, _| live.contains(id));
+    }
+
+    fn cache(
+        &self,
+    ) -> std::sync::MutexGuard<'_, std::collections::HashMap<[u8; 32], (Entry, bool)>> {
+        self.opened.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
     pub fn open_entry(&self, sealed: &[u8]) -> Result<Entry> {
         Ok(self.open_record(sealed)?.0)
     }
@@ -459,5 +490,6 @@ impl Drop for UnlockedVault {
     fn drop(&mut self) {
         self.secret.zeroize();
         self.author.zeroize();
+        self.cache().clear();
     }
 }

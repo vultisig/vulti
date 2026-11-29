@@ -479,6 +479,32 @@ RustBuffer uniffi_vulti_ffi_fn_method_keyshare_to_bytes(uint64_t ptr, RustCallSt
 RustBuffer uniffi_vulti_ffi_fn_method_keyshare_vault_public_key(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_QUICKKEYMEMO
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_QUICKKEYMEMO
+uint64_t uniffi_vulti_ffi_fn_clone_quickkeymemo(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_QUICKKEYMEMO
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_QUICKKEYMEMO
+void uniffi_vulti_ffi_fn_free_quickkeymemo(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_QUICKKEYMEMO_NEW
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_QUICKKEYMEMO_NEW
+uint64_t uniffi_vulti_ffi_fn_constructor_quickkeymemo_new(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKKEYMEMO_CLEAR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKKEYMEMO_CLEAR
+void uniffi_vulti_ffi_fn_method_quickkeymemo_clear(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKKEYMEMO_COUNT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKKEYMEMO_COUNT
+uint64_t uniffi_vulti_ffi_fn_method_quickkeymemo_count(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_QUICKSTORE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_QUICKSTORE
 uint64_t uniffi_vulti_ffi_fn_clone_quickstore(uint64_t handle, RustCallStatus *_Nonnull out_status
@@ -503,6 +529,11 @@ uint64_t uniffi_vulti_ffi_fn_constructor_quickstore_new(RustCallStatus *_Nonnull
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_QUICKSTORE_REBUILD
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_QUICKSTORE_REBUILD
 uint64_t uniffi_vulti_ffi_fn_constructor_quickstore_rebuild(uint64_t key, RustBuffer entries, uint32_t decoys, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_QUICKSTORE_REBUILD_WITH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_QUICKSTORE_REBUILD_WITH
+uint64_t uniffi_vulti_ffi_fn_constructor_quickstore_rebuild_with(uint64_t key, uint64_t memo, RustBuffer entries, uint32_t decoys, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKSTORE_ADD_DECOYS
@@ -864,6 +895,11 @@ uint64_t uniffi_vulti_ffi_fn_method_vaultlog_count(uint64_t ptr, RustCallStatus 
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_VAULTLOG_DELTA_FOR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_VAULTLOG_DELTA_FOR
 RustBuffer uniffi_vulti_ffi_fn_method_vaultlog_delta_for(uint64_t ptr, RustBuffer their_summary, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_VAULTLOG_DELTA_PARTS_FOR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_VAULTLOG_DELTA_PARTS_FOR
+RustBuffer uniffi_vulti_ffi_fn_method_vaultlog_delta_parts_for(uint64_t ptr, RustBuffer their_summary, uint64_t max_bytes, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_VAULTLOG_SUMMARY
@@ -2063,6 +2099,18 @@ uint16_t uniffi_vulti_ffi_checksum_method_keyshare_vault_public_key(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKKEYMEMO_CLEAR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKKEYMEMO_CLEAR
+uint16_t uniffi_vulti_ffi_checksum_method_quickkeymemo_clear(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKKEYMEMO_COUNT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKKEYMEMO_COUNT
+uint16_t uniffi_vulti_ffi_checksum_method_quickkeymemo_count(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_ADD_DECOYS
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_ADD_DECOYS
 uint16_t uniffi_vulti_ffi_checksum_method_quickstore_add_decoys(void
@@ -2345,6 +2393,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_vaultlog_delta_for(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTLOG_DELTA_PARTS_FOR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTLOG_DELTA_PARTS_FOR
+uint16_t uniffi_vulti_ffi_checksum_method_vaultlog_delta_parts_for(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTLOG_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTLOG_SUMMARY
 uint16_t uniffi_vulti_ffi_checksum_method_vaultlog_summary(void
@@ -2429,6 +2483,12 @@ uint16_t uniffi_vulti_ffi_checksum_constructor_keyshare_from_bytes(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_QUICKKEYMEMO_NEW
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_QUICKKEYMEMO_NEW
+uint16_t uniffi_vulti_ffi_checksum_constructor_quickkeymemo_new(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_QUICKSTORE_FROM_BYTES
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_QUICKSTORE_FROM_BYTES
 uint16_t uniffi_vulti_ffi_checksum_constructor_quickstore_from_bytes(void
@@ -2444,6 +2504,12 @@ uint16_t uniffi_vulti_ffi_checksum_constructor_quickstore_new(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_QUICKSTORE_REBUILD
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_QUICKSTORE_REBUILD
 uint16_t uniffi_vulti_ffi_checksum_constructor_quickstore_rebuild(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_QUICKSTORE_REBUILD_WITH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_QUICKSTORE_REBUILD_WITH
+uint16_t uniffi_vulti_ffi_checksum_constructor_quickstore_rebuild_with(void
     
 );
 #endif

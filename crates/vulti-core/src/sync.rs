@@ -74,6 +74,40 @@ pub struct Delta {
     pub retired: BTreeMap<String, String>,
 }
 
+impl Delta {
+    /// The same delta as several, each at most about `max` bytes as JSON,
+    /// for a link whose frames are limited: every part is a delta of its
+    /// own, applied on its own, so they can arrive one by one. Retirements
+    /// come first. A record bigger than `max` gets a part to itself. Always
+    /// at least one part, empty when there is nothing to send.
+    pub fn split(self, max: usize) -> Vec<Delta> {
+        // `{"records":[],"retired":{}}` and a little room.
+        const FRAME: usize = 64;
+        let mut parts = vec![Delta::default()];
+        let mut size = FRAME;
+        let room = |parts: &mut Vec<Delta>, size: &mut usize, n: usize| {
+            if *size + n > max && *size > FRAME {
+                parts.push(Delta::default());
+                *size = FRAME;
+            }
+            *size += n;
+        };
+        for (id, sig) in self.retired {
+            room(&mut parts, &mut size, id.len() + sig.len() + 6);
+            parts
+                .last_mut()
+                .expect("never empty")
+                .retired
+                .insert(id, sig);
+        }
+        for record in self.records {
+            room(&mut parts, &mut size, record.len() + 3);
+            parts.last_mut().expect("never empty").records.push(record);
+        }
+        parts
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Applied {
     pub records_added: usize,
@@ -351,10 +385,14 @@ impl UnlockedVault {
             invalid: 0,
             rivals: Vec::new(),
         };
+        let mut live = std::collections::HashSet::with_capacity(log.records.len());
         for (record, blob) in &log.records {
+            if let Ok(id) = <[u8; 32]>::try_from(hex::decode(record).unwrap_or_default()) {
+                live.insert(id);
+            }
             let opened = hex::decode(blob)
                 .map_err(|_| Error::Malformed)
-                .and_then(|b| self.open_record(&b));
+                .and_then(|b| self.open_record_cached(&b));
             let v = match opened {
                 Ok((entry, true)) => Version {
                     record: record.clone(),
@@ -395,6 +433,7 @@ impl UnlockedVault {
                 }
             }
         }
+        self.trim_opened(&live);
         scan
     }
 
