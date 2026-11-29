@@ -7225,6 +7225,84 @@ public func FfiConverterTypeTotpCode_lift(_ buf: RustBuffer) throws -> TotpCode 
 
 
 /**
+ * What a locked device keeps beside a queued save to list its unsynced
+ * changes (docs/SPEC.md 6.7): never a password.
+ */
+public struct UnsyncedNote: Equatable, Hashable {
+    public var site: String
+    public var username: String
+    /**
+     * "add", "edit" or "passkey".
+     */
+    public var kind: String
+    /**
+     * Unix seconds when it was saved.
+     */
+    public var at: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(site: String, username: String, 
+        /**
+         * "add", "edit" or "passkey".
+         */kind: String, 
+        /**
+         * Unix seconds when it was saved.
+         */at: UInt64) {
+        self.site = site
+        self.username = username
+        self.kind = kind
+        self.at = at
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension UnsyncedNote: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeUnsyncedNote: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UnsyncedNote {
+        return
+            try UnsyncedNote(
+                site: FfiConverterString.read(from: &buf), 
+                username: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf), 
+                at: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: UnsyncedNote, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.site, into: &buf)
+        FfiConverterString.write(value.username, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterUInt64.write(value.at, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUnsyncedNote_lift(_ buf: RustBuffer) throws -> UnsyncedNote {
+    return try FfiConverterTypeUnsyncedNote.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeUnsyncedNote_lower(_ value: UnsyncedNote) -> RustBuffer {
+    return FfiConverterTypeUnsyncedNote.lower(value)
+}
+
+
+/**
  * Result of `UnlockedVault.reconcile`.
  */
 public struct VaultContents: Equatable, Hashable {
@@ -8879,6 +8957,20 @@ public func openSiteUrl(host: String, loginUrl: String?) -> String?  {
 })
 }
 /**
+ * Open a note sealed with `seal_unsynced_note`. One device-key operation,
+ * so call it under a user check. Fails for anything that is not a note.
+ */
+public func openUnsyncedNote(key: DeviceKeyProvider, ownKey: Data, sealed: Data)throws  -> UnsyncedNote  {
+    return try  FfiConverterTypeUnsyncedNote_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_open_unsynced_note(
+        FfiConverterTypeDeviceKeyProvider_lower(key),
+        FfiConverterData.lower(ownKey),
+        FfiConverterData.lower(sealed),uniffiCallStatus
+    )
+})
+}
+/**
  * Parse a scanned `otpauth://totp/...` QR into a code generator. Rejects
  * HOTP URIs and anything without a valid base32 secret.
  */
@@ -9085,6 +9177,19 @@ public func sealSharePackage(memberKey: Data, package: SharePackage)throws  -> D
     uniffi_vulti_ffi_fn_func_seal_share_package(
         FfiConverterData.lower(memberKey),
         FfiConverterTypeSharePackage_lower(package),uniffiCallStatus
+    )
+})
+}
+/**
+ * Seal a note to this device's own quick key (`device_key`: its public
+ * half, X9.63). Needs no user check.
+ */
+public func sealUnsyncedNote(deviceKey: Data, note: UnsyncedNote)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_seal_unsynced_note(
+        FfiConverterData.lower(deviceKey),
+        FfiConverterTypeUnsyncedNote_lower(note),uniffiCallStatus
     )
 })
 }
@@ -9367,6 +9472,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_open_site_url() != 38639) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_open_unsynced_note() != 53140) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_parse_otpauth() != 25113) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -9413,6 +9521,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_seal_share_package() != 7903) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_seal_unsynced_note() != 8486) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_shared_digest() != 43467) {

@@ -71,12 +71,22 @@ struct SharedContainer: Sendable {
 
     /// A locked save: queues a sealed proposal (`Vault.sealEntry`) for the
     /// main vault. It joins the vault's log at that vault's next unlock.
-    func addProposal(_ entry: Entry) throws {
+    /// `noteKey`: this device's quick key (public half); with it a note
+    /// saying what was saved is kept beside the item, for the locked home's
+    /// list of unsynced changes.
+    func addProposal(_ entry: Entry, noteKey: Data? = nil) throws {
         guard let bytes = vaultBytes() else { throw StorageError(message: "No vault") }
         let sealed = try Vault.fromBytes(bytes: bytes).sealEntry(entry: entry)
         try FileManager.default.createDirectory(at: inboxURL, withIntermediateDirectories: true)
-        try (Self.mark(bytes) + sealed).write(to: inboxURL.appendingPathComponent("\(UUID().uuidString).bin"),
-                                              options: [.atomic, .completeFileProtectionUnlessOpen])
+        let item = inboxURL.appendingPathComponent("\(UUID().uuidString).bin")
+        try (Self.mark(bytes) + sealed).write(to: item, options: [.atomic, .completeFileProtectionUnlessOpen])
+        // The save stands without its note.
+        if let noteKey {
+            do {
+                try sealUnsyncedNote(deviceKey: noteKey, note: Self.note(entry))
+                    .write(to: Self.noteURL(item), options: [.atomic, .completeFileProtectionUnlessOpen])
+            } catch { Log.net("unsynced note: \(error)") }
+        }
     }
 
     /// At unlock: moves the proposals queued for this vault into its log
@@ -90,10 +100,89 @@ struct SharedContainer: Sendable {
             stored.log.add(sealed: Data(d.dropFirst(mark.count)))
             mine.append(f)
         }
+        // Notes whose item has gone (taken in between its two writes).
+        for f in files where f.pathExtension == Self.noteExtension
+            && !FileManager.default.fileExists(atPath: f.deletingPathExtension().appendingPathExtension("bin").path) {
+            try? FileManager.default.removeItem(at: f)
+        }
         guard !mine.isEmpty else { return 0 }
         try store.saveLog(stored)
-        mine.forEach { try? FileManager.default.removeItem(at: $0) }
+        removeItems(mine)
         return mine.count
+    }
+
+    /// Inbox items go with their notes.
+    func removeItems(_ urls: [URL]) {
+        for u in urls {
+            try? FileManager.default.removeItem(at: u)
+            try? FileManager.default.removeItem(at: Self.noteURL(u))
+        }
+    }
+
+    // MARK: unsynced changes (docs/SPEC.md 6.7)
+
+    private static let noteExtension = "note"
+
+    /// The note of an inbox item: the same name, another extension.
+    static func noteURL(_ item: URL) -> URL { item.deletingPathExtension().appendingPathExtension(noteExtension) }
+
+    /// What the note says about a save: never its password.
+    static func note(_ entry: Entry) -> UnsyncedNote {
+        let site = entry.passkey?.rpId ?? entry.host
+        return UnsyncedNote(site: Sites.lookupHost(site) ?? site, username: entry.passkey?.userName ?? entry.username,
+                            kind: entry.passkey != nil ? "passkey" : entry.editOf != nil ? "edit" : "add",
+                            at: UInt64(max(0, Date().timeIntervalSince1970)))
+    }
+
+    /// The inbox items marked for the published vault, oldest first. Needs
+    /// no key: an item says which vault it is for, nothing else.
+    func unsyncedItems() -> [URL] {
+        guard let bytes = vaultBytes() else { return [] }
+        let mark = Self.mark(bytes)
+        return ((try? FileManager.default.contentsOfDirectory(
+            at: inboxURL, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+            .filter { f in
+                guard f.pathExtension == "bin", let h = try? FileHandle(forReadingFrom: f) else { return false }
+                defer { try? h.close() }
+                return (try? h.read(upToCount: mark.count)) == mark
+            }
+            .map { ($0, Self.modified($0)) }
+            .sorted { $0.1 < $1.1 }
+            .map(\.0)
+    }
+
+    private static func modified(_ url: URL) -> Date {
+        (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+    }
+
+    /// How many saves made while locked have not joined the vault yet.
+    func unsyncedCount() -> Int { unsyncedItems().count }
+
+    /// The unsynced changes, newest first: each item's note, opened with
+    /// the device key (one key operation each, under the caller's one user
+    /// check). An item without a note (an earlier version's, or one that
+    /// does not open) is listed without a site. At most `limit` notes are
+    /// opened; `more` counts the rest.
+    func unsynced(key: DeviceKeyProvider, ownKey: Data, shared: Bool = false,
+                  limit: Int = UnsyncedChange.maxListed) -> (changes: [UnsyncedChange], more: Int) {
+        let items = unsyncedItems().reversed()
+        let changes = items.prefix(max(0, limit)).map { item -> UnsyncedChange in
+            if let sealed = try? Data(contentsOf: Self.noteURL(item)),
+               let n = try? openUnsyncedNote(key: key, ownKey: ownKey, sealed: sealed) {
+                return UnsyncedChange(site: n.site, username: n.username, kind: n.kind,
+                                      at: Date(timeIntervalSince1970: TimeInterval(n.at)), shared: shared)
+            }
+            return UnsyncedChange(site: nil, username: "", kind: "", at: Self.modified(item), shared: shared)
+        }
+        return (changes, items.count - changes.count)
+    }
+
+    /// The main vault changed: the notes of the vault before go.
+    func removeNotes() {
+        for f in (try? FileManager.default.contentsOfDirectory(at: inboxURL, includingPropertiesForKeys: nil)) ?? []
+        where f.pathExtension == Self.noteExtension {
+            try? FileManager.default.removeItem(at: f)
+        }
     }
 
     func wipe() {
@@ -119,4 +208,33 @@ struct SharedContainer: Sendable {
             do { try fm.moveItem(at: a, to: b) } catch { Log.net("share: move aside: \(error)") }
         }
     }
+}
+
+/// One save made while locked that has not joined its vault yet, as the
+/// locked home lists it. Never holds a password.
+struct UnsyncedChange: Identifiable, Equatable, Sendable {
+    /// The most notes one look opens.
+    static let maxListed = 50
+
+    let id = UUID()
+    /// nil: saved without a note.
+    let site: String?
+    let username: String
+    /// "add", "edit" or "passkey".
+    let kind: String
+    let at: Date
+    /// Saved to the logins someone shared with this device: their owner gets it.
+    let shared: Bool
+
+    var what: String {
+        switch kind {
+        case "add": "Added"
+        case "edit": "Edited"
+        case "passkey": "Passkey added"
+        default: "Saved change"
+        }
+    }
+
+    /// "1 unsynced change", "3 unsynced changes".
+    static func label(_ count: Int) -> String { count == 1 ? "1 unsynced change" : "\(count) unsynced changes" }
 }

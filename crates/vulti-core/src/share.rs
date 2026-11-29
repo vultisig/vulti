@@ -13,7 +13,7 @@
 //! locked device ([`crate::vault::VaultPublic::seal_entry`]). It reaches
 //! the owner as a proposal and follows the rules in [`crate::sync`].
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::quick::DeviceKey;
 use crate::seal;
 use p256::PublicKey;
@@ -35,6 +35,65 @@ pub fn open_with_device(device: &dyn DeviceKey, own_public: &PublicKey, sealed: 
     let opened = seal::open_with_x(&x, own_public, sealed, SHARE_AAD);
     x.zeroize();
     opened
+}
+
+/// What a locked device keeps beside a save that has not joined the vault
+/// yet, so it can list its unsynced changes: the save itself is sealed to
+/// the vault key and cannot be read while locked. Sealed to the device's
+/// own quick key: writing needs the public half only, reading is one
+/// hardware-key operation. Never holds a password.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnsyncedNote {
+    pub site: String,
+    pub username: String,
+    /// "add", "edit" or "passkey".
+    pub kind: String,
+    /// Unix seconds when it was saved.
+    pub at: u64,
+}
+
+const UNSYNCED_TAG: &str = "vulti/unsynced";
+/// Sealed notes are padded to a multiple of this, so a note's length does
+/// not give away the length of the site's name.
+const UNSYNCED_PAD: usize = 256;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct UnsyncedPlain {
+    /// Says what this is, so it is never taken for a share package.
+    t: String,
+    v: u8,
+    site: String,
+    username: String,
+    kind: String,
+    at: u64,
+}
+
+impl UnsyncedNote {
+    /// Seal to this device's own key (`recipient`: its public half).
+    pub fn seal(&self, recipient: &PublicKey, rng: &mut impl CryptoRngCore) -> Result<Vec<u8>> {
+        let plain = UnsyncedPlain {
+            t: UNSYNCED_TAG.into(),
+            v: 1,
+            site: self.site.clone(),
+            username: self.username.clone(),
+            kind: self.kind.clone(),
+            at: self.at,
+        };
+        let mut bytes = serde_json::to_vec(&plain).map_err(|_| Error::Malformed)?;
+        // JSON ignores trailing spaces.
+        bytes.resize(bytes.len().div_ceil(UNSYNCED_PAD) * UNSYNCED_PAD, b' ');
+        seal_to_device(recipient, &bytes, rng)
+    }
+
+    /// Open a note sealed to this device's key: one hardware-key operation.
+    pub fn open(device: &dyn DeviceKey, own_public: &PublicKey, sealed: &[u8]) -> Result<UnsyncedNote> {
+        let bytes = open_with_device(device, own_public, sealed)?;
+        let plain: UnsyncedPlain = serde_json::from_slice(&bytes).map_err(|_| Error::Malformed)?;
+        if plain.t != UNSYNCED_TAG || plain.v != 1 {
+            return Err(Error::Malformed);
+        }
+        Ok(UnsyncedNote { site: plain.site, username: plain.username, kind: plain.kind, at: plain.at })
+    }
 }
 
 /// A fingerprint of a list of byte strings: lowercase hex SHA-256 over each

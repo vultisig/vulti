@@ -168,8 +168,6 @@ extension SharedContainer {
         return out
     }
 
-    func removeItems(_ urls: [URL]) { urls.forEach { try? FileManager.default.removeItem(at: $0) } }
-
     /// Leaving: the membership, the published vault, the quick store and
     /// the inbox go. The device is back to having no vault.
     func leave() {

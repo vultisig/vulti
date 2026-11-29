@@ -1999,6 +1999,38 @@ pub fn shared_digest(state: SharedState, entries: Vec<Entry>) -> String {
     vulti_core::share::digest(&parts)
 }
 
+/// What a locked device keeps beside a queued save to list its unsynced
+/// changes (docs/SPEC.md 6.7): never a password.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct UnsyncedNote {
+    pub site: String,
+    pub username: String,
+    /// "add", "edit" or "passkey".
+    pub kind: String,
+    /// Unix seconds when it was saved.
+    pub at: u64,
+}
+
+/// Seal a note to this device's own quick key (`device_key`: its public
+/// half, X9.63). Needs no user check.
+#[uniffi::export]
+pub fn seal_unsynced_note(device_key: Vec<u8>, note: UnsyncedNote) -> Result<Vec<u8>> {
+    let recipient = PublicKey::from_sec1_bytes(&device_key)
+        .map_err(|_| VultiError::Malformed { reason: "bad device key".into() })?;
+    let note = vulti_core::share::UnsyncedNote { site: note.site, username: note.username, kind: note.kind, at: note.at };
+    Ok(note.seal(&recipient, &mut OsRng)?)
+}
+
+/// Open a note sealed with `seal_unsynced_note`. One device-key operation,
+/// so call it under a user check. Fails for anything that is not a note.
+#[uniffi::export]
+pub fn open_unsynced_note(key: Arc<dyn DeviceKeyProvider>, own_key: Vec<u8>, sealed: Vec<u8>) -> Result<UnsyncedNote> {
+    let own = PublicKey::from_sec1_bytes(&own_key)
+        .map_err(|_| VultiError::Malformed { reason: "bad device key".into() })?;
+    let n = vulti_core::share::UnsyncedNote::open(&Adapter(key.as_ref()), &own, &sealed)?;
+    Ok(UnsyncedNote { site: n.site, username: n.username, kind: n.kind, at: n.at })
+}
+
 /// The id an entry will have if `sealed` (a login a member or a locked
 /// device saved with `Vault.seal_entry`) is accepted as a new entry. Add it
 /// to `SharedState.ids` when taking in a member's save, so the login is

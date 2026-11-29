@@ -493,6 +493,7 @@ final class VaultStore: @unchecked Sendable {
     func setMain(_ vault: Vault) throws {
         guard !isMain(vault) else { return }
         try? FileManager.default.removeItem(at: main.quickURL)
+        main.removeNotes()
         try main.publish(vault)
     }
 

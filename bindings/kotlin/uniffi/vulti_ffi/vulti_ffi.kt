@@ -855,6 +855,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_open_site_url(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_open_unsynced_note(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_parse_otpauth(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_passkey_aaguid(
@@ -886,6 +888,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_func_seal_file(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_seal_share_package(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_seal_unsynced_note(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_shared_digest(
     ): Int
@@ -1414,6 +1418,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_open_site_url(`host`: RustBuffer.ByValue,`loginUrl`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_open_unsynced_note(`key`: Long,`ownKey`: RustBuffer.ByValue,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_parse_otpauth(`uri`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_passkey_aaguid(uniffi_out_err: Pointer, 
@@ -1445,6 +1451,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_func_seal_file(`plaintext`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_seal_share_package(`memberKey`: RustBuffer.ByValue,`package`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_seal_unsynced_note(`deviceKey`: RustBuffer.ByValue,`note`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_shared_digest(`state`: RustBuffer.ByValue,`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1697,6 +1705,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_open_site_url() and 0xFFFF) != 38639) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_open_unsynced_note() and 0xFFFF) != 53140) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_parse_otpauth() and 0xFFFF) != 25113) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1743,6 +1754,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_seal_share_package() and 0xFFFF) != 7903) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_seal_unsynced_note() and 0xFFFF) != 8486) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_shared_digest() and 0xFFFF) != 43467) {
@@ -10736,6 +10750,64 @@ public object FfiConverterTypeTotpCode: FfiConverterRustBuffer<TotpCode> {
 
 
 /**
+ * What a locked device keeps beside a queued save to list its unsynced
+ * changes (docs/SPEC.md 6.7): never a password.
+ */
+data class UnsyncedNote (
+    var `site`: kotlin.String
+    , 
+    var `username`: kotlin.String
+    , 
+    /**
+     * "add", "edit" or "passkey".
+     */
+    var `kind`: kotlin.String
+    , 
+    /**
+     * Unix seconds when it was saved.
+     */
+    var `at`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeUnsyncedNote: FfiConverterRustBuffer<UnsyncedNote> {
+    override fun read(buf: ByteBuffer): UnsyncedNote {
+        return UnsyncedNote(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: UnsyncedNote) = (
+            FfiConverterString.allocationSize(value.`site`) +
+            FfiConverterString.allocationSize(value.`username`) +
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterULong.allocationSize(value.`at`)
+    )
+
+    override fun write(value: UnsyncedNote, buf: ByteBuffer) {
+            FfiConverterString.write(value.`site`, buf)
+            FfiConverterString.write(value.`username`, buf)
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterULong.write(value.`at`, buf)
+    }
+}
+
+
+
+/**
  * Result of `UnlockedVault.reconcile`.
  */
 data class VaultContents (
@@ -12598,6 +12670,24 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * Open a note sealed with `seal_unsynced_note`. One device-key operation,
+         * so call it under a user check. Fails for anything that is not a note.
+         */
+    @Throws(VultiException::class) fun `openUnsyncedNote`(`key`: DeviceKeyProvider, `ownKey`: kotlin.ByteArray, `sealed`: kotlin.ByteArray): UnsyncedNote {
+            return FfiConverterTypeUnsyncedNote.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_open_unsynced_note(
+    
+        
+        FfiConverterTypeDeviceKeyProvider.lower(`key`),
+        FfiConverterByteArray.lower(`ownKey`),
+        FfiConverterByteArray.lower(`sealed`),_status)
+}
+    )
+    }
+    
+
+        /**
          * Parse a scanned `otpauth://totp/...` QR into a code generator. Rejects
          * HOTP URIs and anything without a valid base32 secret.
          */
@@ -12861,6 +12951,23 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterByteArray.lower(`memberKey`),
         FfiConverterTypeSharePackage.lower(`package`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Seal a note to this device's own quick key (`device_key`: its public
+         * half, X9.63). Needs no user check.
+         */
+    @Throws(VultiException::class) fun `sealUnsyncedNote`(`deviceKey`: kotlin.ByteArray, `note`: UnsyncedNote): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_seal_unsynced_note(
+    
+        
+        FfiConverterByteArray.lower(`deviceKey`),
+        FfiConverterTypeUnsyncedNote.lower(`note`),_status)
 }
     )
     }

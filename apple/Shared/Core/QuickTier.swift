@@ -169,6 +169,23 @@ actor QuickTier {
         return FillMatches(exact: [], similar: similar)
     }
 
+    /// What a queued save's note is sealed to (`SharedContainer.addProposal`):
+    /// this device's key, public half. No user check.
+    private var noteKey: Data? { try? key.publicKey() }
+
+    /// The locked home's list of unsynced changes: one user check, then
+    /// each note is opened with the device key. This device's own saves,
+    /// then the ones for the owner of the shared logins.
+    func unsynced(main: SharedContainer) async throws -> UnsyncedList {
+        let grant = try await auth.authenticate(reason: "Show unsynced changes")
+        defer { grant.invalidate() }
+        let k = key.provider(grant)
+        let own = try key.publicKey()
+        let mine = main.unsynced(key: k, ownKey: own)
+        let theirs = main.member.unsynced(key: k, ownKey: own, shared: true, limit: UnsyncedChange.maxListed - mine.changes.count)
+        return UnsyncedList(changes: mine.changes + theirs.changes, more: mine.more + theirs.more)
+    }
+
     /// The locked Add flow: one user check, then the login goes into this
     /// device's quick store (so Get finds it here at once) and into the main
     /// vault's inbox as a proposal. The same in the app and in the AutoFill
@@ -177,11 +194,12 @@ actor QuickTier {
     /// vault when it has one, otherwise the shared logins. Add's "Save to"
     /// sets it, and a locked Edit of a shared login passes true.
     func lockedAdd(_ entry: Entry, main: SharedContainer, toShared: Bool? = nil) async throws {
+        let noteKey = self.noteKey
         if toShared ?? (main.vault() == nil), main.member.vault() != nil {
             let member = main.member
-            try await lockedAdd(entry, shared: true) { try member.addProposal($0) }
+            try await lockedAdd(entry, shared: true) { try member.addProposal($0, noteKey: noteKey) }
         } else {
-            try await lockedAdd(entry) { try main.addProposal($0) }
+            try await lockedAdd(entry) { try main.addProposal($0, noteKey: noteKey) }
         }
     }
 
@@ -243,8 +261,9 @@ actor QuickTier {
 
     func createPasskey(rpId: String, userName: String, userHandle: Data, excluded: [Data],
                        main: SharedContainer) async throws -> Passkey {
+        let noteKey = self.noteKey
         try await createPasskey(rpId: rpId, userName: userName, userHandle: userHandle, excluded: excluded) {
-            try main.addProposal($0)
+            try main.addProposal($0, noteKey: noteKey)
         }
     }
 
@@ -321,6 +340,14 @@ final class SessionGrant: @unchecked Sendable {
         }
         g?.invalidate()
     }
+}
+
+/// What the locked home's "unsynced changes" shows.
+struct UnsyncedList: Identifiable, Equatable, Sendable {
+    let id = UUID()
+    let changes: [UnsyncedChange]
+    /// Further changes, not listed.
+    let more: Int
 }
 
 /// New contents for the quick store, found under a Get's check: written
