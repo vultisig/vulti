@@ -471,7 +471,9 @@ let extSecrets = MemorySecrets()
 let extKey = QuickKeyLoader.load(extSecrets, create: true)!
 check(QuickKeyLoader.load(extSecrets, create: false)?.storage == extKey.storage, "the extension loads the app's device key")
 let extTier = QuickTier(url: group.quickURL, key: android.key, auth: android.auth)
-try await extTier.lockedAdd(EntryList.new(site: "https://news.example/login", username: "dan", password: "news-pw"), main: group)
+// As the share sheet's New login saves it: the shared address is the login page.
+try await extTier.lockedAdd(EntryList.new(site: "https://news.example/login", username: "dan", password: "news-pw",
+                                          loginPage: "https://jo:pw@News.example/login?next=/home#form"), main: group)
 check(try await extTier.get(site: "news.example") == [Credential(username: "dan", password: "news-pw")],
       "a save from the extension is fillable at once")
 check(try group.importProposals(into: android.stored, store: android.store) == 1, "the app imports the extension's save")
@@ -481,6 +483,10 @@ let x = try await unlock(host: mac, guest: android)
 let xSettled = await settled(x)
 let macHasNews = await x.host.session.contents.entries.contains { $0.host == "news.example" && $0.username == "dan" }
 check(xSettled && macHasNews, "the extension's save joins the vault at the next unlock, on both devices")
+let newsPages = await [x.host.session.contents.entries, x.guest.session.contents.entries]
+    .map { $0.first { $0.host == "news.example" }?.loginUrl }
+check(newsPages == ["https://news.example/login", "https://news.example/login"],
+      "its login page comes with it, without the query, fragment or credentials (\(newsPages))")
 x.lock()
 try mac.reload(); try android.reload()
 
@@ -976,6 +982,8 @@ do {
           "import: an otpauth URI or a bare setup key becomes a code; HOTP and junk do not")
     let chrome = try PasswordImport.plan(Data("name,url,username,password,note\nGH,https://github.com/,me,pw,\n".utf8), existing: [])
     check(chrome.entries.map(\.host) == ["github.com"], "Chrome's column names work too")
+    check(plan.entries.map(\.loginUrl) == ["https://www.bank.example/login", nil, nil] && chrome.entries[0].loginUrl == nil,
+          "import: a row's URL with a page is the login page; the site alone is not (\(plan.entries.map(\.loginUrl)))")
     check((try? PasswordImport.plan(Data("a,b\n1,2\n".utf8), existing: [])) == nil, "a CSV without login columns is refused")
 
     let s = try VaultSession.open(stored: second.stored, unlocked: second.unlocked, store: nil)
@@ -986,6 +994,38 @@ do {
     check(hosts.count == before + 3 && hosts.contains("www.bank.example") && hosts.contains("mail.example"),
           "an import saves every entry in one batch")
     check(try await s.summary() != summary, "the batch changes the log")
+
+    // The login page (SPEC 6.20): in the vault, through an edit, in the
+    // CSV export, and never in the quick store.
+    check(EntryList.loginPage("https://u:p@Accounts.Example.com/signin?next=1#top", site: "example.com") == "https://accounts.example.com/signin"
+          && EntryList.loginPage("https://example.com/", site: "example.com") == nil
+          && EntryList.loginPage("ftp://example.com/x", site: "example.com") == nil
+          && EntryList.loginPage("javascript:alert(1)", site: "example.com") == nil,
+          "login page: scheme, host and path only; https or http only; the site alone is nothing")
+    var bank = await s.contents.entries.first { $0.host == "www.bank.example" }!
+    check(bank.loginUrl == "https://www.bank.example/login", "the login page round trips through the vault")
+    try await s.save(EntryList.edited(bank, site: bank.host, username: bank.username, password: "changed", notes: bank.notes,
+                                      quick: bank.quick))
+    bank = await s.contents.entries.first { $0.id == bank.id }!
+    check(bank.password == "changed" && bank.loginUrl == "https://www.bank.example/login",
+          "an edit that does not touch the login page keeps it")
+    check(openSiteUrl(host: bank.host, loginUrl: bank.loginUrl) == "https://www.bank.example/login"
+          && openSiteUrl(host: "mail.example", loginUrl: nil) == "https://mail.example/"
+          && openSiteUrl(host: "mail.example", loginUrl: "javascript:alert(1)") == "https://mail.example/",
+          "Open site opens the login page, or https://<site>/ without one")
+    let exported = PasswordImport.parseCSV(loginsCsv(entries: await s.contents.entries))
+    check(exported.first { $0[0] == "www.bank.example" }?[1] == "https://www.bank.example/login"
+          && exported.first { $0[0] == "mail.example" }?[1] == "https://mail.example",
+          "CSV export: the URL column is the login page when there is one")
+    let pageStore = try QuickStore.rebuild(key: mac.key.provider(AuthGrant(context: nil)), entries: [bank], decoys: 0)
+    let pageFound = try pageStore.find(key: mac.key.provider(AuthGrant(context: nil)), query: "www.bank.example")
+    let pageBytes = try pageStore.toBytes()
+    check(pageFound.map(\.password) == ["changed"] && pageFound.map(\.site) == ["bank.example"]
+          && pageBytes.range(of: Data("/login".utf8)) == nil,
+          "the quick store is built without the login page: Get returns the site, username and password only")
+    try await s.save(EntryList.edited(bank, site: bank.host, username: bank.username, password: bank.password, notes: bank.notes,
+                                      quick: bank.quick, loginPage: ""))
+    check(await s.contents.entries.first { $0.id == bank.id }?.loginUrl == nil, "clearing the field removes the login page")
 }
 
 // Credential exchange (Passwords > Export to app): items to entries.

@@ -125,6 +125,7 @@ impl State {
                 let mut id = [0u8; 16];
                 rand_core::RngCore::fill_bytes(&mut OsRng, &mut id);
                 let entry = Entry {
+                    login_url: None,
                     id: hex::encode(id),
                     host: host.clone(),
                     username: username.clone(),

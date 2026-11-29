@@ -73,7 +73,12 @@ pub fn logins_csv(entries: &[Entry]) -> String {
     out.push_str(&HEADER.join(","));
     out.push_str("\r\n");
     for e in entries.iter().filter(|e| is_login(e)) {
-        let url = if e.host.is_empty() { String::new() } else { format!("https://{}", e.host) };
+        // The login page when the login has one, otherwise the site.
+        let url = match crate::login_page::open_url("", e.login_url.as_deref()) {
+            Some(page) => page,
+            None if e.host.is_empty() => String::new(),
+            None => format!("https://{}", e.host),
+        };
         let otp = e.totp.as_ref().map(otpauth_uri).unwrap_or_default();
         for (i, f) in [&e.host, &url, &e.username, &e.password, &e.notes, &otp].into_iter().enumerate() {
             if i > 0 {
@@ -128,6 +133,7 @@ mod tests {
 
     fn login(host: &str, user: &str, pw: &str, notes: &str) -> Entry {
         Entry {
+            login_url: None,
             password_history: Vec::new(),
             passkey: None,
             item: None,
@@ -168,6 +174,16 @@ mod tests {
         assert_eq!(t.code_at(59).unwrap(), a.totp.as_ref().unwrap().code_at(59).unwrap());
         assert_eq!(rows[2][3], b.password);
         assert!(csv.ends_with("\r\n"));
+    }
+
+    #[test]
+    fn the_url_column_is_the_login_page_when_there_is_one() {
+        let mut a = login("example.com", "u", "p", "");
+        a.login_url = Some("https://accounts.example.com/signin".into());
+        let b = login("plain.com", "u", "p", "");
+        let rows = parse(&logins_csv(&[a, b]));
+        assert_eq!((rows[1][0].as_str(), rows[1][1].as_str()), ("example.com", "https://accounts.example.com/signin"));
+        assert_eq!((rows[2][0].as_str(), rows[2][1].as_str()), ("plain.com", "https://plain.com"));
     }
 
     #[test]

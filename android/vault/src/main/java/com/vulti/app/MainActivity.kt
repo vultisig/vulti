@@ -127,7 +127,7 @@ class MainActivity : FragmentActivity(), Ui {
 
     private fun handleSaveIntent(intent: Intent?) {
         val r = SaveHandoff.take(intent?.getStringExtra(EXTRA_SAVE_TOKEN)) ?: return
-        controller.openSave(r.site, r.username, r.password)
+        controller.openSave(r.site, r.username, r.password, r.loginPage)
     }
 
     private val wifiWatcher = object : ConnectivityManager.NetworkCallback() {
@@ -344,15 +344,16 @@ class MainActivity : FragmentActivity(), Ui {
             c.openAddLocked(login.site, login.username, login.password, edit = true, totp = login.totp, notes = login.notes,
                 shared = login.shared)
         override fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?,
-                                error: (String) -> Unit) =
-            c.saveLocked(site, username, password, notes, toShared, error)
+                                loginPage: String, error: (String) -> Unit) =
+            c.saveLocked(site, username, password, notes, toShared, loginPage, error)
         override fun openDetail(id: String) = c.openDetail(id)
         override fun openEdit(id: String?) = c.openEdit(id)
         override fun openPending() = c.openPending()
         override fun openSettings() = c.openSettings()
         override fun openActivity() = c.openActivity()
-        override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?, error: (String) -> Unit) =
-            c.saveEntry(id, site, username, password, notes, quick, totp, error)
+        override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
+                               loginPage: String, error: (String) -> Unit) =
+            c.saveEntry(id, site, username, password, notes, quick, totp, loginPage, error)
         override fun openNewItem(kind: String) = c.openNewItem(kind)
         override fun saveItem(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) =
             c.saveItem(id, kind, title, fields, notes, error)

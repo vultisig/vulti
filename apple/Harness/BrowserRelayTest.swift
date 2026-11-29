@@ -7,7 +7,7 @@ private struct TestActions: BrowserActions {
     func query(host: String) async -> Result<[Credential], BrowserFailure> {
         host == "bank.com" ? .success([Credential(username: "alice", password: "pw")]) : .success([])
     }
-    func save(host: String, username: String, password: String) async -> Result<Bool, BrowserFailure> {
+    func save(host: String, username: String, password: String, url: String) async -> Result<Bool, BrowserFailure> {
         username == "cancel" ? .failure(BrowserFailure("Not saved")) : .success(true)
     }
 }

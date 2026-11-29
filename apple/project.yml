@@ -23,7 +23,8 @@ targets:
     type: application
     platform: macOS
     sources:
-      - Shared
+      - path: Shared
+        excludes: ["Extension"]   # the iPhone extensions' own views
       - path: Mac
         excludes: ["*.entitlements"]
       - path: ../bindings/swift/vulti_ffi.swift
@@ -79,7 +80,8 @@ targets:
     type: application
     platform: iOS
     sources:
-      - Shared
+      - path: Shared
+        excludes: ["Extension"]   # built into the extensions only
       - path: Phone
         excludes: ["*.entitlements"]
       - path: ../bindings/swift/vulti_ffi.swift
@@ -88,6 +90,7 @@ targets:
       - framework: ../bindings/ios/VultiFFI.xcframework
         embed: false
       - target: VultiAutoFill
+      - target: VultiShare
     info:
       path: Phone/Info.plist
       properties:
@@ -126,6 +129,7 @@ targets:
     platform: iOS
     sources:
       - Shared/Core
+      - Shared/Extension
       - path: AutoFill
         excludes: ["*.entitlements"]
       - path: ../bindings/swift/vulti_ffi.swift
@@ -161,6 +165,47 @@ targets:
         DEVELOPMENT_TEAM: VZ8YL6UYJY
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: AutoFill/AutoFill.entitlements
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+
+  # The share sheet's Vulti action (iPhone): for one shared web address,
+  # Get (AutoFill's Get, with the login shown to copy from) or New login
+  # (the locked Add form with the address as the login page). It shares
+  # the quick store, the inbox and the quick device key with the app, as
+  # the AutoFill extension does.
+  VultiShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Shared/Core
+      - Shared/Extension
+      - path: ShareAction
+        excludes: ["*.entitlements"]
+      - path: ../bindings/swift/vulti_ffi.swift
+        group: Bindings
+    dependencies:
+      - framework: ../bindings/ios/VultiFFI.xcframework
+        embed: false
+    info:
+      path: ShareAction/Info.plist
+      properties:
+        CFBundleDisplayName: Vulti
+        NSFaceIDUsageDescription: Vulti checks it is you before showing a login.
+        VultiSharedKeychainGroup: $(AppIdentifierPrefix)com.vulti.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            # Offered for exactly one web address (https or http), nothing else.
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vulti.phone.share
+        PRODUCT_NAME: VultiShare
+        DEVELOPMENT_TEAM: VZ8YL6UYJY
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: ShareAction/ShareAction.entitlements
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: NO
 

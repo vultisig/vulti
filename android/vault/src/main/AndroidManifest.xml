@@ -57,6 +57,21 @@
             android:noHistory="true"
             android:theme="@style/Theme.Vulti.Fill" />
 
+        <!-- Vulti in the share sheet: a page's address shared from a browser. Get its login, or add a new one. -->
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true"
+            android:label="Vulti"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@style/Theme.Vulti.Fill">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <!-- Passkeys: sign in with one picked in a browser's sheet, or save a new one. -->
         <activity
             android:name=".PasskeyActivity"

@@ -27,6 +27,7 @@ fn run_dkg() -> Vec<KeyShare> {
 
 fn entry(host: &str) -> Entry {
     Entry {
+        login_url: None,
         id: "e1".into(),
         host: host.into(),
         username: "alice".into(),

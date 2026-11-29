@@ -72,6 +72,7 @@ import uniffi.vulti_ffi.VaultContents
 import uniffi.vulti_ffi.VultiException
 import uniffi.vulti_ffi.activityLine
 import uniffi.vulti_ffi.maxFileSize
+import uniffi.vulti_ffi.normalizeLoginUrl
 import uniffi.vulti_ffi.parseOtpauth
 import uniffi.vulti_ffi.normalizeVaultName
 import java.util.concurrent.Executors
@@ -103,7 +104,7 @@ sealed class Screen {
      */
     data class AddLocked(val site: String = "", val username: String = "", val password: String = "",
                          val edit: Boolean = false, val totp: Totp? = null, val notes: String = "",
-                         val shared: Boolean = false) : Screen()
+                         val shared: Boolean = false, val loginPage: String = "") : Screen()
     // Unlocked
     object VaultList : Screen()
     /** [note]: one line under a file's buttons ("No preview. Use Export"). */
@@ -114,7 +115,7 @@ sealed class Screen {
      * edited by its id alone.
      */
     data class Edit(val id: String?, val site: String = "", val username: String = "", val password: String = "",
-                    val totp: Totp? = null, val kind: String? = null) : Screen()
+                    val totp: Totp? = null, val kind: String? = null, val loginPage: String = "") : Screen()
     /** An otpauth:// setup link: which login the code goes on, or a new one. */
     data class AddCode(val totp: Totp) : Screen()
     /** "+", File, after the picker: the form for the picked file, or only "Too large. 16 MB at most". */
@@ -900,18 +901,20 @@ class Controller private constructor(context: Context) {
     }
     fun openActivity() = push(Screen.ActivityPage)
 
-    /** Save from the entry form ("+" or Edit). */
-    fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quickAccess: Boolean, totp: Totp?, error: (String) -> Unit) {
+    /** Save from the entry form ("+" or Edit). [loginPage]: the Login page field; only what `normalizeLoginUrl` keeps is stored. */
+    fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quickAccess: Boolean, totp: Totp?,
+                  loginPage: String, error: (String) -> Unit) {
         val v = vault ?: return
         val host = siteToHost(site) ?: return error("Not a site")
+        val page = normalizeLoginUrl(loginPage, host)
         val alsoForMain = id == null && saveToMain
         io.execute {
             try {
                 // Save never uses the decoy vault: the login also waits for the main vault (no key needed).
                 if (alsoForMain) try { quick.saveForMain(host, username, password) } catch (e: Exception) {}
                 val old = id?.let { v.entry(it) }
-                val saved = if (old != null) v.edit(old, host, username, password, notes, quickAccess, totp)
-                else v.add(host, username, password, notes, quickAccess, totp)
+                val saved = if (old != null) v.edit(old, host, username, password, notes, quickAccess, totp, page)
+                else v.add(host, username, password, notes, quickAccess, totp, page)
                 onMain { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id)) }
             } catch (e: Exception) {
                 onMain { error(e.message ?: "Not saved") }
@@ -958,7 +961,7 @@ class Controller private constructor(context: Context) {
     /** Puts the code on login [id], replacing any code it had. */
     fun addCode(id: String, totp: Totp) {
         val old = vault?.entry(id) ?: return
-        saveEntry(id, old.host, old.username, old.password, old.notes, old.quick, totp) {}
+        saveEntry(id, old.host, old.username, old.password, old.notes, old.quick, totp, old.loginUrl ?: "") {}
     }
 
     /** The + form, with the code and what the link says filled in. */
@@ -1622,21 +1625,24 @@ class Controller private constructor(context: Context) {
     }
 
     fun openAddLocked(site: String = "", username: String = "", password: String = "",
-                      edit: Boolean = false, totp: Totp? = null, notes: String = "", shared: Boolean = false) {
+                      edit: Boolean = false, totp: Totp? = null, notes: String = "", shared: Boolean = false,
+                      loginPage: String = "") {
         stack.clear()
         stack.addLast(Screen.Home())
-        show(Screen.AddLocked(site, username, password, edit, totp, notes, shared))
+        show(Screen.AddLocked(site, username, password, edit, totp, notes, shared, loginPage))
     }
 
     /**
      * Locked Add: into the main vault's inbox plus this device's quick store.
      * One approval. [toShared]: Add's "Save to" choice on a device with its
      * own vault and shared logins (null: its own vault if it has one). An
-     * Edit goes where the login came from.
+     * Edit goes where the login came from. [loginPage]: a new login's
+     * Login page field; an Edit never changes the login page.
      */
     fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?,
-                   error: (String) -> Unit) {
+                   loginPage: String, error: (String) -> Unit) {
         val host = siteToHost(site) ?: return error("Not a site")
+        val page = normalizeLoginUrl(loginPage, host)
         if (password.isEmpty()) return error("Password needed")
         val form = screen as? Screen.AddLocked
         val edit = form?.edit == true
@@ -1650,7 +1656,7 @@ class Controller private constructor(context: Context) {
             io.execute {
                 try {
                     if (edit) quick.saveLocked(host, username, password, form?.totp, notes, editOf = form?.username, toShared = shared)
-                    else quick.saveLocked(host, username, password, notes = notes, toShared = shared)
+                    else quick.saveLocked(host, username, password, notes = notes, toShared = shared, loginUrl = page)
                     // A member's saves reach the owner with its next scan of the owner's code.
                     val note = if (owner != null) "Saved. Scan $owner's code to send it."
                         else if (edit) "Saved. Approve it at next unlock." else "Saved. Joins the vault at next unlock."
@@ -1673,14 +1679,19 @@ class Controller private constructor(context: Context) {
      */
     private var saveToMain = false
 
-    /** A browser's save request (from the autofill service): the Add flow, prefilled. */
-    fun openSave(site: String, username: String, password: String) {
+    /**
+     * A browser's save request (from the autofill service), or New login
+     * from the share sheet: the Add flow, prefilled. [loginPage]: the
+     * address shared to Vulti, for the form's Login page field.
+     */
+    fun openSave(site: String, username: String, password: String, loginPage: String = "") {
         when {
             vault != null -> {
-                stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Edit(null, site, username, password))
+                stack.clear(); stack.addLast(Screen.VaultList)
+                show(Screen.Edit(null, site, username, password, loginPage = loginPage))
                 saveToMain = vault?.isDecoy == true
             }
-            hasMain() -> openAddLocked(site, username, password)
+            hasMain() -> openAddLocked(site, username, password, loginPage = loginPage)
             else -> {} // locked saves need a main vault
         }
     }

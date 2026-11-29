@@ -61,6 +61,7 @@ fn the_id_of_an_accepted_proposal_is_known_before_it_is_accepted() {
 
     // A member saves a login the way any locked device does.
     let entry = Entry {
+        login_url: None,
         id: "whatever-the-member-chose".into(),
         host: "shop.example".into(),
         username: "kim".into(),

@@ -275,11 +275,14 @@ class VaultSession(
         try { mutate {} } catch (_: LockedException) {}
     }
 
-    /** "+": new entry with quick = true by default and createdAt = now. */
+    /**
+     * "+": new entry with quick = true by default and createdAt = now.
+     * [loginUrl]: the login page (SPEC.md 6.20), already through `normalizeLoginUrl`.
+     */
     fun add(host: String, username: String, password: String, notes: String, quick: Boolean = true,
-            totp: Totp? = null): Entry {
+            totp: Totp? = null, loginUrl: String? = null): Entry {
         val t = now()
-        val e = Entry(newEntryId(), host, username, password, notes, quick, t, t, false, totp = totp)
+        val e = Entry(newEntryId(), host, username, password, notes, quick, t, t, false, totp = totp, loginUrl = loginUrl)
         mutate { log.add(unlocked.sealEntry(vault, e)) }
         return e
     }
@@ -294,12 +297,15 @@ class VaultSession(
         mutate { entries.forEach { log.add(unlocked.sealEntry(vault, it)) } }
     }
 
-    /** Edit keeps id and createdAt. A changed password goes into the login's password history. */
+    /**
+     * Edit keeps id and createdAt. A changed password goes into the login's password history.
+     * The login page stays as it is unless [loginUrl] is given (null removes it).
+     */
     fun edit(old: Entry, host: String, username: String, password: String, notes: String, quick: Boolean,
-             totp: Totp? = null): Entry {
+             totp: Totp? = null, loginUrl: String? = old.loginUrl): Entry {
         val t = now()
         val e = withPasswordHistory(old, old.copy(host = host, username = username, password = password, notes = notes, quick = quick,
-            totp = totp, updatedAt = maxOf(t, old.updatedAt + 1u), deleted = false), t)
+            totp = totp, loginUrl = loginUrl, updatedAt = maxOf(t, old.updatedAt + 1u), deleted = false), t)
         mutate { log.add(unlocked.sealEntry(vault, e)) }
         return e
     }

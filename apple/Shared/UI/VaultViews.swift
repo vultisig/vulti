@@ -401,6 +401,7 @@ struct EntryDetail: View {
                 Section { TotpRow(totp: totp) }
             }
             HealthSection(health: model.health, entry: entry)
+            if entry.passkey == nil || !entry.password.isEmpty { OpenSiteSection(entry: entry) }
             if !entry.notes.isEmpty {
                 Section("Notes") { Text(entry.notes).textSelection(.enabled) }
             }
@@ -448,6 +449,47 @@ struct EntryDetail: View {
     }
 }
 
+/// On a login's detail: its login page, if it has one, and "Open site",
+/// which opens that page, or https://<site>/ without one.
+struct OpenSiteSection: View {
+    let entry: Entry
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        if let s = openSiteUrl(host: entry.host, loginUrl: entry.loginUrl), let url = URL(string: s) {
+            Section {
+                if let page = entry.loginUrl {
+                    LabeledContent("Login page") {
+                        Text(page).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                    }
+                }
+                Button { openURL(url) } label: { Label("Open site", systemImage: "safari") }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(Palette.primary)
+            }
+        }
+    }
+}
+
+/// The form's optional "Login page" field, under Site: the sign-in address
+/// when it is not simply the site. Says so when what is typed is not kept.
+struct LoginPageField: View {
+    @Binding var text: String
+    let site: String
+
+    var body: some View {
+        TextField("Login page (optional)", text: $text).plainEntry()
+            #if os(iOS)
+            .keyboardType(.URL)
+            #endif
+        if !text.trimmingCharacters(in: .whitespaces).isEmpty, EntryList.loginPage(text, site: site) == nil {
+            Text("Not kept: it needs an address with a page, such as https://accounts.example.com/signin.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
 /// "Password history": the login's earlier passwords, folded away until
 /// opened; each masked until revealed, with Copy.
 struct PasswordHistorySection: View {
@@ -481,6 +523,8 @@ struct EntryForm: View {
     @State private var username = ""
     @State private var password = ""
     @State private var notes = ""
+    /// The optional login page, as typed.
+    @State private var loginPage = ""
     @State private var quick = true
     @State private var reveal = false
     @State private var saving = false
@@ -533,6 +577,7 @@ struct EntryForm: View {
                     #if os(iOS)
                     .keyboardType(.URL)
                     #endif
+                LoginPageField(text: $loginPage, site: site)
                 TextField("Username", text: $username).plainEntry()
                     #if os(iOS)
                     .textContentType(.username)
@@ -646,8 +691,9 @@ struct EntryForm: View {
     private func fill() {
         if let e = editing {
             site = e.host; username = e.username; password = e.password; notes = e.notes; quick = e.quick; totp = e.totp
+            loginPage = e.loginUrl ?? ""
         } else if let d = draft {
-            site = d.site; username = d.username; password = d.password; notes = d.notes
+            site = d.site; username = d.username; password = d.password; notes = d.notes; loginPage = d.loginPage
             if let t = d.totp { totp = t }
         }
     }
@@ -655,7 +701,7 @@ struct EntryForm: View {
     private func save() {
         if let e = editing {
             model.save(EntryList.edited(e, site: site, username: username, password: password, notes: notes,
-                                        quick: quick, totp: totp))
+                                        quick: quick, totp: totp, loginPage: loginPage))
             close(saved: true)
             return
         }
@@ -665,7 +711,8 @@ struct EntryForm: View {
                                      notes: notes, quick: locked ? true : quick,
                                      totp: locked ? (lockedEdit ? totp : nil) : totp,
                                      editOf: lockedEdit ? draft?.username : nil,
-                                     toShared: lockedEdit ? draft?.shared == true : (saveToChoice != nil ? saveToShared : nil))
+                                     toShared: lockedEdit ? draft?.shared == true : (saveToChoice != nil ? saveToShared : nil),
+                                     loginPage: lockedEdit ? "" : loginPage)
             saving = false
             if ok { close(saved: true) }
         }

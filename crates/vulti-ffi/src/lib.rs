@@ -531,6 +531,12 @@ pub struct Entry {
     /// the deletion marker set it to `None`.
     #[uniffi(default = None)]
     pub item: Option<Item>,
+    /// The login page: the true sign-in address, when the user gave one.
+    /// Always set it from `normalize_login_url`; open it with
+    /// `open_site_url`. Only in the vault: never in the quick store or a
+    /// share package. Keep it unchanged on an edit that does not touch it.
+    #[uniffi(default = None)]
+    pub login_url: Option<String>,
 }
 
 /// One earlier password of a login.
@@ -754,6 +760,7 @@ pub fn max_blob_size() -> u64 {
 impl From<Entry> for vault::Entry {
     fn from(e: Entry) -> Self {
         Self {
+            login_url: e.login_url,
             id: e.id,
             host: e.host,
             username: e.username,
@@ -791,8 +798,26 @@ impl From<vault::Entry> for Entry {
             edit_of: e.edit_of,
             password_history: e.password_history.into_iter().map(Into::into).collect(),
             item: e.item.map(Into::into),
+            login_url: e.login_url,
         }
     }
+}
+
+/// The login page to store for an address the user gave (typed, shared
+/// from a browser, a CSV row's URL), for a login whose site is `site`:
+/// scheme, host and path only; the query, the fragment and credentials
+/// are dropped; only https and http. `None`: store nothing (not an
+/// address, or just `https://<site>/`).
+#[uniffi::export]
+pub fn normalize_login_url(address: String, site: String) -> Option<String> {
+    vulti_core::login_page::normalize_login_url(&address, &site)
+}
+
+/// What "Open site" and "Change password on site" open: the login page if
+/// the login has one, otherwise `https://<host>/`. `None` without either.
+#[uniffi::export]
+pub fn open_site_url(host: String, login_url: Option<String>) -> Option<String> {
+    vulti_core::login_page::open_url(&host, login_url.as_deref())
 }
 
 /// The string that is hashed for a quick-tier lookup: lowercase registrable
@@ -1272,9 +1297,11 @@ impl UnlockedVault {
                         && e.password == w.password
                         && e.notes == w.notes
                         && e.item == item
+                        && e.login_url == w.login_url
                 });
                 if !same {
                     writes.push(vault::Entry {
+                        login_url: w.login_url.clone(),
                         id: w.id.clone(),
                         host: w.host.clone(),
                         username: w.username.clone(),
@@ -1302,6 +1329,7 @@ impl UnlockedVault {
                 .filter(|e| !wanted.iter().any(|w| w.id == e.id && !w.deleted && w.file.is_none()))
             {
                 writes.push(vault::Entry {
+                    login_url: None,
                     id: e.id.clone(),
                     host: String::new(),
                     username: String::new(),
@@ -1572,6 +1600,7 @@ pub struct DeviceSeen {
 #[uniffi::export]
 pub fn device_entry(seen: DeviceSeen) -> Entry {
     Entry {
+        login_url: None,
         id: format!("{DEVICE_ENTRY_PREFIX}{}", seen.id),
         host: String::new(),
         username: seen.name.chars().take(64).collect(),
@@ -1637,6 +1666,7 @@ pub fn decoy_entry(state: DecoyState) -> Result<Entry> {
     let notes = serde_json::to_string(&DecoyNote { vault: state.vault, ids: state.ids })
         .map_err(|e| VultiError::Malformed { reason: e.to_string() })?;
     Ok(Entry {
+        login_url: None,
         id: DECOY_ENTRY_ID.to_owned(),
         host: String::new(),
         username: String::new(),
@@ -1914,6 +1944,7 @@ pub fn shared_entry(state: SharedState) -> Result<Entry> {
     })
     .map_err(|e| VultiError::Malformed { reason: e.to_string() })?;
     Ok(Entry {
+        login_url: None,
         id: SHARED_ENTRY_ID.to_owned(),
         host: String::new(),
         username: String::new(),
@@ -1943,8 +1974,8 @@ pub fn shared_logins(state: SharedState, entries: Vec<Entry>) -> Vec<Entry> {
         .into_iter()
         .filter(|e| !e.deleted && e.file.is_none() && e.item.is_none() && (!e.password.is_empty() || e.totp.is_some()))
         .filter(|e| state.all || ids.contains(e.id.as_str()))
-        // Members get the current password only.
-        .map(|e| Entry { password_history: Vec::new(), ..e })
+        // Members get the current password only, and no login page.
+        .map(|e| Entry { password_history: Vec::new(), login_url: None, ..e })
         .collect();
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
@@ -2089,6 +2120,7 @@ pub fn open_share_package(key: Arc<dyn DeviceKeyProvider>, own_key: Vec<u8>, sea
             .logins
             .into_iter()
             .map(|l| Entry {
+                login_url: None,
                 id: l.id,
                 host: l.host,
                 username: l.username,

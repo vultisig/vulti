@@ -48,6 +48,12 @@ other people: phones, and other accounts on the owner's Mac (6.11, issues
 25 to 30, decisions 18 to 20). The people shared with never hold a key
 share.
 
+**Revised 2026-11-29, login page and share sheet.** A login may carry an
+optional login page, its true sign-in address, cut down to scheme, host and
+path and kept only in the vault (6.20). On the iPhone and Android, Vulti is
+in the share sheet for a web address: Get that site's login to copy from,
+or add a new login with the address as its login page (8.5).
+
 **Revised 2026-11-28, typed items.** Besides logins and files the vault
 holds payment cards, IDs, Wi-Fi networks, secure notes and SSH keys, as one
 optional field `item` on the entry (6.16). Like files they are full tier
@@ -1186,9 +1192,11 @@ similar size); the core compares the remaining 35 characters locally. So:
 - It never runs while locked, nor from Get, the quick store or AutoFill:
   the quick tier stays blind (6.7).
 
-**Change password on site** opens `https://<the entry's host>/` in the
-browser; the user edits the entry afterwards as usual. A host with anything
-but letters, digits, dots, hyphens, colons and brackets gets no button.
+**Change password on site** opens the entry's login page if it has one
+(6.20), otherwise `https://<the entry's host>/`, in the browser; the user
+edits the entry afterwards as usual. Without a login page, a host with
+anything but letters, digits, dots, hyphens, colons and brackets gets no
+button.
 ### 6.15 Password history
 
 Sources: `vault.rs` (`Entry.password_history`, `PastPassword`,
@@ -1699,6 +1707,77 @@ approval can still push old locked events out of the box with 128 new ones
 can see that the box changed, and when. Issue 31 lists what still differs
 between the real vault and the decoy.
 
+### 6.20 The login page
+
+Sources: `crates/vulti-core/src/login_page.rs`, `vault.rs`
+(`Entry.login_url`), `sync.rs` (`reconcile`, `resolve`), `csv.rs`;
+`vulti-ffi` (`Entry.login_url`, `normalize_login_url`, `open_site_url`,
+`mirror`, `shared_logins`). Tests: the unit tests in `login_page.rs` and
+`csv.rs`, two in `tests/sync.rs`, the "login page" checks of the Apple
+harness and the Android engine test.
+
+A login has a site (`host`, a cleaned host name). It may also have a login
+page: the true sign-in address, when that is not simply the site
+(`https://accounts.example.com/signin` for `example.com`). It is one
+optional field on the entry, `login_url`, added the way `password_history`
+and `item` were: a record without it reads as before, and an entry without
+one is written exactly as before.
+
+**What is stored.** Every address goes through `normalize_login_url(address,
+site)` first. It keeps the scheme, the host (lowercase; with a port that is
+not the scheme's own) and the path. The query, the fragment and any
+credentials in the address are always dropped, so a session token or a
+password in a shared link never reaches the vault. Only `https` and `http`
+are taken; an address typed without a scheme is read as `https`. Anything
+else gives nothing: another scheme, a host that is not a host name or an IP
+address, anything but printable ASCII, a backslash, more than 2,048
+characters. `https://<site>/` alone also gives nothing, since it says no
+more than the site does.
+
+**Where it comes from.** Only from the user, never guessed:
+
+- typed into the optional **Login page** field under Site, in Add (locked
+  or unlocked) and in Edit while unlocked;
+- the address shared to Vulti from the share sheet (8.5), offered in the
+  New login form;
+- a CSV import row's URL (Apple apps), when the row's site came from that
+  URL;
+- the page a save came from, where the full address is given: iOS AutoFill
+  Save when the system names a URL, and the browser extension's captured
+  login (the page the form was submitted on, sent as `url` with `save`,
+  8.4). Both only prefill the form's field, which the user sees and can
+  clear. Android autofill is given the web domain only, so it has none.
+
+**Where it lives.** Only in the vault, and in the decoy for a login chosen
+for it (`mirror` copies it with the login). It is never in the quick store:
+`Credential` has no such field, so Get, Fill and the locked home never see
+it. It is never in a share package (`shared_logins` clears it): a member
+holds a quick store only. A deletion marker carries none.
+
+**Locked saves.** A locked Add may carry a login page in its proposal: that
+is how New login from the share sheet and a typed field on the locked Add
+form reach the vault. `reconcile` and `resolve` take it only with a new
+entry (a new site and username, or Keep both), normalise it again, and keep
+it only when its host has the same registrable domain as the entry's site.
+A proposal that updates an existing login never changes that login's page,
+and a locked Edit does not carry one. So a single locked device can attach
+a page on the same site to a login it creates, and nothing else: it cannot
+point a new login at another site or repoint an existing one. A page on
+another site (a shared identity provider) can be set only while unlocked.
+
+**What it is for.** `open_site_url(host, login_url)` gives what **Open site**
+on a login's detail and **Change password on site** (6.14) open: the login
+page if there is one (normalised again, so a stored value that is not an
+address is never opened), otherwise `https://<host>/`. The CSV export
+(6.17) writes it in the URL column in place of `https://<host>`.
+
+**What it does not do.** It is not used for matching: Get, Fill and
+AutoFill still go by the site alone. The path is kept as given, so a secret
+carried in a path (some reset links) would be stored; the form shows the
+field before saving. Windows and Linux keep the field through edits and
+sync and write it to the CSV, but show no field for it and open nothing
+with it.
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.
@@ -1712,7 +1791,7 @@ All serialised objects are JSON via serde unless stated.
 | `Vault` (`VaultPublic`) | `E`, wrapped `e`, retire public key | No | Any; created once, copied to all devices | Yes |
 | `VaultLog` | record id → sealed record (hex); record id → retirement signature (hex, 64-byte r‖s) | No (ciphertext only) | Plain file | Yes, via summary/delta |
 | Sealed record | `R (33) || ChaCha20-Poly1305 ciphertext` of the entry JSON | No | In the vault log | Yes |
-| Entry JSON (inside a record) | id, host, username, password, notes, quick, created_at, updated_at, deleted, for a file `file` = {label, name, mime, size, blob, key}, for an item `item` = {kind, title, fields: {key: value}} | Yes | Only inside a sealed record, or in memory while unlocked | Only as ciphertext |
+| Entry JSON (inside a record) | id, host, username, password, notes, quick, created_at, updated_at, deleted, for a file `file` = {label, name, mime, size, blob, key}, for an item `item` = {kind, title, fields: {key: value}}, optionally `login_url` (6.20) | Yes | Only inside a sealed record, or in memory while unlocked | Only as ciphertext |
 | Blob | `nonce (24) || XChaCha20-Poly1305 ciphertext` of one file | No without its entry | One file per blob, named by blob id, in a directory shared by the device's vaults | Yes, by blob id over the link |
 | `ActivityBox` | magic `VAB1`, decoy key, salt, 64 marks, 128 cells of two ECIES halves (6.19); always 80,181 bytes | No without the vault key | Plain file beside the main vault's files (iPhone: in the App Group container) | No |
 | Activity record | an entry (id `vulti-activity-<device>`) whose notes hold the newest events, padded to one length | Yes | Inside a sealed record in the vault log | Only as ciphertext |
@@ -1829,7 +1908,7 @@ Sources: `apple/Shared/Core/BrowserBridge.swift`, `apple/Mac/BrowserService.swif
 |---|---|
 | `{"type":"status"}` | Mac app: `{"ok":true}`. Dev host: `{"ok":true,"dev":true}`; the popup warns when `dev` is set |
 | `{"type":"query","host":H}` | `{"ok":true,"credentials":[{username,password}...]}` |
-| `{"type":"save","host":H,"username":U,"password":P}` | Mac app: `{"ok":true,"locked":Bool}`, where `locked` says it was a locked save. Dev host: `{"ok":true}` |
+| `{"type":"save","host":H,"username":U,"password":P}`, optionally `"url":PAGE` | Mac app: `{"ok":true,"locked":Bool}`, where `locked` says it was a locked save. Dev host: `{"ok":true}` |
 | any error | `{"ok":false,"error":"..."}` |
 
 **The Mac app** is the product host. On every launch it writes Chrome's
@@ -1844,7 +1923,10 @@ same team and the helper's identifier (`PeerCheck`). `query` runs the Get
 flow for exactly that host (one approval, `QuickStore.get`, never a name
 lookup). `save` brings the app forward and opens the Add form prefilled; the
 reply comes when the user saves or closes it. If the Mac is unlocked the save
-is an authenticated entry, otherwise a locked save.
+is an authenticated entry, otherwise a locked save. `url` is sent only with
+a login the extension captured: the page its form was submitted on, without
+query or fragment. The Mac app puts it in the form's Login page field
+(6.20); the dev host and the desktop app ignore it.
 
 The dev host is not the product. Its device key is a hex file
 (`~/.vulti-dev/device.key`, mode 0600) with no approval and no hardware. It
@@ -1895,6 +1977,35 @@ lookup. Native apps are neither filled nor saved, because there is no
 verified mapping from package to site. Save opens the app's Add form
 prefilled; the password stays in the app process and the Intent carries only
 a one-time token.
+
+**The share sheet** (iPhone: `apple/ShareAction/`, target `VultiShare`;
+Android: `android/.../app/ShareActivity.kt`). Not on the Mac. From a
+browser, or any app sharing a web address, the user picks Vulti. It shows
+the page's site and two choices:
+
+- **Get** is the Get flow for that site, as AutoFill and the autofill
+  service run it: the rate limit first, one user check, one quick-store
+  lookup (on the iPhone `QuickTier.fill`, on Android `QuickTier.lookup`),
+  recorded as a fill (6.19). The login is not filled anywhere; it is shown
+  with Copy for the username, the password and the current one-time code.
+  Every copy is made as the app copies a secret: on the iPhone local only
+  (no Universal Clipboard) and gone after 60 seconds, on Android marked
+  sensitive and cleared after 60 seconds.
+- **New login** is the Add form with the site and, as the login page, the
+  shared address through `normalize_login_url` (6.20). On the iPhone it is
+  the extension's locked Add form (the one AutoFill Save uses), so it is a
+  locked save queued for the app, recorded as a locked Add; the saved login
+  is then shown once to copy from. On Android it opens the app's Add form
+  the way an autofill save does (a one-time token in the Intent): a normal
+  save if the vault is unlocked, a locked Add otherwise.
+
+The iPhone extension is offered for exactly one web address (activation
+rule `NSExtensionActivationSupportsWebURLWithMaxCount` 1) and reads only
+that address. It has the App Group and the shared keychain group the
+AutoFill extension has, and no more: it cannot take part in an unlock. The
+Android activity takes `ACTION_SEND` of `text/plain`, uses the first https
+or http address in the text and ignores the rest; it sets `FLAG_SECURE`.
+Neither has been run from a real share sheet. **[unverified]**
 
 ### 8.6 Windows and Linux (the desktop app)
 
@@ -2033,8 +2144,8 @@ independently audited.
 
 ## 11. Build and test status
 
-- **Rust core.** 51 integration tests: 17 in `tests/flow.rs`, 3 in
-  `tests/items.rs`, 9 in `tests/pairing.rs`, 3 in `tests/share.rs`, 13 in
+- **Rust core.** 53 integration tests: 17 in `tests/flow.rs`, 3 in
+  `tests/items.rs`, 9 in `tests/pairing.rs`, 3 in `tests/share.rs`, 15 in
   `tests/sync.rs`, 6 in `tests/vaults.rs`, and 18 unit tests inside `src/`
   (4 of them in `item.rs`). All pass.
 - **Swift and Kotlin.** `scripts/build-bindings.sh` regenerates the bindings
@@ -2052,7 +2163,7 @@ independently audited.
   (iOS device, iOS simulator, macOS; arm64 only).
 - **Apple apps.** `apple/Harness` is a loopback test of every engine in
   `Shared/Core` (setup, unlock, link, quick tier, AutoFill hand-off, backup
-  and restore, the CSV read back by the importer) with
+  and restore, the CSV read back by the importer, the login page) with
   software keys, plus a test of the browser relay against the built helper.
   `apple/README.md` gives the build and run commands. Which of the Mac and
   iPhone apps have run on real hardware is not recorded anywhere in the

@@ -46,6 +46,7 @@ fn vaults() -> Vaults {
 
 fn login(id: &str, host: &str, user: &str, pw: &str) -> Entry {
     Entry {
+        login_url: None,
         password_history: Vec::new(),
         passkey: None,
         item: None,

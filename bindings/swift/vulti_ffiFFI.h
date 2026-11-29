@@ -1049,6 +1049,11 @@ uint32_t uniffi_vulti_ffi_fn_func_min_passphrase_length(RustCallStatus *_Nonnull
 RustBuffer uniffi_vulti_ffi_fn_func_normalize_host(RustBuffer host, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_LOGIN_URL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_LOGIN_URL
+RustBuffer uniffi_vulti_ffi_fn_func_normalize_login_url(RustBuffer address, RustBuffer site, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_VAULT_NAME
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_VAULT_NAME
 RustBuffer uniffi_vulti_ffi_fn_func_normalize_vault_name(RustBuffer name, RustCallStatus *_Nonnull out_status
@@ -1062,6 +1067,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_open_file(RustBuffer file, RustBuffer blob, 
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_SHARE_PACKAGE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_SHARE_PACKAGE
 RustBuffer uniffi_vulti_ffi_fn_func_open_share_package(uint64_t key, RustBuffer own_key, RustBuffer sealed, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_SITE_URL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_SITE_URL
+RustBuffer uniffi_vulti_ffi_fn_func_open_site_url(RustBuffer host, RustBuffer login_url, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PARSE_OTPAUTH
@@ -1652,6 +1662,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_normalize_host(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_LOGIN_URL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_LOGIN_URL
+uint16_t uniffi_vulti_ffi_checksum_func_normalize_login_url(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_VAULT_NAME
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_VAULT_NAME
 uint16_t uniffi_vulti_ffi_checksum_func_normalize_vault_name(void
@@ -1667,6 +1683,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_open_file(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_SHARE_PACKAGE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_SHARE_PACKAGE
 uint16_t uniffi_vulti_ffi_checksum_func_open_share_package(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_SITE_URL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_SITE_URL
+uint16_t uniffi_vulti_ffi_checksum_func_open_site_url(void
     
 );
 #endif

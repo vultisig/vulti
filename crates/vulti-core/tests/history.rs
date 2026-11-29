@@ -29,6 +29,7 @@ fn setup() -> (VaultPublic, UnlockedVault) {
 
 fn login(id: &str, pw: &str, at: u64) -> Entry {
     Entry {
+        login_url: None,
         passkey: None,
         item: None,
         id: id.into(),

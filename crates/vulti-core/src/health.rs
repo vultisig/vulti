@@ -393,6 +393,7 @@ mod tests {
 
     fn login(id: &str, host: &str, password: &str, updated_at: u64) -> Entry {
         Entry {
+            login_url: None,
             password_history: Vec::new(),
             passkey: None,
             item: None,

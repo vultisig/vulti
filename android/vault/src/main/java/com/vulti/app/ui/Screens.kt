@@ -147,6 +147,7 @@ import com.vulti.engine.Items
 import com.vulti.engine.Kind
 import com.vulti.engine.Sort
 import com.vulti.engine.defaultLabel
+import com.vulti.engine.siteToHost
 import com.vulti.engine.fileLine
 import com.vulti.engine.fileSize
 import com.vulti.engine.fullSite
@@ -165,6 +166,8 @@ import uniffi.vulti_ffi.SharedMember
 import uniffi.vulti_ffi.Totp
 import uniffi.vulti_ffi.PasswordStyle
 import uniffi.vulti_ffi.generatePassword
+import uniffi.vulti_ffi.normalizeLoginUrl
+import uniffi.vulti_ffi.openSiteUrl
 import uniffi.vulti_ffi.passwordStrength
 import uniffi.vulti_ffi.parseOtpauth
 import uniffi.vulti_ffi.totpCode
@@ -876,6 +879,10 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
     var username by rememberSaveable(key) { mutableStateOf(old?.username ?: user0) }
     var password by rememberSaveable(key) { mutableStateOf(old?.password ?: pass0) }
     var notes by rememberSaveable(key) { mutableStateOf(old?.notes ?: (key as? Screen.AddLocked)?.notes ?: "") }
+    // The optional login page, as typed; prefilled from the entry, or from an address shared to Vulti.
+    var loginPage by rememberSaveable(key) {
+        mutableStateOf(old?.loginUrl ?: (key as? Screen.AddLocked)?.loginPage ?: (key as? Screen.Edit)?.loginPage ?: "")
+    }
     var quick by rememberSaveable(key) { mutableStateOf(old?.quick ?: true) }
     var reveal by rememberSaveable(key) { mutableStateOf(false) }
     var error by remember(key) { mutableStateOf<String?>(null) }
@@ -894,9 +901,10 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
             error = null
             if (locked) {
                 if (saveToChoice != null) savePrefs.edit().putBoolean("shared", toShared).apply()
-                a.saveLocked(site, username, password, notes, if (saveToChoice != null) toShared else null) { error = it }
+                a.saveLocked(site, username, password, notes, if (saveToChoice != null) toShared else null,
+                    if (lockedEdit) "" else loginPage) { error = it }
             }
-            else a.saveEntry((key as? Screen.Edit)?.id, site, username, password, notes, quick, totp) { error = it }
+            else a.saveEntry((key as? Screen.Edit)?.id, site, username, password, notes, quick, totp, loginPage) { error = it }
         }
     }
     Scaffold(
@@ -931,6 +939,16 @@ private fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String, 
                 value = site, onValueChange = { site = it; error = null },
                 label = { Text("Site") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 isError = error != null, supportingText = error?.let { { Text(it) } },
+                keyboardOptions = plain.copy(keyboardType = KeyboardType.Uri),
+            )
+            // The sign-in address, when it is not simply the site. Says so when what is typed is not kept.
+            val pageKept = loginPage.isBlank() || siteToHost(site)?.let { normalizeLoginUrl(loginPage, it) } != null
+            OutlinedTextField(
+                value = loginPage, onValueChange = { loginPage = it },
+                label = { Text("Login page (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                supportingText = if (pageKept) null else {
+                    { Text("Not kept: it needs an address with a page, such as https://accounts.example.com/signin.") }
+                },
                 keyboardOptions = plain.copy(keyboardType = KeyboardType.Uri),
             )
             OutlinedTextField(
@@ -1623,6 +1641,14 @@ private fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: A
                 }
             }
             if (e.password.isNotEmpty()) HealthCard(e, health, a)
+            // The login page, if the login has one, and Open site: that page, or https://<site>/.
+            val open = if (passkey == null || e.password.isNotEmpty()) openSiteUrl(e.host, e.loginUrl) else null
+            if (open != null) {
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    e.loginUrl?.let { InfoRow("Login page", it) }
+                    TextButton(onClick = { a.openSite(open) }, modifier = Modifier.padding(horizontal = 4.dp)) { Text("Open site") }
+                }
+            }
             if (e.notes.isNotEmpty()) {
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                     Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
