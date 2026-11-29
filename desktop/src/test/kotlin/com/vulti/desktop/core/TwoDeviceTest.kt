@@ -15,6 +15,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -33,7 +34,19 @@ class TwoDeviceTest : LoopbackHarness() {
         val code = d.screen<Screen.ShowCode>("phone code") { it.title == "Scan with your other device" }
         val q = p.scan(code.qr)
         val o = q.next()
-        assertTrue(o is Outcome.SetupDone, "phone set up: $o")
+        assertTrue(o is Outcome.SetupDone && o.twoDevices, "phone set up: $o")
+        // The phone has the key too (from `done`): the key's share, id 4, of this vault; the flag is set there as well.
+        val em = assertNotNull((o as Outcome.SetupDone).emergency, "the phone holds the key's share")
+        assertNotNull(o.check, "the phone's key screens end with the check")
+        p.approve()
+        val at = p.vaults.locate(name)
+        try {
+            val st = at.slot.state!!
+            assertEquals(4, em.deviceId().toInt())
+            KeyShare.fromBytes(st.share).use { own -> assertTrue(own.vaultPublicKey().contentEquals(em.vaultPublicKey()), "the key is this vault's") }
+            assertTrue(st.keyNotChecked(), "the phone's flag is set at setup")
+        } finally { at.close() }
+        em.destroy(); o.check!!.close()
         d.screen<Screen.KeyForm>("save your emergency key")
         val s = d.state
         assertTrue(s.unlocked)
@@ -210,6 +223,59 @@ class TwoDeviceTest : LoopbackHarness() {
         }
         at.close(); key.destroy()
         made.check?.close()
+    }
+
+    /** The phone hosts "Setup with two devices"; the desktop scans and ends locked on Save your emergency key. */
+    private fun phoneHostsTwo(d: Desk, p: Phone, name: String): Outcome.SetupHosted {
+        val host = p.hostSetup(name, 2)
+        val qr = p.setupQrs.next()
+        d.model.startScan(); d.screen<Screen.Scan>("scan")
+        d.model.scanned(qr)
+        val hosted = host.next()
+        assertTrue(hosted is Outcome.SetupHosted && hosted.emergency != null && hosted.check != null, "phone hosted: $hosted")
+        d.screen<Screen.KeyForm>("the desktop, guest, saves the key too")
+        assertFalse(d.state.unlocked, "the guest stays locked")
+        return hosted as Outcome.SetupHosted
+    }
+
+    @Test fun theGuestShowsTheKeyAndChecksItWhileLocked() {
+        val d = desk(); val p = phone("Pixel")
+        val hosted = phoneHostsTwo(d, p, "home")
+        val file = dir.resolve("guest-picture.png")
+        makeAndSave(d, picture = true, passphrase = "", file = file)
+        assertFalse(d.state.unlocked)
+        d.model.checkEmergencyKey()
+        d.screen<Screen.CheckKey>("check")
+        d.model.keyImage(file)
+        assertEquals("Emergency key checked", d.screen<Screen.Result>("checked on the guest") { it.ok }.title)
+        d.model.done()
+        d.screen<Screen.Home>("locked home")
+        assertFalse(d.state.unlocked)
+        // The key the guest saved is the host's key too: it passes the phone's check.
+        val read = EmergencyImages.read(file) as KeyRead.Picture
+        hosted.check!!.check(read.key)
+        read.key.destroy()
+        hosted.emergency!!.destroy(); hosted.check!!.close(); hosted.vault.lock()
+
+        // Both unlock: the desktop's flag went with its check.
+        unlockHosted(d, p)
+        assertFalse(d.state.keyNotSaved, "checked on the desktop")
+        lockBoth(d, p)
+    }
+
+    @Test fun savedOnMyOtherDeviceClearsThisDevicesFlag() {
+        val d = desk(); val p = phone("Pixel")
+        val hosted = phoneHostsTwo(d, p, "home")
+        d.model.keySavedElsewhere()
+        d.screen<Screen.Home>("locked home")
+        assertFalse(d.state.unlocked)
+        // The phone (Not now there) keeps its flag.
+        hosted.emergency!!.destroy(); hosted.check!!.close()
+        assertTrue(hosted.vault.slot.state!!.keyNotChecked(), "the host keeps its flag")
+        hosted.vault.lock()
+        unlockHosted(d, p)
+        assertFalse(d.state.keyNotSaved, "\"Saved on my other device\" cleared the desktop's flag")
+        lockBoth(d, p)
     }
 
     @Test fun renameATwoDeviceVaultTakesOneScan() {

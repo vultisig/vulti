@@ -67,6 +67,13 @@ struct ExportEmergencyView: View {
             .frame(maxWidth: 400)
             VStack(spacing: 8) {
                 Primary(setup ? "Make key" : "Export", action: submit).disabled(!valid)
+                if setup {
+                    Button("Saved on my other device") { model.keySavedElsewhere() }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Palette.primary)
+                        .frame(width: PageButton.width, height: 44)
+                        .contentShape(Rectangle())
+                }
                 Button(setup ? "Not now" : "Cancel", role: .cancel, action: cancel)
                     .buttonStyle(.plain)
                     .foregroundStyle(Palette.primary)

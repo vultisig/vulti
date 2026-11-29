@@ -160,6 +160,16 @@ class UiFlowTest {
     }
 
     @Test
+    fun keyFormSavedOnMyOtherDevice() = uiTest(Fixtures.locked.copy(screen = Screen.KeyForm)) { fake ->
+        // Between Make key and Not now; on the guest of a two-device setup the computer is locked.
+        onNodeWithText("Make key").assertExists()
+        onNodeWithText("Not now").assertExists()
+        onNodeWithText("Saved on my other device").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("keySavedElsewhere" in fake.calls, "${fake.calls}")
+    }
+
+    @Test
     fun settingsShowOneRowPerDeviceAndCountThem() = uiTest(Fixtures.unlocked(screen = Screen.Settings)) { _ ->
         onAllNodesWithText("Device 1 of", substring = true).assertCountEquals(0)
         onNodeWithText("EXAMPLE-PC").assertExists()

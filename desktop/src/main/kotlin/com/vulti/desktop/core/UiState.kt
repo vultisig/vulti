@@ -562,6 +562,8 @@ interface DesktopActions {
 
     /** Make key on [Screen.KeyForm]: a [picture], or a QR under [passphrase] typed twice ([again]). */
     fun makeEmergencyKey(picture: Boolean, passphrase: String = "", again: String = "")
+    /** Saved on my other device on [Screen.KeyForm]: clears this computer's "key not checked" flag, then the resting screen. */
+    fun keySavedElsewhere()
     /** Another on the key picture: the same key in another style. */
     fun anotherKeyPicture()
     /** Save to Files on [Screen.KeyShown]: a PNG (no metadata) to [target], which the "save as" dialog chose. */

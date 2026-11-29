@@ -150,6 +150,8 @@ class Phone(val name: String, net: LocalNet) {
     val quick = QuickTier(vaults, key, authWindowMs = 3_000, publicKey = { key.publicKey })
     val qrs = LinkedBlockingQueue<String>()
     val addQrs = LinkedBlockingQueue<Pair<Int, String>>()
+    /** Setup as host: the codes it showed. */
+    val setupQrs = LinkedBlockingQueue<String>()
     /** Export emergency key, host: the codes it showed, by step. */
     val emergencyQrs = LinkedBlockingQueue<Pair<Int, String>>()
     @Volatile var unlockingWith: String? = null
@@ -182,6 +184,7 @@ class Phone(val name: String, net: LocalNet) {
             override fun onShareApproval() { shareApprovals++; approve(); self.approveShare(true) }
             override fun onQr(qr: String) { qrs.put(qr) }
             override fun onAddQr(step: Int, qr: String) { addQrs.put(step to qr) }
+            override fun onSetupQr(step: Int, devices: Int, qr: String) { setupQrs.put(qr) }
             override fun onEmergencyQr(step: Int, qr: String) { emergencyQrs.put(step to qr) }
             override fun onUnlocking(peerName: String) { unlockingWith = peerName }
         }, fast, quick = quick, deviceKey = { key.publicKey })
@@ -205,6 +208,8 @@ class Phone(val name: String, net: LocalNet) {
     fun host(vaultName: String) = async { approve(); it.host(vaults.locate(vaultName)) }
     /** Export emergency key as host: [passphrase] null for a picture. The codes arrive in [emergencyQrs]. */
     fun exportKey(vaultName: String, passphrase: String?) = async { approve(); it.exportEmergencyKey(vaults.locate(vaultName), passphrase) }
+    /** Add vault as host ("Setup", or "Setup with two devices" for [devices] 2). The codes arrive in [setupQrs]. */
+    fun hostSetup(vaultName: String, devices: Int) = async { approve(); it.hostSetup(vaults.locate(vaultName), devices) }
     /** Add device as host. */
     fun addDevice(vaultName: String) = async { approve(); it.addDevice(vaults.locate(vaultName)) }
 

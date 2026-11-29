@@ -532,7 +532,16 @@ final class AppModel: ObservableObject {
         try await Task.detached { try store.saveSetup(r.stored, decoy: r.decoy) }.value
         adoptFirstVault(r.stored)
         if id == flow { task = nil }
-        show(.locked, id)
+        // Two devices: Save your emergency key here too (the host shows it
+        // as well), with the vault still locked.
+        if let key = r.emergency, id == flow {
+            setupKey = key
+            checkStored = r.stored
+            screen = .emergencyForm(setup: true)
+            return
+        }
+        show(.finished(title: "Vault created",
+                       hint: r.stored.share.hasEmergencyKey() ? "Finish on your other device: save the emergency key" : ""), id)
     }
 
     /// The new device in Add device: the host's second QR.
