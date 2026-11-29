@@ -203,9 +203,9 @@ class UiFlowTest {
     @Test
     fun keyScreensSaveToFilesAndScan() = uiTest(Fixtures.unlocked(screen = Screen.KeyShown("VULTIK1:EXAMPLE-ONLY", null, 0))) { fake ->
         onNodeWithText("Save to Files").assertExists()
-        fake.state = fake.state.copy(screen = Screen.CheckKey())
+        fake.state = fake.state.copy(screen = Screen.CheckKey(picture = false))
         mainClock.advanceTimeBy(300)
-        onNodeWithText(com.vulti.desktop.core.CHECK_KEY_LINE).assertExists()
+        onNodeWithText(com.vulti.desktop.core.CHECK_QR_LINE).assertExists()
         onNodeWithText("Scan").performClick()
         mainClock.advanceTimeBy(300)
         assertTrue("scanForCheck" in fake.calls, "${fake.calls}")

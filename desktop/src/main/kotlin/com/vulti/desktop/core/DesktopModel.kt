@@ -632,7 +632,7 @@ class DesktopModel(
                     override fun onSetupQr(phone: Int, qr: String) = show(Screen.ShowCode(when {
                         twoDevices -> "Scan with your other device"
                         phone == 1 -> "Scan with your second device"
-                        else -> "Now scan with the third device"
+                        else -> "Scan with your third device"
                     }, qr), id)
                     override fun onCreating() = show(Screen.Busy("Creating vault"), id)
                 }

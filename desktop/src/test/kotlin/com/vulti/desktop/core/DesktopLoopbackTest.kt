@@ -127,7 +127,7 @@ class DesktopLoopbackTest : LoopbackHarness() {
         d.model.openSettings(); d.model.openRename()
         d.screen<Screen.Rename>("rename")
         d.model.renameVault("cottage", "cottag")
-        d.await("names differ") { it.formError == "The two names are not the same" }
+        d.await("names differ") { it.formError == "Names don't match" }
         d.model.renameVault("Cottage", "cottage")
         val c1 = d.screen<Screen.ShowCode>("rename phone 1") { it.title == "Scan with another device" }
         val qa = a.scan(c1.qr)

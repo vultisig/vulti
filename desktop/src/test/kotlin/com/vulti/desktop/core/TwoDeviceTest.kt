@@ -106,7 +106,7 @@ class TwoDeviceTest : LoopbackHarness() {
         d.model.keyImage(file)
         val ok = d.screen<Screen.Result>("checked") { it.ok }
         assertEquals("Emergency key checked", ok.title)
-        assertEquals("Keep it away from your devices.", ok.hint)
+        assertEquals("Your vault is ready", ok.hint)
         assertFalse(d.state.keyNotSaved, "a pass clears the flag")
         d.model.done()
         d.await("list") { it.screen == Screen.VaultList }
@@ -150,7 +150,7 @@ class TwoDeviceTest : LoopbackHarness() {
         d.model.scanForCheck()
         d.screen<Screen.Scan>("scan for the check") { it.forKey }
         d.model.scanned("VULTI1:not-a-key")
-        d.await("not a key") { it.screen == Screen.CheckKey() && it.formError == "That isn't this vault's key" }
+        d.await("not a key") { it.screen == Screen.CheckKey(picture = false) && it.formError == "That isn't this vault's key" }
         d.model.scanForCheck()
         d.screen<Screen.Scan>("scan again") { it.forKey }
         d.model.back()

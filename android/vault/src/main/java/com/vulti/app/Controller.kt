@@ -481,7 +481,7 @@ class Controller private constructor(context: Context) {
             show(Screen.ShowCode(qr, when {
                 devices == 2 -> "Scan with your other device"
                 step == 1 -> "Scan with your second device"
-                else -> "Now scan with the third device"
+                else -> "Scan with your third device"
             }))
         override fun onSetupCreating() = show(Screen.Busy("Creating vault"))
         override fun onSetupKeyWaiting() = show(Screen.Busy("Making the emergency key", "Finish on your other device"))
