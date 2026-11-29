@@ -167,8 +167,36 @@ struct EmergencyPictureScreen: View {
     }
 }
 
-/// Choose image, on the locked home: a picture of the emergency key from
-/// Photos or Files.
+/// On Scan, after a few seconds with no code read: a picture emergency key
+/// cannot be read through the camera, only from the image itself.
+struct ScanPictureHint: View {
+    @ObservedObject var model: AppModel
+    @State private var shown = false
+
+    var body: some View {
+        Group {
+            if shown {
+                VStack(spacing: 10) {
+                    Text("An emergency key picture can't be scanned. Choose the image instead.")
+                        .font(.callout)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    ChoosePictureButton(model: model)
+                        .buttonStyle(SecondaryStyle(filled: true))
+                }
+                .transition(.opacity)
+            }
+        }
+        .task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            withAnimation { shown = true }
+        }
+    }
+}
+
+/// Choose image, on the locked home and on Scan: a picture of the
+/// emergency key, or a saved Vulti QR, from Photos or Files.
 struct ChoosePictureButton: View {
     @ObservedObject var model: AppModel
     @State private var photos = false
@@ -189,14 +217,14 @@ struct ChoosePictureButton: View {
             guard let picked else { return }
             item = nil
             Task {
-                if let data = try? await picked.loadTransferable(type: Data.self) { model.choosePicture(data) }
+                if let data = try? await picked.loadTransferable(type: Data.self) { model.scanImage(data) }
             }
         }
         .fileImporter(isPresented: $files, allowedContentTypes: [.image]) { result in
             guard case .success(let url) = result else { return }
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            if let data = try? Data(contentsOf: url) { model.choosePicture(data) }
+            if let data = try? Data(contentsOf: url) { model.scanImage(data) }
         }
     }
 }

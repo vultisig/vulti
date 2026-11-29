@@ -54,6 +54,13 @@ targets:
         NSHumanReadableCopyright: ""
         # Passwords > Export to app launches the app with this activity.
         NSUserActivityTypes: [ASCredentialExchangeActivity]
+        # Any file: "Open With" and a drop on the Dock icon (Mac), the share
+        # sheet and Files (iPhone). Alternate: Vulti is never the default.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Any file
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.item, public.data, public.content]
         # otpauth:// setup links: lists Vulti under "Set Up Codes In"
         # (System Settings > AutoFill & Passwords > Verification Codes).
         CFBundleURLTypes:
@@ -106,6 +113,16 @@ targets:
         NSCameraUsageDescription: Vulti scans the code on your other device, and takes photos you add to the vault.
         NSFaceIDUsageDescription: Vulti checks it is you before unlocking or showing a login.
         NSUserActivityTypes: [ASCredentialExchangeActivity]
+        # Any file: "Open With" and a drop on the Dock icon (Mac), the share
+        # sheet and Files (iPhone). Alternate: Vulti is never the default.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Any file
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.item, public.data, public.content]
+        # A file opened from elsewhere is copied in (Documents/Inbox), read,
+        # then deleted.
+        LSSupportsOpeningDocumentsInPlace: false
         # otpauth:// setup links: lists Vulti under "Set Up Codes In"
         # (Settings > General > AutoFill & Passwords > Verification Codes).
         CFBundleURLTypes:

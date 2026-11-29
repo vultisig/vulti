@@ -424,6 +424,8 @@ interface DesktopActions {
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?)
     /** "+", File: the file the picker chose. Then the form, or "Too large. 16 MB at most". */
     fun filePicked(file: Path)
+    /** Files dropped on the window. One: as [filePicked]. Several: each saved as its own file. Locked: kept until the next unlock. */
+    fun filesDropped(files: List<Path>)
     /** Save on [Screen.AddFile] ([id] null: the picked file) or on a file's Edit (label and notes only). */
     fun saveFile(id: String?, label: String, notes: String)
     /** Open a file: images and text inside Vulti, anything else "No preview. Use Export". */

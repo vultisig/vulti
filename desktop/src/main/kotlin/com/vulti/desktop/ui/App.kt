@@ -181,11 +181,13 @@ private fun Modifier.touches(a: DesktopActions): Modifier = pointerInput(a) {
 }
 
 /**
- * A file dropped on the window: on the Scan screen a picture holding a code;
- * unlocked, a file for the vault ("+", File, without the picker).
+ * Files dropped on the window: on the Scan screen a picture holding a code;
+ * unlocked, files for the vault ("+", File, without the picker); locked, on
+ * the home screen, files kept until the next unlock.
  */
 private fun Modifier.fileDrops(state: UiState, a: DesktopActions): Modifier {
-    val takes = state.screen is Screen.Scan || (state.unlocked && state.ready && state.screen.let { it == Screen.VaultList || it is Screen.Detail })
+    val takes = state.screen is Screen.Scan || (state.unlocked && state.ready && state.screen.let { it == Screen.VaultList || it is Screen.Detail }) ||
+        (!state.unlocked && state.screen is Screen.Home)
     if (!takes) return this
     return composedDrop(state.screen is Screen.Scan, a)
 }
@@ -195,11 +197,11 @@ private fun Modifier.composedDrop(scan: Boolean, a: DesktopActions): Modifier = 
         shouldStartDragAndDrop = { e -> e.dragData() is DragData.FilesList },
         target = object : DragAndDropTarget {
             override fun onDrop(event: DragAndDropEvent): Boolean {
-                val files = (event.dragData() as? DragData.FilesList)?.readFiles().orEmpty()
-                val path = files.firstOrNull()?.let { uri ->
+                val paths = (event.dragData() as? DragData.FilesList)?.readFiles().orEmpty().mapNotNull { uri ->
                     try { Paths.get(java.net.URI(uri)) } catch (e: Exception) { null }
-                } ?: return false
-                if (scan) a.scanImage(path) else a.filePicked(path)
+                }.filter { java.nio.file.Files.isRegularFile(it) }
+                if (paths.isEmpty()) return false
+                if (scan) a.scanImage(paths[0]) else a.filesDropped(paths)
                 return true
             }
         },

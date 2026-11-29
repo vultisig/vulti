@@ -48,6 +48,8 @@ import uniffi.vulti_ffi.FoundLogin
 import java.util.concurrent.Executors
 
 const val EXTRA_SAVE_TOKEN = "com.vulti.app.SAVE_TOKEN"
+/** Files shared to Vulti, passed on by ShareActivity with read permission. */
+const val EXTRA_SHARED_FILES = "com.vulti.app.SHARED_FILES"
 
 class MainActivity : FragmentActivity(), Ui {
     private lateinit var controller: Controller
@@ -110,12 +112,14 @@ class MainActivity : FragmentActivity(), Ui {
         })
         handleSaveIntent(intent)
         handleOtpauth(intent)
+        handleSharedFiles(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleSaveIntent(intent)
         handleOtpauth(intent)
+        handleSharedFiles(intent)
     }
 
     /** A site's otpauth:// setup link (Vulti picked to open them). */
@@ -123,6 +127,13 @@ class MainActivity : FragmentActivity(), Ui {
         val uri = intent?.data?.takeIf { it.scheme.equals("otpauth", ignoreCase = true) } ?: return
         intent.data = null
         controller.receiveOtpauth(uri.toString())
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleSharedFiles(intent: Intent?) {
+        val uris = intent?.getParcelableArrayListExtra<android.net.Uri>(EXTRA_SHARED_FILES) ?: return
+        intent.removeExtra(EXTRA_SHARED_FILES)
+        controller.filesShared(uris)
     }
 
     private fun handleSaveIntent(intent: Intent?) {

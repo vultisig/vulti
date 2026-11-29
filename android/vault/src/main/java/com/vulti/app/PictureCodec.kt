@@ -29,6 +29,20 @@ object PictureCodec {
      * orientation applied), at most 4096 pixels on the long side. Null if
      * it is not an image.
      */
+    /** The text of a QR code in [px] (a screenshot of a device's code, a saved QR key), or null. */
+    fun qrText(px: Pixels): String? = try {
+        val argb = IntArray(px.width * px.height) { i ->
+            val o = i * 4
+            (0xFF shl 24) or ((px.rgba[o].toInt() and 255) shl 16) or ((px.rgba[o + 1].toInt() and 255) shl 8) or (px.rgba[o + 2].toInt() and 255)
+        }
+        val source = com.google.zxing.RGBLuminanceSource(px.width, px.height, argb)
+        val bitmap = com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(source))
+        com.google.zxing.MultiFormatReader().decode(bitmap, mapOf(
+            com.google.zxing.DecodeHintType.POSSIBLE_FORMATS to listOf(com.google.zxing.BarcodeFormat.QR_CODE),
+            com.google.zxing.DecodeHintType.TRY_HARDER to true,
+        )).text
+    } catch (e: Exception) { null }
+
     fun rgba(bytes: ByteArray): Pixels? = try {
         val src = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
         val bmp = ImageDecoder.decodeBitmap(src) { decoder, info, _ ->

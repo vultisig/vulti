@@ -465,6 +465,21 @@ private fun ScanScreen(wifiHint: String?, camera: @Composable (Modifier) -> Unit
                 Text(wifiHint ?: "Point at the Vulti code", Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                     style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
             }
+            // After a few seconds with no code: a picture emergency key is read from the image, not the camera.
+            var slow by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { kotlinx.coroutines.delay(4_000); slow = true }
+            if (slow) {
+                Surface(shape = RoundedCornerShape(16.dp), color = Color.Black.copy(alpha = 0.6f), contentColor = Color.White) {
+                    Text("An emergency key picture can't be scanned. Choose the image instead.",
+                        Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                }
+                OutlinedButton(
+                    onClick = { a.choosePicture() },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    modifier = PageButton,
+                ) { Text("Choose image", style = MaterialTheme.typography.titleMedium) }
+            }
             Button(
                 onClick = { a.cancel() },
                 colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),

@@ -563,7 +563,10 @@ When two devices are lost. On the locked home of the one that is left,
 **Scan** the emergency key's QR (a printout, or the picture shown on another
 screen), or **Choose image** beside Scan for the picture (Apple: a menu,
 Photos or Files; Android: the system photo picker). A picture that holds
-no key: a cross, "This picture doesn't open a vault". Then one screen,
+no key: a cross, "This picture doesn't open a vault". A picture key cannot
+be read through the camera: after four seconds with no code, Scan shows
+"An emergency key picture can't be scanned. Choose the image instead." and
+**Choose image**. Then one screen,
 "Emergency key": **Passphrase** (QR only), **Vault name** (both typed like
 a vault name), the button **Open**, Cancel. Then
 biometrics / device passcode ("Open <vault>?"), then the vault list,
@@ -667,3 +670,18 @@ shows the page's site and two choices. Not on the Mac.
   its Add form, as for a browser's Save.
 - Without a vault on the phone: "No vault on this phone". Shared text with
   no web address: "Vulti works with a web page's address."
+
+### Files from other apps
+
+Vulti takes a file of any type from outside the app and keeps it in the
+vault: the share sheet and Open with on Android, the share sheet and Files
+on the iPhone, Open With and a drop on the Dock icon on the Mac, and a drop
+on the window on the Mac, Windows and Linux. Vulti is never the default app
+for a type. Each file is read into memory; a copy the system made inside
+Vulti's own folders (the iPhone's Inbox) is deleted at once.
+
+- Unlocked: one file opens the file form, as "+", File does; several (at
+  most 20) are each saved as their own file.
+- Locked: the files wait, in memory only, and the home screen says "Unlock
+  to add the file." (or "the files."). The next unlock goes on as above.
+- Over 16 MB: "Too large. 16 MB at most", as for a picked file.

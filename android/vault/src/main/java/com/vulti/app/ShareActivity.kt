@@ -62,6 +62,18 @@ class ShareActivity : FragmentActivity() {
         val site = address?.let { siteToHost(it) }
         if (savedInstanceState != null) { finish(); return }
         val controller = Controller.get(this)
+        // Files (share sheet, or Open with): into the app, which adds them once unlocked.
+        val files = sharedFiles(intent)
+        if (files.isNotEmpty()) {
+            val clip = android.content.ClipData.newRawUri("", files[0]).apply { files.drop(1).forEach { addItem(android.content.ClipData.Item(it)) } }
+            val open = Intent(this, MainActivity::class.java)
+                .putParcelableArrayListExtra(EXTRA_SHARED_FILES, ArrayList(files))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            open.clipData = clip
+            startActivity(open)
+            finish()
+            return
+        }
         if (address == null || site == null) step = Step.Message("Vulti works with a web page's address.")
         else if (!(controller.isUnlocked || controller.hasMain())) step = Step.Message("No vault on this phone")
         setContent {
@@ -157,6 +169,15 @@ class ShareActivity : FragmentActivity() {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         finish()
     }
+
+    /** The files in a share or Open with; empty for a shared address. */
+    @Suppress("DEPRECATION")
+    private fun sharedFiles(i: Intent?): List<android.net.Uri> = when (i?.action) {
+        Intent.ACTION_SEND -> listOfNotNull(i.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM))
+        Intent.ACTION_SEND_MULTIPLE -> i.getParcelableArrayListExtra<android.net.Uri>(Intent.EXTRA_STREAM).orEmpty()
+        Intent.ACTION_VIEW -> listOfNotNull(i.data?.takeIf { it.scheme == "content" || it.scheme == "file" })
+        else -> emptyList()
+    }.filter { it.scheme == "content" }
 
     override fun onDestroy() {
         io.shutdown()
