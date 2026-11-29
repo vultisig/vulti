@@ -182,18 +182,12 @@ pub fn human_duration(secs: f64) -> String {
     format!("{out} years")
 }
 
-/// The form's strength line, the same on every app.
+/// The form's strength line, the same on every app: the time to guess it
+/// from a leaked list that the site stored properly.
 pub fn strength_line(style: PasswordStyle) -> String {
-    let t = crack_times(style);
-    let about = |secs: f64| {
-        let d = human_duration(secs);
-        if d.starts_with("under") || d.starts_with("more than") { d } else { format!("about {d}") }
-    };
-    format!(
-        "If a site's password list leaks, guessing this takes {} where the site stored it carelessly, {} where it stored it properly.",
-        about(t.careless_secs),
-        about(t.proper_secs)
-    )
+    let d = human_duration(crack_times(style).proper_secs);
+    let d = if d.starts_with("under") || d.starts_with("more than") { d } else { format!("about {d}") };
+    format!("Takes {d} to guess.")
 }
 
 #[cfg(test)]

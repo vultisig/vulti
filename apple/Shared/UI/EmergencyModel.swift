@@ -2,6 +2,7 @@
 // "Opening with the emergency key"). The engines are in
 // Shared/Core/EmergencyKey.swift.
 import CoreGraphics
+import CoreImage
 import Foundation
 
 /// The emergency key's picture on screen: the key, and one drawing of it.
@@ -83,6 +84,26 @@ extension AppModel {
             guard let next = await KeyPicture.draw(current.key), id == self.flow, self.screen == .emergencyPicture else { return }
             self.keyPicture = next
         }
+    }
+
+    /// Choose image, or an image dropped on Scan: a Vulti QR in it (a
+    /// screenshot of another device's code, a saved QR key) goes on as if
+    /// the camera had read it; otherwise it is read as a picture key.
+    func scanImage(_ data: Data) {
+        guard device == nil || screen == .scanning else { return }
+        if let text = Self.qrText(in: data) {
+            screen = .scanning
+            scanned(text)
+        } else {
+            choosePicture(data)
+        }
+    }
+
+    nonisolated static func qrText(in data: Data) -> String? {
+        guard let image = CIImage(data: data),
+              let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+        else { return nil }
+        return detector.features(in: image).compactMap { ($0 as? CIQRCodeFeature)?.messageString }.first
     }
 
     /// Choose image on the locked home: the picture is read here, before

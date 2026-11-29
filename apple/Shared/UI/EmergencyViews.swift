@@ -167,10 +167,38 @@ struct EmergencyPictureScreen: View {
     }
 }
 
-/// Choose image, on the locked home: a picture of the emergency key from
-/// Photos or Files.
+/// On Scan, after a few seconds with no code read: a picture emergency key
+/// cannot be read through the camera, only from the image itself.
+struct ScanPictureHint: View {
+    @ObservedObject var model: AppModel
+    @State private var shown = false
+
+    var body: some View {
+        Group {
+            if shown {
+                VStack(spacing: 10) {
+                    Text("An emergency key picture can't be scanned. Choose the image instead.")
+                        .font(.callout)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .transition(.opacity)
+            }
+        }
+        .task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            withAnimation { shown = true }
+        }
+    }
+}
+
+/// Choose image, on Scan: a picture of the emergency key, or a saved
+/// Vulti QR, from Photos or Files. `icon`: the gallery square over the
+/// phone's camera, beside Cancel.
 struct ChoosePictureButton: View {
     @ObservedObject var model: AppModel
+    var icon = false
     @State private var photos = false
     @State private var files = false
     @State private var item: PhotosPickerItem?
@@ -180,7 +208,16 @@ struct ChoosePictureButton: View {
             Button { photos = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
             Button { files = true } label: { Label("Files", systemImage: "folder") }
         } label: {
-            Label("Choose image", systemImage: "photo")
+            if icon {
+                Image(systemName: "photo.on.rectangle")
+                    .font(.title2)
+                    .foregroundStyle(.white)
+                    .frame(width: 56, height: 56)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .accessibilityLabel("Choose image")
+            } else {
+                Label("Choose image", systemImage: "photo")
+            }
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -189,14 +226,14 @@ struct ChoosePictureButton: View {
             guard let picked else { return }
             item = nil
             Task {
-                if let data = try? await picked.loadTransferable(type: Data.self) { model.choosePicture(data) }
+                if let data = try? await picked.loadTransferable(type: Data.self) { model.scanImage(data) }
             }
         }
         .fileImporter(isPresented: $files, allowedContentTypes: [.image]) { result in
             guard case .success(let url) = result else { return }
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            if let data = try? Data(contentsOf: url) { model.choosePicture(data) }
+            if let data = try? Data(contentsOf: url) { model.scanImage(data) }
         }
     }
 }

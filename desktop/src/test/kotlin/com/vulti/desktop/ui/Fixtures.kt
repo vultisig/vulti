@@ -204,6 +204,7 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun openRename() = note("openRename")
     override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?) = note("saveEntry:$site")
     override fun filePicked(file: Path) = note("filePicked")
+    override fun filesDropped(files: List<Path>) = note("filesDropped")
     override fun saveFile(id: String?, label: String, notes: String) = note("saveFile")
     override fun openFile(id: String) = note("openFile")
     override fun exportFile(id: String, target: Path) = note("exportFile")

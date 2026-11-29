@@ -24,7 +24,11 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import com.vulti.engine.PhotoClean
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +52,8 @@ import uniffi.vulti_ffi.FoundLogin
 import java.util.concurrent.Executors
 
 const val EXTRA_SAVE_TOKEN = "com.vulti.app.SAVE_TOKEN"
+/** Files shared to Vulti, passed on by ShareActivity with read permission. */
+const val EXTRA_SHARED_FILES = "com.vulti.app.SHARED_FILES"
 
 class MainActivity : FragmentActivity(), Ui {
     private lateinit var controller: Controller
@@ -117,12 +123,14 @@ class MainActivity : FragmentActivity(), Ui {
         })
         handleSaveIntent(intent)
         handleOtpauth(intent)
+        handleSharedFiles(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleSaveIntent(intent)
         handleOtpauth(intent)
+        handleSharedFiles(intent)
     }
 
     /** A site's otpauth:// setup link (Vulti picked to open them). */
@@ -130,6 +138,13 @@ class MainActivity : FragmentActivity(), Ui {
         val uri = intent?.data?.takeIf { it.scheme.equals("otpauth", ignoreCase = true) } ?: return
         intent.data = null
         controller.receiveOtpauth(uri.toString())
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleSharedFiles(intent: Intent?) {
+        val uris = intent?.getParcelableArrayListExtra<android.net.Uri>(EXTRA_SHARED_FILES) ?: return
+        intent.removeExtra(EXTRA_SHARED_FILES)
+        controller.filesShared(uris)
     }
 
     private fun handleSaveIntent(intent: Intent?) {
@@ -318,7 +333,7 @@ class MainActivity : FragmentActivity(), Ui {
         }
         val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
         LaunchedEffect(Unit) { if (!granted) launcher.launch(Manifest.permission.CAMERA) }
-        if (granted) {
+        if (granted) Box(Modifier.fillMaxSize()) {
             AndroidView(
                 factory = { ctx ->
                     val pv = PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
@@ -333,6 +348,9 @@ class MainActivity : FragmentActivity(), Ui {
                 modifier = Modifier.fillMaxSize(),
                 onRelease = { pv -> (pv.tag as? QrScanner)?.stop() },
             )
+            com.vulti.app.ui.GalleryButton(Modifier.align(Alignment.BottomStart).padding(12.dp)) { qr ->
+                onResult(runCatching { parseOtpauth(qr) }.getOrNull())
+            }
         }
     }
 

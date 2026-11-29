@@ -7,7 +7,7 @@
 import SwiftUI
 
 enum HelpTopic: String, Identifiable, CaseIterable {
-    case howItWorks, unlocking, whileLocked, autofill, chrome, importing, newDevice, decoy, sharing
+    case howItWorks, unlocking, whileLocked, autofill, chrome, importing, newDevice, vault, decoy, sharing
     var id: String { rawValue }
 
     var title: String {
@@ -19,6 +19,7 @@ enum HelpTopic: String, Identifiable, CaseIterable {
         case .chrome: "Vulti in Chrome, Brave and Firefox"
         case .importing: "Bringing passwords in"
         case .newDevice: "Replacing a device"
+        case .vault: "Your vault"
         case .decoy: "The decoy vault"
         case .sharing: "Sharing"
         }
@@ -28,8 +29,8 @@ enum HelpTopic: String, Identifiable, CaseIterable {
         switch self {
         case .howItWorks: [
             HelpPanel("Your vault lives on 3 devices. Each holds one key piece.", Draw.threeDevices),
-            HelpPanel("Any 2 together unlock it. One alone can't, so a lost phone is safe.", Draw.twoOfThree),
-            HelpPanel("To unlock, scan your Mac's code with a phone, then Face ID.", Draw.quickUnlock),
+            HelpPanel("Any 2 together unlock it. One alone can't, so a lost device is safe.", Draw.twoOfThree),
+            HelpPanel("To unlock, scan your other device's code, then Face ID.", Draw.quickUnlock),
         ]
         case .unlocking: [
             HelpPanel("Unlock, type your vault name, then \(Bio.name). A code appears.", Draw.unlockSteps),
@@ -57,6 +58,10 @@ enum HelpTopic: String, Identifiable, CaseIterable {
             HelpPanel("Your two other devices bring in the new one.", Draw.bringIn),
             HelpPanel("The old one's key piece stops working, even if it is found.", Draw.oldRevoked),
         ]
+        case .vault: [
+            HelpPanel("Changes sync with your other device while both are open.", Draw.linkedOpen),
+            HelpPanel("Logins added while locked join the vault here.", Draw.addLocked),
+        ]
         case .decoy: [
             HelpPanel("Choose what the decoy shows with Add to decoy.", Draw.decoyRows),
             HelpPanel("Any other vault name opens the decoy. It looks like a real vault.", Draw.decoyOpens),
@@ -70,9 +75,9 @@ enum HelpTopic: String, Identifiable, CaseIterable {
     }
 
     #if os(macOS)
-    static let shareHow = "To add someone, click Show share code. They scan it with their phone. Or share with a Mac account in Settings."
+    static let shareHow = "To add someone, click Show share code. They scan it with their device. Or share with another account here in Settings."
     #else
-    static let shareHow = "To add someone, tap Show share code. They scan it with their phone."
+    static let shareHow = "To add someone, tap Show share code. They scan it with their device."
     #endif
 
     #if os(macOS)
@@ -102,14 +107,33 @@ enum Bio {
     #endif
 }
 
-/// The (?) that opens a help sheet.
+/// Got it on a help sheet hides that topic's (?) for good; a swipe down
+/// (Esc on a Mac) only closes the sheet.
+enum HelpDone {
+    static func key(_ t: HelpTopic) -> String { "help.done.\(t.rawValue)" }
+    static func set(_ t: HelpTopic) { UserDefaults.standard.set(true, forKey: key(t)) }
+}
+
+/// The (?) that opens a help sheet. Gone once its sheet's Got it is
+/// pressed, unless it carries `extra` (Leave has no other way in).
 struct HelpButton: View {
     let topic: HelpTopic
     /// Shown under the pictures (How Vulti works: Leave shared logins).
     var extra: AnyView?
     @State private var showing = false
+    @AppStorage private var done: Bool
+
+    init(topic: HelpTopic, extra: AnyView? = nil) {
+        self.topic = topic
+        self.extra = extra
+        _done = AppStorage(wrappedValue: false, HelpDone.key(topic))
+    }
 
     var body: some View {
+        if !done || extra != nil || showing { button }
+    }
+
+    private var button: some View {
         Button { showing = true } label: {
             Image(systemName: "questionmark.circle")
                 .font(.title3)
@@ -176,9 +200,16 @@ struct HelpSheet: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
             }
-            Primary("Got it") { dismiss() }
+            Primary("Got it") {
+                HelpDone.set(topic)
+                dismiss()
+            }
                 .keyboardShortcut(.defaultAction)
                 .padding(.vertical, 16)
+            #if os(macOS)
+            // Esc: close, keeping the (?).
+            Button("") { dismiss() }.keyboardShortcut(.cancelAction).frame(width: 0, height: 0).opacity(0)
+            #endif
         }
         .background(Palette.surface)
         #if os(macOS)
@@ -465,7 +496,7 @@ enum Draw {
         s.bio(CGPoint(x: 264, y: 66), 22, symbol: "faceid")
         s.disc(CGPoint(x: 296, y: 98), 12, s.gold)
         s.symbol("lock.open.fill", CGRect(x: 289, y: 91, width: 14, height: 14), s.paper)
-        s.labels([("Mac shows", 69), ("Phone scans", 185), ("Face ID", 264)], y: 134)
+        s.labels([("One shows", 69), ("Other scans", 185), ("Face ID", 264)], y: 134)
     }
 
     // 2. Unlocking

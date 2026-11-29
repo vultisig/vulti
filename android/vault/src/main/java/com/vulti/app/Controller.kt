@@ -85,7 +85,7 @@ sealed class Screen {
     object Scan : Screen()
     /** Unlock, as host: which vault? The typed name lives in the field only. */
     object VaultName : Screen()
-    /** This phone has neither a vault nor a decoy vault: "No vault on this phone", with Scan. */
+    /** This phone has neither a vault nor a decoy vault: "No vault on this device", with Scan. */
     object NoVault : Screen()
     /** Working. `title` and `hint` say what is happening or what to do next. */
     data class Busy(val title: String? = null, val hint: String? = null, val done: Boolean = false) : Screen()
@@ -407,7 +407,7 @@ class Controller private constructor(context: Context) {
 
     private val listener = object : EngineListener {
         override fun onStage(stage: Stage) = show(when (stage) {
-            Stage.WAITING_FOR_OTHER_PHONE -> Screen.Busy("Paired", "Now scan the Mac with your other phone", done = true)
+            Stage.WAITING_FOR_OTHER_PHONE -> Screen.Busy("Paired", "Now scan with your third device", done = true)
             Stage.CREATING_VAULT -> Screen.Busy("Creating vault")
         })
         override fun onFinding(device: String) = show(Screen.Busy("Finding $device"))
@@ -422,7 +422,7 @@ class Controller private constructor(context: Context) {
             runningSetup = true
             show(Screen.Busy("Adding a device", "Now scan $hostName with the new device"))
         }
-        override fun onAddingThisPhone() = show(Screen.Busy("Adding this phone"))
+        override fun onAddingThisPhone() = show(Screen.Busy("Adding this device"))
         override fun onAddQr(step: Int, qr: String) =
             show(Screen.ShowCode(qr, when {
                 step == 1 -> "Scan with your other device"
@@ -478,7 +478,7 @@ class Controller private constructor(context: Context) {
         show(Screen.Busy())
         val question = when {
             setup -> "Add vault ${scan.vaultName}?"
-            joining -> "Add this phone to ${scan.vaultName}?"
+            joining -> "Add this device to ${scan.vaultName}?"
             else -> "Unlock ${scan.vaultName}?"
         }
         u.authenticate(question) { ok ->
@@ -491,7 +491,7 @@ class Controller private constructor(context: Context) {
                     (setup || joining) && !at.isEmpty -> refuse(at, Screen.Result(false, "Already set up"))
                     !setup && !joining && !at.hasVault -> refuse(at, Screen.NoVault)
                     else -> {
-                        if (setup) show(Screen.Busy("Finding Mac"))
+                        if (setup) show(Screen.Busy("Finding other device"))
                         if (joining) show(Screen.Busy("Finding your device"))
                         e.answer(scan, at)
                     }
@@ -506,7 +506,7 @@ class Controller private constructor(context: Context) {
     /**
      * Host: the typed name, then biometrics, then the QR, whatever was typed:
      * the vault's name shows the vault's code, any other name the decoy
-     * vault's. Only a phone with no vault at all says "No vault on this phone".
+     * vault's. Only a phone with no vault at all says "No vault on this device".
      */
     fun unlock(typed: String, error: (String) -> Unit) {
         val name = try { normalizeVaultName(typed) } catch (e: Exception) { return error("Not a vault name") }
@@ -637,7 +637,7 @@ class Controller private constructor(context: Context) {
 
     /** Choose image, on the home screen: the system photo picker. */
     fun choosePicture() {
-        if (vault != null) return
+        if (vault != null && screen != Screen.Scan) return
         ui?.pickPicture()
     }
 
@@ -646,11 +646,15 @@ class Controller private constructor(context: Context) {
      * the vault name is asked. Holds none (or is not an image): one message.
      */
     fun picturePicked(bytes: ByteArray?) {
-        if (bytes == null || vault != null) return
+        if (bytes == null || (vault != null && screen != Screen.Scan)) return
         show(Screen.Busy())
         io.execute {
-            val key = try {
-                val px = com.vulti.app.PictureCodec.rgba(bytes) ?: throw NoKeyInPictureException()
+            val px = com.vulti.app.PictureCodec.rgba(bytes)
+            // A Vulti QR in the image goes on as if the camera had read it.
+            val qr = px?.let { com.vulti.app.PictureCodec.qrText(it) }
+            if (qr != null) { onMain { scanned(qr) }; return@execute }
+            val key = if (vault != null) null else try {
+                px ?: throw NoKeyInPictureException()
                 Emergency.openPicture(px.rgba, px.width, px.height)
             } catch (e: Exception) { null }
             onMain {
@@ -837,7 +841,7 @@ class Controller private constructor(context: Context) {
                             if (addingWithKey) "Add your third device the same way, then export a new emergency key"
                             else "Your lost device can no longer unlock the vault"))
                     }
-                    is Outcome.AddedHere -> { stack.clear(); show(Screen.Result(true, "Phone added", "Unlock with one of your devices to bring your passwords over")) }
+                    is Outcome.AddedHere -> { stack.clear(); show(Screen.Result(true, "Device added", "Unlock with one of your devices to bring your passwords over")) }
                     // Export emergency key: the host is locked; the key is on this screen only, until Done.
                     is Outcome.EmergencyKeyMade -> { stack.clear(); if (foreground) show(Screen.EmergencyKeyCode(outcome.qr)) else home() }
                     is Outcome.EmergencyPictureMade -> { stack.clear(); if (foreground) { show(Screen.Busy()); drawPicture(outcome.picture) } else home() }
@@ -861,8 +865,8 @@ class Controller private constructor(context: Context) {
     var onWifi: () -> Boolean = { true }
 
     fun failureLine(reason: String, setup: Boolean): String = when (reason) {
-        "no hub found" -> if (!onWifi()) NO_WIFI else if (setup) "Mac not found. Same Wi-Fi? Vulti open?" else "Not found. Same Wi-Fi? Vulti open?"
-        "no vault" -> "No vault on this phone"
+        "no hub found" -> if (!onWifi()) NO_WIFI else if (setup) "Other device not found. Same Wi-Fi? Vulti open?" else "Not found. Same Wi-Fi? Vulti open?"
+        "no vault" -> "No vault on this device"
         "name in use", "not a vault name" -> "Not renamed"
         "unknown device" -> "Not one of this vault's devices"
         "challenge does not match this vault" -> "A different vault"
@@ -928,6 +932,7 @@ class Controller private constructor(context: Context) {
         stack.clear()
         show(Screen.VaultList)
         pendingCode?.let { pendingCode = null; push(Screen.AddCode(it)) }
+        offerShared()
     }
 
     private fun startLink(uv: VaultSession, l: Link) {
@@ -1349,6 +1354,92 @@ class Controller private constructor(context: Context) {
         }
     }
 
+    // ------------------------------------------------------------- shared files
+
+    /** Files shared to Vulti (share sheet, Open with) that wait for an unlock. Memory only. */
+    private var sharedFiles: List<Picked> = emptyList()
+    private var sharedTooLarge: String? = null
+
+    /**
+     * Files another app shared with Vulti. They are read into memory at once
+     * (the permission to read them ends with the share). Unlocked: one opens
+     * the file form, several are each saved as their own file. Locked: held
+     * until the next unlock.
+     */
+    fun filesShared(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        io.execute {
+            val r = app.contentResolver
+            val max = maxFileSize().toLong()
+            var tooLarge: String? = null
+            val read = uris.take(SHARE_LIMIT).mapNotNull { uri ->
+                val name = try {
+                    r.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 && !c.isNull(it) }?.let { c.getString(it) } else null
+                    }
+                } catch (e: Exception) { null }?.takeIf { it.isNotBlank() }
+                    ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "file"
+                val bytes = try {
+                    r.openInputStream(uri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (total <= max) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            total += n
+                        }
+                        out.toByteArray()
+                    }
+                } catch (e: Exception) { Log.w(TAG, "shared: ${e::class.java.simpleName}"); null }
+                when {
+                    bytes == null -> null
+                    bytes.size > max -> { tooLarge = name; null }
+                    else -> Picked(name, r.getType(uri) ?: "", bytes)
+                }
+            }
+            onMain {
+                sharedFiles = read
+                sharedTooLarge = tooLarge
+                if (vault != null) offerShared()
+                else if (read.isNotEmpty() || tooLarge != null) {
+                    stack.clear()
+                    show(Screen.Home(note = if (read.size > 1) "Unlock to add the files." else "Unlock to add the file."))
+                }
+            }
+        }
+    }
+
+    /** The shared files, now that the vault is open. */
+    private fun offerShared() {
+        val v = vault ?: return
+        val files = sharedFiles
+        val big = sharedTooLarge
+        sharedFiles = emptyList()
+        sharedTooLarge = null
+        when {
+            files.size == 1 -> {
+                stack.clear(); stack.addLast(Screen.VaultList)
+                show(Screen.AddFile(files[0].name, files[0].bytes.size.toLong()))
+                picked = files[0]
+            }
+            files.size > 1 -> {
+                stack.clear(); show(Screen.VaultList)
+                io.execute {
+                    files.forEach { f ->
+                        try { v.addFile("", f.name, f.mime, f.bytes, "") }
+                        catch (e: Exception) { Log.w(TAG, "add shared: ${e::class.java.simpleName}") }
+                    }
+                }
+            }
+            big != null -> {
+                stack.clear(); stack.addLast(Screen.VaultList)
+                show(Screen.AddFile(big, maxFileSize().toLong() + 1, tooLarge = true))
+            }
+        }
+    }
+
     // ------------------------------------------------------------- photos
 
     /** "+", Take Photo. */
@@ -1522,7 +1613,7 @@ class Controller private constructor(context: Context) {
                 app.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                     if (kind == Export.CSV) { out.write(v.loginsCsv()); null }
                     else v.writeBackup(out, kind == Export.BACKUP).let { m ->
-                        "Backup saved." + if (m.missing > 0) " ${if (m.missing == 1) "1 file is" else "${m.missing} files are"} not on this phone yet and not in it." else ""
+                        "Backup saved." + if (m.missing > 0) " ${if (m.missing == 1) "1 file is" else "${m.missing} files are"} not on this device yet and not in it." else ""
                     }
                 } ?: throw IllegalStateException("no stream")
             } catch (e: Exception) {
@@ -1856,7 +1947,9 @@ class Controller private constructor(context: Context) {
     fun entries(): List<Entry> = vault?.contents?.entries ?: emptyList()
 
     companion object {
-        const val NO_WIFI = "No Wi-Fi. Join the Mac's network"
+        const val NO_WIFI = "No Wi-Fi. Join the other device's network"
+        /** At most this many files from one share. */
+        const val SHARE_LIMIT = 20
         const val STALE_KEY = "This key no longer opens the vault"
 
         @Volatile private var instance: Controller? = null

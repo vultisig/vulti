@@ -91,7 +91,7 @@ enum ProtocolError: Error, LocalizedError, Equatable {
         case .timeout: return "Timed out"
         case .cancelled: return "Cancelled"
         case .denied: return "Denied"
-        case .noHub: return "No Mac found"
+        case .noHub: return "No other device found"
         case .mismatch(let s): return "Mismatch: \(s)"
         }
     }

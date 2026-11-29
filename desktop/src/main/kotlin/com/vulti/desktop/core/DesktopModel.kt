@@ -948,6 +948,7 @@ class DesktopModel(
         show(Screen.VaultList)
         if (!prefs.bool("help.browsers")) { prefs.set("help.browsers", true); help = Help.BROWSERS; publish() }
         pendingCode?.let { pendingCode = null; push(Screen.AddCode(it)) }
+        pendingDrops.takeIf { it.isNotEmpty() }?.let { pendingDrops = emptyList(); deliverDrops(it) }
     }
 
     /** A link of [session], the unlock's or automatic sync's: the status line, and this computer's sync record in the vault. */
@@ -1123,6 +1124,42 @@ class DesktopModel(
                     bytes.size > max -> push(Screen.AddFile(name, bytes.size.toLong(), tooLarge = true))
                     else -> { push(Screen.AddFile(name, bytes.size.toLong())); picked = Picked(name, mime, bytes) }
                 }
+            }
+        }
+    }
+
+    /** Files dropped while locked. Paths only; they are read once the vault is open. */
+    private var pendingDrops: List<Path> = emptyList()
+
+    override fun filesDropped(files: List<Path>) = onMain {
+        if (files.isEmpty()) return@onMain
+        if (vault == null) {
+            pendingDrops = files.take(MAX_DROP)
+            stack.clear()
+            show(Screen.Home(note = if (files.size > 1) "Unlock to add the files" else "Unlock to add the file"))
+            return@onMain
+        }
+        deliverDrops(files)
+    }
+
+    private fun deliverDrops(files: List<Path>) {
+        if (files.size == 1) { filePicked(files[0]); return }
+        val v = vault ?: return
+        io.execute {
+            val max = maxFileSize().toLong()
+            var failed = 0
+            files.take(MAX_DROP).forEach { file ->
+                val name = file.fileName?.toString()?.takeIf { it.isNotBlank() } ?: "file"
+                try {
+                    if (Files.size(file) > max) throw IllegalStateException("too large")
+                    val bytes = Files.readAllBytes(file)
+                    if (bytes.size > max) throw IllegalStateException("too large")
+                    val mime = java.net.URLConnection.guessContentTypeFromName(name) ?: try { Files.probeContentType(file) } catch (e: Exception) { null } ?: ""
+                    v.addFile("", name, mime, bytes, "")
+                } catch (e: Exception) { warn("drop", e); failed++ }
+            }
+            if (failed > 0) onMain {
+                if (vault === v) { error = if (failed == 1) "1 file was not added" else "$failed files were not added"; publish() }
             }
         }
     }
@@ -1889,6 +1926,8 @@ class DesktopModel(
     override fun dismissError() = onMain { error = null; publish() }
 
     companion object {
+        /** At most this many files from one drop. */
+        private const val MAX_DROP = 20
         /** The extension's id, fixed by the `key` in extension/manifest.json (apple/Mac/BrowserService.swift). */
         const val EXTENSION_ID = "cdjidhmjomifpbpcpkfaafcplpjeffge"
         /** The argument the Linux reminder timer starts the app with (Main.kt). */

@@ -183,7 +183,7 @@ private struct MacFillView: View {
                 Text("Vulti").font(.headline)
             }
             if quick == nil {
-                Text("No vault on this Mac. Open Vulti and set one up first.").foregroundStyle(.secondary)
+                Text("No vault on this device. Open Vulti and set one up first.").foregroundStyle(.secondary)
             } else {
                 HStack {
                     TextField("Site or name, e.g. westpac", text: $site)
@@ -317,7 +317,7 @@ private struct MacPasskeySaveView: View {
 
     private func save() {
         guard let quick, let shared, shared.vault() != nil else {
-            failed = "No vault on this Mac. Open Vulti and set one up first."
+            failed = "No vault on this device. Open Vulti and set one up first."
             return
         }
         busy = true
@@ -358,7 +358,7 @@ private struct MacPasskeySignInView: View {
                 Text("Sign in to \(request.rpId)").font(.headline)
             }
             if quick == nil {
-                Text("No vault on this Mac. Open Vulti and set one up first.").foregroundStyle(.secondary)
+                Text("No vault on this device. Open Vulti and set one up first.").foregroundStyle(.secondary)
             } else if let found {
                 if found.isEmpty {
                     Text("No passkey for \(request.rpId) in Vulti.").foregroundStyle(.secondary)
