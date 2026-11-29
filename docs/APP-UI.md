@@ -184,10 +184,7 @@ SSH keys) are never shared.
   **unlocked, empty vault list**.
 - Two devices: the QR with "Scan with your other device", then "Creating vault",
   then **Save your emergency key**: the export form's choice (**Picture**
-  first, or **QR code** with its passphrase twice), **Make key**, **Saved
-  on my other device** (this device drops its "not saved" line) and **Not
-  now**. The guest shows the same key screens at the same time, so the key
-  can be saved on either device or both. After **Make key**, the
+  first, or **QR code** with its passphrase twice), **Make key**; then the
   emergency key screen as after an export, with **Save image**, **Save to
   Files** (Windows and Linux, with no share sheet: Save to Files only)
   and, instead of Done, **Check key**; then **Check your emergency
@@ -196,7 +193,7 @@ SSH keys) are never shared.
   "Choose the picture you saved, or scan the QR, …") with **Choose image**, **Scan** (QR) and
   **Show key again**; a QR asks for its passphrase. Then a tick "Emergency
   key checked / Keep it away from your devices." and **Done** to the
-  unlocked, empty vault list (the guest: its locked home). Leaving before the check (Not now, or
+  unlocked, empty vault list. Leaving before the check (Not now, or
   locking): the vault is kept, and after each unlock until the key is
   exported and checked, the list's top line says "Your emergency key is
   not saved. With two devices it is the only way back if one is lost."
@@ -206,11 +203,7 @@ SSH keys) are never shared.
 - **Every other device** (guest): Scan the host's QR (the name is in it), biometrics / device
   passcode ("Add vault <name>?"), "Finding other device", then (first phone) a tick
   with "Paired / Now scan with your third device", then "Creating
-  vault", then "Vault created" with **Done** (to the locked home). In a
-  two-device setup it goes on instead to **Save your emergency key**, as the
-  host does (above), with the vault still locked. From a host that sends no
-  key, "Vault created" says "Finish on your other device: save the
-  emergency key".
+  vault", then the locked home.
 - Not on Wi-Fi: the hint line says "No Wi-Fi. Join the other device's network",
   unless Tailscale is up on the device.
 

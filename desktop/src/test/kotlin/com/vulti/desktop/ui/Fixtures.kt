@@ -272,7 +272,6 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun discardImportFile() = note("discardImportFile")
     override fun closeImport() = note("closeImport")
     override fun makeEmergencyKey(picture: Boolean, passphrase: String, again: String) = note("makeEmergencyKey:$picture")
-    override fun keySavedElsewhere() = note("keySavedElsewhere")
     override fun anotherKeyPicture() = note("anotherKeyPicture")
     override fun saveKeyImage(target: Path) = note("saveKeyImage")
     override fun checkEmergencyKey() = note("checkEmergencyKey")

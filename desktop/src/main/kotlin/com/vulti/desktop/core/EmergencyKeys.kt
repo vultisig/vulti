@@ -55,12 +55,6 @@ object KeyFlag {
         }
         if (state.keyUnchecked != null) slot.save(state.with(keyUnchecked = null))
     }
-
-    /** "Saved on my other device": the flag goes, as a passed check clears it. */
-    fun clear(slot: Slot) {
-        val state = slot.state ?: return
-        if (state.keyUnchecked != null) slot.save(state.with(keyUnchecked = null))
-    }
 }
 
 /** What reading a saved key back said (APP-PROTOCOL.md "Setup with two devices", the check). */

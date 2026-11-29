@@ -722,8 +722,7 @@ class Controller private constructor(context: Context) {
     /** Save your emergency key, Make key: the picture, or a QR under [passphrase]. */
     fun makeKey(picture: Boolean, passphrase: String, repeat: String, error: (String) -> Unit) {
         val key = setupKey ?: return
-        // The guest of a two-device setup is locked: the name comes with its check.
-        val name = vault?.slot?.name ?: keyCheck?.vaultName ?: return
+        val name = vault?.slot?.name ?: return
         if (!picture) {
             if (!passphraseReady(passphrase, repeat)) return
             val same = asVaultName(passphrase) == name
@@ -742,21 +741,6 @@ class Controller private constructor(context: Context) {
                     else -> show(Screen.Result(false, "Could not make the key"))
                 }
             }
-        }
-    }
-
-    /**
-     * Save your emergency key, "Saved on my other device": this device clears
-     * its "key not checked" flag, as a passed check does, and goes back to
-     * the resting screen (locked on the guest, the vault on the host).
-     */
-    fun savedOnOtherDevice() {
-        val check = keyCheck ?: return
-        if (screen != Screen.SaveKey || setupKey == null) return
-        show(Screen.Busy())
-        io.execute {
-            try { check.savedElsewhere() } catch (e: Exception) { Log.w(TAG, "saved elsewhere: ${e::class.java.simpleName}") }
-            onMain { if (keyCheck === check && screen is Screen.Busy) home() }
         }
     }
 
@@ -1046,21 +1030,7 @@ class Controller private constructor(context: Context) {
             onMain {
                 when (outcome) {
                     null -> {}
-                    is Outcome.SetupDone -> {
-                        stack.clear()
-                        if (outcome.emergency != null && outcome.check != null && foreground) {
-                            // Two devices: this device shows the emergency key too; the vault stays locked here.
-                            setupKey = outcome.emergency
-                            keyCheck = outcome.check
-                            show(Screen.SaveKey)
-                        } else {
-                            outcome.emergency?.destroy()
-                            outcome.check?.close()
-                            // An older host keeps the key to itself.
-                            show(Screen.Result(true, "Vault created",
-                                if (outcome.twoDevices && outcome.emergency == null) "Finish on your other device: save the emergency key" else null))
-                        }
-                    }
+                    is Outcome.SetupDone -> home()
                     is Outcome.SetupHosted -> {
                         // This device made the vault: unlocked here, with no link.
                         adopt(outcome.vault, null)

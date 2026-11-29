@@ -5,7 +5,6 @@
 //   VultiHarness            run everything
 //   VultiHarness -v         with a frame log
 //   VultiHarness --probe    find running hosts over Bonjour
-//   VultiHarness --two-device   setup and the two-device tests only
 //   VultiHarness --helper <path to vulti-native-host>   also test the
 //                           browser relay end to end through the real helper
 //
@@ -52,16 +51,6 @@ let decoy = try HostServer(bonjourName: nil, loopbackOnly: true)
 let decoyPort = try await decoy.start()
 let locator = FixedHosts(hosts: [("decoy", ep(decoyPort)), ("loop", ep(port))])
 print("host listening on 127.0.0.1:\(port), decoy on \(decoyPort)")
-
-// --two-device: setup and the two-device tests alone.
-if CommandLine.arguments.contains("--two-device") {
-    try await SetupTest.run()
-    try await TwoDeviceTest.run()
-    loop.stop(); decoy.stop()
-    try? FileManager.default.removeItem(at: tmp)
-    print("all checks passed")
-    exit(0)
-}
 
 try await SetupTest.run()
 try await UnlockTest.run()

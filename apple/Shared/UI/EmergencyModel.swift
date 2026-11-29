@@ -227,8 +227,7 @@ extension AppModel {
     /// picture or a QR under the passphrase, then the key screen, which ends
     /// with Check key. Nothing is saved; the share stays in memory.
     func makeSetupKey(_ form: EmergencyForm) {
-        // Open after setup on the host; still locked on the guest.
-        guard let key = setupKey, let stored = checkStored ?? stored, screen == .emergencyForm(setup: true) else { return }
+        guard let key = setupKey, let stored, device != nil, screen == .emergencyForm(setup: true) else { return }
         let check = EmergencyCheck(share: stored.share, decoyEpoch: 0)
         switch form {
         case .qr(let passphrase):
@@ -334,21 +333,6 @@ extension AppModel {
         endKeyCheck()
         keyPicture = nil
         screen = .finished(title: "Emergency key checked", hint: "Keep it away from your devices.")
-    }
-
-    /// Saved on my other device, on Save your emergency key in setup: this
-    /// device drops its "key not saved" line, as a passed check does.
-    func keySavedElsewhere() {
-        guard setupKey != nil else { return }
-        if let s = checkStored {
-            let reload = device == nil
-            let target = reload ? s : (self.stored ?? s)
-            do { try store.setKeyUnchecked(target, false, reload: reload) } catch { Log.net("emergency: flag: \(error)") }
-        }
-        keyUnsaved = false
-        endKeyCheck()
-        keyPicture = nil
-        screen = resting
     }
 
     /// Not now, on the key screens of a two-device vault: the vault is kept,

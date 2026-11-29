@@ -203,12 +203,6 @@ above:
 - Step 10: the host finalizes both its sessions (for 1 and for 4) and
   checks the guest's `vault_key` against both.
 - Steps 11–12 as above: the vault, the decoy, `done`, every device saves.
-  The host's `done` carries the key's share: `{"t":"done","key":"<base64
-  KeyShare>"}`, so the guest can show the key too. The guest checks it is
-  id 4 with its own vault key, keeps it in memory only (never saved), and
-  saves its vault with the "key not checked" flag, as the host does. A
-  `key` in a three-device setup is malformed; a two-device `done` without
-  one (an older host) leaves the key screens to the host.
   The host saves the flag "key not checked" (epoch 0) with its vault
   state, keeps the key's `KeyShare` in memory, and goes on to the key
   screens (APP-UI.md "Adding a vault") while unlocked. The key share is

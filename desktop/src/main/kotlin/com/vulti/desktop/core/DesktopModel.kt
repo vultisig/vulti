@@ -177,12 +177,6 @@ class DesktopModel(
      * SECRET, memory only; dropped by [show] when those screens go, and at lock.
      */
     @Volatile private var emergencyShare: uniffi.vulti_ffi.KeyShare? = null
-    /**
-     * Two-device setup, guest: the check against the new vault's slots (which
-     * it holds open), since this computer stays locked; null on the host,
-     * which checks against its unlocked vault. Closed with [emergencyShare].
-     */
-    private var keyCheck: com.vulti.engine.KeyCheck? = null
     /** The key as last shown (Show key again). Memory only, with [emergencyShare]. */
     private var keyShown: Screen.KeyShown? = null
     /** The check read a QR: its text, until its passphrase is typed. Memory only. */
@@ -675,7 +669,6 @@ class DesktopModel(
     /** The key screens' secrets go: the key's share, the key shown, a QR read for the check. */
     private fun dropKey() {
         emergencyShare?.let { k -> emergencyShare = null; try { k.destroy() } catch (_: Exception) {} }
-        keyCheck?.let { c -> keyCheck = null; try { c.close() } catch (_: Exception) {} }
         keyShown = null
         checkQr = null
     }
@@ -687,9 +680,9 @@ class DesktopModel(
      */
     override fun makeEmergencyKey(picture: Boolean, passphrase: String, again: String) = onMain {
         val key = emergencyShare ?: return@onMain
+        val v = vault ?: return@onMain
         if (screen !is Screen.KeyForm) return@onMain
-        // The guest of a two-device setup is locked: the name comes with its check.
-        val name = vault?.slot?.name ?: keyCheck?.vaultName ?: return@onMain
+        val name = v.slot.name
         if (!picture) {
             val min = uniffi.vulti_ffi.minPassphraseLength().toInt()
             when {
@@ -721,21 +714,6 @@ class DesktopModel(
 
     private fun isVaultName(passphrase: String, name: String): Boolean =
         try { normalizeVaultName(passphrase) == name } catch (e: Exception) { false }
-
-    /**
-     * Saved on my other device, on [Screen.KeyForm]: this computer clears its
-     * "key not checked" flag, as a passed check does, and the key screens end.
-     */
-    override fun keySavedElsewhere() = onMain {
-        if (emergencyShare == null || screen !is Screen.KeyForm) return@onMain
-        val v = vault
-        val c = keyCheck
-        // The check (the guest's slots) stays open until the key screens end, after the write.
-        io.execute {
-            try { if (c != null) c.savedElsewhere() else if (v != null) KeyFlag.clear(v.slot) } catch (e: Exception) { warn("key saved elsewhere", e) }
-            onMain { if (vault === v && keyCheck === c && screen is Screen.KeyForm) done() }
-        }
-    }
 
     /** Another on the key picture: the same key, drawn again in another style. */
     override fun anotherKeyPicture() = onMain {
@@ -843,12 +821,10 @@ class DesktopModel(
     /** [key] against this computer's share; a pass clears the flag and ends the key screens. */
     private fun checkKey(key: uniffi.vulti_ffi.EmergencyKey) {
         val v = vault
-        // The guest of a two-device setup stays locked: its check holds the slots.
-        val c = keyCheck
-        if (v == null && c == null) { key.destroy(); return }
+        if (v == null) { key.destroy(); return }
         io.execute {
             val line = try {
-                if (c != null) c.check(key) else KeyFlag.check(v!!.slot, key)
+                KeyFlag.check(v.slot, key)
                 null
             } catch (e: com.vulti.engine.NotThisVaultKeyException) {
                 "That isn't this vault's key"
@@ -859,7 +835,7 @@ class DesktopModel(
                 key.destroy()
             }
             onMain {
-                if (vault !== v || keyCheck !== c || screen !is Screen.CheckKey) return@onMain
+                if (vault !== v || screen !is Screen.CheckKey) return@onMain
                 if (line != null) { formError(line); return@onMain }
                 stack.clear()
                 show(Screen.Result(true, "Emergency key checked", "Keep it away from your devices."))
@@ -1068,7 +1044,6 @@ class DesktopModel(
                 if (id != flow) {
                     // Cancelled or moved on meanwhile: nothing stays unlocked.
                     if (outcome is Outcome.Unlocked) { outcome.link.bye(); outcome.vault.lock() }
-                    if (outcome is Outcome.SetupDone) { outcome.emergency?.destroy(); outcome.check?.close() }
                     publish()
                     return@onMain
                 }
@@ -1082,21 +1057,7 @@ class DesktopModel(
                     // The computer has no vault now: the line once, on the home.
                     Outcome.NoLongerShared -> show(Screen.Home(note = "No longer shared"))
                     is Outcome.Unlocked -> enterUnlocked(outcome.vault, outcome.link, id)
-                    is Outcome.SetupDone -> {
-                        val key = outcome.emergency
-                        val check = outcome.check
-                        if (key != null && check != null) {
-                            // Two devices: this computer shows the emergency key too, and stays locked.
-                            emergencyShare = key
-                            keyCheck = check
-                            show(Screen.KeyForm)
-                        } else {
-                            key?.destroy(); check?.close()
-                            // An older host keeps the key to itself.
-                            show(Screen.Result(true, "Vault created",
-                                if (outcome.twoDevices && key == null) "Finish on your other device: save the emergency key" else null))
-                        }
-                    }
+                    is Outcome.SetupDone -> show(Screen.Home())
                     // The engine's setup host is the phones'; this computer hosts setup itself (SetupHost).
                     is Outcome.SetupHosted -> { outcome.emergency?.destroy(); outcome.check?.close(); outcome.vault.lock(); show(resting()) }
                     // This computer stays locked; the new name is on this screen only, until Done.

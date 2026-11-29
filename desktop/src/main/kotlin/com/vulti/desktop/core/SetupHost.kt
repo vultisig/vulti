@@ -170,9 +170,7 @@ class SetupHost(
 
             // 12. `done`, then save: the vault in its slot (with two devices flagged "key not checked"),
             // the decoy vault with an empty log in the decoy slot (no flag).
-            // With two devices `done` carries the key's share (id 4), so the other device can show the key too.
-            val done = if (emergency != null) mapOf("t" to "done", "key" to B64.encode(emergency.toBytes())) else mapOf("t" to "done")
-            phones.forEach { it.send(done) }
+            phones.forEach { it.send(mapOf("t" to "done")) }
             slot.save(VaultState(share.toBytes(), roster, vaultBytes, log.toBytes(), join.heard(1), keyUnchecked = emergency?.let { share.epoch() }))
             decoySlot.save(VaultState(share.toBytes(), roster, decoy.toBytes(), VaultLog().toBytes()))
             vaults.setMain(vaultBytes)
