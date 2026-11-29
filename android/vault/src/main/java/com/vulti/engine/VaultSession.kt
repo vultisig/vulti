@@ -661,6 +661,12 @@ class VaultSession(
     fun summary(): ByteArray = synchronized(lock) { log.summary() }
 
     fun deltaFor(theirSummary: ByteArray): ByteArray = synchronized(lock) { log.deltaFor(theirSummary) }
+    /** The quick tier's key memo of the last session, if [sealed] is this vault's ([QuickKeyMemo.open]). */
+    fun openQuickMemo(devicePublic: ByteArray, sealed: ByteArray): QuickKeyMemo = QuickKeyMemo.open(unlocked, devicePublic, sealed)
+
+    /** [memo] sealed to this vault for the device's disk. */
+    fun sealQuickMemo(memo: QuickKeyMemo, devicePublic: ByteArray): ByteArray = memo.seal(unlocked, devicePublic)
+
     /** The same, cut to fit link frames (base64 adds a third). */
     fun deltaPartsFor(theirSummary: ByteArray): List<ByteArray> =
         synchronized(lock) { log.deltaPartsFor(theirSummary, (MAX_FRAME / 2).toULong()) }

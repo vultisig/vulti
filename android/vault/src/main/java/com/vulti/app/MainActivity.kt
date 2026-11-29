@@ -244,6 +244,7 @@ class MainActivity : FragmentActivity(), Ui {
             autoLockMinutes = controller.autoLockMinutes,
             hasMain = controller.hasMain(),
             unsynced = controller.unsyncedCount,
+            quickBuilding = controller.quickBuilding,
             vaultName = controller.vaultName,
             decoyIds = controller.decoyIds(),
             decoyOnly = controller.decoyOnly,

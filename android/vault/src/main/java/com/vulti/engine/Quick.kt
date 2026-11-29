@@ -130,8 +130,17 @@ class QuickTier(
     }
 
     private var approvedAt = 0L
-    /** The key's answers this unlocked session, for [rebuildIfApproved]; cleared at lock. */
-    private val memo = QuickKeyMemo()
+    /**
+     * The key's answers, for [rebuildIfApproved]: the last session's (sealed
+     * to the vault on disk) and this one's, so a rebuild asks the key only for
+     * new sites. Cleared at lock.
+     */
+    private var memo = QuickKeyMemo()
+    /** The unlocked main vault [memo] was opened for, which seals it again after each rebuild. */
+    private var memoSession: VaultSession? = null
+    /** A rebuild is running (the first after an import asks the key for every new site). */
+    @Volatile var building = false
+        private set
     private var approvalUnused = false
     /** What the store was last built from during this unlock; null = not built since unlock. */
     private var built: List<List<String>>? = null
@@ -400,11 +409,31 @@ class QuickTier(
      * hold. [vault] is the unlocked vault's `Vault.toBytes()`: any vault but the
      * main one leaves the quick store alone.
      */
-    fun noteEntries(vault: ByteArray, entries: List<Entry>) {
+    fun noteEntries(vault: ByteArray, entries: List<Entry>, session: VaultSession? = null) {
         val main = vaults.isMain(vault)
         synchronized(this) {
             wanted = if (!main || built == signature(entries)) null else entries
+            if (main && session != null && session !== memoSession) {
+                memoSession = session
+                memo.clear()
+                memo = openMemo(session) ?: QuickKeyMemo()
+            }
         }
+    }
+
+    private fun openMemo(session: VaultSession): QuickKeyMemo? = try {
+        val own = publicKey?.invoke()
+        val sealed = vaults.loadQuickMemo()
+        if (own == null || sealed == null) null else session.openQuickMemo(own, sealed)
+    } catch (e: Exception) { null }
+
+    private fun saveMemo(memo: QuickKeyMemo, session: VaultSession?) {
+        // Empty: nothing to keep, or locked meanwhile (which clears it): the sealed one stays.
+        if (session == null || memo.count() == 0uL) return
+        try {
+            val own = publicKey?.invoke() ?: return
+            vaults.saveQuickMemo(session.sealQuickMemo(memo, own))
+        } catch (e: Exception) {}
     }
 
     /** Rebuild now if the store is dirty and an approval is recent enough. True if rebuilt. */
@@ -417,12 +446,17 @@ class QuickTier(
         }
         val sites = entries.filter { it.quick && !it.deleted && inQuick(it) }
             .mapNotNull { siteKey(it.host) }.toSet().size
+        val (memo, session) = synchronized(this) { memo to memoSession }
+        building = true
         val fresh = try {
             // Only new sites cost a key operation: with a big vault a full rebuild is thousands.
             QuickStore.rebuildWith(key, memo, entries, decoysFor(sites).toUInt())
         } catch (e: VultiException.DeviceKey) {
             return false // window passed; stays dirty
+        } finally {
+            building = false
         }
+        saveMemo(memo, session)
         vaults.saveQuick(fresh.toBytes())
         vaults.savePasskeys(passkeyIdentities(entries))
         synchronized(this) {
@@ -442,6 +476,7 @@ class QuickTier(
         wanted = null
         built = null
         memo.clear()
+        memoSession = null
         approvalUnused = false
     }
 

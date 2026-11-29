@@ -88,7 +88,31 @@ actor QuickTier {
     }
 
     /// Removes the store (this device's main vault changed or went).
-    func erase() { try? FileManager.default.removeItem(at: url) }
+    func erase() {
+        try? FileManager.default.removeItem(at: url)
+        try? FileManager.default.removeItem(at: memoURL)
+    }
+
+    /// The key's answers of the last unlocked session, sealed to the vault
+    /// (`QuickKeyMemo.seal`): a rebuild then asks the key only for new sites.
+    private var memoURL: URL { url.deletingLastPathComponent().appendingPathComponent("quick-memo.bin") }
+
+    /// The memo for a session of `unlocked`'s vault: what the last session
+    /// sealed, or empty (another vault, a new key, no file).
+    func loadMemo(_ unlocked: UnlockedVault) -> QuickKeyMemo {
+        guard let sealed = try? Data(contentsOf: memoURL), let own = try? key.publicKey() else { return QuickKeyMemo() }
+        return QuickKeyMemo.open(unlocked: unlocked, devicePublic: own, sealed: sealed)
+    }
+
+    private func saveMemo(_ memo: QuickKeyMemo, _ unlocked: UnlockedVault) {
+        // Empty: nothing to keep, or the session locked meanwhile (which
+        // clears it); either way the sealed one on disk stays.
+        guard memo.count() > 0 else { return }
+        do {
+            try memo.seal(unlocked: unlocked, devicePublic: try key.publicKey())
+                .write(to: memoURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+        } catch { Log.net("quick memo: \(error)") }
+    }
 
     /// Removes the shared store (the device left, or was removed).
     func eraseShared() { if let sharedURL { try? FileManager.default.removeItem(at: sharedURL) } }
@@ -301,7 +325,8 @@ actor QuickTier {
     /// operation per site; all of them run under the session's one grant,
     /// which is asked for only if there is at least one site to write and
     /// no grant yet.
-    func rebuild(entries: [Entry], session: SessionGrant, memo: QuickKeyMemo? = nil) async throws {
+    func rebuild(entries: [Entry], session: SessionGrant, memo: QuickKeyMemo? = nil,
+                 unlocked: UnlockedVault? = nil) async throws {
         let grant: AuthGrant
         if Self.quickSites(entries) == 0 {
             grant = AuthGrant(context: nil) // no key operation will run
@@ -309,6 +334,7 @@ actor QuickTier {
             grant = try await session.grant(auth, reason: "Update quick access")
         }
         try rebuild(entries, grant, memo: memo)
+        if let memo, let unlocked { saveMemo(memo, unlocked) }
     }
 
     /// `memo`: the session's remembered key answers, so only new sites

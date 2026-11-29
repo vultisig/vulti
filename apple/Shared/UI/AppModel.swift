@@ -128,6 +128,11 @@ final class AppModel: ObservableObject {
     private(set) var idSets: (shared: Set<String>, decoy: Set<String>) = ([], [])
     /// Blob ids of files that have not reached this device yet.
     @Published private(set) var missingBlobs: Set<String> = []
+    /// A quick-store rebuild has been running for over a second: the first
+    /// one after an import asks the device key for every new site. The list
+    /// shows a spinner meanwhile.
+    @Published private(set) var quickBuilding = false
+    private var quickBuildingSince: Date?
     /// A file to show the add form for.
     @Published var fileDraft: FileDraft?
     /// A password CSV to show the import sheet for.
@@ -722,12 +727,32 @@ final class AppModel: ObservableObject {
         linkedTo = s.linkedTo
         lastSync = s.lastSync
         if s.linkedTo == nil { stopLinkServer() }
+        showQuickBuilding(s.quickBuilding)
+    }
+
+    /// Only a rebuild still running after a second shows: most take a few
+    /// milliseconds, and a spinner that flashes is worse than none.
+    private func showQuickBuilding(_ running: Bool) {
+        guard running else {
+            quickBuildingSince = nil
+            quickBuilding = false
+            return
+        }
+        guard quickBuildingSince == nil else { return }
+        let since = Date()
+        quickBuildingSince = since
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard let self, self.quickBuildingSince == since else { return }
+            self.quickBuilding = true
+        }
     }
 
     /// Lock: forget the vault key, `bye` to the linked device.
     func lock() {
         stopFlow()
         lockedForAutoSync()
+        showQuickBuilding(false)
         device?.lock()
         device = nil
         stored = nil

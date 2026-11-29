@@ -156,3 +156,58 @@ fn reconcile_after_a_save_reads_the_save_and_every_other_entry() {
     );
     assert_eq!(cached.entries.len(), 50);
 }
+
+#[test]
+fn the_memo_sealed_to_the_vault_makes_the_next_unlock_need_no_key() {
+    let (_, unlocked) = vault();
+    let entries: Vec<Entry> = (0..100).map(login).collect();
+    let key = Arc::new(Key(
+        SoftwareDeviceKey::generate(&mut OsRng),
+        Default::default(),
+    ));
+    let public = vec![4u8; 65];
+    let memo = QuickKeyMemo::new();
+    QuickStore::rebuild_with(key.clone(), memo.clone(), entries.clone(), 0).unwrap();
+    let sealed = memo.seal(&unlocked, public.clone());
+    // Nothing readable on disk: no host, no secret.
+    assert!(!String::from_utf8_lossy(&sealed).contains("site"));
+
+    // The next session: opened, it rebuilds without the key.
+    let next = QuickKeyMemo::open(&unlocked, public.clone(), sealed.clone());
+    assert_eq!(next.count(), memo.count());
+    let before = key.uses();
+    let store = QuickStore::rebuild_with(key.clone(), next.clone(), entries.clone(), 0).unwrap();
+    assert_eq!(key.uses(), before);
+    assert_eq!(
+        store.get(key.clone(), "site42.com".into()).unwrap()[0].password,
+        "pw-42"
+    );
+
+    // Another device key, another vault, or a damaged file: an empty memo.
+    assert_eq!(
+        QuickKeyMemo::open(&unlocked, vec![5u8; 65], sealed.clone()).count(),
+        0
+    );
+    let (_, other) = vault();
+    assert_eq!(
+        QuickKeyMemo::open(&other, public.clone(), sealed.clone()).count(),
+        0
+    );
+    let mut damaged = sealed;
+    let last = damaged.len() - 1;
+    damaged[last] ^= 1;
+    assert_eq!(QuickKeyMemo::open(&unlocked, public, damaged).count(), 0);
+}
+
+#[test]
+fn the_memo_keeps_only_the_sites_the_store_holds() {
+    let key = Arc::new(Key(
+        SoftwareDeviceKey::generate(&mut OsRng),
+        Default::default(),
+    ));
+    let memo = QuickKeyMemo::new();
+    QuickStore::rebuild_with(key.clone(), memo.clone(), (0..50).map(login).collect(), 0).unwrap();
+    let all = memo.count();
+    QuickStore::rebuild_with(key.clone(), memo.clone(), (0..10).map(login).collect(), 0).unwrap();
+    assert!(memo.count() < all / 3, "{} of {all}", memo.count());
+}

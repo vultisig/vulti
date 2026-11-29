@@ -208,6 +208,9 @@ interface DeviceStore {
     /** `QuickStore.toBytes()` (opaque ciphertext), or null if there is none yet. */
     fun loadQuick(): ByteArray?
     fun saveQuick(bytes: ByteArray?)
+    /** `QuickKeyMemo.seal` of the last unlocked session (sealed to the main vault), or null. */
+    fun loadQuickMemo(): ByteArray? = null
+    fun saveQuickMemo(bytes: ByteArray?) {}
     /**
      * The main vault's passkeys as the system lists them ([Vaults.passkeys]):
      * site, credential id and user name in the clear, never a key. Read by the
@@ -566,6 +569,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
 
     fun loadQuick(): ByteArray? = files.loadQuick()
     fun saveQuick(bytes: ByteArray) = files.saveQuick(bytes)
+    fun loadQuickMemo(): ByteArray? = files.loadQuickMemo()
+    fun saveQuickMemo(bytes: ByteArray?) = files.saveQuickMemo(bytes)
 
     /** The main vault's passkeys for the system's sign-in list; empty without a main vault. */
     fun passkeys(): List<PasskeyIdentity> {

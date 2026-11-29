@@ -41,6 +41,8 @@ data class UiState(
     val hasMain: Boolean = false,
     /** Saves made while locked that have not joined their vault yet: the locked home's label. */
     val unsynced: Int = 0,
+    /** A quick-store rebuild has run for over a second: the list shows a spinner. */
+    val quickBuilding: Boolean = false,
     /** A vault of this phone's own (not only shared logins). */
     val hasOwnVault: Boolean = false,
     /** The unlocked vault's name (Settings). Never saved: it is gone at lock. */

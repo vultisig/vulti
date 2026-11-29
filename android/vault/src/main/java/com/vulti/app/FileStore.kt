@@ -39,6 +39,7 @@ class FileStore(context: Context) : DeviceStore {
     private val slots = File(dir, "slots")
     private val mainFile = File(dir, "main.vault")
     private val quickFile = File(dir, "quick.bin")
+    private val quickMemoFile = File(dir, "quick-memo.bin")
     private val passkeysFile = File(dir, "passkeys.json")
     private val inboxDir = File(dir, "inbox")
     private val memberFile = File(dir, "member.json")
@@ -150,6 +151,12 @@ class FileStore(context: Context) : DeviceStore {
         put(quickFile, bytes)
         levelLocked()
     }
+
+    @Synchronized
+    override fun loadQuickMemo(): ByteArray? = quickMemoFile.takeIf { it.isFile }?.readBytes()
+
+    @Synchronized
+    override fun saveQuickMemo(bytes: ByteArray?) = put(quickMemoFile, bytes)
 
     // Passkeys the system lists: in the clear by design (the user sees them
     // in the browser's sign-in sheet), so not levelled with the slots.

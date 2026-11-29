@@ -1278,7 +1278,7 @@ class DesktopModel(
     private fun refreshQuick(session: VaultSession) {
         if (!session.ready || session.isDecoy) return
         // Only the main vault feeds the quick store; QuickTier ignores any other.
-        try { quick.noteEntries(session.vaultBytes, session.contents.entries) } catch (e: Exception) { return }
+        try { quick.noteEntries(session.vaultBytes, session.contents.entries, session) } catch (e: Exception) { return }
         io.execute { try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) } }
     }
 

@@ -1211,11 +1211,22 @@ class Controller private constructor(context: Context) {
         val v = vault ?: return
         if (!v.ready || v.isDecoy) return
         // Only the main vault feeds the quick store; QuickTier ignores any other.
-        try { quick.noteEntries(v.vaultBytes, contents.entries) } catch (e: Exception) { return }
+        try { quick.noteEntries(v.vaultBytes, contents.entries, v) } catch (e: Exception) { return }
         io.execute {
+            // A rebuild still running after a second shows a spinner (the first after an import is long).
+            val show = Runnable { if (quick.building) { quickBuilding = true; data() } }
+            main.postDelayed(show, 1_000L)
             try { quick.rebuildIfApproved() } catch (e: Exception) { Log.w(TAG, "quick rebuild: ${e::class.java.simpleName}") }
+            finally {
+                main.removeCallbacks(show)
+                if (quickBuilding) { quickBuilding = false; data() }
+            }
         }
     }
+
+    /** The list's "Preparing Get and AutoFill" spinner: a quick-store rebuild has run for over a second. */
+    @Volatile var quickBuilding = false
+        private set
 
     fun openDetail(id: String) = push(Screen.Detail(id))
     fun openEdit(id: String?) = push(Screen.Edit(id))

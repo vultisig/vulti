@@ -352,6 +352,9 @@ devices and Android (Windows and Linux create a vault through Unlock:
   lock when the app goes to the background, and the Mac when its screen
   locks, it sleeps, or another account is switched to.
 - An empty vault shows "Nothing here yet" and a prominent **+**.
+- **Preparing Get and AutoFill for these logins…** with a small spinner,
+  above the entries, while a quick-store rebuild has run for over a second
+  (the first after a large import asks the device key twice per site).
 - **Password health** row above the entries (see "Password health").
 
 ## Password health (unlocked only)

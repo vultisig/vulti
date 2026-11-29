@@ -157,6 +157,15 @@ struct VaultList: View {
                 }
             }
         }
+        if model.quickBuilding {
+            Section {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("Preparing Get and AutoFill for these logins…").foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
         if pill == .all { HealthListRow(health: model.health) }
         Section {
             ForEach(visible, id: \.id) { e in

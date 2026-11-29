@@ -160,6 +160,13 @@ internal fun VaultList(state: UiState, a: Actions) {
                             HorizontalDivider(Modifier.padding(top = 8.dp))
                         }
                     }
+                    if (state.quickBuilding) item(key = "quick-building") {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Preparing Get and AutoFill for these logins…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     if (!state.decoyOnly && !state.sharedOnly) state.health?.let { h -> if (h.checked > 0u) item(key = "health") { HealthBanner(h, a) } }
                     items(visible, key = { it.id }) { e ->
                         // null: no label and no menu (a file). Items go in the decoy but are never shared.
