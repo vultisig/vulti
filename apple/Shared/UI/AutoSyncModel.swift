@@ -58,8 +58,8 @@ extension AppModel {
         var browserRef: AutoSyncBrowser?
         let browser = AutoSyncBrowser { endpoint in
             Task.detached {
-                while await guest.connect(endpoint) {
-                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                while let wait = await guest.connect(endpoint) {
+                    try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
                     guard let b = browserRef, b.isVisible(endpoint), state.guest === guest else { return }
                 }
             }

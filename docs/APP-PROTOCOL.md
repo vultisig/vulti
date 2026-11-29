@@ -858,6 +858,10 @@ and "Share with <name>?".
 - A QR session (`pair`, `unlock`, `reshare`, `share`) on screen always
   comes first: a device may delay or refuse an automatic connection while
   it hosts one, never the other way round.
+- A guest tries a host it can still see again: after 5 s when the host
+  closed before its offer (busy with a QR session), after 30 s when the
+  host refused the handshake (an owner device that has not yet learned of
+  this member, or a decoy vault's host). Nothing is shown either way.
 
 ### Opening an automatic session
 

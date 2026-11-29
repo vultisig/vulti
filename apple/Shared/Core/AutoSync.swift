@@ -685,13 +685,19 @@ final class AutoSyncGuest: @unchecked Sendable {
 
     var openSessions: Int { lock.withLock { sessions.count } }
 
+    /// Seconds before a guest tries a host again (see `connect`).
+    static let retryShort: UInt64 = 5
+    static let retryRefused: UInt64 = 30
+
     /// One host seen: connect, open the session, and keep it if it stays
-    /// open. Nothing is shown for a failure. Returns true when it should be
-    /// tried again shortly: this device shows a QR, or the host closed before
-    /// its offer (it is busy with a QR session of its own).
+    /// open. Nothing is shown for a failure. Returns the seconds to wait
+    /// before trying again, or nil for not again: 5 when this device shows a
+    /// QR or the host closed before its offer (busy with a QR session of its
+    /// own); 30 when the host refused the handshake (an owner device that has
+    /// not yet learned of this membership, until a sync brings it).
     @discardableResult
-    func connect(_ endpoint: NWEndpoint) async -> Bool {
-        guard let ctx = context() else { return true }
+    func connect(_ endpoint: NWEndpoint) async -> UInt64? {
+        guard let ctx = context() else { return Self.retryShort }
         let conn = FramedConnection(endpoint: endpoint)
         do {
             try await conn.start()
@@ -700,13 +706,13 @@ final class AutoSyncGuest: @unchecked Sendable {
                 offer = try await withTimeout(10) { try await conn.receive() }
             } catch {
                 conn.close()
-                return true
+                return Self.retryShort
             }
             guard offer.t == "offer", let qr = offer["qr"] as? String,
                   let info = try? readOffer(qr: qr), info.purpose == .sync else {
                 Log.net("auto: not an automatic-sync offer")
                 conn.close()
-                return false
+                return nil
             }
             let me = try ctx.identity.publicKey()
             let own = ctx.main.mainRoster()
@@ -718,7 +724,7 @@ final class AutoSyncGuest: @unchecked Sendable {
             guard !pinned.isEmpty, pinned.contains(info.identity) else {
                 Log.net("auto: not one of this device's hosts")
                 conn.close()
-                return false
+                return nil
             }
             let responder = try SessionResponder(qr: qr, identity: ctx.identity, allowedPeers: pinned)
             try conn.send(["t": "hello", "sid": Wire.hex(info.sessionId), "response": Wire.b64(responder.response())])
@@ -726,7 +732,7 @@ final class AutoSyncGuest: @unchecked Sendable {
             guard reply.t == "finish" else {
                 Log.net("auto: host refused: \(reply["reason"] as? String ?? reply.t)")
                 conn.close()
-                return false
+                return Self.retryRefused
             }
             let ch = SecureChannel(conn: conn, session: try responder.complete(finishMessage: try reply.bytes("finish")),
                                    peerName: "auto")
@@ -742,7 +748,7 @@ final class AutoSyncGuest: @unchecked Sendable {
             Log.net("auto: \(error)")
             conn.close()
         }
-        return false
+        return nil
     }
 
     private func keep(_ s: KeptSession) -> UUID {
