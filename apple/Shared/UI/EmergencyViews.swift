@@ -158,7 +158,7 @@ struct EmergencyPictureScreen: View {
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                     Warning(EmergencyCopy.pictureWarning)
                     Hint("Exporting again or adding a device replaces this key.")
-                    HStack(spacing: 12) {
+                    ButtonPair {
                         Button { model.redrawKeyPicture() } label: { Label("Another", systemImage: "shuffle") }
                             .buttonStyle(SecondaryStyle())
                         ShareLink(item: PicturePNG(data: picture.png),
@@ -283,7 +283,7 @@ struct EmergencyKeyScreen: View {
                 Hint("Exporting again or adding a device replaces this key.")
                 if let image = EmergencyImage.render(qr) {
                     let picture = Image(decorative: image, scale: 1)
-                    HStack(spacing: 12) {
+                    ButtonPair {
                         ShareLink(item: picture, preview: SharePreview("Vulti emergency key", image: picture)) {
                             Label("Save image", systemImage: "square.and.arrow.down")
                         }
@@ -334,7 +334,7 @@ struct CheckKeyView: View {
                 Primary("Check") { check(text) }
                     .disabled(passphrase.trimmingCharacters(in: .whitespaces).isEmpty)
             } else {
-                HStack(spacing: 12) {
+                ButtonPair {
                     ChoosePictureButton(model: model)
                     Button { model.scanForCheck() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
                         .buttonStyle(SecondaryStyle())

@@ -260,6 +260,18 @@ enum PageButton {
     static let height: CGFloat = 56
 }
 
+/// Two page buttons side by side where they fit (Mac, iPad), else one
+/// under the other (iPhone: two at PageButton.width overflow the screen).
+struct ButtonPair<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12, content: content)
+            VStack(spacing: 12, content: content)
+        }
+    }
+}
+
 /// The filled, rounded primary button, as on Android.
 struct PrimaryStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
