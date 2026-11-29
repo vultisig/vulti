@@ -702,12 +702,7 @@ fun emergencyTest(net: LocalNet) {
 // ------------------------------------------------------- two-device vaults
 
 /** Add vault on [host] (id 1) with [guests] scanning its codes in turn: one guest for two devices, two for three. */
-/**
- * A phone hosts setup. Two devices: the other device waits for the key made
- * next; [handOver] gives it (the default, Not now, gives none).
- */
-fun phoneSetup(host: Device, guests: List<Device>, vaultName: String,
-               handOver: (Outcome.SetupHosted) -> Unit = { it.handoff?.none() }): Pair<Outcome, List<Outcome>> {
+fun phoneSetup(host: Device, guests: List<Device>, vaultName: String): Pair<Outcome, List<Outcome>> {
     host.setupQrs.clear()
     val outH = host.async { host.biometrics(); it.hostSetup(host.vaults.locate(vaultName), guests.size + 1) }
     val outs = guests.mapIndexed { i, g ->
@@ -715,9 +710,7 @@ fun phoneSetup(host: Device, guests: List<Device>, vaultName: String,
         if (step != i + 1) error("setup codes out of order")
         g.scan(qr)
     }
-    val h = outH.next()
-    (h as? Outcome.SetupHosted)?.let(handOver)
-    return h to outs.map { it.next() }
+    return outH.next() to outs.map { it.next() }
 }
 
 fun twoDeviceTest(net: LocalNet) {
@@ -861,12 +854,10 @@ fun twoDeviceTest(net: LocalNet) {
     // ---- recovery in a two-device vault, then an export makes it a two-device vault with a key ----
     val d = Device("Pixel R1", net)
     val e = Device("Pixel R2", net)
-    var qrR = ""
-    val (oD, outsE) = phoneSetup(d, listOf(e), "rec") { h -> qrR = sealEmergencyKey(h.emergency!!, pass, "rec"); h.handoff!!.qr(qrR) }
+    val (oD, _) = phoneSetup(d, listOf(e), "rec")
     val hd = oD as? Outcome.SetupHosted ?: error("second two-device setup failed: $oD")
-    check(gotQr(outsE.single(), qrR), "two-device setup: the other device shows the key the host made, with no check (${outsE.single()})")
-    check(e.stored("rec") != null, "two-device setup: the other device saved the vault before the key came")
     val recKept = hd.vault.add("rec.example", "r", "rpw", "")
+    val qrR = sealEmergencyKey(hd.emergency!!, pass, "rec")
     hd.emergency!!.destroy(); hd.check!!.close(); hd.vault.lock()
     // The host's entry reaches the other device at their first unlock together.
     run {

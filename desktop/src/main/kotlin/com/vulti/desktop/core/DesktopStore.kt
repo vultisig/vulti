@@ -38,6 +38,7 @@ class DesktopStore(val dir: Path) : DeviceStore {
     private val slots = dir.resolve("slots")
     private val mainFile = dir.resolve("main.vault")
     private val quickFile = dir.resolve("quick.bin")
+    private val quickMemoFile = dir.resolve("quick-memo.bin")
     private val memberFile = dir.resolve("member.json")
     private val inboxDir = dir.resolve("inbox")
     private val blobsDir = dir.resolve("blobs")
@@ -141,6 +142,9 @@ class DesktopStore(val dir: Path) : DeviceStore {
         put(quickFile, bytes)
         levelLocked()
     }
+
+    @Synchronized override fun loadQuickMemo(): ByteArray? = read(quickMemoFile)
+    @Synchronized override fun saveQuickMemo(bytes: ByteArray?) = put(quickMemoFile, bytes)
 
     @Synchronized override fun loadMembership(): ByteArray? = read(memberFile)
     @Synchronized override fun saveMembership(bytes: ByteArray?) = put(memberFile, bytes)

@@ -961,6 +961,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_quickkeymemo_count(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_method_quickkeymemo_seal(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_method_quickstore_add_decoys(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_quickstore_count(
@@ -1086,6 +1088,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_constructor_keyshare_from_bytes(
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_quickkeymemo_new(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_constructor_quickkeymemo_open(
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_quickstore_from_bytes(
     ): Int
@@ -1224,10 +1228,14 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_vulti_ffi_fn_constructor_quickkeymemo_new(uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_vulti_ffi_fn_constructor_quickkeymemo_open(`unlocked`: Long,`devicePublic`: RustBuffer.ByValue,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_vulti_ffi_fn_method_quickkeymemo_clear(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_vulti_ffi_fn_method_quickkeymemo_count(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_vulti_ffi_fn_method_quickkeymemo_seal(`ptr`: Long,`unlocked`: Long,`devicePublic`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_clone_quickstore(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_free_quickstore(`handle`: Long,uniffi_out_err: Pointer, 
@@ -1932,6 +1940,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_quickkeymemo_count() and 0xFFFF) != 26250) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_method_quickkeymemo_seal() and 0xFFFF) != 31802) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_method_quickstore_add_decoys() and 0xFFFF) != 33930) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2119,6 +2130,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_quickkeymemo_new() and 0xFFFF) != 31688) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_constructor_quickkeymemo_open() and 0xFFFF) != 2779) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_quickstore_from_bytes() and 0xFFFF) != 47069) {
@@ -4808,8 +4822,10 @@ public object FfiConverterTypeKeyShare: FfiConverter<KeyShare, Long> {
  * `QuickStore.rebuild_with`: a site's key operation always gives the same
  * result, so a rebuild after a save asks the key only for sites it has not
  * seen (with a big vault a full rebuild is thousands of hardware
- * operations). Holds secrets: keep one per unlocked session, for one
- * device key, and `clear` it (or drop it) at lock.
+ * operations). Holds secrets (each site's slot secret): keep one per
+ * unlocked session, for one device key, and `clear` it at lock. Between
+ * sessions it is kept only sealed to the vault (`seal`, `open`), so the next
+ * unlock rebuilds without the key for every site it already knows.
  */
 public interface QuickKeyMemoInterface {
     
@@ -4820,6 +4836,14 @@ public interface QuickKeyMemoInterface {
      */
     fun `count`(): kotlin.ULong
     
+    /**
+     * The memo sealed to `unlocked`'s vault for this device's disk, for the
+     * device key whose public key (X9.63) is `device_public`. Only an
+     * unlocked session of the same vault opens it: it holds every site's
+     * slot secret, which is no more than that session can read anyway.
+     */
+    fun `seal`(`unlocked`: UnlockedVault, `devicePublic`: kotlin.ByteArray): kotlin.ByteArray
+    
     companion object
 }
 
@@ -4828,8 +4852,10 @@ public interface QuickKeyMemoInterface {
  * `QuickStore.rebuild_with`: a site's key operation always gives the same
  * result, so a rebuild after a save asks the key only for sites it has not
  * seen (with a big vault a full rebuild is thousands of hardware
- * operations). Holds secrets: keep one per unlocked session, for one
- * device key, and `clear` it (or drop it) at lock.
+ * operations). Holds secrets (each site's slot secret): keep one per
+ * unlocked session, for one device key, and `clear` it at lock. Between
+ * sessions it is kept only sealed to the vault (`seal`, `open`), so the next
+ * unlock rebuilds without the key for every site it already knows.
  */
 open class QuickKeyMemo: Disposable, AutoCloseable, QuickKeyMemoInterface
 {
@@ -4974,16 +5000,55 @@ open class QuickKeyMemo: Disposable, AutoCloseable, QuickKeyMemoInterface
     
 
     
-
-    
-
-
-    
-    
     /**
-     * @suppress
-     */
-    companion object
+     * The memo sealed to `unlocked`'s vault for this device's disk, for the
+     * device key whose public key (X9.63) is `device_public`. Only an
+     * unlocked session of the same vault opens it: it holds every site's
+     * slot secret, which is no more than that session can read anyway.
+     */override fun `seal`(`unlocked`: UnlockedVault, `devicePublic`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_quickkeymemo_seal(
+        it,
+        
+        FfiConverterTypeUnlockedVault.lower(`unlocked`),
+        FfiConverterByteArray.lower(`devicePublic`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    companion object {
+        
+    /**
+     * What `seal` wrote, if `unlocked` is its vault and `device_public` its
+     * device key. Anything else (another vault, a new device key, a damaged
+     * file) gives an empty memo: the next rebuild then asks the key for
+     * every site, as without a memo.
+     */ fun `open`(`unlocked`: UnlockedVault, `devicePublic`: kotlin.ByteArray, `sealed`: kotlin.ByteArray): QuickKeyMemo {
+            return FfiConverterTypeQuickKeyMemo.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_constructor_quickkeymemo_open(
+    
+        
+        FfiConverterTypeUnlockedVault.lower(`unlocked`),
+        FfiConverterByteArray.lower(`devicePublic`),
+        FfiConverterByteArray.lower(`sealed`),_status)
+}
+    )
+    }
+    
+
+        
+    }
     
 }
 

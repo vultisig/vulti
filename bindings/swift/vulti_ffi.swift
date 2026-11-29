@@ -1939,8 +1939,10 @@ public func FfiConverterTypeKeyShare_lift(_ handle: UInt64) throws -> KeyShare {
  * `QuickStore.rebuild_with`: a site's key operation always gives the same
  * result, so a rebuild after a save asks the key only for sites it has not
  * seen (with a big vault a full rebuild is thousands of hardware
- * operations). Holds secrets: keep one per unlocked session, for one
- * device key, and `clear` it (or drop it) at lock.
+ * operations). Holds secrets (each site's slot secret): keep one per
+ * unlocked session, for one device key, and `clear` it at lock. Between
+ * sessions it is kept only sealed to the vault (`seal`, `open`), so the next
+ * unlock rebuilds without the key for every site it already knows.
  */
 public protocol QuickKeyMemoProtocol: AnyObject, Sendable {
     
@@ -1951,14 +1953,24 @@ public protocol QuickKeyMemoProtocol: AnyObject, Sendable {
      */
     func count()  -> UInt64
     
+    /**
+     * The memo sealed to `unlocked`'s vault for this device's disk, for the
+     * device key whose public key (X9.63) is `device_public`. Only an
+     * unlocked session of the same vault opens it: it holds every site's
+     * slot secret, which is no more than that session can read anyway.
+     */
+    func seal(unlocked: UnlockedVault, devicePublic: Data)  -> Data
+    
 }
 /**
  * The device key's answers during one unlocked session, for
  * `QuickStore.rebuild_with`: a site's key operation always gives the same
  * result, so a rebuild after a save asks the key only for sites it has not
  * seen (with a big vault a full rebuild is thousands of hardware
- * operations). Holds secrets: keep one per unlocked session, for one
- * device key, and `clear` it (or drop it) at lock.
+ * operations). Holds secrets (each site's slot secret): keep one per
+ * unlocked session, for one device key, and `clear` it at lock. Between
+ * sessions it is kept only sealed to the vault (`seal`, `open`), so the next
+ * unlock rebuilds without the key for every site it already knows.
  */
 open class QuickKeyMemo: QuickKeyMemoProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -2019,6 +2031,23 @@ public convenience init() {
     }
 
     
+    /**
+     * What `seal` wrote, if `unlocked` is its vault and `device_public` its
+     * device key. Anything else (another vault, a new device key, a damaged
+     * file) gives an empty memo: the next rebuild then asks the key for
+     * every site, as without a memo.
+     */
+public static func `open`(unlocked: UnlockedVault, devicePublic: Data, sealed: Data) -> QuickKeyMemo  {
+    return try!  FfiConverterTypeQuickKeyMemo_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_constructor_quickkeymemo_open(
+        FfiConverterTypeUnlockedVault_lower(unlocked),
+        FfiConverterData.lower(devicePublic),
+        FfiConverterData.lower(sealed),uniffiCallStatus
+    )
+})
+}
+    
 
     
 open func clear()  {try! rustCall() {
@@ -2037,6 +2066,23 @@ open func count() -> UInt64  {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_method_quickkeymemo_count(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The memo sealed to `unlocked`'s vault for this device's disk, for the
+     * device key whose public key (X9.63) is `device_public`. Only an
+     * unlocked session of the same vault opens it: it holds every site's
+     * slot secret, which is no more than that session can read anyway.
+     */
+open func seal(unlocked: UnlockedVault, devicePublic: Data) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_quickkeymemo_seal(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeUnlockedVault_lower(unlocked),
+        FfiConverterData.lower(devicePublic),uniffiCallStatus
     )
 })
 }
@@ -10388,6 +10434,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_quickkeymemo_count() != 26250) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_method_quickkeymemo_seal() != 31802) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_method_quickstore_add_decoys() != 33930) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10575,6 +10624,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_quickkeymemo_new() != 31688) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_constructor_quickkeymemo_open() != 2779) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_quickstore_from_bytes() != 47069) {

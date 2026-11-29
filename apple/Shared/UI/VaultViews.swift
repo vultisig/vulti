@@ -157,60 +157,110 @@ struct VaultList: View {
                 }
             }
         }
+        if model.quickBuilding {
+            Section {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("Preparing Get and AutoFill for these logins…").foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
         if pill == .all { HealthListRow(health: model.health) }
-        Section {
-            ForEach(visible, id: \.id) { e in
-                NavigationLink(value: e.id) {
-                    if let f = e.file {
-                        HStack(spacing: 10) {
-                            Image(systemName: "doc").foregroundStyle(.secondary)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(f.label)
-                                Text(EntryList.fileSummary(f)).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    } else if let item = e.item {
-                        HStack(spacing: 10) {
-                            Image(systemName: ItemLook.symbol(item.kind)).foregroundStyle(.secondary)
-                                .frame(width: 22)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(Items.title(item))
-                                Text(ItemLook.subtitle(item)).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 8)
-                            if model.decoyIds.contains(e.id) { DecoyLabel() }
-                        }
-                    } else {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(e.host.isEmpty ? "—" : e.host)
-                                Text(e.username).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 8)
-                            if e.passkey != nil {
-                                Image(systemName: "person.badge.key.fill").foregroundStyle(.secondary)
-                                    .accessibilityLabel("Passkey")
-                            }
-                            if model.sharedIds.contains(e.id) { DecoyLabel(text: "shared", spoken: "Shared", color: Palette.shared) }
-                            if model.decoyIds.contains(e.id) { DecoyLabel() }
+        if sectioned {
+            let shown = visible
+            let recent = EntryList.recent(shown, used: model.recentUsed)
+            if !recent.isEmpty {
+                Section("Recent") {
+                    ForEach(recent, id: \.id) { e in entryRow(e).id("recent:" + e.id) }
+                }
+            }
+            ForEach(EntryList.sections(shown)) { sec in
+                Section {
+                    ForEach(sec.rows) { r in
+                        switch r {
+                        case .entry(let e): entryRow(e)
+                        case .site(let host, let logins): siteRow(host, logins)
                         }
                     }
+                } header: {
+                    Text(sec.letter).id(sec.id)
                 }
-                .swipeActions(edge: .trailing) {
-                    decoyButton(e).tint(Palette.review)
-                    shareButton(e).tint(Palette.primary)
-                }
-                .contextMenu {
-                    shareButton(e)
-                    decoyButton(e)
-                }
+            }
+        } else {
+            Section {
+                ForEach(visible, id: \.id) { e in entryRow(e) }
             }
         }
     }
 
+    /// One entry's row: it opens the entry's detail.
+    @ViewBuilder private func entryRow(_ e: Entry) -> some View {
+        NavigationLink(value: e.id) {
+            if let f = e.file {
+                HStack(spacing: 10) {
+                    Image(systemName: "doc").foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(f.label)
+                        Text(EntryList.fileSummary(f)).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            } else if let item = e.item {
+                HStack(spacing: 10) {
+                    Image(systemName: ItemLook.symbol(item.kind)).foregroundStyle(.secondary)
+                        .frame(width: 22)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(Items.title(item))
+                        Text(ItemLook.subtitle(item)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    if model.decoyIds.contains(e.id) { DecoyLabel() }
+                }
+            } else {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(e.host.isEmpty ? "—" : e.host)
+                        Text(e.username).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    if e.passkey != nil {
+                        Image(systemName: "person.badge.key.fill").foregroundStyle(.secondary)
+                            .accessibilityLabel("Passkey")
+                    }
+                    if model.sharedIds.contains(e.id) { DecoyLabel(text: "shared", spoken: "Shared", color: Palette.shared) }
+                    if model.decoyIds.contains(e.id) { DecoyLabel() }
+                }
+            }
+        }
+        .swipeActions(edge: .trailing) {
+            decoyButton(e).tint(Palette.review)
+            shareButton(e).tint(Palette.primary)
+        }
+        .contextMenu {
+            shareButton(e)
+            decoyButton(e)
+        }
+    }
+
+    /// One site's logins as one row: it opens the site page.
+    private func siteRow(_ host: String, _ logins: [Entry]) -> some View {
+        NavigationLink(value: ListRow.siteRoute(host)) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(host)
+                Text("\(logins.count) accounts").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// Long lists (docs/APP-UI.md): Recent, letter sections, site rows and
+    /// the index, with sort Name, no search and the whole vault.
+    private var sectioned: Bool {
+        sort == .name && query.trimmingCharacters(in: .whitespaces).isEmpty && pill == .all
+    }
+
     /// The rows. The Mac shows them as a grouped form so they sit inset with
     /// margins and rounded corners, like the iPhone's list.
-    @ViewBuilder private var entryList: some View {
+    @ViewBuilder private var plainList: some View {
         #if os(macOS)
         Form { Group { rows }.listRowBackground(Palette.surfaceContainerHigh) }
         .formStyle(.grouped)
@@ -218,6 +268,24 @@ struct VaultList: View {
         #else
         List { Group { rows }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
         #endif
+    }
+
+    /// The letters of the index, when it shows.
+    private var indexLetters: [String] {
+        guard sectioned else { return [] }
+        let secs = EntryList.sections(visible)
+        return secs.reduce(0) { $0 + $1.rows.count } >= EntryList.indexFrom ? secs.map(\.letter) : []
+    }
+
+    @ViewBuilder private var entryList: some View {
+        let letters = indexLetters
+        ScrollViewReader { proxy in
+            plainList.overlay(alignment: .trailing) {
+                if !letters.isEmpty {
+                    LetterIndex(letters: letters) { proxy.scrollTo("section:" + $0, anchor: .top) }
+                }
+            }
+        }
     }
 
     var body: some View {
@@ -245,7 +313,10 @@ struct VaultList: View {
                     PendingList(model: model)
                 } else if id == HealthPage.route {
                     HealthPage(model: model, health: model.health, path: $path)
+                } else if id.hasPrefix("site:") {
+                    SitePage(model: model, site: String(id.dropFirst(5)))
                 } else if let e = model.contents.entries.first(where: { $0.id == id }) {
+                    Group {
                     if let f = e.file {
                         FileDetail(model: model, entry: e, file: f, path: $path)
                     } else if let item = e.item {
@@ -253,6 +324,8 @@ struct VaultList: View {
                     } else {
                         EntryDetail(model: model, entry: e, path: $path)
                     }
+                    }
+                    .onAppear { model.noteUsed(e) }
                 } else {
                     Text("Deleted").foregroundStyle(.secondary)
                 }
@@ -1272,4 +1345,72 @@ extension Date {
     /// "2 hr. ago", "yesterday": how Settings says when something last
     /// happened. Never in the future (another device's clock may be ahead).
     var ago: String { min(self, Date()).formatted(.relative(presentation: .named)) }
+}
+
+/// The letter index down the long list's trailing edge (docs/APP-UI.md
+/// "Long lists"): tap a letter, or drag along them, to jump to it.
+struct LetterIndex: View {
+    let letters: [String]
+    let jump: (String) -> Void
+    @State private var last: String?
+
+    var body: some View {
+        GeometryReader { geo in
+            let rowHeight = min(16, geo.size.height / CGFloat(max(letters.count, 1)))
+            let total = rowHeight * CGFloat(letters.count)
+            VStack(spacing: 0) {
+                ForEach(letters, id: \.self) { l in
+                    Text(l).font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.primary)
+                        .frame(width: 20, height: rowHeight)
+                }
+            }
+            .frame(width: 20, height: total)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { g in
+                let i = Int(g.location.y / rowHeight)
+                guard letters.indices.contains(i), letters[i] != last else { return }
+                last = letters[i]
+                jump(letters[i])
+            }.onEnded { _ in last = nil })
+            .frame(maxHeight: .infinity)
+            .position(x: geo.size.width - 12, y: geo.size.height / 2)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Letter index")
+        }
+        .frame(width: 28)
+    }
+}
+
+/// One site's logins (docs/APP-UI.md "Long lists"): its usernames, each
+/// opening its own detail.
+struct SitePage: View {
+    @ObservedObject var model: AppModel
+    let site: String
+
+    private var logins: [Entry] {
+        model.contents.entries.filter { EntryList.groupable($0) && $0.host.lowercased() == site }
+            .sorted { a, b in
+                let u = a.username.lowercased(), v = b.username.lowercased()
+                return u != v ? u < v : a.id < b.id
+            }
+    }
+
+    var body: some View {
+        List {
+            ForEach(logins, id: \.id) { e in
+                NavigationLink(value: e.id) {
+                    HStack {
+                        Text(e.username.isEmpty ? "—" : e.username)
+                        Spacer(minLength: 8)
+                        if model.sharedIds.contains(e.id) { DecoyLabel(text: "shared", spoken: "Shared", color: Palette.shared) }
+                        if model.decoyIds.contains(e.id) { DecoyLabel() }
+                    }
+                }
+                .listRowBackground(Palette.surfaceContainerHigh)
+            }
+        }
+        .vultiList()
+        .navigationTitle(logins.first?.host ?? site)
+        .overlay { if logins.isEmpty { Text("Deleted").foregroundStyle(.secondary) } }
+    }
 }

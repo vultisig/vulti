@@ -238,6 +238,7 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun leaveSharing() = note("leaveSharing")
     override fun cameToFront() {}
     override fun openDetail(id: String) = note("openDetail:$id")
+    override fun openSitePage(host: String) { note("openSitePage:$host"); state = state.copy(screen = Screen.Site(host)) }
     override fun openEdit(id: String?) = note("openEdit:$id")
     override fun openPending() = note("openPending")
     override fun openSettings() = note("openSettings")

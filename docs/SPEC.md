@@ -656,6 +656,18 @@ zeros to a multiple of 256 bytes. No AAD.
   add `decoys` random slots. One operation per domain plus one per name,
   about two per site. Starting empty is what removes deleted or un-marked
   sites, since a blind store cannot be searched.
+  The key's answers are memoised: a map from the site's hashed point
+  (`HashToCurve(input)`, which reveals nothing without the key) to `z`. A
+  rebuild asks the key only for points not in the map and then keeps only
+  the points the new store uses. The map is sealed to the vault
+  (`UnlockedVault::seal_local`, a key derived from `e` with the label
+  `quick-key-memo`, XChaCha20-Poly1305) together with the device public key,
+  and saved next to the quick store as `quick-memo.bin`. The next unlock opens
+  it, so its rebuild needs a key operation only for sites added since; a file
+  from another vault or another device key is ignored. Only an unlocked
+  session can open it, and it holds no more than the quick store already
+  gives the holder of `e`. The first rebuild after a large import still costs
+  about two operations per site; the apps show a spinner while it runs.
 - `add_decoys(n)`: random 32-byte tags with random 296-byte blobs, the size of
   a one-bucket real slot.
 

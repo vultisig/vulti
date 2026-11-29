@@ -41,6 +41,8 @@ data class UiState(
     val hasMain: Boolean = false,
     /** Saves made while locked that have not joined their vault yet: the locked home's label. */
     val unsynced: Int = 0,
+    /** A quick-store rebuild has run for over a second: the list shows a spinner. */
+    val quickBuilding: Boolean = false,
     /** A vault of this phone's own (not only shared logins). */
     val hasOwnVault: Boolean = false,
     /** Known to hold no vault: the locked home shows only Scan and Add vault (nothing to unlock). */
@@ -49,6 +51,8 @@ data class UiState(
     val vaultName: String? = null,
     /** Ids of the logins marked "Show in decoy". (Nothing here says which vault is open: the screens are the same.) */
     val decoyIds: Set<String> = emptySet(),
+    /** Recent (APP-UI.md "Long lists"): entry id to when its detail was opened on this device, in this vault. */
+    val recent: Map<String, Long> = emptyMap(),
     /** The filter pill is on "decoy": the list shows only what is in the decoy. */
     val decoyOnly: Boolean = false,
     /** Ids of the logins other people get (APP-UI.md "Sharing"): the "shared" row label, the switch, the filter. */
@@ -132,6 +136,8 @@ interface Actions {
                    error: (String) -> Unit)
 
     fun openDetail(id: String)
+    /** A site row of the long list: the site page with its logins. */
+    fun openSitePage(host: String) {}
     fun openEdit(id: String?)
     fun openPending()
     fun openSettings()

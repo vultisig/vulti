@@ -1,0 +1,62 @@
+// Long lists (docs/APP-UI.md "Long lists"): letter sections, site rows,
+// Recent, and Recent kept in the vault's own slot on this device.
+import Foundation
+
+enum LongListTest {
+    static func login(_ id: String, _ host: String, _ user: String) -> Entry {
+        Entry(id: id, host: host, username: user, password: "x", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false)
+    }
+
+    static func run() async throws {
+        print("-- long lists")
+        check(EntryList.letter("éclair.fr") == "E" && EntryList.letter("Zoo") == "Z" && EntryList.letter("1password.com") == "#"
+              && EntryList.letter("  ") == "#" && EntryList.letter("ßtore") == "S" || EntryList.letter("ßtore") == "#",
+              "letters fold accents and case; anything else is #")
+        let a1 = login("a1", "apple.com", "zoe"), a2 = login("a2", "Apple.com", "amy"), b = login("b", "bank.com", "me")
+        let n = login("n", "9gag.com", "x"), e = login("e", "éclair.fr", "y")
+        let file = Entry(id: "f", host: "", username: "", password: "", notes: "", quick: false, createdAt: 1, updatedAt: 1, deleted: false,
+                         file: FileRef(label: "bank.com", name: "a.pdf", mime: "application/pdf", size: 1, blob: "", key: ""))
+        let byName = EntryList.visible([a1, a2, b, n, e, file], query: "", sort: .name)
+        let secs = EntryList.sections(byName)
+        check(secs.map(\.letter) == ["#", "A", "B", "E"], "sections: # first, then A to Z (\(secs.map(\.letter)))")
+        if case .site(let host, let logins)? = secs[1].rows.first {
+            check(secs[1].rows.count == 1 && host.lowercased() == "apple.com" && logins.map(\.id) == ["a2", "a1"],
+                  "two logins of one site are one row, by username")
+        } else { check(false, "two logins of one site are one row, by username") }
+        check(secs[2].rows.count == 2 && secs[2].rows.allSatisfy { if case .entry = $0 { true } else { false } },
+              "a file titled like a site is not grouped with it")
+        check(secs[3].rows.map(\.id) == ["e"], "é is under E")
+
+        var used: [String: UInt64] = [:]
+        for (i, id) in ["a1", "b", "n", "e", "f", "a2"].enumerated() { used = EntryList.noting(used, id, at: UInt64(10 + i)) }
+        check(EntryList.recent(byName, used: used).map(\.id) == ["a2", "f", "e", "n", "b"], "Recent: newest first, at most 5")
+        check(EntryList.recent(EntryList.visible([a1, a2, b, n, e, file], query: "", sort: .name, filter: .files), used: used).map(\.id) == ["f"],
+              "Recent keeps to the filter")
+        for i in 0..<30 { used = EntryList.noting(used, "x\(i)", at: UInt64(100 + i)) }
+        check(used.count == EntryList.recentKept && used["x29"] == 129 && used["a1"] == nil, "at most 20 kept, the newest")
+
+        // Kept in the vault's own slot, written at lock, read at unlock.
+        let m = Device("List Mac"), p = Device("List Phone")
+        let vault = "long list"
+        _ = try await setUp(vault, host: m, guests: [p], devices: 2)
+        let s = try m.load(vault)!
+        let before = m.slotFiles
+        _ = m.store.noteUsed("a1", in: s, at: 5)
+        _ = m.store.noteUsed("b", in: s, at: 6)
+        let fresh = { VaultStore(dir: m.dir, secrets: MemorySecrets()) }
+        let other = fresh()
+        check(other.recent(try other.find(name: vault, key: m.key.provider(AuthGrant(context: nil))).vault!) == [:],
+              "an open is not written at once")
+        m.store.saveRecent(s)
+        let again = fresh()
+        let s2 = try again.find(name: vault, key: m.key.provider(AuthGrant(context: nil))).vault!
+        check(again.recent(s2) == ["a1": 5, "b": 6], "written at lock, read back with the vault")
+        check(m.slotFiles == before, "no file of its own: the slot files are the same")
+        try again.save(s2)
+        let third = fresh()
+        check(third.recent(try third.find(name: vault, key: m.key.provider(AuthGrant(context: nil))).vault!) == ["a1": 5, "b": 6],
+              "a save keeps it")
+        let d = try m.find("not this vault").vault
+        check(d.map { m.store.recent($0) } == [:], "the decoy vault has none of it")
+    }
+}

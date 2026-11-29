@@ -15,6 +15,9 @@ final class UnlockedDevice: @unchecked Sendable {
         var linkEnd: Link.End?
         /// Completed quick-store rebuilds (tests).
         var rebuilds = 0
+        /// A quick-store rebuild is running (the first one after an import
+        /// asks the key for every new site, which takes a while).
+        var quickBuilding = false
     }
 
     let session: VaultSession
@@ -34,9 +37,10 @@ final class UnlockedDevice: @unchecked Sendable {
     private var rebuilding = false
     private var rebuildAgain = false
     private var quickDeclined = false
-    /// The quick key's answers this session: a rebuild after a save asks the
-    /// key only for new sites. Cleared at lock.
-    private let quickMemo = QuickKeyMemo()
+    /// The quick key's answers: the last session's (sealed to the vault,
+    /// QuickTier.loadMemo) and this one's, so a rebuild asks the key only
+    /// for new sites. Cleared at lock.
+    private var quickMemo = QuickKeyMemo()
     private var stale = false
     private var locked = false
     /// Contents have been reported at least once (the first reconcile).
@@ -72,6 +76,11 @@ final class UnlockedDevice: @unchecked Sendable {
         // Mac: packages for other accounts follow every change.
         await session.setSharing(sharing)
         device.firstContents = outcome == nil
+        // The last session's key answers: this unlock's rebuild asks the key only for new sites.
+        if let quick {
+            let memo = await quick.loadMemo(unlocked)
+            device.lock.withLock { device.quickMemo = memo }
+        }
         await session.setOnContents { [weak device] c, missing in device?.contentsChanged(c, missing) }
         if let outcome {
             store?.remember(name: outcome.peerName, addrs: outcome.peerAddrs, for: outcome.peerId, in: stored)
@@ -182,7 +191,7 @@ final class UnlockedDevice: @unchecked Sendable {
         }
         if sendBye { all.forEach { $0.close() } }
         grant.invalidate()
-        quickMemo.clear()
+        lock.withLock { quickMemo }.clear()
     }
 
     // MARK: internals
@@ -278,9 +287,12 @@ final class UnlockedDevice: @unchecked Sendable {
         guard start else { return }
         Task.detached { [weak self] in
             while let self {
-                let entries = self.lock.withLock { self._state.contents.entries }
+                let (entries, memo) = self.lock.withLock { (self._state.contents.entries, self.quickMemo) }
+                self.update { $0.quickBuilding = true }
+                defer { self.update { $0.quickBuilding = false } }
                 do {
-                    try await quick.rebuild(entries: entries, session: self.grant, memo: self.quickMemo)
+                    try await quick.rebuild(entries: entries, session: self.grant, memo: memo,
+                                            unlocked: self.session.unlocked)
                     // No longer the main vault: what was just written goes.
                     // Otherwise the system lists this vault's passkeys.
                     if self.quick == nil {

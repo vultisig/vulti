@@ -150,6 +150,17 @@ sealed class Screen {
     data class Detail(val id: String, val note: String? = null) : Screen()
 
     /**
+     * The long list's site page (docs/APP-UI.md "Long lists"): the logins of
+     * one site by username, each opening its own detail. Not a data class:
+     * the site must never be logged.
+     */
+    class Site(val host: String) : Screen() {
+        override fun equals(other: Any?) = other is Site && other.host.equals(host, ignoreCase = true)
+        override fun hashCode() = host.lowercase().hashCode()
+        override fun toString() = "Site"
+    }
+
+    /**
      * The login form. [id] null: "+" (a new login), prefilled from the
      * fields; otherwise Edit of that entry. Site, Username, Password with
      * Generate password ([GenStyle]), Notes, "Quick access" (default on), the
@@ -396,6 +407,8 @@ data class UiState(
     val genStyle: GenStyle = GenStyle(),
     /** Ids of the logins that also show in the decoy (the row's "decoy" pill, the detail's switch). */
     val decoyIds: Set<String> = emptySet(),
+    /** Recent (docs/APP-UI.md "Long lists"): entry id to when its detail was opened on this computer, in this vault. */
+    val recent: Map<String, Long> = emptyMap(),
     /** Blob ids on this computer: a file "On this device" can be opened and exported. */
     val held: Set<String> = emptySet(),
     /** What the Preview screen shows. */
@@ -492,6 +505,8 @@ interface DesktopActions {
     // ---- unlocked
 
     fun openDetail(id: String)
+    /** A site row of the long list: the site page with its logins. */
+    fun openSitePage(host: String)
     /** [id] null: the "+" Login form. */
     fun openEdit(id: String?)
     fun openPending()

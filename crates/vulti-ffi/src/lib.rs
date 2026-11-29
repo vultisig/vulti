@@ -3206,8 +3206,10 @@ impl DeviceKey for Adapter<'_> {
 /// `QuickStore.rebuild_with`: a site's key operation always gives the same
 /// result, so a rebuild after a save asks the key only for sites it has not
 /// seen (with a big vault a full rebuild is thousands of hardware
-/// operations). Holds secrets: keep one per unlocked session, for one
-/// device key, and `clear` it (or drop it) at lock.
+/// operations). Holds secrets (each site's slot secret): keep one per
+/// unlocked session, for one device key, and `clear` it at lock. Between
+/// sessions it is kept only sealed to the vault (`seal`, `open`), so the next
+/// unlock rebuilds without the key for every site it already knows.
 #[derive(uniffi::Object, Default)]
 pub struct QuickKeyMemo(Mutex<HashMap<Vec<u8>, [u8; 32]>>);
 
@@ -3229,7 +3231,60 @@ impl QuickKeyMemo {
             .for_each(|v| *v = std::hint::black_box([0; 32]));
         m.clear();
     }
+
+    /// The memo sealed to `unlocked`'s vault for this device's disk, for the
+    /// device key whose public key (X9.63) is `device_public`. Only an
+    /// unlocked session of the same vault opens it: it holds every site's
+    /// slot secret, which is no more than that session can read anyway.
+    pub fn seal(&self, unlocked: &UnlockedVault, device_public: Vec<u8>) -> Vec<u8> {
+        let m = self.lock();
+        let mut plain = Vec::with_capacity(4 + device_public.len() + m.len() * 97);
+        plain.extend_from_slice(&(device_public.len() as u32).to_be_bytes());
+        plain.extend_from_slice(&device_public);
+        for (point, z) in m.iter() {
+            if point.len() == 65 {
+                plain.extend_from_slice(point);
+                plain.extend_from_slice(z);
+            }
+        }
+        let sealed = unlocked.0.seal_local(MEMO_LABEL, &plain, &mut OsRng);
+        plain.iter_mut().for_each(|b| *b = std::hint::black_box(0));
+        sealed
+    }
+
+    /// What `seal` wrote, if `unlocked` is its vault and `device_public` its
+    /// device key. Anything else (another vault, a new device key, a damaged
+    /// file) gives an empty memo: the next rebuild then asks the key for
+    /// every site, as without a memo.
+    #[uniffi::constructor]
+    pub fn open(unlocked: &UnlockedVault, device_public: Vec<u8>, sealed: Vec<u8>) -> Arc<Self> {
+        let memo = Self::default();
+        let Ok(mut plain) = unlocked.0.open_local(MEMO_LABEL, &sealed) else {
+            return Arc::new(memo);
+        };
+        let read = |plain: &[u8]| -> Option<HashMap<Vec<u8>, [u8; 32]>> {
+            let n = u32::from_be_bytes(plain.get(..4)?.try_into().ok()?) as usize;
+            let rest = plain.get(4..)?;
+            if rest.get(..n)? != device_public.as_slice() || !(rest.len() - n).is_multiple_of(97) {
+                return None;
+            }
+            Some(
+                rest[n..]
+                    .chunks(97)
+                    .map(|c| (c[..65].to_vec(), c[65..].try_into().expect("32 bytes")))
+                    .collect(),
+            )
+        };
+        if let Some(m) = read(&plain) {
+            *memo.lock() = m;
+        }
+        plain.iter_mut().for_each(|b| *b = std::hint::black_box(0));
+        Arc::new(memo)
+    }
 }
+
+/// `seal_local` label of a sealed `QuickKeyMemo`.
+const MEMO_LABEL: &[u8] = b"quick-key-memo";
 
 impl QuickKeyMemo {
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Vec<u8>, [u8; 32]>> {
@@ -3243,11 +3298,21 @@ impl Drop for QuickKeyMemo {
     }
 }
 
-struct Memoized<'a>(&'a dyn DeviceKeyProvider, &'a QuickKeyMemo);
+/// The key through a memo; `used` collects the points asked for, so the
+/// memo can be trimmed to the sites the store still holds.
+struct Memoized<'a>(
+    &'a dyn DeviceKeyProvider,
+    &'a QuickKeyMemo,
+    Mutex<std::collections::HashSet<Vec<u8>>>,
+);
 
 impl DeviceKey for Memoized<'_> {
     fn ecdh(&self, peer: &PublicKey) -> vulti_core::Result<[u8; 32]> {
         let point = x963(peer);
+        self.2
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(point.clone());
         if let Some(z) = self.1.lock().get(&point) {
             return Ok(*z);
         }
@@ -3315,12 +3380,16 @@ impl QuickStore {
         decoys: u32,
     ) -> Result<Arc<Self>> {
         let entries: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
+        let memoized = Memoized(key.as_ref(), &memo, Mutex::default());
         let store = vulti_core::quick::QuickStore::rebuild(
-            &Memoized(key.as_ref(), &memo),
+            &memoized,
             &entries,
             decoys as usize,
             &mut OsRng,
         )?;
+        // Forget deleted sites: the memo holds only what the store does.
+        let used = memoized.2.into_inner().unwrap_or_else(|p| p.into_inner());
+        memo.lock().retain(|point, _| used.contains(point));
         Ok(Arc::new(Self(Mutex::new(store))))
     }
 

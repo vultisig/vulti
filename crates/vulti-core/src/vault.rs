@@ -420,6 +420,55 @@ impl UnlockedVault {
         seal::open_with_secret(&self.secret, sealed, aad)
     }
 
+    /// Seal `plaintext` for this device's own disk under `label`: only an
+    /// unlocked session of this vault opens it ([`Self::open_local`]).
+    /// XChaCha20-Poly1305 under a key derived from the author key; the
+    /// output is a random 24-byte nonce, then the ciphertext.
+    pub fn seal_local(
+        &self,
+        label: &[u8],
+        plaintext: &[u8],
+        rng: &mut impl CryptoRngCore,
+    ) -> Vec<u8> {
+        use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+        let mut key = self.derived_key(&[b"vulti/local/v1/".as_slice(), label].concat());
+        let cipher = chacha20poly1305::XChaCha20Poly1305::new((&key).into());
+        key.zeroize();
+        let mut nonce = [0u8; 24];
+        rng.fill_bytes(&mut nonce);
+        let body = cipher
+            .encrypt(
+                (&nonce).into(),
+                Payload {
+                    msg: plaintext,
+                    aad: label,
+                },
+            )
+            .expect("encryption of a slice cannot fail");
+        [nonce.as_slice(), &body].concat()
+    }
+
+    /// Open what [`Self::seal_local`] sealed under the same `label`.
+    pub fn open_local(&self, label: &[u8], sealed: &[u8]) -> Result<Vec<u8>> {
+        use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+        if sealed.len() < 24 {
+            return Err(Error::Malformed);
+        }
+        let (nonce, body) = sealed.split_at(24);
+        let mut key = self.derived_key(&[b"vulti/local/v1/".as_slice(), label].concat());
+        let cipher = chacha20poly1305::XChaCha20Poly1305::new((&key).into());
+        key.zeroize();
+        cipher
+            .decrypt(
+                nonce.into(),
+                Payload {
+                    msg: body,
+                    aad: label,
+                },
+            )
+            .map_err(|_| Error::Decrypt)
+    }
+
     /// A 32-byte key for `label` that only an unlocked session of this
     /// vault can compute (derived from the author key, never stored).
     pub(crate) fn derived_key(&self, label: &[u8]) -> [u8; 32] {

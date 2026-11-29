@@ -1,0 +1,164 @@
+// The long list's pure logic (docs/APP-UI.md "Long lists", the engine's
+// ListModel.kt, shared with Android) and Recent kept in the vault's sealed
+// slot state (Store.kt).
+package com.vulti.desktop.core
+
+import com.vulti.desktop.platform.dev.SoftwareDeviceKey
+import com.vulti.engine.INDEX_FROM
+import com.vulti.engine.ListRow
+import com.vulti.engine.RECENT_KEPT
+import com.vulti.engine.RECENT_SHOWN
+import com.vulti.engine.Recents
+import com.vulti.engine.Sort
+import com.vulti.engine.VaultState
+import com.vulti.engine.Vaults
+import com.vulti.engine.isLongList
+import com.vulti.engine.letterOf
+import com.vulti.engine.mergeRecent
+import com.vulti.engine.noting
+import com.vulti.engine.recentOf
+import com.vulti.engine.rowCount
+import com.vulti.engine.sections
+import com.vulti.engine.siteLogins
+import com.vulti.engine.visibleEntries
+import uniffi.vulti_ffi.Entry
+import uniffi.vulti_ffi.FileRef
+import uniffi.vulti_ffi.Item
+import uniffi.vulti_ffi.KeyShare
+import uniffi.vulti_ffi.SetupSession
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class LongListTest {
+    private fun login(id: String, host: String, user: String = "") = Entry(id, host, user, "fake-$id", "", true, 1u, 1u, false)
+    private fun file(id: String, label: String) =
+        Entry(id, "", "", "", "", false, 1u, 1u, false, FileRef(label, "$label.pdf", "application/pdf", 10u, "blob-$id", "key-$id"))
+    private fun item(id: String, title: String) = Entry(id, "", "", "", "", false, 1u, 1u, false, item = Item("note", title, emptyMap()))
+
+    private fun byName(vararg e: Entry) = visibleEntries(e.toList(), "", Sort.NAME)
+
+    @Test fun lettersFoldAccentsCaseAndWidth() {
+        assertEquals("E", letterOf("école.example"))
+        assertEquals("E", letterOf("Émile"))
+        assertEquals("A", letterOf("  apple"))
+        assertEquals("A", letterOf("Ａ")) // full width
+        assertEquals("Z", letterOf("zoo"))
+        assertEquals("#", letterOf("1password.example"))
+        assertEquals("#", letterOf("_x"))
+        assertEquals("#", letterOf(""))
+        assertEquals("#", letterOf("Ωmega"))
+    }
+
+    @Test fun sectionsHashFirstThenAToZ() {
+        val secs = sections(byName(login("1", "zeta.example"), login("2", "école.example"), login("3", "9gag.example"),
+            login("4", "alpha.example"), file("5", "Lease"), item("6", "#notes")))
+        assertEquals(listOf("#", "A", "E", "L", "Z"), secs.map { it.letter })
+        assertEquals(setOf("3", "6"), secs[0].rows.map { (it as ListRow.One).entry.id }.toSet())
+        assertEquals("2", (secs[2].rows.single() as ListRow.One).entry.id)
+        assertEquals(6, rowCount(secs))
+    }
+
+    @Test fun oneRowPerSiteForTwoOrMoreLogins() {
+        val list = byName(login("b", "mail.example", "zed"), login("a", "Mail.example", "amy"), login("c", "mail.example", "Bob"),
+            login("d", "shop.example", "one"),
+            file("f1", "mail.example"), file("f2", "mail.example"), item("i1", "Shop.example"))
+        val secs = sections(list)
+        val m = secs.single { it.letter == "M" }.rows
+        val site = m.filterIsInstance<ListRow.Site>().single()
+        assertEquals(listOf("a", "c", "b"), site.logins.map { it.id }, "by username, case-insensitive")
+        // Files with the same title stay rows of their own.
+        assertEquals(listOf("f1", "f2"), m.filterIsInstance<ListRow.One>().map { it.entry.id }.sorted())
+        // One login of a site is its own row; an item titled like it does not join it.
+        val s = secs.single { it.letter == "S" }.rows
+        assertEquals(2, s.size)
+        assertTrue(s.all { it is ListRow.One })
+        assertEquals(listOf("a", "c", "b"), siteLogins(list, "MAIL.example").map { it.id })
+        // Site row keys never clash with entry ids.
+        assertEquals(m.size, m.map { it.key }.toSet().size)
+    }
+
+    @Test fun recentNewestFirstAtMostFive() {
+        val shown = (1..8).map { login("e$it", "site$it.example") }
+        val used = (1..8).associate { "e$it" to it.toLong() * 10 } + ("gone" to 1000L)
+        assertEquals(listOf("e8", "e7", "e6", "e5", "e4"), recentOf(shown, used).map { it.id })
+        assertEquals(RECENT_SHOWN, recentOf(shown, used).size)
+        // Only what the current filter shows; a deleted entry drops out.
+        assertEquals(listOf("e2", "e1"), recentOf(shown.take(2), used).map { it.id })
+        assertTrue(recentOf(shown, emptyMap()).isEmpty())
+    }
+
+    @Test fun notingKeepsTheNewestTwenty() {
+        var used = emptyMap<String, Long>()
+        for (i in 1..25) used = noting(used, "e$i", i.toLong())
+        assertEquals(RECENT_KEPT, used.size)
+        assertFalse("e5" in used)
+        assertTrue("e6" in used && "e25" in used)
+        // Opening one again moves it to the top, without growing.
+        used = noting(used, "e6", 100)
+        assertEquals(RECENT_KEPT, used.size)
+        assertEquals(100L, used["e6"])
+        assertEquals(mapOf("a" to 5L, "b" to 2L), mergeRecent(mapOf("a" to 5L, "b" to 1L), mapOf("a" to 3L, "b" to 2L)))
+    }
+
+    @Test fun longListOnlyWithNameNoSearchWholeVault() {
+        assertTrue(isLongList(Sort.NAME, "", wholeVault = true))
+        assertTrue(isLongList(Sort.NAME, "  ", wholeVault = true))
+        assertFalse(isLongList(Sort.NEWEST, "", wholeVault = true))
+        assertFalse(isLongList(Sort.RECENT, "", wholeVault = true))
+        assertFalse(isLongList(Sort.NAME, "mail", wholeVault = true))
+        assertFalse(isLongList(Sort.NAME, "", wholeVault = false))
+        assertEquals(40, INDEX_FROM)
+    }
+
+    // ---------------------------------------------------------- stored
+
+    /** A real key share (a local three-device setup), for a slot state. */
+    private fun share(): KeyShare {
+        val ctx = ByteArray(32) { 7 }
+        val s = (1..3).map { SetupSession(it.toUByte(), ctx) }
+        val dealings = s.map { it.dealing() }
+        return s[0].finalize(dealings, (1..3).associate { j -> j.toUByte() to s[j - 1].shareFor(1u) })
+    }
+
+    @Test fun recentInTheSlotStateRoundTrip() {
+        val store = MemoryStore()
+        val key = SoftwareDeviceKey.ephemeral().also { it.authorize(60_000) }
+        val vaults = Vaults(store, key)
+        val share = share().toBytes()
+        val start = VaultState(share, mapOf(1 to byteArrayOf(1)), byteArrayOf(2), byteArrayOf(3))
+        // No "recent" written while there is none, and a state without one loads.
+        assertFalse(String(start.toBlob()).contains("recent"))
+        assertTrue(VaultState.fromBlob(start.toBlob()).recent.isEmpty())
+        val back = VaultState.fromBlob(start.withRecent(mapOf("a" to 5L, "b" to 7L)).toBlob())
+        assertEquals(mapOf("a" to 5L, "b" to 7L), back.recent)
+
+        val slot = vaults.slot("home")
+        slot.save(start)
+        assertTrue(slot.recent().isEmpty())
+        slot.noteUsed("a", 100)
+        slot.noteUsed("b", 200)
+        // Not written on open.
+        Recents.dropAll(store)
+        assertTrue(vaults.slot("home").also { it.close() }.state!!.recent.isEmpty())
+        slot.noteUsed("a", 100); slot.noteUsed("b", 200)
+        // A save from an older copy of the state writes Recent as it is now.
+        slot.save(start.with(names = mapOf(2 to "Phone")))
+        Recents.dropAll(store)
+        val reread = vaults.slot("home")
+        assertEquals(mapOf("a" to 100L, "b" to 200L), reread.state!!.recent)
+        assertEquals(mapOf(2 to "Phone"), reread.state!!.names)
+        reread.close()
+        // At lock: only Recent changes in the stored state.
+        slot.noteUsed("c", 300)
+        slot.saveRecent()
+        Recents.dropAll(store)
+        val locked = vaults.slot("home")
+        assertEquals(mapOf("a" to 100L, "b" to 200L, "c" to 300L), locked.state!!.recent)
+        assertEquals(mapOf(2 to "Phone"), locked.state!!.names)
+        assertTrue(locked.state!!.share.contentEquals(share))
+        locked.close()
+        slot.close()
+    }
+}

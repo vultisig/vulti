@@ -495,6 +495,11 @@ uint64_t uniffi_vulti_ffi_fn_constructor_quickkeymemo_new(RustCallStatus *_Nonnu
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_QUICKKEYMEMO_OPEN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_QUICKKEYMEMO_OPEN
+uint64_t uniffi_vulti_ffi_fn_constructor_quickkeymemo_open(uint64_t unlocked, RustBuffer device_public, RustBuffer sealed, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKKEYMEMO_CLEAR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKKEYMEMO_CLEAR
 void uniffi_vulti_ffi_fn_method_quickkeymemo_clear(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -503,6 +508,11 @@ void uniffi_vulti_ffi_fn_method_quickkeymemo_clear(uint64_t ptr, RustCallStatus 
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKKEYMEMO_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKKEYMEMO_COUNT
 uint64_t uniffi_vulti_ffi_fn_method_quickkeymemo_count(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKKEYMEMO_SEAL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKKEYMEMO_SEAL
+RustBuffer uniffi_vulti_ffi_fn_method_quickkeymemo_seal(uint64_t ptr, uint64_t unlocked, RustBuffer device_public, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_QUICKSTORE
@@ -2111,6 +2121,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_quickkeymemo_count(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKKEYMEMO_SEAL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKKEYMEMO_SEAL
+uint16_t uniffi_vulti_ffi_checksum_method_quickkeymemo_seal(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_ADD_DECOYS
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKSTORE_ADD_DECOYS
 uint16_t uniffi_vulti_ffi_checksum_method_quickstore_add_decoys(void
@@ -2486,6 +2502,12 @@ uint16_t uniffi_vulti_ffi_checksum_constructor_keyshare_from_bytes(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_QUICKKEYMEMO_NEW
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_QUICKKEYMEMO_NEW
 uint16_t uniffi_vulti_ffi_checksum_constructor_quickkeymemo_new(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_QUICKKEYMEMO_OPEN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_QUICKKEYMEMO_OPEN
+uint16_t uniffi_vulti_ffi_checksum_constructor_quickkeymemo_open(void
     
 );
 #endif
