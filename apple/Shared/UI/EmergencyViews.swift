@@ -2,6 +2,7 @@
 // "Opening with the emergency key"), laid out like Rename vault and Unlock.
 import CoreImage
 import CoreImage.CIFilterBuiltins
+import ImageIO
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -115,6 +116,20 @@ struct PicturePNG: Transferable {
     }
 }
 
+/// Save to Files: the system "save as" dialog with the key's PNG, so it can
+/// go to a folder of the user's choosing (iCloud Drive, a USB stick).
+struct SaveKeyFileButton: View {
+    let png: Data
+    let name: String
+    @State private var saving = false
+
+    var body: some View {
+        Button { saving = true } label: { Label("Save to Files", systemImage: "folder") }
+            .buttonStyle(SecondaryStyle())
+            .fileExporter(isPresented: $saving, document: ExportedFile(data: png), contentType: .png, defaultFilename: name) { _ in }
+    }
+}
+
 /// The key just made, as a picture: Another, Save image, Done.
 struct EmergencyPictureScreen: View {
     @ObservedObject var model: AppModel
@@ -142,6 +157,7 @@ struct EmergencyPictureScreen: View {
                         }
                         .buttonStyle(SecondaryStyle())
                     }
+                    SaveKeyFileButton(png: picture.png, name: "Picture.png")
                 }
                 Primary("Done") { model.done() }
             }
@@ -199,10 +215,15 @@ struct EmergencyKeyScreen: View {
                 Hint("Exporting again or adding a device replaces this key.")
                 if let image = EmergencyImage.render(qr) {
                     let picture = Image(decorative: image, scale: 1)
-                    ShareLink(item: picture, preview: SharePreview("Vulti emergency key", image: picture)) {
-                        Label("Save image", systemImage: "square.and.arrow.down")
+                    HStack(spacing: 12) {
+                        ShareLink(item: picture, preview: SharePreview("Vulti emergency key", image: picture)) {
+                            Label("Save image", systemImage: "square.and.arrow.down")
+                        }
+                        .buttonStyle(SecondaryStyle())
+                        if let png = EmergencyImage.png(image) {
+                            SaveKeyFileButton(png: png, name: "Emergency key.png")
+                        }
                     }
-                    .buttonStyle(SecondaryStyle())
                 }
                 Primary("Done", action: done)
             }
@@ -225,6 +246,14 @@ enum EmergencyImage {
         let white = CIImage(color: .white).cropped(to: canvas)
         let placed = scaled.transformed(by: CGAffineTransform(translationX: margin, y: margin)).composited(over: white)
         return CIContext().createCGImage(placed, from: canvas)
+    }
+
+    /// The picture as PNG bytes, with no metadata.
+    static func png(_ image: CGImage) -> Data? {
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, nil)
+        return CGImageDestinationFinalize(dest) ? out as Data : nil
     }
 }
 

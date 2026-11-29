@@ -2701,7 +2701,10 @@ private fun EmergencyKeyScreen(qr: String, a: Actions) = CenteredPage {
     Hint("Exporting again or adding a device replaces this key.")
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Primary("Done", { a.home() })
-        Secondary("Save image", { a.saveKeyImage() })
+        Row {
+            Secondary("Save image", { a.saveKeyImage() })
+            Secondary("Save to Files", { a.saveKeyFile() })
+        }
     }
 }
 
@@ -2721,6 +2724,7 @@ private fun KeyPictureScreen(image: android.graphics.Bitmap, a: Actions) = Cente
             Secondary("Another", { a.anotherPicture() })
             Secondary("Save image", { a.saveKeyImage() })
         }
+        Secondary("Save to Files", { a.saveKeyFile() })
     }
 }
 

@@ -525,14 +525,17 @@ never show them, and they are never in the quick store.
   somewhere safe. The key, its passphrase and any one of your devices open
   the vault.", the hint "Exporting again or adding a device replaces this
   key.", **Save image** (Apple: the share sheet, with Save Image and Print;
-  Android: the share sheet) and **Done**. For a picture, the **emergency
+  Android: the share sheet), **Save to Files** (the system "save as"
+  dialog with a PNG, Emergency key.png on Apple and emergency-key.png on
+  Android, to a folder the user picks) and **Done**. For a picture, the **emergency
   key picture screen** instead: "Emergency key", the line "This picture is
   the key. With any one of your devices it opens the vault, with no
   passphrase.", the picture, the same warning as on the form, the hint
   "Exporting again or adding a device replaces this key.", **Another**
   (the same key drawn again in another style and colours), **Save image**
   (the share sheet with a PNG named Picture.png: Save Image, Save to
-  Files) and **Done**. The device locks as the export
+  Files), **Save to Files** (the "save as" dialog with the same PNG) and
+  **Done**. The device locks as the export
   starts (its key share is about to change; Apple before biometrics,
   Android right after them); Done returns to the locked home. Each
   other device, after its scan and approval: "Making an emergency key" with

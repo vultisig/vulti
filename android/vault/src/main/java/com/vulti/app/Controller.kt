@@ -638,20 +638,48 @@ class Controller private constructor(context: Context) {
         if (s !is Screen.EmergencyKeyCode && s !is Screen.KeyPicture) return
         val u = ui ?: return
         io.execute {
-            val png = try {
-                val bmp = if (s is Screen.KeyPicture) s.image else com.vulti.app.qrBitmap((s as Screen.EmergencyKeyCode).qr, 1024)
-                com.vulti.app.PictureCodec.png(bmp)
-            } catch (e: Exception) { null }
+            val png = try { keyImagePng(s) } catch (e: Exception) { null }
             onMain {
                 if (png == null || screen !== s) return@onMain
                 inSystemDialog = true
-                if (!u.shareImage(png, if (s is Screen.KeyPicture) "picture.png" else "emergency-key.png")) inSystemDialog = false
+                if (!u.shareImage(png, keyImageName(s))) inSystemDialog = false
             }
         }
     }
 
-    /** What Save image left in the cache. */
+    /** The key's PNG while the "save as" dialog is up for Save to Files. */
+    private var keyPng: ByteArray? = null
+
+    /**
+     * Save to Files on the emergency key screen: the system "save as"
+     * dialog, then the PNG written into the chosen file. The device is
+     * locked here, so this does not go through the vault's export.
+     */
+    fun saveKeyFile() {
+        val s = screen
+        if (s !is Screen.EmergencyKeyCode && s !is Screen.KeyPicture) return
+        val u = ui ?: return
+        io.execute {
+            val png = try { keyImagePng(s) } catch (e: Exception) { null }
+            onMain {
+                if (png == null || screen !== s) return@onMain
+                keyPng = png
+                inSystemDialog = true
+                if (!u.exportFile(keyImageName(s), "image/png")) { inSystemDialog = false; keyPng = null }
+            }
+        }
+    }
+
+    private fun keyImagePng(s: Screen): ByteArray {
+        val bmp = if (s is Screen.KeyPicture) s.image else com.vulti.app.qrBitmap((s as Screen.EmergencyKeyCode).qr, 1024)
+        return com.vulti.app.PictureCodec.png(bmp)
+    }
+
+    private fun keyImageName(s: Screen) = if (s is Screen.KeyPicture) "picture.png" else "emergency-key.png"
+
+    /** What Save image left in the cache, and a key PNG waiting for Save to Files. */
     private fun dropKeyImage() {
+        keyPng = null
         try { java.io.File(app.cacheDir, "share").deleteRecursively() } catch (e: Exception) {}
     }
 
@@ -1449,6 +1477,17 @@ class Controller private constructor(context: Context) {
     /** Where to write the decrypted copy (null: cancelled). This is the only way a file leaves the app. */
     fun exported(uri: Uri?) {
         inSystemDialog = false
+        keyPng?.let { png ->
+            keyPng = null
+            if (uri != null) io.execute {
+                try { app.contentResolver.openOutputStream(uri, "wt")?.use { it.write(png) } ?: throw IllegalStateException("no stream") }
+                catch (e: Exception) {
+                    Log.w(TAG, "key image: ${e::class.java.simpleName}")
+                    try { android.provider.DocumentsContract.deleteDocument(app.contentResolver, uri) } catch (_: Exception) {}
+                }
+            }
+            return
+        }
         pendingExport?.let { kind -> pendingExport = null; if (uri != null) writeExport(kind, uri); return }
         val id = exportId ?: return
         exportId = null

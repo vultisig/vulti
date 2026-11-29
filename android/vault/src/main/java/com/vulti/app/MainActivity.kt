@@ -396,6 +396,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun openWithKey(text: String, passphrase: String, vaultName: String, error: (String) -> Unit) =
             c.openWithKey(text, passphrase, vaultName, error)
         override fun saveKeyImage() = c.saveKeyImage()
+        override fun saveKeyFile() = c.saveKeyFile()
         override fun exportPicture() = c.exportPicture()
         override fun anotherPicture() = c.anotherPicture()
         override fun choosePicture() = c.choosePicture()
