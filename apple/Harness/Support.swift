@@ -136,16 +136,6 @@ func setUp(_ typed: String, host: Device = mac, guests: [Device] = [phone, andro
     }
     for (d, v) in zip([host] + guests, [r.stored] + out.map(\.stored)) where !d.store.hasMain { try d.store.setMain(v.vault) }
     check(guests.allSatisfy { told.get($0.name) == devices }, "each guest was told \(devices) devices")
-    // Two devices: the other device waits for the emergency key the host makes next.
-    if devices == 2, let hc = r.keyChannel, let gc = out.first?.keyChannel, let share = r.emergency {
-        let sent = try EmergencyKeys.seal(share, decoyEpoch: 0, passphrase: "a handed over key", name: r.stored.name)
-        async let got = SetupKeyHandoff.receive(gc)
-        SetupKeyHandoff.send(hc, .qr(sent))
-        if case .qr(let q) = await got { check(q == sent, "the other device gets the key the host made") }
-        else { check(false, "the other device gets the key the host made") }
-    } else {
-        check(devices != 2, "a two-device setup keeps a channel for the key")
-    }
     return (r, out)
 }
 

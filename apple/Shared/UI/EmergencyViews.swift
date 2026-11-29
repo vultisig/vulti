@@ -68,6 +68,7 @@ struct ExportEmergencyView: View {
             .frame(maxWidth: 400)
             VStack(spacing: 8) {
                 Primary(setup ? "Make key" : "Export", action: submit).disabled(!valid)
+                if setup { Quiet("Saved on my other device") { model.keySavedElsewhere() } }
                 Quiet(setup ? "Not now" : "Cancel", action: cancel)
             }
         }

@@ -484,7 +484,6 @@ class Controller private constructor(context: Context) {
                 else -> "Scan with your third device"
             }))
         override fun onSetupCreating() = show(Screen.Busy("Creating vault"))
-        override fun onSetupKeyWaiting() = show(Screen.Busy("Making the emergency key", "Finish on your other device"))
         override fun onMakingKey(hostName: String) {
             // Like Add device, the other devices wait for the third scan: it keeps running in the background.
             runningSetup = true
@@ -674,8 +673,6 @@ class Controller private constructor(context: Context) {
     @Volatile private var addingToTwo = false
     /** Setup with two devices, host: the key's share, in memory until the key screens end or the vault locks. */
     private var setupKey: KeyShare? = null
-    /** Two-device setup: the other device, waiting for the key made here. */
-    private var setupHandoff: com.vulti.engine.SetupKeyHandoff? = null
     /** The check that ends the key screens of a two-device vault; null otherwise. */
     private var keyCheck: com.vulti.engine.KeyCheck? = null
     /** The key screen to go back to (Show key again). */
@@ -704,7 +701,6 @@ class Controller private constructor(context: Context) {
     private fun endKeyFlow() {
         keyCheck?.close(); keyCheck = null
         setupKey?.destroy(); setupKey = null
-        setupHandoff?.none(); setupHandoff = null
         keyScreen = null
     }
 
@@ -732,7 +728,8 @@ class Controller private constructor(context: Context) {
     /** Save your emergency key, Make key: the picture, or a QR under [passphrase]. */
     fun makeKey(picture: Boolean, passphrase: String, repeat: String, error: (String) -> Unit) {
         val key = setupKey ?: return
-        val name = vault?.slot?.name ?: return
+        // The guest of a two-device setup is locked: the name comes with its check.
+        val name = vault?.slot?.name ?: keyCheck?.vaultName ?: return
         if (!picture) {
             if (!passphraseReady(passphrase, repeat)) return
             val same = asVaultName(passphrase) == name
@@ -747,11 +744,26 @@ class Controller private constructor(context: Context) {
                 when {
                     screen !is Screen.Busy || setupKey !== key -> {}
                     // The other device of the setup shows the same key.
-                    made is uniffi.vulti_ffi.EmergencyPicture -> { setupHandoff?.picture(made); setupHandoff = null; drawPicture(made) }
-                    made is String -> { setupHandoff?.qr(made); setupHandoff = null; show(Screen.EmergencyKeyCode(made)) }
+                    made is uniffi.vulti_ffi.EmergencyPicture -> { drawPicture(made) }
+                    made is String -> { show(Screen.EmergencyKeyCode(made)) }
                     else -> show(Screen.Result(false, "Could not make the key"))
                 }
             }
+        }
+    }
+
+    /**
+     * Save your emergency key, "Saved on my other device": this device clears
+     * its "key not checked" flag, as a passed check does, and goes back to
+     * the resting screen (locked on the guest, the vault on the host).
+     */
+    fun savedOnOtherDevice() {
+        val check = keyCheck ?: return
+        if (screen != Screen.SaveKey || setupKey == null) return
+        show(Screen.Busy())
+        io.execute {
+            try { check.savedElsewhere() } catch (e: Exception) { Log.w(TAG, "saved elsewhere: ${e::class.java.simpleName}") }
+            onMain { if (keyCheck === check && screen is Screen.Busy) home() }
         }
     }
 
@@ -1041,17 +1053,29 @@ class Controller private constructor(context: Context) {
             onMain {
                 when (outcome) {
                     null -> {}
-                    is Outcome.SetupDone -> home()
+                    is Outcome.SetupDone -> {
+                        stack.clear()
+                        if (outcome.emergency != null && outcome.check != null && foreground) {
+                            // Two devices: this device shows the emergency key too; the vault stays locked here.
+                            setupKey = outcome.emergency
+                            keyCheck = outcome.check
+                            show(Screen.SaveKey)
+                        } else {
+                            outcome.emergency?.destroy()
+                            outcome.check?.close()
+                            // An older host keeps the key to itself.
+                            show(Screen.Result(true, "Vault created",
+                                if (outcome.twoDevices && outcome.emergency == null) "Finish on your other device: save the emergency key" else null))
+                        }
+                    }
                     is Outcome.SetupHosted -> {
                         // This device made the vault: unlocked here, with no link.
                         adopt(outcome.vault, null)
                         if (outcome.emergency != null && foreground) {
                             setupKey = outcome.emergency
                             keyCheck = outcome.check
-                            setupHandoff = outcome.handoff
                             show(Screen.SaveKey)
                         } else {
-                            outcome.handoff?.none()
                             outcome.emergency?.destroy()
                             outcome.check?.close()
                             if (!foreground) lock()

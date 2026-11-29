@@ -441,6 +441,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun addVault(name: String, devices: Int, error: (String) -> Unit) = c.addVault(name, devices, error)
         override fun makeKey(picture: Boolean, passphrase: String, repeat: String, error: (String) -> Unit) =
             c.makeKey(picture, passphrase, repeat, error)
+        override fun savedOnOtherDevice() = c.savedOnOtherDevice()
         override fun checkKey() = c.checkKey()
         override fun showKeyAgain() = c.showKeyAgain()
         override fun checkScan() = c.checkScan()

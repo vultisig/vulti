@@ -235,12 +235,12 @@ extension AppModel {
     /// picture or a QR under the passphrase, then the key screen, which ends
     /// with Check key. Nothing is saved; the share stays in memory.
     func makeSetupKey(_ form: EmergencyForm) {
-        guard let key = setupKey, let stored, device != nil, screen == .emergencyForm(setup: true) else { return }
+        // Open after setup on the host; still locked on the guest.
+        guard let key = setupKey, let stored = checkStored ?? stored, screen == .emergencyForm(setup: true) else { return }
         let check = EmergencyCheck(share: stored.share, decoyEpoch: 0)
         switch form {
         case .qr(let passphrase):
             guard let text = try? EmergencyKeys.seal(key, decoyEpoch: 0, passphrase: passphrase, name: stored.name) else { return }
-            handOver(.qr(text))
             keyCheck = check
             shownKeyQR = text
             screen = .emergencyKey(qr: text)
@@ -248,7 +248,6 @@ extension AppModel {
             Task {
                 guard let p = try? EmergencyKeys.picture(key, decoyEpoch: 0), let picture = await KeyPicture.draw(p),
                       self.setupKey != nil, self.screen == .emergencyForm(setup: true) else { return }
-                self.handOver(.picture(p))
                 self.keyCheck = check
                 self.keyPicture = picture
                 self.screen = .emergencyPicture
@@ -345,6 +344,21 @@ extension AppModel {
         screen = .finished(title: "Emergency key checked", hint: "Your vault is ready")
     }
 
+    /// Saved on my other device, on Save your emergency key in setup: this
+    /// device drops its "key not saved" line, as a passed check does.
+    func keySavedElsewhere() {
+        guard setupKey != nil else { return }
+        if let s = checkStored {
+            let reload = device == nil
+            let target = reload ? s : (self.stored ?? s)
+            do { try store.setKeyUnchecked(target, false, reload: reload) } catch { Log.net("emergency: flag: \(error)") }
+        }
+        keyUnsaved = false
+        endKeyCheck()
+        keyPicture = nil
+        screen = resting
+    }
+
     /// Not now, on the key screens of a two-device vault: the vault is kept,
     /// and the list says the key is not saved until a check passes.
     func keyNotNow() {
@@ -353,17 +367,8 @@ extension AppModel {
         screen = resting
     }
 
-    /// Two-device setup: the key made here goes to the other device, which
-    /// shows it too; nil (Not now, or the key screens left) lets it finish.
-    func handOver(_ key: EmergencyExport?) {
-        guard let ch = setupKeyChannel else { return }
-        setupKeyChannel = nil
-        SetupKeyHandoff.send(ch, key)
-    }
-
     /// The key screens end: the setup's key share and the check go.
     func endKeyCheck() {
-        handOver(nil)
         setupKey = nil
         keyCheck = nil
         checkStored = nil

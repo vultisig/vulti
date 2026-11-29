@@ -192,7 +192,9 @@ SSH keys) are never shared.
   devices, this picture opens the vault. Keep it off your devices.") or
   **QR code** (**Passphrase**, **Repeat passphrase**, the warning "You'll
   need this passphrase to use the key. It can't be recovered."), **Make
-  key**, **Not now**. Then **Your emergency key**: the key, its warning
+  key**, **Saved on my other device** (this device drops its "not saved"
+  line) and **Not now**. The other device shows the same screens at the
+  same time, so the key can be saved on either device or both. Then **Your emergency key**: the key, its warning
   (a QR: "With its passphrase and one of your devices, this opens the
   vault. Keep it off your devices."), **Save image** and **Save to Files**
   side by side (Windows and Linux: Save to Files, and Another for a
@@ -203,7 +205,8 @@ SSH keys) are never shared.
   you saved, or choose its image" with **Scan** first; under them **Show
   key** and **Not now** side by side. A QR then asks "Enter its
   passphrase". Then a tick "Emergency key checked / Your vault is ready"
-  and **Done** to the unlocked, empty vault list. Leaving before the check
+  and **Done** to the unlocked, empty vault list (the other device: its
+  locked home). Leaving before the check
   (Not now, or locking): the vault is kept, and after each unlock until
   the key is exported and checked, the list's top line says "Your
   emergency key is not saved. With two devices it is the only way back if
@@ -213,10 +216,11 @@ SSH keys) are never shared.
 - **Every other device** (guest): Scan the host's QR (the name is in it),
   biometrics / device passcode ("Add vault <name>?"), "Finding other
   device", then (first phone) a tick with "Paired / Now scan with your
-  third device", then "Creating vault", then the locked home. Two devices:
-  after "Creating vault" it shows "Making the emergency key / Finish on
-  your other device", then the same key the host made, with **Done** (the
-  host runs the check); after Not now on the host, the locked home.
+  third device", then "Creating vault", then "Vault created" with **Done**
+  (to the locked home). In a two-device setup it goes on instead to **Make
+  an emergency key**, as the host does (above), with the vault still
+  locked. From a host that sends no key, "Vault created" says "Finish on
+  your other device: save the emergency key".
 - Not on Wi-Fi: the hint line says "No Wi-Fi. Join the other device's network",
   unless Tailscale is up on the device.
 

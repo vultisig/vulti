@@ -193,8 +193,6 @@ final class AppModel: ObservableObject {
     /// Two-device setup: the emergency key's share, in memory until the key
     /// screens end or the vault locks. Never saved.
     var setupKey: KeyShare?
-    /// Two-device setup: the other device, waiting for the key made here.
-    var setupKeyChannel: SecureChannel?
     /// The key screens end with the check (two-device vaults): what the key
     /// read back must match. Nil: they end with Done.
     @Published var keyCheck: EmergencyCheck?
@@ -455,12 +453,9 @@ final class AppModel: ObservableObject {
                 // Two devices: on to Save your emergency key, while unlocked.
                 if let key = r.emergency, id == self.flow, self.device != nil {
                     self.setupKey = key
-                    self.setupKeyChannel = r.keyChannel
                     self.checkStored = r.stored
                     self.screen = .emergencyForm(setup: true)
                 }
-                // Not on to the key screens: the other device stops waiting.
-                else if let ch = r.keyChannel { SetupKeyHandoff.send(ch, nil) }
             } catch {
                 grant?.invalidate()
                 self.fail(error, id)
@@ -547,17 +542,17 @@ final class AppModel: ObservableObject {
                                          identity: identity, locator: BonjourHosts(), hooks: hooks)
         try await Task.detached { try store.saveSetup(r.stored, decoy: r.decoy) }.value
         adoptFirstVault(r.stored)
-        // Two devices: the host makes the emergency key next; it is shown
-        // here too, with Done.
-        if let ch = r.keyChannel {
-            show(.working(title: "Making the emergency key", hint: "Finish on your other device", done: false), id)
-            if let key = await SetupKeyHandoff.receive(ch), id == flow {
-                keyCheck = nil
-                if try await showKey(key, id) { return }
-            }
-        }
         if id == flow { task = nil }
-        show(.locked, id)
+        // Two devices: Save your emergency key here too (the host shows it
+        // as well), with the vault still locked.
+        if let key = r.emergency, id == flow {
+            setupKey = key
+            checkStored = r.stored
+            screen = .emergencyForm(setup: true)
+            return
+        }
+        show(.finished(title: "Vault created",
+                       hint: r.stored.share.hasEmergencyKey() ? "Finish on your other device: save the emergency key" : ""), id)
     }
 
     /// The new device in Add device: the host's second QR.

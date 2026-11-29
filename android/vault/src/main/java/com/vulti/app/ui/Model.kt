@@ -223,6 +223,8 @@ interface Actions {
     fun addVault(name: String, devices: Int, error: (String) -> Unit) {}
     /** Save your emergency key, Make key: a picture, or a QR under the passphrase. */
     fun makeKey(picture: Boolean, passphrase: String, repeat: String, error: (String) -> Unit) {}
+    /** Save your emergency key, Saved on my other device: clears this device's "key not checked" flag. */
+    fun savedOnOtherDevice() {}
     /** Check key, on the key screen of a two-device vault. */
     fun checkKey() {}
     /** Show key again, on the check screen. */
