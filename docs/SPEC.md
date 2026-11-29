@@ -1789,7 +1789,9 @@ and not optional. Two devices is the default; three is offered beside it.
   members 1, 2 and 4: the two devices and the emergency key. The host
   (id 1, any kind of device) runs the key's setup session (id 4) as well, in
   memory, so it holds two shares until it has shown the key; as an export
-  host already does (6.18). Nothing else in the vault differs: `P`, `E`,
+  host already does (6.18). It sends the key's share to the guest in its
+  last setup message, over the setup's secure channel, so the guest also
+  holds two shares in memory while it shows the key; neither saves it. Nothing else in the vault differs: `P`, `E`,
   the decoy vault, the roster (two devices).
 - **What opens it.** Both devices, as any vault; or either device and the
   key. A full unlock always needs both devices. Get (the quick tier) is
@@ -1797,10 +1799,12 @@ and not optional. Two devices is the default; three is offered beside it.
 - **The key must be kept.** Setup ends with the key in the form the user
   picks (picture first, or QR code under a passphrase, 6.18), then a check
   that the saved key reads back and opens the vault with the host's share
-  (`EmergencyKey.shareFor`). Until a check passes, the host keeps a flag in
-  the vault's own state, with the epoch it was set at; after each unlock of
-  that vault while its share is still at that epoch, the host says the key
-  is not saved yet. Any later export or reshare moves the epoch on and
+  (`EmergencyKey.shareFor`). Both devices show the key, so the user can
+  save it on either or both. Until a check passes on a device, or the user
+  says it was saved on the other device, that device keeps a flag in the
+  vault's own state, with the epoch it was set at; after each unlock of
+  that vault while its share is still at that epoch, it says the key is not
+  saved yet. Any later export or reshare moves the epoch on and
   clears it. The decoy vault keeps no flag.
 - **Export** (6.18) deals from every device of the vault to those devices
   and 4 (`export_members`): with two devices, from both, to their ids and

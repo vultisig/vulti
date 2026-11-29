@@ -1031,7 +1031,11 @@ private fun ExportKeyScreen(minPassphrase: Int, a: Actions, setup: Boolean = fal
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Primary(if (setup) "Make key" else "Export", go, enabled = ready)
-        if (setup) Secondary("Not now", { a.home() }) else CancelButton { a.back() }
+        if (setup) {
+            // Two devices: both show the key; saving it on one of them is enough.
+            Secondary("Saved on my other device", { a.savedOnOtherDevice() })
+            Secondary("Not now", { a.home() })
+        } else CancelButton { a.back() }
     }
 }
 

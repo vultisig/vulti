@@ -169,7 +169,11 @@ enum SetupHost {
                                      log: log, names: NameBook(join.heard(except: 1)), decoySlot: decoySlot,
                                      keyCheck: KeyCheckFlag(two ? share.epoch() : nil))
             relays.forEach { $0.cancel() }
-            for (_, ch) in guests { try ch.send(["t": "done"]) }
+            // Two devices: the key goes to the guest too, which shows it as
+            // well (in memory only there, as here).
+            var doneMsg: JSON = ["t": "done"]
+            if let emergency { doneMsg["key"] = Wire.b64(try emergency.toBytes()) }
+            for (_, ch) in guests { try ch.send(doneMsg) }
             try store.saveSetup(stored, decoy: decoy)
             guests.forEach { $0.1.closeSoon() }
             hooks.progress(join.completed())
@@ -250,6 +254,10 @@ enum SetupGuest {
         let stored: StoredVault
         /// The vault's decoy vault, to store in the decoy slot.
         let decoy: Vault?
+        /// Two devices: the emergency key's share (id 4) the host sent, in
+        /// memory only, for the key screens. Never saved. Nil from a host
+        /// that sends none.
+        let emergency: KeyShare?
     }
 
     static func run(qr: String, name: String, slot: VaultSlot, decoySlot: VaultSlot? = nil, deviceName: String? = nil,
@@ -359,15 +367,24 @@ enum SetupGuest {
             let vaultMsg = try await ch.next("vault")
             let vault = try Vault.fromBytes(bytes: try vaultMsg.bytes("vault"))
             let decoy = vaultMsg["decoy"] == nil ? nil : try Vault.fromBytes(bytes: try vaultMsg.bytes("decoy"))
+            // Step 12: the host's done; with two devices, the key in it.
+            let done = try await ch.next("done")
+            var emergency: KeyShare?
+            if done["key"] != nil {
+                guard two else { throw ProtocolError.malformed("key") }
+                let key = try KeyShare.fromBytes(bytes: try done.bytes("key"))
+                guard key.deviceId() == emergencyDeviceId(), key.vaultPublicKey() == share.vaultPublicKey() else {
+                    throw ProtocolError.mismatch("emergency key")
+                }
+                emergency = key
+            }
             let stored = StoredVault(name: try normalizeVaultName(name: name), slot: slot, deviceId: me, roster: roster,
                                      vault: vault, share: share, log: VaultLog(),
-                                     names: NameBook(join.heard(except: me)), decoySlot: decoySlot)
-
-            // Step 12: the host's done.
-            _ = try await ch.next("done")
+                                     names: NameBook(join.heard(except: me)), decoySlot: decoySlot,
+                                     keyCheck: KeyCheckFlag(emergency != nil ? share.epoch() : nil))
             ch.close()
             hooks.progress(join.completed())
-            return Result(stored: stored, decoy: decoy)
+            return Result(stored: stored, decoy: decoy, emergency: emergency)
         } catch {
             ch.fail(error.reason)
             throw error

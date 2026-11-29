@@ -31,7 +31,9 @@ enum TwoDeviceTest {
         check(try members(m) == [1, 2, 4] && members(p) == [1, 2, 4] && r.stored.share.hasEmergencyKey(),
               "the shares are for 1, 2 and the key (4)")
         check(try m.load(vault)!.isTwoDevice && p.load(vault)!.isTwoDevice, "both see a two-device vault")
-        check(try flagged(m) && !flagged(p), "the host saved \"key not checked\"; the guest keeps no flag")
+        check(gs[0].emergency?.deviceId() == emergencyDeviceId() && gs[0].emergency?.vaultPublicKey() == r.stored.vaultPublicKey,
+              "the guest got the same emergency key from the host, to show it too")
+        check(try flagged(m) && flagged(p), "both saved \"key not checked\"")
         check(try m.find("not the name").vault?.keyNotChecked == false, "and the decoy vault keeps no flag")
 
         // A login from the host straight after setup; the flag survives the vault's own saves.

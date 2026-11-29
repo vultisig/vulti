@@ -92,6 +92,9 @@ class KeyCheck internal constructor(
     /** What to close with the check (an export's slots); null: they belong to the unlocked vault. */
     private val owned: Located?,
 ) {
+    /** The vault's name (as `normalizeVaultName` returns it), for the key's passphrase rule. In memory only. */
+    val vaultName: String get() = slot.name
+
     /** [NotThisVaultKeyException] when [key] does not open this vault. The caller destroys [key]. */
     fun check(key: EmergencyKey) {
         val expected = decoyEpoch
@@ -109,13 +112,25 @@ class KeyCheck internal constructor(
         if (state.keyUnchecked != null) slot.save(state.with(keyUnchecked = null))
     }
 
+    /**
+     * "Saved on my other device" (setup with two devices): the key was saved
+     * and checked on the other device, so this one clears its flag as a pass does.
+     */
+    fun savedElsewhere() {
+        if (decoyEpoch != null) return
+        val state = slot.state ?: return
+        if (state.keyUnchecked != null) slot.save(state.with(keyUnchecked = null))
+    }
+
     fun close() { owned?.close() }
 
     companion object {
         /**
-         * Setup with two devices, host: [slot] is the new vault's (held by its
-         * unlocked session). Always the real vault: a setup has no decoy.
+         * Setup with two devices: [slot] is the new vault's, held by its
+         * unlocked session on the host ([owned] null), or by the check itself
+         * on the guest, whose vault stays locked ([owned] its slots, closed
+         * with the check). Always the real vault: a setup has no decoy.
          */
-        fun forSetup(slot: Slot): KeyCheck = KeyCheck(slot, null, null)
+        fun forSetup(slot: Slot, owned: Located? = null): KeyCheck = KeyCheck(slot, null, owned)
     }
 }

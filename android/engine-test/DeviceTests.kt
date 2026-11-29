@@ -767,8 +767,18 @@ fun twoDeviceTest(net: LocalNet) {
     val (oA, outsB) = phoneSetup(a, listOf(b), "two")
     val hosted = oA as? Outcome.SetupHosted ?: error("two-device setup failed: $oA / $outsB")
     val em = hosted.emergency
-    check(em != null && em.deviceId().toInt() == EMERGENCY_ID && hosted.check != null && outsB == listOf(Outcome.SetupDone(2)),
+    val doneB = outsB.singleOrNull() as? Outcome.SetupDone
+    check(em != null && em.deviceId().toInt() == EMERGENCY_ID && hosted.check != null && doneB != null && doneB.deviceId == 2 && doneB.twoDevices,
         "two devices: the host holds the key's share in memory, the guest is id 2 ($oA / $outsB)")
+    // The guest has the key too (from `done`), in memory: the key's share, id 4, of this vault.
+    val emB = doneB!!.emergency
+    check(emB != null && emB.deviceId().toInt() == EMERGENCY_ID && emB.vaultPublicKey().contentEquals(em!!.vaultPublicKey()) && doneB.check != null,
+        "two devices: the guest's outcome carries the key's share (id 4) of the vault, with its check")
+    check(b.stored("two")!!.keyNotChecked(), "two devices: the guest sets the flag \"key not checked\" too")
+    // Saved on my other device: the guest's flag goes, as a passed check clears it.
+    doneB.check!!.savedElsewhere()
+    check(b.stored("two")!!.keyUnchecked == null, "two devices: \"Saved on my other device\" clears the guest's flag")
+    emB!!.destroy(); doneB.check!!.close()
     check(synchronized(b.stages) { b.stages.toList() } == listOf(Stage.CREATING_VAULT),
         "two devices: the guest goes straight to \"Creating vault\" (no \"Now scan with your third device\")")
     val kept = hosted.vault.add("two.example", "u2", "s3cret2", "")
@@ -782,7 +792,7 @@ fun twoDeviceTest(net: LocalNet) {
         check(hosted.vault.decoySlot!!.state!!.keyUnchecked == null, "two devices: the decoy slot keeps no flag")
         val sB = b.stored("two")!!
         check(sB.roster.keys == setOf(1, 2) && membersOf(sB) == listOf(1, 2, 4) && sB.keyUnchecked == null,
-            "two devices: the guest has the same roster and members, and no flag")
+            "two devices: the guest has the same roster and members, and no flag (saved on the other device)")
         check(throws<NotThisVaultKeyException> { hosted.check!!.check(Emergency.open(decoyEmergencyKey(1u, pass, "two"), pass)) } &&
             hosted.vault.slot.state!!.keyNotChecked(), "two devices: the check refuses a key that isn't this vault's; the flag stays")
         hosted.check!!.check(Emergency.open(qr0, pass))

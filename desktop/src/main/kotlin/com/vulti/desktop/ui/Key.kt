@@ -94,6 +94,8 @@ fun KeyFormScreen(formError: String?, a: DesktopActions) = CenteredPage {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val min = remember { try { uniffi.vulti_ffi.minPassphraseLength().toInt() } catch (e: Throwable) { 8 } }
         Primary("Make key", make, enabled = picture || (pass.length >= min && pass == again))
+        // Two devices: both show the key; saving it on one of them is enough.
+        Secondary("Saved on my other device", { a.keySavedElsewhere() })
         Secondary("Not now", { a.done() })
     }
 }
