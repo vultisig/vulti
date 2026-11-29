@@ -1782,6 +1782,50 @@ field before saving. Windows and Linux keep the field through edits and
 sync and write it to the CSV, but show no field for it and open nothing
 with it.
 
+
+### 6.21 Two-device vaults
+
+Sources: `vulti-ffi/src/lib.rs` (`SetupSession.twoDevices`,
+`emergency_members`, `KeyShare.members`, `KeyShare.hasEmergencyKey`),
+`vulti-core/src/emergency.rs` (`export_members`). App rules:
+`docs/APP-PROTOCOL.md` "Setup with two devices" and "Exporting (all your
+devices)"; screens: `docs/APP-UI.md` "Adding a vault". Tests:
+`tests/emergency.rs` (two devices), the harness and engine setup tests.
+
+A vault can be set up with two devices instead of three: the computer and
+one phone. The emergency key (6.18) is then the third share, made at setup
+and not optional. Two devices is the default; three is offered beside it.
+
+- **The sharing.** Still 2-of-3, the same polynomial and threshold, over
+  members 1, 2 and 4: the two devices and the emergency key. The host
+  (the computer, id 1) runs the key's setup session (id 4) as well, in
+  memory, so it holds two shares until it has shown the key; as an export
+  host already does (6.18). Nothing else in the vault differs: `P`, `E`,
+  the decoy vault, the roster (two devices).
+- **What opens it.** Both devices, as any vault; or either device and the
+  key. A full unlock always needs both devices. Get (the quick tier) is
+  unchanged.
+- **The key must be kept.** Setup ends with the key in the form the user
+  picks (picture first, or QR code under a passphrase, 6.18), then a check
+  that the saved key reads back and opens the vault with the host's share
+  (`EmergencyKey.shareFor`). Until a check passes, the host keeps a flag in
+  the vault's own state, with the epoch it was set at; after each unlock of
+  that vault while its share is still at that epoch, the host says the key
+  is not saved yet. Any later export or reshare moves the epoch on and
+  clears it. The decoy vault keeps no flag.
+- **Export** (6.18) deals from every device of the vault to those devices
+  and 4 (`export_members`): with two devices, from both, to their ids and
+  4. It revokes the previous key as before, and in a two-device vault it
+  ends with the same check.
+- **Recovery** is as in 6.18: one device and the key add a new device (to
+  ids 1, 2 and 3); the vault then has two devices again and no key, and the
+  next export (both devices) makes it a two-device vault with a key. The
+  host says so.
+- **A third device.** Add device with both devices (6.8: participants the
+  two, members 1, 2 and 3; the new device takes id 3) makes it a
+  three-device vault. Like any Add device it revokes the key; with three
+  devices the key is optional again.
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.
