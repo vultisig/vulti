@@ -3,6 +3,9 @@
 // hosts; the phones become 2 and 3 in the order they scan. Nothing for the
 // user to confirm. On success the vault and its decoy vault are saved here
 // and this computer opens the vault at once (it holds the entry key anyway).
+// With two devices (SPEC 6.21) one phone becomes 2 and this computer also
+// runs the emergency key's member 4, whose share it hands back for the key
+// screens and never saves.
 package com.vulti.desktop.core
 
 import com.vulti.engine.B64
@@ -16,6 +19,7 @@ import com.vulti.engine.int
 import com.vulti.engine.nowSeconds
 import uniffi.vulti_ffi.DecoyState
 import uniffi.vulti_ffi.IdentityKeyProvider
+import uniffi.vulti_ffi.KeyShare
 import uniffi.vulti_ffi.SessionPurpose
 import uniffi.vulti_ffi.SetupSession
 import uniffi.vulti_ffi.VaultLog
@@ -38,66 +42,108 @@ class SetupHost(
 ) {
     private fun idJson(m: Map<Int, ByteArray>) = m.toSortedMap().entries.associate { it.key.toString() to B64.encode(it.value) }
 
+    /** A finished setup: the new vault, unlocked and not linked; with two devices also the emergency key's share, in memory only. */
+    class Created(val session: VaultSession, val emergency: KeyShare?)
+
     /**
      * Runs the whole setup of the vault [at] was found for, which must hold
-     * nothing (no vault, no decoy vault). Returns the new vault, unlocked and
-     * not linked. On any failure every phone gets `error` and nothing is saved.
-     * [at] is closed on failure; on success its slots belong to the session.
+     * nothing (no vault, no decoy vault). [twoDevices]: this computer and one
+     * phone, members 1, 2 and the emergency key 4, whose session runs here
+     * too (APP-PROTOCOL.md "Setup with two devices"). On any failure every
+     * phone gets `error` and nothing is saved. [at] is closed on failure; on
+     * success its slots belong to the session.
      */
-    fun run(at: Located): VaultSession {
+    fun run(at: Located, twoDevices: Boolean = false): Created {
         val decoySlot = at.decoy
         if (!at.isEmpty || decoySlot == null) { at.close(); throw ProtocolException("already set up") }
         val slot = at.slot
         try {
             val setupId = ByteArray(16).also { SecureRandom().nextBytes(it) }
-            val me = SetupSession(1u, setupId)
+            val me = if (twoDevices) SetupSession.twoDevices(1u, setupId) else SetupSession(1u, setupId)
+            // Two devices: the emergency key's own session, here, in memory.
+            val key = if (twoDevices) SetupSession.twoDevices(EMERGENCY.toUByte(), setupId) else null
             val myKey = identity.publicKey()
             host.listen()
 
-            // 1-3. Two phones, in turn.
+            // 1-3. The phones, in turn: two, or one with two devices.
+            val phoneIds = if (twoDevices) listOf(2) else listOf(2, 3)
             val phones = mutableListOf<GuestHost.Guest>()
-            for (id in 2..3) {
+            for (id in phoneIds) {
                 listener.onSetupQr(id - 1, host.offer(SessionPurpose.PAIR, null, slot.name))
                 val g = host.accept()
                 host.expect(g, "confirmed")
-                val key = g.peerIdentity
-                if (key.contentEquals(myKey) || phones.any { it.peerIdentity.contentEquals(key) }) {
+                val peer = g.peerIdentity
+                if (peer.contentEquals(myKey) || phones.any { it.peerIdentity.contentEquals(peer) }) {
                     throw ProtocolException("device already paired")
                 }
                 g.id = id
-                g.send(mapOf("t" to "assigned", "device_id" to id, "setup_id" to B64.encode(setupId)))
+                g.send(mapOf("t" to "assigned", "device_id" to id, "setup_id" to B64.encode(setupId)) +
+                    (if (twoDevices) mapOf("devices" to 2) else emptyMap()))
                 phones += g
             }
             // Advertised only while a code is shown.
             host.stopListening()
             listener.onCreating()
-            val (g2, g3) = phones
 
-            // 4. Roster; from here the phones' relayed peer link goes straight through (5-7, 9).
-            val roster = mapOf(1 to myKey, 2 to g2.peerIdentity, 3 to g3.peerIdentity)
-            g2.relayTo = g3
-            g3.relayTo = g2
-            val rosterMsg = mapOf("t" to "roster", "devices" to idJson(roster))
+            // 4. Roster; with three devices the phones' relayed peer link goes straight through from here (5-7, 9).
+            val roster = mapOf(1 to myKey) + phones.associate { it.id to it.peerIdentity }
+            if (!twoDevices) {
+                val (g2, g3) = phones
+                g2.relayTo = g3
+                g3.relayTo = g2
+            }
+            val members = if (twoDevices) listOf(1, 2, EMERGENCY) else listOf(1, 2, 3)
+            val rosterMsg = mapOf("t" to "roster", "devices" to idJson(roster)) +
+                (if (twoDevices) mapOf("members" to members) else emptyMap())
             phones.forEach { it.send(rosterMsg) }
 
-            // 8. Dealings.
-            val dealings = mapOf(1 to me.dealing(), 2 to host.expect(g2, "dealing").bytes("dealing"),
-                3 to host.expect(g3, "dealing").bytes("dealing"))
+            // 8. Dealings. A phone too old for two devices fails at the roster (it wants ids 1, 2 and 3).
+            val dealings = mutableMapOf(1 to me.dealing())
+            if (key != null) dealings[EMERGENCY] = key.dealing()
+            for (g in phones) {
+                dealings[g.id] = try {
+                    host.expect(g, "dealing").bytes("dealing")
+                } catch (e: com.vulti.engine.RemoteError) {
+                    if (twoDevices) throw ProtocolException(UPDATE_PHONE) else throw e
+                }
+            }
             val dealingsMsg = mapOf("t" to "dealings", "dealings" to idJson(dealings))
             phones.forEach { it.send(dealingsMsg) }
 
-            // 9. Private shares, this computer <-> each phone.
-            phones.forEach { it.send(mapOf("t" to "share", "from" to 1, "share" to B64.encode(me.shareFor(it.id.toUByte())))) }
-            val mine = mutableMapOf<UByte, ByteArray>(1u.toUByte() to me.shareFor(1u))
+            // 9. Private shares, this computer <-> each phone; with two devices also the key's, from 4 and to 4.
             for (g in phones) {
-                val m = host.expect(g, "share")
-                if (m.int("from") != g.id) throw ProtocolException("share from the wrong device")
-                mine[g.id.toUByte()] = m.bytes("share")
+                g.send(mapOf("t" to "share", "from" to 1, "share" to B64.encode(me.shareFor(g.id.toUByte()))))
+                if (key != null) g.send(mapOf("t" to "share", "from" to EMERGENCY, "share" to B64.encode(key.shareFor(g.id.toUByte()))))
+            }
+            val mine = mutableMapOf<UByte, ByteArray>(1u.toUByte() to me.shareFor(1u))
+            val forKey = mutableMapOf<UByte, ByteArray>()
+            if (key != null) {
+                mine[EMERGENCY.toUByte()] = key.shareFor(1u)
+                forKey[1u] = me.shareFor(EMERGENCY.toUByte())
+                forKey[EMERGENCY.toUByte()] = key.shareFor(EMERGENCY.toUByte())
+            }
+            for (g in phones) {
+                // Any order: with two devices one for this computer (no `to`) and one `to` 4.
+                repeat(if (key != null) 2 else 1) {
+                    val m = host.expect(g, "share")
+                    if (m.int("from") != g.id) throw ProtocolException("share from the wrong device")
+                    val target = if (m.containsKey("to")) m.int("to") else 1
+                    val into = when {
+                        target == 1 -> mine
+                        target == EMERGENCY && key != null -> forKey
+                        else -> throw ProtocolException("share for the wrong device")
+                    }
+                    if (into.containsKey(g.id.toUByte())) throw ProtocolException("share twice")
+                    into[g.id.toUByte()] = m.bytes("share")
+                }
             }
 
-            // 10. Every device must have the same vault key.
-            val share = me.finalize(listOf(1, 2, 3).map { dealings.getValue(it) }, mine)
+            // 10. Every device must have the same vault key; with two devices the key's share too.
+            val ordered = members.map { dealings.getValue(it) }
+            val share = me.finalize(ordered, mine)
+            val emergency = key?.finalize(ordered, forKey)
             val vaultKey = share.vaultPublicKey()
+            if (emergency != null && !emergency.vaultPublicKey().contentEquals(vaultKey)) throw ProtocolException("vault key mismatch")
             for (g in phones) {
                 if (!host.expect(g, "ready").bytes("vault_key").contentEquals(vaultKey)) throw ProtocolException("vault key mismatch")
             }
@@ -114,15 +160,16 @@ class SetupHost(
             val vaultMsg = mapOf("t" to "vault", "vault" to B64.encode(vaultBytes), "decoy" to B64.encode(decoy.toBytes()))
             phones.forEach { it.send(vaultMsg) }
 
-            // 12. `done`, then save: the vault in its slot, the decoy vault with an empty log in the decoy slot.
+            // 12. `done`, then save: the vault in its slot (with two devices flagged "key not checked"),
+            // the decoy vault with an empty log in the decoy slot (no flag).
             phones.forEach { it.send(mapOf("t" to "done")) }
-            slot.save(VaultState(share.toBytes(), roster, vaultBytes, log.toBytes()))
+            slot.save(VaultState(share.toBytes(), roster, vaultBytes, log.toBytes(), keyUnchecked = emergency?.let { share.epoch() }))
             decoySlot.save(VaultState(share.toBytes(), roster, decoy.toBytes(), VaultLog().toBytes()))
             vaults.setMain(vaultBytes)
             // Let `done` leave before the connections close.
             Thread.sleep(150)
             host.close()
-            return VaultSession(vault, log, created.unlocked, slot, vaults.blobs, decoySlot)
+            return Created(VaultSession(vault, log, created.unlocked, slot, vaults.blobs, decoySlot), emergency)
         } catch (e: Throwable) {
             host.fail(if (e is CancelledException) "cancelled" else e.message ?: "setup failed")
             host.close()
@@ -131,4 +178,10 @@ class SetupHost(
         }
     }
 
+    companion object {
+        /** The emergency key's id (`emergencyDeviceId()`). */
+        const val EMERGENCY = 4
+        /** A phone that does not know two-device setup. */
+        const val UPDATE_PHONE = "Update Vulti on the phone"
+    }
 }

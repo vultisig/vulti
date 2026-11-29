@@ -150,12 +150,34 @@ SSH keys) are never shared.
 
 ## Adding a vault
 
-- **Mac**: Unlock, the name, "Create vault" (with the warning not to
-  forget the name), then the QR with "Scan with another device", then
-  "Now scan with the third device", then "Creating vault", then straight to the
-  **unlocked, empty vault list**. Hint on the name screen: "Have 2 other
-  devices ready, on this Wi-Fi".
-- **Phone**: Scan the Mac's QR (the name is in it), biometrics / device
+- **The host** (any device: Mac, Windows/Linux, iPhone, Android; Add vault
+  from the locked home or the vault list): the name, a two-way choice
+  **Two devices** (first, chosen) / **Three devices**, "Create vault"
+  (with the warning not to forget the name). Under the choice:
+  - Two devices: "This device and one other. You also save an emergency
+    key: with either device it gets you back in." Hint: "Have your other
+    device ready, on this Wi-Fi".
+  - Three devices: "This device and two others. Any two open the vault.
+    An emergency key is optional." Hint: "Have 2 other devices ready, on
+    this Wi-Fi".
+- Three devices: the QR with "Scan with another device", then "Now scan
+  with the third device", then "Creating vault", then straight to the
+  **unlocked, empty vault list**.
+- Two devices: the QR with "Scan with your other device", then "Creating vault",
+  then **Save your emergency key**: the export form's choice (**Picture**
+  first, or **QR code** with its passphrase twice), **Make key**; then the
+  emergency key screen as after an export, with **Save image**, **Save to
+  Files** and, instead of Done, **Check key**; then **Check your emergency
+  key**: "Choose or drop the picture you saved, or scan the QR, to make
+  sure it opens the vault." with **Choose image**, **Scan** (QR) and
+  **Show key again**; a QR asks for its passphrase. Then a tick "Emergency
+  key checked / Keep it away from your devices." and **Done** to the
+  unlocked, empty vault list. Leaving before the check (Not now, or
+  locking): the vault is kept, and after each unlock until the key is
+  exported and checked, the list's top line says "Your emergency key is
+  not saved. With two devices it is the only way back if one is lost."
+  with **Export emergency key**.
+- **Every other device** (guest): Scan the host's QR (the name is in it), biometrics / device
   passcode ("Add vault <name>?"), "Finding other device", then (first phone) a tick
   with "Paired / Now scan with your third device", then "Creating
   vault", then the locked home.
@@ -165,7 +187,8 @@ SSH keys) are never shared.
 ## Joining (setup and Add device)
 
 While a vault is set up or a device is added, every device taking part
-shows a small picture above its code or progress line: three dots in a
+shows a small picture above its code or progress line (in a two-device
+setup the third dot stays an empty ring): three dots in a
 triangle (device 1 at the top, 2 bottom left, 3 bottom right) and the lines
 between them. A dot is an empty grey ring until that device joins; then it
 fills gold with a small pop and its name appears beside it. A line fills
@@ -521,7 +544,9 @@ never show them, and they are never in the quick store.
     the other app has imported it." with **Move CSV to Trash** (Mac),
     **Delete CSV** (iPhone, Android) or Keep, as after a CSV import.
 - **Export emergency key** (every device), with the line "For when two of your devices are lost. Needs all three
-  devices, on this Wi-Fi." A form with a two-way choice, **Picture**
+  devices, on this Wi-Fi." (two-device vault: "For when one of your
+  devices is lost. Needs both devices, on this Wi-Fi.", and the run asks
+  for one scan, then ends with the check of "Adding a vault") A form with a two-way choice, **Picture**
   (first, chosen) and **QR code**. Picture: the warning "Anyone who has
   this picture and one of your devices can open the vault. Keep it off
   your devices." and **Export**, always enabled. QR code: **Passphrase**

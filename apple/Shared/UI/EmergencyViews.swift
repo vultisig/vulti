@@ -9,19 +9,23 @@ import UniformTypeIdentifiers
 
 /// Settings: Export emergency key, with its line.
 struct EmergencySettingsSection: View {
+    var twoDevices = false
     let export: () -> Void
     var body: some View {
         Section {
             Button("Export emergency key", action: export)
         } footer: {
-            Text("For when two of your devices are lost. Needs all three devices, on this Wi-Fi.")
+            Text(twoDevices ? "For when one of your devices is lost. Needs both devices, on this Wi-Fi."
+                            : "For when two of your devices are lost. Needs all three devices, on this Wi-Fi.")
         }
     }
 }
 
-/// Picture or QR code; for the QR, the passphrase twice. Then Export.
+/// Picture or QR code; for the QR, the passphrase twice. Then Export. After
+/// a two-device setup (`setup`): Save your emergency key, Make key, Not now.
 struct ExportEmergencyView: View {
     @ObservedObject var model: AppModel
+    var setup = false
     let cancel: () -> Void
     let export: (EmergencyForm) -> Void
     @State private var asPicture = true
@@ -34,7 +38,13 @@ struct ExportEmergencyView: View {
         VStack(spacing: 28) {
             VStack(spacing: 14) {
                 Badge(systemImage: "key.fill")
-                Guide(title: "Export emergency key", hint: "Needs all three devices, on this Wi-Fi")
+                if setup {
+                    Guide(title: "Save your emergency key",
+                          hint: "With either of your two devices it gets you back in. Without it, losing one device loses the vault.")
+                } else {
+                    Guide(title: "Export emergency key",
+                          hint: model.twoDeviceVault ? "Needs both devices, on this Wi-Fi" : "Needs all three devices, on this Wi-Fi")
+                }
             }
             VStack(spacing: 14) {
                 Picker("Form", selection: $asPicture) {
@@ -56,8 +66,8 @@ struct ExportEmergencyView: View {
             }
             .frame(maxWidth: 400)
             VStack(spacing: 8) {
-                Primary("Export", action: submit).disabled(!valid)
-                Button("Cancel", role: .cancel, action: cancel)
+                Primary(setup ? "Make key" : "Export", action: submit).disabled(!valid)
+                Button(setup ? "Not now" : "Cancel", role: .cancel, action: cancel)
                     .buttonStyle(.plain)
                     .foregroundStyle(Palette.primary)
                     .frame(width: PageButton.width, height: 44)
@@ -159,7 +169,11 @@ struct EmergencyPictureScreen: View {
                     }
                     SaveKeyFileButton(png: picture.png, name: "Picture.png")
                 }
-                Primary("Done") { model.done() }
+                if model.keyCheck != nil {
+                    CheckKeyButtons(model: model)
+                } else {
+                    Primary("Done") { model.done() }
+                }
             }
             .padding(24)
             .frame(maxWidth: .infinity)
@@ -238,9 +252,26 @@ struct ChoosePictureButton: View {
     }
 }
 
-/// The key just made: its QR, what to do with it, Save image, Done.
+/// Two-device vaults: Check key instead of Done, and Not now.
+struct CheckKeyButtons: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        VStack(spacing: 8) {
+            Primary("Check key") { model.startKeyCheck() }
+            Button("Not now", role: .cancel) { model.keyNotNow() }
+                .buttonStyle(.plain)
+                .foregroundStyle(Palette.primary)
+                .frame(width: PageButton.width, height: 44)
+                .contentShape(Rectangle())
+        }
+    }
+}
+
+/// The key just made: its QR, what to do with it, Save image, Done (or, in
+/// a two-device vault, Check key).
 struct EmergencyKeyScreen: View {
     let qr: String
+    var model: AppModel? = nil
     let done: () -> Void
 
     var body: some View {
@@ -262,10 +293,89 @@ struct EmergencyKeyScreen: View {
                         }
                     }
                 }
-                Primary("Done", action: done)
+                if let model, model.keyCheck != nil {
+                    CheckKeyButtons(model: model)
+                } else {
+                    Primary("Done", action: done)
+                }
             }
             .padding(24)
             .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// Check your emergency key (two-device vaults): the saved picture (Choose
+/// image or a drop), or the printed QR (Scan), whose passphrase is then
+/// asked. Show key again goes back to the key.
+struct CheckKeyView: View {
+    @ObservedObject var model: AppModel
+    let text: String?
+    @State private var passphrase = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 24) {
+            VStack(spacing: 14) {
+                Badge(systemImage: "checkmark.shield")
+                Guide(title: "Check your emergency key",
+                      hint: text == nil ? "Choose or drop the picture you saved, or scan the QR, to make sure it opens the vault."
+                                        : "Its passphrase")
+            }
+            if let why = model.checkError {
+                Label(why, systemImage: "xmark.circle.fill")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.red)
+            }
+            if let text {
+                CapsuleField(icon: "key", prompt: "Passphrase", text: $passphrase, focused: $focused, secure: true)
+                    .onSubmit { check(text) }
+                    .frame(maxWidth: 400)
+                Primary("Check") { check(text) }
+                    .disabled(passphrase.trimmingCharacters(in: .whitespaces).isEmpty)
+            } else {
+                HStack(spacing: 12) {
+                    ChoosePictureButton(model: model)
+                    Button { model.scanForCheck() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
+                        .buttonStyle(SecondaryStyle())
+                }
+            }
+            VStack(spacing: 8) {
+                Button("Show key again") { model.showKeyAgain() }
+                    .buttonStyle(SecondaryStyle())
+                Button("Not now", role: .cancel) { model.keyNotNow() }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Palette.primary)
+                    .frame(width: PageButton.width, height: 44)
+                    .contentShape(Rectangle())
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { if text != nil { focused = true } }
+    }
+
+    private func check(_ text: String) {
+        guard !passphrase.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        model.checkPassphrase(text, passphrase: passphrase)
+    }
+}
+
+/// At the top of the list while a two-device vault's key is not checked.
+struct KeyUnsavedBanner: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        Section {
+            HStack(spacing: 10) {
+                Label("Your emergency key is not saved. With two devices it is the only way back if one is lost.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Palette.review)
+                Spacer(minLength: 8)
+                Button("Export emergency key") { model.screen = .emergencyForm(setup: false) }
+                    #if os(iOS)
+                    .buttonStyle(.borderless)
+                    #endif
+            }
         }
     }
 }

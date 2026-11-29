@@ -54,6 +54,10 @@ import com.vulti.desktop.core.Help
 import com.vulti.desktop.core.LEAVE_CONFIRM
 import com.vulti.desktop.core.NAME_WARNING
 import com.vulti.desktop.core.REPLACE_HINT
+import com.vulti.desktop.core.THREE_DEVICES_HINT
+import com.vulti.desktop.core.THREE_DEVICES_LINE
+import com.vulti.desktop.core.TWO_DEVICES_HINT
+import com.vulti.desktop.core.TWO_DEVICES_LINE
 import com.vulti.desktop.core.Screen
 import com.vulti.desktop.core.SharedFolder
 import com.vulti.desktop.core.UiState
@@ -281,16 +285,23 @@ fun VaultNameScreen(formError: String?, a: DesktopActions) = CenteredPage {
 fun NoVaultScreen(formError: String?, a: DesktopActions) = CenteredPage {
     var again by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
+    var two by remember { mutableStateOf(true) }
     val same = again.isNotEmpty() && a.matchesTypedName(again)
-    Guide("No vault on this computer", "Create one with that name? Have 2 phones ready, on this Wi-Fi")
+    Guide("No vault on this computer", "Create one with that name?")
     Column(Modifier.widthIn(max = 400.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        CapsuleField(again, { again = it }, "Vault name again", Icons.Key, secure = true, error = formError, focus = focus,
-            onSubmit = { if (same) a.createVault(again) })
+        CapsuleField(again, { again = it }, "Vault name again", Icons.Key, secure = true, error = formError, focus = focus, tag = "vaultNameAgain",
+            onSubmit = { if (same) a.createVault(again, two) })
         if (again.isNotEmpty() && !same) Hint("Not the name you typed before")
+    }
+    Column(Modifier.widthIn(max = 400.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        TwoWay("Two devices", "Three devices", two, { two = it }, "devices")
+        Text(if (two) TWO_DEVICES_LINE else THREE_DEVICES_LINE, style = MaterialTheme.typography.bodyMedium,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Hint(if (two) TWO_DEVICES_HINT else THREE_DEVICES_HINT)
         Warning(NAME_WARNING)
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Primary("Create vault", { a.createVault(again) }, enabled = same)
+        Primary("Create vault", { a.createVault(again, two) }, enabled = same)
         Secondary("Scan instead", { a.startScan() }, icon = Icons.QrScan)
     }
     Hint(REPLACE_HINT)
