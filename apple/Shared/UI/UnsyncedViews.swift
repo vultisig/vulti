@@ -1,0 +1,142 @@
+// The locked home's "unsynced changes" (docs/APP-UI.md "Locked home"): a
+// label above the Get field while saves made here have not joined their
+// vault, and behind one user check the list of them with how to sync.
+import SwiftUI
+
+/// "3 unsynced changes": shown only while there are some. A tap asks for
+/// the user check and opens the list.
+struct UnsyncedLabel: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        if model.unsyncedCount > 0 {
+            Button { model.showUnsynced() } label: {
+                Label(UnsyncedChange.label(model.unsyncedCount), systemImage: "arrow.triangle.2.circlepath")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(Palette.review)
+                    .frame(minHeight: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .transition(.opacity)
+        }
+    }
+}
+
+/// How unsynced changes sync, one short line each, in the order shown.
+enum UnsyncedText {
+    /// This device's own vault.
+    static func own(_ device: String) -> [String] {
+        ["Saved on this \(device) while locked.",
+         "They join the vault the next time you unlock it here with another of your devices."]
+    }
+
+    /// Saves for the owner of the shared logins. `folder`: a Mac account,
+    /// which hands them over through the Mac itself.
+    static func shared(from: String, folder: Bool) -> [String] {
+        folder ? ["Saved for \(from).", "\(from) gets them at their next unlock."]
+               : ["Saved for \(from).", "Scan \(from)'s share code to send them."]
+    }
+}
+
+/// The list: what was saved (never a password), then how it syncs.
+struct UnsyncedSheet: View {
+    @ObservedObject var model: AppModel
+    let list: UnsyncedList
+    @Environment(\.dismiss) private var dismiss
+
+    private var own: [UnsyncedChange] { list.changes.filter { !$0.shared } }
+    private var shared: [UnsyncedChange] { list.changes.filter(\.shared) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 18) {
+                    Text("Unsynced changes")
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(Palette.onSurface)
+                        .padding(.top, 8)
+                    if !own.isEmpty {
+                        group(own, lines: UnsyncedText.own(model.thisDevice))
+                        HStack(spacing: 12) {
+                            Button("Unlock") { leave { model.askUnlock() } }.buttonStyle(WordStyle())
+                            Button { leave { model.scan() } } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
+                                .buttonStyle(WordStyle())
+                        }
+                    }
+                    if !shared.isEmpty {
+                        let from = model.membership?.from ?? "their owner"
+                        group(shared, lines: UnsyncedText.shared(from: from, folder: model.isMac))
+                        if !model.isMac, own.isEmpty {
+                            Button { leave { model.scan() } } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
+                                .buttonStyle(WordStyle())
+                        }
+                    }
+                    if list.more > 0 { Hint("and \(list.more) more") }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+            }
+            Primary("Done") { dismiss() }
+                .keyboardShortcut(.defaultAction)
+                .padding(.vertical, 16)
+        }
+        .background(Palette.surface)
+        #if os(macOS)
+        .frame(width: 400, height: 560)
+        #else
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        #endif
+    }
+
+    /// Closes the list, then the home screen's own Unlock or Scan.
+    private func leave(_ then: @escaping () -> Void) {
+        dismiss()
+        Task { @MainActor in then() }
+    }
+
+    private func group(_ changes: [UnsyncedChange], lines: [String]) -> some View {
+        VStack(spacing: 10) {
+            VStack(spacing: 0) {
+                ForEach(Array(changes.enumerated()), id: \.element.id) { i, c in
+                    if i > 0 { Divider().overlay(Palette.outlineVariant).padding(.horizontal, 16) }
+                    UnsyncedRow(change: c)
+                }
+            }
+            .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16))
+            VStack(spacing: 2) { ForEach(lines, id: \.self) { Hint($0) } }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 6)
+        }
+    }
+}
+
+/// One change: the site and username, what it was, and when.
+struct UnsyncedRow: View {
+    let change: UnsyncedChange
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(change.site ?? "Saved change")
+                    .font(.headline)
+                    .foregroundStyle(Palette.onSurface)
+                    .lineLimit(1)
+                if !change.username.isEmpty {
+                    Text(change.username).font(.callout).foregroundStyle(Palette.onSurfaceVariant).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 2) {
+                if change.site != nil {
+                    Text(change.what).font(.callout.weight(.medium)).foregroundStyle(Palette.review)
+                }
+                Text(change.at.ago).font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}

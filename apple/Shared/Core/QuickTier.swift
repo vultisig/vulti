@@ -262,7 +262,7 @@ actor QuickTier {
     func createPasskey(rpId: String, userName: String, userHandle: Data, excluded: [Data],
                        main: SharedContainer) async throws -> Passkey {
         let noteKey = self.noteKey
-        try await createPasskey(rpId: rpId, userName: userName, userHandle: userHandle, excluded: excluded) {
+        return try await createPasskey(rpId: rpId, userName: userName, userHandle: userHandle, excluded: excluded) {
             try main.addProposal($0, noteKey: noteKey)
         }
     }

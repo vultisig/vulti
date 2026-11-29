@@ -73,7 +73,22 @@ name. Nothing on the device lists the vaults or their names.
   inbox of locked saves, and the activity box ("Activity"). Each inbox item is the first 8 bytes of
   SHA-256(`Vault.toBytes()`) followed by `Vault.sealEntry(...)`. When a vault
   is unlocked, inbox items with its prefix are added to its log (before the
-  first reconcile) and removed. The quick store is rebuilt only from the main
+  first reconcile) and removed. Beside an inbox item the device may keep an
+  **unsynced note** for the locked home's list (APP-UI.md "Locked home"):
+  `sealUnsyncedNote(<the quick device key's public half>, {site, username,
+  kind, at})`, `kind` one of `add`, `edit`, `passkey`, never a password.
+  It is named after its item (Apple: `inbox/<uuid>.note` beside
+  `<uuid>.bin`; Android: `inbox/<id>.note`), is written right after it, and
+  is removed wherever the item is: at import, when a member's saves are
+  delivered, at wipe and leave. Each platform has one function that removes
+  inbox items, and it removes their notes (Apple
+  `SharedContainer.removeItems`, the engine's `DeviceStore.removeInbox`);
+  one function counts the unsynced changes (`VaultStore.unsyncedCount`,
+  `Vaults.unsyncedCount`): the items with the main vault's prefix plus, on
+  a member, those with the shared vault's. A note without its item is
+  ignored (and removed at the next import); an item without a note is
+  counted and listed without a site. When the main vault changes, the notes
+  of the one before are removed. Notes never leave the device. The quick store is rebuilt only from the main
   vault. A vault is the main vault if its `Vault.toBytes()` equals the stored
   one. A device's one real vault is its main vault: it is marked at setup,
   and again whenever a real vault that is not marked is unlocked. There is

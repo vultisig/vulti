@@ -83,7 +83,29 @@ class QuickTier(
     private val clockS: () -> Long = ::nowSeconds,
     /** The rate limit on lookups (GetThrottle.kt); null in tests that do not want one. */
     private val throttle: GetThrottle? = null,
+    /**
+     * The device key's public half (X9.63), read without a user check: what
+     * a locked save's unsynced note is sealed to. Null: no notes are kept.
+     */
+    private val publicKey: (() -> ByteArray)? = null,
 ) {
+    /** The note kept beside a queued save (never its password), or null when it cannot be made: the save stands without it. */
+    private fun unsyncedNote(site: String, username: String, kind: String, at: ULong): ByteArray? = try {
+        publicKey?.let { sealUnsyncedNote(it(), UnsyncedNote(site, username, kind, at)) }
+    } catch (e: Exception) { null }
+
+    /**
+     * The locked home's list of unsynced changes: under one approval, each
+     * note is opened with the device key. Throws [NotApprovedException]
+     * without one.
+     */
+    fun unsynced(): UnsyncedList {
+        synchronized(this) { takeApproval() }
+        val own = publicKey?.invoke() ?: return vaults.unsynced { null }
+        val k = Limited(key, MAX_UNSYNCED_LISTED)
+        return vaults.unsynced { openUnsyncedNote(k, own, it) }
+    }
+
     /** Seconds until a lookup may run; 0 = now. Ask before the user check, so a refused Get never prompts. */
     fun waitSeconds(): Int = throttle?.waitSeconds() ?: 0
 
@@ -202,7 +224,8 @@ class QuickTier(
         // the username and notes too, once approved at the next unlock.
         val entry = Entry(newEntryId(), host, username, password, notes, true, t, t, false, totp = totp, editOf = editOf,
             loginUrl = if (editOf == null) loginUrl else null)
-        vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(entry))
+        vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(entry),
+            unsyncedNote(host, username, if (editOf == null) "add" else "edit", t))
         val quick = if (shared) loadShared() ?: QuickStore() else loadStore()
         // Two operations: the site's slot and its name slot.
         if (editOf != null) quick.upsertEdit(Limited(key, 2), host, editOf, Credential(username, password, totp, notes))
@@ -248,7 +271,8 @@ class QuickTier(
         if (excluded.isNotEmpty() && quick.passkeys(k, pk.rpId, excluded).isNotEmpty()) throw PasskeyExistsException()
         val t = clockS().toULong()
         val entry = Entry(newEntryId(), pk.rpId, pk.userName, "", "", true, t, t, false, passkey = pk)
-        if (propose != null) propose(entry) else vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(entry))
+        if (propose != null) propose(entry)
+        else vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(entry), unsyncedNote(host, pk.userName, "passkey", t))
         quick.upsert(k, host, Credential(pk.userName, "", null, "", pk))
         vaults.saveQuick(quick.toBytes())
         vaults.addPasskey(PasskeyIdentity(pk.rpId, pk.credentialId, pk.userHandle, pk.userName))
@@ -267,7 +291,8 @@ class QuickTier(
         if (password.isEmpty()) return false
         val main = vaults.mainVault() ?: return false
         val t = clockS().toULong()
-        vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(Entry(newEntryId(), host, username, password, "", true, t, t, false)))
+        vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(Entry(newEntryId(), host, username, password, "", true, t, t, false)),
+            unsyncedNote(host, username, "add", t))
         return true
     }
 

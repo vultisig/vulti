@@ -140,6 +140,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var onWifi = true
     /// One line under the locked home after a locked Add.
     @Published var notice: String?
+    /// Saves made while locked that have not joined their vault yet: the
+    /// locked home's label. A count only, read without any key.
+    @Published private(set) var unsyncedCount = 0
+    /// The list behind the label, while its sheet is open. Memory only.
+    @Published var unsyncedList: UnsyncedList?
     /// An Add form to show (prefilled).
     @Published var draft: AddDraft?
     @Published var error: String?
@@ -240,6 +245,7 @@ final class AppModel: ObservableObject {
         keyStorage = idKind == .software || quickKey?.storage != .secureEnclave ? .software : .secureEnclave
         self.hasMain = hasMain
         setUpSharing()
+        refreshUnsynced()
         screen = resting
     }
 
@@ -596,6 +602,8 @@ final class AppModel: ObservableObject {
         vaultName = stored.name
         isDecoyVault = stored.isDecoy
         notice = nil
+        unsyncedList = nil
+        refreshUnsynced()
         lastActivity = Date()
         refresh()
         screen = .unlocked
@@ -634,6 +642,8 @@ final class AppModel: ObservableObject {
         cancelDraft()
         emergencyShare = nil
         openedWithEmergency = false
+        unsyncedList = nil
+        refreshUnsynced()
         screen = resting
     }
 
@@ -661,6 +671,7 @@ final class AppModel: ObservableObject {
     /// Phone: the app went to the background. Locks, and stops any flow
     /// (the network does not run in the background).
     func backgrounded() {
+        unsyncedList = nil
         if device != nil { lock() }
         switch screen {
         case .scanning, .hosting, .approve, .working, .setupQR, .showQR, .failed, .finished, .vaultName, .noSuchVault,
@@ -690,6 +701,34 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Counts the unsynced changes again: when the app comes to the front
+    /// (an extension may have saved), after a locked save, and after
+    /// anything that takes saves in or delivers them.
+    func refreshUnsynced() {
+        let store = self.store
+        Task {
+            let n = await Task.detached { store.unsyncedCount() }.value
+            if n != unsyncedCount { unsyncedCount = n }
+        }
+    }
+
+    /// A tap on the label: one user check, then the list.
+    func showUnsynced() {
+        guard let quick, unsyncedList == nil else { return }
+        let main = store.main
+        Task {
+            do {
+                let list = try await quick.unsynced(main: main)
+                // Only on the screen it was asked from.
+                if screen == .locked { unsyncedList = list }
+            } catch is AuthCancelled {
+            } catch {
+                self.error = FailureText.describe(error)
+            }
+            refreshUnsynced()
+        }
+    }
+
     /// Locked Add, or a normal save when unlocked. Returns true when saved.
     func add(site: String, username: String, password: String, notes: String = "", quick isQuick: Bool = true,
              totp: Totp? = nil, editOf: String? = nil, toShared: Bool? = nil, loginPage: String = "") async -> Bool {
@@ -710,6 +749,7 @@ final class AppModel: ObservableObject {
             try await quick.lockedAdd(entry, main: store.main, toShared: shared)
             notice = editOf != nil ? "Saved. Approve it at next unlock." : "Saved. Joins the vault at next unlock."
             if shared { memberSaved() }
+            refreshUnsynced()
             return true
         } catch is AuthCancelled {
             return false

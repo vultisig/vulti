@@ -153,7 +153,18 @@ interface DeviceStore {
     /** Locked saves waiting for an unlock, by an opaque item id. */
     fun inbox(): Map<String, ByteArray>
     fun addInbox(item: ByteArray)
+    /** Removes the item and, with it, its note. The one place inbox items go. */
     fun removeInbox(id: String)
+    /**
+     * A locked save with its unsynced note ([Vaults.addToInbox]): the note is
+     * kept under the item's id and goes when the item does. A store that
+     * keeps no notes lists its unsynced changes without their sites.
+     */
+    fun addInbox(item: ByteArray, note: ByteArray?) = addInbox(item)
+    /** The notes kept beside inbox items, by item id. */
+    fun inboxNotes(): Map<String, ByteArray> = emptyMap()
+    /** When an inbox item was written (Unix ms); 0: not known. */
+    fun inboxTime(id: String): Long = 0L
     /** A member's membership ([Membership.toBytes]), beside the main vault's files; null when this device is not a member. */
     fun loadMembership(): ByteArray?
     fun saveMembership(bytes: ByteArray?)
@@ -534,8 +545,51 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
 
     // ----------------------------------------------------------------- inbox
 
-    /** A locked save for the main vault: kept until that vault is next unlocked. */
-    fun addToInbox(vault: ByteArray, sealedEntry: ByteArray) = files.addInbox(inboxMark(vault) + sealedEntry)
+    /**
+     * A locked save for the main vault: kept until that vault is next
+     * unlocked. [note]: what was saved, sealed to this device's quick key
+     * (`sealUnsyncedNote`), for the locked home's list of unsynced changes.
+     */
+    fun addToInbox(vault: ByteArray, sealedEntry: ByteArray, note: ByteArray? = null) =
+        files.addInbox(inboxMark(vault) + sealedEntry, note)
+
+    /**
+     * The inbox items that have not joined their vault yet, oldest first:
+     * this device's own (marked for the main vault) and the saves for the
+     * owner of the shared logins. Needs no key: an item says which vault it
+     * is for and nothing else. Each with whether it is a shared one.
+     */
+    private fun unsyncedItems(): List<Pair<String, Boolean>> = synchronized(files) {
+        val own = files.loadMain()?.let { inboxMark(it) }
+        val shared = if (isMember()) files.loadShared()?.let { inboxMark(it) } else null
+        files.inbox().mapNotNull { (id, item) ->
+            when {
+                own != null && item.startsWith(own) -> id to false
+                shared != null && item.startsWith(shared) -> id to true
+                else -> null
+            }
+        }.sortedWith(compareBy({ files.inboxTime(it.first) }, { it.first }))
+    }
+
+    /** How many saves made while locked have not joined their vault yet: the one count of "unsynced" on this device. */
+    fun unsyncedCount(): Int = unsyncedItems().size
+
+    /**
+     * The unsynced changes, newest first: each item's note through [open]
+     * (one device-key operation each, under one approval). An item without a
+     * note, or whose note does not open, is listed without a site. At most
+     * [limit] are listed; the rest are counted.
+     */
+    fun unsynced(limit: Int = MAX_UNSYNCED_LISTED, open: (ByteArray) -> UnsyncedNote?): UnsyncedList {
+        val items = unsyncedItems().asReversed()
+        val notes = synchronized(files) { files.inboxNotes() }
+        val changes = items.take(limit).map { (id, shared) ->
+            val n = notes[id]?.let { try { open(it) } catch (_: VultiException) { null } }
+            if (n != null) UnsyncedChange(n.site, n.username, n.kind, n.at.toLong() * 1000, shared)
+            else UnsyncedChange(null, "", "", files.inboxTime(id), shared)
+        }
+        return UnsyncedList(changes, items.size - changes.size)
+    }
 
     /**
      * At unlock, before the first reconcile: move this vault's locked saves
@@ -683,3 +737,27 @@ private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
 
 /** A device's own name as sent in `unlock_request` / `partial` and shown as "Linked to <name>". */
 fun roleName(deviceId: Int?): String = if (deviceId == 1) "Mac" else "phone"
+
+/** The most notes one look at the unsynced changes opens. */
+const val MAX_UNSYNCED_LISTED = 50
+
+/**
+ * One save made while locked that has not joined its vault yet, as the
+ * locked home lists it. Never a password. [site] null: saved without a note.
+ * [kind]: "add", "edit" or "passkey". [shared]: saved to the logins someone
+ * shared with this device, so their owner gets it.
+ */
+data class UnsyncedChange(val site: String?, val username: String, val kind: String, val atMs: Long, val shared: Boolean) {
+    val what: String get() = when (kind) {
+        "add" -> "Added"
+        "edit" -> "Edited"
+        "passkey" -> "Passkey added"
+        else -> "Saved change"
+    }
+}
+
+/** What the locked home's "unsynced changes" shows; [more]: further changes, not listed. */
+data class UnsyncedList(val changes: List<UnsyncedChange>, val more: Int)
+
+/** "1 unsynced change", "3 unsynced changes". */
+fun unsyncedLabel(count: Int): String = if (count == 1) "1 unsynced change" else "$count unsynced changes"

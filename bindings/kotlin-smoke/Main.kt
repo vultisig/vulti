@@ -220,6 +220,13 @@ fun main() {
     check(opened.logins.single().let { it.host == "shop.example" && it.password == "pw-shop" && it.notes.isEmpty() && it.quick },
         "the member gets the login without its notes")
     check(throws<VultiException> { openSharePackage(SoftwareKey(), memberKey.public, sealedPackage) }, "another device cannot open it")
+    // An unsynced note: what a locked device keeps beside a queued save.
+    val unsyncedNote = UnsyncedNote("shop.example", "kim", "add", now)
+    val sealedNote = sealUnsyncedNote(memberKey.public, unsyncedNote)
+    check(openUnsyncedNote(memberKey, memberKey.public, sealedNote) == unsyncedNote, "an unsynced note opens on its device")
+    check(throws<VultiException> { openUnsyncedNote(memberKey, memberKey.public, sealedPackage) } &&
+        throws<VultiException> { openSharePackage(memberKey, memberKey.public, sealedNote) },
+        "a share package is not a note, and a note is not a share package")
     val memberStore = QuickStore.rebuild(memberKey, opened.logins, 0u)
     check(memberStore.get(memberKey, "shop.example").map { it.password } == listOf("pw-shop") && memberStore.get(memberKey, "bank.example").isEmpty(),
         "the member looks up shared logins only")

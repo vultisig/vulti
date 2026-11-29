@@ -39,6 +39,8 @@ data class UiState(
     val autoLockMinutes: Int = 5,
     /** The locked home offers Get and Add: a main vault, or logins someone shared with this phone. */
     val hasMain: Boolean = false,
+    /** Saves made while locked that have not joined their vault yet: the locked home's label. */
+    val unsynced: Int = 0,
     /** A vault of this phone's own (not only shared logins). */
     val hasOwnVault: Boolean = false,
     /** The unlocked vault's name (Settings). Never saved: it is gone at lock. */
@@ -108,6 +110,8 @@ interface Actions {
 
     fun get(site: String)
     fun openAddLocked(site: String)
+    /** The locked home's "unsynced changes" label: one user check, then the list. */
+    fun openUnsynced() {}
     /** Locked Edit of a Get result: username, password and notes, held for approval at the next unlock. */
     fun editLocked(login: FoundLogin)
     /** [toShared]: Add's "Save to" choice; null where there is none. [loginPage]: the form's Login page field. */

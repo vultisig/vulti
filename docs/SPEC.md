@@ -710,6 +710,26 @@ allows one key operation per Get, two per locked Add, and rebuilds only
 inside that window (`android/README.md`). Section 10.1 says what this does
 and does not guarantee.
 
+**Unsynced changes.** A locked save waits in the inbox, sealed to the vault
+key, so a locked device cannot read back what it has queued, and the quick
+store keeps no readable list of sites. To show the person what has not
+joined the vault yet, the device keeps a small note beside each queued
+save: `{site, username, kind, at}` (`UnsyncedNote`, `kind` is `add`, `edit`
+or `passkey`; never a password), sealed to its own quick key with
+`share::seal_to_device`. Writing a note needs the public half only, so the
+AutoFill and share extensions write it too with no extra approval; opening
+one is a device-key operation, so the list is shown only after a user check
+(one approval, at most 50 notes). The plaintext carries the tag
+`vulti/unsynced` and a version, so a note is never taken for a share
+package and a share package never opens as a note, and it is padded to a
+multiple of 256 bytes, so a note's length does not give away the length of
+the site's name. What a copy of the storage shows is unchanged: how many
+saves are waiting and when each was made, which the inbox already showed.
+The count on the locked home is the number of inbox items marked for the
+main vault (and, on a member, for the shared vault): it needs no key and
+says nothing about any other vault on the device. Notes are removed with
+their items and never leave the device.
+
 **Rate limit in the apps.** The device key has no limit of its own, so the
 apps count lookups (`GetThrottle`): 5 that find nothing, then one per 10
 minutes; 30 that find something, then one per 2 minutes; refused before the

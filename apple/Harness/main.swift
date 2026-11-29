@@ -1676,6 +1676,9 @@ try await HealthTest.run()
 // Password history across two devices; photos without their metadata (HistoryPhotoTest.swift).
 try await HistoryPhotoTest.run()
 
+// The locked home's unsynced changes (UnsyncedTest.swift).
+try await UnsyncedTest.run()
+
 try await BackupTest.run()
 
 // Last, because the Android device is "lost" in it.

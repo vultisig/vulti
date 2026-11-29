@@ -483,6 +483,11 @@ final class VaultStore: @unchecked Sendable {
 
     var hasMain: Bool { main.vault() != nil }
 
+    /// Saves made while locked that have not joined their vault yet: this
+    /// device's own, and the ones for the owner of the shared logins. The
+    /// one count of "unsynced" on this device; needs no key.
+    func unsyncedCount() -> Int { main.unsyncedCount() + member.unsyncedCount() }
+
     func isMain(_ vault: Vault) -> Bool {
         guard let mine = try? vault.toBytes() else { return false }
         return main.vaultBytes() == mine

@@ -155,6 +155,9 @@ import com.vulti.engine.hasFiles
 import com.vulti.engine.isBareName
 import com.vulti.engine.shownKinds
 import com.vulti.engine.updateTarget
+import com.vulti.engine.UnsyncedChange
+import com.vulti.engine.UnsyncedList
+import com.vulti.engine.unsyncedLabel
 import com.vulti.engine.visibleEntries
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.LoginHealth
@@ -216,7 +219,8 @@ fun VultiApp(
                 is Screen.ShareAsk -> ShareAskScreen(s.name, a)
                 is Screen.Result -> ResultScreen(s, a, state.join)
                 is Screen.Home -> LockedHome(s, state.hasMain, state.onWifi, a, state.sharedBy, state.openDialog == "leave",
-                    state.hasOwnVault)
+                    state.hasOwnVault, state.unsynced)
+                is Screen.Unsynced -> UnsyncedScreen(s.list, state.sharedBy, a)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp,
                     // Add on a device with its own vault and shared logins: where to save it.
                     saveToChoice = if (!s.edit && state.hasOwnVault) state.sharedBy else null)
@@ -556,13 +560,13 @@ private fun ResultScreen(s: Screen.Result, a: Actions, join: JoinProgress? = nul
 /** Get and Add belong to the main vault; a phone without one shows only Scan and Unlock. */
 @Composable
 private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions,
-                       sharedBy: String? = null, leaveOpen: Boolean = false, hasOwnVault: Boolean = true) {
+                       sharedBy: String? = null, leaveOpen: Boolean = false, hasOwnVault: Boolean = true, unsynced: Int = 0) {
     // How Vulti works: opens by itself the first time, then from the (?).
     HelpOnce(HelpTopic.HowItWorks)
     Box(Modifier.fillMaxSize()) {
         // Shared logins are not named here: Get just finds them. A phone whose
         // only logins are shared ones has Leave at the foot of How Vulti works.
-        LockedHomeContent(s, hasMain, onWifi, a, if (hasOwnVault) null else sharedBy, leaveOpen)
+        LockedHomeContent(s, hasMain, onWifi, a, if (hasOwnVault) null else sharedBy, leaveOpen, unsynced)
     }
 }
 
@@ -611,7 +615,7 @@ fun VultiMark(modifier: Modifier = Modifier) {
 
 @Composable
 private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions,
-                              sharedBy: String?, leaveOpen: Boolean) {
+                              sharedBy: String?, leaveOpen: Boolean, unsynced: Int = 0) {
     if (!hasMain) {
         CenteredPage { Brand(); UnlockButtons(null, onWifi, a) }
         return
@@ -658,6 +662,8 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                     exit = fadeOut(tween(200)) + shrinkVertically(tween(320))) {
                     Brand(Modifier.padding(bottom = 56.dp), leave = sharedBy?.let { from -> { SharedByLine(from, leaveOpen, a) } })
                 }
+                // Saves made while locked that have not joined the vault yet; a tap lists them.
+                if (unsynced > 0 && !showingResult) UnsyncedLabel(unsynced, a)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = site,
@@ -833,6 +839,86 @@ private fun UnlockButtons(note: String?, onWifi: Boolean, a: Actions) {
             HelpButton(HelpTopic.Unlocking)
         }
     }
+}
+
+// -------------------------------------------------------- unsynced changes
+
+/** "3 unsynced changes" above the Get field, only while there are some. A tap asks for the user check and opens the list. */
+@Composable
+private fun UnsyncedLabel(count: Int, a: Actions) {
+    TextButton(onClick = { a.openUnsynced() }, colors = ButtonDefaults.textButtonColors(contentColor = reviewAmber)) {
+        Text(unsyncedLabel(count), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+    }
+}
+
+/** How this phone's own unsynced changes sync, one short line each, in the order shown. */
+private fun unsyncedOwnLines(): List<String> = listOf(
+    "Saved on this phone while locked.",
+    "They join the vault the next time you unlock it here with another of your devices.",
+)
+
+/** The same for saves to the logins [from] shares with this phone. */
+private fun unsyncedSharedLines(from: String): List<String> = listOf(
+    "Saved for $from.",
+    "Scan $from's share code to send them.",
+)
+
+/** The list behind the label: what was saved (never a password), then how it syncs. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UnsyncedScreen(list: UnsyncedList, sharedBy: String?, a: Actions) {
+    val own = list.changes.filter { !it.shared }
+    val shared = list.changes.filter { it.shared }
+    Scaffold(topBar = { TopAppBar(title = { Text("Unsynced changes") }, navigationIcon = { BackArrow(a) }) }) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState())
+                .padding(horizontal = Gutter).padding(bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (own.isNotEmpty()) {
+                UnsyncedGroup(own, unsyncedOwnLines())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Word("Unlock", { a.startUnlock() })
+                    Word("Scan", { a.startScan() }, icon = Icons.QrScan)
+                }
+            }
+            if (shared.isNotEmpty()) {
+                UnsyncedGroup(shared, unsyncedSharedLines(sharedBy ?: "their owner"))
+                if (own.isEmpty()) Word("Scan", { a.startScan() }, icon = Icons.QrScan)
+            }
+            if (list.more > 0) Hint("and ${list.more} more")
+        }
+    }
+}
+
+@Composable
+private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>) {
+    Card(Modifier.fillMaxWidth().widthIn(max = 480.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        changes.forEachIndexed { i, c ->
+            if (i > 0) HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
+            Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(c.site ?: "Saved change", style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    if (c.username.isNotEmpty()) {
+                        Text(c.username, style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
+                Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) {
+                    if (c.site != null) {
+                        Text(c.what, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = reviewAmber)
+                    }
+                    if (c.atMs > 0) {
+                        Text(ago(c.atMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) { lines.forEach { Hint(it) } }
 }
 
 /** A labelled value with Copy; a secret is masked until revealed. */

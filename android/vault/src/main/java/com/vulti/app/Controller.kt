@@ -33,6 +33,7 @@ import com.vulti.app.ui.NO_PREVIEW
 import com.vulti.engine.Emergency
 import com.vulti.engine.NoKeyInPictureException
 import com.vulti.engine.Engine
+import com.vulti.engine.UnsyncedList
 import com.vulti.engine.StaleKeyException
 import com.vulti.engine.WrongPassphraseException
 import com.vulti.engine.GetThrottle
@@ -105,6 +106,12 @@ sealed class Screen {
     data class AddLocked(val site: String = "", val username: String = "", val password: String = "",
                          val edit: Boolean = false, val totp: Totp? = null, val notes: String = "",
                          val shared: Boolean = false, val loginPage: String = "") : Screen()
+    /**
+     * The locked home's unsynced changes, after their user check: what was
+     * saved here and has not joined its vault, and how it syncs. Not a data
+     * class: the sites must never be logged.
+     */
+    class Unsynced(val list: UnsyncedList) : Screen() { override fun toString() = "Unsynced" }
     // Unlocked
     object VaultList : Screen()
     /** [note]: one line under a file's buttons ("No preview. Use Export"). */
@@ -183,7 +190,8 @@ class Controller private constructor(context: Context) {
         throttle = GetThrottle(
             load = { throttlePrefs.getString("get", null) },
             save = { throttlePrefs.edit().putString("get", it).commit() },
-            clock = { android.os.SystemClock.elapsedRealtime() / 1000.0 }))
+            clock = { android.os.SystemClock.elapsedRealtime() / 1000.0 }),
+        publicKey = QuickKey::publicKey)
 
     @Volatile private var engine: Engine? = null
     @Volatile private var hasMainCache: Boolean? = null
@@ -261,6 +269,8 @@ class Controller private constructor(context: Context) {
         screen = s
         // The join picture lasts to the end of its run's screens.
         if (s is Screen.Home || s == Screen.VaultList || (s is Screen.Result && !s.ok)) join = null
+        // Whatever led back to the home screen may have saved, taken in or delivered something.
+        if (s is Screen.Home) refreshUnsynced()
         onChange?.invoke(true)
     }
 
@@ -1550,12 +1560,47 @@ class Controller private constructor(context: Context) {
             Screen.VaultName, Screen.NoVault, is Screen.Result, is Screen.OpenKey, is Screen.OpenPicture -> home() // nothing with a vault name or a key stays up
             // The key goes with the screen, except while Save image's share sheet is in front.
             is Screen.EmergencyKeyCode, is Screen.KeyPicture -> if (inSystemDialog) inSystemDialog = false else home()
-            is Screen.Home -> show(Screen.Home())
+            is Screen.Home, is Screen.Unsynced -> { stack.clear(); show(Screen.Home()) }
             else -> {}
         }
     }
 
     // ------------------------------------------------------------ locked home
+
+    /**
+     * Saves made while locked that have not joined their vault yet: the
+     * label above the Get field. A count only, read without any key.
+     */
+    @Volatile var unsyncedCount = 0
+        private set
+
+    /**
+     * Counts them again: when the home screen is shown, when the app comes to
+     * the front (AutoFill may have saved), and after anything that takes
+     * saves in or delivers them.
+     */
+    fun refreshUnsynced() = io.execute {
+        val n = try { vaults.unsyncedCount() } catch (e: Exception) { 0 }
+        if (n != unsyncedCount) { unsyncedCount = n; data() }
+    }
+
+    /** A tap on the label: one user check, then the list. */
+    fun openUnsynced() {
+        val u = ui ?: return
+        if (vault != null) return
+        u.authenticate("Show unsynced changes") { ok ->
+            if (!ok) return@authenticate
+            quick.approved()
+            io.execute {
+                try {
+                    val list = quick.unsynced()
+                    onMain { if (screen is Screen.Home) push(Screen.Unsynced(list)) }
+                } catch (e: Exception) {
+                    Log.w(TAG, "unsynced: ${e::class.java.simpleName}")
+                }
+            }
+        }
+    }
 
     fun get(site: String) {
         val host = getQuery(site)

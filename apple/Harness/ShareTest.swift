@@ -189,6 +189,10 @@ enum ShareTest {
         sneaky.editOf = unshared.username
         try await m1.quick.lockedAdd(sneaky, main: m1.store.main)
         check(m1.store.member.queuedSaves().count == 3, "the member's Adds wait in its inbox")
+        let m1List = try await m1.quick.unsynced(main: m1.store.main)
+        check(m1.store.unsyncedCount() == 3 && m1List.changes.count == 3 && m1List.changes.allSatisfy(\.shared)
+              && m1List.changes.last?.site == "member-new.example" && m1List.changes.last?.what == "Added",
+              "they are its unsynced changes, listed as saved for the owner")
         check(try await found(m1, "member-new.example").count == 1, "and Get finds them on the member at once")
         check(!(await owner.session.contents.entries.contains { $0.host == "member-new.example" }),
               "the owner has nothing before the member scans")
@@ -206,6 +210,8 @@ enum ShareTest {
               && after.entries.first { $0.id == unshared.id }?.password == unshared.password,
               "a save that would change a login that is not shared is dropped")
         check(m1.store.member.queuedSaves().isEmpty, "delivered saves leave the member's inbox")
+        check(m1.store.unsyncedCount() == 0 && UnsyncedTest.files(m1.store.member, "note").isEmpty,
+              "with their notes: nothing is unsynced")
         check(await settled(pair), "the owner's other device gets them too")
         check(try await found(m1, "member-new.example").count == 1, "the member still Gets its login, now from the package")
 
@@ -514,8 +520,7 @@ enum ShareTest {
         check(bothFill?.exact.count == 1, "AutoFill finds the shared ones too")
         try await both.quick.lockedAdd(EntryList.new(site: "mine2.example", username: "me", password: "m2"),
                                        main: both.store.main)
-        check(try both.store.member.queuedSaves().isEmpty && (FileManager.default.contentsOfDirectory(
-                atPath: both.store.main.inboxURL.path).count) == 2,
+        check(try both.store.member.queuedSaves().isEmpty && both.store.main.unsyncedCount() == 2,
               "Add goes to its own vault, not to the owner")
         check(bothShared.allSatisfy(\.shared) && !bothMine.contains { $0.shared }, "Get marks the results that are shared")
         try await both.quick.lockedAdd(EntryList.new(site: "for-owner.example", username: "me", password: "fo"),
@@ -523,8 +528,7 @@ enum ShareTest {
         var bothEdit = EntryList.new(site: bothShared[0].site, username: bothShared[0].username, password: "edited")
         bothEdit.editOf = bothShared[0].username
         try await both.quick.lockedAdd(bothEdit, main: both.store.main, toShared: true)
-        check(try both.store.member.queuedSaves().count == 2 && (FileManager.default.contentsOfDirectory(
-                atPath: both.store.main.inboxURL.path).count) == 2,
+        check(try both.store.member.queuedSaves().count == 2 && both.store.main.unsyncedCount() == 2,
               "Save to shared, and an Edit of a shared login, go to the owner")
         let forOwner = try await found(both, "for-owner.example")
         check(forOwner.count == 1 && forOwner[0].shared, "Get finds the login saved to the shared ones, as shared")

@@ -410,6 +410,8 @@ struct LockedHome: View {
             Spacer(minLength: 0)
             if model.canGet {
             VStack(spacing: 12) {
+                // Saves made while locked that have not joined the vault yet; a tap lists them.
+                if result == nil { UnsyncedLabel(model: model) }
                 // Get is what the home screen is for: the biggest field and the filled button.
                 HStack(spacing: 10) {
                     CapsuleField(icon: "magnifyingglass", prompt: "Site, e.g. bank", text: $site, focused: $searching)
@@ -495,7 +497,10 @@ struct LockedHome: View {
         // Get and dismiss: the logo and buttons step aside, the result rises in.
         .animation(.smooth(duration: 0.32), value: result != nil)
         .animation(.smooth(duration: 0.25), value: hideButtons)
+        .animation(.smooth(duration: 0.25), value: model.unsyncedCount)
         .padding()
+        .sheet(item: $model.unsyncedList) { UnsyncedSheet(model: model, list: $0).vultiTheme() }
+        .onAppear { model.refreshUnsynced() }
         // How Vulti works: opens by itself the first time, then from the (?) by the description.
         .helpOnce(.howItWorks)
         // A tap on empty space ends the search and brings the buttons back.
@@ -505,7 +510,11 @@ struct LockedHome: View {
         })
         .onDisappear(perform: clear)
         // Not on .inactive: the Face ID sheet makes the scene inactive.
-        .onChange(of: phase) { _, p in if p == .background { clear() } }
+        .onChange(of: phase) { _, p in
+            if p == .background { clear() }
+            // An extension may have saved while the app was away.
+            if p == .active { model.refreshUnsynced() }
+        }
         .onChange(of: site) { _, s in if s != asked { result = nil } }
     }
 

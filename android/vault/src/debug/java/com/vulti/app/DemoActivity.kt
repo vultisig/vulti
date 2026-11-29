@@ -98,7 +98,7 @@ class DemoActivity : ComponentActivity(), Detached {
             is Screen.Preview -> { stack.addLast(Screen.VaultList); stack.addLast(Screen.Detail(s.id)) }
             is Screen.Detail, is Screen.Edit, is Screen.AddFile, Screen.Pending, Screen.SettingsPage -> stack.addLast(Screen.VaultList)
             is Screen.ShareCode, is Screen.ShareAsk -> { stack.addLast(Screen.VaultList); stack.addLast(Screen.SettingsPage) }
-            is Screen.AddLocked -> stack.addLast(Screen.Home())
+            is Screen.AddLocked, is Screen.Unsynced -> stack.addLast(Screen.Home())
             else -> {}
         }
     }
@@ -130,6 +130,7 @@ class DemoActivity : ComponentActivity(), Detached {
             val found = fakeEntries().filter { it.host == q || it.host.endsWith(".$q") }
             show(if (found.isEmpty()) Screen.Home(notFound = q) else Screen.Home(found = Found(q, found.map { FoundLogin(it.host, it.username, it.password) })))
         }
+        override fun openUnsynced() = push(Screen.Unsynced(fakeUnsynced()))
         override fun openAddLocked(site: String) { stack.clear(); stack.addLast(Screen.Home()); show(Screen.AddLocked(site)) }
         override fun editLocked(login: FoundLogin) {
             stack.clear(); stack.addLast(Screen.Home())
@@ -346,6 +347,8 @@ class DemoActivity : ComponentActivity(), Detached {
                 "home-found2" -> home.copy(screen = Screen.Home(found = Found("example", listOf(
                     FoundLogin("example.com", "sam.rivera@example.com", "Gz7!pQ2#vL9w"), FoundLogin("example.org", "work.account@example.com", "tide-lantern-41")))))
                 "home-none" -> home.copy(screen = Screen.Home(notFound = "shop"))
+                "home-unsynced" -> home.copy(unsynced = 3)
+                "unsynced" -> home.copy(unsynced = 3, sharedBy = "Sam's Pixel", screen = Screen.Unsynced(fakeUnsynced()))
                 "home-saved" -> home.copy(screen = Screen.Home(note = "Saved. Joins the vault at next unlock."))
                 "add-locked" -> home.copy(screen = Screen.AddLocked())
                 "add-locked-prefilled" -> home.copy(screen = Screen.AddLocked("shop.example.com", "sam.rivera@example.com", "shop-pass-1"))
@@ -422,4 +425,14 @@ class DemoActivity : ComponentActivity(), Detached {
             }
         }
     }
+}
+
+/** Unsynced changes for the demo: this phone's own and one for the owner of the shared logins. */
+private fun fakeUnsynced(): com.vulti.engine.UnsyncedList {
+    val now = System.currentTimeMillis()
+    return com.vulti.engine.UnsyncedList(listOf(
+        com.vulti.engine.UnsyncedChange("shop.example.com", "sam.rivera@example.com", "add", now - 5 * 60_000, false),
+        com.vulti.engine.UnsyncedChange("github.com", "sam.rivera", "edit", now - 3 * 3_600_000, false),
+        com.vulti.engine.UnsyncedChange("bank.example", "sam", "passkey", now - 26 * 3_600_000, true),
+    ), 0)
 }

@@ -47,6 +47,7 @@ extension AppModel {
         sharedSites = nil
         hasMain = store.hasMain
         notice = ShareError.removed.errorDescription
+        refreshUnsynced()
         return true
     }
 
@@ -77,6 +78,7 @@ extension AppModel {
         sharedSites = nil
         hasMain = store.hasMain
         notice = nil
+        refreshUnsynced()
         refreshSharing()
     }
 
@@ -110,6 +112,8 @@ extension AppModel {
                 self.membership = store.member.membership()
                 self.hasMain = store.hasMain
                 self.sharedSites = nil
+                // The scan delivered this device's saves to their owner.
+                self.refreshUnsynced()
                 if id == self.flow { self.task = nil }
                 switch outcome {
                 case .shared(let name): self.show(.finished(title: "Shared by \(name)", hint: ""), id)
@@ -119,6 +123,7 @@ extension AppModel {
                 grant?.invalidate()
                 self.membership = store.member.membership()
                 self.hasMain = store.hasMain
+                self.refreshUnsynced()
                 if (error as? ShareError) == .removed, id == self.flow {
                     // "No longer shared" once; the device has no vault now.
                     self.stopFlow()
@@ -169,6 +174,7 @@ extension AppModel {
             }
         } else {
             refreshSharing()
+            refreshUnsynced()
         }
     }
 

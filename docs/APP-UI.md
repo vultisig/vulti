@@ -194,6 +194,25 @@ without one the screen is just the Unlock part.
   locked save: it goes into the vault log as a proposal and into this
   device's quick store, so Get works for it here straight away. After
   saving: "Saved. Joins the vault at next unlock."
+- **Unsynced changes**: above the Get field, only while this device holds
+  saves made while locked that have not joined their vault yet: a quiet
+  amber label, "1 unsynced change" / "3 unsynced changes". It counts the
+  inbox items for the main vault and, on a member, the saves waiting for
+  the owner of the shared logins. The count needs no key and is read again
+  when the app comes to the front, after a locked save and after every
+  unlock, lock and share scan. A tap asks for one user check ("Show
+  unsynced changes", the same check as Get) and then lists them, newest
+  first: the site, the username if any, "Added" / "Edited" / "Passkey
+  added", and when. Never a password. A save without a note (from a
+  version before notes) is the row "Saved change". At most 50 are listed,
+  then "and N more". Under the device's own: "Saved on this phone while
+  locked." and "They join the vault the next time you unlock it here with
+  another of your devices.", with Unlock and Scan (the home screen's own).
+  Under the saves for shared logins: "Saved for <name>." and "Scan <name>'s
+  share code to send them." (a Mac account: "<name> gets them at their next
+  unlock."). The list is gone when the app goes to the background.
+  Mac and iPhone: a sheet with Done; Android: a screen with a back arrow.
+  Not on Windows and Linux yet.
 - **Unlock**: Mac: "Unlock" only. Phone:
   "Scan" (scan another device's QR) as the primary, and "Unlock" (host the
   QR for another phone) as the secondary. Unlock always asks for the vault

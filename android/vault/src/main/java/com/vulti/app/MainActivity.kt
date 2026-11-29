@@ -150,6 +150,7 @@ class MainActivity : FragmentActivity(), Ui {
         super.onStart()
         controller.ui = this
         controller.onChange = { render() }
+        controller.refreshUnsynced()
         connectivity().registerNetworkCallback(
             NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), wifiWatcher)
         render()
@@ -221,6 +222,7 @@ class MainActivity : FragmentActivity(), Ui {
             preview = controller.preview,
             autoLockMinutes = controller.autoLockMinutes,
             hasMain = controller.hasMain(),
+            unsynced = controller.unsyncedCount,
             vaultName = controller.vaultName,
             decoyIds = controller.decoyIds(),
             decoyOnly = controller.decoyOnly,
@@ -351,6 +353,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun openPending() = c.openPending()
         override fun openSettings() = c.openSettings()
         override fun openActivity() = c.openActivity()
+        override fun openUnsynced() = c.openUnsynced()
         override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
                                loginPage: String, error: (String) -> Unit) =
             c.saveEntry(id, site, username, password, notes, quick, totp, loginPage, error)

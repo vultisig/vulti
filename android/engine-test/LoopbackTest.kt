@@ -118,8 +118,23 @@ class MemoryStore : DeviceStore {
     override fun loadPasskeys() = passkeys
     override fun savePasskeys(bytes: ByteArray?) { passkeys = bytes }
     @Synchronized override fun inbox(): Map<String, ByteArray> = items.toMap()
-    @Synchronized override fun addInbox(item: ByteArray) { items["item${next++}"] = item }
-    @Synchronized override fun removeInbox(id: String) { items.remove(id) }
+    /** The unsynced notes, by item id, and when each item was added. */
+    val notes = LinkedHashMap<String, ByteArray>()
+    private val times = HashMap<String, Long>()
+    private var clock = 0L
+    val noteCount: Int @Synchronized get() = notes.size
+    @Synchronized override fun addInbox(item: ByteArray) = addInbox(item, null)
+    @Synchronized override fun addInbox(item: ByteArray, note: ByteArray?) {
+        val id = "item${next++}"
+        items[id] = item
+        // Never two at the same time, so "newest first" is the order they were saved in.
+        clock = maxOf(System.currentTimeMillis(), clock + 1)
+        times[id] = clock
+        if (note != null) notes[id] = note
+    }
+    @Synchronized override fun removeInbox(id: String) { items.remove(id); notes.remove(id); times.remove(id) }
+    @Synchronized override fun inboxNotes(): Map<String, ByteArray> = notes.toMap()
+    @Synchronized override fun inboxTime(id: String) = times[id] ?: 0L
     @Volatile var membership: ByteArray? = null
     override fun loadMembership() = membership
     override fun saveMembership(bytes: ByteArray?) { membership = bytes }
@@ -216,7 +231,7 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000) {
     var engine: Engine
     val key = WindowKey(windowMs = windowMs)
     val vaults = Vaults(store, key)
-    val quick = QuickTier(vaults, key, authWindowMs = windowMs)
+    val quick = QuickTier(vaults, key, authWindowMs = windowMs, publicKey = { key.publicKey })
     var vault: VaultSession? = null
     var link: Link? = null
     /** How many times the user was asked for biometrics. */
@@ -1136,6 +1151,39 @@ fun runAll() {
             !s.contains(B64.encode(pk.privateKey)) && !s.contains(hex(pk.privateKey)) },
         "it is listed with the system at once, without its key")
     check(a.store.inboxCount == 4, "the passkey waits in the inbox like any locked save")
+
+    // ---- unsynced changes (phone A): the count, the sealed notes, the list ----
+    check(a.vaults.unsyncedCount() == 4 && unsyncedLabel(4) == "4 unsynced changes" && unsyncedLabel(1) == "1 unsynced change",
+        "unsynced: every locked save counts, with no approval (${unsyncedLabel(a.vaults.unsyncedCount())})")
+    val noteBytes = a.store.inboxNotes().values.toList()
+    check(noteBytes.size == 4 && noteBytes.map { it.size }.toSet().size == 1 &&
+        listOf("shop.example", "bank.com", "bob", "alice", "sh0p", "passkey", "edit").none { plain ->
+            noteBytes.any { String(it, Charsets.ISO_8859_1).contains(plain) } },
+        "unsynced: each save has a note of one length that shows no site, username or password")
+    check(throws<NotApprovedException> { a.quick.unsynced() }, "unsynced: the list needs an approval")
+    a.biometrics()
+    val listUses = a.key.uses
+    val unsynced = a.quick.unsynced()
+    val unsyncedRows = unsynced.changes.map { "${it.site} ${it.username} ${it.what}" }
+    check(a.key.uses - listUses == 4 && unsynced.more == 0 && unsynced.changes.none { it.shared } &&
+        unsyncedRows == listOf("login.shop.example bob Passkey added", "bank.com alice.b Edited", "shop.example bob Added", "shop.example bob Added"),
+        "unsynced: one approval opens each note: newest first, the site, the username and what it was ($unsyncedRows)")
+    check(unsynced.changes.all { kotlin.math.abs(it.atMs - System.currentTimeMillis()) < 60_000 }, "unsynced: and when")
+    // A save from a version without notes, and one for another vault.
+    a.vaults.addToInbox(a.vaults.mainVault()!!, Vault.fromBytes(a.vaults.mainVault()!!).sealEntry(login("old.example", "o", "old-pw")))
+    a.store.addInbox(ByteArray(8) { 7 } + ByteArray(80))
+    a.biometrics()
+    val withOld = a.quick.unsynced()
+    check(a.vaults.unsyncedCount() == 5 && withOld.changes.size == 5 && withOld.changes[0].site == null && withOld.changes[0].what == "Saved change",
+        "unsynced: a save without a note counts and is listed without a site; another vault's item is not counted")
+    val capped = a.vaults.unsynced(limit = 2) { null }
+    check(capped.changes.size == 2 && capped.more == 3, "unsynced: past the cap the rest are only counted")
+    val stranger2 = WindowKey(2_000).also { it.authenticate() }
+    check(a.vaults.unsynced { openUnsyncedNote(stranger2, stranger2.publicKey, it) }.changes.all { it.site == null },
+        "unsynced: another device's key opens no note")
+    // Both go again: the checks after this count what the locked saves above became.
+    a.store.inbox().keys.filter { it !in a.store.inboxNotes() }.forEach { a.store.removeInbox(it) }
+    check(a.store.inboxCount == 4 && a.store.noteCount == 4, "unsynced: the four saves and their notes are as they were")
     a.biometrics()
     check(throws<PasskeyExistsException> { a.quick.createPasskey("login.shop.example", "bob", byteArrayOf(1, 2, 3), listOf(pk.credentialId)) } &&
         a.store.inboxCount == 4 && a.vaults.passkeys().size == 1,
@@ -1204,6 +1252,7 @@ fun runAll() {
     check(eventually { same(a.entries(), b.entries()) && a.entries().any { it.host == "late.example" } && a.entries().any { it.host == "shop.example" } },
         "both end with identical entries (A got B's, the locked shop.example save was accepted)")
     check(a.store.inboxCount == 0, "unlock moved the locked saves from the inbox into the main vault's log")
+    check(a.vaults.unsyncedCount() == 0 && a.store.noteCount == 0, "unsynced: their notes went with them; the count is zero")
     check(eventually { a.vault!!.contents.pending.size == 1 }, "the locked bank.com change is a pending save on the host")
     val pending = a.vault!!.contents.pending.firstOrNull()
     check(pending?.host == "bank.com" && pending.username == "alice.b" && pending.editOf == "alice" && pending.notes == "pin 4321",
@@ -2611,8 +2660,14 @@ fun shareTest(net: LocalNet) {
     m.biometrics()
     check(m.store.inboxCount == 2 && m.quick.lookup("shop.example").map { it.password } == listOf("sh0p"),
         "share: a member's Add is a locked save: in its inbox, and Get finds it there at once")
+    m.biometrics()
+    val memberUnsynced = m.quick.unsynced()
+    check(m.vaults.unsyncedCount() == 2 && memberUnsynced.changes.map { "${it.site} ${it.what} ${it.shared}" } ==
+        listOf("bank.com Added true", "shop.example Added true") && m.store.noteCount == 2,
+        "unsynced: a member's saves are its unsynced changes, listed as saved for the owner")
     Thread.sleep(1_100)
     val (ha, ga, _) = shareWith(a, m, answer = null)
+    check(m.vaults.unsyncedCount() == 0 && m.store.noteCount == 0, "unsynced: delivered saves take their notes with them")
     check(ha is Outcome.SharedWith && ga is Outcome.SharedBy && m.store.inboxCount == 0, "share: the next scan delivers the saves; the inbox is empty ($ha / $ga)")
     val shopEntry = a.entries().firstOrNull { it.host == "shop.example" }
     check(shopEntry != null && shopEntry.password == "sh0p" && shopEntry.id in a.vault!!.sharedIds(),
