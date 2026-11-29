@@ -197,7 +197,7 @@ struct ItemDetail: View {
                 Section {
                     Button { showQR = true } label: { Label("Show QR", systemImage: "qrcode") }.vultiLink()
                 } footer: {
-                    Text("Another phone joins the network by scanning it with its camera.")
+                    Text("Another device joins the network by scanning it with its camera.")
                 }
             }
             if !entry.notes.isEmpty {

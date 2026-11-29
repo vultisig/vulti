@@ -682,4 +682,4 @@ private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
     size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
 
 /** A device's own name as sent in `unlock_request` / `partial` and shown as "Linked to <name>". */
-fun roleName(deviceId: Int?): String = if (deviceId == 1) "Mac" else "phone"
+fun roleName(deviceId: Int?): String = "Other device"

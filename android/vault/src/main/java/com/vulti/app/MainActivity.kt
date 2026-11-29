@@ -24,7 +24,11 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import com.vulti.engine.PhotoClean
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -321,7 +325,7 @@ class MainActivity : FragmentActivity(), Ui {
         }
         val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
         LaunchedEffect(Unit) { if (!granted) launcher.launch(Manifest.permission.CAMERA) }
-        if (granted) {
+        if (granted) Box(Modifier.fillMaxSize()) {
             AndroidView(
                 factory = { ctx ->
                     val pv = PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
@@ -336,6 +340,9 @@ class MainActivity : FragmentActivity(), Ui {
                 modifier = Modifier.fillMaxSize(),
                 onRelease = { pv -> (pv.tag as? QrScanner)?.stop() },
             )
+            com.vulti.app.ui.GalleryButton(Modifier.align(Alignment.BottomStart).padding(12.dp)) { qr ->
+                onResult(runCatching { parseOtpauth(qr) }.getOrNull())
+            }
         }
     }
 

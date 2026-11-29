@@ -182,8 +182,6 @@ struct ScanPictureHint: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-                    ChoosePictureButton(model: model)
-                        .buttonStyle(SecondaryStyle(filled: true))
                 }
                 .transition(.opacity)
             }
@@ -195,10 +193,12 @@ struct ScanPictureHint: View {
     }
 }
 
-/// Choose image, on the locked home and on Scan: a picture of the
-/// emergency key, or a saved Vulti QR, from Photos or Files.
+/// Choose image, on Scan: a picture of the emergency key, or a saved
+/// Vulti QR, from Photos or Files. `icon`: the gallery square over the
+/// phone's camera, beside Cancel.
 struct ChoosePictureButton: View {
     @ObservedObject var model: AppModel
+    var icon = false
     @State private var photos = false
     @State private var files = false
     @State private var item: PhotosPickerItem?
@@ -208,7 +208,16 @@ struct ChoosePictureButton: View {
             Button { photos = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
             Button { files = true } label: { Label("Files", systemImage: "folder") }
         } label: {
-            Label("Choose image", systemImage: "photo")
+            if icon {
+                Image(systemName: "photo.on.rectangle")
+                    .font(.title2)
+                    .foregroundStyle(.white)
+                    .frame(width: 56, height: 56)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .accessibilityLabel("Choose image")
+            } else {
+                Label("Choose image", systemImage: "photo")
+            }
         }
         .menuStyle(.borderlessButton)
         .fixedSize()

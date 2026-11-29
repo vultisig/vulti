@@ -628,7 +628,7 @@ class DesktopLoopbackTest {
         assertTrue(Regex("^([A-Z][a-z]+){3}[0-9]{3}[!@#$%&*?]$").matches(pw), pw)
         d.model.setGenStyle(GenStyle(2, digits = false, special = false))
         assertTrue(Regex("^([A-Z][a-z]+){2}$").matches(d.model.generatePassword()))
-        assertTrue(d.await("style") { it.genStyle.words == 2 }.genStyle.strengthLine.startsWith("If a site's password list leaks, guessing this takes under a second where the site stored it carelessly, about 21 seconds"))
+        assertEquals("Takes about 21 seconds to guess. Turn off what a site does not allow; add a word to make up for it.", d.await("style") { it.genStyle.words == 2 }.genStyle.strengthLine)
         d.model.saveEntry(null, "site.com", "old", "p0", "old notes", true, null)
         d.screen<Screen.Detail>("saved")
         d.model.lock()

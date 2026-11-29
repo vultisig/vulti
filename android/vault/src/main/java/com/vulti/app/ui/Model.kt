@@ -251,7 +251,7 @@ const val NOT_SHARED_YET = "Not shared with anyone yet"
  * 2 hours ago". [ago] words a time in ms ("2 hours ago").
  */
 fun memberLine(m: SharedMember, digest: String, ago: (Long) -> String): String =
-    (if (m.kind == "mac") "Mac account" else "Phone") + " · " + ShareStatus.of(m, digest).label + " · " +
+    (if (m.kind == "mac") "Account here" else "Device") + " · " + ShareStatus.of(m, digest).label + " · " +
         if (m.lastSeen == 0uL) "Never connected" else "Last connected " + ago(m.lastSeen.toLong() * 1000)
 
 /** One row of Settings, Activity: what happened ([activityLine]), on which device, when. */

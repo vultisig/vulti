@@ -72,6 +72,7 @@ enum class HelpTopic(val title: String) {
     WhileLocked("While locked"),
     Autofill("Filling in browsers"),
     NewDevice("Replacing a device"),
+    Vault("Your vault"),
     Decoy("The decoy vault"),
     Sharing("Sharing");
 
@@ -79,8 +80,12 @@ enum class HelpTopic(val title: String) {
         get() = when (this) {
             HowItWorks -> listOf(
                 HelpPanel("Your vault lives on 3 devices. Each holds one key piece.", Sketch::threeDevices),
-                HelpPanel("Any 2 together unlock it. One alone can't, so a lost phone is safe.", Sketch::twoOfThree),
-                HelpPanel("To unlock, scan your Mac's code with a phone, then your fingerprint.", Sketch::quickUnlock),
+                HelpPanel("Any 2 together unlock it. One alone can't, so a lost device is safe.", Sketch::twoOfThree),
+                HelpPanel("To unlock, scan your other device's code, then your fingerprint.", Sketch::quickUnlock),
+            )
+            Vault -> listOf(
+                HelpPanel("Changes sync with your other device while both are open.", Sketch::linkedOpen),
+                HelpPanel("Logins added while locked join the vault here.", Sketch::addLocked),
             )
             Unlocking -> listOf(
                 HelpPanel("Unlock, type your vault name, then your fingerprint. A code appears.", Sketch::unlockSteps),
@@ -106,7 +111,7 @@ enum class HelpTopic(val title: String) {
             )
             Sharing -> listOf(
                 HelpPanel("Choose what to share with Share, or Share all in Settings.", Sketch::sharedRows),
-                HelpPanel("To add someone, tap Show share code. They scan it with their phone.", Sketch::shareCode),
+                HelpPanel("To add someone, tap Show share code. They scan it with their device.", Sketch::shareCode),
                 HelpPanel("They can look up, update and add to what you share. They can't unlock or see anything else.", Sketch::shareLimits),
             )
         }
@@ -114,10 +119,23 @@ enum class HelpTopic(val title: String) {
 
 class HelpPanel(val caption: String, val draw: (Sketch) -> Unit)
 
-/** The (?) that opens a help sheet. */
+/** Got it on a help sheet hides that topic's (?) for good; a swipe down or Back only closes the sheet. */
+object HelpDone {
+    private val done = androidx.compose.runtime.mutableStateMapOf<HelpTopic, Boolean>()
+    private fun prefs(c: Context) = c.getSharedPreferences("help", Context.MODE_PRIVATE)
+    fun isDone(c: Context, t: HelpTopic): Boolean = done[t] ?: prefs(c).getBoolean("done.${t.name}", false)
+    fun set(c: Context, t: HelpTopic) {
+        prefs(c).edit().putBoolean("done.${t.name}", true).apply()
+        done[t] = true
+    }
+}
+
+/** The (?) that opens a help sheet. Gone once its sheet's Got it is pressed, unless it carries [extra] (Leave has no other way in). */
 @Composable
 fun HelpButton(topic: HelpTopic, modifier: Modifier = Modifier, extra: (@Composable () -> Unit)? = null) {
-    var showing by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    var showing by rememberSaveable(topic) { mutableStateOf(false) }
+    if (HelpDone.isDone(context, topic) && extra == null && !showing) return
     IconButton(onClick = { showing = true }, modifier = modifier) {
         Icon(Icons.Help, contentDescription = "Help: ${topic.title}", tint = MaterialTheme.colorScheme.primary)
     }
@@ -142,6 +160,7 @@ fun HelpOnce(topic: HelpTopic) {
 
 @Composable
 fun HelpSheet(topic: HelpTopic, extra: (@Composable () -> Unit)? = null, onDismiss: () -> Unit) {
+    val context = LocalContext.current
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface) {
         Column(
@@ -160,7 +179,7 @@ fun HelpSheet(topic: HelpTopic, extra: (@Composable () -> Unit)? = null, onDismi
             }
             // How Vulti works, on a phone whose only logins are shared: Leave.
             extra?.invoke()
-            Button(onClick = onDismiss, modifier = Modifier.padding(top = 4.dp).heightIn(min = 56.dp).widthIn(min = 240.dp)) {
+            Button(onClick = { HelpDone.set(context, topic); onDismiss() }, modifier = Modifier.padding(top = 4.dp).heightIn(min = 56.dp).widthIn(min = 240.dp)) {
                 Text("Got it", style = MaterialTheme.typography.titleMedium)
             }
         }
@@ -413,7 +432,7 @@ class Sketch(val d: DrawScope, private val measurer: TextMeasurer, val c: Ink, p
         step(216f, 66f, 236f, 66f)
         bio(264f, 66f, 22f)
         openLock(296f, 98f, 12f)
-        labels("Mac shows" to 69f, "Phone scans" to 185f, "Fingerprint" to 264f, y = 134f)
+        labels("One shows" to 69f, "Other scans" to 185f, "Fingerprint" to 264f, y = 134f)
     }
 
     fun unlockSteps() {

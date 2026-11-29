@@ -216,7 +216,7 @@ private struct PasskeySaveView: View {
 
     private func save() {
         guard let quick = env.quick, let shared = env.shared, shared.vault() != nil else {
-            failed = "No vault on this phone"
+            failed = "No vault on this device"
             return
         }
         busy = true
@@ -255,7 +255,7 @@ private struct PasskeySignInView: View {
         NavigationStack {
             Form {
                 if quick == nil {
-                    Text("No vault on this phone").foregroundStyle(.secondary)
+                    Text("No vault on this device").foregroundStyle(.secondary)
                 } else if let found {
                     if found.isEmpty {
                         Text("No passkey for \(request.rpId) in Vulti.").foregroundStyle(.secondary)

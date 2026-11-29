@@ -75,7 +75,7 @@ class ShareActivity : FragmentActivity() {
             return
         }
         if (address == null || site == null) step = Step.Message("Vulti works with a web page's address.")
-        else if (!(controller.isUnlocked || controller.hasMain())) step = Step.Message("No vault on this phone")
+        else if (!(controller.isUnlocked || controller.hasMain())) step = Step.Message("No vault on this device")
         setContent {
             VultiTheme {
                 when (val s = step) {
