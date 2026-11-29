@@ -1052,10 +1052,12 @@ Inner messages are listed below. Each side sends strictly in order. An
 `error` may be sent plain before the session is open and sealed after; a
 receiver accepts both.
 
-## Setup (`pair` sessions, Mac hosts)
+## Setup (`pair` sessions, any device hosts)
 
-There is nothing for the user to confirm: a new vault is assumed to be set
-up in private. The Mac's user chose Add vault and a name (which must not be
+Any device can host setup: a Mac, a Windows or Linux computer, an iPhone
+or an Android phone. The host is id 1 whatever it is; below, "the Mac"
+means the host and "phone" any guest. There is nothing for the user to
+confirm: a new vault is assumed to be set up in private. The host's user chose Add vault and a name (which must not be
 a vault already on the Mac). The Mac shows QR 1; the first phone scans and opens a
 session. Then:
 
@@ -1067,7 +1069,7 @@ session. Then:
 4. H→both `{"t":"roster","devices":{"1":"<b64 x963>","2":"...","3":"..."},"names":{"1":"...","2":"...","3":"..."}}`.
 
 `name` and `names` are optional (an older app sends none, and the receiver
-uses "Mac" for id 1 and "phone" otherwise). They are only for the join
+uses "device" for any id it has no name for). They are only for the join
 picture (APP-UI.md "Joining") and the vault's `names`: `names` holds the
 devices that have joined so far, by id; a receiver keeps ids 1 to 3 only,
 trims each name and drops empty ones, at most 64 characters. Each device
@@ -1115,7 +1117,8 @@ setup state on that device.
 ### Setup with two devices
 
 SPEC 6.21. The host's user chose **Two devices** (the default) on the name
-screen. The members are 1 (the host), 2 (the phone) and 4 (the emergency
+screen. Any two devices: two phones, a phone and a computer, two
+computers. The members are 1 (the host), 2 (the other device) and 4 (the emergency
 key, whose session the host runs in memory). Differences from the steps
 above:
 
