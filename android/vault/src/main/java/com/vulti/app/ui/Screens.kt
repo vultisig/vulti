@@ -187,6 +187,7 @@ fun VultiApp(
                 is Screen.Preview -> PreviewScreen(state.entries.firstOrNull { it.id == s.id }, state.preview, a)
                 Screen.Camera -> CameraScreen(a, takePhoto)
                 Screen.Pending -> PendingList(state.pending, state.entries, a)
+                is Screen.Site -> SitePage(s.host, state, a)
                 is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a)
                 Screen.SettingsPage -> SettingsScreen(state, a)
                 Screen.Health -> HealthScreen(state, a)

@@ -122,6 +122,15 @@ sealed class Screen {
     /** [note]: one line under a file's buttons ("No preview. Use Export"). */
     data class Detail(val id: String, val note: String? = null) : Screen()
     /**
+     * The long list's site page (APP-UI.md "Long lists"): the logins of one
+     * site, by username. Not a data class: the site must never be logged.
+     */
+    class Site(val host: String) : Screen() {
+        override fun equals(other: Any?) = other is Site && other.host.equals(host, ignoreCase = true)
+        override fun hashCode() = host.lowercase().hashCode()
+        override fun toString() = "Site"
+    }
+    /**
      * id == null: "+" (new entry), with optional prefill; with [kind] a new
      * item of that kind (card, identity, wifi, note, ssh). An existing item is
      * edited by its id alone.
@@ -373,6 +382,8 @@ class Controller private constructor(context: Context) {
         (screen as? Screen.OpenPicture)?.let { if (s !is Screen.OpenPicture && s !is Screen.Busy) it.key.destroy() }
         // The key screens of a two-device vault: the key's share and the check last as long as they do.
         if ((keyCheck != null || setupKey != null) && !inKeyFlow(s)) endKeyFlow()
+        // An entry's detail opened: it goes to the top of Recent (in memory; written with the next save or at lock).
+        if (s is Screen.Detail && (screen as? Screen.Detail)?.id != s.id) try { vault?.noteUsed(s.id) } catch (e: Exception) {}
         screen = s
         // The join picture lasts to the end of its run's screens.
         if (s is Screen.Home || s == Screen.VaultList || (s is Screen.Result && !s.ok)) join = null
@@ -1229,6 +1240,10 @@ class Controller private constructor(context: Context) {
         private set
 
     fun openDetail(id: String) = push(Screen.Detail(id))
+    /** A site row of the long list: its logins. */
+    fun openSitePage(host: String) = push(Screen.Site(host))
+    /** Recent of the unlocked vault: entry id to when it was opened here. */
+    fun recentUsed(): Map<String, Long> = vault?.recent ?: emptyMap()
     fun openEdit(id: String?) = push(Screen.Edit(id))
     /** "+", Card / ID / Wi-Fi / Secure note / SSH key. */
     fun openNewItem(kind: String) = push(Screen.Edit(null, kind = kind))

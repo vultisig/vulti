@@ -143,6 +143,7 @@ class DemoActivity : ComponentActivity(), Detached {
             stack.clear(); show(Screen.Home(note = if (from != null) "Saved. Scan $from's code to send it." else "Saved. Joins the vault at next unlock."))
         }
         override fun openDetail(id: String) = push(Screen.Detail(id))
+        override fun openSitePage(host: String) = push(Screen.Site(host))
         override fun openEdit(id: String?) = push(Screen.Edit(id))
         override fun openPending() = push(Screen.Pending)
         override fun openSettings() = push(Screen.SettingsPage)

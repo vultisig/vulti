@@ -101,6 +101,70 @@ enum EntryList {
         }
     }
 
+    // MARK: long lists (docs/APP-UI.md "Long lists")
+
+    /// Recent, at most this many.
+    static let recentShown = 5
+    /// Opened entries kept per vault on this device.
+    static let recentKept = 20
+    /// The letter index shows from this many rows in the sections.
+    static let indexFrom = 40
+
+    /// The section of a row titled `title`: its first letter, folded, A-Z;
+    /// "#" for anything else.
+    static func letter(_ title: String) -> String {
+        let folded = title.trimmingCharacters(in: .whitespaces)
+            .folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: nil).uppercased()
+        guard let c = folded.unicodeScalars.first, c.isASCII, c.properties.isAlphabetic else { return "#" }
+        return String(Character(c))
+    }
+
+    /// A login (not a file or an item) with a site: what site rows group.
+    static func groupable(_ e: Entry) -> Bool { e.file == nil && e.item == nil && !e.host.isEmpty }
+
+    /// `byName` (in name order) as letter sections, "#" first, with logins
+    /// of one site (two or more) as one site row, its logins by username.
+    static func sections(_ byName: [Entry]) -> [ListSection] {
+        var bySite: [String: [Entry]] = [:]
+        for e in byName where groupable(e) { bySite[e.host.lowercased(), default: []].append(e) }
+        var rows: [String: [ListRow]] = [:]
+        var placed = Set<String>()
+        for e in byName {
+            let key = letter(title(e))
+            if groupable(e), let same = bySite[e.host.lowercased()], same.count > 1 {
+                let site = e.host.lowercased()
+                guard placed.insert(site).inserted else { continue }
+                let logins = same.sorted { a, b in
+                    let u = a.username.lowercased(), v = b.username.lowercased()
+                    return u != v ? u < v : a.id < b.id
+                }
+                rows[key, default: []].append(.site(e.host, logins))
+            } else {
+                rows[key, default: []].append(.entry(e))
+            }
+        }
+        return rows.keys.sorted { a, b in a == "#" ? b != "#" : (b == "#" ? false : a < b) }
+            .map { ListSection(letter: $0, rows: rows[$0]!) }
+    }
+
+    /// Recent: of `shown`, those opened on this device (`used`: id to
+    /// time), newest first, at most `recentShown`.
+    static func recent(_ shown: [Entry], used: [String: UInt64]) -> [Entry] {
+        guard !used.isEmpty else { return [] }
+        return shown.filter { used[$0.id] != nil }
+            .sorted { used[$0.id]! != used[$1.id]! ? used[$0.id]! > used[$1.id]! : $0.id < $1.id }
+            .prefix(recentShown).map { $0 }
+    }
+
+    /// `used` with `id` opened at `at`: the newest `recentKept`.
+    static func noting(_ used: [String: UInt64], _ id: String, at: UInt64) -> [String: UInt64] {
+        var u = used
+        u[id] = at
+        guard u.count > recentKept else { return u }
+        let keep = u.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(recentKept)
+        return Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+    }
+
     /// A new passkey's own entry: its site, its user name, no password.
     static func passkey(_ pk: Passkey, now: UInt64 = VaultOps.now()) -> Entry {
         Entry(id: VaultOps.newId(), host: pk.rpId, username: pk.userName, password: "", notes: "", quick: true,
@@ -150,4 +214,25 @@ enum EntryList {
     static func pendingTitle(_ n: Int) -> String {
         n == 1 ? "1 saved login to review" : "\(n) saved logins to review"
     }
+}
+
+/// A row of the long list: one entry, or one site's logins.
+enum ListRow: Identifiable {
+    case entry(Entry)
+    case site(String, [Entry])
+    var id: String {
+        switch self {
+        case .entry(let e): e.id
+        case .site(let host, _): ListRow.siteRoute(host)
+        }
+    }
+    /// The site page's route in the list's navigation.
+    static func siteRoute(_ host: String) -> String { "site:" + host.lowercased() }
+}
+
+/// A letter section of the long list.
+struct ListSection: Identifiable {
+    let letter: String
+    let rows: [ListRow]
+    var id: String { "section:" + letter }
 }

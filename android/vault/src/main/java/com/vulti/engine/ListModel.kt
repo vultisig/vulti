@@ -85,6 +85,101 @@ fun pendingTitle(n: Int): String = if (n == 1) "1 saved login to review" else "$
 /** The entry a pending save's "Update" applies to: the first match. */
 fun updateTarget(matches: List<String>): String? = matches.firstOrNull()
 
+// ------------------------------------------------------------- long lists
+// APP-UI.md "Long lists": Recent, letter sections, one row per site and the
+// letter index, with sort Name, no search and the pill on the whole vault.
+
+/** Recent shows at most this many. */
+const val RECENT_SHOWN = 5
+/** Opened entries kept per vault on this device. */
+const val RECENT_KEPT = 20
+/** The letter index shows from this many rows in the sections. */
+const val INDEX_FROM = 40
+
+/** Recent, sections, site rows and the index: sort Name, no search, the pill on the whole vault. */
+fun isLongList(sort: Sort, query: String, wholeVault: Boolean): Boolean = sort == Sort.NAME && query.isBlank() && wholeVault
+
+/** The section of a row titled [title]: its first letter, folded (accents, case, width), A-Z; "#" for anything else. */
+fun letterOf(title: String): String {
+    val folded = java.text.Normalizer.normalize(title.trim(), java.text.Normalizer.Form.NFKD)
+        .replace(Regex("\\p{M}+"), "").uppercase(Locale.ROOT)
+    val c = folded.firstOrNull() ?: return "#"
+    return if (c in 'A'..'Z') c.toString() else "#"
+}
+
+/** A login (not a file or an item) with a site: what site rows group. */
+fun groupable(e: Entry): Boolean = e.file == null && e.item == null && e.host.isNotEmpty()
+
+private val byUsername = compareBy<Entry>({ it.username.lowercase() }, { it.id })
+
+/** A row of the long list: one entry, or the logins of one site (two or more), by username. */
+sealed class ListRow {
+    abstract val key: String
+    data class One(val entry: Entry) : ListRow() { override val key: String get() = entry.id }
+    class Site(val host: String, val logins: List<Entry>) : ListRow() {
+        override val key: String get() = siteRowKey(host)
+        override fun toString() = "Site" // never the site or ids in a log
+    }
+}
+
+/** A site row's key (and the site page's), apart from entry ids. */
+fun siteRowKey(host: String): String = "site:" + host.lowercase()
+
+/** A letter section of the long list. */
+class ListSection(val letter: String, val rows: List<ListRow>) {
+    override fun toString() = "ListSection($letter, ${rows.size})"
+}
+
+/** [byName] (in Name order) as letter sections, "#" first, with the logins of one site (two or more) as one site row. */
+fun sections(byName: List<Entry>): List<ListSection> {
+    val bySite = byName.filter(::groupable).groupBy { it.host.lowercase() }
+    val rows = LinkedHashMap<String, MutableList<ListRow>>()
+    val placed = HashSet<String>()
+    for (e in byName) {
+        val letter = letterOf(titleOf(e))
+        val same = if (groupable(e)) bySite[e.host.lowercase()] else null
+        val row = if (same != null && same.size > 1) {
+            if (!placed.add(e.host.lowercase())) continue
+            ListRow.Site(e.host, same.sortedWith(byUsername))
+        } else ListRow.One(e)
+        rows.getOrPut(letter) { mutableListOf() } += row
+    }
+    return rows.keys.sortedWith(compareBy<String>({ it != "#" }, { it })).map { ListSection(it, rows.getValue(it)) }
+}
+
+/** How many rows [sections] hold: the letter index shows from [INDEX_FROM]. */
+fun rowCount(sections: List<ListSection>): Int = sections.sumOf { it.rows.size }
+
+/** A site page: the logins of [host] among [entries], by username. */
+fun siteLogins(entries: List<Entry>, host: String): List<Entry> =
+    entries.filter { groupable(it) && it.host.equals(host, ignoreCase = true) }.sortedWith(byUsername)
+
+/** A site row's second line. */
+fun accountsLine(n: Int): String = if (n == 1) "1 account" else "$n accounts"
+
+/** Recent: of [shown], those opened on this device ([used]: id to time), newest first, at most [RECENT_SHOWN]. */
+fun recentOf(shown: List<Entry>, used: Map<String, Long>): List<Entry> {
+    if (used.isEmpty()) return emptyList()
+    return shown.filter { it.id in used }
+        .sortedWith(compareByDescending<Entry> { used.getValue(it.id) }.thenBy { it.id })
+        .take(RECENT_SHOWN)
+}
+
+/** [used] with [id] opened at [at]: the newest [RECENT_KEPT]. */
+fun noting(used: Map<String, Long>, id: String, at: Long): Map<String, Long> = newest(used + (id to at))
+
+/** Both, the later time of an id kept: the newest [RECENT_KEPT]. */
+fun mergeRecent(a: Map<String, Long>, b: Map<String, Long>): Map<String, Long> {
+    val m = HashMap(a)
+    b.forEach { (id, t) -> if ((m[id] ?: -1L) < t) m[id] = t }
+    return newest(m)
+}
+
+private fun newest(m: Map<String, Long>): Map<String, Long> =
+    if (m.size <= RECENT_KEPT) m
+    else m.entries.sortedWith(compareByDescending<Map.Entry<String, Long>> { it.value }.thenBy { it.key })
+        .take(RECENT_KEPT).associate { it.key to it.value }
+
 // ------------------------------------------------------------------ files
 
 private fun extension(name: String): String = name.substringAfterLast('.', "").takeIf { it.isNotEmpty() && it.length < name.length - 1 }.orEmpty()

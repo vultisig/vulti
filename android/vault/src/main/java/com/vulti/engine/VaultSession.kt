@@ -696,11 +696,18 @@ class VaultSession(
     /** `Vault.toBytes()`: which vault this is (compared with the main vault's). */
     val vaultBytes: ByteArray get() = slot.state!!.vault
 
-    /** Forget the vault key and the slot, and with them the decoy vault's. */
+    /** Recent (APP-UI.md "Long lists"): entry id to when its detail was opened on this device, in this vault. */
+    val recent: Map<String, Long> get() = if (isLocked) emptyMap() else slot.recent()
+
+    /** An entry's detail opened: it goes to the top of Recent (written with the next save, or at lock). */
+    fun noteUsed(id: String): Map<String, Long> = if (isLocked) emptyMap() else slot.noteUsed(id, clock())
+
+    /** Forget the vault key and the slot, and with them the decoy vault's. Recent is written first. */
     fun lock() {
         synchronized(lock) {
             if (isLocked) return
             isLocked = true
+            try { slot.saveRecent() } catch (e: Exception) {}
             pendingActivity.clear()
             worker.shutdown()
             unlocked.destroy()

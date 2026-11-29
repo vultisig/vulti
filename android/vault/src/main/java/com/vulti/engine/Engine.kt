@@ -910,7 +910,7 @@ class Engine(
                 // The Mac waits for the other phone. Cancel, an error or a lost connection leaves everything as it was.
                 var m: JsonObject
                 do { m = next() } while (m.type != "rename_commit")
-                if (move) target.save(slot.state!!)
+                if (move) target.save(slot.state!!.withRecent(slot.recent()))
                 send(mapOf("t" to "renamed"))
                 do { m = next(cancellable = false) } while (m.type != "rename_done")
                 if (move) vaults.retire(slot)

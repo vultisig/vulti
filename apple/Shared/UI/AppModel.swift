@@ -207,6 +207,9 @@ final class AppModel: ObservableObject {
     /// The unlocked vault's emergency key is not checked yet (the list's
     /// banner).
     @Published var keyUnsaved = false
+    /// Recent (docs/APP-UI.md "Long lists"): entry id to when it was
+    /// opened on this device, for the open vault.
+    @Published var recentUsed: [String: UInt64] = [:]
     /// The unlocked vault has two devices (docs/SPEC.md 6.21).
     @Published private(set) var twoDeviceVault = false
     @Published var autoLockMinutes: Int {
@@ -703,6 +706,7 @@ final class AppModel: ObservableObject {
         server = nil
         device = d
         self.stored = stored
+        recentUsed = store.recent(stored)
         deviceId = stored.deviceId
         vaultName = stored.name
         keyUnsaved = stored.keyNotChecked
@@ -750,6 +754,11 @@ final class AppModel: ObservableObject {
 
     /// Lock: forget the vault key, `bye` to the linked device.
     func lock() {
+        if let s = stored {
+            let store = self.store
+            Task.detached(priority: .utility) { store.saveRecent(s) }
+        }
+        recentUsed = [:]
         stopFlow()
         lockedForAutoSync()
         showQuickBuilding(false)
@@ -775,6 +784,12 @@ final class AppModel: ObservableObject {
         keyUnsaved = false
         twoDeviceVault = false
         screen = resting
+    }
+
+    /// An entry's detail opened: it goes to the top of Recent.
+    func noteUsed(_ e: Entry) {
+        guard let s = stored, device != nil else { return }
+        recentUsed = store.noteUsed(e.id, in: s)
     }
 
     private func stopLinkServer() {

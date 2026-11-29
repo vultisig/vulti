@@ -372,6 +372,7 @@ class DesktopModel(
             hasOwnVault = ownVault,
             saveToShared = saveToShared,
             decoyIds = decoyIds,
+            recent = v?.recent ?: emptyMap(),
             held = held,
             preview = preview,
             autoLockMinutes = autoLockMinutes(),
@@ -443,6 +444,8 @@ class DesktopModel(
         }
         if (s !is Screen.Edit) saveToMain = false
         formError = null
+        // An entry's detail opened: it goes to the top of Recent (in memory; written with the next save or at lock).
+        if (s is Screen.Detail && (screen as? Screen.Detail)?.id != s.id) try { vault?.noteUsed(s.id) } catch (e: Exception) {}
         screen = s
         // Whatever led back to the home may have saved, taken in or delivered something.
         if (s is Screen.Home) refreshUnsynced()
@@ -1283,6 +1286,7 @@ class DesktopModel(
     }
 
     override fun openDetail(id: String) = onMain { if (vault != null) push(Screen.Detail(id)) }
+    override fun openSitePage(host: String) = onMain { if (vault != null) push(Screen.Site(host)) }
     override fun openEdit(id: String?) = onMain { if (vault != null) push(Screen.Edit(id)) }
     override fun openPending() = onMain { if (vault != null) push(Screen.Pending) }
     override fun openSettings() = onMain { if (vault != null) push(Screen.Settings) }
@@ -1887,7 +1891,7 @@ class DesktopModel(
                 val failure = try {
                     RenameHost(host, platform.deviceName, listener).run(session, newSlot, newName) {
                         // Locked first, so nothing is saved into the old slot after the copy.
-                        val st = oldSlot.state ?: throw com.vulti.engine.ProtocolException("no vault")
+                        val st = (oldSlot.state ?: throw com.vulti.engine.ProtocolException("no vault")).withRecent(oldSlot.recent())
                         link?.bye()
                         session.lock()
                         if (move) newSlot.save(st)

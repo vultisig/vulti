@@ -160,6 +160,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
             is Screen.AddFile -> FileForm(s, null, s.name, s.size, s.tooLarge, state.formError, a)
             is Screen.Preview -> PreviewScreen(state.entries.firstOrNull { it.id == s.id }, state.preview, a)
             Screen.Pending -> PendingList(state, a)
+            is Screen.Site -> SitePage(s.host, state, a)
             Screen.Settings -> SettingsScreen(state, a)
             Screen.Rename -> RenameScreen(state.formError, state.twoDevices, a)
             is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a)
@@ -247,7 +248,7 @@ private fun AskingOverlay(reason: String) {
 fun search(state: UiState, a: DesktopActions, bus: UiBus) {
     when (state.screen) {
         Screen.VaultList -> {}
-        is Screen.Detail, is Screen.Preview, Screen.Pending, Screen.Settings, is Screen.AddCode -> a.done()
+        is Screen.Detail, is Screen.Site, is Screen.Preview, Screen.Pending, Screen.Settings, is Screen.AddCode -> a.done()
         else -> return
     }
     bus.focusSearch++

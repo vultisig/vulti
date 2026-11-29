@@ -29,7 +29,7 @@ import kotlin.test.assertTrue
 
 class UiFlowTest {
     @Test
-    fun searchFiltersTheList() = uiTest(Fixtures.unlocked()) { fake ->
+    fun searchFiltersTheList() = uiTest(Fixtures.unlocked(), height = 1600) { fake -> // tall: the letter headers take room
         onNodeWithTag("row-a3").assertExists()
         onNodeWithTag("search").performTextInput("mail")
         mainClock.advanceTimeBy(300)
@@ -225,5 +225,53 @@ class UiFlowTest {
     fun listSaysTheKeyIsNotSaved() = uiTest(Fixtures.unlocked().copy(keyNotSaved = true)) { _ ->
         onNodeWithTag("keyNotSaved").assertExists()
         onNodeWithText("${com.vulti.desktop.core.KEY_NOT_SAVED} ${com.vulti.desktop.core.KEY_EXPORT_ELSEWHERE}").assertExists()
+    }
+
+    /** The fixtures' vault with a second login of mail.example, and shop.example opened before. */
+    private fun longList(): com.vulti.desktop.core.UiState {
+        val base = Fixtures.unlocked()
+        val extra = uniffi.vulti_ffi.Entry("a7", "mail.example", "work@example.com", "fake-password-a7", "", true, 1u, 1u, false)
+        val entries = base.entries + extra
+        return base.copy(entries = entries, visible = com.vulti.engine.visibleEntries(entries, "", com.vulti.engine.Sort.NAME),
+            recent = mapOf("a3" to 100L))
+    }
+
+    @Test
+    fun longListHasSectionsUntilSearching() = uiTest(longList(), height = 1600) { fake ->
+        onNodeWithTag("header-recent").assertExists()
+        onNodeWithTag("section-B").assertExists()
+        onNodeWithTag("section-M").assertExists()
+        // mail.example's two logins are one row.
+        onNodeWithTag("site-mail.example").assertExists()
+        onNodeWithText("2 accounts").assertExists()
+        onNodeWithTag("row-a2").assertDoesNotExist()
+        onNodeWithTag("search").performTextInput("mail")
+        mainClock.advanceTimeBy(300)
+        assertTrue("setQuery:mail" in fake.calls)
+        onNodeWithTag("header-recent").assertDoesNotExist()
+        onNodeWithTag("section-M").assertDoesNotExist()
+        onNodeWithTag("site-mail.example").assertDoesNotExist()
+        onNodeWithTag("row-a2").assertExists()
+        onNodeWithTag("row-a7").assertExists()
+    }
+
+    @Test
+    fun noSectionsOnTheDecoyPill() = uiTest(longList(), height = 1600) { fake ->
+        onNodeWithTag("section-B").assertExists()
+        fake.setPill(Pill.DECOY)
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("section-N").assertDoesNotExist()
+        onNodeWithTag("row-a4").assertExists()
+    }
+
+    @Test
+    fun siteRowOpensItsLogins() = uiTest(longList(), height = 1600) { fake ->
+        onNodeWithTag("site-mail.example").performClick()
+        mainClock.advanceTimeBy(600)
+        assertTrue("openSitePage:mail.example" in fake.calls, fake.calls.toString())
+        onNodeWithText("work@example.com").assertExists()
+        onNodeWithTag("login-a2").assertExists()
+        onNodeWithTag("login-a7").performClick()
+        assertTrue("openDetail:a7" in fake.calls, fake.calls.toString())
     }
 }
