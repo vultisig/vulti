@@ -43,7 +43,7 @@ struct RootView: View {
         }
     }
 
-    private var wifiHint: String? { model.onWifi ? nil : "No Wi-Fi. Join the Mac's network" }
+    private var wifiHint: String? { model.onWifi ? nil : "No Wi-Fi. Join the other device's network" }
 
     @ViewBuilder private var content: some View {
         switch model.screen {
@@ -58,9 +58,9 @@ struct RootView: View {
                     CreateVaultConfirm(name: name) { model.createVault(name) }
                     Button { model.scan() } label: { Label("Scan instead", systemImage: "qrcode.viewfinder") }
                         .buttonStyle(SecondaryStyle())
-                    Hint("To replace a lost Mac: Add device on another of your devices, then scan its code")
+                    Hint("To replace a lost device: Add device on another of your devices, then scan its code")
                 } else {
-                    Guide(title: "No vault on this phone", hint: wifiHint ?? "Create the vault on your Mac, then scan it")
+                    Guide(title: "No vault on this device", hint: wifiHint ?? "Create the vault on your other device, then scan it")
                     Primary("Scan", systemImage: "qrcode.viewfinder") { model.scan() }
                 }
                 Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
@@ -69,7 +69,7 @@ struct RootView: View {
         case .setupQR(let slot, let qr):
             VStack(spacing: 24) {
                 if let j = model.join { JoinGraph(join: j) }
-                Guide(title: slot == 2 ? "Scan with phone 1" : "Now scan with phone 2")
+                Guide(title: slot == 2 ? "Scan with another device" : "Now scan with the third device")
                 QRImage(text: qr)
                 Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
             }
@@ -104,8 +104,13 @@ struct RootView: View {
                         .font(.callout.weight(.medium))
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .background(.ultraThinMaterial, in: Capsule())
-                    Button("Cancel") { model.done() }
-                        .buttonStyle(SecondaryStyle(filled: true))
+                    // Choose image on the left; an equal space on the right keeps Cancel centred.
+                    HStack(spacing: 8) {
+                        GalleryButton { model.scanned($0) }
+                        Button("Cancel") { model.done() }
+                            .buttonStyle(SecondaryStyle(filled: true))
+                        Color.clear.frame(width: 56, height: 56)
+                    }
                 }
                 .padding(.bottom, 40)
             }
@@ -128,7 +133,7 @@ struct RootView: View {
             .padding(32)
         case .sharing(let qr):
             VStack(spacing: 24) {
-                Guide(title: "Scan with their phone", hint: wifiHint ?? "A phone that already shares scans it again to update")
+                Guide(title: "Scan with their device", hint: wifiHint ?? "A device that already shares scans it again to update")
                 QRImage(text: qr)
                 Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
             }
@@ -194,7 +199,7 @@ struct CreateVaultConfirm: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        Guide(title: "No vault on this Mac", hint: "Create one with that name? Have 2 phones ready, on this Wi-Fi")
+        Guide(title: "No vault on this device", hint: "Create one with that name? Have 2 other devices ready, on this Wi-Fi")
         VStack(spacing: 14) {
             CapsuleField(icon: "key", prompt: "Vault name again", text: $again, focused: $focused, secure: true)
                 .onSubmit { if VaultNames.same(name, again) { create() } }
@@ -335,7 +340,7 @@ struct VaultNameView: View {
             VStack(spacing: 14) {
                 Badge(systemImage: create ? "plus" : "lock.fill")
                 Guide(title: create ? "Add vault" : "Unlock vault",
-                      hint: wifiHint ?? (create ? "Have 2 phones ready, on this Wi-Fi" : "Enter your vault name"))
+                      hint: wifiHint ?? (create ? "Have 2 other devices ready, on this Wi-Fi" : nil))
             }
             VStack(spacing: 14) {
                 CapsuleField(icon: "key", prompt: "Vault name", text: $name, focused: $focused, secure: true)
@@ -402,18 +407,27 @@ struct LockedHome: View {
             if model.canGet {
             VStack(spacing: 12) {
                 // Get is what the home screen is for: the biggest field and the filled button.
-                HStack(spacing: 10) {
-                    CapsuleField(icon: "magnifyingglass", prompt: "Site, e.g. bank", text: $site, focused: $searching)
+                HStack(alignment: .top, spacing: 10) {
+                    CapsuleField(icon: "magnifyingglass", prompt: "Site, App or File", text: $site, focused: $searching)
                         #if os(iOS)
                         .keyboardType(.URL)
                         .submitLabel(.search)
                         #endif
                         .onSubmit(get)
-                    Button("Get", action: get)
-                        .buttonStyle(GetStyle())
-                        // Greyed while this site's result is showing: it has already been got.
-                        .disabled(site.trimmingCharacters(in: .whitespaces).isEmpty || busy || result != nil)
-                    HelpButton(topic: .whileLocked)
+                    VStack(spacing: 10) {
+                        Button("Get", action: get)
+                            .buttonStyle(GetStyle())
+                            // Greyed while this site's result is showing: it has already been got.
+                            .disabled(site.trimmingCharacters(in: .whitespaces).isEmpty || busy || result != nil)
+                        // Add while locked; gone while searching.
+                        if !hidePlus {
+                            Button { openAdd(site: "") } label: { Image(systemName: "plus") }
+                                .buttonStyle(PlusStyle())
+                                .accessibilityLabel("Add")
+                                .transition(.opacity)
+                        }
+                    }
+                    HelpButton(topic: .whileLocked).frame(height: 60)
                 }
                 .frame(maxWidth: 480)
                 if let result {
@@ -453,7 +467,7 @@ struct LockedHome: View {
             VStack(spacing: 12) {
                 if model.isMac {
                     HStack(spacing: 12) {
-                        Button("Unlock") { model.askUnlock() }
+                        Button { model.askUnlock() } label: { Label("Unlock", systemImage: "lock.fill") }
                             .buttonStyle(WordStyle())
                         Button { model.scan() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
                             .buttonStyle(WordStyle())
@@ -465,11 +479,11 @@ struct LockedHome: View {
                 } else {
                     Button { model.scan() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
                         .buttonStyle(WordStyle())
-                    Button("Unlock") { model.askUnlock() }
+                    Button { model.askUnlock() } label: { Label("Unlock", systemImage: "lock.fill") }
                         .buttonStyle(WordStyle())
                     HStack(spacing: 4) {
                         Hint(model.onWifi ? "Scan a Vulti code, or Unlock to show one"
-                                          : "No Wi-Fi. Join the Mac's network")
+                                          : "No Wi-Fi. Join the other device's network")
                         HelpButton(topic: .unlocking)
                     }
                 }
@@ -482,6 +496,7 @@ struct LockedHome: View {
         // Get and dismiss: the logo and buttons step aside, the result rises in.
         .animation(.smooth(duration: 0.32), value: result != nil)
         .animation(.smooth(duration: 0.25), value: hideButtons)
+        .animation(.smooth(duration: 0.2), value: hidePlus)
         .padding()
         // How Vulti works: opens by itself the first time, then from the (?) by the description.
         .helpOnce(.howItWorks)
@@ -512,6 +527,10 @@ struct LockedHome: View {
             result = r
         }
     }
+
+    /// (+) steps aside while searching: text typed, a result showing, or
+    /// (phones only) the field focused.
+    private var hidePlus: Bool { result != nil || !site.isEmpty || (searching && !model.isMac) }
 
     private func openAdd(site: String) {
         Task { _ = await model.requestAdd(AddDraft(site: site)) }

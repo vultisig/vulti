@@ -916,9 +916,9 @@ fun runAll() {
     check(resA == Outcome.SetupDone(2) && resB == Outcome.SetupDone(3), "setup: phones become devices 2 and 3 ($resA, $resB)")
     check(a.stages.firstOrNull() == Stage.WAITING_FOR_OTHER_PHONE && b.stages.first() == Stage.CREATING_VAULT,
         "setup: first phone is told to wait for the other phone, second goes straight to creating")
-    check(a.joins.first() == JoinProgress(mapOf(1 to "Mac", 2 to "Pixel A")) &&
-        a.joins.last() == JoinProgress(mapOf(1 to "Mac", 2 to "Pixel A", 3 to "phone"), complete = true) &&
-        b.joins.last() == JoinProgress(mapOf(1 to "Mac", 2 to "phone", 3 to "Pixel B"), complete = true),
+    check(a.joins.first() == JoinProgress(mapOf(1 to "Other device", 2 to "Pixel A")) &&
+        a.joins.last() == JoinProgress(mapOf(1 to "Other device", 2 to "Pixel A", 3 to "Other device"), complete = true) &&
+        b.joins.last() == JoinProgress(mapOf(1 to "Other device", 2 to "Other device", 3 to "Pixel B"), complete = true),
         "setup: the join picture fills in, with fallback names from a Mac that sends none (${a.joins.size} / ${b.joins.size})")
     check(JoinProgress.parse(mapOf("1" to " Mac ", "4" to "x", "2" to "", "3" to 5)) == mapOf(1 to "Mac") &&
         !JoinProgress(mapOf(1 to "a", 2 to "b", 3 to "c"), newcomer = 3).edge(1, 3) &&

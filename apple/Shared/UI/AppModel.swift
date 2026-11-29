@@ -158,7 +158,7 @@ final class AppModel: ObservableObject {
     let platform: PlatformInfo
     var isMac: Bool { platform.isMac }
     /// "Mac" or "phone", in "Add this phone to <vault>?" and the like.
-    var thisDevice: String { isMac ? "Mac" : "phone" }
+    var thisDevice: String { "device" }
     var store: VaultStore { platform.store }
     let auth = DeviceOwnerAuthenticator()
     var identity: IdentityKeyProvider?
@@ -406,12 +406,12 @@ final class AppModel: ObservableObject {
     private func join(_ qr: String, _ name: String, _ found: VaultStore.Found, _ identity: IdentityKeyProvider,
                       _ id: Int) async throws {
         let store = self.store
-        show(.working(title: "Finding Mac", hint: nil, done: false), id)
+        show(.working(title: "Finding other device", hint: nil, done: false), id)
         var hooks = SetupGuestHooks()
         hooks.assigned = { me in
             Task { @MainActor in
                 self.show(me == 2
-                    ? .working(title: "Paired", hint: "Now scan the Mac with your other phone", done: true)
+                    ? .working(title: "Paired", hint: "Now scan with your third device", done: true)
                     : .working(title: "Creating vault", hint: nil, done: false), id)
             }
         }
@@ -476,7 +476,7 @@ final class AppModel: ObservableObject {
                     showQR: { qr in Task { @MainActor in self.show(.hosting(qr: qr), id) } },
                     accepted: {
                         Task { @MainActor in
-                            self.show(.working(title: "Approve on your phone", hint: nil, done: false), id)
+                            self.show(.working(title: "Approve on your other device", hint: nil, done: false), id)
                         }
                     })
                 try await self.enterUnlocked(stored, outcome.unlocked, outcome: outcome, grant: grant, id)

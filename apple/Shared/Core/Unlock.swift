@@ -207,7 +207,7 @@ enum RenameHost {
                     }
                 } catch { server.withdraw(offer); throw error }
                 guard !channels.contains(where: { $0.session.peerIdentity() == ch.session.peerIdentity() }) else {
-                    ch.fail("scan with your other phone")
+                    ch.fail("scan with your other device")
                     throw ProtocolError.mismatch("same phone twice")
                 }
                 channels.append(ch)
@@ -244,7 +244,7 @@ enum VaultNameError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .taken: return "This Mac already has a vault"
+        case .taken: return "This device already has a vault"
         case .alreadySetUp: return "Already set up"
         case .missing: return "No vault on this device"
         }
@@ -253,7 +253,7 @@ enum VaultNameError: Error, LocalizedError {
 
 enum DeviceNames {
     /// Used when a device has not sent its name (matches Android).
-    static func fallback(_ id: UInt8) -> String { id == 1 ? "Mac" : "phone" }
+    static func fallback(_ id: UInt8) -> String { _ = id; return "Other device" }
 
     /// Trims a received name; nil if empty. Capped so a peer cannot flood the UI.
     static func clean(_ s: String?) -> String? {

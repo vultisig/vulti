@@ -80,6 +80,8 @@ interface Actions {
     fun back(): Boolean
     fun home()
     fun cancel()
+    /** Choose image on the scan screen: the QR read from a picture. */
+    fun scannedImage(text: String)
 
     fun startScan()
     /** Unlock (host): opens the "Vault name" screen. */
@@ -187,7 +189,7 @@ const val NOT_SHARED_YET = "Not shared with anyone yet"
  * 2 hours ago". [ago] words a time in ms ("2 hours ago").
  */
 fun memberLine(m: SharedMember, digest: String, ago: (Long) -> String): String =
-    (if (m.kind == "mac") "Mac account" else "Phone") + " · " + ShareStatus.of(m, digest).label + " · " +
+    (if (m.kind == "mac") "Account here" else "Device") + " · " + ShareStatus.of(m, digest).label + " · " +
         if (m.lastSeen == 0uL) "Never connected" else "Last connected " + ago(m.lastSeen.toLong() * 1000)
 
 /** A device of the vault in Settings. [syncedAtMs]: its last sync, null if it never recorded one. */

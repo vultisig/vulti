@@ -121,6 +121,7 @@ class DemoActivity : ComponentActivity(), Detached {
         }
         override fun home() { stack.clear(); show(Screen.Home()) }
         override fun cancel() { back() }
+        override fun scannedImage(text: String) { back() }
         override fun startScan() = push(Screen.Scan)
         override fun startUnlock() = push(Screen.VaultName)
         // Whatever is typed leads to the code: the vault's name and any other name look the same.

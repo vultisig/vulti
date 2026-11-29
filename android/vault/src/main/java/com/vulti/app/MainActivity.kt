@@ -22,7 +22,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -264,7 +268,7 @@ class MainActivity : FragmentActivity(), Ui {
         }
         val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
         LaunchedEffect(Unit) { if (!granted) launcher.launch(Manifest.permission.CAMERA) }
-        if (granted) {
+        if (granted) Box(Modifier.fillMaxSize()) {
             AndroidView(
                 factory = { ctx ->
                     val pv = PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
@@ -279,6 +283,9 @@ class MainActivity : FragmentActivity(), Ui {
                 modifier = Modifier.fillMaxSize(),
                 onRelease = { pv -> (pv.tag as? QrScanner)?.stop() },
             )
+            com.vulti.app.ui.GalleryButton(Modifier.align(Alignment.BottomStart).padding(12.dp)) { qr ->
+                onResult(runCatching { parseOtpauth(qr) }.getOrNull())
+            }
         }
     }
 
@@ -289,6 +296,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun back() = c.back()
         override fun home() = c.home()
         override fun cancel() = c.cancel()
+        override fun scannedImage(text: String) { stopScanner(); c.scanned(text) }
         override fun startScan() = c.startScan()
         override fun startUnlock() = c.startUnlock()
         override fun unlock(name: String, error: (String) -> Unit) = c.unlock(name, error)
