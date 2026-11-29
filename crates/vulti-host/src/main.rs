@@ -31,8 +31,14 @@ const MAX_MESSAGE: usize = 1 << 20;
 #[serde(tag = "type", rename_all = "lowercase")]
 enum Request {
     Status,
-    Query { host: String },
-    Save { host: String, username: String, password: String },
+    Query {
+        host: String,
+    },
+    Save {
+        host: String,
+        username: String,
+        password: String,
+    },
 }
 
 type AnyResult<T> = Result<T, Box<dyn std::error::Error>>;
@@ -46,7 +52,12 @@ struct State {
 fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let tmp = path.with_extension("tmp");
-    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)?;
     f.write_all(data)?;
     f.sync_all()?;
     std::fs::rename(tmp, path)
@@ -58,7 +69,10 @@ fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
 fn create_dev_vault() -> AnyResult<VaultPublic> {
     let members = [1u8, 2, 3];
     let ctx = b"vulti-host-dev";
-    let dealt = members.iter().map(|&m| dkg_deal(m, 2, ctx, &mut OsRng)).collect::<Result<Vec<_>, _>>()?;
+    let dealt = members
+        .iter()
+        .map(|&m| dkg_deal(m, 2, ctx, &mut OsRng))
+        .collect::<Result<Vec<_>, _>>()?;
     let dealings: Vec<_> = dealt.iter().map(|(_, d)| d.clone()).collect();
     let mut shares = BTreeMap::<u8, Scalar>::new();
     for ((secret, _), dealer) in dealt.iter().zip(members) {
@@ -72,14 +86,18 @@ impl State {
     fn load() -> AnyResult<Self> {
         let dir = match std::env::var_os("VULTI_DEV_DIR") {
             Some(d) => PathBuf::from(d),
-            None => PathBuf::from(std::env::var_os("HOME").ok_or("HOME not set")?).join(".vulti-dev"),
+            None => {
+                PathBuf::from(std::env::var_os("HOME").ok_or("HOME not set")?).join(".vulti-dev")
+            }
         };
         std::fs::create_dir_all(&dir)?;
         let key_path = dir.join("device.key");
         let vault_path = dir.join("vault_public.json");
         let device = match std::fs::read_to_string(&key_path) {
             Ok(hex_key) => {
-                let bytes: [u8; 32] = hex::decode(hex_key.trim())?.try_into().map_err(|_| "bad device key")?;
+                let bytes: [u8; 32] = hex::decode(hex_key.trim())?
+                    .try_into()
+                    .map_err(|_| "bad device key")?;
                 SoftwareDeviceKey::from_bytes(bytes)?
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -117,30 +135,27 @@ impl State {
                 let creds = store.get(&self.device, &host)?.unwrap_or_default();
                 Ok(json!({"ok": true, "credentials": creds}))
             }
-            Request::Save { host, username, password } => {
+            Request::Save {
+                host,
+                username,
+                password,
+            } => {
                 if password.is_empty() {
                     return Err("empty password".into());
                 }
                 let host = normalize_host(&host)?;
                 let mut id = [0u8; 16];
                 rand_core::RngCore::fill_bytes(&mut OsRng, &mut id);
+                let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
                 let entry = Entry {
-                    login_url: None,
                     id: hex::encode(id),
                     host: host.clone(),
                     username: username.clone(),
                     password: password.clone(),
-                    notes: String::new(),
                     quick: true,
-                    created_at: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
-                    updated_at: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
-                    deleted: false,
-                    file: None,
-                    totp: None,
-                    passkey: None,
-                    edit_of: None,
-                    password_history: Vec::new(),
-                    item: None,
+                    created_at: now,
+                    updated_at: now,
+                    ..Entry::default()
                 };
                 // Full tier: sealed to the vault key and added to the vault
                 // log. It syncs as ciphertext and is merged at the next
@@ -150,7 +165,16 @@ impl State {
                 write_private(&self.dir.join("log.json"), &serde_json::to_vec(&log)?)?;
                 // Quick tier: usable on this device straight away.
                 let mut store: QuickStore = self.read_json("quick.json")?;
-                store.upsert(&self.device, &host, Credential { username, password, totp: None, notes: String::new(), passkey: None }, &mut OsRng)?;
+                store.upsert(
+                    &self.device,
+                    &host,
+                    Credential {
+                        username,
+                        password,
+                        ..Credential::default()
+                    },
+                    &mut OsRng,
+                )?;
                 write_private(&self.dir.join("quick.json"), &serde_json::to_vec(&store)?)?;
                 Ok(json!({"ok": true}))
             }
@@ -167,7 +191,10 @@ fn read_message(input: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
     }
     let len = u32::from_ne_bytes(len) as usize;
     if len > MAX_MESSAGE {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "message too large"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "message too large",
+        ));
     }
     let mut buf = vec![0u8; len];
     input.read_exact(&mut buf)?;

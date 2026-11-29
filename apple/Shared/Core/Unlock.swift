@@ -28,7 +28,7 @@ enum UnlockHost {
         do { ch = try await offer.accept() } catch { server.withdraw(offer); throw error }
         accepted()
         do {
-            guard let peerId = stored.roster.first(where: { $0.value == ch.session.peerIdentity() })?.key,
+            guard let peerId = stored.roster.id(of: ch.session.peerIdentity()),
                   peerId != stored.deviceId else { throw VultiError.UnknownDevice }
             // 1. Challenge and name.
             let challenge = try stored.vault.unlockChallenge()
@@ -43,7 +43,7 @@ enum UnlockHost {
                 throw ProtocolError.denied
             }
             let theirs = try answer.bytes("partial")
-            let peerName = DeviceNames.clean(answer["name"] as? String) ?? DeviceNames.fallback(peerId)
+            let peerName = DeviceNames.clean(answer["name"] as? String) ?? DeviceNames.fallback
             // 5 first: the guest's partial must unlock our vault before we
             // hand over ours.
             let mine = try stored.share.partialUnlock(challenge: challenge)
@@ -55,7 +55,7 @@ enum UnlockHost {
                                  peerAddrs: Tailnet.parse(answer["addrs"]))
         } catch {
             if case ProtocolError.denied = error { throw error }
-            ch.fail((error as? LocalizedError)?.errorDescription ?? "\(error)")
+            ch.fail(error.reason)
             throw error
         }
     }
@@ -67,24 +67,9 @@ enum UnlockGuest {
     static func host(of qr: String, stored: StoredVault) throws -> UInt8 {
         let info = try readOffer(qr: qr)
         guard info.purpose == .unlock else { throw ProtocolError.unexpected("not an unlock QR") }
-        guard let id = stored.roster.first(where: { $0.value == info.identity })?.key,
+        guard let id = stored.roster.id(of: info.identity),
               id != stored.deviceId else { throw VultiError.UnknownDevice }
         return id
-    }
-
-    /// Answers a scanned unlock QR (`qr` is the offer part from `splitQr`;
-    /// `stored` is the vault found under the name in it, which already took
-    /// the user's device-owner authentication). `approve` is asked (with the
-    /// host's name) after the challenge has been checked against that vault;
-    /// the apps show "Unlocking with <name>" and return true.
-    static func run(qr: String, identity: IdentityKeyProvider, stored: StoredVault, name: String,
-                    locator: HostLocator,
-                    approve: @escaping @Sendable (_ hostName: String) async throws -> Bool) async throws -> UnlockOutcome {
-        guard case .unlocked(let outcome) = try await answer(qr: qr, identity: identity, stored: stored, name: name,
-                                                             locator: locator, approve: approve, rename: nil) else {
-            throw ProtocolError.unexpected("rename")
-        }
-        return outcome
     }
 
     /// What a scan of an unlock QR ended in.
@@ -111,8 +96,13 @@ enum UnlockGuest {
         let renaming: @Sendable (_ newName: String) -> Void
     }
 
-    /// `run`, for a QR that may be the Mac's unlock or its rename: the first
-    /// message says which.
+    /// Answers a scanned QR of another device of this vault (`qr` is the
+    /// offer part from `splitQr`; `stored` is the vault found under the name
+    /// in it, which already took the user's device-owner authentication):
+    /// its unlock, rename, Add device or emergency key export, as the first
+    /// message says. `approve` is asked (with the host's name) after the
+    /// challenge has been checked against that vault; the apps show
+    /// "Unlocking with <name>" and return true.
     static func answer(qr: String, identity: IdentityKeyProvider, stored: StoredVault, name: String,
                        locator: HostLocator,
                        approve: @escaping @Sendable (_ hostName: String) async throws -> Bool,
@@ -158,7 +148,7 @@ enum UnlockGuest {
                 ch.close()
                 return .renamed(newName)
             }
-            let hostName = DeviceNames.clean(request["name"] as? String) ?? DeviceNames.fallback(hostId)
+            let hostName = DeviceNames.clean(request["name"] as? String) ?? DeviceNames.fallback
             let ok = try await withThrowingTaskGroup(of: Bool.self) { g in
                 g.addTask { try await approve(hostName) }
                 // A host that drops while we ask fails this branch.
@@ -184,7 +174,7 @@ enum UnlockGuest {
                                            peerAddrs: Tailnet.parse(request["addrs"])))
         } catch {
             if case ProtocolError.denied = error { throw error }
-            ch.fail((error as? LocalizedError)?.errorDescription ?? "\(error)")
+            ch.fail(error.reason)
             throw error
         }
     }
@@ -235,7 +225,7 @@ enum RenameHost {
             store.dropOld(stored, movedTo: newSlot)
             channels.forEach { $0.closeSoon() }
         } catch {
-            let reason = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            let reason = error.reason
             channels.forEach { $0.fail(reason) }
             throw error
         }
@@ -266,7 +256,7 @@ enum VaultNameError: Error, LocalizedError {
 
 enum DeviceNames {
     /// Used when a device has not sent its name (matches Android).
-    static func fallback(_ id: UInt8) -> String { _ = id; return "Other device" }
+    static let fallback = "Other device"
 
     /// Trims a received name; nil if empty. Capped so a peer cannot flood the UI.
     static func clean(_ s: String?) -> String? {

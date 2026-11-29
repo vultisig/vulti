@@ -1,0 +1,321 @@
+// Settings of docs/APP-UI.md: autofill, devices, activity, sharing, and
+// the dialogs shared with other activities.
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
+package com.vulti.app.ui
+
+import android.app.Activity
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import uniffi.vulti_ffi.SharedMember
+import uniffi.vulti_ffi.activityMaxShown
+
+// ---------------------------------------------------------------- settings
+
+/**
+ * Browsers and apps: says whether Vulti is the autofill service and opens
+ * Android's picker for it (the same row as the Mac's Safari row).
+ */
+@Composable
+private fun AutofillRow() {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(autofillIsVulti(context)) }
+    // Back from the picker: read it again.
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) on = autofillIsVulti(context)
+        }
+        owner.lifecycle.addObserver(o)
+        onDispose { owner.lifecycle.removeObserver(o) }
+    }
+    ListItem(
+        headlineContent = { Text("Browsers and apps") },
+        supportingContent = {
+            Text(if (on) "On. In Chrome or Brave, also choose Autofill using another service."
+                 else "Tap to choose Vulti as the autofill service.")
+        },
+        trailingContent = { HelpButton(HelpTopic.Autofill) },
+        modifier = Modifier.clickable {
+            val intent = android.content.Intent(android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
+                android.net.Uri.parse("package:${context.packageName}"))
+            // Already the service: the picker refuses, so open the general page.
+            try { context.startActivity(intent) } catch (e: android.content.ActivityNotFoundException) {
+                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS))
+            }
+        }.padding(horizontal = 8.dp),
+    )
+}
+
+private fun autofillIsVulti(context: android.content.Context): Boolean =
+    context.getSystemService(android.view.autofill.AutofillManager::class.java)?.hasEnabledAutofillServices() == true
+
+@Composable
+internal fun SettingsScreen(state: UiState, a: Actions) {
+    var deleting by remember { mutableStateOf(state.openDialog == "delete-vault") }
+    Scaffold(topBar = { TopAppBar(title = { Text("Settings") }, navigationIcon = { BackArrow(a) }) }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            SectionHeader("Auto-lock")
+            for (m in listOf(1, 5, 15)) {
+                val selected = state.autoLockMinutes == m
+                ListItem(
+                    headlineContent = { Text(if (m == 1) "1 minute" else "$m minutes") },
+                    leadingContent = { RadioButton(selected = selected, onClick = null) },
+                    modifier = Modifier.selectable(selected = selected, role = Role.RadioButton) { a.setAutoLock(m) }.padding(horizontal = 8.dp),
+                )
+            }
+            // On this phone only, not in the vault: the daily reminder about locked saves not synced yet.
+            ListItem(
+                headlineContent = { Text("Remind me about unsynced passwords") },
+                trailingContent = { Switch(checked = state.remindUnsynced, onCheckedChange = null) },
+                modifier = Modifier.selectable(selected = state.remindUnsynced, role = Role.Switch) { a.setRemindUnsynced(!state.remindUnsynced) }.padding(horizontal = 8.dp),
+            )
+            SectionHeader("AutoFill")
+            AutofillRow()
+            BreachCheckRow(state.breachCheck, a)
+            SharingSection(state, a)
+            SectionHeader("This vault")
+            ListItem(
+                headlineContent = { Text("Name") },
+                trailingContent = { Text(state.vaultName ?: "", style = MaterialTheme.typography.bodyLarge) },
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+            // Each device, and when it last synced (recorded in the vault).
+            state.devices.forEach { d ->
+                ListItem(
+                    headlineContent = { Text(d.name) },
+                    trailingContent = {
+                        Text(when {
+                            d.isThis -> "This device"
+                            d.syncedAtMs == null -> "Not synced yet"
+                            else -> "Synced " + ago(d.syncedAtMs)
+                        }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+            }
+            ListItem(
+                headlineContent = { Text("Key storage") },
+                trailingContent = { Text(state.keyStorage ?: "", style = MaterialTheme.typography.bodyLarge) },
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+            ListItem(
+                headlineContent = { Text("Activity") },
+                supportingContent = { Text("Unlocks, Gets and changes, on each device") },
+                modifier = Modifier.clickable { a.openActivity() }.padding(horizontal = 8.dp),
+            )
+            ListItem(
+                headlineContent = { Text("Add device", color = MaterialTheme.colorScheme.primary) },
+                supportingContent = { Text(if (state.twoDevices) "Adds a third device. Needs your other device and the new one, on this Wi-Fi. Your emergency key stops working."
+                    else "Replaces a lost device. Needs your other device and the new one, on this Wi-Fi. The lost device can no longer unlock the vault.") },
+                trailingContent = { HelpButton(HelpTopic.NewDevice) },
+                modifier = Modifier.clickable(role = Role.Button) { a.addDevice() }.padding(horizontal = 8.dp),
+            )
+            ExportSection(state, a)
+            ListItem(
+                headlineContent = { Text("Export emergency key", color = MaterialTheme.colorScheme.primary) },
+                supportingContent = { Text(if (state.twoDevices) "For when one of your devices is lost. Needs both devices, on this Wi-Fi."
+                    else "For when two of your devices are lost. Needs all three devices, on this Wi-Fi.") },
+                modifier = Modifier.clickable(role = Role.Button) { a.openExportKey() }.padding(horizontal = 8.dp),
+            )
+            Spacer(Modifier.height(32.dp))
+            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Button(
+                    onClick = { deleting = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+                    modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 200.dp),
+                ) { Text("Delete vault") }
+                Hint(if (state.twoDevices) "Your other device keeps the vault." else "Your other two devices keep the vault.", Modifier.padding(top = 12.dp))
+            }
+        }
+    }
+    if (deleting) DeleteVaultDialog(state.twoDevices, onDismiss = { deleting = false }, onDelete = { deleting = false; a.deleteVault() })
+}
+
+/** Settings, Activity (APP-UI.md "Activity"): what happened with the vault on each device, newest first. */
+@Composable
+internal fun ActivityScreen(state: UiState, a: Actions) {
+    Scaffold(topBar = { TopAppBar(title = { Text("Activity") }, navigationIcon = { BackArrow(a) }) }) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (state.activity.isEmpty()) item {
+                ListItem(headlineContent = { Text("Nothing yet", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    modifier = Modifier.padding(horizontal = 8.dp))
+            }
+            items(state.activity, key = { it.id }) { row ->
+                val time = android.text.format.DateUtils.formatDateTime(LocalContext.current, row.atMs,
+                    android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_SHOW_TIME or
+                        android.text.format.DateUtils.FORMAT_ABBREV_MONTH)
+                ListItem(
+                    headlineContent = { Text(row.text) },
+                    supportingContent = { Text("${row.device} · $time") },
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+            }
+            item {
+                Text("The last ${activityMaxShown()} events. Something you did not do here may mean someone else has one of your devices.",
+                    Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** Settings, Sharing (APP-UI.md "Sharing"): the same in the decoy vault, on what the decoy holds. */
+@Composable
+private fun SharingSection(state: UiState, a: Actions) {
+    var removing by remember { mutableStateOf(if (state.openDialog == "remove-member") state.members.firstOrNull() else null) }
+    SectionHeader("Sharing")
+    ListItem(
+        headlineContent = { Text("Share all logins") },
+        trailingContent = { Switch(checked = state.shareAll, onCheckedChange = null) },
+        modifier = Modifier.selectable(selected = state.shareAll, role = Role.Switch) { a.setShareAll(!state.shareAll) }.padding(horizontal = 8.dp),
+    )
+    // One list: what is shared, who gets it, and how to add someone.
+    MemberRows(state.members, state.sharedDigest) { m -> removing = m }
+    ShowShareCode(a)
+    Text("They can look up, update and add to what you share. They can't unlock or see anything else.",
+        Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    removing?.let { m ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Stop sharing with ${m.name}?") },
+            text = { Text("They keep what they already have. Change those passwords if it matters.") },
+            confirmButton = {
+                TextButton(onClick = { removing = null; a.removeMember(m.id) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** "2 hours ago", "yesterday": the words Settings uses for every past time (device syncs, members). */
+internal fun ago(ms: Long): String =
+    android.text.format.DateUtils.getRelativeTimeSpanString(ms, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)
+        .toString().replaceFirstChar { it.lowercase() }
+
+/**
+ * "Shared with": one row per phone or Mac account, its name and then
+ * "Phone · Up to date · Last connected 2 hours ago". [remove]: Settings'
+ * Remove on each row (null on the shared filter). Nobody: "Not shared with anyone yet".
+ */
+@Composable
+internal fun MemberRows(members: List<SharedMember>, digest: String, remove: ((SharedMember) -> Unit)? = null) {
+    if (members.isEmpty()) {
+        Text(NOT_SHARED_YET, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    members.forEach { m ->
+        ListItem(
+            headlineContent = { Text(m.name) },
+            supportingContent = { Text(memberLine(m, digest, ::ago)) },
+            trailingContent = remove?.let { r -> {
+                TextButton(onClick = { r(m) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove") }
+            } },
+            modifier = Modifier.padding(horizontal = 8.dp),
+        )
+    }
+}
+
+/** Show share code: the share QR, then "Share with <name>?" for a new phone (Controller.startShareHost). */
+@Composable
+internal fun ShowShareCode(a: Actions) {
+    ListItem(
+        headlineContent = { Text("Show share code", color = MaterialTheme.colorScheme.primary) },
+        leadingContent = { Icon(Icons.QrScan, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        modifier = Modifier.clickable(role = Role.Button) { a.startShare() }.padding(horizontal = 8.dp),
+    )
+}
+
+@Composable
+internal fun SectionHeader(text: String) {
+    Text(text, Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 4.dp).semantics { heading() },
+        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+}
+
+/** Confirm by typing DELETE. */
+@Composable
+fun DeleteVaultDialog(twoDevices: Boolean, onDismiss: () -> Unit, onDelete: () -> Unit) {
+    var typed by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete vault") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(if (twoDevices) "Your other device keeps the vault." else "Your other two devices keep the vault.")
+                OutlinedTextField(
+                    value = typed, onValueChange = { typed = it },
+                    label = { Text("Type DELETE") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDelete, enabled = typed == "DELETE",
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete vault") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Fill found nothing for the site: nothing is filled. */
+@Composable
+fun NoneFoundDialog(onDone: () -> Unit, title: String = "None found") {
+    VultiTheme {
+        AlertDialog(
+            onDismissRequest = onDone,
+            title = { Text(title) },
+            confirmButton = { TextButton(onClick = onDone) { Text("Done") } },
+        )
+    }
+}

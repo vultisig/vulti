@@ -1,0 +1,209 @@
+// Checks of pure functions: password health, the list model, photos.
+import com.vulti.engine.*
+import uniffi.vulti_ffi.*
+
+/**
+ * Password health (docs/APP-UI.md "Password health"): the core's analysis
+ * through the bindings, and the breach check with an injected fetch (never
+ * the network): only five-hex prefixes asked for, failures quiet, nothing
+ * kept after clear (lock).
+ */
+fun healthTest() {
+    val now = nowSeconds()
+    val day = 86_400L
+    val strong = generatePassword(defaultPasswordStyle())
+    val code = totpFromSecret("JBSWY3DPEHPK3PXP", "code.example", "me")
+    val reusedA = login("a.example", "me", "hT8@qL2!zR5w", at = now)
+    val reusedB = login("b.example", "me", "hT8@qL2!zR5w", at = now - 400 * day)
+    val weak = login("weak.example", "me", "Summer2024!", at = now - 10 * day)
+    val fine = login("fine.example", "me", strong, at = now).copy(totp = code)
+    val note = login("", "", "", at = now).copy(notes = "a note")
+    val codeAlone = login("otp.example", "me", "", at = now).copy(totp = code)
+    val entries = listOf(reusedA, reusedB, weak, fine, note, codeAlone)
+
+    val r = passwordHealth(entries, now.toULong(), emptyMap())
+    check(r.checked == 4u, "health: logins only, not a note or a code saved alone")
+    check(r.logins.map { it.id }.toSet() == setOf(reusedA.id, reusedB.id, weak.id), "health: a generated password with a code has nothing wrong")
+    check(r.reused == 2u && r.logins.first { it.id == reusedA.id }.reused == 2u, "health: reused, the same password on two logins")
+    val w = r.logins.first { it.id == weak.id }.weak
+    check(r.weak == 1u && w?.contains("guessing it takes") == true, "health: Summer2024! is weak ($w)")
+    check(r.old == 1u && r.logins.first { it.id == reusedB.id }.old, "health: old after ${healthOldAfterDays()} days unchanged")
+    check(r.noTotp == 3u && r.atRisk == 3u, "health: no one-time code on 3; a missing code alone is not at risk")
+    check(changePasswordUrl("login.bank.com") == "https://login.bank.com/" && changePasswordUrl("") == null &&
+        changePasswordUrl("evil.com/x") == null, "health: Change password on site opens https://<host>/ only")
+
+    val prefixes = breachPrefixes(entries)
+    check(prefixes.size == 3 && prefixes.all(BreachCheck::isPrefix), "breach check: one five-hex prefix per distinct password")
+    val sha = java.security.MessageDigest.getInstance("SHA-1").digest(weak.password.toByteArray()).joinToString("") { "%02X".format(it) }
+    val weakPrefix = sha.take(5)
+    val strongPrefix = breachPrefixes(listOf(fine)).single()
+    val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
+    var failing = setOf(strongPrefix)
+    val fetch: (String) -> String = { p ->
+        asked += p
+        if (p in failing) throw java.io.IOException("offline")
+        if (p == weakPrefix) "0018A45C4D1DEF81644B54AB7F969B88D65:0\r\n${sha.drop(5)}:1234\r\n" else "0000000000000000000000000000000000A:0\r\n"
+    }
+    val got = BreachCheck.ranges(prefixes + listOf("NOTHEX", "5BAA61"), fetch = fetch)
+    check(asked.toSet() == prefixes.toSet() && asked.size == 3, "breach check: only the five-character prefixes are asked for, each once")
+    check(strongPrefix !in got && got.size == 2, "breach check: a failed fetch is left out quietly")
+
+    asked.clear()
+    val h = Health(fetch = fetch, now = { now })
+    check(h.report(entries).breached == 0u && asked.isEmpty(), "breach check: nothing is sent until it runs")
+    check(h.check(entries) && h.report(entries).logins.first { it.id == weak.id }.breaches == 1234uL,
+        "breach check: Summer2024! seen 1234 times, matched here by its suffix")
+    asked.clear(); failing = emptySet()
+    check(h.check(entries + login("new.example", "me", "x7#Kp9!vQ2\$m", at = now)) && asked.size == 2,
+        "breach check: a change asks only for what is new, and again for what failed")
+    check(!h.check(entries) , "breach check: nothing more to ask for")
+    h.clear()
+    check(h.held == 0 && h.report(entries).breached == 0u, "breach check: at lock the replies are gone")
+}
+
+fun listTests() {
+    val e = listOf(
+        Entry("1", "b.com", "zed", "p", "", true, 30u, 50u, false),
+        Entry("2", "A.com", "amy", "p", "", true, 20u, 60u, false),
+        Entry("3", "c.org", "bob", "p", "", true, 10u, 40u, false),
+        Entry("4", "b.com", "al", "p", "", true, 40u, 45u, false),
+    )
+    check(visibleEntries(e, "", Sort.NAME).map { it.id } == listOf("2", "4", "1", "3"), "Name sort: site then username, case-insensitive")
+    check(visibleEntries(e, "", Sort.NEWEST).map { it.id } == listOf("4", "1", "2", "3"), "Newest sort: createdAt descending")
+    check(visibleEntries(e, "", Sort.RECENT).map { it.id } == listOf("2", "1", "4", "3"), "Recently changed sort: updatedAt descending")
+    check(visibleEntries(e, "B", Sort.NAME).map { it.id } == listOf("4", "1", "3"), "search matches site or username (b.com x2, bob)")
+    check(visibleEntries(e, "  zz ", Sort.NAME).isEmpty(), "search with no match is empty")
+    check(siteToHost("https://Login.Bank.com:443/x?y") == "login.bank.com" && siteToHost("bank.com") == "bank.com" &&
+        siteToHost("not a site") == null && siteToHost("") == null && siteToHost("user@shop.example") == "shop.example",
+        "site field parsing (scheme, port, path, userinfo, invalid)")
+    check(QuickTier.decoysFor(0) == 16 && QuickTier.decoysFor(12) == 4 && QuickTier.decoysFor(13) == 19, "decoy padding to multiples of 16, at least 4")
+    check(AutofillPolicy.site("app.vanadium.browser", listOf("accounts.bank.com", "ads.example"), listOf("https", "https")) == "accounts.bank.com",
+        "autofill: site is the browser's top web domain")
+    check(AutofillPolicy.site("com.evil.app", listOf("bank.com"), listOf("https")) == null,
+        "autofill: a web domain from a non-browser app is not trusted")
+    check(AutofillPolicy.site("com.android.chrome", listOf("bank.com"), listOf("http")) == null &&
+        AutofillPolicy.site("com.android.chrome", listOf("localhost"), listOf("http")) == "localhost",
+        "autofill: http only for localhost")
+    check(AutofillPolicy.site("com.android.chrome", emptyList(), emptyList()) == null, "autofill: no web domain (native app view) -> nothing")
+    check(pendingTitle(1) == "1 saved login to review" && pendingTitle(2) == "2 saved logins to review", "pending banner text")
+
+    // Files in the list.
+    fun file(id: String, label: String, name: String, size: ULong, created: ULong, updated: ULong, mime: String = "") =
+        Entry(id, "", "", "", "", false, created, updated, false, FileRef(label, name, mime, size, "0".repeat(64), "k"))
+    val pass = file("f1", "Passport", "scan-2031.PDF", 1_234_567u, 25u, 55u)
+    val tax = file("f2", "amazon invoice", "tax.txt", 512u, 5u, 70u)
+    val m = e + pass + tax
+    check(visibleEntries(m, "", Sort.NAME).map { it.id } == listOf("2", "f2", "4", "1", "3", "f1"),
+        "Name sort with files: a file sorts by its label among the sites")
+    check(visibleEntries(m, "", Sort.NEWEST).map { it.id } == listOf("4", "1", "f1", "2", "3", "f2") &&
+        visibleEntries(m, "", Sort.RECENT).first().id == "f2", "Newest and Recently changed sort files with logins")
+    check(visibleEntries(m, "", Sort.NAME, Kind.FILES).map { it.id } == listOf("f2", "f1") &&
+        visibleEntries(m, "", Sort.NAME, Kind.PASSWORDS).map { it.id } == listOf("2", "4", "1", "3") &&
+        visibleEntries(m, "", Sort.NAME, Kind.ALL).size == 6, "filter: Passwords, Files, All")
+    run {
+        val code = parseOtpauth("otpauth://totp/Shop:bob?secret=JBSWY3DPEHPK3PXP&issuer=Shop")
+        val withCode = Entry("c1", "shop.example", "bob", "pw", "", true, 1u, 1u, false, totp = code)
+        val codeOnly = Entry("c2", "auth.example", "", "", "", true, 1u, 1u, false, totp = code)
+        val n = m + withCode + codeOnly
+        check(visibleEntries(n, "", Sort.NAME, Kind.CODES).map { it.id } == listOf("c2", "c1") &&
+            "c1" in visibleEntries(n, "", Sort.NAME, Kind.PASSWORDS).map { it.id } &&
+            "c2" !in visibleEntries(n, "", Sort.NAME, Kind.PASSWORDS).map { it.id } &&
+            hasFiles(listOf(codeOnly)),
+            "filter 2FA: every entry with a code; a code alone is not under Passwords; a code alone offers the filter")
+    }
+    check(visibleEntries(m, "scan", Sort.NAME).map { it.id } == listOf("f1") && visibleEntries(m, "PASS", Sort.NAME).map { it.id } == listOf("f1") &&
+        visibleEntries(m, "a.com", Sort.NAME).map { it.id } == listOf("2") && visibleEntries(m, "tax", Sort.NAME, Kind.PASSWORDS).isEmpty(),
+        "search matches a file's label or file name, a login's site or username")
+    check(hasFiles(m) && !hasFiles(e), "the filter is offered only when the vault holds a file")
+    val inDecoy = setOf("2", "1", "f1")
+    check(visibleEntries(m, "", Sort.NAME, Kind.ALL, inDecoy).map { it.id } == listOf("2", "1", "f1") &&
+        visibleEntries(m, "b.com", Sort.NAME, Kind.PASSWORDS, inDecoy).map { it.id } == listOf("1") &&
+        visibleEntries(m, "", Sort.NEWEST, Kind.ALL, emptySet()).isEmpty() && visibleEntries(m, "", Sort.NAME, Kind.ALL, null).size == 6,
+        "decoy pill: the decoy segment shows only what is in the decoy; search, sort and kind apply within it")
+    check(fileLine(pass.file!!) == "PDF · 1.2 MB" && fileLine(tax.file!!) == "TXT · 512 B" &&
+        fileType("README") == "FILE" && fileType(".bashrc") == "FILE" && fileSize(340_400) == "340 KB" && fileSize(999) == "999 B" && fileSize(16_777_216) == "16.8 MB",
+        "row: type from the extension in capitals (FILE without one) and the size")
+    check(defaultLabel("passport.pdf") == "passport" && defaultLabel("archive.tar.gz") == "archive.tar" && defaultLabel("README") == "README",
+        "Add form: the label starts as the file name without its extension")
+    check(previewOf(pass.file!!) == Preview.PDF && previewOf(tax.file!!) == Preview.TEXT &&
+        previewOf(file("f3", "x", "photo.JPG", 1u, 1u, 1u).file!!) == Preview.IMAGE &&
+        previewOf(file("f4", "x", "book.docx", 1u, 1u, 1u).file!!) == Preview.NONE &&
+        previewOf(file("f5", "x", "picture", 1u, 1u, 1u, "image/png").file!!) == Preview.IMAGE,
+        "Open: images, text and PDF have a preview; anything else has none")
+}
+
+// ---------------------------------------------------------------- photos
+
+/** One JPEG segment: marker, length, body. */
+fun segment(marker: Int, body: ByteArray): ByteArray {
+    val len = body.size + 2
+    return byteArrayOf(0xFF.toByte(), marker.toByte(), (len shr 8).toByte(), len.toByte()) + body
+}
+
+/** A little-endian TIFF (EXIF) with a camera make and a GPS latitude, as a phone writes it. */
+fun exifWithGps(): ByteArray {
+    val b = java.nio.ByteBuffer.allocate(104).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    b.put("II".toByteArray()); b.putShort(42); b.putInt(8)
+    // IFD0 at 8: Make, GPSInfo.
+    b.putShort(2)
+    b.putShort(0x010F); b.putShort(2); b.putInt(12); b.putInt(68)
+    b.putShort(0x8825.toShort()); b.putShort(4); b.putInt(1); b.putInt(38)
+    b.putInt(0)
+    // GPS IFD at 38: GPSLatitudeRef "N", GPSLatitude 51/1 30/1 2/1.
+    b.putShort(2)
+    b.putShort(1); b.putShort(2); b.putInt(2); b.put("N".toByteArray()); b.put(0); b.putShort(0)
+    b.putShort(2); b.putShort(5); b.putInt(3); b.putInt(80)
+    b.putInt(0)
+    b.put("TestMakeCam".toByteArray()); b.put(0)
+    for (v in listOf(51, 30, 2)) { b.putInt(v); b.putInt(1) }
+    return "Exif\u0000\u0000".toByteArray(Charsets.ISO_8859_1) + b.array()
+}
+
+/**
+ * Photos (APP-UI.md "Photos"): PhotoClean.strip, the step every photo goes
+ * through last before it is sealed, fed a photo with GPS EXIF. The app's
+ * decode and re-encode (PhotoPrep, android.graphics) cannot run here.
+ */
+fun photoTests() {
+    // A plain JPEG (JFIF only), then the same with EXIF + GPS, XMP, IPTC, MPF, an ICC profile and a comment.
+    val img = java.awt.image.BufferedImage(64, 48, java.awt.image.BufferedImage.TYPE_INT_RGB)
+    img.createGraphics().apply { color = java.awt.Color.RED; fillRect(0, 0, 32, 48); color = java.awt.Color.BLUE; fillRect(32, 0, 32, 48); dispose() }
+    val plainOut = java.io.ByteArrayOutputStream()
+    javax.imageio.ImageIO.write(img, "jpg", plainOut)
+    val plain = plainOut.toByteArray()
+    check(PhotoClean.metadata(plain).isEmpty(), "photo: a re-encoded JPEG has no metadata segment")
+    // Inserted after SOI and APP0, where a camera puts them.
+    val app0End = 2 + 2 + (((plain[4].toInt() and 0xFF) shl 8) or (plain[5].toInt() and 0xFF))
+    val icc = segment(0xE2, "ICC_PROFILE\u0000\u0001\u0001profile".toByteArray(Charsets.ISO_8859_1))
+    val tagged = plain.copyOfRange(0, app0End) +
+        segment(0xE1, exifWithGps()) +
+        segment(0xE1, "http://ns.adobe.com/xap/1.0/\u0000<x:xmpmeta><exif:GPSLatitude>51,30N</exif:GPSLatitude></x:xmpmeta>".toByteArray(Charsets.ISO_8859_1)) +
+        segment(0xED, "Photoshop 3.0\u0000IPTC city TestCity".toByteArray(Charsets.ISO_8859_1)) +
+        segment(0xE2, "MPF\u0000second picture".toByteArray(Charsets.ISO_8859_1)) +
+        icc +
+        segment(0xFE, "secret comment".toByteArray()) +
+        plain.copyOfRange(app0End, plain.size)
+    val found = PhotoClean.metadata(tagged)
+    check(found.any { it.startsWith("APP1 Exif") } && found.any { it.startsWith("APP1 http") } && "COM" in found &&
+        javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(tagged)) != null,
+        "photo: the test photo carries EXIF with GPS, XMP, IPTC and a comment and still decodes: $found")
+    val clean = PhotoClean.strip(tagged)
+    val text = String(clean, Charsets.ISO_8859_1)
+    check(PhotoClean.metadata(clean).isEmpty(), "photo: after strip no metadata segment is left")
+    check(listOf("Exif", "TestMakeCam", "xmpmeta", "GPS", "TestCity", "secret comment", "MPF").none { it in text },
+        "photo: no trace of the location, camera, XMP, IPTC or comment in the bytes")
+    check("ICC_PROFILE" in text, "photo: the colour profile is kept")
+    val decoded = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(clean))
+    check(decoded != null && decoded.width == 64 && decoded.height == 48, "photo: the stripped photo decodes at the same size")
+    check(clean.contentEquals(plain.copyOfRange(0, app0End) + icc + plain.copyOfRange(app0End, plain.size)),
+        "photo: the image data is kept byte for byte")
+    check(PhotoClean.strip(clean).contentEquals(clean), "photo: stripping twice changes nothing")
+    check(runCatching { PhotoClean.strip("not a photo".toByteArray()) }.isFailure &&
+        runCatching { PhotoClean.strip(tagged.copyOfRange(0, 30)) }.isFailure,
+        "photo: something that is not a whole JPEG is refused")
+    check(PhotoClean.targetSide(6000, 3000) == 4096 && PhotoClean.targetSide(4032, 3024) == 4032 && PhotoClean.targetSide(300, 4500) == 4096,
+        "photo: very large photos are scaled to 4096 px on the longest side; a 12 MP photo keeps its size")
+    check(PhotoClean.name(0, 0).startsWith("Photo ") && PhotoClean.name(0, 0).endsWith(".jpg") && PhotoClean.name(0, 2).endsWith("-3.jpg") &&
+        previewOf(FileRef("x", PhotoClean.name(0), PhotoClean.MIME, 1u, "0".repeat(64), "k")) == Preview.IMAGE,
+        "photo: named \"Photo <date time>.jpg\" (\"-2\", \"-3\" for later ones of a pick) and shown as an image")
+}

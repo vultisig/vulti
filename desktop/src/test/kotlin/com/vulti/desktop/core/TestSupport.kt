@@ -4,7 +4,10 @@
 // on a DevPlatform in a temporary folder.
 package com.vulti.desktop.core
 
+import com.vulti.desktop.platform.common.Ec
+import com.vulti.desktop.platform.common.SoftIdentityKey
 import com.vulti.desktop.platform.dev.DevPlatform
+import com.vulti.desktop.platform.dev.SoftwareDeviceKey
 import com.vulti.engine.Advertiser
 import com.vulti.engine.AutoSync
 import com.vulti.engine.AutoSyncListener
@@ -23,56 +26,24 @@ import com.vulti.engine.SyncInstance
 import com.vulti.engine.VaultSession
 import com.vulti.engine.Vaults
 import com.vulti.engine.readScan
-import uniffi.vulti_ffi.DeviceKeyProvider
 import uniffi.vulti_ffi.Entry
-import uniffi.vulti_ffi.IdentityKeyProvider
 import uniffi.vulti_ffi.VaultContents
-import uniffi.vulti_ffi.VultiException
-import java.math.BigInteger
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.nio.file.Path
-import java.security.KeyPairGenerator
-import java.security.Signature
 import java.security.interfaces.ECPublicKey
-import java.security.spec.ECGenParameterSpec
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
-import javax.crypto.KeyAgreement
 import kotlin.concurrent.thread
+import kotlin.test.AfterTest
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
-fun fixed32(n: BigInteger): ByteArray {
-    val raw = n.toByteArray()
-    return ByteArray(32).also { out -> val take = minOf(raw.size, 32); raw.copyInto(out, 32 - take, raw.size - take, raw.size) }
-}
-
-private fun newPair() = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
-private fun x963(pub: ECPublicKey) = byteArrayOf(4) + fixed32(pub.w.affineX) + fixed32(pub.w.affineY)
-
-class SoftwareIdentity : IdentityKeyProvider {
-    private val pair = newPair()
-    private val pub = x963(pair.public as ECPublicKey)
-    override fun publicKey() = pub.copyOf()
-    override fun sign(message: ByteArray): ByteArray =
-        Signature.getInstance("SHA256withECDSA").run { initSign(pair.private); update(message); sign() }
-}
-
-/** The phone's quick key: usable only for [windowMs] after [authenticate], like the keystore's. */
-class WindowKey(private val windowMs: Long) : DeviceKeyProvider {
-    private val pair = newPair()
-    @Volatile var authorizedUntil = 0L
-    /** The public half (X9.63): what a share package is sealed to. */
-    val publicKey: ByteArray = x963(pair.public as ECPublicKey)
-    fun authenticate() { authorizedUntil = System.currentTimeMillis() + windowMs }
-    override fun ecdh(peerPublicKey: ByteArray): ByteArray {
-        if (System.currentTimeMillis() > authorizedUntil) throw VultiException.DeviceKey("user not authenticated")
-        return KeyAgreement.getInstance("ECDH").run {
-            init(pair.private); doPhase(com.vulti.desktop.platform.dev.SoftKeys.fromX963(peerPublicKey), true); generateSecret()
-        }
-    }
-}
+fun softIdentity(): SoftIdentityKey = Ec.generate().let { SoftIdentityKey(Ec.x963(it.public as ECPublicKey), it.private) }
 
 /** A phone's files, in memory: opaque blobs by tag, as the real ones. */
 class MemoryStore : DeviceStore {
@@ -171,17 +142,16 @@ val fast = EngineConfig(helloTimeoutMs = 5_000, pingMs = 300, deadMs = 1_200, bi
 
 /** A phone with the real engine, used as its app uses it: one approval per scan or Unlock. */
 class Phone(val name: String, net: LocalNet) {
-    val identity = SoftwareIdentity()
+    val identity = softIdentity()
     val store = MemoryStore()
-    val key = WindowKey(windowMs = 3_000)
+    /** The phone's quick key: usable only for 3 s after [approve], like the keystore's. */
+    val key = SoftwareDeviceKey.ephemeral()
     val vaults = Vaults(store, key)
     val quick = QuickTier(vaults, key, authWindowMs = 3_000, publicKey = { key.publicKey })
     val qrs = LinkedBlockingQueue<String>()
     val addQrs = LinkedBlockingQueue<Pair<Int, String>>()
     /** Export emergency key, host: the codes it showed, by step. */
     val emergencyQrs = LinkedBlockingQueue<Pair<Int, String>>()
-    @Volatile var renaming: String? = null
-    @Volatile var adding = false
     @Volatile var unlockingWith: String? = null
     val engine: Engine
     @Volatile var vault: VaultSession? = null
@@ -195,15 +165,13 @@ class Phone(val name: String, net: LocalNet) {
     /** Automatic sync, as the Android app runs it (started by the test): what it told the app. */
     @Volatile var deviceSynced = 0
     @Volatile var memberUpdated = 0
-    @Volatile var noLongerShared = 0
     val autoLinks = java.util.concurrent.CopyOnWriteArrayList<Link>()
     fun liveAutoLinks() = autoLinks.filter { it.linked }
     val auto = AutoSync(identity, vaults, net.syncAdvertiser(), net.syncBrowser(), name, object : AutoSyncListener {
         override fun onLink(link: Link) { autoLinks.add(link) }
         override fun onDeviceSynced(atMs: Long) { deviceSynced++ }
         override fun onMemberUpdated(atMs: Long) { memberUpdated++ }
-        override fun onNoLongerShared() { noLongerShared++ }
-    }, fast, { key.publicKey }).also { a -> if (System.getenv("AUTO_LOG") != null) a.log = { println("      [$name] $it") } }
+    }, fast, { key.publicKey })
 
     init {
         vaults.ensureSlots()
@@ -215,8 +183,6 @@ class Phone(val name: String, net: LocalNet) {
             override fun onQr(qr: String) { qrs.put(qr) }
             override fun onAddQr(step: Int, qr: String) { addQrs.put(step to qr) }
             override fun onEmergencyQr(step: Int, qr: String) { emergencyQrs.put(step to qr) }
-            override fun onRenaming(newName: String) { renaming = newName }
-            override fun onAdding(hostName: String) { adding = true }
             override fun onUnlocking(peerName: String) { unlockingWith = peerName }
         }, fast, quick = quick, deviceKey = { key.publicKey })
         self = engine
@@ -231,7 +197,7 @@ class Phone(val name: String, net: LocalNet) {
     /** Add on the locked home. */
     fun addLocked(site: String, username: String, password: String) = run { approve(); quick.saveLocked(site, username, password) }
 
-    fun approve() { approvals++; key.authenticate(); quick.approved() }
+    fun approve() { approvals++; key.authorize(3_000); quick.approved() }
 
     /** A scanned code: one approval, what its name finds here, then the engine's answer. */
     fun scan(text: String) = async { val s = readScan(text); approve(); it.answer(s, vaults.locate(s.vaultName)) }
@@ -291,10 +257,6 @@ class Desk(net: LocalNet, val name: String = "Test PC", val dir: Path = Files.cr
     val state get() = model.state.value
 
     init {
-        if (System.getenv("AUTO_LOG") != null) java.util.logging.Logger.getLogger("vulti").apply {
-            level = java.util.logging.Level.FINE
-            addHandler(java.util.logging.ConsoleHandler().apply { level = java.util.logging.Level.FINE })
-        }
         model.start(); await("home") { it.screen is Screen.Home }
     }
 
@@ -307,7 +269,98 @@ class Desk(net: LocalNet, val name: String = "Test PC", val dir: Path = Files.cr
     inline fun <reified S : Screen> screen(what: String, timeoutMs: Long = 20_000, crossinline ok: (S) -> Boolean = { true }): S =
         await(what, timeoutMs) { val s = it.screen; s is S && ok(s) }.screen as S
 
+    /** Lock, back on the locked home. */
+    fun lock() { model.lock(); screen<Screen.Home>("locked") }
+
+    /** "+", a login saved from the form; its detail opens. */
+    fun add(site: String, username: String = "u", password: String = "p") {
+        model.saveEntry(null, site, username, password, "", true, null)
+        await("saved $site") { s -> val shown = s.screen as? Screen.Detail; shown != null && s.entries.any { it.id == shown.id && it.host == site } }
+    }
+
     fun close() { model.close(); platform.deviceKey.revoke() }
+}
+
+/** The tests' desktops and phones on one [net], closed after each test, and the flows most of them share. */
+abstract class LoopbackHarness {
+    protected val net = LocalNet()
+    protected val desks = mutableListOf<Desk>()
+    protected val phones = mutableListOf<Phone>()
+
+    protected fun desk(name: String = "Test PC", on: LocalNet = net) = Desk(on, name).also { desks += it }
+    protected fun phone(name: String, on: LocalNet = net) = Phone(name, on).also { phones += it }
+
+    @AfterTest fun tearDown() {
+        phones.forEach { it.auto.stop(); it.lock() }
+        desks.forEach { it.close() }
+    }
+
+    /** Unlock, the name, "No vault on this device", Create vault, phone 1 and phone 2 scan. The desktop ends unlocked. */
+    protected fun setup(d: Desk, a: Phone, b: Phone, name: String = "home") {
+        d.model.startUnlock()
+        d.screen<Screen.VaultName>("vault name")
+        d.model.unlock(name)
+        d.screen<Screen.NoVault>("no vault")
+        assertFalse(d.model.matchesTypedName("hom"))
+        assertTrue(d.model.matchesTypedName(name.uppercase()))
+        d.model.createVault(name, twoDevices = false)
+        val first = d.screen<Screen.ShowCode>("phone 1 code") { it.title == "Scan with another device" }
+        // Phone 1 reads the code from a picture of it, as a camera would.
+        val read = QrCodes.decode(QrCodes.image(QrCodes.matrix(first.qr)))
+        assertEquals(first.qr, read)
+        val qa = a.scan(read!!)
+        val second = d.screen<Screen.ShowCode>("phone 2 code") { it.title == "Now scan with the third device" }
+        val qb = b.scan(second.qr)
+        assertTrue(qa.next() is Outcome.SetupDone, "phone 1 set up")
+        assertTrue(qb.next() is Outcome.SetupDone, "phone 2 set up")
+        val s = d.await("unlocked after setup") { it.screen == Screen.VaultList && it.ready }
+        assertTrue(s.unlocked)
+        assertTrue(s.hasMain)
+        assertEquals(1, s.deviceId)
+        assertEquals(name, s.vaultName)
+        assertNull(s.linkedTo)
+        // The setup's `names`: the desktop keeps each phone's name.
+        assertEquals(listOf(a.name, b.name), s.devices.filter { !it.isThis }.map { it.name })
+        d.model.closeHelp()
+    }
+
+    /** A desktop and two phones with the vault "home", the desktop unlocked. */
+    protected fun newVault(d: Desk = desk()): Triple<Desk, Phone, Phone> {
+        val a = phone("Phone A"); val b = phone("Phone B")
+        setup(d, a, b)
+        return Triple(d, a, b)
+    }
+
+    /** The desktop hosts the unlock with [name]; [p] scans. Both end unlocked and linked. */
+    protected fun unlockHosted(d: Desk, p: Phone, name: String = "home") {
+        d.model.startUnlock()
+        d.screen<Screen.VaultName>("vault name")
+        d.model.unlock(name)
+        val code = d.screen<Screen.ShowCode>("unlock code") { it.title == "Scan with your other device" }
+        val q = p.scan(code.qr)
+        assertTrue(p.adopt(q.next()), "phone unlocked")
+        d.await("linked") { it.screen == Screen.VaultList && it.linkedTo == p.name && it.ready }
+        assertEquals(d.name, p.unlockingWith)
+    }
+
+    /** [p] hosts the unlock; the desktop scans. */
+    protected fun unlockScanned(d: Desk, p: Phone, name: String = "home") {
+        val q = p.host(name)
+        val qr = p.qrs.next()
+        d.model.startScan()
+        d.screen<Screen.Scan>("scan")
+        d.model.scanned(qr)
+        assertTrue(p.adopt(q.next()), "phone unlocked as host")
+        d.await("linked as guest") { it.screen == Screen.VaultList && it.linkedTo == p.name && it.ready }
+    }
+
+    protected fun lockBoth(d: Desk, p: Phone) {
+        d.lock()
+        assertTrue(eventually { p.link?.linked != true }, "the phone's link ended")
+        p.lock()
+    }
+
+    protected fun login(entries: List<Entry>, host: String) = entries.firstOrNull { it.host == host && !it.deleted }
 }
 
 /**

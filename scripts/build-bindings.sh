@@ -6,6 +6,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 . scripts/env.sh
+export CARGO_TARGET_DIR="$root/target"
 
 cargo build -p vulti-ffi
 for lang in swift kotlin; do
@@ -27,5 +28,5 @@ if [ ! -f "$jna" ]; then
   echo "33d12735bef894440780fce64f9758d420c7bae2  $jna" | shasum -c -
 fi
 kotlinc bindings/kotlin/uniffi/vulti_ffi/vulti_ffi.kt bindings/kotlin-smoke/Main.kt \
-  -cp "$jna" -include-runtime -d "$out/smoke.jar" 2>/dev/null
+  -cp "$jna" -include-runtime -d "$out/smoke.jar" 2>&1 | grep -v '^warning:' || true
 java -Djna.library.path=target/debug -cp "$out/smoke.jar:$jna" MainKt

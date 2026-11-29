@@ -14,7 +14,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.border
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,7 +32,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -47,8 +45,6 @@ import androidx.compose.ui.draganddrop.dragData
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -165,7 +161,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
             is Screen.Preview -> PreviewScreen(state.entries.firstOrNull { it.id == s.id }, state.preview, a)
             Screen.Pending -> PendingList(state, a)
             Screen.Settings -> SettingsScreen(state, a)
-            Screen.Rename -> RenameScreen(state.formError, a)
+            Screen.Rename -> RenameScreen(state.formError, state.twoDevices, a)
             is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a)
             Screen.KeyForm -> KeyFormScreen(state.formError, a)
             is Screen.KeyShown -> KeyShownScreen(s, a)
@@ -191,14 +187,14 @@ private fun Modifier.touches(a: DesktopActions): Modifier = pointerInput(a) {
  * the home screen, files kept until the next unlock.
  */
 private fun Modifier.fileDrops(state: UiState, a: DesktopActions): Modifier {
-    val takes = state.screen is Screen.Scan || (state.screen is Screen.CheckKey && !(state.screen as Screen.CheckKey).askPassphrase) || (state.unlocked && state.ready && state.screen.let { it == Screen.VaultList || it is Screen.Detail }) ||
-        (!state.unlocked && state.screen is Screen.Home)
+    val s = state.screen
+    val takes = s is Screen.Scan || (s is Screen.CheckKey && !s.askPassphrase) ||
+        (state.unlocked && state.ready && (s == Screen.VaultList || s is Screen.Detail)) ||
+        (!state.unlocked && s is Screen.Home)
     if (!takes) return this
-    return composedDrop(state.screen is Screen.Scan, state.screen is Screen.CheckKey, a)
-}
-
-private fun Modifier.composedDrop(scan: Boolean, keyCheck: Boolean, a: DesktopActions): Modifier = this.then(
-    Modifier.dragAndDropTarget(
+    val scan = s is Screen.Scan
+    val keyCheck = s is Screen.CheckKey
+    return this.then(Modifier.dragAndDropTarget(
         shouldStartDragAndDrop = { e -> e.dragData() is DragData.FilesList },
         target = object : DragAndDropTarget {
             override fun onDrop(event: DragAndDropEvent): Boolean {
@@ -214,8 +210,8 @@ private fun Modifier.composedDrop(scan: Boolean, keyCheck: Boolean, a: DesktopAc
                 return true
             }
         },
-    ),
-)
+    ))
+}
 
 /** The alert: one line and OK. */
 @Composable
@@ -258,25 +254,20 @@ fun search(state: UiState, a: DesktopActions, bus: UiBus) {
 }
 
 /**
- * Keys the window handles itself (Main passes every unhandled key here). True: handled.
+ * Keys the window handles itself (Main passes every unhandled key here): Escape. True: handled.
  * Ctrl+F/N/L/, are the menu bar's accelerators (Main.kt), which is always
  * shown; handling them here too would act twice on one press.
  */
-fun shortcut(e: KeyEvent, state: UiState, a: DesktopActions, bus: UiBus): Boolean {
-    if (e.type != KeyEventType.KeyDown) return false
-    return when {
-        e.key == Key.Escape -> {
-            when {
-                state.asking != null -> {}
-                state.help != null -> a.closeHelp()
-                state.importSheet != null -> a.closeImport()
-                state.error != null -> a.dismissError()
-                else -> a.back()
-            }
-            true
-        }
-        else -> false
+fun shortcut(e: KeyEvent, state: UiState, a: DesktopActions): Boolean {
+    if (e.type != KeyEventType.KeyDown || e.key != Key.Escape) return false
+    when {
+        state.asking != null -> {}
+        state.help != null -> a.closeHelp()
+        state.importSheet != null -> a.closeImport()
+        state.error != null -> a.dismissError()
+        else -> a.back()
     }
+    return true
 }
 
 /** The column a Screen draws when it has nothing to show yet. */

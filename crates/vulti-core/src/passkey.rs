@@ -33,8 +33,9 @@ use zeroize::Zeroize;
 
 /// Vulti's authenticator model id, sent in every registration. Sites may
 /// show a name for it once it is listed in the community AAGUID registry.
-pub const AAGUID: [u8; 16] =
-    [0xb9, 0xed, 0x0a, 0x0f, 0x26, 0x5f, 0x46, 0x90, 0xb5, 0x9e, 0x64, 0xc3, 0x3d, 0x16, 0xc3, 0x6b];
+pub const AAGUID: [u8; 16] = [
+    0xb9, 0xed, 0x0a, 0x0f, 0x26, 0x5f, 0x46, 0x90, 0xb5, 0x9e, 0x64, 0xc3, 0x3d, 0x16, 0xc3, 0x6b,
+];
 
 /// COSE algorithm id for ES256 (ECDSA P-256 with SHA-256).
 pub const ES256: i64 = -7;
@@ -123,7 +124,7 @@ pub struct Identity {
 
 /// A relying party id as WebAuthn allows it: a domain name (not an IP
 /// address), lowercased, without a trailing dot.
-pub fn check_rp_id(rp_id: &str) -> Result<String> {
+pub(crate) fn check_rp_id(rp_id: &str) -> Result<String> {
     let r = rp_id.trim().trim_end_matches('.').to_ascii_lowercase();
     if r.is_empty() || r.starts_with('[') || r.parse::<std::net::IpAddr>().is_ok() {
         return Err(Error::BadPasskey);
@@ -173,7 +174,10 @@ impl Passkey {
     /// CTAP2 key order 1, 3, -1, -2, -3).
     pub fn public_key_cose(&self) -> Result<Vec<u8>> {
         let p = self.public_point()?;
-        let (x, y) = (p.x().ok_or(Error::Malformed)?, p.y().ok_or(Error::Malformed)?);
+        let (x, y) = (
+            p.x().ok_or(Error::Malformed)?,
+            p.y().ok_or(Error::Malformed)?,
+        );
         let mut out = Vec::with_capacity(77);
         cbor::map(&mut out, 5);
         cbor::int(&mut out, 1);
@@ -192,8 +196,8 @@ impl Passkey {
     /// The public key as DER SubjectPublicKeyInfo (id-ecPublicKey, P-256).
     pub fn public_key_spki(&self) -> Result<Vec<u8>> {
         const PREFIX: [u8; 26] = [
-            0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86,
-            0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+            0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06,
+            0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
         ];
         let mut out = PREFIX.to_vec();
         out.extend_from_slice(self.public_point()?.as_bytes());
@@ -264,14 +268,24 @@ impl Passkey {
 }
 
 fn check_hash(h: &[u8]) -> Result<()> {
-    if h.len() == 32 { Ok(()) } else { Err(Error::BadPasskey) }
+    if h.len() == 32 {
+        Ok(())
+    } else {
+        Err(Error::BadPasskey)
+    }
 }
 
 /// The passkeys a sign-in for `rp_id` may use: exactly that rpId, and, if the
 /// site sent an allow list, only those credential ids. An empty `allow` means
 /// any passkey for the rpId (a discoverable sign-in).
-pub fn pick<'a>(passkeys: impl IntoIterator<Item = &'a Passkey>, rp_id: &str, allow: &[Vec<u8>]) -> Vec<Passkey> {
-    let Ok(rp_id) = check_rp_id(rp_id) else { return Vec::new() };
+pub fn pick<'a>(
+    passkeys: impl IntoIterator<Item = &'a Passkey>,
+    rp_id: &str,
+    allow: &[Vec<u8>],
+) -> Vec<Passkey> {
+    let Ok(rp_id) = check_rp_id(rp_id) else {
+        return Vec::new();
+    };
     passkeys
         .into_iter()
         .filter(|p| p.rp_id == rp_id && (allow.is_empty() || allow.contains(&p.credential_id)))
@@ -287,7 +301,9 @@ pub fn identities(entries: &[Entry]) -> Vec<Identity> {
         .filter(|e| e.quick && !e.deleted)
         .filter_map(|e| e.passkey.as_ref().map(Passkey::identity))
         .collect();
-    out.sort_by(|a, b| (&a.rp_id, &a.user_name, &a.credential_id).cmp(&(&b.rp_id, &b.user_name, &b.credential_id)));
+    out.sort_by(|a, b| {
+        (&a.rp_id, &a.user_name, &a.credential_id).cmp(&(&b.rp_id, &b.user_name, &b.credential_id))
+    });
     out
 }
 
@@ -381,11 +397,24 @@ mod tests {
     use rand_core::OsRng;
 
     fn key() -> Passkey {
-        Passkey::create("Login.Example.com.", b"user-1", "jo@example.com", "Jo", 7, &mut OsRng).unwrap()
+        Passkey::create(
+            "Login.Example.com.",
+            b"user-1",
+            "jo@example.com",
+            "Jo",
+            7,
+            &mut OsRng,
+        )
+        .unwrap()
     }
 
     fn get<'a>(m: &'a Value, k: &Value) -> &'a Value {
-        m.as_map().unwrap().iter().find(|(key, _)| key == k).map(|(_, v)| v).unwrap()
+        m.as_map()
+            .unwrap()
+            .iter()
+            .find(|(key, _)| key == k)
+            .map(|(_, v)| v)
+            .unwrap()
     }
 
     /// Checks a registration the way a relying party does, with an
@@ -394,16 +423,27 @@ mod tests {
         let att: Value = ciborium::from_reader(reg.attestation_object.as_slice()).unwrap();
         assert_eq!(get(&att, &Value::from("fmt")), &Value::from("none"));
         assert_eq!(get(&att, &Value::from("attStmt")), &Value::Map(vec![]));
-        let auth = get(&att, &Value::from("authData")).as_bytes().unwrap().clone();
+        let auth = get(&att, &Value::from("authData"))
+            .as_bytes()
+            .unwrap()
+            .clone();
         assert_eq!(auth, reg.authenticator_data);
-        assert_eq!(&auth[..32], Sha256::digest(rp_id.as_bytes()).as_slice(), "rpIdHash");
+        assert_eq!(
+            &auth[..32],
+            Sha256::digest(rp_id.as_bytes()).as_slice(),
+            "rpIdHash"
+        );
         assert_eq!(auth[32], 0x5d, "UP | UV | BE | BS | AT");
         assert_eq!(&auth[33..37], &[0, 0, 0, 0], "counter");
         assert_eq!(&auth[37..53], &AAGUID);
         let len = u16::from_be_bytes([auth[53], auth[54]]) as usize;
         assert_eq!(&auth[55..55 + len], reg.credential_id.as_slice());
         let cose_bytes = &auth[55 + len..];
-        assert_eq!(cose_bytes, reg.public_key_cose.as_slice(), "nothing after the COSE key");
+        assert_eq!(
+            cose_bytes,
+            reg.public_key_cose.as_slice(),
+            "nothing after the COSE key"
+        );
         let cose: Value = ciborium::from_reader(cose_bytes).unwrap();
         assert_eq!(get(&cose, &Value::from(1)), &Value::from(2));
         assert_eq!(get(&cose, &Value::from(3)), &Value::from(-7));
@@ -414,7 +454,11 @@ mod tests {
         sec1.extend_from_slice(x);
         sec1.extend_from_slice(y);
         let vk = VerifyingKey::from_sec1_bytes(&sec1).unwrap();
-        assert_eq!(&reg.public_key_spki[26..], sec1.as_slice(), "SPKI carries the same point");
+        assert_eq!(
+            &reg.public_key_spki[26..],
+            sec1.as_slice(),
+            "SPKI carries the same point"
+        );
         vk
     }
 
@@ -431,7 +475,10 @@ mod tests {
         assert_eq!(a.credential_id, pk.credential_id);
         assert_eq!(a.user_handle, b"user-1");
         assert_eq!(a.authenticator_data.len(), 37);
-        assert_eq!(&a.authenticator_data[..32], Sha256::digest(b"login.example.com").as_slice());
+        assert_eq!(
+            &a.authenticator_data[..32],
+            Sha256::digest(b"login.example.com").as_slice()
+        );
         assert_eq!(a.authenticator_data[32], 0x1d, "UP | UV | BE | BS, no AT");
         let mut msg = a.authenticator_data.clone();
         msg.extend_from_slice(&cdh);
@@ -452,8 +499,13 @@ mod tests {
         let a = back.assert(&[3u8; 32]).unwrap();
         let mut msg = a.authenticator_data.clone();
         msg.extend_from_slice(&[3u8; 32]);
-        assert!(vk.verify(&msg, &Signature::from_der(&a.signature).unwrap()).is_ok());
-        assert!(!format!("{pk:?}").contains(&hex::encode(&pk.private_key)), "Debug never shows the key");
+        assert!(vk
+            .verify(&msg, &Signature::from_der(&a.signature).unwrap())
+            .is_ok());
+        assert!(
+            !format!("{pk:?}").contains(&hex::encode(&pk.private_key)),
+            "Debug never shows the key"
+        );
     }
 
     #[test]
@@ -462,10 +514,17 @@ mod tests {
         let b = Passkey::create("example.com", b"u2", "jo", "", 0, &mut OsRng).unwrap();
         let all = [a.clone(), b.clone()];
         assert_eq!(pick(&all, "login.example.com", &[]), vec![a.clone()]);
-        assert_eq!(pick(&all, "EXAMPLE.com", &[]), vec![b.clone()], "a parent domain is a different rpId");
+        assert_eq!(
+            pick(&all, "EXAMPLE.com", &[]),
+            vec![b.clone()],
+            "a parent domain is a different rpId"
+        );
         assert!(pick(&all, "evil-example.com", &[]).is_empty());
-        assert_eq!(pick(&all, "example.com", &[b.credential_id.clone()]), vec![b.clone()]);
-        assert!(pick(&all, "example.com", &[a.credential_id.clone()]).is_empty());
+        assert_eq!(
+            pick(&all, "example.com", std::slice::from_ref(&b.credential_id)),
+            vec![b.clone()]
+        );
+        assert!(pick(&all, "example.com", std::slice::from_ref(&a.credential_id)).is_empty());
     }
 
     #[test]
@@ -488,7 +547,8 @@ mod tests {
         assert_eq!(base64url(b"fo"), "Zm8");
         assert_eq!(base64url(b"foo"), "Zm9v");
         assert_eq!(base64url(&[0xfb, 0xff]), "-_8");
-        let j: serde_json::Value = serde_json::from_str(&client_data_json("webauthn.get", b"foo", "https://a.b")).unwrap();
+        let j: serde_json::Value =
+            serde_json::from_str(&client_data_json("webauthn.get", b"foo", "https://a.b")).unwrap();
         assert_eq!(j["type"], "webauthn.get");
         assert_eq!(j["challenge"], "Zm9v");
         assert_eq!(j["origin"], "https://a.b");

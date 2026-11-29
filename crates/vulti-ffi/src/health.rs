@@ -46,14 +46,25 @@ pub struct PasswordHealth {
 /// `ranges`: the breach check's replies by prefix (`breach_prefixes`); empty
 /// when the check is off. A missing prefix counts as not breached.
 #[uniffi::export]
-pub fn password_health(entries: Vec<Entry>, now: u64, ranges: HashMap<String, String>) -> PasswordHealth {
+pub fn password_health(
+    entries: Vec<Entry>,
+    now: u64,
+    ranges: HashMap<String, String>,
+) -> PasswordHealth {
     let entries: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
     let r = health::analyze(&entries, now, &ranges);
     PasswordHealth {
         logins: r
             .logins
             .into_iter()
-            .map(|l| LoginHealth { id: l.id, reused: l.reused, weak: l.weak, no_totp: l.no_totp, old: l.old, breaches: l.breaches })
+            .map(|l| LoginHealth {
+                id: l.id,
+                reused: l.reused,
+                weak: l.weak,
+                no_totp: l.no_totp,
+                old: l.old,
+                breaches: l.breaches,
+            })
             .collect(),
         reused: r.reused,
         weak: r.weak,

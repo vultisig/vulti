@@ -1,7 +1,6 @@
 // An unlocked device's vault. Every log operation (local edits, a peer's
 // delta, the summaries and deltas the link sends) goes through this actor,
 // so they never interleave and "did my log change?" is well defined.
-import CryptoKit
 import Foundation
 
 /// Mac: where an unlocked vault's packages for other accounts go.
@@ -129,8 +128,6 @@ actor VaultSession {
     private var pendingActivity: [ActivityEvent] = []
     /// When the activity box last changed, as last read.
     private var boxRead: Date?
-    /// Completed `keepActivity` runs that wrote something (tests).
-    private(set) var activityWrites = 0
 
     /// Something that happened while unlocked: into this device's activity
     /// record, as soon as the vault is reconciled.
@@ -156,7 +153,6 @@ actor VaultSession {
             let before = try stored.log.summary()
             guard try unlocked.addActivity(vault: stored.vault, log: stored.log, device: stored.deviceId,
                                            events: events, now: VaultOps.now()) else { return }
-            activityWrites += 1
             try mutate(since: before) { try VaultOps.reconcile($0, $1, store: $2) }
         } catch {
             Log.net("activity: \(error)")
@@ -239,7 +235,7 @@ actor VaultSession {
     /// with this vault join the log, then one reconcile, as when the inbox
     /// is merged at an unlock. Others are ignored. Returns how many.
     @discardableResult func takeInInbox(_ items: [Data]) throws -> Int {
-        let prefix = Data(SHA256.hash(data: try stored.vault.toBytes()).prefix(8))
+        let prefix = SharedContainer.inboxMark(try stored.vault.toBytes())
         let saves = items.filter { $0.count > prefix.count && $0.prefix(prefix.count) == prefix }
             .map { Data($0.dropFirst(prefix.count)) }
             .filter { $0.count <= ShareOps.maxSave }
@@ -249,13 +245,6 @@ actor VaultSession {
             return try VaultOps.reconcile(unlocked, stored, store: store)
         }
         return saves.count
-    }
-
-    /// The sealed package for `member` from what this vault holds now.
-    /// `after`: the `seq` the member says it holds; the package is newer
-    /// than that too, so an unlock within the same second still counts.
-    func sharePackage(for member: SharedMember, from: String, after: UInt64 = 0) throws -> Data {
-        try sealShare(for: member, from: from, after: after).bytes
     }
 
     /// A sealed package with its `seq` and the `sharedDigest` it was built
@@ -268,8 +257,10 @@ actor VaultSession {
         var version: UInt64 = 0
     }
 
-    /// `sharePackage`, and what the owner records about it: both from the
-    /// same state and entries.
+    /// The sealed package for `member` from what this vault holds now, and
+    /// what the owner records about it: both from the same state and
+    /// entries. `after`: the `seq` the member says it holds; the package is
+    /// newer than that too, so an unlock within the same second still counts.
     func sealShare(for member: SharedMember, from: String, after: UInt64 = 0) throws -> SealedShare {
         let seq = max(VaultOps.now(), lastSeq + 1, after + 1)
         lastSeq = seq
@@ -439,6 +430,7 @@ actor VaultSession {
                              added: result.entries.filter { !had.contains($0.id) }.count)
     }
 
+    @discardableResult
     private func mutate(since: Data? = nil,
                         _ op: (UnlockedVault, StoredVault, VaultStore?) throws -> VaultContents) throws -> VaultContents {
         let before = try since ?? stored.log.summary()

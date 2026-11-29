@@ -1,21 +1,18 @@
 // The daily reminder's timing rule (Reminder.decide, a pure function), its
 // words, the inbox scan it reads (DesktopStore.unsyncedSaves), `Vulti
-// --remind`'s one check (Reminder.once); the automatic-sync files of the
-// store; and the mDNS helpers that tell an automatic-sync host from a QR host.
+// --remind`'s one check (Reminder.once); and the mDNS helpers that tell an automatic-sync host from a QR host.
 package com.vulti.desktop.core
 
 import com.vulti.engine.Vaults
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
-import java.nio.file.attribute.PosixFilePermissions
 import java.time.LocalDateTime
 import java.time.ZoneId
 import javax.jmdns.ServiceInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ReminderTest {
@@ -125,23 +122,6 @@ class ReminderTest {
         Prefs(dir.resolve("settings.json")).set(Reminder.PREF, false)
         assertFalse(Reminder.once(dir, ten + 24 * hour) { shown += it })
         assertEquals(1, shown.size)
-    }
-
-    @Test fun automaticSyncFilesBesideTheMainVault() {
-        val dir = Files.createTempDirectory("vr").resolve("store")
-        val s = DesktopStore(dir)
-        s.saveMainRoster(byteArrayOf(1)); s.saveDevicePackage(byteArrayOf(2)); s.saveWaitingShare(byteArrayOf(3))
-        assertTrue(s.loadMainRoster()!!.contentEquals(byteArrayOf(1)))
-        assertTrue(s.loadDevicePackage()!!.contentEquals(byteArrayOf(2)))
-        assertTrue(s.loadWaitingShare()!!.contentEquals(byteArrayOf(3)))
-        assertTrue(Files.isRegularFile(dir.resolve("main.roster")) && Files.isRegularFile(dir.resolve("device.bin")))
-        assertTrue(Files.isRegularFile(dir.resolve("member/waiting.bin")), "a member's waiting package goes under member/")
-        if (Fs.posix) listOf("main.roster", "device.bin", "member/waiting.bin").forEach {
-            assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(dir.resolve(it))), it)
-        }
-        s.saveMainRoster(null); s.saveDevicePackage(null); s.saveWaitingShare(null)
-        assertNull(s.loadMainRoster()); assertNull(s.loadDevicePackage()); assertNull(s.loadWaitingShare())
-        assertFalse(Files.exists(dir.resolve("member/waiting.bin")))
     }
 
     @Test fun anAutomaticSyncHostIsNotAQrHost() {

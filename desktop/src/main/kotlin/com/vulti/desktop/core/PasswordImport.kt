@@ -35,7 +35,7 @@ data class ImportPlan(
 )
 
 /** One login to import, from a CSV row. */
-data class ImportRow(
+private data class ImportRow(
     val title: String = "",
     val url: String = "",
     val username: String = "",
@@ -155,7 +155,7 @@ object PasswordImport {
     }
 
     /** Rows as new entries, minus duplicates of [existing] and of each other. */
-    fun plan(rows: List<ImportRow>, existing: List<Entry>, now: Long = nowSeconds()): ImportPlan {
+    private fun plan(rows: List<ImportRow>, existing: List<Entry>, now: Long = nowSeconds()): ImportPlan {
         val seen = keys(existing)
         val entries = ArrayList<Entry>()
         var duplicates = 0

@@ -2,61 +2,29 @@
 //! they seal, sync, reload and reconcile like logins, older records still
 //! read, older versions can still read and sync newer ones, and nothing of
 //! an item reaches the quick tier or a locked device's proposals.
+
+mod common;
+
+use common::{save, setup, sync};
 use rand_core::OsRng;
 use serde::Deserialize;
-use std::collections::BTreeMap;
 use vulti_core::item::{self, Item};
 use vulti_core::quick::{QuickStore, SoftwareDeviceKey};
-use vulti_core::sharing::{dkg_deal, dkg_finalize, KeyShare};
 use vulti_core::sync::VaultLog;
-use vulti_core::unlock::partial_unlock;
-use vulti_core::vault::{Entry, UnlockedVault, VaultPublic};
-use vulti_core::Scalar;
-
-fn shares() -> Vec<KeyShare> {
-    let m = [1u8, 2, 3];
-    let dealt: Vec<_> = m.iter().map(|&i| dkg_deal(i, 2, b"t", &mut OsRng).unwrap()).collect();
-    let dealings: Vec<_> = dealt.iter().map(|(_, d)| d.clone()).collect();
-    m.iter()
-        .map(|&me| {
-            let s: BTreeMap<u8, Scalar> =
-                dealt.iter().zip(m).map(|((sec, _), d)| (d, sec.share_for(me).unwrap())).collect();
-            dkg_finalize(me, 2, &m, b"t", &dealings, &s).unwrap()
-        })
-        .collect()
-}
-
-fn setup() -> (VaultPublic, UnlockedVault) {
-    let s = shares();
-    let vault = VaultPublic::create(&s[0].public.group_public, &mut OsRng).unwrap();
-    let ch = vault.unlock_challenge().unwrap();
-    let partials =
-        [partial_unlock(&s[0], &ch, &mut OsRng).unwrap(), partial_unlock(&s[1], &ch, &mut OsRng).unwrap()];
-    (vault.clone(), vault.unlock(&s[0].public, &partials).unwrap())
-}
+use vulti_core::vault::Entry;
 
 fn login(id: &str, host: &str, at: u64) -> Entry {
-    Entry {
-        login_url: None,
-        password_history: Vec::new(),
-        passkey: None,
-        id: id.into(),
-        host: host.into(),
-        username: "alice".into(),
-        password: "pw".into(),
-        notes: String::new(),
-        quick: true,
-        created_at: at,
-        updated_at: at,
-        deleted: false,
-        file: None,
-        totp: None,
-        edit_of: None,
-        item: None,
-    }
+    common::login(id, host, "alice", "pw", at)
 }
 
-fn typed(id: &str, kind: &str, title: &str, fields: &[(&str, &str)], notes: &str, at: u64) -> Entry {
+fn typed(
+    id: &str,
+    kind: &str,
+    title: &str,
+    fields: &[(&str, &str)],
+    notes: &str,
+    at: u64,
+) -> Entry {
     Entry {
         host: String::new(),
         username: String::new(),
@@ -66,7 +34,10 @@ fn typed(id: &str, kind: &str, title: &str, fields: &[(&str, &str)], notes: &str
         item: Some(Item {
             kind: kind.into(),
             title: title.into(),
-            fields: fields.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            fields: fields
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
         }),
         ..login(id, "", at)
     }
@@ -115,19 +86,6 @@ fn one_of_each(at: u64) -> Vec<Entry> {
     ]
 }
 
-fn save(vault: &VaultPublic, u: &UnlockedVault, log: &mut VaultLog, e: &Entry) {
-    assert!(log.add(&u.seal_entry(vault, e, &mut OsRng).unwrap()));
-}
-
-/// Sync both ways using the wire messages, as two devices would.
-fn sync(vault: &VaultPublic, a: &mut VaultLog, b: &mut VaultLog) {
-    let (sa, sb) = (a.summary(), b.summary());
-    let to_a = serde_json::to_vec(&b.delta_for(&sa)).unwrap();
-    let to_b = serde_json::to_vec(&a.delta_for(&sb)).unwrap();
-    a.apply(vault, &serde_json::from_slice(&to_a).unwrap()).unwrap();
-    b.apply(vault, &serde_json::from_slice(&to_b).unwrap()).unwrap();
-}
-
 /// What a device stores and reads back (a restart).
 fn reload(log: &VaultLog) -> VaultLog {
     serde_json::from_slice(&serde_json::to_vec(log).unwrap()).unwrap()
@@ -149,13 +107,22 @@ fn every_kind_round_trips_through_save_sync_and_reload() {
     let got = u.reconcile(&vault, &mut phone, NOW, &mut OsRng).unwrap();
     assert_eq!(got.entries.len(), 6);
     for e in &items {
-        assert_eq!(got.entries.iter().find(|g| g.id == e.id), Some(e), "{}", e.id);
+        assert_eq!(
+            got.entries.iter().find(|g| g.id == e.id),
+            Some(e),
+            "{}",
+            e.id
+        );
     }
     assert!(got.blobs.is_empty() && got.pending.is_empty() && got.dropped == 0);
 
     // An edit on the phone (a new CVV, a renamed network) wins on the Mac.
     let mut card = items[0].clone();
-    card.item.as_mut().unwrap().fields.insert("cvv".into(), "999".into());
+    card.item
+        .as_mut()
+        .unwrap()
+        .fields
+        .insert("cvv".into(), "999".into());
     card.updated_at = 20;
     save(&vault, &u, &mut phone, &card);
     sync(&vault, &mut phone, &mut mac);
@@ -164,7 +131,13 @@ fn every_kind_round_trips_through_save_sync_and_reload() {
     assert_eq!(there.entries.iter().find(|e| e.id == "card"), Some(&card));
 
     // A delete (the apps clear the item on the marker) removes it everywhere.
-    let marker = Entry { deleted: true, updated_at: 30, item: None, notes: String::new(), ..items[4].clone() };
+    let marker = Entry {
+        deleted: true,
+        updated_at: 30,
+        item: None,
+        notes: String::new(),
+        ..items[4].clone()
+    };
     save(&vault, &u, &mut mac, &marker);
     sync(&vault, &mut mac, &mut phone);
     let after = u.reconcile(&vault, &mut phone, NOW, &mut OsRng).unwrap();
@@ -198,14 +171,19 @@ fn old_records_read_and_old_versions_read_new_ones() {
     assert_eq!(e.item, None);
     assert_eq!(e.password, "pw");
     // And a login is still written without the field.
-    assert!(!serde_json::to_string(&login("a", "bank.com", 5)).unwrap().contains("item"));
+    assert!(!serde_json::to_string(&login("a", "bank.com", 5))
+        .unwrap()
+        .contains("item"));
 
     // An older version reads an item entry as an empty login: it parses (so
     // it is not dropped and retired) and syncs as ciphertext like any record.
     for e in one_of_each(10) {
         let json = serde_json::to_string(&e).unwrap();
         let seen: OldEntry = serde_json::from_str(&json).unwrap();
-        assert_eq!((seen.id.as_str(), seen.host.as_str(), seen.password.as_str()), (e.id.as_str(), "", ""));
+        assert_eq!(
+            (seen.id.as_str(), seen.host.as_str(), seen.password.as_str()),
+            (e.id.as_str(), "", "")
+        );
         assert!(!seen.quick);
     }
 
@@ -213,7 +191,14 @@ fn old_records_read_and_old_versions_read_new_ones() {
     // know, survives a reconcile unchanged.
     let (vault, u) = setup();
     let mut log = VaultLog::default();
-    let future = typed("f", "bank", "Savings", &[("iban", "DE00 1234"), ("bic", "ABCDEF")], "", 10);
+    let future = typed(
+        "f",
+        "bank",
+        "Savings",
+        &[("iban", "DE00 1234"), ("bic", "ABCDEF")],
+        "",
+        10,
+    );
     save(&vault, &u, &mut log, &future);
     let got = u.reconcile(&vault, &mut log, NOW, &mut OsRng).unwrap();
     assert_eq!(got.entries, vec![future]);

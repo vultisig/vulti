@@ -60,7 +60,10 @@ fn read_frame(r: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
     }
     let n = u32::from_ne_bytes(header) as usize;
     if n > MAX_FRAME {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "frame too large"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "frame too large",
+        ));
     }
     let mut body = vec![0u8; n];
     r.read_exact(&mut body)?;
@@ -69,7 +72,10 @@ fn read_frame(r: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
 
 fn write_frame(w: &mut impl Write, body: &[u8]) -> io::Result<()> {
     if body.len() > MAX_FRAME {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "frame too large"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "frame too large",
+        ));
     }
     w.write_all(&(body.len() as u32).to_ne_bytes())?;
     w.write_all(body)?;
@@ -82,7 +88,9 @@ fn failure(message: &str) -> Vec<u8> {
 }
 
 fn env_path(name: &str) -> Option<PathBuf> {
-    std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)
+    std::env::var_os(name)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
 }
 
 fn socket_path() -> Option<PathBuf> {
@@ -98,7 +106,8 @@ fn default_socket_path() -> Option<PathBuf> {
     if let Some(run) = env_path("XDG_RUNTIME_DIR") {
         return Some(run.join("vulti").join("browser.sock"));
     }
-    let data = env_path("XDG_DATA_HOME").or_else(|| env_path("HOME").map(|h| h.join(".local").join("share")))?;
+    let data = env_path("XDG_DATA_HOME")
+        .or_else(|| env_path("HOME").map(|h| h.join(".local").join("share")))?;
     Some(data.join("vulti").join("browser.sock"))
 }
 
@@ -124,7 +133,11 @@ fn launcher() -> Option<PathBuf> {
         return Some(p);
     }
     let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
-    let names: &[&str] = if cfg!(windows) { &["Vulti.exe"] } else { &["bin/Vulti", "Vulti"] };
+    let names: &[&str] = if cfg!(windows) {
+        &["Vulti.exe"]
+    } else {
+        &["bin/Vulti", "Vulti"]
+    };
     let mut dir: Option<&Path> = exe.parent();
     for _ in 0..5 {
         let d = dir?;
@@ -142,7 +155,9 @@ fn launcher() -> Option<PathBuf> {
 /// Starts the app in the background, detached from the browser.
 fn start_app(app: &Path) -> bool {
     let mut cmd = Command::new(app);
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -191,12 +206,8 @@ fn main() {
     let mut stdin = io::stdin().lock();
     let mut stdout = io::stdout().lock();
     let mut app: Option<UnixStream> = None;
-    loop {
-        let message = match read_frame(&mut stdin) {
-            Ok(Some(m)) => m,
-            // The browser closed the pipe, or sent something that is not a frame.
-            _ => break,
-        };
+    // Stops when the browser closes the pipe or sends something that is not a frame.
+    while let Ok(Some(message)) = read_frame(&mut stdin) {
         if app.is_none() {
             app = connect_to_app();
         }
@@ -226,7 +237,10 @@ mod tests {
         write_frame(&mut buf, b"{\"type\":\"status\"}").unwrap();
         assert_eq!(&buf[..4], &17u32.to_ne_bytes());
         let mut r = &buf[..];
-        assert_eq!(read_frame(&mut r).unwrap().unwrap(), b"{\"type\":\"status\"}");
+        assert_eq!(
+            read_frame(&mut r).unwrap().unwrap(),
+            b"{\"type\":\"status\"}"
+        );
         assert!(read_frame(&mut r).unwrap().is_none());
     }
 
@@ -241,6 +255,9 @@ mod tests {
 
     #[test]
     fn failure_is_json() {
-        assert_eq!(failure("Vulti app closed"), b"{\"ok\":false,\"error\":\"Vulti app closed\"}");
+        assert_eq!(
+            failure("Vulti app closed"),
+            b"{\"ok\":false,\"error\":\"Vulti app closed\"}"
+        );
     }
 }

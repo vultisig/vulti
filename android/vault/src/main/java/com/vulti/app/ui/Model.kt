@@ -73,7 +73,6 @@ data class UiState(
     val sharedSitesMissing: Boolean = false,
     /** Setup and Add device: who has joined, for the three-dot picture. */
     val join: com.vulti.engine.JoinProgress? = null,
-    val deviceId: Int? = null,
     /** Settings: each device of the vault and when it last synced. */
     val devices: List<DeviceRow> = emptyList(),
     /** Settings, Activity: newest first. */
@@ -240,9 +239,6 @@ interface Actions {
 }
 
 const val NO_WIFI = Controller.NO_WIFI
-
-/** The pending-saves banner and page title (the same words as the iPhone). */
-fun pendingTitle(n: Int): String = if (n == 1) "1 saved login to review" else "$n saved logins to review"
 
 /** A file opened inside Vulti. [close] frees it (and a PDF's memory file). */
 sealed class FilePreview {

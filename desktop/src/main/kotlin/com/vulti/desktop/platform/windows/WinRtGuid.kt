@@ -26,7 +26,6 @@ object WinRtGuid {
     val IUSER_CONSENT_VERIFIER_INTEROP: UUID = UUID.fromString("39e050c3-4e74-441a-8dc0-b81104df949c")
 
     const val RESULT_ENUM = "Windows.Security.Credentials.UI.UserConsentVerificationResult"
-    const val AVAILABILITY_ENUM = "Windows.Security.Credentials.UI.UserConsentVerifierAvailability"
 
     fun signature(guid: UUID) = "{$guid}".lowercase()
 

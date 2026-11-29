@@ -1,6 +1,8 @@
 //! Device packages (automatic sync to a locked device of the vault) and the
 //! `sync` session purpose.
 
+mod common;
+
 use rand_core::OsRng;
 use vulti_core::blob::FileRef;
 use vulti_core::device::{open_on_own_device, quick_view, seal_to_own_device};
@@ -14,22 +16,8 @@ use vulti_core::Error;
 
 fn entry(id: &str, host: &str, user: &str, pw: &str) -> Entry {
     Entry {
-        id: id.into(),
-        host: host.into(),
-        username: user.into(),
-        password: pw.into(),
-        notes: String::new(),
-        quick: true,
         created_at: 100,
-        updated_at: 200,
-        deleted: false,
-        file: None,
-        totp: None,
-        passkey: None,
-        edit_of: None,
-        password_history: Vec::new(),
-        item: None,
-        login_url: None,
+        ..common::login(id, host, user, pw, 200)
     }
 }
 
@@ -50,20 +38,45 @@ fn file(id: &str, label: &str, name: &str) -> Entry {
 
 /// A vault's worth of entries touching every field `QuickStore::rebuild` reads.
 fn vault_entries() -> Vec<Entry> {
-    let pk = Passkey::create("login.example.com", b"jo-handle", "jo", "Jo", 10, &mut OsRng).unwrap();
+    let pk = Passkey::create(
+        "login.example.com",
+        b"jo-handle",
+        "jo",
+        "Jo",
+        10,
+        &mut OsRng,
+    )
+    .unwrap();
     vec![
-        Entry { notes: "pin 1234".into(), ..entry("a", "github.com", "jo", "pw1") },
+        Entry {
+            notes: "pin 1234".into(),
+            ..entry("a", "github.com", "jo", "pw1")
+        },
         entry("b", "github.io", "jo2", "pw2"),
         Entry {
             totp: Some(Totp::from_secret("JBSWY3DPEHPK3PXP", "Bank", "jo").unwrap()),
             ..entry("c", "bank.co.uk", "jo", "")
         },
-        Entry { host: pk.rp_id.clone(), username: pk.user_name.clone(), passkey: Some(pk), ..entry("d", "", "", "") },
-        Entry { quick: false, ..entry("e", "private.example", "jo", "not-quick") },
-        Entry { deleted: true, ..entry("f", "gone.example", "jo", "deleted") },
+        Entry {
+            host: pk.rp_id.clone(),
+            username: pk.user_name.clone(),
+            passkey: Some(pk),
+            ..entry("d", "", "", "")
+        },
+        Entry {
+            quick: false,
+            ..entry("e", "private.example", "jo", "not-quick")
+        },
+        Entry {
+            deleted: true,
+            ..entry("f", "gone.example", "jo", "deleted")
+        },
         entry("g", "empty.example", "jo", ""),
         file("h", "Tax return", "tax-2025.pdf"),
-        Entry { deleted: true, ..file("i", "Old file", "old.pdf") },
+        Entry {
+            deleted: true,
+            ..file("i", "Old file", "old.pdf")
+        },
     ]
 }
 
@@ -73,29 +86,67 @@ fn quick_view_keeps_exactly_what_rebuild_reads() {
     let view = quick_view(&all);
     // Not quick, deleted, and quick with nothing to show are dropped.
     assert_eq!(view.len(), 5);
-    assert!(view.iter().all(|e| e.id.is_empty() && e.created_at == 0 && e.updated_at == 0 && !e.deleted));
-    assert!(!view.iter().any(|e| e.password == "not-quick" || e.password == "deleted" || e.host == "empty.example"));
+    assert!(view
+        .iter()
+        .all(|e| e.id.is_empty() && e.created_at == 0 && e.updated_at == 0 && !e.deleted));
+    assert!(!view.iter().any(|e| e.password == "not-quick"
+        || e.password == "deleted"
+        || e.host == "empty.example"));
     let f = view.iter().find_map(|e| e.file.as_ref()).unwrap();
-    assert_eq!((f.label.as_str(), f.name.as_str()), ("Tax return", "tax-2025.pdf"));
-    assert!(f.blob.is_empty() && f.key.is_empty() && f.mime.is_empty() && f.size == 0, "no blob id or key");
-    assert_eq!(view.iter().find(|e| e.host == "github.com").unwrap().notes, "pin 1234");
+    assert_eq!(
+        (f.label.as_str(), f.name.as_str()),
+        ("Tax return", "tax-2025.pdf")
+    );
+    assert!(
+        f.blob.is_empty() && f.key.is_empty() && f.mime.is_empty() && f.size == 0,
+        "no blob id or key"
+    );
+    assert_eq!(
+        view.iter().find(|e| e.host == "github.com").unwrap().notes,
+        "pin 1234"
+    );
 
     // Rebuilding from the view gives the same answers as from the vault.
     let device = SoftwareDeviceKey::generate(&mut OsRng);
     let a = QuickStore::rebuild(&device, &all, 0, &mut OsRng).unwrap();
     let b = QuickStore::rebuild(&device, &view, 0, &mut OsRng).unwrap();
     assert_eq!(a.len(), b.len());
-    for host in ["github.com", "github.io", "bank.co.uk", "login.example.com", "private.example", "gone.example"] {
-        assert_eq!(a.get(&device, host).unwrap(), b.get(&device, host).unwrap(), "{host}");
+    for host in [
+        "github.com",
+        "github.io",
+        "bank.co.uk",
+        "login.example.com",
+        "private.example",
+        "gone.example",
+    ] {
+        assert_eq!(
+            a.get(&device, host).unwrap(),
+            b.get(&device, host).unwrap(),
+            "{host}"
+        );
     }
-    for q in ["github", "bank", "example", "tax return", "Old file", "github.com"] {
-        assert_eq!(a.find_with_files(&device, q).unwrap(), b.find_with_files(&device, q).unwrap(), "{q}");
+    for q in [
+        "github",
+        "bank",
+        "example",
+        "tax return",
+        "Old file",
+        "github.com",
+    ] {
+        assert_eq!(
+            a.find_with_files(&device, q).unwrap(),
+            b.find_with_files(&device, q).unwrap(),
+            "{q}"
+        );
     }
     assert_eq!(
         a.passkeys(&device, "login.example.com", &[]).unwrap(),
         b.passkeys(&device, "login.example.com", &[]).unwrap()
     );
-    assert_eq!(b.passkeys(&device, "login.example.com", &[]).unwrap().len(), 1);
+    assert_eq!(
+        b.passkeys(&device, "login.example.com", &[]).unwrap().len(),
+        1
+    );
 }
 
 #[test]
@@ -109,11 +160,20 @@ fn only_the_device_opens_its_package() {
         assert_eq!(open_on_own_device(&device, &public, &sealed).unwrap(), text);
 
         let other = SoftwareDeviceKey::generate(&mut OsRng);
-        assert_eq!(open_on_own_device(&other, &other.public_key().unwrap(), &sealed), Err(Error::Decrypt));
-        assert_eq!(open_on_own_device(&device, &other.public_key().unwrap(), &sealed), Err(Error::Decrypt));
+        assert_eq!(
+            open_on_own_device(&other, &other.public_key().unwrap(), &sealed),
+            Err(Error::Decrypt)
+        );
+        assert_eq!(
+            open_on_own_device(&device, &other.public_key().unwrap(), &sealed),
+            Err(Error::Decrypt)
+        );
         let mut bad = sealed.clone();
         *bad.last_mut().unwrap() ^= 1;
-        assert_eq!(open_on_own_device(&device, &public, &bad), Err(Error::Decrypt));
+        assert_eq!(
+            open_on_own_device(&device, &public, &bad),
+            Err(Error::Decrypt)
+        );
         assert!(open_on_own_device(&device, &public, &sealed[..20]).is_err());
     }
 }
@@ -125,10 +185,22 @@ fn a_share_package_is_never_a_device_package_nor_the_reverse() {
         let public = device.public_key().unwrap();
         let share = seal_to_device(&public, b"same bytes", &mut OsRng).unwrap();
         let own = seal_to_own_device(&public, b"same bytes", &mut OsRng).unwrap();
-        assert_eq!(open_on_own_device(&device, &public, &share), Err(Error::Decrypt));
-        assert_eq!(open_with_device(&device, &public, &own), Err(Error::Decrypt));
-        assert_eq!(open_with_device(&device, &public, &share).unwrap(), b"same bytes");
-        assert_eq!(open_on_own_device(&device, &public, &own).unwrap(), b"same bytes");
+        assert_eq!(
+            open_on_own_device(&device, &public, &share),
+            Err(Error::Decrypt)
+        );
+        assert_eq!(
+            open_with_device(&device, &public, &own),
+            Err(Error::Decrypt)
+        );
+        assert_eq!(
+            open_with_device(&device, &public, &share).unwrap(),
+            b"same bytes"
+        );
+        assert_eq!(
+            open_on_own_device(&device, &public, &own).unwrap(),
+            b"same bytes"
+        );
     }
 }
 
@@ -145,7 +217,8 @@ fn a_sync_session_keeps_its_purpose_and_both_sides_pin() {
     let offer = Offer::from_qr(&init.offer().to_qr()).unwrap();
     assert_eq!(offer.purpose, Purpose::Sync);
     assert_eq!(offer.to_bytes()[1], 5, "sync is purpose byte 5");
-    let (response, pending) = Responder::respond(&offer, &guest, Some(&[host_pk]), &mut OsRng).unwrap();
+    let (response, pending) =
+        Responder::respond(&offer, &guest, Some(&[host_pk]), &mut OsRng).unwrap();
     let (finish, mut h) = init.finish(&host, &response, Some(&[guest_pk])).unwrap();
     let mut g = pending.complete(&finish).unwrap();
     assert_eq!((h.purpose, g.purpose), (Purpose::Sync, Purpose::Sync));
@@ -160,21 +233,34 @@ fn a_sync_session_keeps_its_purpose_and_both_sides_pin() {
         Err(Error::UnknownDevice)
     ));
     let init = Initiator::new(Purpose::Sync, &host, &mut OsRng).unwrap();
-    let (response, _) = Responder::respond(init.offer(), &stranger, Some(&[host_pk]), &mut OsRng).unwrap();
-    assert!(matches!(init.finish(&host, &response, Some(&[guest_pk])), Err(Error::UnknownDevice)));
+    let (response, _) =
+        Responder::respond(init.offer(), &stranger, Some(&[host_pk]), &mut OsRng).unwrap();
+    assert!(matches!(
+        init.finish(&host, &response, Some(&[guest_pk])),
+        Err(Error::UnknownDevice)
+    ));
 }
 
 #[test]
 fn a_sync_offer_cannot_pass_as_another_purpose() {
-    let (host, guest) = (SoftwareIdentity::generate(&mut OsRng), SoftwareIdentity::generate(&mut OsRng));
+    let (host, guest) = (
+        SoftwareIdentity::generate(&mut OsRng),
+        SoftwareIdentity::generate(&mut OsRng),
+    );
     // The purpose is in the transcript: a sync offer relabelled as share (or
     // the reverse) on the way breaks the handshake.
-    for (real, claimed) in [(Purpose::Sync, Purpose::Share), (Purpose::Share, Purpose::Sync)] {
+    for (real, claimed) in [
+        (Purpose::Sync, Purpose::Share),
+        (Purpose::Share, Purpose::Sync),
+    ] {
         let init = Initiator::new(real, &host, &mut OsRng).unwrap();
         let mut altered = init.offer().clone();
         altered.purpose = claimed;
         let (response, _) = Responder::respond(&altered, &guest, None, &mut OsRng).unwrap();
-        assert!(matches!(init.finish(&host, &response, None), Err(Error::HandshakeFailed)));
+        assert!(matches!(
+            init.finish(&host, &response, None),
+            Err(Error::HandshakeFailed)
+        ));
     }
     // A purpose this build does not know is refused when the offer is read,
     // before anything is answered. An app from before `sync` sees byte 5

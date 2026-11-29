@@ -98,8 +98,6 @@ final class MemorySecrets: SecretStore, @unchecked Sendable {
 
 // MARK: - Identity key
 
-enum IdentityKind: Sendable { case secureEnclave, software }
-
 /// Secure Enclave P-256 signing key, no per-use biometric gate (approval is
 /// asked by the app before answering a session).
 final class EnclaveIdentity: IdentityKeyProvider, @unchecked Sendable {
@@ -130,7 +128,7 @@ enum IdentityLoader {
     static let enclaveAccount = "identity.enclave"
     static let softwareAccount = "identity.software"
 
-    static func loadOrCreate(_ secrets: SecretStore) -> (IdentityKeyProvider, IdentityKind) {
+    static func loadOrCreate(_ secrets: SecretStore) -> (IdentityKeyProvider, KeyStorage) {
         if let blob = secrets.get(enclaveAccount),
            let key = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob) {
             return (EnclaveIdentity(key), .secureEnclave)
@@ -161,14 +159,14 @@ enum IdentityLoader {
         try? secrets.set(softwareAccount, key.rawRepresentation)
         return (SoftwareIdentity(key), .software)
     }
-
-    static func wipe(_ secrets: SecretStore) {
-        secrets.delete(enclaveAccount)
-        secrets.delete(softwareAccount)
-    }
 }
 
 // MARK: - Vault state
+
+extension Dictionary where Key == UInt8, Value == Data {
+    /// A roster's device id for `identity`, if it is one of the vault's devices.
+    func id(of identity: Data?) -> UInt8? { first { $0.value == identity }?.key }
+}
 
 /// Names the other devices sent (`unlock_request` / `partial`), by id.
 /// Kept inside the vault's slot.
@@ -239,7 +237,6 @@ struct StoredVault: @unchecked Sendable {
     var isTwoDevice: Bool { deviceIds.count == 2 }
 
     var vaultPublicKey: Data { share.vaultPublicKey() }
-    func fingerprint() throws -> String { try rosterFingerprint(devices: roster, vaultPublicKey: vaultPublicKey) }
     /// Identity keys of the other two devices, for pinning.
     func peers(except me: UInt8) -> [Data] { roster.filter { $0.key != me }.sorted { $0.key < $1.key }.map(\.value) }
 }

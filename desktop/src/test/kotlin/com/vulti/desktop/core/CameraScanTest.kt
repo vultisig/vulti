@@ -8,19 +8,12 @@ import com.vulti.desktop.platform.Camera
 import com.vulti.desktop.platform.dev.DevCamera
 import java.awt.Color
 import java.awt.image.BufferedImage
-import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class CameraScanTest {
-    private val net = LocalNet()
-    private val desks = mutableListOf<Desk>()
-    private fun desk() = Desk(net).also { desks += it }
-
-    @AfterTest fun tearDown() = desks.forEach { it.close() }
-
+class CameraScanTest : LoopbackHarness() {
     /** A camera's view of a code: the QR drawn small on a grey background, as a webcam would see it. */
     private fun frameShowing(text: String): BufferedImage {
         val qr = QrCodes.image(QrCodes.matrix(text))
@@ -40,17 +33,13 @@ class CameraScanTest {
         val d = desk()
         val cam = DevCamera(listOf(blank(), blank(), blank(), frameShowing("NOT-A-VULTI-CODE")), intervalMs = 20)
         d.platform.camera = { cam }
-        var sawFrame = false
         d.model.startScan()
-        val s = d.screen<Screen.Scan>("scan") { sawFrame = sawFrame || d.model.cameraFrames.value != null; it.camera }
-        assertTrue(s.camera)
-        val r = d.screen<Screen.Result>("read") { sawFrame = sawFrame || d.model.cameraFrames.value != null; true }
-        assertEquals("Not a Vulti code", r.title)
+        d.screen<Screen.Scan>("scan with the camera") { it.camera }
+        assertEquals("Not a Vulti code", d.screen<Screen.Result>("read").title)
         assertTrue(eventually(5_000) { cam.closed }, "camera closed")
         assertTrue(eventually(5_000) { d.model.cameraFrames.value == null }, "no frame after the camera stopped")
         Thread.sleep(300)
         assertEquals(1, cam.closes.get(), "closed once")
-        assertTrue(sawFrame || cam.closed)
     }
 
     @Test fun noCameraOffersPictureAndPaste() {

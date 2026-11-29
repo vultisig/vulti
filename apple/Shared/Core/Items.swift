@@ -9,9 +9,6 @@ enum Items {
 
     static func kind(_ name: String) -> ItemKind? { kinds.first { $0.kind == name } }
 
-    /// The kind of an item entry, or nil for a login or a file.
-    static func kind(of e: Entry) -> ItemKind? { e.item.flatMap { kind($0.kind) } }
-
     /// What a row and the detail are called.
     static func title(_ item: Item) -> String { itemTitle(item: item) }
 

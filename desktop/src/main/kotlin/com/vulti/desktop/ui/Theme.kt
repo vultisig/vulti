@@ -93,7 +93,7 @@ private val Dark = darkColorScheme(
 )
 
 /** Whether the app is drawn dark (from the system's setting, or a screenshot's choice). */
-val LocalDark = staticCompositionLocalOf { false }
+private val LocalDark = staticCompositionLocalOf { false }
 
 /**
  * Desktop sizes: Material's phone type scale is a little large next to a

@@ -40,10 +40,7 @@ object Reminder {
     /** Settings, "Remind me about unsynced passwords": on by default, on this device only. */
     fun enabled(c: Context): Boolean = prefs(c).getBoolean(PREF, true)
 
-    fun setEnabled(c: Context, on: Boolean) {
-        prefs(c).edit().putBoolean(PREF, on).apply()
-        update(c)
-    }
+    fun setEnabled(c: Context, on: Boolean) = prefs(c).edit().putBoolean(PREF, on).apply()
 
     /** The notification's text (the same words as the iPhone and the desktop). */
     fun text(n: Int): String =

@@ -79,8 +79,8 @@ fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind =
 /** The filter is offered only when there is more than one kind to choose from. */
 fun hasFiles(entries: List<Entry>): Boolean = entries.any { it.file != null || it.totp != null || it.item != null }
 
-/** Banner text for pending saves, or null when there are none. */
-fun pendingBanner(count: Int): String? = if (count == 0) null else "$count saved logins to review"
+/** The pending-saves banner and page title (the same words as the iPhone). */
+fun pendingTitle(n: Int): String = if (n == 1) "1 saved login to review" else "$n saved logins to review"
 
 /** The entry a pending save's "Update" applies to: the first match. */
 fun updateTarget(matches: List<String>): String? = matches.firstOrNull()

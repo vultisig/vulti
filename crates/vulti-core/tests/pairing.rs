@@ -1,6 +1,8 @@
 use rand_core::OsRng;
 use std::collections::BTreeMap;
-use vulti_core::pairing::{IdentityKey, Initiator, Offer, Purpose, Responder, Roster, Session, SoftwareIdentity};
+use vulti_core::pairing::{
+    IdentityKey, Initiator, Offer, Purpose, Responder, Roster, Session, SoftwareIdentity,
+};
 use vulti_core::sharing::{dkg_deal, dkg_finalize};
 use vulti_core::{Error, PublicKey, Scalar};
 
@@ -61,9 +63,17 @@ fn qr_round_trips_and_rejects_garbage() {
     let init = Initiator::new(Purpose::Reshare, &id(), &mut OsRng).unwrap();
     let qr = init.offer().to_qr();
     assert!(qr.starts_with("VULTI1:") && qr.len() < 220);
-    assert!(qr.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b':'));
+    assert!(qr
+        .bytes()
+        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b':'));
     assert_eq!(&Offer::from_qr(&qr).unwrap(), init.offer());
-    for bad in ["", "VULTI1:", "VULTI1:00FF", "https://example.com", &qr[..qr.len() - 2]] {
+    for bad in [
+        "",
+        "VULTI1:",
+        "VULTI1:00FF",
+        "https://example.com",
+        &qr[..qr.len() - 2],
+    ] {
         assert_eq!(Offer::from_qr(bad), Err(Error::Malformed), "{bad}");
     }
 }
@@ -73,7 +83,14 @@ fn pinned_devices_only() {
     let (mac, phone, stranger) = (id(), id(), id());
     let mac_pk = [mac.public_key().unwrap()];
     let phone_pk = [phone.public_key().unwrap()];
-    assert!(connect(Purpose::Unlock, &mac, &phone, Some(&phone_pk), Some(&mac_pk)).is_ok());
+    assert!(connect(
+        Purpose::Unlock,
+        &mac,
+        &phone,
+        Some(&phone_pk),
+        Some(&mac_pk)
+    )
+    .is_ok());
     // Phone refuses a QR shown by a device it has not pinned.
     assert!(matches!(
         connect(Purpose::Unlock, &stranger, &phone, None, Some(&mac_pk)),
@@ -107,15 +124,23 @@ fn claiming_a_pinned_identity_without_its_key_fails() {
     // Fake phone answering the Mac's QR.
     let fake_phone = Impostor(id(), phone_pk[0]);
     let init = Initiator::new(Purpose::Unlock, &mac, &mut OsRng).unwrap();
-    let (response, _) = Responder::respond(init.offer(), &fake_phone, Some(&mac_pk), &mut OsRng).unwrap();
-    assert!(matches!(init.finish(&mac, &response, Some(&phone_pk)), Err(Error::HandshakeFailed)));
+    let (response, _) =
+        Responder::respond(init.offer(), &fake_phone, Some(&mac_pk), &mut OsRng).unwrap();
+    assert!(matches!(
+        init.finish(&mac, &response, Some(&phone_pk)),
+        Err(Error::HandshakeFailed)
+    ));
 
     // Fake Mac showing a QR to the phone.
     let fake_mac = Impostor(id(), mac_pk[0]);
     let init = Initiator::new(Purpose::Unlock, &fake_mac, &mut OsRng).unwrap();
-    let (response, pending) = Responder::respond(init.offer(), &phone, Some(&mac_pk), &mut OsRng).unwrap();
+    let (response, pending) =
+        Responder::respond(init.offer(), &phone, Some(&mac_pk), &mut OsRng).unwrap();
     let (finish, _) = init.finish(&fake_mac, &response, Some(&phone_pk)).unwrap();
-    assert!(matches!(pending.complete(&finish), Err(Error::HandshakeFailed)));
+    assert!(matches!(
+        pending.complete(&finish),
+        Err(Error::HandshakeFailed)
+    ));
 }
 
 #[test]
@@ -127,7 +152,10 @@ fn someone_who_did_not_see_the_qr_cannot_pair() {
     let mut guessed = init.offer().clone();
     guessed.secret = [0u8; 16];
     let (response, _) = Responder::respond(&guessed, &attacker, None, &mut OsRng).unwrap();
-    assert!(matches!(init.finish(&mac, &response, None), Err(Error::HandshakeFailed)));
+    assert!(matches!(
+        init.finish(&mac, &response, None),
+        Err(Error::HandshakeFailed)
+    ));
 }
 
 #[test]
@@ -143,19 +171,27 @@ fn tampering_with_handshake_messages_fails() {
     let first = Initiator::new(Purpose::Pair, &mac, &mut OsRng).unwrap();
     let (old_response, _) = Responder::respond(first.offer(), &phone, None, &mut OsRng).unwrap();
     let second = Initiator::new(Purpose::Pair, &mac, &mut OsRng).unwrap();
-    assert!(matches!(second.finish(&mac, &old_response, None), Err(Error::HandshakeFailed)));
+    assert!(matches!(
+        second.finish(&mac, &old_response, None),
+        Err(Error::HandshakeFailed)
+    ));
     // Changing the purpose in transit (pair → unlock) breaks the keys.
     let init = Initiator::new(Purpose::Pair, &mac, &mut OsRng).unwrap();
     let mut altered = init.offer().clone();
     altered.purpose = Purpose::Unlock;
     let (response, _) = Responder::respond(&altered, &phone, None, &mut OsRng).unwrap();
-    assert!(matches!(init.finish(&mac, &response, None), Err(Error::HandshakeFailed)));
+    assert!(matches!(
+        init.finish(&mac, &response, None),
+        Err(Error::HandshakeFailed)
+    ));
 }
 
 #[test]
 fn roster_fingerprint_detects_a_swapped_device_or_vault_key() {
     let keys: Vec<PublicKey> = (0..4).map(|_| id().public_key().unwrap()).collect();
-    let roster = Roster { devices: BTreeMap::from([(1, keys[0]), (2, keys[1]), (3, keys[2])]) };
+    let roster = Roster {
+        devices: BTreeMap::from([(1, keys[0]), (2, keys[1]), (3, keys[2])]),
+    };
     let vault = id().public_key().unwrap();
     let fp = roster.fingerprint(&vault);
     assert_eq!(fp.len(), 9);
@@ -175,7 +211,9 @@ fn roster_fingerprint_detects_a_swapped_device_or_vault_key() {
 fn vault_setup_over_paired_sessions() {
     let ids = [id(), id(), id()];
     let pks: Vec<PublicKey> = ids.iter().map(|i| i.public_key().unwrap()).collect();
-    let roster = Roster { devices: BTreeMap::from([(1, pks[0]), (2, pks[1]), (3, pks[2])]) };
+    let roster = Roster {
+        devices: BTreeMap::from([(1, pks[0]), (2, pks[1]), (3, pks[2])]),
+    };
 
     // Mac pairs with phone and backup by QR; phone and backup then connect
     // to each other using the roster as their pin list.
@@ -195,7 +233,9 @@ fn vault_setup_over_paired_sessions() {
     }
 
     let ctx = b"setup";
-    let dealt: Vec<_> = (1..=3u8).map(|m| dkg_deal(m, 2, ctx, &mut OsRng).unwrap()).collect();
+    let dealt: Vec<_> = (1..=3u8)
+        .map(|m| dkg_deal(m, 2, ctx, &mut OsRng).unwrap())
+        .collect();
     let dealings: Vec<_> = dealt.iter().map(|(_, d)| d.clone()).collect();
     let mut vault_keys = vec![];
     for me in 1..=3u8 {

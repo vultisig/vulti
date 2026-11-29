@@ -136,7 +136,7 @@ struct FileDetail: View {
         .quickLookPreview($previewURL)
         .onChange(of: previewURL) { _, now in
             // The preview closed: its decrypted copy goes.
-            if now == nil { model.closePreviews() }
+            if now == nil { AppModel.clearPreviews() }
         }
         .fileExporter(isPresented: $exporting, document: exported, contentType: .data, defaultFilename: file.name) { _ in
             exported = nil
@@ -147,7 +147,7 @@ struct FileDetail: View {
                 if !path.isEmpty { path.removeLast() }
             }
         } message: {
-            Text("Deletes it from all three devices")
+            Text("Deletes it from all your devices")
         }
     }
 
@@ -161,7 +161,7 @@ struct FileDetail: View {
             #if os(iOS)
             // Quick Look cannot show it: no decrypted copy stays.
             guard QLPreviewController.canPreview(url as NSURL) else {
-                model.closePreviews()
+                AppModel.clearPreviews()
                 noPreview = true
                 return
             }

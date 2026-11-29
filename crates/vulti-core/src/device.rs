@@ -11,38 +11,34 @@
 //! reads ([`quick_view`]): nothing that the locked device's quick store
 //! would not hold after its own unlock.
 
+use crate::blob::FileRef;
 use crate::error::Result;
-use crate::quick::DeviceKey;
+use crate::quick::{in_quick, DeviceKey};
 use crate::seal;
 use crate::vault::Entry;
 use p256::PublicKey;
 use rand_core::CryptoRngCore;
-use zeroize::Zeroize;
 
 const DEVICE_PACKAGE_AAD: &[u8] = b"vulti/device-package/v1";
 
 /// Seal `plaintext` to a device key of the same vault.
-pub fn seal_to_own_device(recipient: &PublicKey, plaintext: &[u8], rng: &mut impl CryptoRngCore) -> Result<Vec<u8>> {
+pub fn seal_to_own_device(
+    recipient: &PublicKey,
+    plaintext: &[u8],
+    rng: &mut impl CryptoRngCore,
+) -> Result<Vec<u8>> {
     seal::seal(recipient, plaintext, DEVICE_PACKAGE_AAD, rng)
 }
 
 /// Open what [`seal_to_own_device`] sealed to this device's key. One
 /// hardware-key operation (one user approval). `own_public` is that key's
 /// public half.
-pub fn open_on_own_device(device: &dyn DeviceKey, own_public: &PublicKey, sealed: &[u8]) -> Result<Vec<u8>> {
-    let ephemeral = seal::ephemeral_of(sealed)?;
-    let mut x = device.ecdh(&ephemeral)?;
-    let opened = seal::open_with_x(&x, own_public, sealed, DEVICE_PACKAGE_AAD);
-    x.zeroize();
-    opened
-}
-
-/// The same test `QuickStore::rebuild` applies to a login (`quick`, and a
-/// password, a code or a passkey). Kept in step with `quick.rs`; the
-/// `device` tests check that rebuilding from [`quick_view`] gives the same
-/// store.
-fn in_quick(e: &Entry) -> bool {
-    e.quick && e.item.is_none() && (!e.password.is_empty() || e.totp.is_some() || e.passkey.is_some())
+pub fn open_on_own_device(
+    device: &dyn DeviceKey,
+    own_public: &PublicKey,
+    sealed: &[u8],
+) -> Result<Vec<u8>> {
+    crate::share::open_with_key(device, own_public, sealed, DEVICE_PACKAGE_AAD)
 }
 
 /// The entries a device package carries, cut down to what
@@ -59,33 +55,31 @@ fn in_quick(e: &Entry) -> bool {
 pub fn quick_view(entries: &[Entry]) -> Vec<Entry> {
     entries
         .iter()
-        .filter(|e| !e.deleted && (in_quick(e) || e.file.is_some()))
+        .filter(|e| !e.deleted && ((e.quick && in_quick(e)) || e.file.is_some()))
         .map(|e| {
-            let login = in_quick(e);
-            Entry {
-                id: String::new(),
-                host: if login { e.host.clone() } else { String::new() },
-                username: if login { e.username.clone() } else { String::new() },
-                password: if login { e.password.clone() } else { String::new() },
-                notes: if login { e.notes.clone() } else { String::new() },
-                quick: login,
-                created_at: 0,
-                updated_at: 0,
-                deleted: false,
-                file: e.file.as_ref().map(|f| crate::blob::FileRef {
-                    label: f.label.clone(),
-                    name: f.name.clone(),
-                    mime: String::new(),
-                    size: 0,
-                    blob: String::new(),
-                    key: String::new(),
-                }),
-                totp: if login { e.totp.clone() } else { None },
-                passkey: if login { e.passkey.clone() } else { None },
-                edit_of: None,
-                password_history: Vec::new(),
-                item: None,
-                login_url: None,
+            let login = e.quick && in_quick(e);
+            let file = e.file.as_ref().map(|f| FileRef {
+                label: f.label.clone(),
+                name: f.name.clone(),
+                ..FileRef::default()
+            });
+            if login {
+                Entry {
+                    host: e.host.clone(),
+                    username: e.username.clone(),
+                    password: e.password.clone(),
+                    notes: e.notes.clone(),
+                    quick: true,
+                    totp: e.totp.clone(),
+                    passkey: e.passkey.clone(),
+                    file,
+                    ..Entry::default()
+                }
+            } else {
+                Entry {
+                    file,
+                    ..Entry::default()
+                }
             }
         })
         .collect()

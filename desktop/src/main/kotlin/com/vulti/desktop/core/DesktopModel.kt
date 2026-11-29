@@ -1,7 +1,6 @@
 // The desktop app's state machine between the screens and the engine, in
-// the Mac's role (docs/APP-UI.md; apple/Shared/UI/AppModel.swift): device 1,
-// the setup host, always the host of an unlock, Rename vault, Add device in
-// every role, files, locked Get and Add, password import, the browser
+// the Mac's role (docs/APP-UI.md; apple/Shared/UI/AppModel.swift): setup,
+// unlock and Add device in every role (host or guest), Rename vault, files, locked Get and Add, password import, the browser
 // extension's host, and Sharing: the owner (phones by the share code, other
 // accounts here through the shared folder) and a member through the folder
 // or by a scanned share code (apple/Shared/UI/SharingModel.swift).
@@ -36,15 +35,12 @@
 package com.vulti.desktop.core
 
 import com.vulti.desktop.platform.Platform
-import com.vulti.engine.Advertiser
 import com.vulti.engine.AutoSync
 import com.vulti.engine.AutoSyncListener
 import com.vulti.engine.Engine
-import com.vulti.engine.EngineConfig
 import com.vulti.engine.EngineListener
 import com.vulti.engine.GetThrottle
 import com.vulti.engine.GetThrottledException
-import com.vulti.engine.HubFinder
 import com.vulti.engine.Kind
 import com.vulti.engine.Link
 import com.vulti.engine.LinkListener
@@ -56,8 +52,6 @@ import com.vulti.engine.Preview
 import com.vulti.engine.QuickTier
 import com.vulti.engine.Sort
 import com.vulti.engine.Stage
-import com.vulti.engine.SyncAdvertiser
-import com.vulti.engine.SyncBrowser
 import com.vulti.engine.VaultSession
 import com.vulti.engine.Vaults
 import com.vulti.engine.fullSite
@@ -95,47 +89,6 @@ import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
 import java.util.logging.Logger
 
-/** How the model reaches the network and how long things last. The app uses the defaults; tests shorten and localise them. */
-class ModelConfig(
-    /** Finds the device that showed a scanned code. */
-    val finder: HubFinder = JmdnsHubFinder(),
-    /** A new advertiser for each run that shows a code. */
-    val advertiser: () -> Advertiser = { JmdnsAdvertiser() },
-    /** Timeouts, ping and the listening address for every run (the engine's and the setup and rename hosts'). */
-    val engine: EngineConfig = EngineConfig(),
-    /** How long the device key works after a user check (DeviceKey.authorize). */
-    val keyWindowMs: Long = 15_000,
-    /** A copied password or code is cleared after this long. */
-    val clipboardClearMs: Long = 60_000,
-    /** How often the idle time is checked against the auto-lock time. */
-    val idleCheckMs: Long = 10_000,
-    /** Without an initial delta from the linked device, the list shows this long after the unlock anyway. */
-    val firstContentsMs: Long = 5_000,
-    /** Serve the browser relay's socket (Platform.browserSocket). */
-    val browserBridge: Boolean = true,
-    /** Register the native-messaging host with the installed browsers at start. */
-    val registerBrowsers: Boolean = true,
-    /** The bundled vulti-relay; null: found next to the app ([bundledRelay]). */
-    val relay: Path? = null,
-    /** Milliseconds now, for the idle time. */
-    val clock: () -> Long = System::currentTimeMillis,
-    /** Move CSV to Trash: true when the file is gone. */
-    val trash: (Path) -> Boolean = ::moveToTrash,
-    /** Automatic sync: one advertiser (auto=1) and one browser for the app's life. */
-    val syncAdvertiser: () -> SyncAdvertiser = { JmdnsSyncAdvertiser() },
-    val syncBrowser: () -> SyncBrowser = { JmdnsSyncBrowser() },
-    /** How often the daily reminder is looked at (it fires at 10:00, so a minute is close enough, and survives sleep and clock changes). */
-    val reminderCheckMs: Long = 60_000,
-)
-
-/** The system's trash where it has one (Desktop.moveToTrash), otherwise deleted. */
-fun moveToTrash(file: Path): Boolean {
-    val d = if (java.awt.Desktop.isDesktopSupported()) java.awt.Desktop.getDesktop() else null
-    if (d != null && d.isSupported(java.awt.Desktop.Action.MOVE_TO_TRASH) && d.moveToTrash(file.toFile())) return true
-    Files.deleteIfExists(file)
-    return true
-}
-
 /**
  * The app's state ([state]) and everything the screens can ask for
  * ([DesktopActions]). Make one per process, call [start], and [close] at exit.
@@ -156,9 +109,9 @@ class DesktopModel(
     private val store = DesktopStore(platform.dataDir.resolve("store"))
     private val prefs = Prefs(platform.dataDir.resolve("settings.json"))
     /** Vault slots are derived with the device key, so always right after an approval. */
-    val vaults = Vaults(store, platform.deviceKey)
+    internal val vaults = Vaults(store, platform.deviceKey)
     /** The approval lasts a little less than the key's window, so the model never asks the key outside it. */
-    val quick = QuickTier(vaults, platform.deviceKey, config.keyWindowMs - 1_000,
+    private val quick = QuickTier(vaults, platform.deviceKey, config.keyWindowMs - 1_000,
         throttle = GetThrottle(load = { prefs.string("get") }, save = { prefs.set("get", it) }, clock = BootClock::seconds),
         // A device package from automatic sync is sealed to the device key's public half; the next Get opens it.
         publicKey = { platform.deviceKey.publicKey })
@@ -281,7 +234,7 @@ class DesktopModel(
             val (storage, problem) = try {
                 platform.deviceKey.unavailableReason?.let { null to it } ?: (platform.deviceKey.protection.label to null)
             } catch (e: Exception) {
-                null to "This computer cannot keep a device key"
+                null to "This device cannot keep a device key"
             }
             val style = GenStyle(prefs.int("generator.words", 3).coerceIn(2, 5),
                 prefs.bool("generator.digits", true), prefs.bool("generator.special", true))
@@ -307,7 +260,7 @@ class DesktopModel(
     }
 
     private fun startBrowser() {
-        val relay = config.relay ?: bundledRelay()
+        val relay = bundledRelay()
         if (config.registerBrowsers && relay != null) {
             val rows = try {
                 platform.registerBrowserHost(relay, EXTENSION_ID).map { BrowserRow(it.name, it.installed, it.note) }
@@ -432,8 +385,9 @@ class DesktopModel(
 
     /**
      * "Linked to <name>": the link's own name, unless automatic sync could
-     * only give the role ("phone": the slot has no names, as after this
-     * computer's setup); then the name that device recorded in the vault.
+     * only give the role ("Other device": the slot has no name for it, as after a
+     * setup in which it sent none); then the name that device recorded in
+     * the vault.
      */
     private fun linkName(v: VaultSession?, l: Link): String {
         if (v == null || l.peerId == 0 || l.peerName != com.vulti.engine.roleName(l.peerId)) return l.peerName
@@ -466,7 +420,7 @@ class DesktopModel(
                 m.synced == digest -> ShareStatus.UP_TO_DATE
                 else -> ShareStatus.UPDATE_WAITING
             }
-            SharedRow(m.id, m.name, if (m.kind == "mac") accountLabel else "Phone", status, m.lastSeen.toLong() * 1000)
+            SharedRow(m.id, m.name, if (m.kind == "mac") "Account here" else "Device", status, m.lastSeen.toLong() * 1000)
         }
     }
 
@@ -476,7 +430,7 @@ class DesktopModel(
         if (s !is Screen.AddFile) picked = null
         if (s !is Screen.NoVault) noVaultName = null
         if (s !is Screen.Scan) stopCamera()
-        if (s !is Screen.KeyForm && s !is Screen.KeyShown && s !is Screen.CheckKey) dropKey()
+        if (s !is Screen.KeyForm && s !is Screen.KeyShown && s !is Screen.CheckKey && !(s is Screen.Scan && s.forKey)) dropKey()
         val form = screen
         if (browserAnswer != null && s != form && (form is Screen.Edit && form.fromBrowser || form is Screen.AddLocked && form.fromBrowser)) {
             answerBrowser(false)
@@ -550,8 +504,7 @@ class DesktopModel(
             val ok = verify(reason)
             if (!ok) { onMain { if (id == null || id == flow) home() }; return@execute }
             try {
-                platform.deviceKey.authorize(config.keyWindowMs)
-                quick.approved()
+                openKeyWindow()
                 then()
             } catch (e: Exception) {
                 warn("approved", e)
@@ -577,6 +530,12 @@ class DesktopModel(
         }
     }
 
+    /** Right after a yes from [verify]: the device key's window opens, and the quick tier counts the approval. */
+    private fun openKeyWindow() {
+        platform.deviceKey.authorize(config.keyWindowMs)
+        quick.approved()
+    }
+
     private fun newEngine(id: Int, listener: EngineListener = engineListener(id)) =
         Engine(platform.identityKey, vaults, config.finder, config.advertiser(), platform.deviceName, listener, config.engine,
             quick = quick, deviceKey = { platform.deviceKey.publicKey }).also { e -> engine = e; cancelRun = e::cancel }
@@ -590,7 +549,9 @@ class DesktopModel(
         when (val s = screen) {
             Screen.VaultList, Screen.Loading -> {}
             is Screen.Home -> if (s.found != null || s.notFound != null || s.note != null) show(Screen.Home())
-            is Screen.Scan, is Screen.Busy, is Screen.ShowCode, is Screen.ShareAsk -> done()
+            // Scan on the key check: back to the check.
+            is Screen.Scan -> if (s.forKey) { if (emergencyShare != null) show(Screen.CheckKey()) else done() } else done()
+            is Screen.Busy, is Screen.ShowCode, is Screen.ShareAsk -> done()
             Screen.VaultName, Screen.NoVault, is Screen.Result -> done()
             // From the check, back to the key; from the key screens otherwise, out (as Not now).
             is Screen.CheckKey -> showKeyAgain()
@@ -649,8 +610,8 @@ class DesktopModel(
 
     /**
      * Create vault: a new user check finds the (empty) slots again, then the
-     * phones scan: one with [twoDevices] (this computer, one phone and an
-     * emergency key; then the key screens), two otherwise.
+     * other devices scan: one with [twoDevices] (this computer, one other
+     * device and an emergency key; then the key screens), two otherwise.
      */
     override fun createVault(again: String, twoDevices: Boolean) = onMain {
         val name = noVaultName ?: return@onMain
@@ -665,15 +626,15 @@ class DesktopModel(
                 val host = newGuestHost()
                 val listener = object : SetupListener {
                     override fun onSetupQr(phone: Int, qr: String) = show(Screen.ShowCode(when {
-                        twoDevices -> "Scan with your phone"
-                        phone == 1 -> "Scan with phone 1"
-                        else -> "Now scan with phone 2"
+                        twoDevices -> "Scan with your other device"
+                        phone == 1 -> "Scan with another device"
+                        else -> "Now scan with the third device"
                     }, qr), id)
                     override fun onCreating() = show(Screen.Busy("Creating vault"), id)
                 }
                 qrRunning(true)
                 val created = try {
-                    SetupHost(platform.identityKey, vaults, host, listener).run(at, twoDevices)
+                    SetupHost(platform.identityKey, vaults, host, listener, platform.deviceName).run(at, twoDevices)
                 } catch (e: Throwable) {
                     warn("setup", e)
                     cancelRun = null
@@ -681,7 +642,7 @@ class DesktopModel(
                     onMain {
                         hasMain = anyVault(hasMain)
                         if (id == flow) {
-                            if (e is CancelledException) home() else { stack.clear(); show(Screen.Result(false, failureLine(reason(e)))) }
+                            if (e is CancelledException) home() else { stack.clear(); show(Screen.Result(false, failureLine(reasonOf(e)))) }
                         }
                     }
                     return@execute
@@ -825,6 +786,38 @@ class DesktopModel(
         checkKey(key)
     }
 
+    /** Scan on the check: the camera (or a picture, or the clipboard) for the printed key's QR. */
+    override fun scanForCheck() = onMain {
+        if (emergencyShare == null || screen !is Screen.CheckKey) return@onMain
+        checkQr = null
+        stopCamera()
+        val opened = CompletableFuture<Boolean>()
+        startCamera(opened)
+        val camera = try {
+            opened.get(CAMERA_WAIT_MS, TimeUnit.MILLISECONDS)
+        } catch (e: java.util.concurrent.TimeoutException) {
+            true
+        } catch (e: Exception) {
+            false
+        }
+        show(Screen.Scan(camera, forKey = true))
+    }
+
+    /** A code read on the check's Scan: the key's QR asks for its passphrase; anything else is not this vault's key. */
+    private fun scannedForCheck(text: String) {
+        stopCamera()
+        if (emergencyShare == null) { done(); return }
+        if (com.vulti.engine.Emergency.isKey(text)) {
+            checkQr = text.trim()
+            show(Screen.CheckKey(askPassphrase = true))
+        } else {
+            checkQr = null
+            show(Screen.CheckKey())
+            formError = "That isn't this vault's key"
+            publish()
+        }
+    }
+
     /** [key] against this computer's share; a pass clears the flag and ends the key screens. */
     private fun checkKey(key: uniffi.vulti_ffi.EmergencyKey) {
         val v = vault
@@ -908,7 +901,7 @@ class DesktopModel(
         if (cameraThread !== t) return@onMain // stopped on purpose, or a newer camera
         cameraThread = null
         val s = screen
-        if (s is Screen.Scan && s.camera) show(Screen.Scan(false))
+        if (s is Screen.Scan && s.camera) show(s.copy(camera = false))
     }
 
     private fun stopCamera() {
@@ -945,11 +938,13 @@ class DesktopModel(
 
     /**
      * A code was read. It carries the vault's name; one user check ("Unlock
-     * <vault>?", "Add vault <vault>?", "Add this computer to <vault>?") finds
+     * <vault>?", "Add vault <vault>?", "Add this device to <vault>?") finds
      * what that name opens here, and is the only question of the run.
      */
     override fun scanned(text: String) = onMain {
-        if (screen !is Screen.Scan) return@onMain
+        val shown = screen
+        if (shown !is Screen.Scan) return@onMain
+        if (shown.forKey) { scannedForCheck(text); return@onMain }
         val scan = try { readScan(text) } catch (e: Exception) { null }
         val setup = scan?.purpose == SessionPurpose.PAIR
         val joining = scan?.purpose == SessionPurpose.RESHARE
@@ -959,7 +954,7 @@ class DesktopModel(
         if (scan.purpose == SessionPurpose.SHARE) { joinShare(scan.qr, id); return@onMain }
         val question = when {
             setup -> "Add vault ${scan.vaultName}?"
-            joining -> "Add this computer to ${scan.vaultName}?"
+            joining -> "Add this device to ${scan.vaultName}?"
             else -> "Unlock ${scan.vaultName}?"
         }
         show(Screen.Busy(question))
@@ -968,9 +963,9 @@ class DesktopModel(
             when {
                 // One vault per computer: a new one only when it has neither a vault nor a decoy vault.
                 (setup || joining) && !at.isEmpty -> { at.close(); show(Screen.Result(false, "Already set up"), id) }
-                !setup && !joining && !at.hasVault -> { at.close(); show(Screen.Result(false, "No vault on this computer"), id) }
+                !setup && !joining && !at.hasVault -> { at.close(); show(Screen.Result(false, "No vault on this device"), id) }
                 else -> {
-                    if (setup) show(Screen.Busy("Finding the other computer"), id)
+                    if (setup) show(Screen.Busy("Finding other device"), id)
                     if (joining) show(Screen.Busy("Finding your device"), id)
                     runEngine(id, at) { e -> e.answer(scan, at) }
                 }
@@ -980,20 +975,20 @@ class DesktopModel(
 
     private fun engineListener(id: Int) = object : EngineListener {
         override fun onStage(stage: Stage) = show(when (stage) {
-            Stage.WAITING_FOR_OTHER_PHONE -> Screen.Busy("Paired", "Now scan the other computer with your other phone", done = true)
+            Stage.WAITING_FOR_OTHER_PHONE -> Screen.Busy("Paired", "Now scan with your third device", done = true)
             Stage.CREATING_VAULT -> Screen.Busy("Creating vault")
         }, id)
         override fun onFinding(device: String) = show(Screen.Busy("Finding $device"), id)
         override fun onUnlocking(peerName: String) = show(Screen.Busy("Unlocking with $peerName"), id)
         override fun onRenaming(newName: String) = show(Screen.Busy("Renaming vault", "New name: $newName"), id)
         override fun onAdding(hostName: String) = show(Screen.Busy("Adding a device", "Now scan $hostName with the new device"), id)
-        override fun onAddingThisPhone() = show(Screen.Busy("Adding this computer"), id)
+        override fun onAddingThisPhone() = show(Screen.Busy("Adding this device"), id)
         override fun onMakingKey(hostName: String) = show(Screen.Busy("Making an emergency key"), id)
         override fun onAddQr(step: Int, qr: String) =
             show(Screen.ShowCode(if (step == 1) "Scan with your other device" else "Now scan with the new device", qr), id)
         override fun onAddWorking() = show(Screen.Busy("Adding the new device"), id)
         override fun onQr(qr: String) = show(Screen.ShowCode("Scan with your other device", qr), id)
-        override fun onGuestConnected() = show(Screen.Busy("Approve on your phone"), id)
+        override fun onGuestConnected() = show(Screen.Busy("Approve on your other device"), id)
         override fun onShareAsk(name: String) = show(Screen.ShareAsk(name), id)
         override fun onShareApproval() = shareApproval(id)
     }
@@ -1009,8 +1004,7 @@ class DesktopModel(
             if (id != flow) { e?.approveShare(false); return@execute }
             val ok = keyProblem == null && verify("Get shared logins?")
             if (ok) try {
-                platform.deviceKey.authorize(config.keyWindowMs)
-                quick.approved()
+                openKeyWindow()
             } catch (t: Exception) {
                 warn("approved", t)
             }
@@ -1069,7 +1063,7 @@ class DesktopModel(
                     // This computer stays locked; the new name is on this screen only, until Done.
                     is Outcome.Renamed -> show(Screen.Result(true, "Renamed", "Unlock with ${outcome.newName} from now on"))
                     is Outcome.Added, is Outcome.AddedDevice -> show(Screen.Result(true, "Device added", "Your lost device can no longer unlock the vault"))
-                    is Outcome.AddedHere -> show(Screen.Result(true, "Computer added", "Unlock with one of your devices to bring your passwords over"))
+                    is Outcome.AddedHere -> show(Screen.Result(true, "Device added", "Unlock with one of your devices to bring your passwords over"))
                     // Don't, on the share host: back to the vault.
                     is Outcome.Denied -> if (back != null && vault != null) { stack.addLast(Screen.VaultList); show(back) } else show(Screen.Result(false, "Denied"))
                     // Export emergency key from another device: this computer was one of the three.
@@ -1082,33 +1076,6 @@ class DesktopModel(
                 }
             }
         }
-    }
-
-    private fun reason(e: Throwable): String = when (e) {
-        is VultiException.UnknownDevice -> "unknown device"
-        is VultiException.DeviceKey -> "not approved"
-        is com.vulti.engine.RemoteError -> e.reason
-        is com.vulti.engine.ProtocolException -> e.message ?: "failed"
-        is java.io.IOException -> "connection closed"
-        else -> "failed"
-    }
-
-    /** The one line a failed run shows. */
-    fun failureLine(reason: String): String = when (reason) {
-        "no hub found" -> "Not found. Same Wi-Fi? Vulti open?"
-        "no vault" -> "No vault on this computer"
-        "name in use", "not a vault name" -> "Not renamed"
-        "unknown device" -> "Not one of this vault's devices"
-        "same phone twice" -> "Scan with your other phone"
-        "challenge does not match this vault" -> "A different vault"
-        "hub did not answer" -> "No answer"
-        "connection closed" -> "Connection lost"
-        "not approved" -> "Not approved"
-        "not a Vulti code", "not an unlock code", "wrong code type" -> "Not a Vulti code"
-        "own vault" -> OWN_VAULT
-        "not a member" -> "Not shared"
-        "member" -> "Already set up"
-        else -> if (reason.startsWith("network")) "Connection lost" else reason.replaceFirstChar { it.uppercase() }
     }
 
     // ------------------------------------------------------------ unlocked
@@ -1312,7 +1279,7 @@ class DesktopModel(
     override fun filePicked(file: Path) {
         val v = vault ?: return
         io.execute {
-            val name = file.fileName?.toString()?.takeIf { it.isNotBlank() } ?: "file"
+            val name = fileName(file)
             val max = maxFileSize().toLong()
             val size = try { Files.size(file) } catch (e: Exception) { null }
             if (size != null && size > max) { onMain { if (vault === v) push(Screen.AddFile(name, size, tooLarge = true)) }; return@execute }
@@ -1334,7 +1301,7 @@ class DesktopModel(
                 warn("pick", e)
                 null
             }
-            val mime = java.net.URLConnection.guessContentTypeFromName(name) ?: try { Files.probeContentType(file) } catch (e: Exception) { null } ?: ""
+            val mime = mimeOf(name, file)
             onMain {
                 if (vault !== v) return@onMain
                 when {
@@ -1345,6 +1312,11 @@ class DesktopModel(
             }
         }
     }
+
+    private fun fileName(file: Path) = file.fileName?.toString()?.takeIf { it.isNotBlank() } ?: "file"
+
+    private fun mimeOf(name: String, file: Path): String =
+        java.net.URLConnection.guessContentTypeFromName(name) ?: try { Files.probeContentType(file) } catch (e: Exception) { null } ?: ""
 
     /** Files dropped while locked. Paths only; they are read once the vault is open. */
     private var pendingDrops: List<Path> = emptyList()
@@ -1367,13 +1339,12 @@ class DesktopModel(
             val max = maxFileSize().toLong()
             var failed = 0
             files.take(MAX_DROP).forEach { file ->
-                val name = file.fileName?.toString()?.takeIf { it.isNotBlank() } ?: "file"
+                val name = fileName(file)
                 try {
                     if (Files.size(file) > max) throw IllegalStateException("too large")
                     val bytes = Files.readAllBytes(file)
                     if (bytes.size > max) throw IllegalStateException("too large")
-                    val mime = java.net.URLConnection.guessContentTypeFromName(name) ?: try { Files.probeContentType(file) } catch (e: Exception) { null } ?: ""
-                    v.addFile("", name, mime, bytes, "")
+                    v.addFile("", name, mimeOf(name, file), bytes, "")
                 } catch (e: Exception) { warn("drop", e); failed++ }
             }
             if (failed > 0) onMain {
@@ -1469,8 +1440,7 @@ class DesktopModel(
         auth.execute {
             val ok = verify("Update quick access")
             if (ok) {
-                platform.deviceKey.authorize(config.keyWindowMs)
-                quick.approved()
+                openKeyWindow()
                 try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) }
             }
             onMain { if (id == flow) lockNow() }
@@ -1647,7 +1617,7 @@ class DesktopModel(
     }
 
     private fun shareHostListener(id: Int) = object : EngineListener {
-        override fun onQr(qr: String) = show(Screen.ShowCode("Scan with their phone", qr, "A phone that already shares scans it again to update"), id)
+        override fun onQr(qr: String) = show(Screen.ShowCode("Scan with their device", qr, "A device that already shares scans it again to update"), id)
         override fun onShareAsk(name: String) = show(Screen.ShareAsk(name), id)
     }
 
@@ -1723,11 +1693,6 @@ class DesktopModel(
         }
     }
 
-    /**
-     * A scanned share code: the engine joins, and asks for the one approval
-     * when the package arrives (onShareApproval). What is shared sits beside
-     * any vault of its own.
-     */
     /** The locked home offers Get with a vault of its own or one shared with it. */
     private fun anyVault(fallback: Boolean = false): Boolean = try {
         val own = vaults.hasMain()
@@ -1735,6 +1700,11 @@ class DesktopModel(
         own || vaults.sharedVault() != null
     } catch (_: Exception) { fallback }
 
+    /**
+     * A scanned share code: the engine joins, and asks for the one approval
+     * when the package arrives (onShareApproval). What is shared sits beside
+     * any vault of its own.
+     */
     private fun joinShare(qr: String, id: Int) {
         show(Screen.Busy())
         runEngine(id, null) { e -> e.joinShare(qr) }
@@ -1849,8 +1819,9 @@ class DesktopModel(
     // ------------------------------------------------------------ rename: host
 
     /**
-     * Rename vault: one user check derives the new name's slot, then both
-     * phones scan in turn, and all three move the vault together. This
+     * Rename vault: one user check derives the new name's slot, then every
+     * other device of the vault scans in turn (one in a two-device vault),
+     * and all of them move the vault together. This
      * computer locks when it is done; on failure it is back on the list with
      * the reason, unless the move had already started (then locked).
      */
@@ -1869,8 +1840,8 @@ class DesktopModel(
                 val oldSlot = session.slot
                 val move = moves(session, newSlot)
                 val listener = object : RenameListener {
-                    override fun onRenameQr(phone: Int, qr: String) =
-                        show(Screen.ShowCode(if (phone == 1) "Scan with phone 1" else "Now scan with phone 2", qr), id)
+                    override fun onRenameQr(phone: Int, of: Int, qr: String) =
+                        show(Screen.ShowCode(if (phone == 1) "Scan with another device" else "Now scan with the third device", qr), id)
                     override fun onCommitting() = show(Screen.Busy("Renaming vault"), id)
                 }
                 qrRunning(true)
@@ -1899,14 +1870,14 @@ class DesktopModel(
                         if (id != flow) { publish(); return@onMain }
                         stack.clear()
                         if (failure == null) show(Screen.Result(true, "Renamed", "Unlock with $newName from now on"))
-                        else show(Screen.Result(false, failureLine(reason(failure))))
+                        else show(Screen.Result(false, failureLine(reasonOf(failure))))
                         return@onMain
                     }
                     if (id != flow) return@onMain
                     // Back to the vault list with a line saying why.
                     stack.clear()
                     show(Screen.VaultList)
-                    if (failure !is CancelledException) { error = failureLine(reason(failure)); publish() }
+                    if (failure !is CancelledException) { error = failureLine(reasonOf(failure)); publish() }
                 }
             }
         }
@@ -1931,7 +1902,7 @@ class DesktopModel(
             onMain { if (vault === session) closeVault(revoke = false); publish(); done.complete(Unit) }
             done.get()
             val at = vaults.locate(name)
-            if (!at.hasVault) { at.close(); show(Screen.Result(false, "No vault on this computer"), id); return@approve }
+            if (!at.hasVault) { at.close(); show(Screen.Result(false, "No vault on this device"), id); return@approve }
             runEngine(id, at) { e -> e.addDevice(at) }
         }
     }
@@ -2021,17 +1992,17 @@ class DesktopModel(
     override fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?) = onMain {
         val form = screen as? Screen.AddLocked
         val edit = form?.edit == true
-        val host = (if (edit) form?.site else null)?.let { siteToHost(it) } ?: siteToHost(site) ?: run { formError("Not a site"); return@onMain }
+        val host = (if (edit) form.site else null)?.let { siteToHost(it) } ?: siteToHost(site) ?: run { formError("Not a site"); return@onMain }
         if (password.isEmpty()) { formError("Password needed"); return@onMain }
-        if (edit && form != null && username == form.username && password == form.password && notes == form.notes) { formError("Nothing changed"); return@onMain }
+        if (edit && username == form.username && password == form.password && notes == form.notes) { formError("Nothing changed"); return@onMain }
         if (toShared != null) { saveToShared = toShared; io.execute { prefs.set("saveTo.shared", toShared) } }
         // An Edit goes where the login came from; Add where "Save to" says, or its own vault if it has one.
-        val shared = if (edit) form?.shared == true else (toShared ?: !ownVault)
+        val shared = if (edit) form.shared else (toShared ?: !ownVault)
         val id = begin()
         val fm = folderMember
         approve("Save $host", id) {
             try {
-                quick.saveLocked(host, username, password, if (edit) form?.totp else null, notes, if (edit) form?.username else null,
+                quick.saveLocked(host, username, password, if (edit) form.totp else null, notes, if (edit) form.username else null,
                     toShared = shared)
                 // Into the shared logins: their owner gets it.
                 val m = try { if (shared) vaults.membership() else null } catch (e: Exception) { null }
@@ -2077,8 +2048,7 @@ class DesktopModel(
                     if (keyProblem != null) Result.failure(BrowserFailure(keyProblem!!))
                     else if (!verify("Get $site")) Result.failure(BrowserFailure("Cancelled"))
                     else {
-                        platform.deviceKey.authorize(config.keyWindowMs)
-                        quick.approved()
+                        openKeyWindow()
                         if (quick.isDirty) try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) }
                         Result.success(quick.lookup(site))
                     }
@@ -2152,16 +2122,16 @@ class DesktopModel(
         /** The argument the Linux reminder timer starts the app with (Main.kt). */
         const val REMIND_ARG = "--remind"
         /** Prefs: when a member's shared logins last came, by a scan or automatic sync (ms): "Updated <time>". */
-        const val MEMBER_UPDATED = "member.updated"
+        private const val MEMBER_UPDATED = "member.updated"
         /** How long Scan waits for the camera before showing its preview with a spinner. */
-        const val CAMERA_WAIT_MS = 600L
+        internal const val CAMERA_WAIT_MS = 600L
 
         /**
          * The vulti-relay bundled with the app: the `vulti.relay` property
          * (development, tests), else the packaged app's resources folder
          * (compose.application.resources.dir). Null when there is none.
          */
-        fun bundledRelay(): Path? {
+        private fun bundledRelay(): Path? {
             val exe = if (System.getProperty("os.name").orEmpty().lowercase().startsWith("windows")) "vulti-relay.exe" else "vulti-relay"
             val candidates = listOfNotNull(
                 System.getProperty("vulti.relay")?.let { Path.of(it) },

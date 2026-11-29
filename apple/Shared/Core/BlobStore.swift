@@ -37,7 +37,7 @@ final class BlobStore: @unchecked Sendable {
     /// The ids of `ids` that are not here.
     func missing(_ ids: [String]) -> [String] { ids.filter { !has($0) } }
 
-    /// Every blob id held (tests).
+    /// Every blob id held.
     var all: [String] {
         ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).filter { isFileBlobId(id: $0) }.sorted()
     }

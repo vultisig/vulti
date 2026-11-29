@@ -11,7 +11,7 @@
 #                                       on the app's classpath, where JNA finds them
 #   desktop/appResources/<os>-<arch>/   vulti-relay(.exe), packaged beside the app
 #                                       (compose.application.resources.dir)
-# Then: cd desktop && gradle run | test | packageDistributionForCurrentOS.
+# Then: cd desktop && ./gradlew run | test | packageDistributionForCurrentOS.
 #
 # The library and bindings/kotlin must come from the same build of vulti-ffi
 # (a UniFFI checksum error at startup otherwise): after changing vulti-ffi,

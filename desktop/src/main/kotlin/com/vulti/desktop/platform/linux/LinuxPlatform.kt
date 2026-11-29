@@ -92,8 +92,6 @@ internal class LinuxSecrets(private val dataDir: Path) : SecretStore {
         }
     }
 
-    val usesKeyring: Boolean get() = try { store is SecretService } catch (e: Exception) { false }
-
     override fun get(name: String): ByteArray? = store.get(name)
     override fun put(name: String, value: ByteArray) = store.put(name, value)
     override fun delete(name: String) = store.delete(name)

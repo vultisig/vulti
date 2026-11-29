@@ -56,7 +56,7 @@ enum AddDeviceHost {
             offer = nil
             channels.append(chS)
             abort.add(chS)
-            guard let s = stored.roster.first(where: { $0.value == chS.session.peerIdentity() })?.key,
+            guard let s = stored.roster.id(of: chS.session.peerIdentity()),
                   s != h else { throw VultiError.UnknownDevice }
             let lost = thirdId(h, s)
             join = join.with(s, stored.names[s])
@@ -151,7 +151,7 @@ enum AddDeviceHost {
         } catch {
             if let offer { server.withdraw(offer) }
             relays.forEach { $0.cancel() }
-            let reason = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            let reason = error.reason
             channels.forEach { $0.fail(reason) }
             throw error
         }
@@ -178,7 +178,7 @@ enum AddDeviceGuest {
         let me = stored.deviceId
         guard h != me, (1...3).contains(h) else { throw ProtocolError.unexpected("add_request from this device") }
         let lost = thirdId(h, me)
-        let hostName = DeviceNames.clean(request["host"] as? String) ?? stored.names[h] ?? DeviceNames.fallback(h)
+        let hostName = DeviceNames.clean(request["host"] as? String) ?? stored.names[h] ?? DeviceNames.fallback
         s.adding(hostName)
         var join = JoinProgress(newcomer: lost).with(h, hostName).with(me, s.name)
         s.progress(join)
@@ -274,7 +274,7 @@ enum AddDeviceGuest {
             let roster = try Wire.parseIdMap(rosterMsg["devices"], field: "devices")
             guard Set(roster.keys).isSubset(of: [1, 2, 3]), roster.count >= 2, roster[me] == myIdentity,
                   Set(roster.values).count == roster.count,
-                  let h = roster.first(where: { $0.value == ch.session.peerIdentity() })?.key, h != me
+                  let h = roster.id(of: ch.session.peerIdentity()), h != me
             else { throw ProtocolError.mismatch("roster") }
             let oldPublic = try rosterMsg.bytes("public_shares")
             // From a device opened with the emergency key, the key (id 4,
@@ -334,7 +334,7 @@ enum AddDeviceGuest {
             ch.close()
             return stored
         } catch {
-            ch.fail((error as? LocalizedError)?.errorDescription ?? "\(error)")
+            ch.fail(error.reason)
             throw error
         }
     }

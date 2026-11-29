@@ -15,7 +15,8 @@ final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemGroupedBackground
-        Task { @MainActor in
+        Task { @MainActor [weak self] in
+            guard let self else { return }
             let address = await sharedAddress()
             show(ShareView(page: SharedPage(address), env: env, close: { [weak self] in self?.close() }))
         }
@@ -109,7 +110,7 @@ struct ShareView: View {
                     Text("Vulti works with a web page's address.").foregroundStyle(.secondary)
                 } else if env.quick == nil {
                     LabeledContent("Site", value: page.site)
-                    Text("No vault on this phone").foregroundStyle(.secondary)
+                    Text("No vault on this device").foregroundStyle(.secondary)
                 } else {
                     Section {
                         LabeledContent("Site", value: page.site)

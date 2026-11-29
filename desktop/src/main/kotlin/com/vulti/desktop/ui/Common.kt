@@ -94,10 +94,10 @@ import uniffi.vulti_ffi.totpCode
 val Gutter = 16.dp
 
 /** The widest a page's content gets: a form or a list reads badly across a whole monitor. */
-val PageWidth = 640.dp
+private val PageWidth = 640.dp
 
 /** Every full-size button on a page has this width, on every platform. */
-val ButtonWidth = 240.dp
+private val ButtonWidth = 240.dp
 private val ButtonHeight = 48.dp
 private val PageButton = Modifier.width(ButtonWidth).heightIn(min = ButtonHeight)
 
@@ -195,6 +195,10 @@ fun CenteredPage(content: @Composable ColumnScope.() -> Unit) {
         )
     }
 }
+
+/** [focus] takes the keyboard focus when the screen first shows (not attached yet: ignored). */
+@Composable
+fun FocusOnShow(focus: FocusRequester) = LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) {} }
 
 /** A round gold mark at the top of a screen: what the screen is about at a glance. */
 @Composable
@@ -374,7 +378,7 @@ fun TotpRow(totp: Totp, a: DesktopActions? = null, now: () -> Long = System::cur
 
 /** A shrinking ring with the seconds left, red in the last five seconds. */
 @Composable
-fun CountdownRing(remaining: UInt, period: UInt) {
+private fun CountdownRing(remaining: UInt, period: UInt) {
     val frac = if (period == 0u) 0f else remaining.toFloat() / period.toFloat()
     val color = if (remaining <= 5u) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     val track = MaterialTheme.colorScheme.outlineVariant
@@ -389,7 +393,7 @@ fun CountdownRing(remaining: UInt, period: UInt) {
 }
 
 /** "123 456" / "1234 5678"; left as-is for other lengths. */
-fun grouped(s: String): String = if (s.length == 6 || s.length == 8) "${s.substring(0, s.length / 2)} ${s.substring(s.length / 2)}" else s
+private fun grouped(s: String): String = if (s.length == 6 || s.length == 8) "${s.substring(0, s.length / 2)} ${s.substring(s.length / 2)}" else s
 
 /** Large, centred, black on a white rounded card in both themes (a light quiet zone for any camera). */
 @Composable
@@ -490,7 +494,7 @@ fun Overlay(onDismiss: () -> Unit, width: Dp = 420.dp, content: @Composable Colu
             Column(content = content)
         }
     }
-    LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) {} }
+    FocusOnShow(focus)
 }
 
 /** A question with two answers, on top of the window (Delete, Remove, Leave). */

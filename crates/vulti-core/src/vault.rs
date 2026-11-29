@@ -27,7 +27,7 @@ use zeroize::Zeroize;
 const WRAP_AAD: &[u8] = b"vulti/vault-key/v1";
 const ENTRY_AAD: &[u8] = b"vulti/entry/v1";
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Credential {
     pub username: String,
     pub password: String,
@@ -45,7 +45,7 @@ pub struct Credential {
     pub passkey: Option<crate::passkey::Passkey>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     /// Random unique id, stable across edits. Used to merge on sync.
     pub id: String,
@@ -134,10 +134,18 @@ impl Entry {
     pub fn carry_password_history(&mut self, previous: &Entry, now: u64) {
         let mut history = previous.password_history.clone();
         if !previous.password.is_empty() && previous.password != self.password {
-            history.insert(0, PastPassword { password: previous.password.clone(), replaced_at: now });
+            history.insert(
+                0,
+                PastPassword {
+                    password: previous.password.clone(),
+                    replaced_at: now,
+                },
+            );
         }
         let mut seen = std::collections::BTreeSet::new();
-        history.retain(|p| !p.password.is_empty() && p.password != self.password && seen.insert(p.password.clone()));
+        history.retain(|p| {
+            !p.password.is_empty() && p.password != self.password && seen.insert(p.password.clone())
+        });
         history.truncate(PASSWORD_HISTORY);
         if self.deleted || self.file.is_some() {
             history.clear();
@@ -162,9 +170,34 @@ struct Record {
 
 fn author_key(entry_secret: &Scalar) -> [u8; 32] {
     let mut bytes = entry_secret.to_repr();
-    let key = Sha256::new().chain_update(b"vulti/author-key/v1").chain_update(bytes).finalize();
+    let key = Sha256::new()
+        .chain_update(b"vulti/author-key/v1")
+        .chain_update(bytes)
+        .finalize();
     bytes.zeroize();
     key.into()
+}
+
+fn tag(author: &[u8; 32], body: &str) -> String {
+    let mut mac = Hmac::<Sha256>::new_from_slice(author).expect("any key length is valid");
+    mac.update(body.as_bytes());
+    hex::encode(mac.finalize().into_bytes())
+}
+
+/// Seal a [`Record`] holding `body` to `to` under `aad`, tagged when an
+/// author key is given.
+fn seal_body(
+    to: &PublicKey,
+    body: String,
+    author: Option<&[u8; 32]>,
+    aad: &[u8],
+    rng: &mut impl CryptoRngCore,
+) -> Result<Vec<u8>> {
+    let auth = author.map(|key| tag(key, &body));
+    let mut json = serde_json::to_vec(&Record { body, auth }).map_err(|_| Error::Malformed)?;
+    let out = seal::seal(to, &json, aad, rng);
+    json.zeroize();
+    out
 }
 
 fn seal_record(
@@ -174,15 +207,7 @@ fn seal_record(
     rng: &mut impl CryptoRngCore,
 ) -> Result<Vec<u8>> {
     let body = serde_json::to_string(entry).map_err(|_| Error::Malformed)?;
-    let auth = author.map(|key| {
-        let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("any key length is valid");
-        mac.update(body.as_bytes());
-        hex::encode(mac.finalize().into_bytes())
-    });
-    let mut json = serde_json::to_vec(&Record { body, auth }).map_err(|_| Error::Malformed)?;
-    let out = seal::seal(entry_public, &json, ENTRY_AAD, rng);
-    json.zeroize();
-    out
+    seal_body(entry_public, body, author, ENTRY_AAD, rng)
 }
 
 /// The key that authorises removing records from the vault log. It is
@@ -230,7 +255,7 @@ impl VaultPublic {
         group_public: &PublicKey,
         rng: &mut impl CryptoRngCore,
     ) -> Result<(Self, UnlockedVault)> {
-        let unlocked = UnlockedVault { secret, retire: retire_key(&secret)?, author: author_key(&secret) };
+        let unlocked = UnlockedVault::new(secret)?;
         let mut bytes = secret.to_repr();
         let wrapped = seal::seal(group_public, &bytes, WRAP_AAD, rng);
         bytes.zeroize();
@@ -256,7 +281,11 @@ impl VaultPublic {
     }
 
     /// Complete a full unlock from `threshold` verified partials.
-    pub fn unlock(&self, shares: &PublicShares, partials: &[PartialUnlock]) -> Result<UnlockedVault> {
+    pub fn unlock(
+        &self,
+        shares: &PublicShares,
+        partials: &[PartialUnlock],
+    ) -> Result<UnlockedVault> {
         let shared = combine(shares, &self.unlock_challenge()?, partials)?;
         let mut bytes = seal::open_with_shared(
             &shared,
@@ -266,15 +295,9 @@ impl VaultPublic {
         )?;
         let repr: [u8; 32] = bytes.as_slice().try_into().map_err(|_| Error::Malformed)?;
         bytes.zeroize();
-        let secret = Option::<Scalar>::from(Scalar::from_repr(repr.into())).ok_or(Error::Malformed)?;
-        let retire = retire_key(&secret)?;
-        if pk(ProjectivePoint::GENERATOR * secret)? != self.entry_public
-            || PublicKey::from(retire.verifying_key()) != self.retire_public
-        {
-            return Err(Error::Decrypt);
-        }
-        let author = author_key(&secret);
-        Ok(UnlockedVault { secret, retire, author })
+        let secret =
+            Option::<Scalar>::from(Scalar::from_repr(repr.into())).ok_or(Error::Malformed)?;
+        UnlockedVault::checked(secret, self)
     }
 }
 
@@ -286,6 +309,25 @@ pub struct UnlockedVault {
 }
 
 impl UnlockedVault {
+    fn new(secret: Scalar) -> Result<Self> {
+        Ok(Self {
+            secret,
+            retire: retire_key(&secret)?,
+            author: author_key(&secret),
+        })
+    }
+
+    /// A session of `vault` from `secret`, if that is its entry key.
+    fn checked(secret: Scalar, vault: &VaultPublic) -> Result<Self> {
+        let unlocked = Self::new(secret)?;
+        if pk(ProjectivePoint::GENERATOR * secret)? != vault.entry_public
+            || PublicKey::from(unlocked.retire.verifying_key()) != vault.retire_public
+        {
+            return Err(Error::Decrypt);
+        }
+        Ok(unlocked)
+    }
+
     /// The entry key of this vault's decoy vault. One-way: the decoy's key
     /// says nothing about this vault's.
     fn decoy_secret(&self) -> Scalar {
@@ -300,21 +342,18 @@ impl UnlockedVault {
     /// and which this vault's unlocked session can also open on its own
     /// ([`Self::open_decoy`]) to decide what the decoy holds. Create it once
     /// and give every device the same result.
-    pub fn create_decoy(&self, group_public: &PublicKey, rng: &mut impl CryptoRngCore) -> Result<VaultPublic> {
+    pub fn create_decoy(
+        &self,
+        group_public: &PublicKey,
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<VaultPublic> {
         Ok(VaultPublic::create_with(self.decoy_secret(), group_public, rng)?.0)
     }
 
     /// An unlocked session of this vault's decoy vault, without a second
     /// device. Fails if `decoy` is not this vault's decoy.
     pub fn open_decoy(&self, decoy: &VaultPublic) -> Result<UnlockedVault> {
-        let secret = self.decoy_secret();
-        let retire = retire_key(&secret)?;
-        if pk(ProjectivePoint::GENERATOR * secret)? != decoy.entry_public
-            || PublicKey::from(retire.verifying_key()) != decoy.retire_public
-        {
-            return Err(Error::Decrypt);
-        }
-        Ok(UnlockedVault { secret, retire, author: author_key(&secret) })
+        Self::checked(self.decoy_secret(), decoy)
     }
 
     /// Seal an authenticated version of an entry. Use this for every save,
@@ -328,26 +367,39 @@ impl UnlockedVault {
         if entry.deleted && (!entry.password_history.is_empty() || entry.login_url.is_some()) {
             // A deletion marker stays in the log for ever: it carries no
             // earlier passwords and no login page.
-            let marker = Entry { password_history: Vec::new(), login_url: None, ..entry.clone() };
+            let marker = Entry {
+                password_history: Vec::new(),
+                login_url: None,
+                ..entry.clone()
+            };
             return seal_record(&vault.entry_public, &marker, Some(&self.author), rng);
         }
         seal_record(&vault.entry_public, entry, Some(&self.author), rng)
     }
 
+    fn open_body(&self, sealed: &[u8], aad: &[u8]) -> Result<Record> {
+        let mut json = seal::open_with_secret(&self.secret, sealed, aad)?;
+        let record = serde_json::from_slice::<Record>(&json).map_err(|_| Error::Malformed);
+        json.zeroize();
+        record
+    }
+
+    fn verify(&self, body: &str, tag: &str) -> Result<()> {
+        let tag = hex::decode(tag).map_err(|_| Error::Malformed)?;
+        let mut mac =
+            Hmac::<Sha256>::new_from_slice(&self.author).expect("any key length is valid");
+        mac.update(body.as_bytes());
+        mac.verify_slice(&tag).map_err(|_| Error::Decrypt)
+    }
+
     /// Decrypt a record. The flag is `true` if an unlocked session wrote it.
     /// A record carrying a tag that does not verify is rejected outright.
     pub fn open_record(&self, sealed: &[u8]) -> Result<(Entry, bool)> {
-        let mut json = seal::open_with_secret(&self.secret, sealed, ENTRY_AAD)?;
-        let record = serde_json::from_slice::<Record>(&json).map_err(|_| Error::Malformed);
-        json.zeroize();
-        let record = record?;
+        let record = self.open_body(sealed, ENTRY_AAD)?;
         let authenticated = match &record.auth {
             None => false,
             Some(tag) => {
-                let tag = hex::decode(tag).map_err(|_| Error::Malformed)?;
-                let mut mac = Hmac::<Sha256>::new_from_slice(&self.author).expect("any key length is valid");
-                mac.update(record.body.as_bytes());
-                mac.verify_slice(&tag).map_err(|_| Error::Decrypt)?;
+                self.verify(&record.body, tag)?;
                 true
             }
         };
@@ -364,7 +416,11 @@ impl UnlockedVault {
     /// A 32-byte key for `label` that only an unlocked session of this
     /// vault can compute (derived from the author key, never stored).
     pub(crate) fn derived_key(&self, label: &[u8]) -> [u8; 32] {
-        Sha256::new().chain_update(label).chain_update(self.author).finalize().into()
+        Sha256::new()
+            .chain_update(label)
+            .chain_update(self.author)
+            .finalize()
+            .into()
     }
 
     pub fn open_entry(&self, sealed: &[u8]) -> Result<Entry> {
@@ -387,26 +443,14 @@ impl UnlockedVault {
         aad: &[u8],
         rng: &mut impl CryptoRngCore,
     ) -> Result<Vec<u8>> {
-        let mut mac = Hmac::<Sha256>::new_from_slice(&self.author).expect("any key length is valid");
-        mac.update(body.as_bytes());
-        let auth = Some(hex::encode(mac.finalize().into_bytes()));
-        let mut json = serde_json::to_vec(&Record { body, auth }).map_err(|_| Error::Malformed)?;
-        let out = seal::seal(&vault.entry_public, &json, aad, rng);
-        json.zeroize();
-        out
+        seal_body(&vault.entry_public, body, Some(&self.author), aad, rng)
     }
 
     /// Open what [`Self::seal_authored`] wrote. Fails unless it was sealed
     /// to this vault and its tag verifies.
     pub(crate) fn open_authored(&self, sealed: &[u8], aad: &[u8]) -> Result<String> {
-        let mut json = seal::open_with_secret(&self.secret, sealed, aad)?;
-        let record = serde_json::from_slice::<Record>(&json).map_err(|_| Error::Malformed);
-        json.zeroize();
-        let record = record?;
-        let tag = hex::decode(record.auth.ok_or(Error::Decrypt)?).map_err(|_| Error::Malformed)?;
-        let mut mac = Hmac::<Sha256>::new_from_slice(&self.author).expect("any key length is valid");
-        mac.update(record.body.as_bytes());
-        mac.verify_slice(&tag).map_err(|_| Error::Decrypt)?;
+        let record = self.open_body(sealed, aad)?;
+        self.verify(&record.body, record.auth.as_deref().ok_or(Error::Decrypt)?)?;
         Ok(record.body)
     }
 }

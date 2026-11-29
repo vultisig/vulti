@@ -61,7 +61,7 @@ struct UnsyncedSheet: View {
                         .foregroundStyle(Palette.onSurface)
                         .padding(.top, 8)
                     if !own.isEmpty {
-                        group(own, lines: UnsyncedText.own(model.thisDevice))
+                        group(own, lines: UnsyncedText.own(model.isMac ? "Mac" : "phone"))
                         HStack(spacing: 12) {
                             Button("Unlock") { leave { model.askUnlock() } }.buttonStyle(WordStyle())
                             Button { leave { model.scan() } } label: { Label("Scan", systemImage: "qrcode.viewfinder") }

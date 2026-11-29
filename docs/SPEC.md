@@ -1,89 +1,31 @@
 # Vulti design specification
 
-Status: draft for owner review. Written on 2026-11-27 from the code in this
-repository (workspace version 0.1.0). Where this document and the code
-disagree, the code is right and this document is wrong.
+This document describes the design of Vulti as it is implemented in this
+repository (workspace version 0.1.0): the keys, the protocols, the storage
+and their security properties. Where it and the code disagree, the code is
+right and this document is wrong. The wire protocol between the apps is
+`docs/APP-PROTOCOL.md`; the screens are `docs/APP-UI.md`.
 
 Statements marked **[inferred]** were reasoned from the code or from platform
 knowledge rather than read directly in the code. Statements marked
 **[unverified]** are about platform behaviour that nobody has checked on a
 device.
 
-None of this code has been independently audited (`crates/vulti-core/src/lib.rs`).
-
-**Revised after first review (same day).** Issues 1 and 2 in section 13 were
-fixed in the core: records written by an unlocked session are now
-authenticated, and a login saved by a locked device is only a proposal.
-Sections 6.5, 6.6, 9, 11, 12 and 13 were updated to match. The Android
-libraries have since been run on a Pixel 10a (section 11). The app-level wire
-protocol is in `docs/APP-PROTOCOL.md`.
-
-**Revised 2026-11-28.** Brought up to date with the code: the Mac, iPhone and
-Android apps, the local-network transport, the hardware key implementations,
-the iOS AutoFill provider, the Android autofill service and the Mac
-native-messaging host now exist (sections 1, 6, 8, 10.6, 11). Setup follows
-protocol v2, which shows no code or fingerprint (6.3, issue 19). The quick
-store gained name slots, so a person can type `github` instead of
-`github.com` (6.7, issues 17 and 18). The screens are in `docs/APP-UI.md`.
-
-**Revised 2026-11-28, second time.** A device can hold several vaults with
-no list of them: each vault's state is one blob found only by the vault's
-name (6.9, issue 20). The app protocol is v3. Where sections 5 to 8 still say
-the key share is in the keychain or that a locked save goes into the vault
-log, 6.9 and `docs/APP-PROTOCOL.md` are right.
-
-**Revised 2026-11-28, third time.** The vault can hold files (6.10, issues
-21 to 24, decisions 15 to 17). Files are full tier only: nothing about them
-is in the quick tier.
-
-
-**Revised 2026-11-28, emergency key.** A fourth key share, kept offline as
-a QR under a passphrase, lets one remaining device open the vault and add
-new devices after two are lost (6.18, decision 14, issue 21).
-
----
-
-**Revised 2026-11-28, sharing.** The owner can share chosen logins with
-other people: phones, and other accounts on the owner's Mac (6.11, issues
-25 to 30, decisions 18 to 20). The people shared with never hold a key
-share.
-
-**Revised 2026-11-29, login page and share sheet.** A login may carry an
-optional login page, its true sign-in address, cut down to scheme, host and
-path and kept only in the vault (6.20). On the iPhone and Android, Vulti is
-in the share sheet for a web address: Get that site's login to copy from,
-or add a new login with the address as its login page (8.5).
-
-**Revised 2026-11-28, typed items.** Besides logins and files the vault
-holds payment cards, IDs, Wi-Fi networks, secure notes and SSH keys, as one
-optional field `item` on the entry (6.16). Like files they are full tier
-only: never in the quick tier, never shared; they can be in the decoy.
-
-**Revised 2026-11-28, export.** Settings can save an encrypted backup of
-the open vault (its sealed log and file blobs, under a header sealed to the
-entry key), restore one into the same vault through the sync path, and
-export the logins as a plain CSV (6.17).
-
-**Revised 2026-11-28, Windows and Linux.** A desktop app for Windows and
-Linux (`desktop/`, Kotlin with Compose Multiplatform) takes the Mac's role:
-device 1, setup host, always the host of an unlock, the browser extension's
-host, and sharing with other accounts on the same computer. It compiles the
-Android protocol engine in place. Its keys, user check and session lock are
-in 8.6. Wherever this document or `docs/APP-PROTOCOL.md` says "the Mac" for
-that role, a Windows or Linux computer can stand in. "Mac accounts" there
-means accounts on the same computer.
+None of this code has been independently audited (10.5).
 
 ## 1. Purpose and scope
 
 Vulti is a password manager. Its vault is protected by a key that is split
-2-of-3 across three devices: a Mac, an iPhone (the companion device), and a
-third backup device. Android is also a target platform.
+2-of-3: across three of the owner's devices, or across two devices and an
+offline emergency key (6.21). The devices can be any mix of Macs, iPhones,
+Android phones and Windows or Linux computers. There is no server and no
+account; the devices talk to each other on the local network.
 
 The owner's requirements are:
 
-1. **Full tier.** Any two of the three devices together can read everything in
-   the vault (all logins and notes). A full unlock is started by scanning a QR
-   code with the companion device.
+1. **Full tier.** Any two shares together can read everything in the vault:
+   two devices, or one device and the emergency key. A full unlock between
+   two devices is started by scanning a QR code shown by one with the other.
 2. **Quick tier.** A single device, after biometrics or the device passcode,
    can look up the username and password for one site at a time. The lookup
    is blind: whoever holds the quick store cannot tell which sites are in it.
@@ -95,22 +37,26 @@ The owner's requirements are:
 3. **Add while locked.** A single device can add a login (site, username,
    password) without unlocking. The addition syncs to the other devices and is
    merged into the vault at the next full unlock.
-4. **Lost device.** The two remaining devices run a reshare that brings in a
-   new third device and makes the lost device's key share useless.
-5. **Browser extensions** for fast fill and fast save.
+4. **Lost device.** Two remaining shares (two devices, or one device and the
+   emergency key) run a reshare that brings in a new device and makes the
+   lost device's key share useless.
+5. **Browser extensions** for fast fill and fast save, and the platforms'
+   own AutoFill.
 
 This document covers what exists in the repository:
 
 | Component | Path | What it is |
 |---|---|---|
 | Core library | `crates/vulti-core/` | All cryptography and protocol logic, in Rust. |
-| Bindings | `crates/vulti-ffi/` | The Swift and Kotlin API, generated with UniFFI 0.33. |
+| Bindings | `crates/vulti-ffi/` | The Swift and Kotlin API, generated with UniFFI 0.33 into `bindings/`. |
+| Browser relay | `crates/vulti-relay/` | The Windows and Linux app's native-messaging host: relays the extension's frames to the app over a local socket (8.6). |
 | Dev host | `crates/vulti-host/` | A development-only native messaging host for the extension. Not the product. |
-| Extension | `extension/` | A Manifest V3 browser extension. |
-| Apple apps | `apple/` | One SwiftUI codebase: the Mac app (device 1, hosts setup) with its Chrome native-messaging helper, the iPhone app with an AutoFill credential provider, and a loopback test harness. See `apple/README.md`. |
-| Android app | `android/` | `:vault`, the app (Jetpack Compose) with an autofill service and a plain-Kotlin engine; `:app`, the on-device test of the core and the keystore. See `android/README.md`. |
+| Extension | `extension/` | A Manifest V3 browser extension for Chromium browsers and Firefox. |
+| Apple apps | `apple/` | One SwiftUI codebase: the Mac app with its browser native-messaging helper, the iPhone app with AutoFill and share-sheet extensions, and a loopback test harness. See `apple/README.md`. |
+| Android app | `android/` | `:vault`, the app (Jetpack Compose) with an autofill service, a passkey provider and a plain-Kotlin protocol engine; `:app`, the on-device test of the core and the keystore. See `android/README.md`. |
+| Windows and Linux app | `desktop/` | Kotlin with Compose Multiplatform; compiles the Android protocol engine in place (8.6). See `desktop/README.md`. |
 | Smoke tests | `bindings/swift-smoke/`, `bindings/kotlin-smoke/` | End-to-end use of the bindings from Swift and Kotlin. |
-| Build scripts | `scripts/` | Bindings, iOS xcframework, Android libraries, dev host install. |
+| Build scripts | `scripts/` | Bindings, iOS xcframework, Android libraries, desktop native parts, the extension, dev host install. |
 
 The apps talk to each other over the local network only
 (`docs/APP-PROTOCOL.md`). What is still not built is listed in 10.6.
@@ -119,11 +65,15 @@ The apps talk to each other over the local network only
 
 These words are used with one meaning throughout.
 
-- **Device**: one of the three members of a vault. Each has a **device id**,
-  1, 2 or 3, which is also the x-coordinate of its key share. The bindings fix
-  the vault at 2-of-3 with ids 1, 2, 3 (`crates/vulti-ffi/src/lib.rs`). The
-  tests use 1 = Mac, 2 = phone, 3 = backup; nothing in the code enforces that
-  assignment.
+- **Device**: one of the devices of a vault, two or three. Each has a
+  **device id**, 1, 2 or 3, which is also the x-coordinate of its key share.
+  The setup host is 1 and the others 2 and 3 in the order they joined; a
+  replacement takes the lost device's id. Nothing ties an id to a kind of
+  device.
+- **Emergency key**: a key share with id 4, kept offline (6.18). The
+  bindings fix the threshold at 2; the members are `[1, 2, 3]` (three
+  devices), `[1, 2, 3, 4]` (three devices and a key) or `[1, 2, 4]` (two
+  devices and a key) (`crates/vulti-ffi/src/lib.rs`).
 - **Key share**: a device's Shamir share `s_i` of the threshold secret.
 - **Threshold key**: the vault's 2-of-3 public key `P = x·G`. The secret `x`
   is never computed anywhere.
@@ -263,11 +213,12 @@ Notes on the table:
   permanent access to every past and future entry.
 - **Malware inside the app at the moment of a quick-tier approval** (section
   10.1).
-- **Two compromised devices.** Two shares are the threshold.
+- **Two compromised devices, or one device and the emergency key.** Two
+  shares are the threshold.
 - **A compromised device at the moment the vault is created.** The vault is
-  created on one device (the Mac), which generates `e` in its memory before
-  wrapping it (`VaultPublic::create_unlocked`). The Mac then stays unlocked
-  with `e` in memory until it locks. If that device is compromised then, the
+  created on one device (the setup host), which generates `e` in its memory
+  before wrapping it (`VaultPublic::create_unlocked`). The host then stays
+  unlocked with `e` in memory until it locks. If that device is compromised then, the
   threshold never protected anything. **[inferred]**
 - **Someone on the local network during setup.** Setup shows no code or
   fingerprint; it is assumed to be done in private (6.3, issue 19).
@@ -286,8 +237,8 @@ Notes on the table:
 ## 5. Keys and key hierarchy
 
 ```text
-DKG among devices 1, 2, 3
-  └─ key shares s1, s2, s3 (2-of-3 Shamir; one per device, in the keychain)
+DKG among devices 1, 2, 3 (or 1, 2 and the emergency key 4)
+  └─ key shares s1, s2, s3 (2-of-3 Shamir; one per device, in its vault slot)
        │  any two devices each send a partial s_i·R with a DLEQ proof;
        │  the partials combine (Lagrange) into x·R. x itself is never formed.
        ▼
@@ -315,14 +266,14 @@ which needs a full unlock (`crates/vulti-core/src/vault.rs`).
 
 | Key | Type | Where it is held | Secret | Source |
 |---|---|---|---|---|
-| Key share `s_i` | P-256 scalar | Serialised (JSON) by `KeyShare.to_bytes()`. Apple: a keychain item, `WhenUnlockedThisDeviceOnly`, not synchronisable. Android: a file in `noBackupFilesDir`, encrypted with an AES-256-GCM AndroidKeyStore key. Used in process memory. | Yes | `sharing.rs`, `vulti-ffi/src/lib.rs`, `apple/Shared/Core/Storage.swift`, `android/.../Keys.kt`, `FileStore.kt` |
+| Key share `s_i` | P-256 scalar | Serialised (JSON) by `KeyShare.to_bytes()` into the vault's slot, sealed under a key derived with the device key (6.9), on every platform. Used in process memory. The emergency share (id 4) is kept offline (6.18). | Yes | `sharing.rs`, `vaults.rs`, `vulti-ffi/src/lib.rs` |
 | Public shares | `P`, threshold, epoch, `s_i·G` for each id | Any storage; may be synced | No | `sharing.rs` `PublicShares` |
 | Threshold secret `x` | P-256 scalar | Never computed | n/a | `sharing.rs`, `unlock.rs` |
 | Entry key `e` | P-256 scalar | Only in memory of an unlocked session, and briefly on the creating device | Yes | `vault.rs` |
 | Entry public key `E`, wrapped `e`, retire public key | Points and a sealed blob (`VaultPublic`) | Any storage; may be synced | No | `vault.rs` |
 | Retire key | ECDSA P-256, derived from `e` | Only in memory of an unlocked session | Yes | `vault.rs` `retire_key` |
-| Identity key | ECDSA P-256 | Secure Enclave (Apple) or StrongBox / TEE (Android); software fallback on Apple (8.1) | Yes | `pairing.rs` `IdentityKey` |
-| Device key | ECDH P-256 | Secure Enclave with user presence (Apple) or StrongBox / TEE with a 15 s authentication window (Android); software fallback on Apple (8.1) | Yes | `quick.rs` `DeviceKey` |
+| Identity key | ECDSA P-256 | Secure Enclave (Apple), StrongBox / TEE (Android) or TPM (Windows, Linux); software fallback on Apple, Windows and Linux (8.1, 8.6) | Yes | `pairing.rs` `IdentityKey` |
+| Device key | ECDH P-256 | Secure Enclave with user presence (Apple), StrongBox / TEE with a 15 s authentication window (Android), TPM with an app-kept 15 s window (Windows, Linux); software fallback on Apple, Windows and Linux (8.1, 8.6) | Yes | `quick.rs` `DeviceKey` |
 | Session keys | ChaCha20-Poly1305, one per direction | Memory, for the life of a session | Yes | `pairing.rs` |
 | Slot key | XChaCha20-Poly1305, one per (device, registrable domain) and one per (device, site name) | Derived on demand, never stored | Yes | `quick.rs` |
 
@@ -338,7 +289,8 @@ is the app's responsibility (`pairing.rs` module comment). The apps use TCP
 on the local network, found by Bonjour / DNS-SD as `_vulti._tcp`, with
 length-prefixed JSON frames; the order of messages is in
 `docs/APP-PROTOCOL.md`. There is no relay server and no Bluetooth transport,
-so devices must be on the same Wi-Fi. Serialised protocol objects cross the bindings
+so devices must be on the same Wi-Fi, or reach each other over Tailscale
+(APP-PROTOCOL.md "Over Tailscale"). Serialised protocol objects cross the bindings
 as JSON blobs; curve points that the platform must handle are X9.63
 uncompressed (65 bytes) at the binding boundary (`vulti-ffi/src/lib.rs`).
 Inside the core, points are SEC1 compressed (33 bytes).
@@ -364,7 +316,8 @@ Opening needs either the private scalar `q` (compute `Z = q·R`) or the point
 Source: `crates/vulti-core/src/pairing.rs`. Tests: `tests/pairing.rs`.
 
 Roles: the **initiator** shows a QR code; the **responder** scans it. Each
-session has a **purpose**: Pair (1), Unlock (2) or Reshare (3).
+session has a **purpose**: Pair (1), Unlock (2), Reshare (3), Share (4) or
+Sync (5).
 
 **Offer (QR).** Bytes: `0x01 (version) || purpose (1) || session_id (16) ||
 initiator identity key (33) || initiator ephemeral (33) || secret (16)`,
@@ -407,8 +360,8 @@ each initiator and responder single-use (`vulti-ffi` `consumed()`).
   `confirmed` at once (issue 19).
 - **Every later session**: both sides pass the pinned identity keys; anything
   else is refused before vault material moves.
-- An offer may be relayed over the network instead of a QR (for example phone
-  to backup via the Mac during setup). The relay then knows the QR secret, so
+- An offer may be relayed over the network instead of a QR (for example
+  between the two guests through the host during setup, 6.3). The relay then knows the QR secret, so
   this is only meant to be used with pinned identities on both sides.
 
 **Session.** Two ChaCha20-Poly1305 keys, one per direction. Nonce = 4 zero
@@ -423,8 +376,8 @@ of the response, cross-session replay of a response, and changing the purpose
 in transit (`tests/pairing.rs`).
 
 The core does not check that a session's purpose matches what it is later
-used for; the app must (issue 13). Both apps read the purpose from the offer
-before answering and refuse a code of the wrong kind.
+used for; the app must (issue 13). Every app reads the purpose from the offer
+before answering and refuses a code of the wrong kind.
 
 ### 6.3 Setup: pairing, roster, DKG, vault creation
 
@@ -440,14 +393,14 @@ Flow as run by the apps (`docs/APP-PROTOCOL.md` "Setup";
    shows one QR per other device (purpose Pair, `allowed = None`); they
    become devices 2 and 3 in the order they scan (two devices: only 2, and
    the emergency key is 4, 6.21). Nothing is confirmed by the user.
-2. **Roster.** The Mac builds the roster (id → identity key) and sends it to
-   both phones. Device 2 then opens a session with device 3, each pinning the
-   other's identity key from the roster. The handshake and everything sent
-   over that session is relayed by the Mac inside its own sessions with the
-   phones; the Mac forwards it without reading it.
+2. **Roster.** The host builds the roster (id → identity key) and sends it
+   to both guests. Device 2 then opens a session with device 3, each pinning
+   the other's identity key from the roster. The handshake and everything
+   sent over that session is relayed by the host inside its own sessions
+   with the guests; the host forwards it without reading it.
 3. **DKG round 1.** Each device creates `SetupSession(device_id, context)`.
    `context` must be unique to this setup; the apps use `setup_id`, 16 random
-   bytes chosen by the Mac. Each device picks a random degree-1
+   bytes chosen by the host. Each device picks a random degree-1
    polynomial `f_i(z) = a_i0 + a_i1·z`, publishes the **dealing**:
    commitments `C_i0 = a_i0·G`, `C_i1 = a_i1·G` and a Schnorr proof of
    knowledge of `a_i0`, with challenge
@@ -465,23 +418,22 @@ Flow as run by the apps (`docs/APP-PROTOCOL.md` "Setup";
    Its key share is `s_me = Σ f_i(me)`. The threshold key is `P = Σ C_i0`.
    Verification shares `s_j·G` for all three ids are computed from the
    commitments. Epoch is 0.
-6. **Check the vault key.** Each phone sends the Mac its `P`. The Mac
+6. **Check the vault key.** Each guest sends the host its `P`. The host
    compares both with its own and stops the setup if they differ.
-7. **Create the vault.** The Mac calls `create_vault_unlocked(share)`: it
+7. **Create the vault.** The host calls `create_vault_unlocked(share)`: it
    picks `e`, computes `E` and the retire public key, seals `e` to `P`
    (AAD `vulti/vault-key/v1`), and sends the resulting public blob to the
-   phones. Unlike `Vault.create`, it keeps `e` in an unlocked session, so the
-   Mac goes straight to its vault list without a second device (tested in
-   `the_creating_device_can_open_the_vault_straight_after_setup`). The phones
-   end setup locked. Every device saves its key share, roster, vault blob and
+   guests. Unlike `Vault.create`, it keeps `e` in an unlocked session, so the
+   host goes straight to its vault list without a second device (tested in
+   `the_creating_device_can_open_the_vault_straight_after_setup`). The
+   guests end setup locked. Every device saves its key share, roster, vault blob and
    an empty log.
 
 **Fingerprint.** The core has `roster_fingerprint(roster, P)`:
 `SHA-256("vulti/roster/v1" || for each id in order: id || identity key ||
 P)`, first 4 bytes as a big-endian integer mod 10^8, shown as `dddd dddd`. It
 covers the identity keys and `P`, not the vault public blob or the
-verification shares (issues 4 and 6). It was meant to be compared on all
-three screens. No app shows it (issue 19).
+verification shares (issues 4 and 6). No app shows it (issue 19).
 
 Dealings themselves are not signed by identity keys; their authenticity rests
 on the transport (issue 6).
@@ -493,8 +445,8 @@ Sources: `unlock.rs`, `vault.rs`, `vulti-ffi/src/lib.rs`. Tests:
 
 In the apps an unlock unlocks both devices and leaves them linked
 (`docs/APP-PROTOCOL.md` "Unlock and link"). Any device can host the QR; a
-phone asks for approval before showing it. Any device can scan, the Mac
-with its camera. The guest sends its partial first, the host answers with its
+host asks for approval before showing it, since finding the vault needs the
+device key. Any device can scan, a computer with its camera. The guest sends its partial first, the host answers with its
 own, and each side runs step 5 with both partials. The steps below describe
 one side.
 
@@ -504,9 +456,10 @@ one side.
 2. The companion asks its user for approval. The core does not do this: the
    binding documents that `partial_unlock` must only be called after the
    requester is authenticated and the user has approved, because answering
-   lets the requester decrypt (`unlock.rs` module comment). Both apps first
-   check that the requested challenge equals their own vault's unlock
-   challenge, then show "Unlock with <name>?" and require approval.
+   lets the requester decrypt (`unlock.rs` module comment). Every app first
+   checks that the requested challenge equals their own vault's unlock
+   challenge, and the user's one approval after the scan covers it
+   (APP-PROTOCOL.md "After a scan").
 3. Each of the two devices computes a partial on the unlock challenge `R`:
    `point = s_i·R`, with a DLEQ proof that `log_G(s_i·G) = log_R(point)`:
    random `k`, `A1 = k·G`, `A2 = k·R`,
@@ -760,16 +713,18 @@ Sources: `sharing.rs` `reshare_deal`, `reshare_finalize`;
 
 The apps run it as Add device (`docs/APP-PROTOCOL.md` "Adding a device"):
 the two devices that still have the vault are the participants (either
-one hosts), and the new device takes the lost device's id, whichever it is:
-a lost Mac is replaced the same way as a lost phone. Each device overwrites
-its old share when it saves the new one.
+one hosts), and the new device takes the lost device's id, whichever it is.
+With the emergency key, one device and the key are the participants (6.18).
+Each device overwrites its old share when it saves the new one. The new set
+is always ids 1, 2 and 3.
 
 Example: device 3 is lost; devices 1 and 2 are the participants; the
-replacement device takes id 3 (the bindings fix the member set to 1, 2, 3).
+replacement device takes id 3.
 
-1. The replacement pairs with the survivors (purpose Pair or Reshare; the
-   binding comments do not specify which). The roster must be updated with the
-   replacement's identity key. No code does this.
+1. The survivor joins the host in an `unlock` session, and the replacement
+   in a `reshare` session (unpinned, like setup). The host sends both the
+   roster with the lost device's identity key replaced by the
+   replacement's.
 2. Each participant `p` creates `ReshareSession(current_share, [1, 2])`. It
    deals a new degree-1 polynomial whose constant term is `λ_p · s_p`, its old
    share weighted by the Lagrange coefficient over the participant set. No
@@ -788,8 +743,9 @@ replacement device takes id 3 (the bindings fix the member set to 1, 2, 3).
    The new share is `Σ g_p(me)`. `P` is unchanged; the epoch is old + 1.
 5. The replacement must get `old_public_shares` from a trusted source. The
    code comments say to check the resulting vault key "against the pairing
-   QR"; the offer format has no field for it (issue 5). The roster
-   fingerprint, shown on all three devices after the reshare, does cover `P`.
+   QR"; the offer format has no field for it (issue 5). The replacement
+   checks that the vault key it computes equals the host's (`ready`); the
+   roster fingerprint would cover `P`, but no app shows it (issue 19).
 
 After the reshare:
 
@@ -798,8 +754,9 @@ After the reshare:
 - A partial from the lost device's old share fails against new shares: by
   epoch, and if it lies about its epoch, by its DLEQ proof (tested).
 - Old shares still combine with each other under the old public shares. The
-  core does not delete the survivors' old shares; the Apple apps overwrite
-  them when they save the new ones (issue 7).
+  core does not delete the survivors' old shares; the apps overwrite them
+  in the vault's slot and the decoy slot when they save the new ones
+  (issue 7).
 - The lost device keeps its quick store and its device key. Those cannot be
   revoked remotely (section 10.3).
 
@@ -828,8 +785,8 @@ vault name:
 tag as hex)`. Padding: 4-byte big-endian length, then zeros to a multiple of
 4096 bytes. The state is everything the device keeps for that vault: key
 share, roster, public vault material, vault log, peer device names. The key
-share is therefore no longer a keychain item: it is at rest only under a key
-that needs the hardware device key and an approval.
+share is therefore at rest only under a key that needs the device key and an
+approval.
 
 **Decoys.** `decoy()` is a random tag and a random blob of 1 to 32 buckets.
 The apps write 5 to 11 of them when the slot directory is created and one
@@ -843,8 +800,9 @@ give the same answer. The name travels to the scanning device inside the QR
 **Main vault.** The locked features (Get, Add, Fill, Save) cannot ask for a
 name, so one vault per device may be marked as its main vault: its public
 material, the quick store and an inbox of locked saves are kept outside the
-slots. Locked saves no longer go into a vault log directly; they wait in the
-inbox until that vault is next unlocked on that device.
+slots. Locked saves do not go into a vault log directly; they wait in the
+inbox until that vault is next unlocked on that device (or an unlocked
+device takes them over automatic sync, 6.5).
 
 What a copy of the storage shows: that the app is installed; whether a main
 vault exists (but not its name); an upper bound on the number of vaults (the
@@ -976,40 +934,6 @@ test feeds a JPEG with GPS EXIF, XMP, IPTC, MPF and a comment to
 Android decode and re-encode, and the pickers and cameras, have not been
 run on a device. **[unverified]**
 
-### 6.12 The decoy vault
-
-Sources: `vault.rs` (`create_decoy`, `open_decoy`), `vaults.rs`
-(`derive_decoy`), `vulti-ffi` (`mirror`, `DecoyState`, `decoy_entry`). App
-rules: `docs/APP-PROTOCOL.md`, "The decoy vault". Tests: `tests/sync.rs`
-`the_decoy_vault_opens_for_two_devices_and_for_its_real_vault_only`,
-`tests/vaults.rs`, the decoy sections of the Apple harness and the Android
-engine test.
-
-A device holds one real vault and its decoy vault. The typed name opens the
-real vault; every other name opens the decoy, through the same unlock.
-
-- **Key.** The decoy's entry key is `e' = H("vulti/decoy-key/v1", e)`,
-  wrapped to the same threshold key `P` with its own ephemeral, so it has its
-  own unlock challenge. Two devices unlock it like any vault. An unlocked
-  real vault derives `e'` directly; `e'` does not give `e`. A partial unlock
-  for the decoy's challenge does not open the real vault.
-- **Storage.** The decoy's slot is derived from a fixed input that no vault
-  name normalises to, so it needs the device key and an approval but no
-  name. It holds the same key share as the real slot.
-- **Contents.** The real vault's log carries one record (id `vulti-decoy`)
-  with the decoy's public material and the ids chosen for it; `reconcile`
-  returns it as `VaultContents.decoy`, never as an entry. Each device copies
-  the chosen entries into its decoy vault whenever the real vault is
-  unlocked there. Files are not copied; items (6.16) are.
-
-What this changes for someone holding a device and able to pass its
-approval: they can always open a vault (the decoy) with a second device, and
-cannot tell from the screens whether a name was right. They can tell that the
-app has a decoy feature, and issue 21 lists what still differs between the
-two. The key
-share is now also readable from the decoy slot without the name; one share
-alone still unlocks nothing.
-
 ### 6.11 Sharing chosen logins with other people
 
 Sources: `crates/vulti-core/src/share.rs`, `seal.rs` (`open_with_x`),
@@ -1019,7 +943,7 @@ Sources: `crates/vulti-core/src/share.rs`, `seal.rs` (`open_with_x`),
 `open_share_package`); `docs/APP-PROTOCOL.md` "Sharing". Tests:
 `tests/share.rs`, both smoke tests.
 
-**Who is who.** The **owner** is the person with the three devices. A
+**Who is who.** The **owner** is the person whose devices hold the vault. A
 **member** is someone the owner shares with: another person's phone, or
 another account on the owner's Mac. A member device has its own hardware
 device key (the quick-tier kind) and nothing else of the vault's.
@@ -1058,11 +982,14 @@ unlocked device shows a QR (it carries no vault name), the phone scans. A
 new phone is added only after the owner answers "Share with <name>?". A
 phone that is already a member is recognised by its pinned identity key and
 device key, hands over its saves and gets a fresh package with no question.
-A member pins the owner's three identity keys from the package and refuses
-any other host. Updates travel only when the member scans again.
+A member pins the identity keys of the owner's devices from the package and
+refuses any other host. Updates reach it when it scans again, and by
+automatic sync whenever it and an unlocked device of the owner have the app
+open on the same network (APP-PROTOCOL.md "Automatic sync").
 
-**Reaching another Mac account.** Through `/Users/Shared/Vulti`, where
-every account can write. Each account without a vault publishes a card with
+**Reaching another account on the same computer.** Through a folder every
+account can write: `/Users/Shared/Vulti` on the Mac, `C:\Users\Public\Vulti`
+on Windows, `/var/lib/vulti/shared` on Linux (8.6). Each account without a vault publishes a card with
 its device key. The owner's Mac writes each member account's package there
 and takes that account's saves from an inbox there. Nothing in the folder
 is trusted for what it says: a file counts only if the operating system
@@ -1078,6 +1005,40 @@ already saw (issue 25).
 still look alike.
 
 **In the apps.** See section 11 for what is built and tested.
+
+### 6.12 The decoy vault
+
+Sources: `vault.rs` (`create_decoy`, `open_decoy`), `vaults.rs`
+(`derive_decoy`), `vulti-ffi` (`mirror`, `DecoyState`, `decoy_entry`). App
+rules: `docs/APP-PROTOCOL.md`, "The decoy vault". Tests: `tests/sync.rs`
+`the_decoy_vault_opens_for_two_devices_and_for_its_real_vault_only`,
+`tests/vaults.rs`, the decoy sections of the Apple harness and the Android
+engine test.
+
+A device holds one real vault and its decoy vault. The typed name opens the
+real vault; every other name opens the decoy, through the same unlock.
+
+- **Key.** The decoy's entry key is `e' = H("vulti/decoy-key/v1", e)`,
+  wrapped to the same threshold key `P` with its own ephemeral, so it has its
+  own unlock challenge. Two devices unlock it like any vault. An unlocked
+  real vault derives `e'` directly; `e'` does not give `e`. A partial unlock
+  for the decoy's challenge does not open the real vault.
+- **Storage.** The decoy's slot is derived from a fixed input that no vault
+  name normalises to, so it needs the device key and an approval but no
+  name. It holds the same key share as the real slot.
+- **Contents.** The real vault's log carries one record (id `vulti-decoy`)
+  with the decoy's public material and the ids chosen for it; `reconcile`
+  returns it as `VaultContents.decoy`, never as an entry. Each device copies
+  the chosen entries into its decoy vault whenever the real vault is
+  unlocked there. Files are not copied; items (6.16) are.
+
+What this changes for someone holding a device and able to pass its
+approval: they can always open a vault (the decoy) with a second device, and
+cannot tell from the screens whether a name was right. They can tell that the
+app has a decoy feature, and issue 32 lists what still differs between the
+two. The key
+share is now also readable from the decoy slot without the name; one share
+alone still unlocks nothing.
 
 ### 6.13 Passkeys
 
@@ -1159,6 +1120,7 @@ Shared switch.
 Not built yet: the extension route, sharing
 passkeys (share packages leave them out), and importing passkeys from
 Credential Exchange. Not yet tried against a real site on a device.
+
 ### 6.14 Password health and the breach check
 
 Sources: `crates/vulti-core/src/health.rs`; `crates/vulti-ffi/src/health.rs`
@@ -1222,6 +1184,7 @@ similar size); the core compares the remaining 35 characters locally. So:
 edits the entry afterwards as usual. Without a login page, a host with
 anything but letters, digits, dots, hyphens, colons and brackets gets no
 button.
+
 ### 6.15 Password history
 
 Sources: `vault.rs` (`Entry.password_history`, `PastPassword`,
@@ -1420,8 +1383,9 @@ backup made before replacing a device opens afterwards. **Restoring onto a
 different vault is not possible**: a new vault has a new `e`, and the old
 records, retirements and blob keys open only with the old one. Moving the
 contents to a new vault would need the old vault unlocked by two of its own
-devices; nothing does that. If two of the three devices are lost, the vault
-and every backup of it are lost with them.
+devices; nothing does that. If two shares are lost (two of three devices,
+or a device and the emergency key), the vault and every backup of it are
+lost with them.
 
 **Plain CSV.** `logins_csv`: header `Title,URL,Username,Password,Notes,OTPAuth`
 (the layout Apple Passwords and Safari export; Chrome, Firefox, 1Password and
@@ -1454,21 +1418,23 @@ Sources: `crates/vulti-core/src/emergency.rs`, `crates/vulti-core/src/picture/`
 screens: `docs/APP-UI.md` "Export emergency key", "Opening with the
 emergency key". Tests: `tests/emergency.rs`, the emergency sections of both
 smoke tests, `apple/Harness/EmergencyTest.swift` and `emergencyTest` in
-`android/engine-test/LoopbackTest.kt`; for the picture, `picture/tests.rs`
+`android/engine-test/DeviceTests.kt`; for the picture, `picture/tests.rs`
 and `picture/rs.rs` (unit tests) as well.
 
-The emergency key is for when two devices are lost (decision 14). It is a
-fourth Shamir share, id 4, of the same 2-of-n polynomial, kept offline as a
+The emergency key is for when two devices of a three-device vault are lost,
+or one of a two-device vault (decision 14, 6.21). It is a Shamir share,
+id 4, of the same 2-of-n polynomial, kept offline as a
 QR code under a passphrase, or as a picture with no passphrase (below,
 "The picture"). The threshold stays 2: the key and any one
 device open the vault; the key alone is one share and opens nothing; two
 devices open it as before.
 
-**Export is a reshare with all three devices.** The three devices deal
-(participants `[1, 2, 3]`) to the members `[1, 2, 3, 4]`, as in 6.8 with a
-fourth member. The epoch moves on; `P`, `E`, `e`, the roster and every
-record are unchanged. All three must be present because any reshare
-changes every share: a device left out would hold a stale share. Other
+**Export is a reshare with every device of the vault.** The devices deal
+(participants `[1, 2, 3]`, or the two ids of a two-device vault) to
+themselves and 4 (`export_members`), as in 6.8 with one more member. The
+epoch moves on; `P`, `E`, `e`, the roster and every record are unchanged.
+Every device must be present because any reshare changes every share: a
+device left out would hold a stale share. Other
 designs that were weighed and rejected:
 
 - Two devices compute `f(4)` from their current shares with no reshare.
@@ -1520,7 +1486,7 @@ taking the lower free id. A second Add device, now with two devices,
 brings in the third. Then a new key is exported.
 
 **Decoy.** Export runs the same screens and messages in the decoy vault
-(6.12) on all three devices. Nothing is saved; the host shows
+(6.12) on every device. Nothing is saved; the host shows
 `decoy_emergency_key(epoch + 1, passphrase)`, a key of the same length that
 opens under the same passphrase and holds a random scalar, a share of
 nothing. The real vault's key is untouched. Settings says nothing about
@@ -1649,12 +1615,14 @@ Limits:
 - **The host sees every share** of the new set while it computes the
   emergency share (it holds two in any case, since it shows the key).
 - **A decoy key opens nothing** if tested with one of the owner's devices,
-  with the same message as a revoked key (issue 21).
+  with the same message as a revoked key (issue 32).
 - Apple and Android have each been tested against their own engines only;
   no export or recovery has run between an Apple and an Android device.
 - The Windows and Linux app (8.6) takes part in an export as one of the
-  two other devices, through the Android engine, but does not offer Export
-  emergency key or opening with the key itself. Not tested there.
+  other devices, through the Android engine, and after a two-device setup
+  it hosts it shows the key and runs the check (6.21). It does not offer
+  Export emergency key, opening with the key, or Add device with the key.
+  Not tested on those systems.
 
 ### 6.19 Activity
 
@@ -1853,7 +1821,7 @@ All serialised objects are JSON via serde unless stated.
 
 | Object | Contents | Secret | Where it lives | May be synced |
 |---|---|---|---|---|
-| `KeyShare` | id, share scalar, public shares | Yes | Apple: keychain, device-only. Android: file encrypted with a keystore key, excluded from backup (5.1) | No |
+| `KeyShare` | id, share scalar, public shares | Yes | Inside the vault's slot (6.9) on each device; the emergency share offline (6.18) | No |
 | Emergency key (QR) | `VULTIK1:` + hex of version, iterations, salt, nonce, sealed (epoch, share 4 scalar), tag (6.18) | Yes, under its passphrase | Offline: a printout or a picture, never on a device by design | No |
 | Emergency key (picture) | A PNG drawing whose marks carry epoch, share 4 scalar, a check and Reed-Solomon parity (6.18) | Yes, and in the clear to anyone who reads it | Offline, never on a vault device | No |
 | `PublicShares` | epoch, threshold, `P`, verification shares | No | Any | Yes |
@@ -1869,7 +1837,7 @@ All serialised objects are JSON via serde unless stated.
 | Dealing | dealer id, commitments, optional proof | No | Transient | Broadcast |
 | Private DKG/reshare share | one scalar | Yes | Transient, inside a session | Only to its recipient |
 | Partial unlock | id, epoch, point, proof | Lets the holder of another valid partial decrypt (issue 3) | Transient, inside a session | Only to the requester |
-| Roster | id → identity key | No | Plain file on each device, written at setup | Sent from the Mac at setup; never updated afterwards |
+| Roster | id → identity key | No | Inside the vault's slot; a copy of the main vault's beside the main vault's files, for automatic sync while locked | Sent by the setup host; replaced by Add device |
 | Backup file | `VULTIBAK`, version, header length; header sealed to `E` with the author tag (public vault, log, blob list); the blobs (6.17) | No without `e` | Wherever the user saves it | n/a (restored into the same vault through the sync path) |
 | CSV export | Title, URL, Username, Password, Notes, OTPAuth | **Yes, plain text** | Wherever the user saves it | n/a |
 
@@ -1911,22 +1879,50 @@ Windows and Linux are in 8.6.
 
 ### 8.2 Binding surface (UniFFI)
 
-Objects: `KeyShare`, `SetupSession`, `ReshareSession`, `EmergencyKey`, `Vault`,
-`UnlockedVault`, `VaultLog`, `QuickStore`, `SessionInitiator`,
-`SessionResponder`, `SecureSession`. Functions: `normalize_host`,
-`reshare_finalize`, `create_vault_unlocked`, `read_offer`,
-`roster_fingerprint`, for the emergency key `emergency_device_id`,
-`min_passphrase_length`, `emergency_finalize`, `passphrase_ok`,
-`seal_emergency_key`, `decoy_emergency_key`, `is_emergency_key`, for files `seal_file`, `open_file`,
-`file_blob_id`, `is_file_blob_id`, `max_file_size`, `max_blob_size`, and
-for items `item_kinds`, `item_title`, `item_search_text`, `wifi_qr`.
-Records: `Entry`, `FileRef`, `Item`, `ItemKind`, `ItemField`, `SealedFile`, `Credential`, `NewVault`,
-`PendingSave`, `VaultContents`, `SyncResult`, `OfferInfo`, `InitiatorResult`.
-Enums: `SaveResolution`, `SessionPurpose`. Callback interfaces:
-`DeviceKeyProvider`, `IdentityKeyProvider`.
-Error type `VultiError` with cases `Malformed`, `NotEnoughDevices`, `BadPeer`,
-`DeviceKey`, `UnknownDevice`, `HandshakeFailed`, `StaleShare`, `NotFound`,
-`Other`.
+Defined in `crates/vulti-ffi/src/lib.rs` (password health in `health.rs`),
+which is the authoritative list. By area:
+
+- **Objects**: `KeyShare`, `SetupSession` (with `twoDevices`),
+  `ReshareSession`, `Vault`, `UnlockedVault`, `VaultLog`, `VaultSlot`,
+  `QuickStore`, `SessionInitiator`, `SessionResponder`, `SecureSession`,
+  `EmergencyKey`, `EmergencyPicture`, `ActivityBox`.
+- **Setup, unlock, reshare, sessions**: `create_vault_unlocked`,
+  `reshare_finalize`, `read_offer`, `roster_fingerprint`, `qr_with_vault`,
+  `split_qr`.
+- **Vaults on a device and the decoy**: `normalize_vault_name`,
+  `default_vault_name`, `decoy_vault_slot`, `decoy_entry`, `device_entry`.
+- **Quick tier and logins**: `normalize_host`, `with_password_history`,
+  `normalize_login_url`, `open_site_url`, `parse_otpauth`,
+  `totp_from_secret`, `totp_code`, `default_password_style`,
+  `generate_password`, `password_bits`, `password_strength`.
+- **Passkeys**: `passkey_create`, `passkey_register`, `passkey_assert`,
+  `passkey_identities`, `passkey_client_data_json`, `passkey_aaguid`,
+  `base64url`.
+- **Files and items**: `seal_file`, `open_file`, `file_blob_id`,
+  `is_file_blob_id`, `max_file_size`, `max_blob_size`, `item_kinds`,
+  `item_title`, `item_search_text`, `wifi_qr`.
+- **Sharing and device packages**: `shared_entry`, `shared_logins`,
+  `shared_digest`, `accepted_entry_id`, `seal_share_package`,
+  `open_share_package`, `seal_device_package`, `open_device_package`.
+- **Emergency key**: `emergency_device_id`, `emergency_members`,
+  `min_passphrase_length`, `emergency_finalize`, `seal_emergency_key`,
+  `decoy_emergency_key`, `is_emergency_key`, `emergency_picture_size`.
+- **Activity**: `activity_event`, `activity_line`, `activity_max_shown`,
+  `activity_box_size`, `activity_box_cells`.
+- **Backup and CSV**: `backup_preamble_length`, `backup_header_length`,
+  `logins_csv`.
+- **Password health**: `password_health`, `breach_prefixes`,
+  `change_password_url`, `health_old_after_days`.
+- **Records and enums** carry the data of the above (`Entry`, `FileRef`,
+  `Item`, `Credential`, `FoundLogin`, `VaultContents`, `PendingSave`,
+  `SharedState`, `SharedMember`, `DecoyState`, `ActivityEvent`, ...);
+  `SaveResolution`, `SessionPurpose` (Pair, Unlock, Reshare, Share, Sync)
+  and `TotpAlgorithm` are enums.
+- **Callback interfaces**: `DeviceKeyProvider`, `IdentityKeyProvider`
+  (8.1).
+- **Errors**: `VultiError` with cases `Malformed`, `NotEnoughDevices`,
+  `BadPeer`, `DeviceKey`, `UnknownDevice`, `HandshakeFailed`, `StaleShare`,
+  `NotFound`, `Other`.
 
 The generated Swift and Kotlin files in `bindings/` must come from the same
 build as the native library an app links (`bindings/ios/VultiFFI.xcframework`,
@@ -2024,9 +2020,10 @@ Written from memory, not checked. **[unverified: needs verification]**
 What is built: the Chrome-on-macOS route (8.4), the Chromium-family routes on
 Windows and Linux (8.6, compiled and tested on macOS only), the Firefox route
 on all three (not yet run in a real Firefox; the browser checks the add-on
-id, the relay ignores its arguments, as with Chrome's origin), the iOS AutoFill
-credential provider and the Android autofill service. The two Safari rows are not
-built: there is no Safari web extension target. Whether `background.js` runs
+id, the relay ignores its arguments, as with Chrome's origin), the iOS and
+macOS AutoFill credential providers (system AutoFill, which Safari uses) and
+the Android autofill service. The Safari web extension routes in the two
+Safari rows are not built: there is no Safari web extension target. Whether `background.js` runs
 unchanged in Safari (it uses the `chrome.*` namespace,
 `chrome.storage.session` and `sendNativeMessage` with a host name) has not
 been checked. **[unverified]**
@@ -2116,10 +2113,10 @@ systems. `desktop/PLATFORM-TESTING.md` is the checklist for real machines.
 | Core in Rust. | One implementation serves Swift, Kotlin and the dev host. |
 | Two-level key hierarchy: threshold key wraps the entry key; entries are sealed to the entry public key. | Lets a locked device add entries with public material only; one threshold unlock per session opens everything (`vault.rs`). |
 | Removals from the vault log must be signed by the retire key, which only an unlocked session has. | So a single device can add records but cannot remove records on other devices (`sync.rs`). |
-| A login saved while locked is a proposal. New site and username: it becomes an entry at the next unlock. Existing login: it is a pending save the user must accept. | Only records authenticated by an unlocked session can edit or delete, so one device on its own cannot change or remove what is in the vault (section 6.6). This replaced an earlier automatic merge. |
+| A login saved while locked is a proposal. New site and username: it becomes an entry at the next unlock. Existing login: it is a pending save the user must accept. | Only records authenticated by an unlocked session can edit or delete, so one device on its own cannot change or remove what is in the vault (section 6.6). |
 | Setup shows nothing to confirm (app protocol v2). | Fewest steps; a new vault is assumed to be set up in private (`docs/APP-PROTOCOL.md`). The cost is issue 19. |
 | An unlock unlocks both devices and links them for live sync; any device can host the QR. | So both lists are the same without a separate sync step (`docs/APP-PROTOCOL.md`). |
-| The Mac that creates the vault opens it at once, without a second device. | It holds `e` at that moment anyway (`VaultPublic::create_unlocked`). |
+| The setup host opens the new vault at once, without a second device. | It holds `e` at that moment anyway (`VaultPublic::create_unlocked`). |
 | Name slots: a bare site name typed on the device finds the logins of every site with that name. Fill never uses them. | People type `github`, not `github.com`. A separate slot keeps the lookup blind and at one key operation. A web page must only ever get its own site's logins (`quick.rs` `find`). |
 
 ## 10. Limitations
@@ -2127,7 +2124,7 @@ systems. `desktop/PLATFORM-TESTING.md` is the checklist for real machines.
 ### 10.1 "One site per approval" is enforced by the app, not the hardware
 
 Rebuilding the quick store after an unlock needs about two device-key
-operations per site, and a locked Add needs two. So on both platforms one
+operations per site, and a locked Add needs two. So on every platform one
 approval has to cover several key operations:
 
 - **Apple.** The operations of one action run under one authenticated
@@ -2185,8 +2182,9 @@ independently audited.
 
 ### 10.6 Not built
 
-- Any transport other than the local network: no relay server, no Bluetooth.
-  Two devices that are not on the same Wi-Fi cannot unlock or sync.
+- Any transport other than the local network and Tailscale: no relay
+  server, no Bluetooth. Two devices that share neither a Wi-Fi network nor
+  a tailnet cannot unlock or sync.
 - Sync between two locked devices. A locked device gets what Get needs
   from an unlocked one automatically, but its records only at its next
   unlock (6.5).
@@ -2199,24 +2197,28 @@ independently audited.
 - Showing the pairing code or the roster fingerprint (issue 19).
 - Files in the quick tier, and adding a file while locked (6.10).
 - Items in the quick tier or added while locked; card AutoFill on iOS or
-  Android; sharing items (6.16). The Windows and Linux app lists items as
-  empty logins and has no screens for them; it keeps their fields when it
-  edits and clears them when it deletes. CSV and credential-exchange import
-  still skip cards and IDs.
-- Sharing: a device that is both an owner's device and a member of someone
-  else's vault; a member of two vaults; sharing files or notes; a member editing or deleting
-  (6.11).
+  Android; sharing items (6.16). CSV and credential-exchange import skip
+  cards and IDs.
+- Sharing: a member of two vaults; sharing files or notes; a member editing
+  or deleting (6.11).
+- Per platform: what each app does not offer is listed in `docs/APP-UI.md`
+  "Where each feature exists". In short, the Windows and Linux app has no
+  Export emergency key or opening with it, no password health, activity,
+  login page field, encrypted backup or CSV export, and no screens to add
+  items (it lists existing items as logins, keeps their fields when it
+  edits and clears them when it deletes); Android has no CSV import; only
+  the computers host Rename vault.
 - Files over 16 MiB, and replacing a stored file's contents (an edit
   changes the label and notes only).
-- Restoring a backup into a different vault, and export on the Windows and
-  Linux app (its engine has the calls; no screen offers them) (6.17).
+- Restoring a backup into a different vault (6.17).
 
 ## 11. Build and test status
 
-- **Rust core.** 53 integration tests: 17 in `tests/flow.rs`, 3 in
-  `tests/items.rs`, 9 in `tests/pairing.rs`, 3 in `tests/share.rs`, 15 in
-  `tests/sync.rs`, 6 in `tests/vaults.rs`, and 18 unit tests inside `src/`
-  (4 of them in `item.rs`). All pass.
+- **Rust core.** `cargo test --workspace`: integration tests in
+  `crates/vulti-core/tests/` (flow, sync, pairing, activity, emergency,
+  vaults, backup, device packages, passkeys, history, items, share; 88
+  tests), unit tests inside `crates/vulti-core/src/` (57, among them the
+  emergency picture's), and the relay's (3).
 - **Swift and Kotlin.** `scripts/build-bindings.sh` regenerates the bindings
   and runs both smoke tests on the Mac (Kotlin on the desktop JVM against the
   macOS library), using software keys. Both pass.
@@ -2247,7 +2249,7 @@ independently audited.
   a demo activity that shows every screen from made-up data. Whether the
   `:vault` app has completed a real three-device setup is not recorded in the
   repository. **[unverified]**
-- **Windows and Linux app.** `cd desktop && gradle test` (121 tests) runs on
+- **Windows and Linux app.** `cd desktop && gradle test` runs on
   macOS with software keys: the real desktop core against two in-process
   Android engine phones (setup, unlock, sync with files, inbox, Get and its
   rate limit, decoy, rename, Add device in every role, import, sharing with a
@@ -2256,9 +2258,11 @@ independently audited.
   pixel formats and native layouts, the OS-independent parts of the Windows
   and Linux layers, UI flows, and every screen rendered light and dark. The
   core and relay cross-build for Windows x64 and Linux x64/arm64
-  (`scripts/build-desktop.sh`). No Windows or Linux native code has run on
-  those systems, and `.github/workflows/desktop.yml` has never run (the
-  repository has no remote). **[unverified]**
+  (`scripts/build-desktop.sh`). `.github/workflows/desktop.yml` builds and
+  tests the native parts, the desktop app and the Android engine test, and
+  makes the installers, on Windows x64, Linux x64 and Linux arm64; it has
+  not run yet (the repository has no remote). No Windows or Linux native
+  code has run on those systems. **[unverified]**
 - **Cross-platform.** Nothing in the repository runs an Apple device against
   an Android device. The two engines were written separately from
   `docs/APP-PROTOCOL.md`.
@@ -2277,12 +2281,13 @@ local network during setup; a name slot left stale by `put`.
 3. **Auto-accepting new logins.** A locked save for a site and username the
    vault does not have becomes an entry without asking. Keep, or ask for
    those too?
-4. **Saves default to quick-enabled.** The dev host and both apps set
+4. **Saves default to quick-enabled.** The dev host and every app set
    `quick = true` on new entries; the unlocked Add form has a "Quick access"
    switch, default on. Keep?
-5. **Passcode for the quick tier.** Both apps now accept the device passcode
-   as well as biometrics (Apple `userPresence`, Android
-   `AUTH_DEVICE_CREDENTIAL`). Keep, or biometrics only?
+5. **Passcode for the quick tier.** The apps accept the device passcode as
+   well as biometrics (Apple `userPresence`, Android
+   `AUTH_DEVICE_CREDENTIAL`, Windows Hello PIN, polkit). Keep, or
+   biometrics only?
 6. **Bind partial unlocks to a session.** Should a partial be bound to a fresh
    per-unlock challenge or the session id, so it cannot be reused (issue 3)?
 7. **Fingerprint coverage.** Should the roster fingerprint also cover the
@@ -2290,15 +2295,15 @@ local network during setup; a name slot left stale by `put`.
 8. **Entry key rotation.** Should a reshare (or a separate operation) rotate
    `e` and re-seal the vault, so a lost or once-compromised device's knowledge
    of `e` expires (issue 7)?
-9. **Key share storage class.** Now device-only, non-syncing and excluded
-   from backups on both platforms. Open: the Mac build's login keychain
-   (issue 8).
+9. **Key share storage.** The share is inside the vault's slot, sealed
+   under a key that needs the device key (6.9). Open: the Mac build's
+   login keychain for the key handles (issue 8).
 10. **Quick-tier scope.** One slot per registrable domain means every
     subdomain (and every port on `localhost`) shares credentials. Keep?
 11. **Log growth.** Accept that retirements and deletion markers are never
     pruned, or design compaction?
 12. **Setup with nothing to confirm.** Keep, or show the roster fingerprint
-    on the three screens at the end of setup (issue 19)?
+    on every screen at the end of setup (issue 19)?
 13. **Name lookup.** One approval can return several sites' logins, and the
     result does not say which site each login is for (issue 18). Keep as is,
     show the site, or ask the user to pick a site first?
@@ -2323,19 +2328,16 @@ local network during setup; a name slot left stale by `put`.
 18. **Members add without asking.** A member's new login becomes an entry
     and is shared at once (issue 28). Keep, or make every member save wait
     for the owner?
-19. **Phone members update only by scanning.** Simple and needs no standing
-    connection, but shared changes do not reach a phone until its owner
-    scans again. Enough, or build a refresh over the local network without
-    a QR?
-20. **One role per device.** A device is an owner's device or a member, not
-    both, and a member of one vault only (10.6). Enough for now?
+19. **Resolved: phone members update without scanning.** Automatic sync on
+    the local network delivers updates and saves (6.5, APP-PROTOCOL.md
+    "Automatic sync"); scanning again still works.
+20. **One shared vault per device.** A device can hold its own vault and be
+    a member, but a member of one vault only (10.6). Enough for now?
 
 ## 13. Issues found while writing
 
-(Issue 20, at the end, was added with section 6.9.)
-
-Unless marked FIXED, these are open. Severity words are the author's
-judgement. Issues 17 to 19 were added on 2026-11-28.
+Unless marked FIXED or RESOLVED, these are open. Severity words are the
+author's judgement.
 
 1. **FIXED. A single device could overwrite or delete entries through
    last-writer-wins.** Reconcile used to trust any decryptable record, so a
@@ -2359,10 +2361,10 @@ judgement. Issues 17 to 19 were added on 2026-11-28.
    `Vault.unlock_challenge()`; otherwise it serves `s_i·X` for arbitrary `X`
    (a static Diffie-Hellman oracle on the share). Nothing else is currently
    sealed to `P`, so the practical effect of the second point is limited.
-   **[inferred]** Both apps now make that check before answering
+   **[inferred]** Every app makes that check before answering
    (`Unlock.swift`, `Engine.kt`). The replay in the first point is unchanged,
-   and in protocol v2 both devices of every unlock receive the other's
-   partial.
+   and in the app protocol both devices of every unlock receive the
+   other's partial.
 4. **The roster fingerprint does not cover the vault public blob.**
    (`pairing.rs` `Roster::fingerprint`, `vulti-ffi` `roster_fingerprint`.) It
    covers identity keys and `P` only. `Vault.create` runs on one device and its
@@ -2395,16 +2397,14 @@ judgement. Issues 17 to 19 were added on 2026-11-28.
    the lost device's share. Anyone who ever obtained `e` keeps access, and
    there is no operation to change `e`.
 8. **The key share is a software secret.** (`sharing.rs` `KeyShare` derives
-   `Serialize` including the scalar; `vulti-ffi` says "hardware-backed
-   keychain".) The share is used in process memory and stored as JSON; its
-   at-rest protection is the keychain item's class. If that item is allowed to
-   sync (for example via iCloud Keychain), one Apple account could hold two
-   shares. **[inferred]** The apps now store it device-only: on Apple a
-   non-synchronisable `WhenUnlockedThisDeviceOnly` keychain item, on Android
-   a keystore-encrypted file outside backups. Still open: the Mac build has
-   no keychain-access-groups entitlement, so its items go to the login
-   keychain, where that accessibility class is not enforced
-   (`apple/README.md`).
+   `Serialize` including the scalar.) The share is used in process memory
+   and stored as JSON inside the vault's slot, sealed under a key derived
+   with the device key (6.9), so at rest it is protected by the device key
+   and its approval, not by the hardware itself. Still open: the Mac build
+   has no keychain-access-groups entitlement, so the handles of its device
+   and identity keys (and a software fallback key) go to the login
+   keychain, where the accessibility class is not enforced
+   (`apple/README.md`). **[inferred]**
 9. **Quick-store decoys can be told apart with two snapshots.** (`quick.rs`.)
    A real slot's tag is a deterministic function of device key and domain, so
    it is the same after every rebuild; decoy tags are fresh random values each
@@ -2427,7 +2427,7 @@ judgement. Issues 17 to 19 were added on 2026-11-28.
 13. **Session purpose is not enforced by the core.** (`pairing.rs`.) Purpose is
     bound into the keys and reported to the app, but a session opened as Pair
     could be used to carry unlock messages unless the app checks `purpose()`.
-    Both apps check the purpose in the offer before they answer it.
+    Every app checks the purpose in the offer before it answers it.
 14. **RESOLVED. Popup text was inaccurate.** (`extension/popup.js`.) It said
     a locked save "reaches your other devices at the next full unlock" when
     the core could sync records while locked. The text is now "Saved. Joins
@@ -2466,10 +2466,11 @@ judgement. Issues 17 to 19 were added on 2026-11-28.
     `Engine.kt`; `docs/APP-PROTOCOL.md`.) First pairing runs with
     `allowed = None`, the guest confirms at once, and neither the 6-digit
     code nor the roster fingerprint is shown. A phone trusts the identity key
-    in the QR it scanned. The Mac trusts whoever answers first knowing the QR
-    secret, which is anyone who can see the Mac's screen and reach it on the
-    Wi-Fi. That device would become one of the three and receive a key share.
-    The user would notice only because one of their phones failed to pair.
+    in the QR it scanned. The host trusts whoever answers first knowing the QR
+    secret, which is anyone who can see the host's screen and reach it on
+    the network. That device would become one of the vault's devices and
+    receive a key share. The user would notice only because one of their
+    devices failed to pair.
     The stated assumption is that setup happens in private. **[inferred]**
 20. **Blind vault slots hide names and bound the count; they do not hide
     activity.** (`vaults.rs`, section 6.9.) Slot sizes grow with the vault,
@@ -2493,14 +2494,14 @@ judgement. Issues 17 to 19 were added on 2026-11-28.
     the unlock keeps the blob until its own next unlock. Anyone who has an
     old copy of a blob (a backup, a lost device's storage) and later
     obtains `e` can still decrypt it. Copies made with Export are outside
-    the vault and are not touched. A delete also removes the file from all
-    three devices for good; there is no trash.
+    the vault and are not touched. A delete also removes the file from every
+    device for good; there is no trash.
 23. **A file exists on one device until that device links again.**
     (`docs/APP-PROTOCOL.md` "Blobs over the link".) A file added during an
     unlock reaches the linked device at once and the third device only at
     its next unlock with a device that holds the blob. If the link drops
     before the blob has crossed, or the file was added with no link (the
-    Mac straight after setup), only one device has it, while the entry is
+    setup host straight after setup), only one device has it, while the entry is
     already on others. Losing that device loses the file. The list shows
     "Not on this device yet" on the devices without it; nothing warns on
     the device that has the only copy.
@@ -2511,18 +2512,6 @@ judgement. Issues 17 to 19 were added on 2026-11-28.
     an app allows it, a locked device through a proposal, decision 16) can
     write many file entries. There is no limit on the number of files or
     on a vault's total size. **[inferred]**
-21. **What still tells the decoy from the real vault.** (Section 6.12.) The
-    screens are the same in both. What differs: a login saved in the decoy,
-    or marked there, is gone or reset after the next real unlock; Get and Add
-    on the locked home answer from the real vault whatever name was typed;
-    the quick-store prompts only ever follow a real unlock; and a device's
-    slot directory holds two slots that change. The decoy hides which name is
-    right and what the real vault holds, not that a real vault exists.
-    Delete vault pressed in the decoy removes every vault from that device.
-    An emergency key exported from the decoy (6.18) opens nothing when
-    tried with one of the owner's devices; it says "This key no longer
-    opens the vault", as a revoked key does. A forced export from the decoy
-    leaves the real key, if any, working.
 25. **Shared means given.** (Section 6.11.) A member's device receives the
     shared logins in full to build its quick store, so the person can keep
     them whatever the app does. Removing a member stops updates and asks
@@ -2578,3 +2567,15 @@ judgement. Issues 17 to 19 were added on 2026-11-28.
       owner next unlocks. Refused Gets do not count toward this.
     - Not recorded yet: a rename, and anything on the Windows and Linux
       apps (they keep no box and write no events).
+32. **What still tells the decoy from the real vault.** (Section 6.12.) The
+    screens are the same in both. What differs: a login saved in the decoy,
+    or marked there, is gone or reset after the next real unlock; Get and Add
+    on the locked home answer from the real vault whatever name was typed;
+    the quick-store prompts only ever follow a real unlock; and a device's
+    slot directory holds two slots that change. The decoy hides which name is
+    right and what the real vault holds, not that a real vault exists.
+    Delete vault pressed in the decoy removes every vault from that device.
+    An emergency key exported from the decoy (6.18) opens nothing when
+    tried with one of the owner's devices; it says "This key no longer
+    opens the vault", as a revoked key does. A forced export from the decoy
+    leaves the real key, if any, working.

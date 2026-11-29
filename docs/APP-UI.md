@@ -1,15 +1,35 @@
-# Vulti app screens v2
+# Vulti app screens
 
-The same app on Mac, iPhone and Android, and on Windows and Linux, which
-show the Mac's screens (`desktop/`). There, "this Mac" reads "this
-computer", and a Mac account is an account on this computer ("Windows
-account", "Linux account"). Owner's rules: minimal steps,
-minimal text, one primary action per screen, and never leave the user
-guessing what to do next (one short line of guidance where needed). System
-fonts and colours, light and dark.
+The screens of the same app on Mac and iPhone (`apple/`), Android
+(`android/`), and Windows and Linux (`desktop/`, which show the Mac's
+screens). On Windows and Linux "this Mac" reads "this computer", and an
+account on the Mac is an account on this computer ("Windows account",
+"Linux account"). The wire protocol behind these screens is
+`docs/APP-PROTOCOL.md`; the design and its security properties are
+`docs/SPEC.md`.
+
+Owner's rules: minimal steps, minimal text, one primary action per screen,
+and never leave the user guessing what to do next (one short line of
+guidance where needed). System fonts and colours, light and dark.
 
 Words used the same way on every platform: **Unlock**, **Lock**, **Scan**,
 **Get**, **Add**, **Save**, **Copy**, **Linked**, **Open**, **Export**.
+
+## Where each feature exists
+
+Everything below is on every platform except:
+
+| Feature | Not on |
+|---|---|
+| Rename vault (host) | iPhone, Android (they take part as the other devices) |
+| Export emergency key, opening with the emergency key | Windows, Linux (they take part in an export as one of the other devices, and show and check the key after a two-device setup they host) |
+| Adding cards, IDs, Wi-Fi, notes, SSH keys | Windows, Linux (they list existing items and keep their fields) |
+| Password health, Activity, Login page field, CSV export, encrypted backup | Windows, Linux |
+| Importing passwords (CSV) | Android |
+| Credential exchange import ("Export to app") | everything but iOS / macOS 26+ |
+| Passkeys | Windows, Linux; Android before 14 |
+| Share sheet | Mac, Windows, Linux |
+| Take Photo | Mac (Continuity Camera instead), Windows, Linux |
 
 ## States
 
@@ -29,9 +49,9 @@ becomes its main vault.
 
 ## Vault name
 
-A device has one vault. Its name is the way in: the right name opens the
-vault, **any other name opens its decoy vault**, and the two look the same.
-Nothing ever says "wrong name" or "vault not found".
+A device holds one real vault. Its name is the way in: the right name opens
+the vault, **any other name opens its decoy vault**, and the two look the
+same. Nothing ever says "wrong name" or "vault not found".
 
 Asked whenever this device starts an unlock or adds a vault. One screen: a
 "Vault name" field, one primary button, Cancel. The field always starts
@@ -39,13 +59,12 @@ empty, with no suggestions and no history.
 
 - **Unlock**: button "Unlock". Then biometrics / device passcode, then the
   unlock QR, whatever was typed.
-- **A device with no vault at all** is the only one that says so. Mac: "No
-  vault on this device / Create one named <name>?", the warning "Do not forget
-  this name. It is the only way into the vault and cannot be shown or
-  recovered.", and the button **Create vault**, which starts setup with the
-  name just typed. Phone: "No vault on this device", **Scan**, hint "Create
-  the vault on your other device, then scan it". There is no separate "Add vault"
-  button anywhere: a device has one vault.
+- **A device with no vault at all** is the only one that says so: "No
+  vault on this device", hint "Create one with that name?", the choice of
+  "Adding a vault", the name again ("Vault name again"), the warning "Don't
+  forget this name. It can't be recovered.", **Create vault** (enabled once
+  both names match), which starts setup with that name, **Scan instead**
+  and Cancel.
 - Names are shown as `normalizeVaultName` returns them (lowercase).
 
 ## Decoy vault
@@ -110,8 +129,9 @@ SSH keys) are never shared.
     disabled.
   - **Remove** on each row (confirm: "Stop sharing with <name>? They
     keep what they already have. Change those passwords if it matters.").
-  - **Share with a Mac account** (Mac only): the other accounts on this
-    Mac that have opened Vulti, each with
+  - **Other accounts on this computer** (Mac, Windows, Linux; Windows and
+    Linux head it "Share with a Windows account" / "Share with a Linux
+    account"): the other accounts that have opened Vulti, each with
     **Share**. None: "No other account on this device has opened Vulti".
     An account with a vault of its own can be shared with too.
 - One line under the section: "They can look up, update and add to what
@@ -124,7 +144,7 @@ SSH keys) are never shared.
   shared logins?"), "Finding <device>", then a tick: "Shared by <name>".
   The vault's own devices: a cross, "Not shared".
   The owner chose Don't: a cross, "Not shared".
-- **Mac account**: the locked home shows "<name> shared logins with you",
+- **Another account on the owner's computer**: the locked home shows "<name> shared logins with you",
   **Use** and **Not now**. Use: biometrics / device passcode, then the home
   below.
 - A device with a vault of its own can take shared logins too; they sit
@@ -138,7 +158,9 @@ SSH keys) are never shared.
     **Save to**: **My vault** or **Shared by <name>** (the last choice is
     kept). With no vault of its own, Add goes to the owner, with no choice.
   - A save to the owner says "Saved. <name> gets it at their next unlock."
-    on a Mac account and "Saved. Scan <name>'s code to send it." on a phone.
+    on another account of the owner's computer and "Saved. Scan <name>'s
+    code to send it." on a phone (automatic sync also delivers it; see
+    APP-PROTOCOL.md "Automatic sync").
   - A phone member updates by scanning the owner's QR again: "Updated".
 - **`with me`** (unlocked): one row per shared site, names only, nothing to
   open. Under them "Shared by <name>" and a red **Leave** (confirm: "Remove
@@ -151,15 +173,12 @@ SSH keys) are never shared.
 ## Adding a vault
 
 - **The host** (any device: Mac, Windows/Linux, iPhone, Android; Add vault
-  from the locked home or the vault list): the name, a two-way choice
+  from the locked home): the name, a two-way choice
   **Two devices** (first, chosen) / **Three devices**, "Create vault"
   (with the warning not to forget the name). Under the choice:
-  - Two devices: "This device and one other. You also save an emergency
-    key: with either device it gets you back in." Hint: "Have your other
-    device ready, on this Wi-Fi".
-  - Three devices: "This device and two others. Any two open the vault.
-    An emergency key is optional." Hint: "Have 2 other devices ready, on
-    this Wi-Fi".
+  - Two devices: "Plus an emergency key, in case one is lost."
+  - Three devices: "Any two of the three open the vault."
+  The name warning: "Don't forget this name. It can't be recovered."
 - Three devices: the QR with "Scan with another device", then "Now scan
   with the third device", then "Creating vault", then straight to the
   **unlocked, empty vault list**.
@@ -167,16 +186,20 @@ SSH keys) are never shared.
   then **Save your emergency key**: the export form's choice (**Picture**
   first, or **QR code** with its passphrase twice), **Make key**; then the
   emergency key screen as after an export, with **Save image**, **Save to
-  Files** and, instead of Done, **Check key**; then **Check your emergency
+  Files** (Windows and Linux, with no share sheet: Save to Files only)
+  and, instead of Done, **Check key**; then **Check your emergency
   key**: "Choose or drop the picture you saved, or scan the QR, to make
-  sure it opens the vault." with **Choose image**, **Scan** (QR) and
+  sure it opens the vault." (Android, with nothing to drop on:
+  "Choose the picture you saved, or scan the QR, …") with **Choose image**, **Scan** (QR) and
   **Show key again**; a QR asks for its passphrase. Then a tick "Emergency
   key checked / Keep it away from your devices." and **Done** to the
   unlocked, empty vault list. Leaving before the check (Not now, or
   locking): the vault is kept, and after each unlock until the key is
   exported and checked, the list's top line says "Your emergency key is
   not saved. With two devices it is the only way back if one is lost."
-  with **Export emergency key**.
+  with **Export emergency key** (Windows and Linux, which do not export
+  keys, end the line with "Export it from your other device: Settings,
+  Export emergency key." instead).
 - **Every other device** (guest): Scan the host's QR (the name is in it), biometrics / device
   passcode ("Add vault <name>?"), "Finding other device", then (first phone) a tick
   with "Paired / Now scan with your third device", then "Creating
@@ -199,10 +222,12 @@ screens, and stays on the "Device added" result. Names come
 from the devices (APP-PROTOCOL.md, setup steps 1-4); a device that sends
 none shows as "Other device".
 
-## Locked home (all three devices)
+## Locked home (every device)
 
 One screen. Get and Add are shown only when this device has a main vault;
-without one the screen is just the Unlock part.
+without one the screen is the Unlock part, plus **Add vault** on Apple
+devices and Android (Windows and Linux create a vault through Unlock:
+"No vault on this device", below).
 
 - **Get**: a site field ("Site, App or File") and a "Get" button, with a
   (+) under Get (a plain gold sign, Get's width) that opens Add,
@@ -229,8 +254,8 @@ without one the screen is just the Unlock part.
   when the app comes to the front, after a locked save, after every
   unlock, lock and share scan, and when automatic sync hands the saves
   over: the label goes by itself, with nothing done here. The daily
-  reminder counts the same saves (on an owner device). A tap asks for one user check ("Show
-  unsynced changes", the same check as Get) and then lists them, newest
+  reminder counts the same saves (on an owner device). A tap asks for
+  one user check ("Show unsynced changes", the same check as Get) and then lists them, newest
   first: the site, the username if any, "Added" / "Edited" / "Passkey
   added", and when. Never a password. A save without a note (from a
   version before notes) is the row "Saved change". At most 50 are listed,
@@ -247,12 +272,15 @@ without one the screen is just the Unlock part.
   change. The list is gone when the app goes to the background. Mac and
   iPhone: a sheet with Done; Android, Windows and Linux: a screen with a
   back arrow.
-- **Unlock**: with a padlock icon. Mac: "Unlock" only. Phone:
-  "Scan" (scan another device's QR) as the primary, and "Unlock" (host the
-  QR for another phone) as the secondary. Unlock always asks for the vault
-  name first; Scan never does, because the QR carries it.
+- **Unlock** (host the QR for another device) and **Scan** (scan another
+  device's QR, with the camera; a computer without one can take a picture
+  or the clipboard). Mac, Windows and Linux: Unlock and Scan side by side,
+  with "Needs one of your other devices". Phones: Scan as the primary,
+  Unlock as the secondary, with "Scan a Vulti code, or Unlock to show one".
+  Unlock always asks for the vault name first; Scan never does, because
+  the QR carries it.
 
-## Unlocked: the vault list (identical on all three)
+## Unlocked: the vault list (the same on every device)
 
 - Search field. Sort menu: **Name** (default), **Newest**, **Recently
   changed**.
@@ -287,11 +315,12 @@ without one the screen is just the Unlock part.
   which opens it, or `https://<site>/` without one, in the browser.
 - **Generate password** (Add, Edit and the locked Change password): a wand
   beside the password (Apple) or a "Generate password" button under it
-  (Android) fills in `generatePassword(style)` and shows it. The default is
-  three capitalised words from the BIP-39 English list (Bitcoin's seed-phrase
-  words), three digits and one special character from `!@#$%&*?`, e.g.
-  `BridgeOrbitTiger482!` (about 45 bits; each word adds 11). Once
-  used, the options show under the password: the number of words (2 to 5 for now),
+  (Android, Windows, Linux) fills in `generatePassword(style)` and shows it.
+  The default is three capitalised words from the BIP-39 English list
+  (Bitcoin's seed-phrase words), three digits and one special character
+  from `!@#$%&*?`, e.g. `BridgeOrbitTiger482!` (about 45 bits; each word
+  adds 11). Once used, the options show under the password: the number of
+  words (2 to 5),
   **Numbers** and **Special character**, each change making a new password,
   and a strength line from `passwordStrength(style)`: how long guessing it
   takes from a leaked password list that the site stored properly (bcrypt
@@ -388,7 +417,7 @@ the same way. Nothing about files is available while locked.
   This writes a decrypted copy outside Vulti; it is the only way a file
   leaves the app.
 - **Edit**: Label and Notes only. **Delete** (confirm): "Deletes it from
-  all three devices".
+  all your devices".
 - A decrypted copy made for a preview lives only in the app's own
   temporary directory and is removed when the preview closes, when the
   vault locks and at app start.
@@ -454,7 +483,7 @@ never show them, and they are never in the quick store.
 - **Detail**: title and kind; each filled-in field with **Copy**, secrets
   masked with a reveal button (a key shows in full, monospaced, once
   revealed); notes ("Text" for a note); **Show in decoy**; "Added <date>";
-  **Edit**; **Delete** (confirm: "Deletes it from all three devices"). No
+  **Edit**; **Delete** (confirm: "Deletes it from all your devices"). No
   "Shared" switch.
   - Wi-Fi: **Show QR**: the network's join code (`WIFI:T:WPA;S:...;P:...;;`)
     large, with the network name and "Scan with the camera to join".
@@ -466,7 +495,7 @@ never show them, and they are never in the quick store.
 - **Edit**: the same form, filled in. **Delete** removes it everywhere.
 - Copied secrets leave the clipboard after 60 s where the platform allows.
 
-## Importing passwords (unlocked only; Apple apps so far)
+## Importing passwords (unlocked only; not on Android)
 
 - **+**, **Import Passwords…**, then the system file picker for a CSV
   export: Apple Passwords (**File → Export All Passwords to File…**),
@@ -495,15 +524,18 @@ never show them, and they are never in the quick store.
   login becomes an entry; its one-time-code setup (as an `otpauth://` URI)
   and note go to Notes; a note alone becomes a note; items with only
   passkeys, cards, IDs and the like are counted as skipped. No file is
-  written, so there is no Trash step. The Mac's AutoFill extension exists
-  for this only: it does not fill (a fill request says so and closes).
+  written, so there is no Trash step.
 
 ## Settings (from the list; a gear)
 
 - Auto-lock: 1 / 5 (default) / 15 minutes.
 - Password health: **Check for breached passwords** (see "Password health").
-- This vault: its name, "Device N of 3", key storage ("Secure Enclave" /
-  "StrongBox" / "Software").
+- **Reminder**: a switch **Remind me about unsynced passwords**, on by
+  default, a setting of the device (APP-PROTOCOL.md "Daily reminder").
+- This vault: its name, one row per device of the vault (its name, and
+  "This device", "Synced <time>" or "Not synced yet"), and key storage:
+  "Secure Enclave" or "Software" (Apple), "StrongBox", "TEE" or "Software"
+  (Android), "TPM" or "Software (system keyring)" (Windows, Linux).
 - **Activity** (every device, under This vault): a row "Activity" with the
   line "Unlocks, Gets and changes, on each device", opening a page titled
   "Activity". It lists what happened with the vault, newest first. Each row
@@ -518,31 +550,36 @@ never show them, and they are never in the quick store.
   is gone at lock. In the decoy vault the page looks the same and holds what
   the decoy may show (`docs/SPEC.md` 6.19): no site it does not hold, no
   locked Add, nothing about the real vault's settings.
-- **Rename vault** (Mac only): a "New name" field, the warning "Do not
-  forget this name. It is the only way into the vault and cannot be shown or
-  recovered.", and the button "Rename". Then biometrics / device passcode,
-  then the QR with "Scan with another device", then "Now scan with the third device", then a
-  tick: "Renamed / Unlock with <new name> from now on", and the Mac locks.
-  Each phone, after its scan and approval: "Renaming vault / New name:
-  <new name>" with a spinner until both phones have scanned, then the same
-  tick. All three devices are needed; cancelling before the second phone
-  has scanned changes nothing anywhere.
+- **Rename vault** (hosted on a Mac, Windows or Linux computer; phones
+  take part as the other devices): a "New name" field, typed twice, the
+  warning "Don't forget this name. It can't be recovered.", and the button
+  "Rename", with the hint "Needs your other device, on this Wi-Fi"
+  (two-device vault) or "Needs both other devices, on this Wi-Fi". Then biometrics / device passcode, then the QR with "Scan with
+  another device", then (three-device vault) "Now scan with the third
+  device", then a tick: "Renamed / Unlock with <new name> from now on", and
+  the computer locks. Each other device, after its scan and approval:
+  "Renaming vault / New name: <new name>" with a spinner until every other
+  device has scanned, then the same tick. Every device of the vault is
+  needed; cancelling before the last one has scanned changes nothing
+  anywhere.
 - **Add device** (every device), with a (?) for "Replacing a device" and
   the line "Replaces a lost device. Needs your other device and the new
-  one, on this Wi-Fi. The lost device can no longer unlock the vault." Then
+  one, on this Wi-Fi. The lost device can no longer unlock the vault." (in
+  a two-device vault: "Adds a third device. Needs your other device and the
+  new one, on this Wi-Fi. Your emergency key stops working."). Then
   biometrics / device passcode, the QR with "Scan with your other device",
   then "Now scan with the new device", then "Adding the new device" and a
   tick: "Device added / Your lost device can no longer unlock the vault",
   and this device locks (Android locks as soon as the codes show). The other
-  device that has the vault scans as for an unlock (the Mac with Scan on its
-  locked home); after its approval it shows "Adding a device / Now scan
+  device that has the vault scans as for an unlock (Scan on its locked
+  home); after its approval it shows "Adding a device / Now scan
   <host> with the new device", then the same tick. The new device (with no
-  vault) scans from its home screen (a new Mac: Scan on the locked home, or
+  vault) scans from its home screen (Scan on the locked home, or
   "Scan instead" under "No vault on this device"), is asked "Add this device
   to <name>?", shows "Adding this device", then "Device added
   / Unlock with one of your devices to bring your passwords over". In the
   decoy vault the same screens end with "Could not add the device".
-- **Backup and export** (every device; `docs/SPEC.md` 6.17), on the vault
+- **Backup and export** (Mac, iPhone, Android; `docs/SPEC.md` 6.17), on the vault
   that is open (the decoy vault: on what it holds, with the same screens).
   Footer: "A backup is encrypted. It opens only in this vault, unlocked with
   two of your devices. Restoring adds what is missing and never undoes a
@@ -569,51 +606,59 @@ never show them, and they are never in the quick store.
     saved" / "It holds every password in plain text. Delete it as soon as
     the other app has imported it." with **Move CSV to Trash** (Mac),
     **Delete CSV** (iPhone, Android) or Keep, as after a CSV import.
-- **Export emergency key** (every device), with the line "For when two of your devices are lost. Needs all three
+- **Export emergency key** (Mac, iPhone, Android; `docs/SPEC.md` 6.18),
+  with the line "For when two of your devices are lost. Needs all three
   devices, on this Wi-Fi." (two-device vault: "For when one of your
-  devices is lost. Needs both devices, on this Wi-Fi.", and the run asks
-  for one scan, then ends with the check of "Adding a vault") A form with a two-way choice, **Picture**
-  (first, chosen) and **QR code**. Picture: the warning "Anyone who has
-  this picture and one of your devices can open the vault. Keep it off
-  your devices." and **Export**, always enabled. QR code: **Passphrase**
-  and **Repeat passphrase** (typed like a vault name: dots, with an eye),
-  the warning "You need this passphrase to use the key. It cannot be shown
-  or recovered. Do not use the vault's name.", and the button **Export**
-  (enabled at 8 characters, both fields the same; the vault's name is
-  refused with "Use something other than the vault's name"). Then
-  biometrics / device passcode, the QR with "Scan with your other device",
-  then "Now scan with your third device", then "Making the emergency key",
-  then the **emergency key screen**: the key's QR, "Emergency key", the
-  line "Keep it away from your devices: print it, or keep the picture
-  somewhere safe. The key, its passphrase and any one of your devices open
-  the vault.", the hint "Exporting again or adding a device replaces this
-  key.", **Save image** (Apple: the share sheet, with Save Image and Print;
-  Android: the share sheet), **Save to Files** (the system "save as"
-  dialog with a PNG, Emergency key.png on Apple and emergency-key.png on
-  Android, to a folder the user picks) and **Done**. For a picture, the **emergency
-  key picture screen** instead: "Emergency key", the line "This picture is
-  the key. With any one of your devices it opens the vault, with no
-  passphrase.", the picture, the same warning as on the form, the hint
-  "Exporting again or adding a device replaces this key.", **Another**
-  (the same key drawn again in another style and colours), **Save image**
-  (the share sheet with a PNG named Picture.png: Save Image, Save to
-  Files), **Save to Files** (the "save as" dialog with the same PNG) and
-  **Done**. The device locks as the export
-  starts (its key share is about to change; Apple before biometrics,
-  Android right after them); Done returns to the locked home. Each
-  other device, after its scan and approval: "Making an emergency key" with
-  a spinner, then a tick "Emergency key made". Cancelling before the commit
-  changes nothing anywhere. Nothing in Settings says whether a key exists,
-  and the decoy vault shows the same item and the same screens, ending with
-  a key of the same look (a QR, or a picture in a random style).
+  devices is lost. Needs both devices, on this Wi-Fi.").
+  - **The form**: a two-way choice, **Picture** (first, chosen) and **QR
+    code**. Picture: the warning "Anyone who has this picture and one of
+    your devices can open the vault. Keep it off your devices." and
+    **Export**, always enabled. QR code: **Passphrase** and **Repeat
+    passphrase** (typed like a vault name: dots, with an eye), the warning
+    "You need this passphrase to use the key. It cannot be shown or
+    recovered. Do not use the vault's name.", and **Export** (enabled at 8
+    characters, both fields the same; the vault's name is refused with "Use
+    something other than the vault's name").
+  - **The run**: biometrics / device passcode, the QR with "Scan with your
+    other device", then (three-device vault) "Now scan with your third
+    device", then "Making the emergency key". The device locks as the
+    export starts (its key share is about to change; Apple before
+    biometrics, Android right after them). Each other device, after its
+    scan and approval: "Making an emergency key" with a spinner, then a
+    tick "Emergency key made". Cancelling before the commit changes nothing
+    anywhere.
+  - **The emergency key screen** (QR): the key's QR, "Emergency key", the
+    line "Keep it away from your devices: print it, or keep the picture
+    somewhere safe. The key, its passphrase and any one of your devices
+    open the vault.", the hint "Exporting again or adding a device replaces
+    this key.", **Save image** (the share sheet; Apple's has Save Image and
+    Print), **Save to Files** (the system "save as" dialog with a PNG,
+    Emergency key.png on Apple and emergency-key.png on Android, to a
+    folder the user picks) and **Done**.
+  - **The emergency key picture screen** (Picture): "Emergency key", the
+    line "This picture is the key. With any one of your devices it opens
+    the vault, with no passphrase.", the picture, the warning of the form,
+    the same hint, **Another** (the same key drawn again in another style
+    and colours), **Save image** (the share sheet with a PNG named
+    Picture.png: Save Image, Save to Files), **Save to Files** (the "save
+    as" dialog with the same PNG) and **Done**.
+  - Done returns to the locked home. In a two-device vault Done is
+    **Check key** instead, and the run ends with the check of "Adding a
+    vault".
+  - Nothing in Settings says whether a key exists, and the decoy vault
+    shows the same item and the same screens, ending with a key of the same
+    look (a QR, or a picture in a random style).
 - **Delete vault** (red, confirm by typing DELETE): removes this
   vault from this device only (its slot; and, if it is the main vault, the
-  quick store), together with its decoy vault, and returns to the locked home. The device's identity key
-  and quick key stay: other vaults use them. Line under it: "Your other two devices keep the vault."
+  quick store), together with its decoy vault, and returns to the locked
+  home. The device's identity key and quick key stay: other vaults use
+  them. Line under it and in the confirmation: "Your other two devices keep
+  the vault." (two-device vault: "Your other device keeps the vault.").
 
 ## Opening with the emergency key
 
-When two devices are lost. On the locked home of the one that is left,
+When two devices of a three-device vault are lost, or one of a two-device
+vault (not on Windows and Linux). On the locked home of the one that is left,
 **Scan** the emergency key's QR (a printout, or the picture shown on another
 screen), or Scan's **Choose image** (the gallery icon left of Cancel on a
 phone; a button on the Mac) for the picture (Apple: a menu, Photos or
@@ -654,24 +699,22 @@ code waits in memory and the home says "Unlock to finish adding the code".
 
 A vault name is typed like a password: dots, with an eye button to show
 it. Where a slip would name a vault something nobody knows, it is typed
-twice: Add vault, Rename vault, and the Mac's "No vault on this device"
-(which no longer shows the name, and asks for it again before Create
-vault).
+twice: Add vault, Rename vault, and "No vault on this device" (which does
+not show the name, and asks for it again before Create vault).
 
-Locked lookups (Get on the home screen, AutoFill, the browser) are
-rate-limited per device: 5 that find nothing, then one more every 10
-minutes; 30 that find a login, then one more every 2 minutes. A refused
-lookup says "Too many tries. Wait N minutes." and does not ask for
-biometrics. An unlock does not reset it (`GetThrottle.swift`,
-`GetThrottle.kt`).
+Locked lookups (Get on the home screen, AutoFill, the browser, the share
+sheet) are rate-limited per device: 5 that find nothing, then one more
+every 10 minutes; 30 that find a login, then one more every 2 minutes. A
+refused lookup says "Too many tries. Wait N minutes." and does not ask for
+biometrics. An unlock does not reset it (`docs/SPEC.md` 6.7).
 
 ## Help sheets (?)
 
 A (?) opens a sheet of two or three simple pictures, one line each, then
 "Got it". Got it hides that (?) for good on this device; a swipe down (Mac:
 Esc) only closes the sheet and keeps it. The How Vulti works (?) stays on a
-device with no vault of its own, since Leave is there. Pictures are drawn in code in the app's gold (Apple:
-`Shared/UI/HelpViews.swift`; Android: `ui/Help.kt`), same words on all.
+device with no vault of its own, since Leave is there. Pictures are drawn
+in code in the app's gold, with the same words on every platform.
 
 | Sheet | Where the (?) is |
 |---|---|
@@ -679,7 +722,8 @@ device with no vault of its own, since Leave is there. Pictures are drawn in cod
 | Unlocking | Beside the hint under Unlock. |
 | While locked | Beside Get. |
 | Filling in browsers | Settings, AutoFill. Opens by itself after the first unlock on each device. |
-| Bringing passwords in | + menu, "How to import" (Apple only, like import). |
+| Vulti in Chrome, Brave and Firefox | Settings, AutoFill, beside the browser extension row (Mac). |
+| Bringing passwords in | + menu, "How to import" (where import exists: not Android). |
 | Your vault | Beside the `name` / `shared` / `decoy` pill, while the name is chosen. |
 | The decoy vault | The same (?), while `decoy` is chosen. |
 | Sharing | The same (?), while `shared` or `with me` is chosen. |

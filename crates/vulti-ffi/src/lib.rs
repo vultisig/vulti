@@ -65,11 +65,14 @@ impl From<vulti_core::Error> for VultiError {
         use vulti_core::Error as E;
         let reason = e.to_string();
         match e {
-            E::Malformed | E::BadPoint | E::BadOtpauth | E::BadPasskey => Self::Malformed { reason },
-            E::NotEnoughDevices { .. } => Self::NotEnoughDevices,
-            E::BadDealing(device) | E::BadShare(device) | E::BadPartial(device) | E::Missing(device) => {
-                Self::BadPeer { device, reason }
+            E::Malformed | E::BadPoint | E::BadOtpauth | E::BadPasskey => {
+                Self::Malformed { reason }
             }
+            E::NotEnoughDevices { .. } => Self::NotEnoughDevices,
+            E::BadDealing(device)
+            | E::BadShare(device)
+            | E::BadPartial(device)
+            | E::Missing(device) => Self::BadPeer { device, reason },
             E::DeviceKey(reason) => Self::DeviceKey { reason },
             E::UnknownDevice => Self::UnknownDevice,
             E::HandshakeFailed => Self::HandshakeFailed,
@@ -90,11 +93,15 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for VultiError {
 type Result<T> = std::result::Result<T, VultiError>;
 
 fn to_blob<T: Serialize>(value: &T) -> Result<Vec<u8>> {
-    serde_json::to_vec(value).map_err(|e| VultiError::Malformed { reason: e.to_string() })
+    serde_json::to_vec(value).map_err(|e| VultiError::Malformed {
+        reason: e.to_string(),
+    })
 }
 
 fn from_blob<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
-    serde_json::from_slice(bytes).map_err(|e| VultiError::Malformed { reason: e.to_string() })
+    serde_json::from_slice(bytes).map_err(|e| VultiError::Malformed {
+        reason: e.to_string(),
+    })
 }
 
 fn x963(point: &PublicKey) -> Vec<u8> {
@@ -106,7 +113,10 @@ fn parse_all<T: DeserializeOwned>(blobs: &[Vec<u8>]) -> Result<Vec<T>> {
 }
 
 fn parse_shares(shares: HashMap<u8, Vec<u8>>) -> Result<BTreeMap<u8, Scalar>> {
-    shares.into_iter().map(|(dealer, blob)| Ok((dealer, from_blob(&blob)?))).collect()
+    shares
+        .into_iter()
+        .map(|(dealer, blob)| Ok((dealer, from_blob(&blob)?)))
+        .collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -150,24 +160,28 @@ pub struct Passkey {
 
 impl std::fmt::Debug for Passkey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Passkey").field("rp_id", &self.rp_id).field("user_name", &self.user_name).finish_non_exhaustive()
+        f.debug_struct("Passkey")
+            .field("rp_id", &self.rp_id)
+            .field("user_name", &self.user_name)
+            .finish_non_exhaustive()
     }
 }
 
 impl From<Passkey> for vulti_core::passkey::Passkey {
     fn from(p: Passkey) -> Self {
         Self {
-            rp_id: p.rp_id.clone(),
-            credential_id: p.credential_id.clone(),
-            user_handle: p.user_handle.clone(),
-            user_name: p.user_name.clone(),
-            user_display_name: p.user_display_name.clone(),
-            private_key: p.private_key.clone(),
+            rp_id: p.rp_id,
+            credential_id: p.credential_id,
+            user_handle: p.user_handle,
+            user_name: p.user_name,
+            user_display_name: p.user_display_name,
+            private_key: p.private_key,
             created_at: p.created_at,
         }
     }
 }
 
+// The core type zeroizes on drop, so its fields are copied, not moved.
 impl From<vulti_core::passkey::Passkey> for Passkey {
     fn from(p: vulti_core::passkey::Passkey) -> Self {
         Self {
@@ -227,13 +241,24 @@ pub fn passkey_create(
     user_display_name: String,
     now: u64,
 ) -> Result<Passkey> {
-    Ok(vulti_core::passkey::Passkey::create(&rp_id, &user_handle, &user_name, &user_display_name, now, &mut OsRng)?.into())
+    Ok(vulti_core::passkey::Passkey::create(
+        &rp_id,
+        &user_handle,
+        &user_name,
+        &user_display_name,
+        now,
+        &mut OsRng,
+    )?
+    .into())
 }
 
 /// The registration answer for a new passkey. `client_data_hash` is the
 /// 32-byte hash the platform passes with the request.
 #[uniffi::export]
-pub fn passkey_register(passkey: Passkey, client_data_hash: Vec<u8>) -> Result<PasskeyRegistration> {
+pub fn passkey_register(
+    passkey: Passkey,
+    client_data_hash: Vec<u8>,
+) -> Result<PasskeyRegistration> {
     let r = vulti_core::passkey::Passkey::from(passkey).register(&client_data_hash)?;
     Ok(PasskeyRegistration {
         credential_id: r.credential_id,
@@ -263,7 +288,12 @@ pub fn passkey_identities(entries: Vec<Entry>) -> Vec<PasskeyIdentity> {
     let core: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
     vulti_core::passkey::identities(&core)
         .into_iter()
-        .map(|i| PasskeyIdentity { rp_id: i.rp_id, credential_id: i.credential_id, user_handle: i.user_handle, user_name: i.user_name })
+        .map(|i| PasskeyIdentity {
+            rp_id: i.rp_id,
+            credential_id: i.credential_id,
+            user_handle: i.user_handle,
+            user_name: i.user_name,
+        })
         .collect()
 }
 
@@ -393,7 +423,11 @@ pub fn totp_code(totp: Totp, unix_seconds: u64) -> Result<TotpCode> {
     let core: vulti_core::totp::Totp = totp.into();
     let (code, seconds_remaining) = core.code_at(unix_seconds)?;
     let period = if core.period == 0 { 30 } else { core.period };
-    Ok(TotpCode { code, period, seconds_remaining })
+    Ok(TotpCode {
+        code,
+        period,
+        seconds_remaining,
+    })
 }
 
 // ------------------------------------------------------------ passwords
@@ -409,7 +443,11 @@ pub struct PasswordStyle {
 
 impl From<PasswordStyle> for vulti_core::genpass::PasswordStyle {
     fn from(s: PasswordStyle) -> Self {
-        Self { words: s.words, digits: s.digits, special: s.special }
+        Self {
+            words: s.words,
+            digits: s.digits,
+            special: s.special,
+        }
     }
 }
 
@@ -418,13 +456,20 @@ impl From<PasswordStyle> for vulti_core::genpass::PasswordStyle {
 #[uniffi::export]
 pub fn default_password_style() -> PasswordStyle {
     let d = vulti_core::genpass::PasswordStyle::default();
-    PasswordStyle { words: d.words, digits: d.digits, special: d.special }
+    PasswordStyle {
+        words: d.words,
+        digits: d.digits,
+        special: d.special,
+    }
 }
 
 /// A new random password. `words` must be 2 to 5.
 #[uniffi::export]
 pub fn generate_password(style: PasswordStyle) -> Result<String> {
-    Ok(vulti_core::genpass::generate_password(style.into(), &mut OsRng)?)
+    Ok(vulti_core::genpass::generate_password(
+        style.into(),
+        &mut OsRng,
+    )?)
 }
 
 /// About how many bits of strength a password of `style` has.
@@ -485,7 +530,7 @@ fn cred_in(c: Credential) -> vault::Credential {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
 pub struct Entry {
     /// Random unique id, stable across edits. Used to merge on sync.
     pub id: String,
@@ -551,13 +596,19 @@ pub struct PastPassword {
 
 impl From<PastPassword> for vault::PastPassword {
     fn from(p: PastPassword) -> Self {
-        Self { password: p.password, replaced_at: p.replaced_at }
+        Self {
+            password: p.password,
+            replaced_at: p.replaced_at,
+        }
     }
 }
 
 impl From<vault::PastPassword> for PastPassword {
     fn from(p: vault::PastPassword) -> Self {
-        Self { password: p.password, replaced_at: p.replaced_at }
+        Self {
+            password: p.password,
+            replaced_at: p.replaced_at,
+        }
     }
 }
 
@@ -591,14 +642,22 @@ impl From<Item> for vulti_core::item::Item {
         Self {
             kind: i.kind,
             title: i.title,
-            fields: i.fields.into_iter().filter(|(_, v)| !v.is_empty()).collect(),
+            fields: i
+                .fields
+                .into_iter()
+                .filter(|(_, v)| !v.is_empty())
+                .collect(),
         }
     }
 }
 
 impl From<vulti_core::item::Item> for Item {
     fn from(i: vulti_core::item::Item) -> Self {
-        Self { kind: i.kind, title: i.title, fields: i.fields.into_iter().collect() }
+        Self {
+            kind: i.kind,
+            title: i.title,
+            fields: i.fields.into_iter().collect(),
+        }
     }
 }
 
@@ -678,7 +737,7 @@ pub fn wifi_qr(item: Item) -> Option<String> {
 }
 
 /// What a file entry says about its file.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
 pub struct FileRef {
     /// What the user calls it. Shown in the list.
     pub label: String,
@@ -697,13 +756,27 @@ pub struct FileRef {
 
 impl From<FileRef> for vulti_core::blob::FileRef {
     fn from(f: FileRef) -> Self {
-        Self { label: f.label, name: f.name, mime: f.mime, size: f.size, blob: f.blob, key: f.key }
+        Self {
+            label: f.label,
+            name: f.name,
+            mime: f.mime,
+            size: f.size,
+            blob: f.blob,
+            key: f.key,
+        }
     }
 }
 
 impl From<vulti_core::blob::FileRef> for FileRef {
     fn from(f: vulti_core::blob::FileRef) -> Self {
-        Self { label: f.label, name: f.name, mime: f.mime, size: f.size, blob: f.blob, key: f.key }
+        Self {
+            label: f.label,
+            name: f.name,
+            mime: f.mime,
+            size: f.size,
+            blob: f.blob,
+            key: f.key,
+        }
     }
 }
 
@@ -867,7 +940,10 @@ impl KeyShare {
     /// Whether the sharing has an emergency key (id 4). Says nothing about
     /// whether the user still has it.
     pub fn has_emergency_key(&self) -> bool {
-        self.0.public.verification_shares.contains_key(&vulti_core::emergency::EMERGENCY_ID)
+        self.0
+            .public
+            .verification_shares
+            .contains_key(&vulti_core::emergency::EMERGENCY_ID)
     }
 
     /// Public description of the sharing. Not secret; sync it freely.
@@ -885,9 +961,13 @@ impl KeyShare {
     /// authenticating the requesting device and getting user approval: this
     /// is the step that lets the other device decrypt.
     pub fn partial_unlock(&self, challenge: Vec<u8>) -> Result<Vec<u8>> {
-        let challenge = PublicKey::from_sec1_bytes(&challenge)
-            .map_err(|_| VultiError::Malformed { reason: "bad unlock challenge".into() })?;
-        to_blob(&vulti_core::unlock::partial_unlock(&self.0, &challenge, &mut OsRng)?)
+        let challenge =
+            PublicKey::from_sec1_bytes(&challenge).map_err(|_| VultiError::Malformed {
+                reason: "bad unlock challenge".into(),
+            })?;
+        to_blob(&vulti_core::unlock::partial_unlock(
+            &self.0, &challenge, &mut OsRng,
+        )?)
     }
 }
 
@@ -921,7 +1001,13 @@ impl SetupSession {
             return Err(vulti_core::Error::BadDeviceId.into());
         }
         let (secret, dealing) = sharing::dkg_deal(device_id, THRESHOLD, &context, &mut OsRng)?;
-        Ok(Arc::new(Self { me: device_id, members: members.to_vec(), context, secret, dealing }))
+        Ok(Arc::new(Self {
+            me: device_id,
+            members: members.to_vec(),
+            context,
+            secret,
+            dealing,
+        }))
     }
 }
 
@@ -954,7 +1040,11 @@ impl SetupSession {
         to_blob(&self.secret.share_for(recipient)?)
     }
 
-    pub fn finalize(&self, dealings: Vec<Vec<u8>>, shares_for_me: HashMap<u8, Vec<u8>>) -> Result<Arc<KeyShare>> {
+    pub fn finalize(
+        &self,
+        dealings: Vec<Vec<u8>>,
+        shares_for_me: HashMap<u8, Vec<u8>>,
+    ) -> Result<Arc<KeyShare>> {
         let share = sharing::dkg_finalize(
             self.me,
             THRESHOLD,
@@ -983,7 +1073,8 @@ pub struct ReshareSession {
 impl ReshareSession {
     #[uniffi::constructor]
     pub fn new(current: &KeyShare, participants: Vec<u8>) -> Result<Arc<Self>> {
-        let (secret, dealing) = sharing::reshare_deal(&current.0, &participants, THRESHOLD, &mut OsRng)?;
+        let (secret, dealing) =
+            sharing::reshare_deal(&current.0, &participants, THRESHOLD, &mut OsRng)?;
         Ok(Arc::new(Self { secret, dealing }))
     }
 
@@ -1069,13 +1160,17 @@ pub fn emergency_finalize(
 
 fn passphrase_ok(passphrase: &str, vault_name: &str) -> Result<()> {
     if passphrase.trim().chars().count() < vulti_core::emergency::MIN_PASSPHRASE {
-        return Err(VultiError::Other { reason: "passphrase too short".into() });
+        return Err(VultiError::Other {
+            reason: "passphrase too short".into(),
+        });
     }
     // The QR can be attacked offline; it must never be a way to test names.
     let same = vulti_core::vaults::normalize_vault_name(passphrase).ok()
         == vulti_core::vaults::normalize_vault_name(vault_name).ok();
     if same {
-        return Err(VultiError::Other { reason: "passphrase is the vault name".into() });
+        return Err(VultiError::Other {
+            reason: "passphrase is the vault name".into(),
+        });
     }
     Ok(())
 }
@@ -1084,9 +1179,17 @@ fn passphrase_ok(passphrase: &str, vault_name: &str) -> Result<()> {
 /// passphrase shorter than `min_passphrase_length()` or equal to the
 /// vault's name.
 #[uniffi::export]
-pub fn seal_emergency_key(share: &KeyShare, passphrase: String, vault_name: String) -> Result<String> {
+pub fn seal_emergency_key(
+    share: &KeyShare,
+    passphrase: String,
+    vault_name: String,
+) -> Result<String> {
     passphrase_ok(&passphrase, &vault_name)?;
-    Ok(vulti_core::emergency::seal_emergency_key(&share.0, &passphrase, &mut OsRng)?)
+    Ok(vulti_core::emergency::seal_emergency_key(
+        &share.0,
+        &passphrase,
+        &mut OsRng,
+    )?)
 }
 
 /// What Export emergency key shows in the decoy vault: the same kind of
@@ -1095,7 +1198,11 @@ pub fn seal_emergency_key(share: &KeyShare, passphrase: String, vault_name: Stri
 #[uniffi::export]
 pub fn decoy_emergency_key(epoch: u32, passphrase: String, vault_name: String) -> Result<String> {
     passphrase_ok(&passphrase, &vault_name)?;
-    Ok(vulti_core::emergency::decoy_emergency_key(epoch, &passphrase, &mut OsRng)?)
+    Ok(vulti_core::emergency::decoy_emergency_key(
+        epoch,
+        &passphrase,
+        &mut OsRng,
+    )?)
 }
 
 /// The side, in pixels, of the emergency key's picture as the apps save it.
@@ -1115,14 +1222,18 @@ impl EmergencyPicture {
     /// The picture form of the emergency share (id 4).
     #[uniffi::constructor]
     pub fn from_share(share: &KeyShare) -> Result<Arc<Self>> {
-        Ok(Arc::new(Self(vulti_core::emergency::PictureKey::from_share(&share.0)?)))
+        Ok(Arc::new(Self(
+            vulti_core::emergency::PictureKey::from_share(&share.0)?,
+        )))
     }
 
     /// What Export emergency key draws in the decoy vault: a share of
     /// nothing of the same size. `epoch` as for `decoy_emergency_key`.
     #[uniffi::constructor]
     pub fn decoy(epoch: u32) -> Arc<Self> {
-        Arc::new(Self(vulti_core::emergency::PictureKey::decoy(epoch, &mut OsRng)))
+        Arc::new(Self(vulti_core::emergency::PictureKey::decoy(
+            epoch, &mut OsRng,
+        )))
     }
 
     /// A new `size` x `size` RGBA picture (256 to 4096), opaque.
@@ -1149,7 +1260,9 @@ impl EmergencyKey {
     pub fn open(text: String, passphrase: String) -> Result<Arc<Self>> {
         match vulti_core::emergency::open_emergency_key(&text, &passphrase) {
             Ok(k) => Ok(Arc::new(Self(k))),
-            Err(vulti_core::Error::Decrypt) => Err(VultiError::Other { reason: "wrong passphrase".into() }),
+            Err(vulti_core::Error::Decrypt) => Err(VultiError::Other {
+                reason: "wrong passphrase".into(),
+            }),
             Err(e) => Err(e.into()),
         }
     }
@@ -1161,11 +1274,15 @@ impl EmergencyKey {
     pub fn from_picture(rgba: Vec<u8>, width: u32, height: u32) -> Result<Arc<Self>> {
         let (w, h) = (width as usize, height as usize);
         if rgba.len() != w * h * 4 {
-            return Err(VultiError::Malformed { reason: "RGBA size".into() });
+            return Err(VultiError::Malformed {
+                reason: "RGBA size".into(),
+            });
         }
         vulti_core::emergency::open_picture(&rgba, w, h)
             .map(|k| Arc::new(Self(k)))
-            .ok_or_else(|| VultiError::Other { reason: "no key in this picture".into() })
+            .ok_or_else(|| VultiError::Other {
+                reason: "no key in this picture".into(),
+            })
     }
 
     pub fn epoch(&self) -> u32 {
@@ -1192,7 +1309,10 @@ impl Vault {
     /// setup, then sync `to_bytes()` to the others.
     #[uniffi::constructor]
     pub fn create(share: &KeyShare) -> Result<Arc<Self>> {
-        Ok(Arc::new(Self(vault::VaultPublic::create(&share.0.public.group_public, &mut OsRng)?)))
+        Ok(Arc::new(Self(vault::VaultPublic::create(
+            &share.0.public.group_public,
+            &mut OsRng,
+        )?)))
     }
 
     #[uniffi::constructor]
@@ -1220,7 +1340,11 @@ impl Vault {
 
     /// Complete a full unlock from two devices' partials (this device's own
     /// and the companion's).
-    pub fn unlock(&self, public_shares: Vec<u8>, partials: Vec<Vec<u8>>) -> Result<Arc<UnlockedVault>> {
+    pub fn unlock(
+        &self,
+        public_shares: Vec<u8>,
+        partials: Vec<Vec<u8>>,
+    ) -> Result<Arc<UnlockedVault>> {
         let unlocked = self.0.unlock(
             &from_blob::<PublicShares>(&public_shares)?,
             &parse_all::<PartialUnlock>(&partials)?,
@@ -1242,8 +1366,12 @@ pub struct NewVault {
 /// setup can open the vault straight away. Later unlocks need two devices.
 #[uniffi::export]
 pub fn create_vault_unlocked(share: &KeyShare) -> Result<NewVault> {
-    let (vault, unlocked) = vault::VaultPublic::create_unlocked(&share.0.public.group_public, &mut OsRng)?;
-    Ok(NewVault { vault: Arc::new(Vault(vault)), unlocked: Arc::new(UnlockedVault::new(unlocked)) })
+    let (vault, unlocked) =
+        vault::VaultPublic::create_unlocked(&share.0.public.group_public, &mut OsRng)?;
+    Ok(NewVault {
+        vault: Arc::new(Vault(vault)),
+        unlocked: Arc::new(UnlockedVault::new(unlocked)),
+    })
 }
 
 /// An unlocked session. Holds the entry key in memory; release the object to
@@ -1263,8 +1391,18 @@ impl UnlockedVault {
 
     /// `vault`'s activity records as of its last reconcile here, or by
     /// reconciling now when there is none.
-    fn activity_records(&self, vault: &Vault, log: &mut vulti_core::sync::VaultLog, now: u64) -> Result<Vec<vault::Entry>> {
-        if let Some(r) = self.1.lock().expect("not poisoned").get(&vault.to_bytes().unwrap_or_default()) {
+    fn activity_records(
+        &self,
+        vault: &Vault,
+        log: &mut vulti_core::sync::VaultLog,
+        now: u64,
+    ) -> Result<Vec<vault::Entry>> {
+        if let Some(r) = self
+            .1
+            .lock()
+            .expect("not poisoned")
+            .get(&vault.to_bytes().unwrap_or_default())
+        {
             return Ok(r.clone());
         }
         let entries = self.0.reconcile(&vault.0, log, now, &mut OsRng)?.entries;
@@ -1273,15 +1411,24 @@ impl UnlockedVault {
 
     /// Keeps the activity records among a vault's reconciled entries.
     fn remember(&self, vault: &Vault, entries: &[vault::Entry]) -> Vec<vault::Entry> {
-        let r: Vec<vault::Entry> = entries.iter().filter(|e| activity::record_device(&e.id).is_some()).cloned().collect();
-        self.1.lock().expect("not poisoned").insert(vault.to_bytes().unwrap_or_default(), r.clone());
+        let r: Vec<vault::Entry> = entries
+            .iter()
+            .filter(|e| activity::record_device(&e.id).is_some())
+            .cloned()
+            .collect();
+        self.1
+            .lock()
+            .expect("not poisoned")
+            .insert(vault.to_bytes().unwrap_or_default(), r.clone());
         r
     }
 
     /// A record just written by this session replaces the one it had.
     fn wrote(&self, vault: &Vault, entry: vault::Entry) {
         let mut memo = self.1.lock().expect("not poisoned");
-        let r = memo.entry(vault.to_bytes().unwrap_or_default()).or_default();
+        let r = memo
+            .entry(vault.to_bytes().unwrap_or_default())
+            .or_default();
         r.retain(|e| e.id != entry.id);
         r.push(entry);
     }
@@ -1292,7 +1439,10 @@ impl UnlockedVault {
     /// Create this vault's decoy vault. Do it once per vault, then save
     /// `decoy_entry` with its bytes so every device gets the same one.
     pub fn create_decoy(&self, share: &KeyShare) -> Result<Arc<Vault>> {
-        Ok(Arc::new(Vault(self.0.create_decoy(&share.0.public.group_public, &mut OsRng)?)))
+        Ok(Arc::new(Vault(
+            self.0
+                .create_decoy(&share.0.public.group_public, &mut OsRng)?,
+        )))
     }
 
     /// An unlocked session of this vault's decoy vault, with no second
@@ -1310,7 +1460,13 @@ impl UnlockedVault {
     /// (`device_entry` of each `VaultContents.devices`), so the decoy shows
     /// the same devices and sync times. Returns true if the log changed;
     /// persist it then.
-    pub fn mirror(&self, vault: &Vault, log: &VaultLog, wanted: Vec<Entry>, now: u64) -> Result<bool> {
+    pub fn mirror(
+        &self,
+        vault: &Vault,
+        log: &VaultLog,
+        wanted: Vec<Entry>,
+        now: u64,
+    ) -> Result<bool> {
         let mut log = log.lock();
         let mut changed = false;
         // A second pass repairs a re-added entry that tied with its own
@@ -1319,7 +1475,10 @@ impl UnlockedVault {
             let now = now + pass;
             // The decoy vault's own decoy record (what makes it look like any
             // vault) is not a copy of anything and is left alone.
-            let mut have = self.0.reconcile(&vault.0, &mut log, now, &mut OsRng)?.entries;
+            let mut have = self
+                .0
+                .reconcile(&vault.0, &mut log, now, &mut OsRng)?
+                .entries;
             // Activity records are kept by `keep_decoy_activity`, not here.
             have.retain(|e| {
                 e.id != DECOY_ENTRY_ID
@@ -1340,7 +1499,10 @@ impl UnlockedVault {
                     writes.push(e);
                 }
             }
-            for w in wanted.iter().filter(|w| !w.deleted && w.file.is_none() && device_of(&w.id).is_none()) {
+            for w in wanted
+                .iter()
+                .filter(|w| !w.deleted && w.file.is_none() && device_of(&w.id).is_none())
+            {
                 let old = have.iter().find(|e| e.id == w.id);
                 let item: Option<vulti_core::item::Item> = w.item.clone().map(Into::into);
                 let same = old.is_some_and(|e| {
@@ -1352,6 +1514,9 @@ impl UnlockedVault {
                         && e.login_url == w.login_url
                 });
                 if !same {
+                    // Never a password history: not the real vault's, and
+                    // not one of the decoy's own either, which would be the
+                    // real vault's earlier passwords.
                     writes.push(vault::Entry {
                         login_url: w.login_url.clone(),
                         id: w.id.clone(),
@@ -1359,44 +1524,31 @@ impl UnlockedVault {
                         username: w.username.clone(),
                         password: w.password.clone(),
                         notes: w.notes.clone(),
-                        quick: false,
                         created_at: w.created_at,
                         updated_at: now.max(old.map_or(0, |e| e.updated_at + 1)),
-                        deleted: false,
-                        file: None,
                         totp: w.totp.clone().map(Into::into),
                         passkey: w.passkey.clone().map(Into::into),
-                        edit_of: None,
-                        // Never a password history: not the real vault's,
-                        // and not one of the decoy's own either, which
-                        // would be the real vault's earlier passwords.
-                        password_history: Vec::new(),
                         item,
+                        ..vault::Entry::default()
                     });
                 }
             }
             for e in have
                 .iter()
                 .filter(|e| device_of(&e.id).is_none())
-                .filter(|e| !wanted.iter().any(|w| w.id == e.id && !w.deleted && w.file.is_none()))
+                .filter(|e| {
+                    !wanted
+                        .iter()
+                        .any(|w| w.id == e.id && !w.deleted && w.file.is_none())
+                })
             {
                 writes.push(vault::Entry {
-                    login_url: None,
                     id: e.id.clone(),
-                    host: String::new(),
-                    username: String::new(),
-                    password: String::new(),
-                    notes: String::new(),
-                    quick: false,
                     created_at: e.created_at,
                     updated_at: now.max(e.updated_at + 1),
                     deleted: true,
                     file: e.file.clone(),
-                    totp: None,
-                    passkey: None,
-                    edit_of: None,
-                    password_history: Vec::new(),
-                    item: None,
+                    ..vault::Entry::default()
                 });
             }
             if writes.is_empty() {
@@ -1418,11 +1570,20 @@ impl UnlockedVault {
     /// this device's id; an event with device 0 gets it). Writes only when
     /// something is new; returns true then. Reconcile and persist the log
     /// afterwards, as after any save.
-    pub fn add_activity(&self, vault: &Vault, log: &VaultLog, device: u8, events: Vec<ActivityEvent>, now: u64) -> Result<bool> {
+    pub fn add_activity(
+        &self,
+        vault: &Vault,
+        log: &VaultLog,
+        device: u8,
+        events: Vec<ActivityEvent>,
+        now: u64,
+    ) -> Result<bool> {
         let events = events.into_iter().map(activity::Event::from).collect();
         let mut log = log.lock();
         let records = self.activity_records(vault, &mut log, now)?;
-        let written = activity::add_to(&self.0, &vault.0, &mut log, &records, device, events, now, &mut OsRng)?;
+        let written = activity::add_to(
+            &self.0, &vault.0, &mut log, &records, device, events, now, &mut OsRng,
+        )?;
         let changed = written.is_some();
         if let Some(e) = written {
             self.wrote(vault, e);
@@ -1434,15 +1595,27 @@ impl UnlockedVault {
     /// (the real vault reads its own, the decoy vault those it may show).
     /// Pass them to `add_activity` at every unlock; the box is not changed.
     pub fn open_activity_box(&self, activity_box: &ActivityBox, device: u8) -> Vec<ActivityEvent> {
-        activity_box.lock().open(&self.0, device).into_iter().map(ActivityEvent::from).collect()
+        activity_box
+            .lock()
+            .open(&self.0, device)
+            .into_iter()
+            .map(ActivityEvent::from)
+            .collect()
     }
 
     /// Real vault only, when it keeps its decoy up to date: tells the box
     /// the decoy vault's key and which logins it shows (`wanted`, as for
     /// `mirror`). Returns true if the box changed; save it then.
-    pub fn set_activity_decoy(&self, activity_box: &ActivityBox, decoy: &Vault, wanted: Vec<Entry>) -> Result<bool> {
+    pub fn set_activity_decoy(
+        &self,
+        activity_box: &ActivityBox,
+        decoy: &Vault,
+        wanted: Vec<Entry>,
+    ) -> Result<bool> {
         let wanted: Vec<vault::Entry> = wanted.into_iter().map(Into::into).collect();
-        Ok(activity_box.lock().set_decoy(&self.0, &decoy.0, &activity::logins_of(&wanted))?)
+        Ok(activity_box
+            .lock()
+            .set_decoy(&self.0, &decoy.0, &activity::logins_of(&wanted))?)
     }
 
     /// Real vault only, after `mirror`: the decoy vault's activity (its own
@@ -1451,6 +1624,7 @@ impl UnlockedVault {
     /// happened inside the decoy into this device's record, marked
     /// `in_decoy`. Save each log the result says changed (the real one
     /// through a reconcile).
+    #[allow(clippy::too_many_arguments)]
     pub fn keep_decoy_activity(
         &self,
         vault: &Vault,
@@ -1465,12 +1639,24 @@ impl UnlockedVault {
         let mut log = log.lock();
         let records = self.activity_records(vault, &mut log, now)?;
         let (got, written) = activity::keep_decoy_with(
-            &self.0, &vault.0, &mut log, &records, &decoy.0, &mut decoy_log.lock(), device, &wanted, now, &mut OsRng,
+            &self.0,
+            &vault.0,
+            &mut log,
+            &records,
+            &decoy.0,
+            &mut decoy_log.lock(),
+            device,
+            &wanted,
+            now,
+            &mut OsRng,
         )?;
         if let Some(e) = written {
             self.wrote(vault, e);
         }
-        Ok(DecoyActivity { decoy_changed: got.decoy_changed, real_changed: got.real_changed })
+        Ok(DecoyActivity {
+            decoy_changed: got.decoy_changed,
+            real_changed: got.real_changed,
+        })
     }
 
     pub fn open_entry(&self, sealed: Vec<u8>) -> Result<Entry> {
@@ -1482,16 +1668,27 @@ impl UnlockedVault {
     /// a login that is shared. A save that would change a login that is not
     /// shared, or one that does not open, is dropped. `entries`: the vault's
     /// entries now (`VaultContents.entries`).
-    pub fn member_save_allowed(&self, sealed: Vec<u8>, entries: Vec<Entry>, shared: SharedState) -> bool {
-        let Ok(save) = self.0.open_entry(&sealed) else { return false };
+    pub fn member_save_allowed(
+        &self,
+        sealed: Vec<u8>,
+        entries: Vec<Entry>,
+        shared: SharedState,
+    ) -> bool {
+        let Ok(save) = self.0.open_entry(&sealed) else {
+            return false;
+        };
         if shared.all {
             return true;
         }
-        let Some(target) = vulti_core::sync::proposal_key(&save) else { return true };
+        let Some(target) = vulti_core::sync::proposal_key(&save) else {
+            return true;
+        };
         let existing = entries.iter().find(|e| {
             !e.deleted
                 && e.file.is_none()
-                && vulti_core::quick::normalize_host(&e.host).ok().is_some_and(|h| h == target.0)
+                && vulti_core::quick::normalize_host(&e.host)
+                    .ok()
+                    .is_some_and(|h| h == target.0)
                 && e.username == target.1
         });
         existing.is_none_or(|e| shared.ids.contains(&e.id))
@@ -1511,27 +1708,48 @@ impl UnlockedVault {
     /// entries here. Those that would change an existing entry come back in
     /// `pending` and change nothing until `resolve` is called.
     pub fn reconcile(&self, vault: &Vault, log: &VaultLog, now: u64) -> Result<VaultContents> {
-        let mut got = self.0.reconcile(&vault.0, &mut log.lock(), now, &mut OsRng)?;
+        let mut got = self
+            .0
+            .reconcile(&vault.0, &mut log.lock(), now, &mut OsRng)?;
         self.remember(vault, &got.entries);
         // The decoy record is the vault's own bookkeeping, never a login.
-        let decoy = got.entries.iter().position(|e| e.id == DECOY_ENTRY_ID).map(|i| got.entries.remove(i));
+        let decoy = got
+            .entries
+            .iter()
+            .position(|e| e.id == DECOY_ENTRY_ID)
+            .map(|i| got.entries.remove(i));
         // Device records too: which device last synced when, never logins.
         let mut devices: Vec<DeviceSeen> = got
             .entries
             .iter()
-            .filter_map(|e| device_of(&e.id).map(|id| DeviceSeen { id, name: e.username.clone(), synced_at: e.updated_at }))
+            .filter_map(|e| {
+                device_of(&e.id).map(|id| DeviceSeen {
+                    id,
+                    name: e.username.clone(),
+                    synced_at: e.updated_at,
+                })
+            })
             .collect();
         devices.sort_by_key(|d| d.id);
         got.entries.retain(|e| device_of(&e.id).is_none());
         // Activity records: what happened, never logins.
-        let activity = activity::events_of(&got.entries).into_iter().map(ActivityEvent::from).collect();
-        got.entries.retain(|e| activity::record_device(&e.id).is_none());
+        let activity = activity::events_of(&got.entries)
+            .into_iter()
+            .map(ActivityEvent::from)
+            .collect();
+        got.entries
+            .retain(|e| activity::record_device(&e.id).is_none());
         let decoy = decoy.and_then(|e| {
             let note: DecoyNote = serde_json::from_str(&e.notes).ok()?;
-            let live: std::collections::BTreeSet<&str> = got.entries.iter().map(|e| e.id.as_str()).collect();
+            let live: std::collections::BTreeSet<&str> =
+                got.entries.iter().map(|e| e.id.as_str()).collect();
             Some(DecoyState {
                 vault: note.vault,
-                ids: note.ids.into_iter().filter(|id| live.contains(id.as_str())).collect(),
+                ids: note
+                    .ids
+                    .into_iter()
+                    .filter(|id| live.contains(id.as_str()))
+                    .collect(),
                 created_at: e.created_at,
                 updated_at: e.updated_at,
             })
@@ -1600,7 +1818,14 @@ impl UnlockedVault {
             SaveResolution::AddAsNew => Resolution::AddAsNew,
             SaveResolution::Reject => Resolution::Reject,
         };
-        Ok(self.0.resolve(&vault.0, &mut log.lock(), &record, resolution, now, &mut OsRng)?)
+        Ok(self.0.resolve(
+            &vault.0,
+            &mut log.lock(),
+            &record,
+            resolution,
+            now,
+            &mut OsRng,
+        )?)
     }
 }
 
@@ -1662,22 +1887,11 @@ pub struct DeviceSeen {
 #[uniffi::export]
 pub fn device_entry(seen: DeviceSeen) -> Entry {
     Entry {
-        login_url: None,
         id: format!("{DEVICE_ENTRY_PREFIX}{}", seen.id),
-        host: String::new(),
         username: seen.name.chars().take(64).collect(),
-        password: String::new(),
-        notes: String::new(),
-        quick: false,
         created_at: seen.synced_at,
         updated_at: seen.synced_at,
-        deleted: false,
-        file: None,
-        totp: None,
-        passkey: None,
-        edit_of: None,
-        password_history: Vec::new(),
-        item: None,
+        ..Entry::default()
     }
 }
 
@@ -1691,17 +1905,10 @@ struct DecoyNote {
 mod hex_bytes {
     use serde::{Deserialize, Deserializer, Serializer};
     pub fn serialize<S: Serializer>(bytes: &[u8], s: S) -> std::result::Result<S::Ok, S::Error> {
-        s.serialize_str(&bytes.iter().map(|b| format!("{b:02x}")).collect::<String>())
+        s.serialize_str(&super::hex_of(bytes))
     }
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Vec<u8>, D::Error> {
-        let text = String::deserialize(d)?;
-        if text.len() % 2 != 0 || !text.is_ascii() {
-            return Err(serde::de::Error::custom("bad hex"));
-        }
-        (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).map_err(serde::de::Error::custom))
-            .collect()
+        super::parse_hex(&String::deserialize(d)?).map_err(serde::de::Error::custom)
     }
 }
 
@@ -1725,25 +1932,19 @@ pub struct DecoyState {
 /// or takes one out.
 #[uniffi::export]
 pub fn decoy_entry(state: DecoyState) -> Result<Entry> {
-    let notes = serde_json::to_string(&DecoyNote { vault: state.vault, ids: state.ids })
-        .map_err(|e| VultiError::Malformed { reason: e.to_string() })?;
+    let notes = serde_json::to_string(&DecoyNote {
+        vault: state.vault,
+        ids: state.ids,
+    })
+    .map_err(|e| VultiError::Malformed {
+        reason: e.to_string(),
+    })?;
     Ok(Entry {
-        login_url: None,
         id: DECOY_ENTRY_ID.to_owned(),
-        host: String::new(),
-        username: String::new(),
-        password: String::new(),
         notes,
-        quick: false,
         created_at: state.created_at,
         updated_at: state.updated_at,
-        deleted: false,
-        file: None,
-        totp: None,
-        passkey: None,
-        edit_of: None,
-        password_history: Vec::new(),
-        item: None,
+        ..Entry::default()
     })
 }
 
@@ -1772,20 +1973,44 @@ pub struct ActivityEvent {
 
 impl From<activity::Event> for ActivityEvent {
     fn from(e: activity::Event) -> Self {
-        Self { id: e.id, at: e.at, device: e.device, kind: e.kind, site: e.site, name: e.name, count: e.count, in_decoy: e.in_decoy }
+        Self {
+            id: e.id,
+            at: e.at,
+            device: e.device,
+            kind: e.kind,
+            site: e.site,
+            name: e.name,
+            count: e.count,
+            in_decoy: e.in_decoy,
+        }
     }
 }
 
 impl From<ActivityEvent> for activity::Event {
     fn from(e: ActivityEvent) -> Self {
-        Self { id: e.id, at: e.at, device: e.device, kind: e.kind, site: e.site, name: e.name, count: e.count, in_decoy: e.in_decoy }
+        Self {
+            id: e.id,
+            at: e.at,
+            device: e.device,
+            kind: e.kind,
+            site: e.site,
+            name: e.name,
+            count: e.count,
+            in_decoy: e.in_decoy,
+        }
     }
 }
 
 /// A new event (random id) for something that happened while unlocked;
 /// record it with `UnlockedVault.add_activity`.
 #[uniffi::export]
-pub fn activity_event(kind: String, site: String, name: String, count: u32, at: u64) -> ActivityEvent {
+pub fn activity_event(
+    kind: String,
+    site: String,
+    name: String,
+    count: u32,
+    at: u64,
+) -> ActivityEvent {
     activity::Event::new(&kind, &site, &name, count, at, &mut OsRng).into()
 }
 
@@ -1821,7 +2046,9 @@ pub struct ActivityBox(Mutex<activity::ActivityBox>);
 
 impl ActivityBox {
     fn lock(&self) -> std::sync::MutexGuard<'_, activity::ActivityBox> {
-        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
@@ -1835,7 +2062,9 @@ impl ActivityBox {
 
     #[uniffi::constructor]
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Arc<Self>> {
-        Ok(Arc::new(Self(Mutex::new(activity::ActivityBox::from_bytes(&bytes)?))))
+        Ok(Arc::new(Self(Mutex::new(
+            activity::ActivityBox::from_bytes(&bytes)?,
+        ))))
     }
 
     /// Always `activity_box_size()` bytes.
@@ -1848,11 +2077,29 @@ impl ActivityBox {
     /// `ActivityEvent` (usually empty), `found` what a Get or AutoFill
     /// returned (as `FoundLogin`s; `site` of each is its site). The oldest
     /// cell is pushed out.
-    pub fn record(&self, vault: &Vault, kind: String, site: String, name: String, found: Vec<FoundLogin>, now: u64) -> Result<()> {
+    pub fn record(
+        &self,
+        vault: &Vault,
+        kind: String,
+        site: String,
+        name: String,
+        found: Vec<FoundLogin>,
+        now: u64,
+    ) -> Result<()> {
         let event = activity::Event::new(&kind, &site, &name, 0, now, &mut OsRng);
         let logins: Vec<activity::Login> = found
             .into_iter()
-            .map(|f| (if f.site.is_empty() { site.clone() } else { f.site }, f.username, f.password))
+            .map(|f| {
+                (
+                    if f.site.is_empty() {
+                        site.clone()
+                    } else {
+                        f.site
+                    },
+                    f.username,
+                    f.password,
+                )
+            })
             .collect();
         Ok(self.lock().record(&vault.0, &event, &logins, &mut OsRng)?)
     }
@@ -2094,24 +2341,15 @@ pub fn shared_entry(state: SharedState) -> Result<Entry> {
         ids: state.ids,
         members: state.members.into_iter().map(MemberNote::from).collect(),
     })
-    .map_err(|e| VultiError::Malformed { reason: e.to_string() })?;
+    .map_err(|e| VultiError::Malformed {
+        reason: e.to_string(),
+    })?;
     Ok(Entry {
-        login_url: None,
         id: SHARED_ENTRY_ID.to_owned(),
-        host: String::new(),
-        username: String::new(),
-        password: String::new(),
         notes,
-        quick: false,
         created_at: state.created_at,
         updated_at: state.updated_at,
-        deleted: false,
-        file: None,
-        totp: None,
-        passkey: None,
-        edit_of: None,
-        password_history: Vec::new(),
-        item: None,
+        ..Entry::default()
     })
 }
 
@@ -2124,10 +2362,19 @@ pub fn shared_logins(state: SharedState, entries: Vec<Entry>) -> Vec<Entry> {
     let ids: std::collections::BTreeSet<&str> = state.ids.iter().map(String::as_str).collect();
     let mut out: Vec<Entry> = entries
         .into_iter()
-        .filter(|e| !e.deleted && e.file.is_none() && e.item.is_none() && (!e.password.is_empty() || e.totp.is_some()))
+        .filter(|e| {
+            !e.deleted
+                && e.file.is_none()
+                && e.item.is_none()
+                && (!e.password.is_empty() || e.totp.is_some())
+        })
         .filter(|e| state.all || ids.contains(e.id.as_str()))
         // Members get the current password only, and no login page.
-        .map(|e| Entry { password_history: Vec::new(), login_url: None, ..e })
+        .map(|e| Entry {
+            password_history: Vec::new(),
+            login_url: None,
+            ..e
+        })
         .collect();
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
@@ -2145,7 +2392,9 @@ pub fn shared_digest(state: SharedState, entries: Vec<Entry>) -> String {
         parts.push(e.host.into_bytes());
         parts.push(e.username.into_bytes());
         parts.push(e.password.into_bytes());
-        let totp = e.totp.map(|t| serde_json::to_vec(&vulti_core::totp::Totp::from(t)).unwrap_or_default());
+        let totp = e
+            .totp
+            .map(|t| serde_json::to_vec(&vulti_core::totp::Totp::from(t)).unwrap_or_default());
         parts.push(totp.unwrap_or_default());
     }
     vulti_core::share::digest(&parts)
@@ -2252,24 +2501,37 @@ fn hex_of(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn unhex(text: &str) -> Result<Vec<u8>> {
-    let bad = || VultiError::Malformed { reason: "bad hex".into() };
-    if text.len() % 2 != 0 || !text.is_ascii() {
-        return Err(bad());
+fn parse_hex(text: &str) -> std::result::Result<Vec<u8>, String> {
+    if !text.len().is_multiple_of(2) || !text.is_ascii() {
+        return Err("bad hex".into());
     }
-    (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).map_err(|_| bad())).collect()
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).map_err(|e| e.to_string()))
+        .collect()
+}
+
+fn unhex(text: &str) -> Result<Vec<u8>> {
+    parse_hex(text).map_err(|_| VultiError::Malformed {
+        reason: "bad hex".into(),
+    })
 }
 
 /// Seal a package to a member's device key (`SharedMember.key`). Fails if
 /// the package is too large to send in one piece.
 #[uniffi::export]
 pub fn seal_share_package(member_key: Vec<u8>, package: SharePackage) -> Result<Vec<u8>> {
-    let recipient = PublicKey::from_sec1_bytes(&member_key)
-        .map_err(|_| VultiError::Malformed { reason: "bad member key".into() })?;
+    let recipient = PublicKey::from_sec1_bytes(&member_key).map_err(|_| VultiError::Malformed {
+        reason: "bad member key".into(),
+    })?;
     let note = PackageNote {
         v: 1,
         vault: package.vault,
-        roster: package.roster.iter().map(|(id, key)| (*id, hex_of(key))).collect(),
+        roster: package
+            .roster
+            .iter()
+            .map(|(id, key)| (*id, hex_of(key)))
+            .collect(),
         from: package.from,
         member: package.member,
         seq: package.seq,
@@ -2288,28 +2550,43 @@ pub fn seal_share_package(member_key: Vec<u8>, package: SharePackage) -> Result<
     };
     let plain = to_blob(&note)?;
     if plain.len() > MAX_SHARE_PACKAGE {
-        return Err(VultiError::Other { reason: "too many shared logins".into() });
+        return Err(VultiError::Other {
+            reason: "too many shared logins".into(),
+        });
     }
-    Ok(vulti_core::share::seal_to_device(&recipient, &plain, &mut OsRng)?)
+    Ok(vulti_core::share::seal_to_device(
+        &recipient, &plain, &mut OsRng,
+    )?)
 }
 
 /// Open a package sealed to this device's key. One device-key operation,
 /// so call it under a user check. `own_key` is that key's public half, as
 /// the member gave it when it joined.
 #[uniffi::export]
-pub fn open_share_package(key: Arc<dyn DeviceKeyProvider>, own_key: Vec<u8>, sealed: Vec<u8>) -> Result<SharePackage> {
-    let own = PublicKey::from_sec1_bytes(&own_key)
-        .map_err(|_| VultiError::Malformed { reason: "bad member key".into() })?;
+pub fn open_share_package(
+    key: Arc<dyn DeviceKeyProvider>,
+    own_key: Vec<u8>,
+    sealed: Vec<u8>,
+) -> Result<SharePackage> {
+    let own = PublicKey::from_sec1_bytes(&own_key).map_err(|_| VultiError::Malformed {
+        reason: "bad member key".into(),
+    })?;
     let plain = vulti_core::share::open_with_device(&Adapter(key.as_ref()), &own, &sealed)?;
     let note: PackageNote = from_blob(&plain)?;
     if note.v != 1 {
-        return Err(VultiError::Malformed { reason: "unknown share package".into() });
+        return Err(VultiError::Malformed {
+            reason: "unknown share package".into(),
+        });
     }
     // The vault must parse: the member seals its saves with it.
     let _: vault::VaultPublic = from_blob(&note.vault)?;
     Ok(SharePackage {
         vault: note.vault,
-        roster: note.roster.iter().map(|(id, key)| Ok((*id, unhex(key)?))).collect::<Result<_>>()?,
+        roster: note
+            .roster
+            .iter()
+            .map(|(id, key)| Ok((*id, unhex(key)?)))
+            .collect::<Result<_>>()?,
         from: note.from,
         member: note.member,
         seq: note.seq,
@@ -2318,22 +2595,15 @@ pub fn open_share_package(key: Arc<dyn DeviceKeyProvider>, own_key: Vec<u8>, sea
             .logins
             .into_iter()
             .map(|l| Entry {
-                login_url: None,
                 id: l.id,
                 host: l.host,
                 username: l.username,
                 password: l.password,
-                notes: String::new(),
                 quick: true,
                 created_at: note.seq,
                 updated_at: note.seq,
-                deleted: false,
-                file: None,
                 totp: l.totp.map(Into::into),
-                passkey: None,
-                edit_of: None,
-                password_history: Vec::new(),
-                item: None,
+                ..Entry::default()
             })
             .collect(),
     })
@@ -2411,8 +2681,9 @@ struct DeviceFileNote {
 /// package is too large to send in one frame.
 #[uniffi::export]
 pub fn seal_device_package(device_key: Vec<u8>, package: DevicePackage) -> Result<Vec<u8>> {
-    let recipient = PublicKey::from_sec1_bytes(&device_key)
-        .map_err(|_| VultiError::Malformed { reason: "bad device key".into() })?;
+    let recipient = PublicKey::from_sec1_bytes(&device_key).map_err(|_| VultiError::Malformed {
+        reason: "bad device key".into(),
+    })?;
     let entries: Vec<vault::Entry> = package.entries.into_iter().map(Into::into).collect();
     let note = DevicePackageNote {
         v: 1,
@@ -2428,32 +2699,48 @@ pub fn seal_device_package(device_key: Vec<u8>, package: DevicePackage) -> Resul
                 notes: e.notes.clone(),
                 totp: e.totp.clone(),
                 passkey: e.passkey.clone(),
-                file: e.file.as_ref().map(|f| DeviceFileNote { label: f.label.clone(), name: f.name.clone() }),
+                file: e.file.as_ref().map(|f| DeviceFileNote {
+                    label: f.label.clone(),
+                    name: f.name.clone(),
+                }),
             })
             .collect(),
     };
     let plain = to_blob(&note)?;
     if plain.len() > MAX_DEVICE_PACKAGE {
-        return Err(VultiError::Other { reason: "too many logins for one device package".into() });
+        return Err(VultiError::Other {
+            reason: "too many logins for one device package".into(),
+        });
     }
-    Ok(vulti_core::device::seal_to_own_device(&recipient, &plain, &mut OsRng)?)
+    Ok(vulti_core::device::seal_to_own_device(
+        &recipient, &plain, &mut OsRng,
+    )?)
 }
 
 /// Open a device package sealed to this device's key. One device-key
 /// operation, so call it under a user check (the Get it is opened for).
 /// `own_key` is that key's public half. A share package does not open here.
 #[uniffi::export]
-pub fn open_device_package(key: Arc<dyn DeviceKeyProvider>, own_key: Vec<u8>, sealed: Vec<u8>) -> Result<DevicePackage> {
-    let own = PublicKey::from_sec1_bytes(&own_key)
-        .map_err(|_| VultiError::Malformed { reason: "bad device key".into() })?;
+pub fn open_device_package(
+    key: Arc<dyn DeviceKeyProvider>,
+    own_key: Vec<u8>,
+    sealed: Vec<u8>,
+) -> Result<DevicePackage> {
+    let own = PublicKey::from_sec1_bytes(&own_key).map_err(|_| VultiError::Malformed {
+        reason: "bad device key".into(),
+    })?;
     // Refuse what could never have been sealed, before using the key.
     if sealed.len() > MAX_DEVICE_PACKAGE + DEVICE_SEAL_OVERHEAD {
-        return Err(VultiError::Malformed { reason: "device package too large".into() });
+        return Err(VultiError::Malformed {
+            reason: "device package too large".into(),
+        });
     }
     let plain = vulti_core::device::open_on_own_device(&Adapter(key.as_ref()), &own, &sealed)?;
     let note: DevicePackageNote = from_blob(&plain)?;
     if note.v != 1 {
-        return Err(VultiError::Malformed { reason: "unknown device package".into() });
+        return Err(VultiError::Malformed {
+            reason: "unknown device package".into(),
+        });
     }
     Ok(DevicePackage {
         mark: note.mark,
@@ -2462,29 +2749,19 @@ pub fn open_device_package(key: Arc<dyn DeviceKeyProvider>, own_key: Vec<u8>, se
             .entries
             .into_iter()
             .map(|n| Entry {
-                id: String::new(),
                 host: n.host,
                 username: n.username,
                 password: n.password,
                 notes: n.notes,
                 quick: n.quick,
-                created_at: 0,
-                updated_at: 0,
-                deleted: false,
                 file: n.file.map(|f| FileRef {
                     label: f.label,
                     name: f.name,
-                    mime: String::new(),
-                    size: 0,
-                    blob: String::new(),
-                    key: String::new(),
+                    ..FileRef::default()
                 }),
                 totp: n.totp.map(Into::into),
                 passkey: n.passkey.map(Into::into),
-                edit_of: None,
-                password_history: Vec::new(),
-                item: None,
-                login_url: None,
+                ..Entry::default()
             })
             .collect(),
     })
@@ -2551,7 +2828,9 @@ pub struct VaultLog(Mutex<vulti_core::sync::VaultLog>);
 
 impl VaultLog {
     fn lock(&self) -> std::sync::MutexGuard<'_, vulti_core::sync::VaultLog> {
-        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
@@ -2628,17 +2907,13 @@ struct Adapter<'a>(&'a dyn DeviceKeyProvider);
 
 impl DeviceKey for Adapter<'_> {
     fn ecdh(&self, peer: &PublicKey) -> vulti_core::Result<[u8; 32]> {
-        let out = self.0.ecdh(x963(peer)).map_err(|e| vulti_core::Error::DeviceKey(e.to_string()))?;
+        let out = self
+            .0
+            .ecdh(x963(peer))
+            .map_err(|e| vulti_core::Error::DeviceKey(e.to_string()))?;
         out.try_into()
             .map_err(|_| vulti_core::Error::DeviceKey("shared secret must be 32 bytes".into()))
     }
-}
-
-fn creds_in(creds: Vec<Credential>) -> Vec<vault::Credential> {
-    creds
-        .into_iter()
-        .map(cred_in)
-        .collect()
 }
 
 /// This device's quick store. Never synced: it only works with this
@@ -2648,7 +2923,9 @@ pub struct QuickStore(Mutex<vulti_core::quick::QuickStore>);
 
 impl QuickStore {
     fn lock(&self) -> std::sync::MutexGuard<'_, vulti_core::quick::QuickStore> {
-        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
@@ -2671,7 +2948,11 @@ impl QuickStore {
     /// authenticated `LAContext`), and go back to one approval per lookup
     /// afterwards.
     #[uniffi::constructor]
-    pub fn rebuild(key: Arc<dyn DeviceKeyProvider>, entries: Vec<Entry>, decoys: u32) -> Result<Arc<Self>> {
+    pub fn rebuild(
+        key: Arc<dyn DeviceKeyProvider>,
+        entries: Vec<Entry>,
+        decoys: u32,
+    ) -> Result<Arc<Self>> {
         let entries: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
         let store = vulti_core::quick::QuickStore::rebuild(
             &Adapter(key.as_ref()),
@@ -2698,15 +2979,17 @@ impl QuickStore {
         // Clone so the store isn't locked while the user is looking at a
         // biometric prompt.
         let snapshot = self.lock().clone();
-        let found = snapshot.get(&Adapter(key.as_ref()), &host)?.unwrap_or_default();
+        let found = snapshot
+            .get(&Adapter(key.as_ref()), &host)?
+            .unwrap_or_default();
         Ok(found
             .into_iter()
             .filter(|c| !c.password.is_empty() || c.totp.is_some())
             .map(|c| Credential {
-                username: c.username.clone(),
-                password: c.password.clone(),
-                totp: c.totp.clone().map(Into::into),
-                notes: c.notes.clone(),
+                username: c.username,
+                password: c.password,
+                totp: c.totp.map(Into::into),
+                notes: c.notes,
                 passkey: None,
             })
             .collect())
@@ -2715,9 +2998,18 @@ impl QuickStore {
     /// The passkeys for a sign-in to exactly `rp_id`; with a non-empty
     /// `allow` (the site's allow list), only those credential ids. One
     /// approval. Then answer with `passkey_assert`.
-    pub fn passkeys(&self, key: Arc<dyn DeviceKeyProvider>, rp_id: String, allow: Vec<Vec<u8>>) -> Result<Vec<Passkey>> {
+    pub fn passkeys(
+        &self,
+        key: Arc<dyn DeviceKeyProvider>,
+        rp_id: String,
+        allow: Vec<Vec<u8>>,
+    ) -> Result<Vec<Passkey>> {
         let snapshot = self.lock().clone();
-        Ok(snapshot.passkeys(&Adapter(key.as_ref()), &rp_id, &allow)?.into_iter().map(Into::into).collect())
+        Ok(snapshot
+            .passkeys(&Adapter(key.as_ref()), &rp_id, &allow)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
     }
 
     /// For what a person types on the locked home screen: a host
@@ -2733,21 +3025,45 @@ impl QuickStore {
     /// The locked home screen's Get: `find`, plus files whose label is the
     /// typed name (`Tax return`), as names only. One approval. Not for
     /// autofill.
-    pub fn find_with_files(&self, key: Arc<dyn DeviceKeyProvider>, query: String) -> Result<Vec<FoundLogin>> {
+    pub fn find_with_files(
+        &self,
+        key: Arc<dyn DeviceKeyProvider>,
+        query: String,
+    ) -> Result<Vec<FoundLogin>> {
         let snapshot = self.lock().clone();
         let found = snapshot.find_with_files(&Adapter(key.as_ref()), &query)?;
         Ok(found.into_iter().map(found_out).collect())
     }
 
     /// Replace all logins for this host; an empty list removes it. One approval.
-    pub fn put(&self, key: Arc<dyn DeviceKeyProvider>, host: String, credentials: Vec<Credential>) -> Result<()> {
-        Ok(self.lock().put(&Adapter(key.as_ref()), &host, &creds_in(credentials), &mut OsRng)?)
+    pub fn put(
+        &self,
+        key: Arc<dyn DeviceKeyProvider>,
+        host: String,
+        credentials: Vec<Credential>,
+    ) -> Result<()> {
+        Ok(self.lock().put(
+            &Adapter(key.as_ref()),
+            &host,
+            &credentials.into_iter().map(cred_in).collect::<Vec<_>>(),
+            &mut OsRng,
+        )?)
     }
 
     /// Add a login, or update the password if the username exists. Two key
     /// operations (host slot and name slot) under one approval.
-    pub fn upsert(&self, key: Arc<dyn DeviceKeyProvider>, host: String, credential: Credential) -> Result<()> {
-        Ok(self.lock().upsert(&Adapter(key.as_ref()), &host, cred_in(credential), &mut OsRng)?)
+    pub fn upsert(
+        &self,
+        key: Arc<dyn DeviceKeyProvider>,
+        host: String,
+        credential: Credential,
+    ) -> Result<()> {
+        Ok(self.lock().upsert(
+            &Adapter(key.as_ref()),
+            &host,
+            cred_in(credential),
+            &mut OsRng,
+        )?)
     }
 
     /// A locked Edit: the login saved as `was_username` becomes
@@ -2760,7 +3076,13 @@ impl QuickStore {
         was_username: String,
         credential: Credential,
     ) -> Result<()> {
-        Ok(self.lock().upsert_edit(&Adapter(key.as_ref()), &host, &was_username, cred_in(credential), &mut OsRng)?)
+        Ok(self.lock().upsert_edit(
+            &Adapter(key.as_ref()),
+            &host,
+            &was_username,
+            cred_in(credential),
+            &mut OsRng,
+        )?)
     }
 
     /// Add random slots to hide how many sites are stored.
@@ -2787,11 +3109,16 @@ struct IdentityAdapter<'a>(&'a dyn IdentityKeyProvider);
 
 impl IdentityKey for IdentityAdapter<'_> {
     fn public_key(&self) -> vulti_core::Result<PublicKey> {
-        let bytes = self.0.public_key().map_err(|e| vulti_core::Error::DeviceKey(e.to_string()))?;
+        let bytes = self
+            .0
+            .public_key()
+            .map_err(|e| vulti_core::Error::DeviceKey(e.to_string()))?;
         PublicKey::from_sec1_bytes(&bytes).map_err(|_| vulti_core::Error::BadPoint)
     }
     fn sign(&self, message: &[u8]) -> vulti_core::Result<Vec<u8>> {
-        self.0.sign(message.to_vec()).map_err(|e| vulti_core::Error::DeviceKey(e.to_string()))
+        self.0
+            .sign(message.to_vec())
+            .map_err(|e| vulti_core::Error::DeviceKey(e.to_string()))
     }
 }
 
@@ -2799,8 +3126,9 @@ fn parse_keys(keys: Option<Vec<Vec<u8>>>) -> Result<Option<Vec<PublicKey>>> {
     keys.map(|list| {
         list.iter()
             .map(|k| {
-                PublicKey::from_sec1_bytes(k)
-                    .map_err(|_| VultiError::Malformed { reason: "bad identity key".into() })
+                PublicKey::from_sec1_bytes(k).map_err(|_| VultiError::Malformed {
+                    reason: "bad identity key".into(),
+                })
             })
             .collect()
     })
@@ -2808,7 +3136,9 @@ fn parse_keys(keys: Option<Vec<Vec<u8>>>) -> Result<Option<Vec<PublicKey>>> {
 }
 
 fn consumed() -> VultiError {
-    VultiError::Other { reason: "this handshake step was already used".into() }
+    VultiError::Other {
+        reason: "this handshake step was already used".into(),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -2889,9 +3219,20 @@ pub struct InitiatorResult {
 #[uniffi::export]
 impl SessionInitiator {
     #[uniffi::constructor]
-    pub fn new(purpose: SessionPurpose, identity: Arc<dyn IdentityKeyProvider>) -> Result<Arc<Self>> {
-        let inner = pairing::Initiator::new(purpose.into(), &IdentityAdapter(identity.as_ref()), &mut OsRng)?;
-        Ok(Arc::new(Self { identity, qr: inner.offer().to_qr(), inner: Mutex::new(Some(inner)) }))
+    pub fn new(
+        purpose: SessionPurpose,
+        identity: Arc<dyn IdentityKeyProvider>,
+    ) -> Result<Arc<Self>> {
+        let inner = pairing::Initiator::new(
+            purpose.into(),
+            &IdentityAdapter(identity.as_ref()),
+            &mut OsRng,
+        )?;
+        Ok(Arc::new(Self {
+            identity,
+            qr: inner.offer().to_qr(),
+            inner: Mutex::new(Some(inner)),
+        }))
     }
 
     /// Text to render as a QR code. Show it once and discard it.
@@ -2903,12 +3244,27 @@ impl SessionInitiator {
     /// identity keys of this vault's other devices; pass `nil`/`null` ONLY
     /// during first pairing, and then confirm `confirmation_code()` with the
     /// user before pinning the peer.
-    pub fn finish(&self, response: Vec<u8>, allowed_peers: Option<Vec<Vec<u8>>>) -> Result<InitiatorResult> {
+    pub fn finish(
+        &self,
+        response: Vec<u8>,
+        allowed_peers: Option<Vec<Vec<u8>>>,
+    ) -> Result<InitiatorResult> {
         let allowed = parse_keys(allowed_peers)?;
-        let inner = self.inner.lock().unwrap_or_else(|p| p.into_inner()).take().ok_or_else(consumed)?;
-        let (finish_message, session) =
-            inner.finish(&IdentityAdapter(self.identity.as_ref()), &response, allowed.as_deref())?;
-        Ok(InitiatorResult { finish_message, session: SecureSession::wrap(session) })
+        let inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+            .ok_or_else(consumed)?;
+        let (finish_message, session) = inner.finish(
+            &IdentityAdapter(self.identity.as_ref()),
+            &response,
+            allowed.as_deref(),
+        )?;
+        Ok(InitiatorResult {
+            finish_message,
+            session: SecureSession::wrap(session),
+        })
     }
 }
 
@@ -2937,7 +3293,10 @@ impl SessionResponder {
             allowed.as_deref(),
             &mut OsRng,
         )?;
-        Ok(Arc::new(Self { response, inner: Mutex::new(Some(inner)) }))
+        Ok(Arc::new(Self {
+            response,
+            inner: Mutex::new(Some(inner)),
+        }))
     }
 
     /// Send this to the device showing the QR.
@@ -2947,7 +3306,12 @@ impl SessionResponder {
 
     /// Verify the initiator's finish message and open the session.
     pub fn complete(&self, finish_message: Vec<u8>) -> Result<Arc<SecureSession>> {
-        let inner = self.inner.lock().unwrap_or_else(|p| p.into_inner()).take().ok_or_else(consumed)?;
+        let inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+            .ok_or_else(consumed)?;
         Ok(SecureSession::wrap(inner.complete(&finish_message)?))
     }
 }
@@ -2991,11 +3355,19 @@ impl SecureSession {
     }
 
     pub fn seal(&self, plaintext: Vec<u8>) -> Result<Vec<u8>> {
-        Ok(self.inner.lock().unwrap_or_else(|p| p.into_inner()).seal(&plaintext)?)
+        Ok(self
+            .inner
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .seal(&plaintext)?)
     }
 
     pub fn open(&self, ciphertext: Vec<u8>) -> Result<Vec<u8>> {
-        Ok(self.inner.lock().unwrap_or_else(|p| p.into_inner()).open(&ciphertext)?)
+        Ok(self
+            .inner
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .open(&ciphertext)?)
     }
 }
 
@@ -3003,11 +3375,21 @@ impl SecureSession {
 /// all three devices at the end of setup and after a reshare; the user
 /// checks that they match.
 #[uniffi::export]
-pub fn roster_fingerprint(devices: HashMap<u8, Vec<u8>>, vault_public_key: Vec<u8>) -> Result<String> {
-    let bad = |what: &str| VultiError::Malformed { reason: what.into() };
+pub fn roster_fingerprint(
+    devices: HashMap<u8, Vec<u8>>,
+    vault_public_key: Vec<u8>,
+) -> Result<String> {
+    let bad = |what: &str| VultiError::Malformed {
+        reason: what.into(),
+    };
     let devices = devices
         .into_iter()
-        .map(|(id, key)| Ok((id, PublicKey::from_sec1_bytes(&key).map_err(|_| bad("bad identity key"))?)))
+        .map(|(id, key)| {
+            Ok((
+                id,
+                PublicKey::from_sec1_bytes(&key).map_err(|_| bad("bad identity key"))?,
+            ))
+        })
         .collect::<Result<BTreeMap<_, _>>>()?;
     let vault = PublicKey::from_sec1_bytes(&vault_public_key).map_err(|_| bad("bad vault key"))?;
     Ok(pairing::Roster { devices }.fingerprint(&vault))
@@ -3032,14 +3414,19 @@ impl VaultSlot {
     /// `name` is what the user typed; it is normalised here.
     #[uniffi::constructor]
     pub fn derive(key: Arc<dyn DeviceKeyProvider>, name: String) -> Result<Arc<Self>> {
-        Ok(Arc::new(Self(vulti_core::vaults::VaultSlot::derive(&Adapter(key.as_ref()), &name)?)))
+        Ok(Arc::new(Self(vulti_core::vaults::VaultSlot::derive(
+            &Adapter(key.as_ref()),
+            &name,
+        )?)))
     }
 
     /// The slot of this device's decoy vault: what opens when the typed
     /// name has no vault here. Not reachable by any name. One key operation.
     #[uniffi::constructor]
     pub fn decoy(key: Arc<dyn DeviceKeyProvider>) -> Result<Arc<Self>> {
-        Ok(Arc::new(Self(vulti_core::vaults::VaultSlot::derive_decoy(&Adapter(key.as_ref()))?)))
+        Ok(Arc::new(Self(vulti_core::vaults::VaultSlot::derive_decoy(
+            &Adapter(key.as_ref()),
+        )?)))
     }
 
     /// The storage key for the blob: 64 lowercase hex characters (usable as
@@ -3121,13 +3508,19 @@ pub struct BackupBlob {
 
 impl From<BackupBlob> for vulti_core::backup::BackupBlob {
     fn from(b: BackupBlob) -> Self {
-        Self { id: b.id, size: b.size }
+        Self {
+            id: b.id,
+            size: b.size,
+        }
     }
 }
 
 impl From<vulti_core::backup::BackupBlob> for BackupBlob {
     fn from(b: vulti_core::backup::BackupBlob) -> Self {
-        Self { id: b.id, size: b.size }
+        Self {
+            id: b.id,
+            size: b.size,
+        }
     }
 }
 
@@ -3184,9 +3577,12 @@ impl UnlockedVault {
         with_files: bool,
         now: u64,
     ) -> Result<Vec<u8>> {
-        let blobs: Vec<vulti_core::backup::BackupBlob> = blobs.into_iter().map(Into::into).collect();
+        let blobs: Vec<vulti_core::backup::BackupBlob> =
+            blobs.into_iter().map(Into::into).collect();
         let log = log.lock().clone();
-        Ok(self.0.backup_header(&vault.0, &log, &blobs, with_files, now, &mut OsRng)?)
+        Ok(self
+            .0
+            .backup_header(&vault.0, &log, &blobs, with_files, now, &mut OsRng)?)
     }
 
     /// Open the start of a backup file: its preamble and header, exactly

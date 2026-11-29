@@ -104,20 +104,6 @@ class SoftIdentityKey(private val public: ByteArray, private val private: Privat
         Signature.getInstance("SHA256withECDSA").run { initSign(private); update(message); sign() }
 }
 
-/** A device key that cannot exist here: every use throws [reason]. */
-class MissingDeviceKey(override val unavailableReason: String) : DeviceKey {
-    override val publicKey: ByteArray get() = throw VultiException.DeviceKey(unavailableReason)
-    override val protection: KeyProtection get() = throw VultiException.DeviceKey(unavailableReason)
-    override fun authorize(windowMs: Long) = throw VultiException.DeviceKey(unavailableReason)
-    override fun revoke() {}
-    override fun ecdh(peerPublicKey: ByteArray): ByteArray = throw VultiException.DeviceKey(unavailableReason)
-}
-
-class MissingIdentityKey(private val reason: String) : IdentityKeyProvider {
-    override fun publicKey(): ByteArray = throw VultiException.DeviceKey(reason)
-    override fun sign(message: ByteArray): ByteArray = throw VultiException.DeviceKey(reason)
-}
-
 /**
  * Secrets as one file each in [dir]. The file name is a hash of the secret's
  * name, so the folder does not list what is kept. [seal]/[open] wrap the

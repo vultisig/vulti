@@ -26,7 +26,9 @@ fn cipher(shared: &PublicKey, ephemeral: &PublicKey, recipient: &PublicKey) -> C
     ikm[33..66].copy_from_slice(&enc(ephemeral));
     ikm[66..].copy_from_slice(&enc(recipient));
     let mut key = [0u8; 32];
-    Hkdf::<Sha256>::new(None, &ikm).expand(INFO, &mut key).expect("32 bytes is a valid length");
+    Hkdf::<Sha256>::new(None, &ikm)
+        .expand(INFO, &mut key)
+        .expect("32 bytes is a valid length");
     let c = ChaCha20Poly1305::new((&key).into());
     ikm.zeroize();
     key.zeroize();
@@ -46,7 +48,13 @@ pub fn seal(
     r.zeroize();
     // The key is single-use (fresh ephemeral per seal), so a fixed nonce is safe.
     let ct = cipher(&shared, &ephemeral, recipient)
-        .encrypt(&Nonce::default(), Payload { msg: plaintext, aad })
+        .encrypt(
+            &Nonce::default(),
+            Payload {
+                msg: plaintext,
+                aad,
+            },
+        )
         .map_err(|_| Error::Malformed)?;
     let mut out = enc(&ephemeral).to_vec();
     out.extend_from_slice(&ct);
@@ -68,19 +76,31 @@ pub fn open_with_shared(
 ) -> Result<Vec<u8>> {
     let ephemeral = ephemeral_of(sealed)?;
     cipher(shared, &ephemeral, recipient)
-        .decrypt(&Nonce::default(), Payload { msg: &sealed[EPH_LEN..], aad })
+        .decrypt(
+            &Nonce::default(),
+            Payload {
+                msg: &sealed[EPH_LEN..],
+                aad,
+            },
+        )
         .map_err(|_| Error::Decrypt)
 }
 
 /// Open with only the x-coordinate of the Diffie-Hellman point, which is
 /// all a hardware key-agreement key gives back. The point is one of the two
 /// with that x; the wrong one fails authentication.
-pub fn open_with_x(x: &[u8; 32], recipient: &PublicKey, sealed: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
+pub fn open_with_x(
+    x: &[u8; 32],
+    recipient: &PublicKey,
+    sealed: &[u8],
+    aad: &[u8],
+) -> Result<Vec<u8>> {
     for sign in [2u8, 3u8] {
         let mut point = [0u8; EPH_LEN];
         point[0] = sign;
         point[1..].copy_from_slice(x);
-        let opened = dec(&point).and_then(|shared| open_with_shared(&shared, recipient, sealed, aad));
+        let opened =
+            dec(&point).and_then(|shared| open_with_shared(&shared, recipient, sealed, aad));
         point.zeroize();
         if opened.is_ok() {
             return opened;

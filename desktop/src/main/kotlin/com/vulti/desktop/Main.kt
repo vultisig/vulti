@@ -89,7 +89,7 @@ fun main(args: Array<String>) {
             icon = icon,
             state = windowState,
             onPreviewKeyEvent = { model.touch(); false },
-            onKeyEvent = { shortcut(it, model.state.value, model, bus) },
+            onKeyEvent = { shortcut(it, model.state.value, model) },
         ) {
             val env = remember { DesktopEnv({ window }, model.cameraFrames) }
             LaunchedEffect(Unit) {

@@ -79,8 +79,8 @@ enum class HelpTopic(val title: String) {
     val panels: List<HelpPanel>
         get() = when (this) {
             HowItWorks -> listOf(
-                HelpPanel("Your vault lives on 3 devices. Each holds one key piece.", Sketch::threeDevices),
-                HelpPanel("Any 2 together unlock it. One alone can't, so a lost device is safe.", Sketch::twoOfThree),
+                HelpPanel("Your vault lives on 3 devices, or on 2 and an emergency key. Each holds one key piece.", Sketch::threeDevices),
+                HelpPanel("Any 2 pieces together unlock it. One alone can't, so a lost device is safe.", Sketch::twoOfThree),
                 HelpPanel("To unlock, scan your other device's code, then your fingerprint.", Sketch::quickUnlock),
             )
             Vault -> listOf(
@@ -102,7 +102,7 @@ enum class HelpTopic(val title: String) {
             )
             NewDevice -> listOf(
                 HelpPanel("Lost or replacing a device?", Sketch::lostDevice),
-                HelpPanel("Your two other devices bring in the new one.", Sketch::bringIn),
+                HelpPanel("Your other two devices, or one and your emergency key, bring in the new one.", Sketch::bringIn),
                 HelpPanel("The old one's key piece stops working, even if it is found.", Sketch::oldRevoked),
             )
             Decoy -> listOf(
@@ -190,10 +190,9 @@ fun HelpSheet(topic: HelpTopic, extra: (@Composable () -> Unit)? = null, onDismi
 @Composable
 private fun HelpPicture(draw: (Sketch) -> Unit) {
     val c = MaterialTheme.colorScheme
-    val ink = Ink(c.primary, c.primaryContainer, c.outlineVariant, c.onSurface, c.onSurfaceVariant, c.surface, c.error, reviewAmber, decoyRed, linkedGreen)
+    val ink = Ink(c.primary, c.primaryContainer, c.outlineVariant, c.onSurface, c.onSurfaceVariant, c.surface, c.error, decoyRed, linkedGreen)
     val measurer = rememberTextMeasurer()
-    val icons = SketchIcons(rememberVectorPainter(Icons.Lock), rememberVectorPainter(Icons.Delete),
-        rememberVectorPainter(Icons.Search), rememberVectorPainter(Icons.Key))
+    val icons = SketchIcons(rememberVectorPainter(Icons.Lock), rememberVectorPainter(Icons.Search), rememberVectorPainter(Icons.Key))
     Canvas(
         Modifier.fillMaxWidth().aspectRatio(Sketch.W / Sketch.H)
             .background(c.surfaceContainer, RoundedCornerShape(18.dp))
@@ -205,9 +204,9 @@ private fun HelpPicture(draw: (Sketch) -> Unit) {
 }
 
 class Ink(val gold: Color, val soft: Color, val dim: Color, val ink: Color, val muted: Color, val paper: Color,
-          val error: Color, val review: Color, val decoy: Color, val shared: Color)
+          val error: Color, val decoy: Color, val shared: Color)
 
-class SketchIcons(val lock: VectorPainter, val trash: VectorPainter, val search: VectorPainter, val key: VectorPainter)
+class SketchIcons(val lock: VectorPainter, val search: VectorPainter, val key: VectorPainter)
 
 /**
  * The parts every picture reuses: Mac, phone, key piece, Vulti's shield,

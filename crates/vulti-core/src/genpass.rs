@@ -39,7 +39,11 @@ pub struct PasswordStyle {
 
 impl Default for PasswordStyle {
     fn default() -> Self {
-        Self { words: DEFAULT_WORDS, digits: true, special: true }
+        Self {
+            words: DEFAULT_WORDS,
+            digits: true,
+            special: true,
+        }
     }
 }
 
@@ -120,7 +124,10 @@ pub fn crack_times(style: PasswordStyle) -> CrackTimes {
         space *= SPECIALS.len() as f64;
     }
     let half = space / 2.0;
-    CrackTimes { careless_secs: half / CARELESS_GUESSES_PER_SEC, proper_secs: half / PROPER_GUESSES_PER_SEC }
+    CrackTimes {
+        careless_secs: half / CARELESS_GUESSES_PER_SEC,
+        proper_secs: half / PROPER_GUESSES_PER_SEC,
+    }
 }
 
 /// A rough length of time, to two figures: "10 hours", "3 months",
@@ -133,7 +140,11 @@ pub fn human_duration(secs: f64) -> String {
     const MONTH: f64 = YEAR / 12.0;
     fn unit(n: f64, one: &str) -> String {
         let n = n.round().max(1.0) as u64;
-        if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
+        if n == 1 {
+            format!("1 {one}")
+        } else {
+            format!("{n} {one}s")
+        }
     }
     if secs < 1.0 {
         return "under a second".into();
@@ -163,7 +174,11 @@ pub fn human_duration(secs: f64) -> String {
     for (size, name) in [(1e9, "billion"), (1e6, "million")] {
         if y >= size {
             let v = y / size;
-            let v = if v < 10.0 { format!("{:.1}", v).trim_end_matches(".0").to_owned() } else { format!("{}", v.round()) };
+            let v = if v < 10.0 {
+                format!("{:.1}", v).trim_end_matches(".0").to_owned()
+            } else {
+                format!("{}", v.round())
+            };
             return format!("{v} {name} years");
         }
     }
@@ -174,7 +189,7 @@ pub fn human_duration(secs: f64) -> String {
     let digits = y.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -186,7 +201,11 @@ pub fn human_duration(secs: f64) -> String {
 /// from a leaked list that the site stored properly.
 pub fn strength_line(style: PasswordStyle) -> String {
     let d = human_duration(crack_times(style).proper_secs);
-    let d = if d.starts_with("under") || d.starts_with("more than") { d } else { format!("about {d}") };
+    let d = if d.starts_with("under") || d.starts_with("more than") {
+        d
+    } else {
+        format!("about {d}")
+    };
     format!("Takes {d} to guess.")
 }
 
@@ -205,35 +224,89 @@ mod tests {
         assert_eq!(list.len(), 2048, "the whole BIP-39 list");
         assert_eq!(list.first(), Some(&"abandon"));
         assert_eq!(list.last(), Some(&"zoo"));
-        assert!(list.iter().all(|w| (3..=8).contains(&w.len()) && w.bytes().all(|b| b.is_ascii_lowercase())));
+        assert!(list
+            .iter()
+            .all(|w| (3..=8).contains(&w.len()) && w.bytes().all(|b| b.is_ascii_lowercase())));
     }
 
     #[test]
     fn default_shape() {
+        let mut seen = std::collections::HashSet::new();
         for _ in 0..200 {
             let p = generate_password(PasswordStyle::default(), &mut OsRng).unwrap();
+            seen.insert(p.clone());
             let b = p.as_bytes();
             assert!(SPECIALS.contains(b.last().unwrap()), "{p}");
-            assert!(b[b.len() - 4..b.len() - 1].iter().all(u8::is_ascii_digit), "{p}");
+            assert!(
+                b[b.len() - 4..b.len() - 1].iter().all(u8::is_ascii_digit),
+                "{p}"
+            );
             let letters = &p[..p.len() - 4];
             assert!(letters.bytes().all(|c| c.is_ascii_alphabetic()), "{p}");
-            assert_eq!(letters.bytes().filter(u8::is_ascii_uppercase).count(), 3, "{p}");
+            assert_eq!(
+                letters.bytes().filter(u8::is_ascii_uppercase).count(),
+                3,
+                "{p}"
+            );
             assert!(letters.as_bytes()[0].is_ascii_uppercase());
             assert!(p.len() >= 3 * 3 + 4);
         }
+        assert!(seen.len() > 190, "passwords differ");
     }
 
     #[test]
     fn options() {
-        let p = generate_password(PasswordStyle { words: 2, digits: false, special: false }, &mut OsRng).unwrap();
+        let p = generate_password(
+            PasswordStyle {
+                words: 2,
+                digits: false,
+                special: false,
+            },
+            &mut OsRng,
+        )
+        .unwrap();
         assert!(p.bytes().all(|c| c.is_ascii_alphabetic()), "{p}");
         assert_eq!(p.bytes().filter(u8::is_ascii_uppercase).count(), 2);
-        let p = generate_password(PasswordStyle { words: 3, digits: true, special: false }, &mut OsRng).unwrap();
-        assert!(p.as_bytes()[p.len() - 3..].iter().all(u8::is_ascii_digit) && p.bytes().all(|c| c.is_ascii_alphanumeric()));
-        assert!(generate_password(PasswordStyle { words: 1, digits: true, special: true }, &mut OsRng).is_err());
-        assert!(generate_password(PasswordStyle { words: 6, digits: true, special: true }, &mut OsRng).is_err());
+        let p = generate_password(
+            PasswordStyle {
+                words: 3,
+                digits: true,
+                special: false,
+            },
+            &mut OsRng,
+        )
+        .unwrap();
+        assert!(
+            p.as_bytes()[p.len() - 3..].iter().all(u8::is_ascii_digit)
+                && p.bytes().all(|c| c.is_ascii_alphanumeric())
+        );
+        assert!(generate_password(
+            PasswordStyle {
+                words: 1,
+                digits: true,
+                special: true
+            },
+            &mut OsRng
+        )
+        .is_err());
+        assert!(generate_password(
+            PasswordStyle {
+                words: 6,
+                digits: true,
+                special: true
+            },
+            &mut OsRng
+        )
+        .is_err());
         assert_eq!(password_bits(PasswordStyle::default()), 45);
-        assert_eq!(password_bits(PasswordStyle { words: 4, digits: false, special: false }), 44);
+        assert_eq!(
+            password_bits(PasswordStyle {
+                words: 4,
+                digits: false,
+                special: false
+            }),
+            44
+        );
     }
 
     #[test]
@@ -245,7 +318,10 @@ mod tests {
         assert_eq!(human_duration(86_400.0 * 45.0), "1 month");
         assert_eq!(human_duration(86_400.0 * 400.0), "1 year");
         assert_eq!(human_duration(86_400.0 * 365.25 * 11_437.0), "11,000 years");
-        assert_eq!(human_duration(86_400.0 * 365.25 * 4_790_000.0), "4.8 million years");
+        assert_eq!(
+            human_duration(86_400.0 * 365.25 * 4_790_000.0),
+            "4.8 million years"
+        );
         assert_eq!(human_duration(86_400.0 * 365.25 * 23e9), "23 billion years");
         assert_eq!(human_duration(1e30), "more than a trillion years");
     }
@@ -255,15 +331,9 @@ mod tests {
         let t = crack_times(PasswordStyle::default());
         assert_eq!(human_duration(t.careless_secs), "34 seconds");
         assert_eq!(human_duration(t.proper_secs), "11 years");
-        for w in MIN_WORDS..=MAX_WORDS {
-            println!("{w} words: {}", strength_line(PasswordStyle { words: w, digits: true, special: true }));
-        }
-    }
-
-    #[test]
-    fn passwords_differ() {
-        let a = generate_password(PasswordStyle::default(), &mut OsRng).unwrap();
-        let b = generate_password(PasswordStyle::default(), &mut OsRng).unwrap();
-        assert_ne!(a, b);
+        assert_eq!(
+            strength_line(PasswordStyle::default()),
+            "Takes about 11 years to guess."
+        );
     }
 }

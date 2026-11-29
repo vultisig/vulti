@@ -1,7 +1,16 @@
-// Made-up vault contents and states for the screenshots and the UI tests.
-// Every name, password and code here is an obvious fake.
+// Made-up vault contents and states for the screenshots and the UI tests,
+// and the harness that draws the real screens on them. Every name, password
+// and code here is an obvious fake.
+@file:OptIn(ExperimentalTestApi::class)
+
 package com.vulti.desktop.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.DesktopComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.runDesktopComposeUiTest
+import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -63,9 +72,9 @@ object Fixtures {
     )
 
     val members = listOf(
-        SharedRow("m1", "Sam's phone (example)", "Phone", ShareStatus.UP_TO_DATE, NOW - 2 * 3_600_000),
-        SharedRow("m2", "Robin Example", "Windows account", ShareStatus.UPDATE_WAITING, NOW - 3 * 86_400_000L),
-        SharedRow("m3", "Kim's phone (example)", "Phone", ShareStatus.NOTHING_YET, 0),
+        SharedRow("m1", "Sam's phone (example)", "Device", ShareStatus.UP_TO_DATE, NOW - 2 * 3_600_000),
+        SharedRow("m2", "Robin Example", "Account here", ShareStatus.UPDATE_WAITING, NOW - 3 * 86_400_000L),
+        SharedRow("m3", "Kim's phone (example)", "Device", ShareStatus.NOTHING_YET, 0),
     )
 
     private fun counts(list: List<Entry>) = Kind.entries.associateWith { k -> list.count(k::matches) }
@@ -124,13 +133,13 @@ object Fixtures {
         "13-no-vault" to UiState(screen = Screen.NoVault),
         "14-scan-camera" to UiState(screen = Screen.Scan(camera = true)),
         "15-scan-no-camera" to UiState(screen = Screen.Scan(camera = false), formError = "No code in that picture"),
-        "16-code-setup" to UiState(screen = Screen.ShowCode("Scan with phone 1", "VULTI1:EXAMPLE-ONLY-NOT-A-REAL-CODE")),
+        "16-code-setup" to UiState(screen = Screen.ShowCode("Scan with another device", "VULTI1:EXAMPLE-ONLY-NOT-A-REAL-CODE")),
         "17-code-unlock" to UiState(screen = Screen.ShowCode("Scan with your other device", "VULTI1:EXAMPLE-ONLY-UNLOCK")),
         "18-code-add-device" to UiState(screen = Screen.ShowCode("Now scan with the new device", "VULTI1:EXAMPLE-ONLY-ADD")),
-        "19-code-share" to unlocked(screen = Screen.ShowCode("Scan with their phone", "VULTI1:EXAMPLE-ONLY-SHARE", "A phone that already shares scans it again to update")),
+        "19-code-share" to unlocked(screen = Screen.ShowCode("Scan with their device", "VULTI1:EXAMPLE-ONLY-SHARE", "A device that already shares scans it again to update")),
         "20-share-ask" to unlocked(screen = Screen.ShareAsk("Kim's phone (example)")),
         "21-busy" to UiState(screen = Screen.Busy("Finding Example-Phone")),
-        "22-busy-paired" to UiState(screen = Screen.Busy("Paired", "Now scan the other computer with your other phone", done = true)),
+        "22-busy-paired" to UiState(screen = Screen.Busy("Paired", "Now scan with your third device", done = true)),
         "23-result-ok" to UiState(screen = Screen.Result(true, "Device added", "Your lost device can no longer unlock the vault")),
         "24-result-failed" to UiState(screen = Screen.Result(false, "Not found. Same Wi-Fi? Vulti open?")),
         "25-add-locked" to locked.copy(screen = Screen.AddLocked(site = "bank.com")),
@@ -177,6 +186,10 @@ object Fixtures {
         "65-list-key-not-saved" to unlocked().copy(keyNotSaved = true, devices = twoDevices),
         "66-list-empty-key-not-saved" to emptyTwoDevices(Screen.VaultList).copy(keyNotSaved = true),
         "67-settings-two-devices" to unlocked(screen = Screen.Settings).copy(devices = twoDevices),
+        "68-help-vault" to unlocked().copy(help = Help.VAULT),
+        "69-help-sharing" to unlocked(pill = Pill.SHARED).copy(help = Help.SHARING),
+        "70-check-key-scan" to emptyTwoDevices(Screen.Scan(camera = false, forKey = true)),
+        "71-rename-two-devices" to unlocked(screen = Screen.Rename).copy(devices = twoDevices),
     )
 
     private val twoDevices = listOf(DeviceRow(1, "EXAMPLE-PC", NOW - 60_000, true), DeviceRow(2, "Example-Phone", NOW - 120_000, false))
@@ -263,6 +276,7 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun saveKeyImage(target: Path) = note("saveKeyImage")
     override fun checkEmergencyKey() = note("checkEmergencyKey")
     override fun showKeyAgain() = note("showKeyAgain")
+    override fun scanForCheck() = note("scanForCheck")
     override fun keyImage(file: Path) = note("keyImage")
     override fun keyPassphrase(passphrase: String) = note("keyPassphrase")
     override fun setAutoLock(minutes: Int) = note("setAutoLock:$minutes")
@@ -279,4 +293,22 @@ class FakeActions(initial: UiState) : DesktopActions {
 /** The screenshots' desktop: no dialogs, a fixed clock. */
 object FixedEnv : UiEnv {
     override fun now() = Fixtures.NOW
+}
+
+/**
+ * [block] on the real window content drawn from [state] on [FakeActions],
+ * [width] x [height] pixels at [scale] (null: the test's own density), the
+ * clock stepped by hand and already past the first screen's animation.
+ */
+@Suppress("DEPRECATION") // runDesktopComposeUiTest v2 queues coroutines differently; the tests step the clock themselves.
+fun uiTest(state: UiState, env: UiEnv = FixedEnv, width: Int = 700, height: Int = 900, scale: Float? = null, dark: Boolean = false,
+           block: DesktopComposeUiTest.(FakeActions) -> Unit) = runDesktopComposeUiTest(width, height) {
+    val fake = FakeActions(state)
+    mainClock.autoAdvance = false
+    setContent {
+        if (scale == null) VultiApp(fake.state, fake, env, dark = dark)
+        else CompositionLocalProvider(LocalDensity provides Density(scale)) { VultiApp(fake.state, fake, env, dark = dark) }
+    }
+    mainClock.advanceTimeBy(600)
+    block(fake)
 }

@@ -6,7 +6,7 @@
 // The same sheets, words and pictures are in Android's Help.kt.
 import SwiftUI
 
-enum HelpTopic: String, Identifiable, CaseIterable {
+enum HelpTopic: String, Identifiable {
     case howItWorks, unlocking, whileLocked, autofill, chrome, importing, newDevice, vault, decoy, sharing
     var id: String { rawValue }
 
@@ -30,7 +30,7 @@ enum HelpTopic: String, Identifiable, CaseIterable {
         case .howItWorks: [
             HelpPanel("Your vault lives on 3 devices, or on 2 and an emergency key. Each holds one key piece.", Draw.threeDevices),
             HelpPanel("Any 2 pieces together unlock it. One alone can't, so a lost device is safe.", Draw.twoOfThree),
-            HelpPanel("To unlock, scan your other device's code, then Face ID.", Draw.quickUnlock),
+            HelpPanel("To unlock, scan your other device's code, then \(Bio.name).", Draw.quickUnlock),
         ]
         case .unlocking: [
             HelpPanel("Unlock, type your vault name, then \(Bio.name). A code appears.", Draw.unlockSteps),
@@ -150,13 +150,12 @@ struct HelpButton: View {
 /// Shows `topic` once per device by itself, then never again.
 struct HelpOnce: ViewModifier {
     let topic: HelpTopic
-    var when = true
     @State private var showing = false
 
     func body(content: Content) -> some View {
         content
-            .task(id: when) {
-                guard when, !UserDefaults.standard.bool(forKey: key) else { return }
+            .task {
+                guard !UserDefaults.standard.bool(forKey: key) else { return }
                 UserDefaults.standard.set(true, forKey: key)
                 showing = true
             }
@@ -167,7 +166,7 @@ struct HelpOnce: ViewModifier {
 }
 
 extension View {
-    func helpOnce(_ topic: HelpTopic, when: Bool = true) -> some View { modifier(HelpOnce(topic: topic, when: when)) }
+    func helpOnce(_ topic: HelpTopic) -> some View { modifier(HelpOnce(topic: topic)) }
 }
 
 struct HelpSheet: View {
@@ -390,7 +389,7 @@ struct Sketch {
         }
     }
 
-    /// A text field; `value` nil shows `prompt` greyed.
+    /// A text field; `placeholder` shows `value` greyed, as a prompt.
     func field(_ r: CGRect, _ value: String, icon: String? = nil, placeholder: Bool = false) {
         rect(r, radius: r.height / 2, fill: paper, stroke: gold, width: 2)
         var x = r.minX + 12

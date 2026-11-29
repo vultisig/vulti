@@ -107,26 +107,21 @@ class KeyWindowTest {
         assertFailsWith<VultiException.DeviceKey> { SoftKeyBlob.loadOrCreate(store, "k") }
     }
 
-    @Test fun missingKeysSayWhy() {
-        val k = MissingDeviceKey("Vulti needs a TPM or a system keyring (GNOME Keyring, KWallet)")
-        assertEquals("Vulti needs a TPM or a system keyring (GNOME Keyring, KWallet)", k.unavailableReason)
-        val e = assertFailsWith<VultiException.DeviceKey> { k.publicKey }
-        assertEquals(k.unavailableReason, e.reason)
-        k.revoke()
-    }
-
     @Test fun lazyDeviceKeyRetriesAfterAFailure() {
         val gate = UserCheckGate(clock)
         val w = KeyWindow(gate, clock)
         var fail = true
+        var loads = 0
         val kp = Ec.generate()
         val lazy = LazyDeviceKey(w) {
+            loads++
             if (fail) throw IllegalStateException("keyring not running")
             SoftDeviceKey(Ec.x963(kp.public as ECPublicKey), KeyProtection.SOFTWARE_KEYRING, w) { Ec.scalar(kp.private) }
         }
         assertEquals("keyring not running", lazy.unavailableReason)
-        assertNull(lazy.loaded)
+        assertFailsWith<VultiException.DeviceKey> { lazy.publicKey }
         lazy.revoke() // must not try to load
+        assertEquals(2, loads)
         fail = false
         assertNull(lazy.unavailableReason)
         assertEquals(KeyProtection.SOFTWARE_KEYRING, lazy.protection)

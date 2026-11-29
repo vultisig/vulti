@@ -6,9 +6,9 @@
 # it ignores: it is idempotent.
 #
 # It expects the files of desktop/packaging/linux inside the app image, at
-# $APP/lib/app/packaging/ (the build copies them there through the Compose
-# appResources folder: appResources/common/packaging/ -> lib/app/resources,
-# so the search below also looks under lib/app/resources/).
+# $APP/lib/app/resources/packaging/ (the build copies them there through the
+# Compose appResources folder: appResources/<linux-arch>/packaging/ ->
+# lib/app/resources/packaging; the search below also tries the other places).
 #
 #  1. /var/lib/vulti/shared: the folder shared between accounts
 #     (docs/APP-PROTOCOL.md "Mac accounts: the shared folder"),

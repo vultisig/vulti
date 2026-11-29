@@ -9,9 +9,6 @@ import uniffi.vulti_ffi.*
 /** The emergency share's id (`emergencyDeviceId()`). */
 internal const val EMERGENCY_ID = 4
 
-/** Who gets a share when the key is exported: the three devices and the key. */
-internal val EXPORT_IDS = listOf(1, 2, 3, EMERGENCY_ID)
-
 /** "Wrong passphrase": the key did not open with it (checked before any approval). */
 class WrongPassphraseException : ProtocolException("Wrong passphrase")
 

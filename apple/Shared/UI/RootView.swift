@@ -7,7 +7,7 @@ struct RootView: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack(alignment: .topTrailing) {
             // A new screen fades through with a slight zoom; updates to the
             // same screen (a step's title, a result) do not animate here.
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -19,7 +19,7 @@ struct RootView: View {
                 Text("software key")
                     .font(.caption2)
                     .foregroundStyle(Palette.review)
-                    .padding(.bottom, 4)
+                    .padding(8)
                     .allowsHitTesting(false)
             }
         }
@@ -86,7 +86,6 @@ struct RootView: View {
                     CreateVaultConfirm(name: name, wifiHint: wifiHint) { model.createVault(name, devices: $0) }
                     Button { model.scan() } label: { Label("Scan instead", systemImage: "qrcode.viewfinder") }
                         .buttonStyle(SecondaryStyle())
-                    Hint("To join a vault or replace a lost device: show its code on one of your devices, then scan it")
                     Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
                 }
                 .padding()
@@ -130,7 +129,7 @@ struct RootView: View {
                         .font(.callout.weight(.medium))
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .background(.ultraThinMaterial, in: Capsule())
-                    ScanPictureHint(model: model)
+                    ScanPictureHint()
                     // Choose image on the left; an equal space on the right keeps Cancel centred.
                     HStack(spacing: 8) {
                         ChoosePictureButton(model: model, icon: true)
@@ -203,7 +202,7 @@ struct RootView: View {
             }
             .padding()
         case .emergencyKey(let qr):
-            EmergencyKeyScreen(qr: qr, model: model) { model.done() }
+            EmergencyKeyScreen(qr: qr, model: model)
         case .emergencyPicture:
             EmergencyPictureScreen(model: model)
         case .emergencyOpen(let text):
@@ -270,17 +269,11 @@ struct DeviceCountChoice: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            Text(devices == 2
-                 ? "This device and one other. You also save an emergency key: with either device it gets you back in."
-                 : "This device and two others. Any two open the vault. An emergency key is optional.")
+            Text(devices == 2 ? "Plus an emergency key, in case one is lost." : "Any two of the three open the vault.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
-    }
-
-    static func hint(_ devices: Int) -> String {
-        devices == 2 ? "Have your other device ready, on this Wi-Fi" : "Have 2 other devices ready, on this Wi-Fi"
     }
 }
 
@@ -296,7 +289,7 @@ struct CreateVaultConfirm: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        Guide(title: "No vault on this device", hint: wifiHint ?? "Create one with that name? \(DeviceCountChoice.hint(devices))")
+        Guide(title: "No vault on this device", hint: wifiHint ?? "Create one with that name?")
         DeviceCountChoice(devices: $devices).frame(maxWidth: 400)
         VStack(spacing: 14) {
             CapsuleField(icon: "key", prompt: "Vault name again", text: $again, focused: $focused, secure: true)
@@ -305,7 +298,7 @@ struct CreateVaultConfirm: View {
         }
         .frame(maxWidth: 400)
         .onAppear { focused = true }
-        Text("Do not forget this name. It is the only way into the vault and cannot be shown or recovered.")
+        Text("Don't forget this name. It can't be recovered.")
             .font(.callout.weight(.medium))
             .foregroundStyle(Palette.review)
             .multilineTextAlignment(.center)
@@ -445,7 +438,7 @@ struct VaultNameView: View {
             VStack(spacing: 14) {
                 Badge(systemImage: create ? "plus" : "lock.fill")
                 Guide(title: create ? "Add vault" : "Unlock vault",
-                      hint: wifiHint ?? (create ? DeviceCountChoice.hint(devices) : nil))
+                      hint: wifiHint)
             }
             VStack(spacing: 14) {
                 if create { DeviceCountChoice(devices: $devices) }
@@ -455,7 +448,7 @@ struct VaultNameView: View {
                     CapsuleField(icon: "key", prompt: "Vault name again", text: $again, focused: $focusedAgain, secure: true)
                         .onSubmit(submit)
                     if VaultNames.differ(name, again) { Hint("The two names are not the same") }
-                    Label("Do not forget this name. It is the only way in and cannot be recovered.",
+                    Label("Don't forget this name. It can't be recovered.",
                           systemImage: "exclamationmark.triangle.fill")
                         .font(.callout.weight(.medium))
                         .foregroundStyle(Palette.review)
@@ -583,6 +576,7 @@ struct LockedHome: View {
                             .buttonStyle(WordStyle())
                         Button { model.scan() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
                             .buttonStyle(WordStyle())
+                        if !model.hasMain { addVault }
                     }
                     HStack(spacing: 4) {
                         Hint("Needs one of your other devices")
@@ -593,6 +587,7 @@ struct LockedHome: View {
                         .buttonStyle(WordStyle())
                     Button { model.askUnlock() } label: { Label("Unlock", systemImage: "lock.fill") }
                         .buttonStyle(WordStyle())
+                    if !model.hasMain { addVault }
                     HStack(spacing: 4) {
                         Hint(model.onWifi ? "Scan a Vulti code, or Unlock to show one"
                                           : "No Wi-Fi. Join the other device's network")
@@ -633,6 +628,12 @@ struct LockedHome: View {
     /// While a result shows, or (phones only) while searching: a Mac field
     /// can hold focus from launch, which would hide Unlock.
     private var hideButtons: Bool { result != nil || (searching && !model.isMac) }
+
+    /// A device with no vault can host a new one (any device can host setup).
+    private var addVault: some View {
+        Button { model.askCreate() } label: { Label("Add vault", systemImage: "plus") }
+            .buttonStyle(WordStyle())
+    }
 
     private func get() {
         let s = site.trimmingCharacters(in: .whitespaces)
@@ -890,29 +891,25 @@ struct ShareLines: View {
 struct LeaveSharing: View {
     @ObservedObject var model: AppModel
     let from: String
-    var dismiss: (() -> Void)?
     @State private var leaving = false
 
     var body: some View {
         VStack(spacing: 2) {
-        HStack(spacing: 8) {
-            Hint("Shared by \(from)")
-            Button("Leave") { leaving = true }
-                .buttonStyle(.plain)
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(Palette.error)
-        }
-        // Automatic sync: the same line whether or not anything changed.
-        if let at = model.memberUpdated {
-            Hint("Updated \(at.formatted(date: .omitted, time: .shortened))")
-        }
+            HStack(spacing: 8) {
+                Hint("Shared by \(from)")
+                Button("Leave") { leaving = true }
+                    .buttonStyle(.plain)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(Palette.error)
+            }
+            // Automatic sync: the same line whether or not anything changed.
+            if let at = model.memberUpdated {
+                Hint("Updated \(at.formatted(date: .omitted, time: .shortened))")
+            }
         }
         .confirmationDialog("Remove the shared logins from this device?", isPresented: $leaving,
                             titleVisibility: .visible) {
-            Button("Leave", role: .destructive) {
-                model.leaveSharing()
-                dismiss?()
-            }
+            Button("Leave", role: .destructive) { model.leaveSharing() }
         }
     }
 }

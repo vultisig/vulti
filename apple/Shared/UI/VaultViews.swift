@@ -343,7 +343,6 @@ struct DecoyLabel: View {
     }
 }
 
-/// The list's filter pill.
 /// "with me": its own capsule at the right end of the pill row, gold when on.
 struct WithMePill: View {
     let on: Bool
@@ -518,7 +517,7 @@ struct EntryForm: View {
     @ObservedObject var model: AppModel
     let editing: Entry?
     let draft: AddDraft?
-    /// Locked Add: Site, Username, Password only.
+    /// Locked Add: no Quick access and no one-time code.
     let locked: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var site = ""
@@ -547,7 +546,7 @@ struct EntryForm: View {
     @AppStorage("generator.special") private var genSpecial = true
 
     private var genStyle: PasswordStyle {
-        PasswordStyle(words: UInt8(clamping: min(max(genWords, 3), 8)), digits: genDigits, special: genSpecial)
+        PasswordStyle(words: UInt8(clamping: min(max(genWords, 2), 5)), digits: genDigits, special: genSpecial)
     }
 
     private func generate() {
@@ -1101,7 +1100,8 @@ struct RenameVaultView: View {
         VStack(spacing: 28) {
             VStack(spacing: 14) {
                 Badge(systemImage: "pencil")
-                Guide(title: "Rename vault", hint: "Needs both other devices, on this Wi-Fi")
+                Guide(title: "Rename vault", hint: model.twoDeviceVault ? "Needs your other device, on this Wi-Fi"
+                                                                    : "Needs both other devices, on this Wi-Fi")
             }
             VStack(spacing: 14) {
                 CapsuleField(icon: "key", prompt: "New name", text: $name, focused: $focused, secure: true)

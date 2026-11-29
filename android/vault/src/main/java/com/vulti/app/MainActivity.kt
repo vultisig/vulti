@@ -260,7 +260,6 @@ class MainActivity : FragmentActivity(), Ui {
             sharedBy = controller.sharedBy(),
             sharedUpdatedMs = controller.sharedUpdatedMs(),
             remindUnsynced = controller.remindUnsynced,
-            deviceId = controller.deviceId,
             devices = controller.devices(),
             activity = controller.activity(),
             keyStorage = keyStorageLabel,

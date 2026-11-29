@@ -154,7 +154,10 @@ impl Offer {
     }
 
     pub fn from_qr(text: &str) -> Result<Self> {
-        let body = text.trim().strip_prefix(QR_PREFIX).ok_or(Error::Malformed)?;
+        let body = text
+            .trim()
+            .strip_prefix(QR_PREFIX)
+            .ok_or(Error::Malformed)?;
         Self::from_bytes(&hex::decode(body).map_err(|_| Error::Malformed)?)
     }
 }
@@ -183,7 +186,12 @@ fn transcript(offer: &Offer, responder_id: &PublicKey, responder_eph: &PublicKey
     h.finalize().into()
 }
 
-fn schedule(secret: &[u8; 16], my_eph: &Scalar, peer_eph: &PublicKey, th: &[u8; 32]) -> Result<Keys> {
+fn schedule(
+    secret: &[u8; 16],
+    my_eph: &Scalar,
+    peer_eph: &PublicKey,
+    th: &[u8; 32],
+) -> Result<Keys> {
     let shared = pk(peer_eph.to_projective() * my_eph)?;
     let mut ikm = [0u8; 64];
     ikm[..32].copy_from_slice(&shared.as_affine().x());
@@ -198,11 +206,16 @@ fn schedule(secret: &[u8; 16], my_eph: &Scalar, peer_eph: &PublicKey, th: &[u8; 
         code: String::new(),
     };
     let mut code = [0u8; 4];
-    hk.expand(b"vulti/hs/key/i2r", &mut keys.initiator_to_responder).expect("valid length");
-    hk.expand(b"vulti/hs/key/r2i", &mut keys.responder_to_initiator).expect("valid length");
-    hk.expand(b"vulti/hs/confirm/i", &mut keys.confirm_initiator).expect("valid length");
-    hk.expand(b"vulti/hs/confirm/r", &mut keys.confirm_responder).expect("valid length");
-    hk.expand(b"vulti/hs/code", &mut code).expect("valid length");
+    hk.expand(b"vulti/hs/key/i2r", &mut keys.initiator_to_responder)
+        .expect("valid length");
+    hk.expand(b"vulti/hs/key/r2i", &mut keys.responder_to_initiator)
+        .expect("valid length");
+    hk.expand(b"vulti/hs/confirm/i", &mut keys.confirm_initiator)
+        .expect("valid length");
+    hk.expand(b"vulti/hs/confirm/r", &mut keys.confirm_responder)
+        .expect("valid length");
+    hk.expand(b"vulti/hs/code", &mut code)
+        .expect("valid length");
     keys.code = format!("{:06}", u32::from_be_bytes(code) % 1_000_000);
     Ok(keys)
 }
@@ -238,7 +251,11 @@ impl Drop for Initiator {
 }
 
 impl Initiator {
-    pub fn new(purpose: Purpose, identity: &dyn IdentityKey, rng: &mut impl CryptoRngCore) -> Result<Self> {
+    pub fn new(
+        purpose: Purpose,
+        identity: &dyn IdentityKey,
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<Self> {
         let ephemeral = Scalar::random(&mut *rng);
         let mut session_id = [0u8; 16];
         let mut secret = [0u8; 16];
@@ -327,7 +344,14 @@ impl Responder {
         response.extend_from_slice(&enc(&eph_public));
         response.extend_from_slice(&keys.confirm_responder);
         response.extend_from_slice(&identity.sign(&signed_message(b"/responder", &th))?);
-        Ok((response, Self { offer: offer.clone(), th, keys }))
+        Ok((
+            response,
+            Self {
+                offer: offer.clone(),
+                th,
+                keys,
+            },
+        ))
     }
 
     pub fn complete(self, finish: &[u8]) -> Result<Session> {
@@ -357,7 +381,10 @@ struct Direction {
 
 impl Direction {
     fn new(key: &[u8; 32]) -> Self {
-        Self { cipher: ChaCha20Poly1305::new(key.into()), counter: 0 }
+        Self {
+            cipher: ChaCha20Poly1305::new(key.into()),
+            counter: 0,
+        }
     }
     fn nonce(&self) -> Nonce {
         let mut n = [0u8; 12];
@@ -386,7 +413,13 @@ impl Session {
         let ct = self
             .send
             .cipher
-            .encrypt(&self.send.nonce(), Payload { msg: plaintext, aad: &self.session_id })
+            .encrypt(
+                &self.send.nonce(),
+                Payload {
+                    msg: plaintext,
+                    aad: &self.session_id,
+                },
+            )
             .map_err(|_| Error::Malformed)?;
         self.send.counter = self.send.counter.checked_add(1).ok_or(Error::Malformed)?;
         Ok(ct)
@@ -396,7 +429,13 @@ impl Session {
         let pt = self
             .recv
             .cipher
-            .decrypt(&self.recv.nonce(), Payload { msg: ciphertext, aad: &self.session_id })
+            .decrypt(
+                &self.recv.nonce(),
+                Payload {
+                    msg: ciphertext,
+                    aad: &self.session_id,
+                },
+            )
             .map_err(|_| Error::Decrypt)?;
         self.recv.counter += 1;
         Ok(pt)
@@ -413,12 +452,19 @@ pub struct Roster {
 
 impl Roster {
     pub fn id_of(&self, identity: &PublicKey) -> Option<DeviceId> {
-        self.devices.iter().find(|(_, k)| *k == identity).map(|(id, _)| *id)
+        self.devices
+            .iter()
+            .find(|(_, k)| *k == identity)
+            .map(|(id, _)| *id)
     }
 
     /// Identities of every device except `me`.
     pub fn peers_of(&self, me: DeviceId) -> Vec<PublicKey> {
-        self.devices.iter().filter(|(id, _)| **id != me).map(|(_, k)| *k).collect()
+        self.devices
+            .iter()
+            .filter(|(id, _)| **id != me)
+            .map(|(_, k)| *k)
+            .collect()
     }
 
     /// Eight digits covering every device identity and the vault key. At the

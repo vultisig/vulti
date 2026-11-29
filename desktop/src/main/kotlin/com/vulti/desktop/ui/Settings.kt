@@ -28,7 +28,6 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,9 +38,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.vulti.desktop.core.ADD_DEVICE_LINE
+import com.vulti.desktop.core.addDeviceLine
 import com.vulti.desktop.core.CSV_WARNING
-import com.vulti.desktop.core.DELETE_LINE
+import com.vulti.desktop.core.deleteLine
+import com.vulti.desktop.core.renameHint
 import com.vulti.desktop.core.DesktopActions
 import com.vulti.desktop.core.Help
 import com.vulti.desktop.core.ImportSheet
@@ -121,7 +121,6 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
             SectionHeader("This vault")
             VCard {
                 SettingRow("Name") { TrailingValue(state.vaultName ?: "") }
-                state.deviceId?.let { id -> CardDivider(); SettingRow("Device $id of ${state.devices.size.takeIf { it > 0 } ?: 3}") }
                 state.devices.forEach { d ->
                     CardDivider()
                     SettingRow(d.name) {
@@ -140,14 +139,14 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
                 }
             }
             VCard {
-                SettingRow("Add device", ADD_DEVICE_LINE, Modifier.clickable { a.addDevice() }, titleColor = MaterialTheme.colorScheme.primary) {
+                SettingRow("Add device", addDeviceLine(state.twoDevices), Modifier.clickable { a.addDevice() }, titleColor = MaterialTheme.colorScheme.primary) {
                     HelpButton(Help.REPLACING, a)
                 }
             }
             Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Button(onClick = { deleting = true }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
                     contentColor = MaterialTheme.colorScheme.onError)) { Text("Delete vault") }
-                Hint(DELETE_LINE, Modifier.padding(top = 10.dp))
+                Hint(deleteLine(state.twoDevices), Modifier.padding(top = 10.dp))
             }
         }
     }
@@ -155,14 +154,14 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
         Confirm("Stop sharing with ${m.name}?", removeMemberLine(m.name).removePrefix("Stop sharing with ${m.name}? "), "Remove",
             onConfirm = { removing = null; a.removeMember(m.id) }, onDismiss = { removing = null })
     }
-    if (deleting) DeleteVaultDialog(state.formError, onDismiss = { deleting = false }) { a.deleteVault(it) }
+    if (deleting) DeleteVaultDialog(state.formError, deleteLine(state.twoDevices), onDismiss = { deleting = false }) { a.deleteVault(it) }
 }
 
 /** Delete vault: confirmed by typing DELETE. */
 @Composable
-private fun DeleteVaultDialog(formError: String?, onDismiss: () -> Unit, onDelete: (String) -> Unit) {
+private fun DeleteVaultDialog(formError: String?, line: String, onDismiss: () -> Unit, onDelete: (String) -> Unit) {
     var typed by remember { mutableStateOf("") }
-    Confirm("Delete vault", DELETE_LINE, "Delete vault", onConfirm = { onDelete(typed) }, onDismiss = onDismiss, confirmEnabled = typed == "DELETE",
+    Confirm("Delete vault", line, "Delete vault", onConfirm = { onDelete(typed) }, onDismiss = onDismiss, confirmEnabled = typed == "DELETE",
         body = {
             OutlinedTextField(value = typed, onValueChange = { typed = it }, label = { Text("Type DELETE") }, singleLine = true,
                 isError = formError != null, supportingText = formError?.let { { Text(it) } }, modifier = Modifier.fillMaxWidth())
@@ -171,7 +170,7 @@ private fun DeleteVaultDialog(formError: String?, onDismiss: () -> Unit, onDelet
 
 /** Rename vault: laid out like Unlock vault; the new name twice, unseen, and the warning. */
 @Composable
-fun RenameScreen(formError: String?, a: DesktopActions) = CenteredPage {
+fun RenameScreen(formError: String?, twoDevices: Boolean, a: DesktopActions) = CenteredPage {
     var name by remember { mutableStateOf("") }
     var again by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
@@ -180,7 +179,7 @@ fun RenameScreen(formError: String?, a: DesktopActions) = CenteredPage {
     val go = { if (valid) a.renameVault(name, again) }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Badge(Icons.Edit)
-        Guide("Rename vault", "Needs both phones, on this Wi-Fi")
+        Guide("Rename vault", renameHint(twoDevices))
     }
     Column(Modifier.widthIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         CapsuleField(name, { name = it }, "New name", Icons.Key, secure = true, focus = focus, onSubmit = { againFocus.requestFocus() })
@@ -191,7 +190,7 @@ fun RenameScreen(formError: String?, a: DesktopActions) = CenteredPage {
         Primary("Rename", go, enabled = valid)
         Secondary("Cancel", { a.back() })
     }
-    LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) {} }
+    FocusOnShow(focus)
 }
 
 private fun logins(n: Int) = if (n == 1) "1 login" else "$n logins"

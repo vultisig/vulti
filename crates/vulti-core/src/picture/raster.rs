@@ -22,7 +22,11 @@ pub struct Canvas {
 fn seg_dist(q: P, a: P, b: P) -> f32 {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let len2 = dx * dx + dy * dy;
-    let t = if len2 > 0.0 { (((q.x - a.x) * dx + (q.y - a.y) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    let t = if len2 > 0.0 {
+        (((q.x - a.x) * dx + (q.y - a.y) * dy) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let (ex, ey) = (q.x - a.x - t * dx, q.y - a.y - t * dy);
     (ex * ex + ey * ey).sqrt()
 }
@@ -30,7 +34,7 @@ fn seg_dist(q: P, a: P, b: P) -> f32 {
 impl Canvas {
     pub fn new(w: usize, h: usize, ground: Rgb) -> Self {
         let mut px = vec![255u8; w * h * 4];
-        for c in px.chunks_exact_mut(4) {
+        for c in px.as_chunks_mut::<4>().0 {
             c[..3].copy_from_slice(&ground);
         }
         Canvas { w, h, px }
@@ -65,13 +69,22 @@ impl Canvas {
     }
 
     pub fn disc(&mut self, c: P, r: f32, col: Rgb) {
-        self.fill(c.x - r, c.y - r, c.x + r, c.y + r, col, |q| ((q.x - c.x).powi(2) + (q.y - c.y).powi(2)).sqrt() - r);
+        self.fill(c.x - r, c.y - r, c.x + r, c.y + r, col, |q| {
+            ((q.x - c.x).powi(2) + (q.y - c.y).powi(2)).sqrt() - r
+        });
     }
 
     /// A stroke with round caps.
     pub fn line(&mut self, a: P, b: P, width: f32, col: Rgb) {
         let h = width / 2.0;
-        self.fill(a.x.min(b.x) - h, a.y.min(b.y) - h, a.x.max(b.x) + h, a.y.max(b.y) + h, col, |q| seg_dist(q, a, b) - h);
+        self.fill(
+            a.x.min(b.x) - h,
+            a.y.min(b.y) - h,
+            a.x.max(b.x) + h,
+            a.y.max(b.y) + h,
+            col,
+            |q| seg_dist(q, a, b) - h,
+        );
     }
 
     pub fn polyline(&mut self, pts: &[P], width: f32, col: Rgb) {
@@ -117,7 +130,8 @@ impl Canvas {
             for i in 0..n {
                 let (a, b) = (pts[i], pts[(i + 1) % n]);
                 d = d.min(seg_dist(q, a, b));
-                if (a.y > q.y) != (b.y > q.y) && q.x < (b.x - a.x) * (q.y - a.y) / (b.y - a.y) + a.x {
+                if (a.y > q.y) != (b.y > q.y) && q.x < (b.x - a.x) * (q.y - a.y) / (b.y - a.y) + a.x
+                {
                     inside = !inside;
                 }
             }
@@ -137,7 +151,9 @@ impl Canvas {
         self.fill(c.x - m, c.y - m, c.x + m, c.y + m, col, |q| {
             let (dx, dy) = (q.x - c.x, q.y - c.y);
             let (u, v) = (dx * k + dy * s, -dx * s + dy * k);
-            ((u / rx).powi(2) + (v / ry).powi(2)).sqrt().mul_add(mn, -mn)
+            ((u / rx).powi(2) + (v / ry).powi(2))
+                .sqrt()
+                .mul_add(mn, -mn)
         });
     }
 

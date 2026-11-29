@@ -254,7 +254,7 @@ actor QuickTier {
     /// `rpId` (and only the ids in `allow`, if the site sent any).
     func passkeys(rpId: String, allow: [Data]) async throws -> [Passkey] {
         guard Sites.lookupHost(rpId) != nil else { throw SiteError() }
-        try throttle?.check()
+        try allowed()
         let grant = try await auth.authenticate(reason: "Sign in to \(rpId)")
         defer { grant.invalidate() }
         applyPending(grant)

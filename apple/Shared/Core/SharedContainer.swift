@@ -65,9 +65,9 @@ struct SharedContainer: Sendable {
 
     func vault() -> Vault? { vaultBytes().flatMap { try? Vault.fromBytes(bytes: $0) } }
 
-    /// Marks an inbox item with the vault it was sealed for, so a later
-    /// main vault never takes another vault's saves.
-    private static func mark(_ vaultBytes: Data) -> Data { Data(SHA256.hash(data: vaultBytes).prefix(8)) }
+    /// The 8-byte prefix that marks an inbox item with the vault it was
+    /// sealed for, so a later main vault never takes another vault's saves.
+    static func inboxMark(_ vaultBytes: Data) -> Data { Data(SHA256.hash(data: vaultBytes).prefix(8)) }
 
     /// A locked save: queues a sealed proposal (`Vault.sealEntry`) for the
     /// main vault. It joins the vault's log at that vault's next unlock.
@@ -79,7 +79,7 @@ struct SharedContainer: Sendable {
         let sealed = try Vault.fromBytes(bytes: bytes).sealEntry(entry: entry)
         try FileManager.default.createDirectory(at: inboxURL, withIntermediateDirectories: true)
         let item = inboxURL.appendingPathComponent("\(UUID().uuidString).bin")
-        try (Self.mark(bytes) + sealed).write(to: item, options: [.atomic, .completeFileProtectionUnlessOpen])
+        try (Self.inboxMark(bytes) + sealed).write(to: item, options: [.atomic, .completeFileProtectionUnlessOpen])
         // The save stands without its note.
         if let noteKey {
             do {
@@ -92,7 +92,7 @@ struct SharedContainer: Sendable {
     /// At unlock: moves the proposals queued for this vault into its log
     /// (and saves it). Returns how many.
     @discardableResult func importProposals(into stored: StoredVault, store: VaultStore) throws -> Int {
-        let mark = Self.mark(try stored.vault.toBytes())
+        let mark = Self.inboxMark(try stored.vault.toBytes())
         let files = (try? FileManager.default.contentsOfDirectory(at: inboxURL, includingPropertiesForKeys: nil)) ?? []
         var mine: [URL] = []
         for f in files where f.pathExtension == "bin" {
@@ -138,7 +138,7 @@ struct SharedContainer: Sendable {
     /// no key: an item says which vault it is for, nothing else.
     func unsyncedItems() -> [URL] {
         guard let bytes = vaultBytes() else { return [] }
-        let mark = Self.mark(bytes)
+        let mark = Self.inboxMark(bytes)
         return ((try? FileManager.default.contentsOfDirectory(
             at: inboxURL, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
             .filter { f in

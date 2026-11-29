@@ -43,12 +43,17 @@ pub const EXPORT_MEMBERS: [DeviceId; 4] = [1, 2, 3, EMERGENCY_ID];
 /// of the vault) and the emergency key, in order. A two-device vault
 /// exports to its two ids and 4 (docs/SPEC.md 6.21).
 pub fn export_members(participants: &[DeviceId]) -> Vec<DeviceId> {
-    let mut m: Vec<DeviceId> = participants.iter().copied().filter(|&d| d != EMERGENCY_ID).collect();
+    let mut m: Vec<DeviceId> = participants
+        .iter()
+        .copied()
+        .filter(|&d| d != EMERGENCY_ID)
+        .collect();
     m.push(EMERGENCY_ID);
     m.sort_unstable();
     m.dedup();
     m
 }
+
 /// The shortest passphrase accepted, in characters after trimming.
 pub const MIN_PASSPHRASE: usize = 8;
 
@@ -58,6 +63,8 @@ const LOG2_ITERATIONS: u8 = 20;
 const AAD: &[u8] = b"vulti/emergency/v1";
 const SALT: usize = 16;
 const NONCE: usize = 12;
+/// The share's epoch (4 bytes, big-endian) and scalar (32): what both the
+/// QR and the picture hold.
 const BODY: usize = 4 + 32;
 const LEN: usize = 2 + SALT + NONCE + BODY + 16;
 
@@ -94,7 +101,11 @@ fn finish(state: &[u32; 8], tail: &[u8; 32]) -> [u8; 32] {
     let mut s = *state;
     sha2::compress256(&mut s, &[block.into()]);
     let mut out = [0u8; 32];
-    out.chunks_exact_mut(4).zip(s).for_each(|(o, w)| o.copy_from_slice(&w.to_be_bytes()));
+    out.as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(s)
+        .for_each(|(o, w)| *o = w.to_be_bytes());
     out
 }
 
@@ -110,7 +121,8 @@ fn stretch(passphrase: &[u8], salt: &[u8], log2_iterations: u8) -> [u8; 32] {
     }
     let inner = keyed_state(&key, 0x36);
     let outer = keyed_state(&key, 0x5c);
-    let mut first = <Hmac<Sha256> as Mac>::new_from_slice(passphrase).expect("any key length is valid");
+    let mut first =
+        <Hmac<Sha256> as Mac>::new_from_slice(passphrase).expect("any key length is valid");
     first.update(salt);
     first.update(&1u32.to_be_bytes());
     let mut u: [u8; 32] = first.finalize().into_bytes().into();
@@ -122,41 +134,6 @@ fn stretch(passphrase: &[u8], salt: &[u8], log2_iterations: u8) -> [u8; 32] {
     u.zeroize();
     key.zeroize();
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The fast loop is ordinary PBKDF2: compare with HMAC, iteration by
-    /// iteration, and with the RFC 7914 test vector.
-    #[test]
-    fn stretch_is_pbkdf2_hmac_sha256() {
-        fn slow(p: &[u8], salt: &[u8], n: u32) -> [u8; 32] {
-            let mac = || <Hmac<Sha256> as Mac>::new_from_slice(p).unwrap();
-            let mut m = mac();
-            m.update(salt);
-            m.update(&1u32.to_be_bytes());
-            let mut u: [u8; 32] = m.finalize().into_bytes().into();
-            let mut out = u;
-            for _ in 1..n {
-                let mut m = mac();
-                m.update(&u);
-                u = m.finalize().into_bytes().into();
-                out.iter_mut().zip(u.iter()).for_each(|(o, x)| *o ^= x);
-            }
-            out
-        }
-        let long = [7u8; 100];
-        for p in [&b"passwd"[..], b"", &long[..], &[1u8; 64][..]] {
-            assert_eq!(stretch(p, b"salt", 4), slow(p, b"salt", 16));
-        }
-        // RFC 7914 section 11: PBKDF2-HMAC-SHA256("passwd", "salt", 1).
-        assert_eq!(
-            hex::encode(stretch(b"passwd", b"salt", 0)),
-            "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc"
-        );
-    }
 }
 
 fn seal_scalar(
@@ -172,14 +149,18 @@ fn seal_scalar(
     rng.fill_bytes(&mut salt);
     rng.fill_bytes(&mut nonce);
     let mut key = stretch(pass, &salt, LOG2_ITERATIONS);
-    let mut body = [0u8; BODY];
-    body[..4].copy_from_slice(&epoch.to_be_bytes());
-    body[4..].copy_from_slice(&secret.to_repr());
+    let mut body = body_of(epoch, secret);
     header.extend_from_slice(&salt);
     header.extend_from_slice(&nonce);
     let aad = [AAD, &header[..2]].concat();
     let ct = ChaCha20Poly1305::new((&key).into())
-        .encrypt(Nonce::from_slice(&nonce), Payload { msg: &body, aad: &aad })
+        .encrypt(
+            Nonce::from_slice(&nonce),
+            Payload {
+                msg: &body,
+                aad: &aad,
+            },
+        )
         .map_err(|_| Error::Malformed);
     key.zeroize();
     body.zeroize();
@@ -188,7 +169,11 @@ fn seal_scalar(
 }
 
 /// The QR text for `share`, which must be the emergency share (id 4).
-pub fn seal_emergency_key(share: &KeyShare, passphrase: &str, rng: &mut impl CryptoRngCore) -> Result<String> {
+pub fn seal_emergency_key(
+    share: &KeyShare,
+    passphrase: &str,
+    rng: &mut impl CryptoRngCore,
+) -> Result<String> {
     if share.id != EMERGENCY_ID {
         return Err(Error::BadDeviceId);
     }
@@ -198,7 +183,11 @@ pub fn seal_emergency_key(share: &KeyShare, passphrase: &str, rng: &mut impl Cry
 /// What the decoy vault shows for Export emergency key: the same text, of
 /// the same length and under the same passphrase, holding a random scalar
 /// that is a share of nothing.
-pub fn decoy_emergency_key(epoch: u32, passphrase: &str, rng: &mut impl CryptoRngCore) -> Result<String> {
+pub fn decoy_emergency_key(
+    epoch: u32,
+    passphrase: &str,
+    rng: &mut impl CryptoRngCore,
+) -> Result<String> {
     let mut s = Scalar::random(&mut *rng);
     let out = seal_scalar(epoch, &s, passphrase, rng);
     s.zeroize();
@@ -262,21 +251,31 @@ impl OpenedKey {
     /// vault: its epoch must be the device's and its public point must be
     /// the device's verification share for id 4.
     pub fn share_for(&self, own: &KeyShare) -> Result<KeyShare> {
-        let expected = own.public.verification_shares.get(&EMERGENCY_ID).ok_or(Error::EpochMismatch)?;
-        if self.epoch != own.public.epoch || ProjectivePoint::GENERATOR * self.secret != expected.to_projective() {
+        let expected = own
+            .public
+            .verification_shares
+            .get(&EMERGENCY_ID)
+            .ok_or(Error::EpochMismatch)?;
+        if self.epoch != own.public.epoch
+            || ProjectivePoint::GENERATOR * self.secret != expected.to_projective()
+        {
             return Err(Error::EpochMismatch);
         }
-        Ok(KeyShare { id: EMERGENCY_ID, secret: self.secret, public: own.public.clone() })
+        Ok(KeyShare {
+            id: EMERGENCY_ID,
+            secret: self.secret,
+            public: own.public.clone(),
+        })
     }
 }
 
 // ---------------------------------------------------------------- the picture
 
-/// The emergency key as a picture ([`crate::picture`]): the share's epoch
+/// The emergency key as a picture (`crate::picture`): the share's epoch
 /// and scalar, with no passphrase. The picture alone and any one device
 /// open the vault; its only protection is that nobody knows it is a key.
 pub struct PictureKey {
-    body: [u8; crate::picture::BODY],
+    body: [u8; BODY],
 }
 
 impl Drop for PictureKey {
@@ -285,8 +284,8 @@ impl Drop for PictureKey {
     }
 }
 
-fn body_of(epoch: u32, secret: &Scalar) -> [u8; crate::picture::BODY] {
-    let mut body = [0u8; crate::picture::BODY];
+fn body_of(epoch: u32, secret: &Scalar) -> [u8; BODY] {
+    let mut body = [0u8; BODY];
     body[..4].copy_from_slice(&epoch.to_be_bytes());
     body[4..].copy_from_slice(&secret.to_repr());
     body
@@ -298,13 +297,17 @@ impl PictureKey {
         if share.id != EMERGENCY_ID {
             return Err(Error::BadDeviceId);
         }
-        Ok(PictureKey { body: body_of(share.public.epoch, &share.secret) })
+        Ok(PictureKey {
+            body: body_of(share.public.epoch, &share.secret),
+        })
     }
 
     /// What the decoy vault draws: a share of nothing, the same size.
     pub fn decoy(epoch: u32, rng: &mut impl CryptoRngCore) -> Self {
         let mut s = Scalar::random(&mut *rng);
-        let k = PictureKey { body: body_of(epoch, &s) };
+        let k = PictureKey {
+            body: body_of(epoch, &s),
+        };
         s.zeroize();
         k
     }
@@ -326,4 +329,39 @@ pub fn open_picture(rgba: &[u8], width: usize, height: usize) -> Option<OpenedKe
     body.zeroize();
     let secret = Option::<Scalar>::from(Scalar::from_repr(repr.into()))?;
     Some(OpenedKey { epoch, secret })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The fast loop is ordinary PBKDF2: compare with HMAC, iteration by
+    /// iteration, and with the RFC 7914 test vector.
+    #[test]
+    fn stretch_is_pbkdf2_hmac_sha256() {
+        fn slow(p: &[u8], salt: &[u8], n: u32) -> [u8; 32] {
+            let mac = || <Hmac<Sha256> as Mac>::new_from_slice(p).unwrap();
+            let mut m = mac();
+            m.update(salt);
+            m.update(&1u32.to_be_bytes());
+            let mut u: [u8; 32] = m.finalize().into_bytes().into();
+            let mut out = u;
+            for _ in 1..n {
+                let mut m = mac();
+                m.update(&u);
+                u = m.finalize().into_bytes().into();
+                out.iter_mut().zip(u.iter()).for_each(|(o, x)| *o ^= x);
+            }
+            out
+        }
+        let long = [7u8; 100];
+        for p in [&b"passwd"[..], b"", &long[..], &[1u8; 64][..]] {
+            assert_eq!(stretch(p, b"salt", 4), slow(p, b"salt", 16));
+        }
+        // RFC 7914 section 11: PBKDF2-HMAC-SHA256("passwd", "salt", 1).
+        assert_eq!(
+            hex::encode(stretch(b"passwd", b"salt", 0)),
+            "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc"
+        );
+    }
 }

@@ -31,8 +31,8 @@ use crate::error::{Error, Result};
 use crate::group::{dec, enc, pk};
 use crate::quick::{normalize_host, site_name};
 use crate::seal;
-use crate::vault::{Entry, UnlockedVault, VaultPublic};
 use crate::sync::VaultLog;
+use crate::vault::{Entry, UnlockedVault, VaultPublic};
 use hmac::{Hmac, Mac};
 use p256::elliptic_curve::Field;
 use p256::{ProjectivePoint, PublicKey, Scalar};
@@ -89,7 +89,7 @@ pub const RECORD_PREFIX: &str = "vulti-activity-";
 /// Every activity record's body is padded to this size (measured as it is
 /// sealed), so its ciphertext is the same length whatever it holds. About
 /// 35 events fit.
-pub const RECORD_SIZE: usize = 3072;
+const RECORD_SIZE: usize = 3072;
 /// At most this many events are kept or shown.
 pub const MAX_SHOWN: usize = 100;
 /// Longest site or name kept, in bytes.
@@ -131,7 +131,14 @@ fn clip(s: &str, max: usize) -> String {
 impl Event {
     /// A new event with a random id. `device` is filled in when it is
     /// recorded in a vault.
-    pub fn new(kind: &str, site: &str, name: &str, count: u32, at: u64, rng: &mut impl CryptoRngCore) -> Self {
+    pub fn new(
+        kind: &str,
+        site: &str,
+        name: &str,
+        count: u32,
+        at: u64,
+        rng: &mut impl CryptoRngCore,
+    ) -> Self {
         let mut id = [0u8; 8];
         rng.fill_bytes(&mut id);
         Self {
@@ -160,13 +167,26 @@ impl Event {
     }
 
     fn from_row(r: Row) -> Self {
-        Self { id: r.0, at: r.1, device: r.2, kind: r.3, site: r.4, name: r.5, count: r.6, in_decoy: r.7 != 0 }
+        Self {
+            id: r.0,
+            at: r.1,
+            device: r.2,
+            kind: r.3,
+            site: r.4,
+            name: r.5,
+            count: r.6,
+            in_decoy: r.7 != 0,
+        }
     }
 
     /// The row's text, without the time or the device: "Get for bank.com".
     pub fn line(&self) -> String {
         let named = |with: &str, without: &str| {
-            if self.name.is_empty() { without.to_owned() } else { format!("{with}{}", self.name) }
+            if self.name.is_empty() {
+                without.to_owned()
+            } else {
+                format!("{with}{}", self.name)
+            }
         };
         let what = match self.kind.as_str() {
             kind::UNLOCK => named("Unlocked with ", "Unlocked"),
@@ -193,7 +213,11 @@ impl Event {
             kind::RENAMED => "Vault renamed".to_owned(),
             other => other.replace('_', " "),
         };
-        if self.in_decoy { format!("In the decoy vault: {what}") } else { what }
+        if self.in_decoy {
+            format!("In the decoy vault: {what}")
+        } else {
+            what
+        }
     }
 }
 
@@ -207,7 +231,15 @@ pub fn newest(events: impl IntoIterator<Item = Event>) -> Vec<Event> {
     let mut out: Vec<Event> = events
         .into_iter()
         .filter(|e| {
-            let what = (e.at, e.device, e.kind.clone(), e.site.clone(), e.name.clone(), e.count, e.in_decoy);
+            let what = (
+                e.at,
+                e.device,
+                e.kind.clone(),
+                e.site.clone(),
+                e.name.clone(),
+                e.count,
+                e.in_decoy,
+            );
             ids.insert(e.id.clone()) && same.insert(what)
         })
         .collect();
@@ -265,7 +297,12 @@ fn site_key(site: &str) -> String {
 fn mark(salt: &[u8], site: &str, username: &str, password: &str) -> [u8; 32] {
     let mut h = Sha256::new();
     h.update(b"vulti/activity/mark/v1");
-    for part in [salt, site_key(site).as_bytes(), username.as_bytes(), password.as_bytes()] {
+    for part in [
+        salt,
+        site_key(site).as_bytes(),
+        username.as_bytes(),
+        password.as_bytes(),
+    ] {
         h.update((part.len() as u32).to_be_bytes());
         h.update(part);
     }
@@ -305,7 +342,12 @@ impl ActivityBox {
                 c
             })
             .collect();
-        Self { decoy: enc(&random_point(rng)), salt, marks, cells }
+        Self {
+            decoy: enc(&random_point(rng)),
+            salt,
+            marks,
+            cells,
+        }
     }
 
     pub fn from_bytes(b: &[u8]) -> Result<Self> {
@@ -320,9 +362,16 @@ impl ActivityBox {
         };
         let decoy = take(33).try_into().expect("33 bytes");
         let salt = take(SALT).try_into().expect("16 bytes");
-        let marks = (0..MARKS).map(|_| take(32).try_into().expect("32 bytes")).collect();
+        let marks = (0..MARKS)
+            .map(|_| take(32).try_into().expect("32 bytes"))
+            .collect();
         let cells = (0..BOX_CELLS).map(|_| take(CELL).to_vec()).collect();
-        Ok(Self { decoy, salt, marks, cells })
+        Ok(Self {
+            decoy,
+            salt,
+            marks,
+            cells,
+        })
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -348,9 +397,9 @@ impl ActivityBox {
         let plain = box_plain(event);
         let to_decoy = match event.kind.as_str() {
             kind::GET_NONE | kind::GET_REFUSED => true,
-            kind::GET | kind::FILL => {
-                logins.iter().any(|(s, u, p)| self.marks.contains(&mark(&self.salt, s, u, p)))
-            }
+            kind::GET | kind::FILL => logins
+                .iter()
+                .any(|(s, u, p)| self.marks.contains(&mark(&self.salt, s, u, p))),
             _ => false,
         };
         let decoy = dec(&self.decoy).unwrap_or_else(|_| random_point(rng));
@@ -367,7 +416,12 @@ impl ActivityBox {
     /// which logins it holds (its live logins, as (site, username,
     /// password)). Returns false when the box already says exactly that, so
     /// the caller writes the file only when it changed.
-    pub fn set_decoy(&mut self, real: &UnlockedVault, decoy: &VaultPublic, logins: &[Login]) -> Result<bool> {
+    pub fn set_decoy(
+        &mut self,
+        real: &UnlockedVault,
+        decoy: &VaultPublic,
+        logins: &[Login],
+    ) -> Result<bool> {
         drop(real.open_decoy(decoy)?);
         let mut marks: BTreeSet<[u8; 32]> = logins
             .iter()
@@ -403,8 +457,13 @@ impl ActivityBox {
         let mut out = Vec::new();
         for cell in &self.cells {
             for h in [&cell[..HALF], &cell[HALF..]] {
-                let Ok(p) = unlocked.open_sealed(h, AAD) else { continue };
-                if let Some(Ok(row)) = unpad(&p).filter(|b| !b.is_empty()).map(serde_json::from_slice::<Row>) {
+                let Ok(p) = unlocked.open_sealed(h, AAD) else {
+                    continue;
+                };
+                if let Some(Ok(row)) = unpad(&p)
+                    .filter(|b| !b.is_empty())
+                    .map(serde_json::from_slice::<Row>)
+                {
                     let mut e = Event::from_row(row);
                     e.device = device;
                     e.in_decoy = false;
@@ -419,7 +478,7 @@ impl ActivityBox {
 
 // ------------------------------------------------------------- the records
 
-pub fn record_id(device: u8) -> String {
+fn record_id(device: u8) -> String {
     format!("{RECORD_PREFIX}{device}")
 }
 
@@ -429,19 +488,22 @@ pub fn record_device(id: &str) -> Option<u8> {
 }
 
 fn bare_entry(id: &str, notes: String, at: u64) -> Entry {
-    // Built from JSON, so fields added to Entry later take their defaults.
-    serde_json::from_value(serde_json::json!({
-        "id": id, "host": "", "username": "", "password": "", "notes": notes,
-        "quick": false, "created_at": at, "updated_at": at,
-    }))
-    .expect("an activity record is a valid entry")
+    Entry {
+        id: id.to_owned(),
+        notes,
+        created_at: at,
+        updated_at: at,
+        ..Entry::default()
+    }
 }
 
 /// The length that decides the sealed record's size: the entry's JSON as
 /// it appears, escaped again, inside the sealed record.
 fn measured(e: &Entry) -> usize {
     let body = serde_json::to_string(e).expect("an entry always serialises");
-    serde_json::to_string(&body).expect("a string always serialises").len()
+    serde_json::to_string(&body)
+        .expect("a string always serialises")
+        .len()
 }
 
 /// The activity record of `device`: the newest of `events` that fit, padded
@@ -473,7 +535,10 @@ pub fn read_record(e: &Entry) -> Option<(u8, Vec<Event>)> {
 
 /// Activity records among reconciled entries: device -> (events, updated_at).
 fn records(entries: &[Entry]) -> BTreeMap<u8, (Vec<Event>, u64)> {
-    entries.iter().filter_map(|e| read_record(e).map(|(d, ev)| (d, (ev, e.updated_at)))).collect()
+    entries
+        .iter()
+        .filter_map(|e| read_record(e).map(|(d, ev)| (d, (ev, e.updated_at))))
+        .collect()
 }
 
 /// Every event of a vault from its reconciled entries, newest first.
@@ -482,7 +547,9 @@ pub fn events_of(entries: &[Entry]) -> Vec<Event> {
 }
 
 fn rows_of(e: &Entry) -> Vec<Row> {
-    read_record(e).map(|(_, ev)| ev.iter().map(Event::row).collect()).unwrap_or_default()
+    read_record(e)
+        .map(|(_, ev)| ev.iter().map(Event::row).collect())
+        .unwrap_or_default()
 }
 
 /// Adds `events` to this device's activity record. Writes (and returns
@@ -517,7 +584,10 @@ pub fn add_to(
     rng: &mut impl CryptoRngCore,
 ) -> Result<Option<Entry>> {
     let all = records(entries);
-    let known: BTreeSet<String> = all.values().flat_map(|(e, _)| e.iter().map(|e| e.id.clone())).collect();
+    let known: BTreeSet<String> = all
+        .values()
+        .flat_map(|(e, _)| e.iter().map(|e| e.id.clone()))
+        .collect();
     let fresh: Vec<Event> = events
         .into_iter()
         .filter(|e| !known.contains(&e.id))
@@ -533,9 +603,15 @@ pub fn add_to(
     }
     let own = all.get(&device);
     let at = now.max(own.map_or(0, |(_, at)| at + 1));
-    let merged: Vec<Event> = all.values().flat_map(|(e, _)| e.iter().cloned()).chain(fresh).collect();
+    let merged: Vec<Event> = all
+        .values()
+        .flat_map(|(e, _)| e.iter().cloned())
+        .chain(fresh)
+        .collect();
     let entry = record_entry(device, &merged, at);
-    let old_rows: Vec<Row> = own.map(|(e, _)| e.iter().map(Event::row).collect()).unwrap_or_default();
+    let old_rows: Vec<Row> = own
+        .map(|(e, _)| e.iter().map(Event::row).collect())
+        .unwrap_or_default();
     if rows_of(&entry) == old_rows {
         return Ok(None);
     }
@@ -547,7 +623,9 @@ fn copy_tag(key: &[u8; 32], label: &[u8], data: &[u8]) -> [u8; 4] {
     let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("any key length");
     mac.update(label);
     mac.update(data);
-    mac.finalize().into_bytes()[..4].try_into().expect("4 bytes")
+    mac.finalize().into_bytes()[..4]
+        .try_into()
+        .expect("4 bytes")
 }
 
 /// The id of the decoy's copy of a real event. To the decoy it is 8 random
@@ -567,15 +645,28 @@ fn is_copy(key: &[u8; 32], id: &str) -> bool {
 
 /// Kinds a device records in its box while locked.
 fn from_box(k: &str) -> bool {
-    matches!(k, kind::GET | kind::GET_NONE | kind::GET_REFUSED | kind::FILL | kind::ADD | kind::EDIT | kind::DEVICE_ADDED)
+    matches!(
+        k,
+        kind::GET
+            | kind::GET_NONE
+            | kind::GET_REFUSED
+            | kind::FILL
+            | kind::ADD
+            | kind::EDIT
+            | kind::DEVICE_ADDED
+    )
 }
 
 /// Whether the decoy vault may show a real event: nothing it would not
 /// have seen itself, and no site it does not hold.
 fn shows_in_decoy(e: &Event, hosts: &BTreeSet<String>, names: &BTreeSet<String>) -> bool {
     match e.kind.as_str() {
-        kind::UNLOCK | kind::DEVICE_ADDED | kind::GET_NONE | kind::GET_REFUSED | kind::RENAMED => true,
-        kind::GET | kind::FILL => hosts.contains(&site_key(&e.site)) || names.contains(&e.site.trim().to_lowercase()),
+        kind::UNLOCK | kind::DEVICE_ADDED | kind::GET_NONE | kind::GET_REFUSED | kind::RENAMED => {
+            true
+        }
+        kind::GET | kind::FILL => {
+            hosts.contains(&site_key(&e.site)) || names.contains(&e.site.trim().to_lowercase())
+        }
         _ => false,
     }
 }
@@ -596,7 +687,7 @@ pub struct DecoyActivity {
 /// * The decoy vault gets one activity record for every device that has
 ///   one in either vault, all the same size as the real ones, holding its
 ///   own events and copies of the real events it may show
-///   ([`shows_in_decoy`]).
+///   (`shows_in_decoy`).
 #[allow(clippy::too_many_arguments)]
 pub fn keep_decoy(
     real: &UnlockedVault,
@@ -610,7 +701,10 @@ pub fn keep_decoy(
     rng: &mut impl CryptoRngCore,
 ) -> Result<DecoyActivity> {
     let entries = real.reconcile(vault, log, now, rng)?.entries;
-    Ok(keep_decoy_with(real, vault, log, &entries, decoy, decoy_log, device, wanted, now, rng)?.0)
+    Ok(keep_decoy_with(
+        real, vault, log, &entries, decoy, decoy_log, device, wanted, now, rng,
+    )?
+    .0)
 }
 
 /// [`keep_decoy`] without reconciling the real vault: `entries` are its
@@ -639,7 +733,11 @@ pub fn keep_decoy_with(
     let d_all: Vec<Event> = d.values().flat_map(|(e, _)| e.iter().cloned()).collect();
     let d_ids: BTreeSet<&str> = d_all.iter().map(|e| e.id.as_str()).collect();
 
-    let natives: Vec<Event> = d_all.iter().filter(|e| !is_copy(&key, &e.id)).cloned().collect();
+    let natives: Vec<Event> = d_all
+        .iter()
+        .filter(|e| !is_copy(&key, &e.id))
+        .cloned()
+        .collect();
     // Only what happened in the decoy while it was open. A locked event the
     // decoy read from a box is the real vault's too: that device's real
     // unlock reads it from the same box, unmarked.
@@ -653,13 +751,24 @@ pub fn keep_decoy_with(
         })
         .collect();
 
-    let live: Vec<&Entry> = wanted.iter().filter(|e| !e.deleted && e.file.is_none()).collect();
-    let hosts: BTreeSet<String> = live.iter().filter_map(|e| normalize_host(&e.host).ok()).collect();
+    let live: Vec<&Entry> = wanted
+        .iter()
+        .filter(|e| !e.deleted && e.file.is_none())
+        .collect();
+    let hosts: BTreeSet<String> = live
+        .iter()
+        .filter_map(|e| normalize_host(&e.host).ok())
+        .collect();
     let names: BTreeSet<String> = hosts.iter().filter_map(|h| site_name(h)).collect();
     let copies = r_all
         .iter()
-        .filter(|e| !e.in_decoy && !d_ids.contains(e.id.as_str()) && shows_in_decoy(e, &hosts, &names))
-        .map(|e| Event { id: copy_id(&key, &e.id), ..e.clone() });
+        .filter(|e| {
+            !e.in_decoy && !d_ids.contains(e.id.as_str()) && shows_in_decoy(e, &hosts, &names)
+        })
+        .map(|e| Event {
+            id: copy_id(&key, &e.id),
+            ..e.clone()
+        });
     let desired: Vec<Event> = natives.iter().cloned().chain(copies).collect();
 
     let mut out = DecoyActivity::default();
@@ -667,7 +776,9 @@ pub fn keep_decoy_with(
     for k in devices {
         let old = d.get(&k);
         let entry = record_entry(k, &desired, now.max(old.map_or(0, |(_, at)| at + 1)));
-        let old_rows: Vec<Row> = old.map(|(e, _)| e.iter().map(Event::row).collect()).unwrap_or_default();
+        let old_rows: Vec<Row> = old
+            .map(|(e, _)| e.iter().map(Event::row).collect())
+            .unwrap_or_default();
         if rows_of(&entry) != old_rows {
             decoy_log.add(&ds.seal_entry(decoy, &entry, rng)?);
             out.decoy_changed = true;

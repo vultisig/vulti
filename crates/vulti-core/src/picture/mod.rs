@@ -19,7 +19,7 @@
 
 mod find;
 mod raster;
-pub mod rs;
+mod rs;
 mod styles;
 #[cfg(test)]
 mod tests;
@@ -50,14 +50,20 @@ const D1: f32 = 0.91;
 pub const MIN_CONTRAST: f32 = 0.42;
 
 fn check(body: &[u8; BODY]) -> [u8; CHECK] {
-    let h = Sha256::new().chain_update(b"vulti/emergency/picture/v1").chain_update(body).finalize();
+    let h = Sha256::new()
+        .chain_update(b"vulti/emergency/picture/v1")
+        .chain_update(body)
+        .finalize();
     h[..CHECK].try_into().expect("4 bytes")
 }
 
 fn whitening() -> [u8; WORD] {
     let mut out = [0u8; WORD];
     for (i, chunk) in out.chunks_mut(32).enumerate() {
-        let h = Sha256::new().chain_update(b"vulti/emergency/picture/whiten").chain_update([i as u8]).finalize();
+        let h = Sha256::new()
+            .chain_update(b"vulti/emergency/picture/whiten")
+            .chain_update([i as u8])
+            .finalize();
         chunk.copy_from_slice(&h[..chunk.len()]);
     }
     out
@@ -77,7 +83,9 @@ fn codeword(body: &[u8; BODY]) -> [u8; WORD] {
 }
 
 fn to_bits(word: &[u8; WORD]) -> Vec<u8> {
-    word.iter().flat_map(|b| (0..8).rev().map(move |i| (b >> i) & 1)).collect()
+    word.iter()
+        .flat_map(|b| (0..8).rev().map(move |i| (b >> i) & 1))
+        .collect()
 }
 
 /// A small deterministic generator for the picture's look (not for keys).
@@ -157,20 +165,34 @@ impl Palette {
     pub fn random(rng: &mut Rng, dark: Option<bool>) -> Palette {
         let dark = dark.unwrap_or_else(|| rng.chance(0.5));
         let hue = rng.range(0.0, 360.0);
-        let schemes: [[f32; 3]; 5] = [[0.0, 25.0, -25.0], [0.0, 180.0, 30.0], [0.0, 120.0, 240.0], [0.0, 0.0, 0.0], [0.0, 150.0, 210.0]];
+        let schemes: [[f32; 3]; 5] = [
+            [0.0, 25.0, -25.0],
+            [0.0, 180.0, 30.0],
+            [0.0, 120.0, 240.0],
+            [0.0, 0.0, 0.0],
+            [0.0, 150.0, 210.0],
+        ];
         let scheme = schemes[rng.below(schemes.len())];
         let gh = hue + if rng.chance(0.5) { 180.0 } else { 0.0 };
         let gs = rng.range(0.1, 0.55);
-        let gl = if dark { rng.range(0.03, 0.15) } else { rng.range(0.82, 0.95) };
+        let gl = if dark {
+            rng.range(0.03, 0.15)
+        } else {
+            rng.range(0.82, 0.95)
+        };
         let ground = with_luma(gh, gs, gl);
         let g = luma(ground);
         let n = 1 + rng.below(3);
         let mut marks = Vec::new();
-        for i in 0..n {
-            let h = hue + scheme[i] + rng.range(-12.0, 12.0);
+        for offset in &scheme[..n] {
+            let h = hue + offset + rng.range(-12.0, 12.0);
             let mut s = rng.range(0.35, 0.9);
             loop {
-                let t = if dark { rng.range(g + MIN_CONTRAST + 0.04, 0.96) } else { rng.range(0.04, g - MIN_CONTRAST - 0.04) };
+                let t = if dark {
+                    rng.range(g + MIN_CONTRAST + 0.04, 0.96)
+                } else {
+                    rng.range(0.04, g - MIN_CONTRAST - 0.04)
+                };
                 let c = with_luma(h, s, t.clamp(0.02, 0.97));
                 if (luma(c) - g).abs() >= MIN_CONTRAST && (luma(c) > g) == dark {
                     marks.push(c);
@@ -179,8 +201,16 @@ impl Palette {
                 s *= 0.8;
             }
         }
-        let faint = with_luma(gh + rng.range(-30.0, 30.0), (gs + 0.1).min(1.0), if dark { g + 0.05 } else { g - 0.05 });
-        Palette { ground, marks, faint }
+        let faint = with_luma(
+            gh + rng.range(-30.0, 30.0),
+            (gs + 0.1).min(1.0),
+            if dark { g + 0.05 } else { g - 0.05 },
+        );
+        Palette {
+            ground,
+            marks,
+            faint,
+        }
     }
 
     pub fn mark(&self, rng: &mut Rng) -> Rgb {
@@ -194,11 +224,6 @@ pub fn render(body: &[u8; BODY], seed: u64, size: u32) -> Vec<u8> {
     let mut rng = Rng::new(seed);
     let style = rng.below(STYLES.len());
     render_word(&codeword(body), style, rng.next(), size)
-}
-
-/// Draw `body` in style number `style` (an index into [`STYLES`]).
-pub fn render_style(body: &[u8; BODY], style: usize, seed: u64, size: u32) -> Vec<u8> {
-    render_word(&codeword(body), style, seed, size)
 }
 
 fn render_word(word: &[u8; WORD], style: usize, seed: u64, size: u32) -> Vec<u8> {
@@ -247,15 +272,26 @@ fn texture(c: &mut raster::Canvas, pal: &Palette, rng: &mut Rng) {
 fn signature(c: &mut raster::Canvas, pal: &Palette, rng: &mut Rng) {
     let s = c.w as f32;
     let left = rng.chance(0.3);
-    let x0 = if left { rng.range(0.06, 0.1) } else { rng.range(0.82, 0.86) };
+    let x0 = if left {
+        rng.range(0.06, 0.1)
+    } else {
+        rng.range(0.82, 0.86)
+    };
     let mut pts = Vec::new();
     let k = 5 + rng.below(4);
     for i in 0..k {
-        pts.push(raster::p((x0 + i as f32 * 0.012 + rng.range(-0.004, 0.004)) * s, rng.range(0.968, 0.986) * s));
+        pts.push(raster::p(
+            (x0 + i as f32 * 0.012 + rng.range(-0.004, 0.004)) * s,
+            rng.range(0.968, 0.986) * s,
+        ));
     }
     c.polyline(&pts, 0.0025 * s, pal.mark(rng));
     if rng.chance(0.5) {
-        c.disc(raster::p((x0 + k as f32 * 0.012 + 0.008) * s, 0.984 * s), 0.002 * s, pal.mark(rng));
+        c.disc(
+            raster::p((x0 + k as f32 * 0.012 + 0.008) * s, 0.984 * s),
+            0.002 * s,
+            pal.mark(rng),
+        );
     }
 }
 
@@ -314,9 +350,18 @@ fn decode_symbols(syms: &[Sym]) -> Option<[u8; BODY]> {
         bconf[i] = c;
     }
     let mut order: Vec<usize> = (0..WORD).collect();
-    order.sort_by(|&a, &b| bconf[a].partial_cmp(&bconf[b]).unwrap_or(std::cmp::Ordering::Equal));
+    order.sort_by(|&a, &b| {
+        bconf[a]
+            .partial_cmp(&bconf[b])
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let median = bconf[order[WORD / 2]];
-    let weak: Vec<usize> = order.iter().copied().filter(|&i| bconf[i] < 0.4 * median).take(PARITY).collect();
+    let weak: Vec<usize> = order
+        .iter()
+        .copied()
+        .filter(|&i| bconf[i] < 0.4 * median)
+        .take(PARITY)
+        .collect();
     let tries: [Vec<usize>; 4] = [Vec::new(), weak, order[..12].to_vec(), order[..24].to_vec()];
     for erasures in tries.iter() {
         if let Some(fixed) = rs::decode(&word, PARITY, erasures) {
@@ -327,14 +372,4 @@ fn decode_symbols(syms: &[Sym]) -> Option<[u8; BODY]> {
         }
     }
     None
-}
-
-#[cfg(test)]
-pub(crate) fn render_raw_word(word: &[u8; 80], style: usize, seed: u64, size: u32) -> Vec<u8> {
-    render_word(word, style, seed, size)
-}
-
-#[cfg(test)]
-pub(crate) fn test_codeword(body: &[u8; BODY]) -> [u8; 80] {
-    codeword(body)
 }

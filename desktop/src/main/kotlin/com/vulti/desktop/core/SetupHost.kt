@@ -1,6 +1,8 @@
 // Setup (`pair` sessions) as the Mac runs it (docs/APP-PROTOCOL.md "Setup";
 // apple/Shared/Core/Setup.swift SetupHost): this computer is device 1 and
-// hosts; the phones become 2 and 3 in the order they scan. Nothing for the
+// hosts; the other devices become 2 and 3 in the order they scan. `assigned`
+// and `roster` carry the names heard so far (`names`), and each device's
+// name is kept in the vault state. Nothing for the
 // user to confirm. On success the vault and its decoy vault are saved here
 // and this computer opens the vault at once (it holds the entry key anyway).
 // With two devices (SPEC 6.21) one phone becomes 2 and this computer also
@@ -9,8 +11,10 @@
 package com.vulti.desktop.core
 
 import com.vulti.engine.B64
+import com.vulti.engine.JoinProgress
 import com.vulti.engine.Located
 import com.vulti.engine.ProtocolException
+import com.vulti.engine.UPDATE_OTHER_DEVICE
 import com.vulti.engine.VaultSession
 import com.vulti.engine.VaultState
 import com.vulti.engine.Vaults
@@ -28,9 +32,9 @@ import uniffi.vulti_ffi.decoyEntry
 import java.security.SecureRandom
 
 interface SetupListener {
-    /** Show [qr] for phone [phone] (1: "Scan with phone 1", 2: "Now scan with phone 2"). */
+    /** Show [qr] for guest [phone] (1: "Scan with another device", 2: "Now scan with the third device"). */
     fun onSetupQr(phone: Int, qr: String) {}
-    /** Both phones are paired: "Creating vault". */
+    /** Every guest is paired: "Creating vault". */
     fun onCreating() {}
 }
 
@@ -39,6 +43,8 @@ class SetupHost(
     private val vaults: Vaults,
     private val host: GuestHost,
     private val listener: SetupListener,
+    /** This device's name, sent in `names` as id 1. */
+    private val myName: String? = null,
 ) {
     private fun idJson(m: Map<Int, ByteArray>) = m.toSortedMap().entries.associate { it.key.toString() to B64.encode(it.value) }
 
@@ -63,6 +69,7 @@ class SetupHost(
             // Two devices: the emergency key's own session, here, in memory.
             val key = if (twoDevices) SetupSession.twoDevices(EMERGENCY.toUByte(), setupId) else null
             val myKey = identity.publicKey()
+            var join = JoinProgress().with(1, myName)
             host.listen()
 
             // 1-3. The phones, in turn: two, or one with two devices.
@@ -71,14 +78,15 @@ class SetupHost(
             for (id in phoneIds) {
                 listener.onSetupQr(id - 1, host.offer(SessionPurpose.PAIR, null, slot.name))
                 val g = host.accept()
-                host.expect(g, "confirmed")
+                val confirmed = host.expect(g, "confirmed")
                 val peer = g.peerIdentity
                 if (peer.contentEquals(myKey) || phones.any { it.peerIdentity.contentEquals(peer) }) {
                     throw ProtocolException("device already paired")
                 }
                 g.id = id
-                g.send(mapOf("t" to "assigned", "device_id" to id, "setup_id" to B64.encode(setupId)) +
-                    (if (twoDevices) mapOf("devices" to 2) else emptyMap()))
+                join = join.with(id, confirmed["name"] as? String)
+                g.send(mapOf("t" to "assigned", "device_id" to id, "setup_id" to B64.encode(setupId),
+                    "names" to JoinProgress.wire(join.joined)) + (if (twoDevices) mapOf("devices" to 2) else emptyMap()))
                 phones += g
             }
             // Advertised only while a code is shown.
@@ -93,7 +101,7 @@ class SetupHost(
                 g3.relayTo = g2
             }
             val members = if (twoDevices) listOf(1, 2, EMERGENCY) else listOf(1, 2, 3)
-            val rosterMsg = mapOf("t" to "roster", "devices" to idJson(roster)) +
+            val rosterMsg = mapOf("t" to "roster", "devices" to idJson(roster), "names" to JoinProgress.wire(join.joined)) +
                 (if (twoDevices) mapOf("members" to members) else emptyMap())
             phones.forEach { it.send(rosterMsg) }
 
@@ -104,7 +112,7 @@ class SetupHost(
                 dealings[g.id] = try {
                     host.expect(g, "dealing").bytes("dealing")
                 } catch (e: com.vulti.engine.RemoteError) {
-                    if (twoDevices) throw ProtocolException(UPDATE_PHONE) else throw e
+                    if (twoDevices) throw ProtocolException(UPDATE_OTHER_DEVICE) else throw e
                 }
             }
             val dealingsMsg = mapOf("t" to "dealings", "dealings" to idJson(dealings))
@@ -163,7 +171,7 @@ class SetupHost(
             // 12. `done`, then save: the vault in its slot (with two devices flagged "key not checked"),
             // the decoy vault with an empty log in the decoy slot (no flag).
             phones.forEach { it.send(mapOf("t" to "done")) }
-            slot.save(VaultState(share.toBytes(), roster, vaultBytes, log.toBytes(), keyUnchecked = emergency?.let { share.epoch() }))
+            slot.save(VaultState(share.toBytes(), roster, vaultBytes, log.toBytes(), join.heard(1), keyUnchecked = emergency?.let { share.epoch() }))
             decoySlot.save(VaultState(share.toBytes(), roster, decoy.toBytes(), VaultLog().toBytes()))
             vaults.setMain(vaultBytes)
             // Let `done` leave before the connections close.
@@ -181,7 +189,5 @@ class SetupHost(
     companion object {
         /** The emergency key's id (`emergencyDeviceId()`). */
         const val EMERGENCY = 4
-        /** A phone that does not know two-device setup. */
-        const val UPDATE_PHONE = "Update Vulti on the phone"
     }
 }

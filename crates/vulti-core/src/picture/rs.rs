@@ -12,7 +12,10 @@ fn gf() -> &'static Gf {
     use std::sync::OnceLock;
     static GF: OnceLock<Gf> = OnceLock::new();
     GF.get_or_init(|| {
-        let mut g = Gf { exp: [0; 512], log: [0; 256] };
+        let mut g = Gf {
+            exp: [0; 512],
+            log: [0; 256],
+        };
         let mut x: u16 = 1;
         for i in 0..255 {
             g.exp[i] = x as u8;
@@ -115,7 +118,9 @@ pub fn encode(msg: &[u8], nsym: usize) -> Vec<u8> {
 }
 
 fn syndromes(word: &[u8], nsym: usize) -> Vec<u8> {
-    (0..nsym).map(|i| poly_eval(word, alpha(i as i64))).collect()
+    (0..nsym)
+        .map(|i| poly_eval(word, alpha(i as i64)))
+        .collect()
 }
 
 fn forney_syndromes(synd: &[u8], erasures: &[usize], n: usize) -> Vec<u8> {

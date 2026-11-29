@@ -23,11 +23,11 @@
 //!
 //! This code has NOT been independently audited.
 
-pub mod backup;
 pub mod activity;
+pub mod backup;
 pub mod blob;
-pub mod device;
 pub mod csv;
+pub mod device;
 pub mod emergency;
 pub mod error;
 pub mod genpass;
@@ -37,7 +37,7 @@ pub mod item;
 pub mod login_page;
 pub mod pairing;
 pub mod passkey;
-pub mod picture;
+mod picture;
 pub mod quick;
 pub mod seal;
 pub mod share;

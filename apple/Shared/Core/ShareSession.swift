@@ -26,7 +26,7 @@ enum ShareHost {
         accepted()
         do {
             let hello = try await ch.next("share_hello")
-            let name = DeviceNames.clean(hello["name"] as? String) ?? DeviceNames.fallback(2)
+            let name = DeviceNames.clean(hello["name"] as? String) ?? DeviceNames.fallback
             let key = try hello.bytes("key")
             let memberId = hello["member"] as? String ?? ""
             let peer = ch.session.peerIdentity()
@@ -93,7 +93,7 @@ enum ShareHost {
             return Shared(name: member.name, joined: memberId.isEmpty)
         } catch {
             if let e = error as? ShareError, e == .denied || e == .removed || e == .otherVault { throw error }
-            ch.fail((error as? LocalizedError)?.errorDescription ?? "\(error)")
+            ch.fail(error.reason)
             throw error
         }
     }
@@ -176,7 +176,7 @@ enum ShareGuest {
             return membership == nil ? .shared(from: package.from) : .updated(from: package.from)
         } catch {
             if let e = error as? ShareError, e == .denied || e == .removed || e == .ownVault { throw error }
-            ch.fail((error as? LocalizedError)?.errorDescription ?? "\(error)")
+            ch.fail(error.reason)
             throw error
         }
     }

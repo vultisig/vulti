@@ -60,14 +60,13 @@ sealed class Screen {
 
     /**
      * Unlock found no vault at all on this computer: "No vault on this
-     * computer", hint "Create one with that name?", a "Vault name again"
+     * device", hint "Create one with that name?", a "Vault name again"
      * field (the name is not shown; while it differs,
      * [DesktopActions.matchesTypedName] false: "Not the name you typed
      * before"), the choice **Two devices** (first, chosen) / **Three
-     * devices** with [TWO_DEVICES_LINE] / [THREE_DEVICES_LINE] and the hint
-     * [TWO_DEVICES_HINT] / [THREE_DEVICES_HINT] under it, the warning
-     * [NAME_WARNING], "Create vault" (enabled once it matches), "Scan
-     * instead", the hint [REPLACE_HINT], Cancel.
+     * devices** with [TWO_DEVICES_LINE] / [THREE_DEVICES_LINE] under it,
+     * the warning [NAME_WARNING], "Create vault" (enabled once it matches),
+     * "Scan instead", Cancel.
      */
     object NoVault : Screen()
 
@@ -77,18 +76,23 @@ sealed class Screen {
      * [DesktopModel.cameraFrames]; without one, or besides it, the UI offers
      * "Open picture…" ([DesktopActions.scanImage]) and "Paste"
      * ([DesktopActions.scanClipboard]). Cancel.
+     *
+     * [forKey]: Scan on "Check your emergency key" ([DesktopActions.scanForCheck]):
+     * "Hold the key's QR up to the camera"; a key's QR goes back to the check
+     * for its passphrase, anything else to the check with "That isn't this
+     * vault's key". Cancel goes back to the check.
      */
-    data class Scan(val camera: Boolean) : Screen()
+    data class Scan(val camera: Boolean, val forKey: Boolean = false) : Screen()
 
     /**
      * A QR code to scan from this screen ([QrCodes.matrix] of [qr]), [title]
      * above it, [hint] under it if any, Cancel. Show share code: "Scan with
-     * their phone", hint "A phone that already shares scans it again to update".
+     * their device", hint "A device that already shares scans it again to update".
      */
     data class ShowCode(val title: String, val qr: String, val hint: String? = null) : Screen()
 
     /**
-     * A new phone scanned the share code: "Share with <[name]>?" with
+     * A new device scanned the share code: "Share with <[name]>?" with
      * **Share** and **Don't** ([DesktopActions.answerShare]). Share: then a
      * tick, "Shared with <name>"; Don't: back where Show share code was.
      */
@@ -171,11 +175,11 @@ sealed class Screen {
     /**
      * Settings: Auto-lock 1 / 5 / 15 minutes; **Remind me about unsynced
      * passwords** (`remindUnsynced`, [DesktopActions.setRemindUnsynced]), on
-     * this computer only; this vault's name, "Device N of
-     * 3", key storage; the vault's devices (the state's `devices`, each with
-     * "Synced <time>" or "Not synced yet"); Rename vault; Add device with
-     * [ADD_DEVICE_LINE]; Browsers (AutoFill); Sharing; Delete vault (type
-     * DELETE) with [DELETE_LINE].
+     * this computer only; this vault's name, one row per device of the vault
+     * (the state's `devices`, each with "This device", "Synced <time>" or
+     * "Not synced yet"), key storage; Rename vault; Add device with
+     * [addDeviceLine]; Browsers (AutoFill); Sharing; Delete vault (type
+     * DELETE) with [deleteLine].
      *
      * Sharing: a switch **Share all logins** (`shareAll`,
      * [DesktopActions.setShareAll]); **Show share code**; the **Shared with**
@@ -212,15 +216,15 @@ sealed class Screen {
      * The emergency key: "Emergency key" with [qr] drawn as a QR (the line
      * [KEY_QR_LINE]) or the [picture] (opaque RGBA, [size] square; the line
      * [KEY_PICTURE_LINE], the warning [KEY_PICTURE_WARNING], **Another**);
-     * the hint [KEY_REPLACED_HINT]; **Save image** (the "save as" dialog,
+     * the hint [KEY_REPLACED_HINT]; **Save to Files** (the "save as" dialog,
      * [DesktopActions.saveKeyImage]) and **Check key**. SECRET: memory only.
      */
     class KeyShown(val qr: String?, val picture: ByteArray?, val size: Int) : Screen()
 
     /**
      * "Check your emergency key" with [CHECK_KEY_LINE]: **Choose image**
-     * (or an image dropped on the window, [DesktopActions.keyImage]) and
-     * **Show key again**. [askPassphrase]: a QR was read, so its
+     * (or an image dropped on the window, [DesktopActions.keyImage]), **Scan**
+     * ([DesktopActions.scanForCheck]) and **Show key again**. [askPassphrase]: a QR was read, so its
      * **Passphrase** and **Check** ([DesktopActions.keyPassphrase]). Errors
      * ("That isn't this vault's key", "Wrong passphrase", "This picture
      * doesn't open a vault") in `formError`; a pass ends in a tick
@@ -244,8 +248,12 @@ enum class Help {
     BROWSERS,
     /** "Bringing passwords in": the + menu, "How to import". */
     IMPORT,
-    /** "The decoy vault": beside the name / decoy pill. */
+    /** "Your vault": beside the pill while the vault's name is chosen. */
+    VAULT,
+    /** "The decoy vault": beside the pill while `decoy` is chosen. */
     DECOY,
+    /** "Sharing": beside the pill while `shared` is chosen. */
+    SHARING,
     /** "Replacing a device": beside Add device. */
     REPLACING,
 }
@@ -288,11 +296,11 @@ enum class ShareStatus(val label: String) {
 
 /**
  * One "Shared with" row: [name] on the first line, [line] on the second.
- * [kind] is "Phone" or "<OS> account"; [lastSeenMs] 0 = never connected.
+ * [kind] is "Device" or "Account here"; [lastSeenMs] 0 = never connected.
  * The same on every device of the owner (it comes from the vault).
  */
 data class SharedRow(val id: String, val name: String, val kind: String, val status: ShareStatus, val lastSeenMs: Long) {
-    /** "Phone · Up to date · Last connected 2 h ago"; [ago] words a time ("2 h ago"). */
+    /** "Device · Up to date · Last connected 2 h ago"; [ago] words a time ("2 h ago"). */
     fun line(ago: (Long) -> String): String =
         "$kind · ${status.label} · " + if (lastSeenMs == 0L) "Never connected" else "Last connected ${ago(lastSeenMs)}"
 }
@@ -300,7 +308,7 @@ data class SharedRow(val id: String, val name: String, val kind: String, val sta
 /** Settings, Sharing, Share with a <OS> account: another account here that opened Vulti and has no vault. */
 data class AccountRow(val uid: Long, val name: String)
 
-/** One of the vault's three devices in Settings: its name, and when it last synced (as it recorded in the vault). */
+/** One of the vault's devices in Settings (three, or two): its name, and when it last synced (as it recorded in the vault). */
 data class DeviceRow(val id: Int, val name: String, val syncedAtMs: Long?, val isThis: Boolean)
 
 /**
@@ -357,7 +365,7 @@ data class UiState(
     val shareAccounts: List<AccountRow> = emptyList(),
     /** This computer has a folder shared between accounts: "Share with a <OS> account" is offered. */
     val accountSharing: Boolean = false,
-    /** "Windows account", "Linux account": the [SharedRow.kind] of an account here, and the section's "Share with a …". */
+    /** "Windows account", "Linux account": Settings, Sharing's "Share with a …". */
     val accountLabel: String = "",
     /** Locked: this computer is a member; "Shared by <name>" and Leave on the home. Null: not a member. */
     val sharedBy: String? = null,
@@ -380,7 +388,7 @@ data class UiState(
     /**
      * The unlocked vault's emergency key was never checked (a two-device
      * setup left before its check): the list's top line [KEY_NOT_SAVED]
-     * with [KEY_EXPORT_FROM_PHONE]. Never for the decoy vault.
+     * with [KEY_EXPORT_ELSEWHERE]. Never for the decoy vault.
      */
     val keyNotSaved: Boolean = false,
     /** Generate password's options. */
@@ -394,7 +402,7 @@ data class UiState(
     val autoLockMinutes: Int = 5,
     /** The unlocked vault's name, for Settings and the pill. Null while locked. */
     val vaultName: String? = null,
-    /** "Device N of 3". */
+    /** This computer's id in the unlocked vault. */
     val deviceId: Int? = null,
     /** What protects the device key (TPM, system keyring, file). */
     val keyStorage: String? = null,
@@ -417,7 +425,10 @@ data class UiState(
      * the window shows it, since the system dialog may not (polkit). Null: none.
      */
     val asking: String? = null,
-)
+) {
+    /** The unlocked vault has two devices (and an emergency key): the lines that count devices say so. */
+    val twoDevices: Boolean get() = devices.size == 2
+}
 
 /** What the screens can ask for. Every call returns at once; the answer comes as new state. */
 interface DesktopActions {
@@ -553,12 +564,14 @@ interface DesktopActions {
     fun makeEmergencyKey(picture: Boolean, passphrase: String = "", again: String = "")
     /** Another on the key picture: the same key in another style. */
     fun anotherKeyPicture()
-    /** Save image on [Screen.KeyShown]: a PNG (no metadata) to [target], which the "save as" dialog chose. */
+    /** Save to Files on [Screen.KeyShown]: a PNG (no metadata) to [target], which the "save as" dialog chose. */
     fun saveKeyImage(target: Path)
     /** Check key on [Screen.KeyShown]. */
     fun checkEmergencyKey()
     /** Show key again on [Screen.CheckKey]. */
     fun showKeyAgain()
+    /** Scan on [Screen.CheckKey]: the camera (or a picture, or the clipboard) for the key's QR. */
+    fun scanForCheck()
     /** Choose image (or a drop) on [Screen.CheckKey]: the key picture or an image of the key's QR. */
     fun keyImage(file: Path)
     /** The passphrase of the QR read on [Screen.CheckKey]. */
@@ -586,31 +599,39 @@ interface DesktopActions {
     fun dismissError()
 }
 
-const val TWO_DEVICES_LINE = "This computer and one phone. You also save an emergency key: with either device it gets you back in."
-const val TWO_DEVICES_HINT = "Have your phone ready, on this Wi-Fi"
-const val THREE_DEVICES_LINE = "This computer and two phones. Any two open the vault. An emergency key is optional."
-const val THREE_DEVICES_HINT = "Have 2 other devices ready, on this Wi-Fi"
+const val TWO_DEVICES_LINE = "Plus an emergency key, in case one is lost."
+const val THREE_DEVICES_LINE = "Any two of the three open the vault."
 const val KEY_PICTURE_WARNING = "Anyone who has this picture and one of your devices can open the vault. Keep it off your devices."
 const val KEY_PASSPHRASE_WARNING = "You need this passphrase to use the key. It cannot be shown or recovered. Do not use the vault's name."
 const val KEY_QR_LINE = "Keep it away from your devices: print it, or keep the picture somewhere safe. The key, its passphrase and any one of your devices open the vault."
 const val KEY_PICTURE_LINE = "This picture is the key. With any one of your devices it opens the vault, with no passphrase."
 const val KEY_REPLACED_HINT = "Exporting again or adding a device replaces this key."
-const val CHECK_KEY_LINE = "Choose or drop the picture you saved, or an image of the QR, to make sure it opens the vault."
+const val CHECK_KEY_LINE = "Choose or drop the picture you saved, or scan the QR, to make sure it opens the vault."
 const val KEY_NOT_SAVED = "Your emergency key is not saved. With two devices it is the only way back if one is lost."
 /** This computer cannot host an export: the line goes on with where to make one. */
-const val KEY_EXPORT_FROM_PHONE = "Export it from your phone: Settings, Export emergency key."
-const val NAME_WARNING = "Do not forget this name. It is the only way into the vault and cannot be shown or recovered."
-const val REPLACE_HINT = "To replace a lost computer: Add device on another of your devices, then scan its code"
+const val KEY_EXPORT_ELSEWHERE = "Export it from your other device: Settings, Export emergency key."
+const val NAME_WARNING = "Don't forget this name. It can't be recovered."
 const val ADD_DEVICE_LINE = "Replaces a lost device. Needs your other device and the new one, on this Wi-Fi. The lost device can no longer unlock the vault."
+const val ADD_DEVICE_LINE_TWO = "Adds a third device. Needs your other device and the new one, on this Wi-Fi. Your emergency key stops working."
 const val DELETE_LINE = "Your other two devices keep the vault."
+const val DELETE_LINE_TWO = "Your other device keeps the vault."
+/** Delete on a file or an item (confirm). */
+const val DELETES_EVERYWHERE = "Deletes it from all your devices"
+
+/** Settings, Add device: [ADD_DEVICE_LINE], or in a two-device vault [ADD_DEVICE_LINE_TWO]. */
+fun addDeviceLine(twoDevices: Boolean) = if (twoDevices) ADD_DEVICE_LINE_TWO else ADD_DEVICE_LINE
+/** Delete vault: [DELETE_LINE], or in a two-device vault [DELETE_LINE_TWO]. */
+fun deleteLine(twoDevices: Boolean) = if (twoDevices) DELETE_LINE_TWO else DELETE_LINE
+/** Rename vault's hint: who has to scan. */
+fun renameHint(twoDevices: Boolean) = if (twoDevices) "Needs your other device, on this Wi-Fi" else "Needs both other devices, on this Wi-Fi"
 const val CSV_WARNING = "The CSV holds every password in plain text."
 const val TOO_LARGE = "Too large. 16 MB at most"
 const val NO_PREVIEW = "No preview. Use Export"
 
-/** A scanned share code on a computer with a vault of its own. */
-const val OWN_VAULT = "This computer has its own vault"
+/** A scanned share code of this device's own vault (APP-PROTOCOL.md "The package"). */
+const val OWN_VAULT = "This is your own vault"
 const val SHARING_LINE = "They can look up, update and add to what you share. They can't unlock or see anything else."
-const val NO_ACCOUNTS = "No other account on this computer has opened Vulti"
+const val NO_ACCOUNTS = "No other account on this device has opened Vulti"
 const val NOT_SHARED_YET = "Not shared with anyone yet"
 const val LEAVE_CONFIRM = "Remove the shared logins from this device?"
 

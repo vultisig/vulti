@@ -53,7 +53,11 @@ impl DealerSecret {
     /// The share to send privately to `recipient`.
     pub fn share_for(&self, recipient: DeviceId) -> Result<Scalar> {
         let x = id_scalar(recipient)?;
-        Ok(self.coeffs.iter().rev().fold(Scalar::ZERO, |acc, c| acc * x + c))
+        Ok(self
+            .coeffs
+            .iter()
+            .rev()
+            .fold(Scalar::ZERO, |acc, c| acc * x + c))
     }
 }
 
@@ -120,7 +124,9 @@ fn eval_commitments(commitments: &[PublicKey], at: DeviceId) -> Result<Projectiv
     Ok(commitments
         .iter()
         .rev()
-        .fold(ProjectivePoint::IDENTITY, |acc, c| acc * x + c.to_projective()))
+        .fold(ProjectivePoint::IDENTITY, |acc, c| {
+            acc * x + c.to_projective()
+        }))
 }
 
 /// DKG step 1: create this device's dealing. `context` must be unique to this
@@ -136,8 +142,18 @@ pub fn dkg_deal(
     let k = Scalar::random(&mut *rng);
     let r = pk(ProjectivePoint::GENERATOR * k)?;
     let c = pok_challenge(context, dealer, &commitments[0], &r);
-    let proof = SchnorrProof { r, s: k + c * constant };
-    Ok((secret, Dealing { dealer, commitments, proof: Some(proof) }))
+    let proof = SchnorrProof {
+        r,
+        s: k + c * constant,
+    };
+    Ok((
+        secret,
+        Dealing {
+            dealer,
+            commitments,
+            proof: Some(proof),
+        },
+    ))
 }
 
 struct Collected {
@@ -163,8 +179,10 @@ fn collect(
     }
     let mut secret = Scalar::ZERO;
     let mut constants = ProjectivePoint::IDENTITY;
-    let mut vs: BTreeMap<DeviceId, ProjectivePoint> =
-        members.iter().map(|m| (*m, ProjectivePoint::IDENTITY)).collect();
+    let mut vs: BTreeMap<DeviceId, ProjectivePoint> = members
+        .iter()
+        .map(|m| (*m, ProjectivePoint::IDENTITY))
+        .collect();
     for &d in dealers {
         let mut found = dealings.iter().filter(|x| x.dealer == d);
         let dealing = found.next().ok_or(Error::Missing(d))?;
@@ -185,7 +203,11 @@ fn collect(
         .into_iter()
         .map(|(m, p)| Ok((m, pk(p)?)))
         .collect::<Result<BTreeMap<_, _>>>()?;
-    Ok(Collected { secret, constants, verification_shares })
+    Ok(Collected {
+        secret,
+        constants,
+        verification_shares,
+    })
 }
 
 /// DKG step 2: after receiving every member's dealing (including our own) and
@@ -202,7 +224,8 @@ pub fn dkg_finalize(
         let proof = d.proof.as_ref().ok_or(Error::BadDealing(d.dealer))?;
         let c0 = d.commitments.first().ok_or(Error::BadDealing(d.dealer))?;
         let c = pok_challenge(context, d.dealer, c0, &proof.r);
-        if ProjectivePoint::GENERATOR * proof.s != proof.r.to_projective() + c0.to_projective() * c {
+        if ProjectivePoint::GENERATOR * proof.s != proof.r.to_projective() + c0.to_projective() * c
+        {
             return Err(Error::BadDealing(d.dealer));
         }
     }
@@ -235,7 +258,14 @@ pub fn reshare_deal(
     }
     let weighted = lagrange_at_zero(old.id, participants)? * old.secret;
     let (secret, commitments) = deal(old.id, weighted, new_threshold, rng)?;
-    Ok((secret, Dealing { dealer: old.id, commitments, proof: None }))
+    Ok((
+        secret,
+        Dealing {
+            dealer: old.id,
+            commitments,
+            proof: None,
+        },
+    ))
 }
 
 /// Reshare step 2, run by every member of the new set (continuing devices and
@@ -259,15 +289,28 @@ pub fn reshare_finalize(
     }
     // Each dealer must have dealt exactly its Lagrange-weighted old share.
     for &p in participants {
-        let dealing = dealings.iter().find(|d| d.dealer == p).ok_or(Error::Missing(p))?;
-        let old_vs = old_public.verification_shares.get(&p).ok_or(Error::BadDealing(p))?;
+        let dealing = dealings
+            .iter()
+            .find(|d| d.dealer == p)
+            .ok_or(Error::Missing(p))?;
+        let old_vs = old_public
+            .verification_shares
+            .get(&p)
+            .ok_or(Error::BadDealing(p))?;
         let expected = old_vs.to_projective() * lagrange_at_zero(p, participants)?;
         let c0 = dealing.commitments.first().ok_or(Error::BadDealing(p))?;
         if c0.to_projective() != expected {
             return Err(Error::BadDealing(p));
         }
     }
-    let got = collect(me, new_threshold, participants, new_members, dealings, shares_for_me)?;
+    let got = collect(
+        me,
+        new_threshold,
+        participants,
+        new_members,
+        dealings,
+        shares_for_me,
+    )?;
     if got.constants != old_public.group_public.to_projective() {
         return Err(Error::GroupKeyChanged);
     }

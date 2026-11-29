@@ -194,6 +194,9 @@ class EngineConfig(
 /** A scanned QR: the offer part, the vault it is for, and whether it starts a setup or an unlock. */
 class Scanned(val qr: String, val vaultName: String, val purpose: SessionPurpose)
 
+/** The offer in [qr]; anything else is "not a Vulti code". */
+private fun offerOf(qr: String) = try { readOffer(qr) } catch (e: VultiException) { throw ProtocolException("not a Vulti code") }
+
 /**
  * Split a scanned code (`splitQr`) and read its purpose, before asking the
  * user anything. A share QR carries no vault name: when `splitQr` fails the
@@ -203,7 +206,7 @@ class Scanned(val qr: String, val vaultName: String, val purpose: SessionPurpose
 fun readScan(text: String): Scanned {
     val parts = try { splitQr(text) } catch (e: VultiException) { null }
     if (parts == null) {
-        val offer = try { readOffer(text.trim()) } catch (e: VultiException) { throw ProtocolException("not a Vulti code") }
+        val offer = offerOf(text.trim())
         if (offer.purpose != SessionPurpose.SHARE) throw ProtocolException("not a Vulti code")
         return Scanned(text.trim(), "", SessionPurpose.SHARE)
     }
@@ -223,6 +226,8 @@ private enum class Role { SETUP, NEW_PHONE, SURVIVOR }
 const val MAX_SHARE_SAVES = 256
 /** The largest save an owner takes in (bytes of `Vault.sealEntry`). */
 const val MAX_SHARE_SAVE = 65_536
+/** A setup host's failure line when a guest does not know two-device setup (any device can be that guest). */
+const val UPDATE_OTHER_DEVICE = "Update Vulti on the other device"
 
 private class CancelledException : ProtocolException("cancelled")
 private class DeniedException : ProtocolException("denied")
@@ -286,7 +291,7 @@ class Engine(
      * second code (purpose reshare), [at] what its name found here, which must
      * be nothing, as for setup.
      */
-    fun addAsNewPhone(qr: String, at: Located): Outcome = exec(at) { it.addAsNewPhone(qr, at) }
+    private fun addAsNewPhone(qr: String, at: Located): Outcome = exec(at) { it.addAsNewPhone(qr, at) }
 
     /**
      * Add device, host: [at] is the vault, found again under its name after
@@ -432,7 +437,7 @@ class Engine(
         /** Find the host that owns this QR's session id and open the session. */
         fun open(qr: String, purpose: SessionPurpose, allowedPeers: List<ByteArray>?,
                  also: List<HubCandidate> = emptyList()): Channel {
-            val offer = try { readOffer(qr) } catch (e: VultiException) { throw ProtocolException("not a Vulti code") }
+            val offer = offerOf(qr)
             if (offer.purpose != purpose) throw ProtocolException("wrong code type")
             val sid = hex(offer.sessionId)
             if (also.isEmpty()) return tryHubs(qr, sid, allowedPeers, finder.find())
@@ -808,7 +813,7 @@ class Engine(
         fun join(qr: String, at: Located): Outcome {
             val slot = at.slot
             val state = slot.state ?: throw ProtocolException("no vault")
-            val offer = try { readOffer(qr) } catch (e: VultiException) { throw ProtocolException("not a Vulti code") }
+            val offer = offerOf(qr)
             if (offer.purpose != SessionPurpose.UNLOCK) throw ProtocolException("not an unlock code")
             val peerId = state.idOf(offer.identity)
             if (peerId == null || peerId == state.deviceId) throw ProtocolException("unknown device")
@@ -958,7 +963,7 @@ class Engine(
             val decoySlot = at.decoy
             if (!at.isEmpty || decoySlot == null) throw ProtocolException("already set up")
             val slot = at.slot
-            val offer = try { readOffer(qr) } catch (e: VultiException) { throw ProtocolException("not a Vulti code") }
+            val offer = offerOf(qr)
             val hub = open(qr, SessionPurpose.RESHARE, null)
             val hubSession = hub.session
             if (!hubSession.peerIdentity().contentEquals(offer.identity)) throw ProtocolException("unknown device")
@@ -1082,7 +1087,7 @@ class Engine(
                                 return@thread
                             }
                             val result = try {
-                                o!!.initiator.finish(hello.bytes("response"), o.allowed)
+                                o.initiator.finish(hello.bytes("response"), o.allowed)
                             } catch (e: VultiException) {
                                 c.send(mapOf("t" to "error", "reason" to "unknown device")); c.close()
                                 events.put(HostFailed(if (e is VultiException.UnknownDevice) "unknown device" else describe(e)))
@@ -1476,10 +1481,16 @@ class Engine(
                 (if (two) mapOf("members" to listOf(1, 2, EMERGENCY_ID)) else emptyMap())
             joined.forEach { it.send(rosterMsg) }
 
-            // 8. Dealings.
+            // 8. Dealings. A device too old for two devices answers as for three and fails at the roster.
             val dealings = sortedMapOf(1 to me.dealing())
             if (key != null) dealings[EMERGENCY_ID] = key.dealing()
-            for (g in joined) dealings[g.id] = expect(g, "dealing").bytes("dealing")
+            for (g in joined) {
+                dealings[g.id] = try {
+                    expect(g, "dealing").bytes("dealing")
+                } catch (e: RemoteError) {
+                    if (two) throw ProtocolException(UPDATE_OTHER_DEVICE) else throw e
+                }
+            }
             val dealingsMsg = mapOf("t" to "dealings", "dealings" to idJson(dealings))
             joined.forEach { it.send(dealingsMsg) }
 
@@ -1783,7 +1794,7 @@ class Engine(
         fun joinShare(qr: String): Outcome {
             val q = quick ?: throw ProtocolException("no quick tier")
             val own = (deviceKey ?: throw ProtocolException("no device key"))()
-            val offer = try { readOffer(qr) } catch (e: VultiException) { throw ProtocolException("not a Vulti code") }
+            val offer = offerOf(qr)
             if (offer.purpose != SessionPurpose.SHARE) throw ProtocolException("wrong code type")
             val m = vaults.membership()
             // Nothing names a host before it answers; a member knows its owner's name.
@@ -1834,7 +1845,7 @@ class Engine(
             // The host may have given up waiting: what was accepted stays.
             try { send(mapOf("t" to "share_done")) } catch (_: Exception) {}
             conn?.close()
-            return Outcome.SharedBy(if (accept || m == null) pkg.from else m.from, updated = m != null)
+            return Outcome.SharedBy(if (accept) pkg.from else m.from, updated = m != null)
         }
 
         private fun finishUnlock(

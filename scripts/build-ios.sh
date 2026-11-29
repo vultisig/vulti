@@ -3,8 +3,10 @@
 # macOS. Requires full Xcode, selected with:
 #   sudo xcode-select -s /Applications/Xcode.app
 set -eu
-cd "$(dirname "$0")/.."
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
 . scripts/env.sh
+export CARGO_TARGET_DIR="$root/target"
 if ! xcodebuild -version >/dev/null 2>&1; then
   echo "Xcode is not installed or not selected (see the comment at the top of this script)." >&2
   exit 1

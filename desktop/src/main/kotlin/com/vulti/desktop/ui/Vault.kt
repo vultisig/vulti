@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -71,7 +70,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vulti.desktop.core.DesktopActions
-import com.vulti.desktop.core.KEY_EXPORT_FROM_PHONE
+import com.vulti.desktop.core.DELETES_EVERYWHERE
+import com.vulti.desktop.core.KEY_EXPORT_ELSEWHERE
 import com.vulti.desktop.core.KEY_NOT_SAVED
 import com.vulti.desktop.core.FilePreview
 import com.vulti.desktop.core.Help
@@ -166,7 +166,8 @@ private fun FilterPill(vaultName: String, pill: Pill, a: DesktopActions) {
                 }
             }
         }
-        HelpButton(Help.DECOY, a)
+        // The (?) follows the pill: Your vault, Sharing or The decoy vault.
+        HelpButton(when (pill) { Pill.ALL -> Help.VAULT; Pill.SHARED -> Help.SHARING; Pill.DECOY -> Help.DECOY }, a)
     }
 }
 
@@ -276,11 +277,12 @@ private fun PendingBanner(count: Int, a: DesktopActions) {
 
 /**
  * The list's top line while the emergency key of a two-device vault was
- * never checked. This computer cannot make one itself: the phone exports it.
+ * never checked. This computer cannot make one itself (docs/APP-UI.md "Where
+ * each feature exists"): the other device exports it, so no Export button.
  */
 @Composable
 private fun KeyNotSavedLine() {
-    Warning("$KEY_NOT_SAVED $KEY_EXPORT_FROM_PHONE", Modifier.padding(horizontal = Gutter, vertical = 8.dp).testTag("keyNotSaved"))
+    Warning("$KEY_NOT_SAVED $KEY_EXPORT_ELSEWHERE", Modifier.padding(horizontal = Gutter, vertical = 8.dp).testTag("keyNotSaved"))
 }
 
 /** The `shared` segment is where sharing is run from: Show share code, and who it is shared with. */
@@ -411,7 +413,7 @@ private fun LinkStatus(linkedTo: String?, syncedAtMs: Long) {
     }
 }
 
-fun timeOf(ms: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ms))
+private fun timeOf(ms: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ms))
 
 /** The time if [ms] is today (as of [now]), else the date: "Updated 10:42", "Updated 3 Dec 2026". */
 fun sameDayTime(ms: Long, now: Long): String {
@@ -420,7 +422,7 @@ fun sameDayTime(ms: Long, now: Long): String {
     return if (day == java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) timeOf(ms)
         else DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ms))
 }
-fun dateOf(seconds: ULong): String = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(seconds.toLong() * 1000))
+private fun dateOf(seconds: ULong): String = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(seconds.toLong() * 1000))
 
 /** "2 h ago", for "Last connected" and a device's "Synced". */
 fun ago(ms: Long, now: Long): String {
@@ -536,7 +538,7 @@ fun FileDetail(e: Entry, here: Boolean, note: String?, a: DesktopActions) {
             }
         }
     }
-    if (confirm) Confirm("Delete ${f.label}?", "Deletes it from all three devices", "Delete",
+    if (confirm) Confirm("Delete ${f.label}?", DELETES_EVERYWHERE, "Delete",
         onConfirm = { confirm = false; a.delete(e.id) }, onDismiss = { confirm = false })
 }
 

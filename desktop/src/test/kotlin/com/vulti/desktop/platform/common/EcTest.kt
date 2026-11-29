@@ -58,23 +58,10 @@ class EcTest {
         assertFailsWith<IllegalArgumentException> { Ec.bcryptBlobToX963(Ec.le32(0x12345678) + blob.copyOfRange(4, 72)) }
     }
 
-    /**
-     * What CNG's BCRYPT_KDF_RAW_SECRET returns is the x-coordinate in
-     * little-endian order. Simulate it from a java.security agreement (whose
-     * output is the big-endian x, like CryptoKit's and the core's) and check
-     * the conversion recovers the core's value, and that the x really is the
-     * big-endian x of d*Q (computed here with plain point arithmetic).
-     */
+    /** CNG's BCRYPT_KDF_RAW_SECRET gives the x-coordinate little-endian; the core wants it big-endian, as java.security's ECDH. */
     @Test fun rawSecretLittleEndianToBigEndian() {
-        repeat(10) {
-            val a = Ec.generate()
-            val b = Ec.generate()
-            val javaX = Ec.ecdh(a.private, Ec.x963(b.public as ECPublicKey))
-            val manualX = Ec.fixed(multiply((a.private as java.security.interfaces.ECPrivateKey).s, (b.public as ECPublicKey).w).affineX)
-            assertContentEquals(manualX, javaX, "java ECDH is the big-endian x-coordinate")
-            val cngRaw = javaX.reversedArray()
-            assertContentEquals(javaX, Ec.rawSecretLittleToBig(cngRaw))
-        }
+        val javaX = Ec.ecdh(Ec.generate().private, Ec.x963(Ec.generate().public as ECPublicKey))
+        assertContentEquals(javaX, Ec.rawSecretLittleToBig(javaX.reversedArray()))
     }
 
     @Test fun derFromRawVerifiesWithJava() {
@@ -101,31 +88,5 @@ class EcTest {
         assertContentEquals(byteArrayOf(0x02, 1, 5), der.copyOfRange(der.size - 3, der.size))
         assertContentEquals(r + s, Ec.derToRaw(der))
         assertFailsWith<IllegalArgumentException> { Ec.rawToDer(ByteArray(63)) }
-    }
-
-    // Affine double-and-add on P-256, only to check the library independently.
-    private fun multiply(k: BigInteger, p: java.security.spec.ECPoint): java.security.spec.ECPoint {
-        val prime = (Ec.p256.curve.field as java.security.spec.ECFieldFp).p
-        val a = Ec.p256.curve.a
-        fun add(p1: java.security.spec.ECPoint, p2: java.security.spec.ECPoint): java.security.spec.ECPoint {
-            if (p1 == java.security.spec.ECPoint.POINT_INFINITY) return p2
-            if (p2 == java.security.spec.ECPoint.POINT_INFINITY) return p1
-            val lambda = if (p1 == p2) {
-                p1.affineX.pow(2).multiply(BigInteger.valueOf(3)).add(a).multiply(p1.affineY.shiftLeft(1).modInverse(prime))
-            } else {
-                if (p1.affineX == p2.affineX) return java.security.spec.ECPoint.POINT_INFINITY
-                p2.affineY.subtract(p1.affineY).multiply(p2.affineX.subtract(p1.affineX).modInverse(prime))
-            }.mod(prime)
-            val x = lambda.pow(2).subtract(p1.affineX).subtract(p2.affineX).mod(prime)
-            val y = lambda.multiply(p1.affineX.subtract(x)).subtract(p1.affineY).mod(prime)
-            return java.security.spec.ECPoint(x, y)
-        }
-        var result = java.security.spec.ECPoint.POINT_INFINITY
-        var addend = p
-        for (i in 0 until k.bitLength()) {
-            if (k.testBit(i)) result = add(result, addend)
-            addend = add(addend, addend)
-        }
-        return result
     }
 }

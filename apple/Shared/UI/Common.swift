@@ -10,20 +10,13 @@ import UIKit
 /// The one prominent button of a screen.
 struct Primary: View {
     let title: String
-    var systemImage: String?
     let action: () -> Void
-    init(_ title: String, systemImage: String? = nil, action: @escaping () -> Void) {
+    init(_ title: String, action: @escaping () -> Void) {
         self.title = title
-        self.systemImage = systemImage
         self.action = action
     }
     var body: some View {
-        Button(action: action) {
-            Group {
-                if let systemImage { Label(title, systemImage: systemImage) } else { Text(title) }
-            }
-        }
-        .buttonStyle(PrimaryStyle())
+        Button(title, action: action).buttonStyle(PrimaryStyle())
     }
 }
 
@@ -157,20 +150,13 @@ enum Palette {
     static let onPrimary = Color(light: 0xFFF8F2, dark: 0x563B0F)
     static let primaryContainer = Color(light: 0xFFCC85, dark: 0x6A4D20)
     static let onPrimaryContainer = Color(light: 0x644206, dark: 0xFFDEB4)
-    static let secondaryContainer = Color(light: 0xFADEBC, dark: 0x4A3820)
-    static let onSecondaryContainer = Color(light: 0x624F34, dark: 0xD5BB9A)
-    static let background = Color(light: 0xFFF8F4, dark: 0x120D08)
     static let surface = Color(light: 0xFFF8F4, dark: 0x120D08)
     static let onSurface = Color(light: 0x3A3125, dark: 0xF3E3D1)
     static let onSurfaceVariant = Color(light: 0x695D4F, dark: 0xB7A998)
-    static let outline = Color(light: 0x85796A, dark: 0x807365)
     static let outlineVariant = Color(light: 0xBEB09F, dark: 0x514639)
     static let surfaceContainer = Color(light: 0xFAECDD, dark: 0x1F1810)
     static let surfaceContainerHigh = Color(light: 0xF5E6D6, dark: 0x261E15)
-    static let surfaceContainerHighest = Color(light: 0xF0E0CE, dark: 0x2D2419)
     static let error = Color(light: 0xA73B21, dark: 0xF97758)
-    static let errorContainer = Color(light: 0xFD795A, dark: 0x85230A)
-    static let onErrorContainer = Color(light: 0x6E1400, dark: 0xFF9B82)
     /// Pending saves: the amber "needs a look" colour, as on Android.
     static let review = Color(light: 0x9A5B00, dark: 0xFFB951)
     /// The "shared" row label: green, others get it (as on Android).
@@ -322,8 +308,6 @@ struct SecondaryStyle: ButtonStyle {
     }
 }
 
-/// A word in gold with no outline: the home screen's Unlock and Scan, so
-/// they sit quietly under the search field instead of matching its shape.
 /// The locked home's (+) under Get: Get's width, a plain gold sign (the
 /// secondary look: no fill, no outline).
 struct PlusStyle: ButtonStyle {
@@ -338,6 +322,8 @@ struct PlusStyle: ButtonStyle {
     }
 }
 
+/// A word in gold with no outline: the home screen's Unlock and Scan, so
+/// they sit quietly under the search field instead of matching its shape.
 struct WordStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {

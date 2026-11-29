@@ -129,7 +129,7 @@ final class SecureChannel: @unchecked Sendable {
                         Log.net("<- \(inner.t)")
                         mailbox.push(inner)
                     case "error":
-                        // Accept a plain error too (see README: protocol notes).
+                        // Accept a plain error too: a host answers an unknown session in the clear.
                         mailbox.push(outer)
                     default:
                         break // unknown outer frames are ignored
@@ -207,6 +207,11 @@ private final class ActivityClock: @unchecked Sendable {
     var sent: Date { lock.lock(); defer { lock.unlock() }; return _sent }
     func markReceived() { lock.lock(); _received = Date(); lock.unlock() }
     func markSent() { lock.lock(); _sent = Date(); lock.unlock() }
+}
+
+extension Error {
+    /// The text a failed flow sends the other side in its `error` frame.
+    var reason: String { (self as? LocalizedError)?.errorDescription ?? "\(self)" }
 }
 
 enum Log {

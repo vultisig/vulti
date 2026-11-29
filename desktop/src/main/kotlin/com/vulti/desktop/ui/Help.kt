@@ -69,18 +69,20 @@ val Help.title: String
         Help.LOCKED -> "While locked"
         Help.BROWSERS -> "Filling in browsers"
         Help.IMPORT -> "Bringing passwords in"
+        Help.VAULT -> "Your vault"
         Help.DECOY -> "The decoy vault"
+        Help.SHARING -> "Sharing"
         Help.REPLACING -> "Replacing a device"
     }
 
-class HelpPanel(val caption: String, val draw: (Sketch) -> Unit)
+private class HelpPanel(val caption: String, val draw: (Sketch) -> Unit)
 
-val Help.panels: List<HelpPanel>
+private val Help.panels: List<HelpPanel>
     get() = when (this) {
         Help.INTRO -> listOf(
-            HelpPanel("Your vault lives on 3 devices. Each holds one key piece.", Sketch::threeDevices),
-            HelpPanel("Any 2 together unlock it. One alone can't, so a lost phone is safe.", Sketch::twoOfThree),
-            HelpPanel("To unlock, scan this computer's code with a phone, then your fingerprint.", Sketch::quickUnlock),
+            HelpPanel("Your vault lives on 3 devices, or on 2 and an emergency key. Each holds one key piece.", Sketch::threeDevices),
+            HelpPanel("Any 2 pieces together unlock it. One alone can't, so a lost device is safe.", Sketch::twoOfThree),
+            HelpPanel("To unlock, scan your other device's code, then ${Bio.name}.", Sketch::quickUnlock),
         )
         Help.UNLOCKING -> listOf(
             HelpPanel("Unlock, type your vault name, then ${Bio.name}. A code appears.", Sketch::unlockSteps),
@@ -100,12 +102,22 @@ val Help.panels: List<HelpPanel>
         )
         Help.REPLACING -> listOf(
             HelpPanel("Lost or replacing a device?", Sketch::lostDevice),
-            HelpPanel("Your two other devices bring in the new one.", Sketch::bringIn),
+            HelpPanel("Your other two devices, or one and your emergency key, bring in the new one.", Sketch::bringIn),
             HelpPanel("The old one's key piece stops working, even if it is found.", Sketch::oldRevoked),
+        )
+        Help.VAULT -> listOf(
+            HelpPanel("Changes sync with your other device while both are open.", Sketch::linkedOpen),
+            HelpPanel("Logins added while locked join the vault here.", Sketch::addLocked),
         )
         Help.DECOY -> listOf(
             HelpPanel("Choose what the decoy shows with Add to decoy.", Sketch::decoyRows),
             HelpPanel("Any other vault name opens the decoy. It looks like a real vault.", Sketch::decoyOpens),
+        )
+        Help.SHARING -> listOf(
+            HelpPanel("Choose what to share with Share, or Share all in Settings.", Sketch::sharedRows),
+            HelpPanel("To add someone, click Show share code. They scan it with their device. Or share with another account here in Settings.",
+                Sketch::shareScan),
+            HelpPanel("They can look up, update and add to what you share. They can't unlock or see anything else.", Sketch::shareLimits),
         )
     }
 
@@ -141,7 +153,7 @@ fun HelpSheet(topic: Help, onDismiss: () -> Unit) = Overlay(onDismiss, width = 4
 @Composable
 private fun HelpPicture(draw: (Sketch) -> Unit) {
     val c = MaterialTheme.colorScheme
-    val ink = Ink(c.primary, c.primaryContainer, c.outlineVariant, c.onSurface, c.onSurfaceVariant, c.surface, c.error, reviewAmber)
+    val ink = Ink(c.primary, c.primaryContainer, c.outlineVariant, c.onSurface, c.onSurfaceVariant, c.surface, c.error, reviewAmber, linkedGreen)
     val measurer = rememberTextMeasurer()
     val icons = SketchIcons(rememberVectorPainter(Icons.Lock), rememberVectorPainter(Icons.Delete),
         rememberVectorPainter(Icons.Search), rememberVectorPainter(Icons.Key))
@@ -179,16 +191,16 @@ fun VultiMark(modifier: Modifier = Modifier.size(64.dp)) {
     }
 }
 
-class Ink(val gold: Color, val soft: Color, val dim: Color, val ink: Color, val muted: Color, val paper: Color,
-          val error: Color, val review: Color)
+private class Ink(val gold: Color, val soft: Color, val dim: Color, val ink: Color, val muted: Color, val paper: Color,
+          val error: Color, val review: Color, val shared: Color)
 
-class SketchIcons(val lock: VectorPainter, val trash: VectorPainter, val search: VectorPainter, val key: VectorPainter)
+private class SketchIcons(val lock: VectorPainter, val trash: VectorPainter, val search: VectorPainter, val key: VectorPainter)
 
 /**
  * The parts every picture reuses: Mac, phone, key piece, Vulti's shield,
  * fields, links. Coordinates are on the 320 x 150 grid.
  */
-class Sketch(val d: DrawScope, private val measurer: TextMeasurer, val c: Ink, val icons: SketchIcons) {
+private class Sketch(val d: DrawScope, private val measurer: TextMeasurer, val c: Ink, val icons: SketchIcons) {
     companion object {
         const val W = 320f
         const val H = 150f
@@ -333,17 +345,18 @@ class Sketch(val d: DrawScope, private val measurer: TextMeasurer, val c: Ink, v
         line(seg(x, y + 2 * s, x, y + 9 * s), w = 1.8f * s)
     }
 
-    /** List rows on a screen; [tags] marks rows shown in the decoy. */
-    fun rows(r: Rect, count: Int, tags: Set<Int> = emptySet()) {
+    /** List rows on a screen; [tags] marks rows shown in the decoy (or with [tag] in [tagColor]). */
+    fun rows(r: Rect, count: Int, tags: Set<Int> = emptySet(), tag: String = "decoy", tagColor: Color = c.review) {
         val h = r.height / count
         for (i in 0 until count) {
             val y = r.top + i * h + h / 2
             rect(Rect(r.left, y - 5, r.left + r.width * 0.42f, y - 1), 2f, fill = c.ink.copy(alpha = 0.7f))
             rect(Rect(r.left, y + 2, r.left + r.width * 0.6f, y + 5), 1.5f, fill = c.dim)
             if (i in tags) {
-                val t = Rect(r.right - 30, y - 6, r.right, y + 6)
-                rect(t, 6f, fill = c.review.copy(alpha = 0.18f))
-                text("decoy", t.center.x, t.center.y, size = 7.5f, color = c.review, bold = true)
+                val w = if (tag.length > 5) 34f else 30f
+                val t = Rect(r.right - w, y - 6, r.right, y + 6)
+                rect(t, 6f, fill = tagColor.copy(alpha = 0.18f))
+                text(tag, t.center.x, t.center.y, size = 7.5f, color = tagColor, bold = true)
             }
             if (i < count - 1) line(seg(r.left, r.top + (i + 1) * h, r.right, r.top + (i + 1) * h), c.dim, w = 0.75f)
         }
@@ -390,7 +403,7 @@ class Sketch(val d: DrawScope, private val measurer: TextMeasurer, val c: Ink, v
         lock(Rect(290f, 117f, 310f, 137f), c.dim)
     }
 
-    /** The quick unlock: the Mac shows its code, a phone scans it, fingerprint, open. */
+    /** The quick unlock: one device shows its code, the other scans it, the owner check, open. */
     fun quickUnlock() {
         val screen = mac(10f, 26f, 118f)
         qr(screen.center.x - 21, screen.center.y - 21, 42f)
@@ -406,7 +419,7 @@ class Sketch(val d: DrawScope, private val measurer: TextMeasurer, val c: Ink, v
         step(216f, 66f, 236f, 66f)
         bio(264f, 66f, 22f)
         openLock(296f, 98f, 12f)
-        labels("Computer shows" to 69f, "Phone scans" to 185f, "Fingerprint" to 264f, y = 134f)
+        labels("One shows" to 69f, "Other scans" to 185f, Bio.label to 264f, y = 134f)
     }
 
     fun unlockSteps() {
@@ -496,6 +509,48 @@ class Sketch(val d: DrawScope, private val measurer: TextMeasurer, val c: Ink, v
         val p = phone(176f, 20f, 56f)
         rows(Rect(p.left + 1, p.top + 4, p.right - 1, p.bottom - 4), 3)
         text("looks real", 272f, 71f, size = 10.5f)
+    }
+
+    // ---- sharing (Android's Help.kt) ----
+
+    fun sharedRows() {
+        val card = Rect(50f, 18f, 270f, 132f)
+        rect(card, 14f, fill = c.paper)
+        rows(Rect(card.left + 16, card.top + 10, card.right - 16, card.bottom - 10), 4, setOf(0, 2), "shared", c.shared)
+    }
+
+    /** Look up, update and add: yes. Unlock and the rest of the vault: no. */
+    fun shareLimits() {
+        disc(40f, 62f, 22f, c.soft)
+        icon(icons.search, Rect(29f, 51f, 51f, 73f))
+        // A pencil: its body and tip.
+        disc(100f, 62f, 22f, c.soft)
+        line(seg(93f, 69f, 106f, 56f), w = 4f); line(seg(90f, 72f, 92f, 70f), w = 2f)
+        disc(160f, 62f, 22f, c.soft)
+        line(seg(150f, 62f, 170f, 62f), w = 3f); line(seg(160f, 52f, 160f, 72f), w = 3f)
+        for (x in listOf(224f, 284f)) {
+            disc(x, 62f, 22f, c.dim.copy(alpha = 0.35f))
+            if (x == 224f) lock(Rect(x - 10, 52f, x + 10, 72f), c.dim)
+            else {
+                d.drawOval(c.dim, Offset(x - 12, 55f), Size(24f, 14f), style = stroke(2f))
+                disc(x, 62f, 3.5f, c.dim)
+            }
+            line(seg(x - 15, 77f, x + 15, 47f), c.error)
+        }
+        labels("Look up" to 40f, "Update" to 100f, "Add" to 160f, "Unlock" to 224f, "The rest" to 284f, y = 112f)
+    }
+
+    /** Show share code on this computer; their device scans it; shared. */
+    fun shareScan() {
+        val screen = mac(10f, 26f, 100f)
+        qr(screen.center.x - 18, screen.center.y - 18, 36f)
+        step(116f, 66f, 136f, 66f)
+        val other = phone(144f, 20f, 50f)
+        line(seg(other.left + 4, other.center.y, other.right - 4, other.center.y))
+        step(204f, 66f, 228f, 66f)
+        disc(262f, 66f, 22f, c.shared.copy(alpha = 0.18f))
+        line(seg(251f, 66f, 259f, 74f, 273f, 58f), c.shared, 3f)
+        labels("Show share code" to 60f, "They scan" to 169f, "Shared" to 262f, y = 134f)
     }
 
     // ---- desktop: from the Mac's pictures (HelpViews.swift) ----

@@ -8,7 +8,6 @@ import UniformTypeIdentifiers
 
 /// What the app knows about the platform it runs on.
 struct PlatformInfo {
-    /// The Mac hosts setup. Every device can scan (the Mac with its camera).
     let isMac: Bool
     /// Sent to the other device as `name`.
     let deviceName: String
@@ -21,8 +20,6 @@ struct AddDraft: Identifiable, Equatable {
     var site: String
     var username = ""
     var password = ""
-    /// The browser is waiting for the answer.
-    var fromBrowser = false
     /// A one-time code from an otpauth:// setup link, for a new login; for a
     /// locked Edit, the login's own code, kept as it is.
     var totp: Totp?
@@ -43,7 +40,6 @@ struct CodeDraft: Identifiable {
     let totp: Totp
 }
 
-/// A picked file waiting in the add form (docs/APP-UI.md "Files").
 /// A password CSV or an app's export, planned and waiting for Import on
 /// the sheet.
 struct ImportDraft: Identifiable {
@@ -55,6 +51,7 @@ struct ImportDraft: Identifiable {
     let plan: ImportPlan
 }
 
+/// A picked file waiting in the add form (docs/APP-UI.md "Files").
 struct FileDraft: Identifiable {
     let id = UUID()
     let name: String
@@ -71,8 +68,8 @@ enum GetOutcome: Equatable {
 final class AppModel: ObservableObject {
     enum Screen: Equatable {
         case loading
-        /// The vault-name field: for an unlock (empty) or, on the Mac, for
-        /// Add vault (prefilled with the default name).
+        /// The vault-name field: for an unlock, or for Add vault (a device
+        /// with no vault; the name typed twice).
         case vaultName(create: Bool)
         /// Unlock found no vault under the typed name on this device.
         case noSuchVault(name: String)
@@ -143,9 +140,6 @@ final class AppModel: ObservableObject {
     @Published private(set) var deviceId: UInt8 = 0
     /// The unlocked vault's name.
     @Published private(set) var vaultName = ""
-    /// The unlocked vault is the decoy (the typed name was not the vault's).
-    /// Never shown: every screen is the same in both.
-    @Published private(set) var isDecoyVault = false
     /// This device has a main vault, so Get and Add work while locked.
     @Published var hasMain = false
     @Published private(set) var onWifi = true
@@ -209,8 +203,6 @@ final class AppModel: ObservableObject {
 
     let platform: PlatformInfo
     var isMac: Bool { platform.isMac }
-    /// "Mac" or "phone", in "Add this phone to <vault>?" and the like.
-    var thisDevice: String { "device" }
     var store: VaultStore { platform.store }
     let auth = DeviceOwnerAuthenticator()
     var identity: IdentityKeyProvider?
@@ -388,6 +380,15 @@ final class AppModel: ObservableObject {
         screen = .vaultName(create: false)
     }
 
+    /// Locked home of a device with no vault: Add vault (this device hosts
+    /// the setup, docs/APP-UI.md "Adding a vault").
+    func askCreate() {
+        guard device == nil, !hasMain else { return }
+        _ = begin()
+        notice = nil
+        screen = .vaultName(create: true)
+    }
+
     /// The vault-name screen's button. False if `typed` is not a name.
     @discardableResult func submitVaultName(_ typed: String, create: Bool, devices: Int = 2) -> Bool {
         guard let name = try? normalizeVaultName(name: typed) else { return false }
@@ -466,7 +467,7 @@ final class AppModel: ObservableObject {
     }
 
     /// The camera read a QR. The QR names the vault; one user check finds
-    /// this phone's copy (unlock) or makes sure there is none (setup).
+    /// this device's copy (unlock) or makes sure there is none (setup).
     func scanned(_ text: String) {
         guard screen == .scanning, let identity else { return }
         let id = begin()
@@ -484,7 +485,7 @@ final class AppModel: ObservableObject {
         let name = parts.vaultName
         let adding = info.purpose == .pair
         let joining = info.purpose == .reshare
-        let question = adding ? "Add vault \(name)?" : joining ? "Add this \(thisDevice) to \(name)?" : "Unlock \(name)?"
+        let question = adding ? "Add vault \(name)?" : joining ? "Add this device to \(name)?" : "Unlock \(name)?"
         screen = .working(title: question, hint: nil, done: false)
         task = Task {
             var grant: AuthGrant?
@@ -538,19 +539,18 @@ final class AppModel: ObservableObject {
     private func joinAsNewPhone(_ qr: String, _ name: String, _ found: VaultStore.Found,
                                 _ identity: IdentityKeyProvider, _ id: Int) async throws {
         let store = self.store
-        let thisDevice = self.thisDevice
         show(.working(title: "Finding your device", hint: nil, done: false), id)
         var hooks = AddDeviceGuest.NewPhoneHooks()
         hooks.progress = joinHook(id)
         hooks.assigned = { _ in
-            Task { @MainActor in self.show(.working(title: "Adding this \(thisDevice)", hint: nil, done: false), id) }
+            Task { @MainActor in self.show(.working(title: "Adding this device", hint: nil, done: false), id) }
         }
         let stored = try await AddDeviceGuest.join(qr: qr, name: name, slot: found.slot, decoySlot: found.decoySlot,
                                                    store: store, identity: identity, locator: BonjourHosts(),
                                                    deviceName: platform.deviceName, hooks: hooks)
         adoptFirstVault(stored)
         if id == flow { task = nil }
-        show(.finished(title: "\(thisDevice.capitalized) added",
+        show(.finished(title: "Device added",
                        hint: "Unlock with one of your devices to bring your passwords over"), id)
     }
 
@@ -598,7 +598,7 @@ final class AppModel: ObservableObject {
     private func unlockAsGuest(_ qr: String, _ identity: IdentityKeyProvider, _ stored: StoredVault,
                                _ grant: AuthGrant, _ id: Int) async throws {
         let hostId = try UnlockGuest.host(of: qr, stored: stored)
-        let hostName = stored.names[hostId] ?? DeviceNames.fallback(hostId)
+        let hostName = stored.names[hostId] ?? DeviceNames.fallback
         show(.working(title: "Finding \(hostName)", hint: nil, done: false), id)
         // The Mac may be renaming the vault instead of unlocking it.
         guard let key = quickKey else { throw StorageError(message: "No device key") }
@@ -684,7 +684,6 @@ final class AppModel: ObservableObject {
         self.stored = stored
         deviceId = stored.deviceId
         vaultName = stored.name
-        isDecoyVault = stored.isDecoy
         keyUnsaved = stored.keyNotChecked
         twoDeviceVault = stored.isTwoDevice
         notice = nil
@@ -717,7 +716,6 @@ final class AppModel: ObservableObject {
         device = nil
         stored = nil
         vaultName = ""
-        isDecoyVault = false
         deviceId = 0
         stopLinkServer()
         contents = VaultContents(entries: [], pending: [], accepted: 0, dropped: 0)
@@ -748,8 +746,6 @@ final class AppModel: ObservableObject {
     var hasVault: Bool { canGet || device != nil }
     /// Get and Add work while locked: a main vault, or shared logins.
     var canGet: Bool { hasMain || membership != nil }
-    var unlockedDevice: UnlockedDevice? { device }
-    var quickTier: QuickTier? { quick }
 
     // MARK: activity
 
@@ -1141,18 +1137,13 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private static var previewDir: URL {
+    private nonisolated static var previewDir: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("vulti-preview", isDirectory: true)
     }
 
     /// Removes every decrypted copy made for a preview: when a preview
     /// closes, when the vault locks and at app start.
-    nonisolated static func clearPreviews() {
-        try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory
-            .appendingPathComponent("vulti-preview", isDirectory: true))
-    }
-
-    func closePreviews() { Self.clearPreviews() }
+    nonisolated static func clearPreviews() { try? FileManager.default.removeItem(at: previewDir) }
 
     /// Open: a decrypted copy in the app's temporary directory, for Quick Look.
     func preview(_ e: Entry) async -> URL? {
@@ -1247,8 +1238,8 @@ final class AppModel: ObservableObject {
 
     // MARK: rename
 
-    /// Mac, unlocked: Rename vault. Both phones scan in turn, as in setup,
-    /// then all three devices move the vault to the new name. The Mac locks
+    /// Mac, unlocked: Rename vault. Every other device scans in turn, as in
+    /// setup, then all of them move the vault to the new name. The Mac locks
     /// when it is done. False if `typed` is not a name.
     @discardableResult func renameVault(_ typed: String) -> Bool {
         guard isMac, let identity, let stored, let key = quickKey, device != nil,

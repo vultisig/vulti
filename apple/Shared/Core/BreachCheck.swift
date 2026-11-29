@@ -12,11 +12,11 @@ enum BreachCheck {
     /// At most this many requests at once.
     static let parallel = 4
 
-    /// The replies for the prefixes not in `have`. A prefix whose fetch fails
+    /// The replies for `prefixes`. A prefix whose fetch fails
     /// is left out quietly (it counts as not breached and is asked again
     /// next time); so is anything that is not five hex characters.
-    static func ranges(_ prefixes: [String], have: [String: String] = [:], fetch: @escaping Fetch) async -> [String: String] {
-        let wanted = Array(Set(prefixes.filter { have[$0] == nil && isPrefix($0) })).sorted()
+    static func ranges(_ prefixes: [String], fetch: @escaping Fetch) async -> [String: String] {
+        let wanted = Array(Set(prefixes.filter(isPrefix))).sorted()
         return await withTaskGroup(of: (String, String?).self) { group in
             var got: [String: String] = [:]
             var index = 0

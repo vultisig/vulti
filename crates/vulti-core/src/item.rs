@@ -71,15 +71,29 @@ pub struct Kind {
 }
 
 const fn field(key: &'static str, label: &'static str, hint: &'static str) -> Field {
-    Field { key, label, secret: false, multiline: false, hint, choices: &[] }
+    Field {
+        key,
+        label,
+        secret: false,
+        multiline: false,
+        hint,
+        choices: &[],
+    }
 }
 
 const fn secret(key: &'static str, label: &'static str, hint: &'static str) -> Field {
-    Field { key, label, secret: true, multiline: false, hint, choices: &[] }
+    Field {
+        key,
+        label,
+        secret: true,
+        multiline: false,
+        hint,
+        choices: &[],
+    }
 }
 
 /// Wi-Fi security values, as stored. `None` is an open network.
-pub const WIFI_SECURITY: &[&str] = &["WPA", "WEP", "None"];
+const WIFI_SECURITY: &[&str] = &["WPA", "WEP", "None"];
 
 const KINDS: &[Kind] = &[
     Kind {
@@ -114,17 +128,43 @@ const KINDS: &[Kind] = &[
         fields: &[
             field("ssid", "Network name", "SSID"),
             secret("password", "Password", ""),
-            Field { key: "security", label: "Security", secret: false, multiline: false, hint: "", choices: WIFI_SECURITY },
+            Field {
+                key: "security",
+                label: "Security",
+                secret: false,
+                multiline: false,
+                hint: "",
+                choices: WIFI_SECURITY,
+            },
         ],
     },
-    Kind { kind: NOTE, name: "Secure note", plural: "Notes", fields: &[] },
+    Kind {
+        kind: NOTE,
+        name: "Secure note",
+        plural: "Notes",
+        fields: &[],
+    },
     Kind {
         kind: SSH,
         name: "SSH key",
         plural: "SSH keys",
         fields: &[
-            Field { key: "private_key", label: "Private key", secret: true, multiline: true, hint: "-----BEGIN OPENSSH PRIVATE KEY-----", choices: &[] },
-            Field { key: "public_key", label: "Public key", secret: false, multiline: true, hint: "ssh-ed25519 AAAA…", choices: &[] },
+            Field {
+                key: "private_key",
+                label: "Private key",
+                secret: true,
+                multiline: true,
+                hint: "-----BEGIN OPENSSH PRIVATE KEY-----",
+                choices: &[],
+            },
+            Field {
+                key: "public_key",
+                label: "Public key",
+                secret: false,
+                multiline: true,
+                hint: "ssh-ed25519 AAAA…",
+                choices: &[],
+            },
             secret("passphrase", "Passphrase", "Optional"),
         ],
     },
@@ -155,7 +195,13 @@ impl Item {
         }
         let known = kind(&self.kind);
         known
-            .and_then(|k| k.fields.iter().filter(|f| !f.secret).map(|f| self.field(f.key).trim()).find(|v| !v.is_empty()))
+            .and_then(|k| {
+                k.fields
+                    .iter()
+                    .filter(|f| !f.secret)
+                    .map(|f| self.field(f.key).trim())
+                    .find(|v| !v.is_empty())
+            })
             .map(str::to_owned)
             .unwrap_or_else(|| known.map_or("Item", |k| k.name).to_owned())
     }
@@ -168,7 +214,12 @@ impl Item {
         let mut parts = vec![self.title.clone()];
         if let Some(k) = kind(&self.kind) {
             parts.push(k.name.to_owned());
-            parts.extend(k.fields.iter().filter(|f| !f.secret).map(|f| self.field(f.key).to_owned()));
+            parts.extend(
+                k.fields
+                    .iter()
+                    .filter(|f| !f.secret)
+                    .map(|f| self.field(f.key).to_owned()),
+            );
         }
         parts.retain(|p| !p.trim().is_empty());
         parts.join("\n").to_lowercase()
@@ -214,35 +265,70 @@ mod tests {
         Item {
             kind: kind.into(),
             title: title.into(),
-            fields: fields.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            fields: fields
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
         }
     }
 
     #[test]
     fn wifi_qr_escapes_and_knows_open_networks() {
-        let home = item(WIFI, "", &[("ssid", "Home;5G"), ("password", "a:b\\c,\"d"), ("security", "WPA")]);
-        assert_eq!(home.wifi_qr().unwrap(), r#"WIFI:T:WPA;S:Home\;5G;P:a\:b\\c\,\"d;;"#);
+        let home = item(
+            WIFI,
+            "",
+            &[
+                ("ssid", "Home;5G"),
+                ("password", "a:b\\c,\"d"),
+                ("security", "WPA"),
+            ],
+        );
+        assert_eq!(
+            home.wifi_qr().unwrap(),
+            r#"WIFI:T:WPA;S:Home\;5G;P:a\:b\\c\,\"d;;"#
+        );
         let open = item(WIFI, "Cafe", &[("ssid", "Cafe"), ("security", "None")]);
         assert_eq!(open.wifi_qr().unwrap(), "WIFI:T:nopass;S:Cafe;;");
-        let wep = item(WIFI, "", &[("ssid", "Old"), ("password", "x"), ("security", "WEP")]);
+        let wep = item(
+            WIFI,
+            "",
+            &[("ssid", "Old"), ("password", "x"), ("security", "WEP")],
+        );
         assert_eq!(wep.wifi_qr().unwrap(), "WIFI:T:WEP;S:Old;P:x;;");
         // No security set: WPA, the common case.
-        assert!(item(WIFI, "", &[("ssid", "N"), ("password", "p")]).wifi_qr().unwrap().starts_with("WIFI:T:WPA;"));
+        assert!(item(WIFI, "", &[("ssid", "N"), ("password", "p")])
+            .wifi_qr()
+            .unwrap()
+            .starts_with("WIFI:T:WPA;"));
         assert_eq!(item(WIFI, "No name", &[]).wifi_qr(), None);
         assert_eq!(item(CARD, "Visa", &[("ssid", "x")]).wifi_qr(), None);
     }
 
     #[test]
     fn titles_and_search_skip_secrets() {
-        let card = item(CARD, "", &[("cardholder", "A Smith"), ("number", "4111111111111111"), ("cvv", "123")]);
+        let card = item(
+            CARD,
+            "",
+            &[
+                ("cardholder", "A Smith"),
+                ("number", "4111111111111111"),
+                ("cvv", "123"),
+            ],
+        );
         assert_eq!(card.display_title(), "A Smith");
         let text = card.search_text();
         assert!(text.contains("a smith") && text.contains("card"));
         assert!(!text.contains("4111") && !text.contains("123"));
         assert_eq!(item(WIFI, "", &[("ssid", "Home")]).display_title(), "Home");
-        assert_eq!(item(SSH, " ", &[("private_key", "secret")]).display_title(), "SSH key");
+        assert_eq!(
+            item(SSH, " ", &[("private_key", "secret")]).display_title(),
+            "SSH key"
+        );
         assert_eq!(item("bank", "", &[("iban", "x")]).display_title(), "Item");
-        assert_eq!(item("bank", "Savings", &[("iban", "x")]).search_text(), "savings");
+        assert_eq!(
+            item("bank", "Savings", &[("iban", "x")]).search_text(),
+            "savings"
+        );
     }
 
     #[test]
@@ -259,13 +345,17 @@ mod tests {
 
     #[test]
     fn unknown_kinds_and_fields_survive_a_round_trip() {
-        let json = r#"{"kind":"bank","title":"Savings","fields":{"iban":"DE00","new":"x"},"later":1}"#;
+        let json =
+            r#"{"kind":"bank","title":"Savings","fields":{"iban":"DE00","new":"x"},"later":1}"#;
         let i: Item = serde_json::from_str(json).unwrap();
         assert_eq!(i.kind, "bank");
         assert_eq!(i.field("iban"), "DE00");
         let back: Item = serde_json::from_str(&serde_json::to_string(&i).unwrap()).unwrap();
         assert_eq!(back, i);
         // Only a kind is required.
-        assert_eq!(serde_json::from_str::<Item>(r#"{"kind":"note"}"#).unwrap(), item(NOTE, "", &[]));
+        assert_eq!(
+            serde_json::from_str::<Item>(r#"{"kind":"note"}"#).unwrap(),
+            item(NOTE, "", &[])
+        );
     }
 }

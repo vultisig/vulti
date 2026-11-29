@@ -61,7 +61,7 @@ enum ShareOps {
 
     /// The vault mark: the first 8 bytes of SHA-256(`Vault.toBytes()`), as
     /// 16 lowercase hex characters. Inbox items start with the same bytes.
-    static func mark(_ vaultBytes: Data) -> String { Wire.hex(Data(SHA256.hash(data: vaultBytes).prefix(8))) }
+    static func mark(_ vaultBytes: Data) -> String { Wire.hex(SharedContainer.inboxMark(vaultBytes)) }
 
     /// A P256 public key in X9.63 form, as a member's device key must be.
     static func isDeviceKey(_ key: Data) -> Bool {
@@ -105,7 +105,7 @@ struct Membership: Equatable, Sendable {
     var seq: UInt64
     /// This device's own public key, as given to the owner.
     var key: Data
-    /// The owner's three identity keys: a phone member reaches only them.
+    /// The owner's devices' identity keys: a phone member reaches only them.
     var roster: [UInt8: Data]
     /// Mac: the owner's account (the package file's owner).
     var owner: UInt32?
@@ -159,24 +159,7 @@ extension SharedContainer {
     /// The locked saves queued for the published vault, oldest first, each
     /// without its 8-byte vault prefix: what a member delivers.
     func queuedSaves(limit: Int = ShareOps.maxSaves) -> [(url: URL, save: Data)] {
-        guard let bytes = vaultBytes() else { return [] }
-        let prefix = Data(SHA256.hash(data: bytes).prefix(8))
-        let files = ((try? FileManager.default.contentsOfDirectory(
-            at: inboxURL, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
-            .filter { $0.pathExtension == "bin" }
-            .sorted {
-                let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                return a < b
-            }
-        var out: [(url: URL, save: Data)] = []
-        for f in files {
-            guard out.count < limit, let d = try? Data(contentsOf: f), d.count > prefix.count,
-                  d.prefix(prefix.count) == prefix else { continue }
-            let save = Data(d.dropFirst(prefix.count))
-            if save.count <= ShareOps.maxSave { out.append((f, save)) }
-        }
-        return out
+        inboxItems(limit: limit).map { ($0.url, Data($0.item.dropFirst(8))) }
     }
 
     /// Leaving: the membership, the published vault, the quick store and

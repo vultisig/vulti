@@ -157,9 +157,4 @@ enum QuickKeyLoader {
         try? secrets.set(softwareAccount, key.rawRepresentation)
         return SoftwareQuickKey(key)
     }
-
-    static func wipe(_ secrets: SecretStore) {
-        secrets.delete(enclaveAccount)
-        secrets.delete(softwareAccount)
-    }
 }

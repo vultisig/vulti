@@ -3,16 +3,16 @@
 // Group container, and the quick device key in a shared keychain group.
 // Both ids come from Info.plist ($(AppIdentifierPrefix)com.vulti.shared).
 //
-// Before this, the Mac kept them in ~/Library/Application Support/Vulti
-// and in the app's own keychain items. `migrate` moves them across once.
-// The quick key is moved, never replaced: vault slots are derived with it.
+// `migrate` moves them across once from ~/Library/Application Support/Vulti
+// and the app's own keychain items. The quick key is moved, never
+// replaced: vault slots are derived with it.
 #if os(macOS)
 import Foundation
 
 enum MacShared {
     static let keychainService = "com.vulti.shared"
 
-    /// "VZ8YL6UYJY.com.vulti.shared", or nil in a build without it.
+    /// "<team>.com.vulti.shared", or nil in a build without it.
     static var appGroup: String? { Bundle.main.object(forInfoDictionaryKey: "VultiAppGroup") as? String }
     static var keychainGroup: String? {
         Bundle.main.object(forInfoDictionaryKey: "VultiSharedKeychainGroup") as? String
