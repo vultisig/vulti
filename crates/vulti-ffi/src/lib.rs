@@ -1553,7 +1553,7 @@ impl UnlockedVault {
             let note: SharedNote = serde_json::from_str(&e.notes).ok()?;
             let mut members: Vec<SharedMember> = note.members.into_iter().map(SharedMember::from).collect();
             for m in &mut members {
-                merge_status(m, &share_status, e.updated_at);
+                merge_status(m, &share_status);
             }
             Some(SharedState { all: note.all, ids: note.ids, members, created_at: e.created_at, updated_at: e.updated_at })
         });
@@ -1938,11 +1938,12 @@ fn bare_status_entry(id: &str, notes: String) -> vault::Entry {
 /// `m` with what every device recorded: the latest `last_seen`; the
 /// `synced` of the highest `synced_version`, then of the latest
 /// `last_seen`; the `sent` of the highest `sent_seq`; between equal ones,
-/// the record written last. The sharing record's own values (from an older
-/// app), written at `shared_at`, count as one more record.
-fn merge_status(m: &mut SharedMember, all: &[ShareStatus], shared_at: u64) {
-    let mut synced = (m.synced_version, m.last_seen, shared_at, m.synced.clone());
-    let mut sent = (m.sent_seq, shared_at, m.sent.clone());
+/// the record written last. The sharing record's own values (an older app's
+/// tracking, or a copy of the merged values) count as one more record that
+/// loses every tie: a device's own record is what it last decided.
+fn merge_status(m: &mut SharedMember, all: &[ShareStatus]) {
+    let mut synced = (m.synced_version, m.last_seen, 0, m.synced.clone());
+    let mut sent = (m.sent_seq, 0, m.sent.clone());
     for d in all {
         for s in d.members.iter().filter(|s| s.member == m.id) {
             m.last_seen = m.last_seen.max(s.last_seen);
@@ -3236,19 +3237,19 @@ mod share_status_tests {
     fn each_devices_status_merges_newest_first() {
         let all = vec![status(2, vec![seen("m", 10, "old")]), status(3, vec![seen("m", 20, "new"), seen("x", 5, "x")])];
         let mut m = member("m");
-        merge_status(&mut m, &all, 0);
+        merge_status(&mut m, &all);
         assert_eq!((m.last_seen, m.synced.as_str()), (20, "new"));
         // In any order.
         let mut m2 = member("m");
-        merge_status(&mut m2, &all.iter().rev().cloned().collect::<Vec<_>>(), 0);
+        merge_status(&mut m2, &all.iter().rev().cloned().collect::<Vec<_>>());
         assert_eq!(m, m2);
         // The sharing record's own values (an older app) count too.
         let mut legacy = SharedMember { last_seen: 30, synced: "legacy".into(), ..member("m") };
-        merge_status(&mut legacy, &all, 0);
+        merge_status(&mut legacy, &all);
         assert_eq!((legacy.last_seen, legacy.synced.as_str()), (30, "legacy"));
         // A member no device has seen keeps nothing.
         let mut none = member("n");
-        merge_status(&mut none, &all, 0);
+        merge_status(&mut none, &all);
         assert_eq!(none, member("n"));
     }
 
@@ -3257,7 +3258,7 @@ mod share_status_tests {
         let older = ShareStatus { updated_at: 5, ..status(2, vec![seen("m", 10, "zzz")]) };
         let newer = ShareStatus { updated_at: 9, ..status(3, vec![seen("m", 10, "aaa")]) };
         let mut m = member("m");
-        merge_status(&mut m, &[older, newer], 0);
+        merge_status(&mut m, &[older, newer]);
         assert_eq!(m.synced, "aaa");
     }
 
@@ -3267,8 +3268,16 @@ mod share_status_tests {
         let newest = MemberStatus { synced_version: 9, ..seen("m", 10, "new") };
         let stale = MemberStatus { synced_version: 7, ..seen("m", 20, "old") };
         let mut m = member("m");
-        merge_status(&mut m, &[status(2, vec![newest]), status(3, vec![stale])], 0);
+        merge_status(&mut m, &[status(2, vec![newest]), status(3, vec![stale])]);
         assert_eq!((m.last_seen, m.synced.as_str(), m.synced_version), (20, "new", 9));
+    }
+
+    #[test]
+    fn a_devices_record_beats_the_sharing_records_copy_on_a_tie() {
+        // The sharing record still says "old" at the same time a device recorded "new".
+        let mut m = SharedMember { last_seen: 10, synced: "zzz-old".into(), ..member("m") };
+        merge_status(&mut m, &[ShareStatus { updated_at: 1, ..status(2, vec![seen("m", 10, "aaa-new")]) }]);
+        assert_eq!(m.synced, "aaa-new");
     }
 
     #[test]
@@ -3276,7 +3285,7 @@ mod share_status_tests {
         let a = MemberStatus { sent: "a".into(), sent_seq: 5, ..seen("m", 0, "") };
         let b = MemberStatus { sent: "b".into(), sent_seq: 9, ..seen("m", 0, "") };
         let mut m = member("m");
-        merge_status(&mut m, &[status(1, vec![b]), status(2, vec![a])], 0);
+        merge_status(&mut m, &[status(1, vec![b]), status(2, vec![a])]);
         assert_eq!((m.sent.as_str(), m.sent_seq), ("b", 9));
     }
 
