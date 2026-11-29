@@ -20,6 +20,27 @@ struct Primary: View {
     }
 }
 
+/// The way out of a screen (Cancel, Not now): a gold word under the
+/// Primary, smaller than it, the same on every screen of a flow.
+struct Quiet: View {
+    let title: String
+    var width: CGFloat = PageButton.width
+    let action: () -> Void
+    init(_ title: String, width: CGFloat = PageButton.width, action: @escaping () -> Void) {
+        self.title = title
+        self.width = width
+        self.action = action
+    }
+    var body: some View {
+        Button(title, role: .cancel, action: action)
+            .buttonStyle(.plain)
+            .font(.body.weight(.medium))
+            .foregroundStyle(Palette.primary)
+            .frame(width: width, height: 44)
+            .contentShape(Rectangle())
+    }
+}
+
 /// One line saying what to do now, and an optional smaller line of help.
 struct Guide: View {
     let title: String

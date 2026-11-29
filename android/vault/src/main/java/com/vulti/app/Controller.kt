@@ -395,6 +395,9 @@ class Controller private constructor(context: Context) {
     /** A vault of this phone's own (not only shared logins). */
     fun hasOwnVault(): Boolean = try { vaults.hasMain() } catch (e: Exception) { false }
 
+    /** Known to hold no vault: the locked home shows only Scan and Add vault. */
+    fun hasNoVault(): Boolean = try { vaults.hasNoVault() } catch (e: Exception) { false }
+
     val isUnlocked get() = vault != null
 
     /** The main vault's passkeys as the system lists them (no key needed). */
@@ -477,10 +480,11 @@ class Controller private constructor(context: Context) {
         override fun onSetupQr(step: Int, devices: Int, qr: String) =
             show(Screen.ShowCode(qr, when {
                 devices == 2 -> "Scan with your other device"
-                step == 1 -> "Scan with another device"
+                step == 1 -> "Scan with your second device"
                 else -> "Now scan with the third device"
             }))
         override fun onSetupCreating() = show(Screen.Busy("Creating vault"))
+        override fun onSetupKeyWaiting() = show(Screen.Busy("Making the emergency key", "Finish on your other device"))
         override fun onMakingKey(hostName: String) {
             // Like Add device, the other devices wait for the third scan: it keeps running in the background.
             runningSetup = true
@@ -670,6 +674,8 @@ class Controller private constructor(context: Context) {
     @Volatile private var addingToTwo = false
     /** Setup with two devices, host: the key's share, in memory until the key screens end or the vault locks. */
     private var setupKey: KeyShare? = null
+    /** Two-device setup: the other device, waiting for the key made here. */
+    private var setupHandoff: com.vulti.engine.SetupKeyHandoff? = null
     /** The check that ends the key screens of a two-device vault; null otherwise. */
     private var keyCheck: com.vulti.engine.KeyCheck? = null
     /** The key screen to go back to (Show key again). */
@@ -677,6 +683,9 @@ class Controller private constructor(context: Context) {
 
     /** The key screens end with Check key instead of Done. */
     val checkingKey: Boolean get() = keyCheck != null
+
+    /** The key being checked is a picture (else a QR): the check offers its way first. */
+    val checkingPicture: Boolean get() = keyScreen is Screen.KeyPicture
 
     /** The unlocked vault is a two-device vault (its devices, as an export counts them). */
     val twoDevices: Boolean get() = try { vault?.slot?.state?.devices()?.size == 2 } catch (e: Exception) { false }
@@ -695,6 +704,7 @@ class Controller private constructor(context: Context) {
     private fun endKeyFlow() {
         keyCheck?.close(); keyCheck = null
         setupKey?.destroy(); setupKey = null
+        setupHandoff?.none(); setupHandoff = null
         keyScreen = null
     }
 
@@ -736,8 +746,9 @@ class Controller private constructor(context: Context) {
             onMain {
                 when {
                     screen !is Screen.Busy || setupKey !== key -> {}
-                    made is uniffi.vulti_ffi.EmergencyPicture -> drawPicture(made)
-                    made is String -> show(Screen.EmergencyKeyCode(made))
+                    // The other device of the setup shows the same key.
+                    made is uniffi.vulti_ffi.EmergencyPicture -> { setupHandoff?.picture(made); setupHandoff = null; drawPicture(made) }
+                    made is String -> { setupHandoff?.qr(made); setupHandoff = null; show(Screen.EmergencyKeyCode(made)) }
                     else -> show(Screen.Result(false, "Could not make the key"))
                 }
             }
@@ -809,7 +820,7 @@ class Controller private constructor(context: Context) {
         onMain {
             if (keyCheck !== check || screen !is Screen.Busy) return@onMain
             if (line != null) show(Screen.CheckKey(line))
-            else { stack.clear(); show(Screen.Result(true, "Emergency key checked", "Keep it away from your devices.")) }
+            else { stack.clear(); show(Screen.Result(true, "Emergency key checked", "Your vault is ready")) }
         }
     }
 
@@ -1037,8 +1048,10 @@ class Controller private constructor(context: Context) {
                         if (outcome.emergency != null && foreground) {
                             setupKey = outcome.emergency
                             keyCheck = outcome.check
+                            setupHandoff = outcome.handoff
                             show(Screen.SaveKey)
                         } else {
+                            outcome.handoff?.none()
                             outcome.emergency?.destroy()
                             outcome.check?.close()
                             if (!foreground) lock()

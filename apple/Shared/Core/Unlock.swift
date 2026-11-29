@@ -79,9 +79,10 @@ enum UnlockGuest {
         case renamed(String)
         /// The host added a new device in place of a lost one.
         case added
-        /// All three devices made an emergency key (docs/APP-PROTOCOL.md
-        /// "The emergency key").
-        case emergencyMade
+        /// All the vault's devices made an emergency key (docs/APP-PROTOCOL.md
+        /// "The emergency key"): the key the host made, to show here too; nil
+        /// from a host that does not send it.
+        case emergencyMade(EmergencyExport?)
     }
 
     /// What this device needs to take part in a rename
@@ -124,8 +125,8 @@ enum UnlockGuest {
             guard challenge == (try stored.vault.unlockChallenge()) else { throw UnlockError.wrongVault }
             if request.t == "emergency_request" {
                 guard let emergency else { throw ProtocolError.unexpected("emergency key") }
-                try await EmergencyGuest.take(ch, stored: stored, host: hostId, request: request, emergency)
-                return .emergencyMade
+                return .emergencyMade(try await EmergencyGuest.take(ch, stored: stored, host: hostId,
+                                                                    request: request, emergency))
             }
             if request.t == "add_request" {
                 guard let add else { throw ProtocolError.unexpected("add device") }

@@ -49,7 +49,7 @@ class SetupHost(
     private fun idJson(m: Map<Int, ByteArray>) = m.toSortedMap().entries.associate { it.key.toString() to B64.encode(it.value) }
 
     /** A finished setup: the new vault, unlocked and not linked; with two devices also the emergency key's share, in memory only. */
-    class Created(val session: VaultSession, val emergency: KeyShare?)
+    class Created(val session: VaultSession, val emergency: KeyShare?, val handoff: com.vulti.engine.SetupKeyHandoff? = null)
 
     /**
      * Runs the whole setup of the vault [at] was found for, which must hold
@@ -170,14 +170,19 @@ class SetupHost(
 
             // 12. `done`, then save: the vault in its slot (with two devices flagged "key not checked"),
             // the decoy vault with an empty log in the decoy slot (no flag).
-            phones.forEach { it.send(mapOf("t" to "done")) }
+            // Two devices: the other device stays connected for the key made next.
+            phones.forEach { it.send(if (emergency != null) mapOf("t" to "done", "key_follows" to true) else mapOf("t" to "done")) }
+            val handoff = if (emergency != null) phones.first().let { g ->
+                host.guests.remove(g)
+                com.vulti.engine.SetupKeyHandoff({ g.send(it) }, { g.conn.close() })
+            } else null
             slot.save(VaultState(share.toBytes(), roster, vaultBytes, log.toBytes(), join.heard(1), keyUnchecked = emergency?.let { share.epoch() }))
             decoySlot.save(VaultState(share.toBytes(), roster, decoy.toBytes(), VaultLog().toBytes()))
             vaults.setMain(vaultBytes)
             // Let `done` leave before the connections close.
             Thread.sleep(150)
             host.close()
-            return Created(VaultSession(vault, log, created.unlocked, slot, vaults.blobs, decoySlot), emergency)
+            return Created(VaultSession(vault, log, created.unlocked, slot, vaults.blobs, decoySlot), emergency, handoff)
         } catch (e: Throwable) {
             host.fail(if (e is CancelledException) "cancelled" else e.message ?: "setup failed")
             host.close()

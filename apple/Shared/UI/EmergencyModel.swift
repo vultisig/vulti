@@ -59,18 +59,7 @@ extension AppModel {
                         }
                     })
                 guard id == self.flow else { return }
-                switch made.key {
-                case .qr(let text):
-                    self.stopFlow()
-                    self.shownKeyQR = text
-                    self.screen = .emergencyKey(qr: text)
-                case .picture(let key):
-                    guard let picture = await KeyPicture.draw(key) else { throw EmergencyError.noKeyInPicture }
-                    guard id == self.flow else { return }
-                    self.stopFlow()
-                    self.keyPicture = picture
-                    self.screen = .emergencyPicture
-                }
+                guard try await self.showKey(made.key, id) else { return }
                 // A two-device vault: the key screens end with the check.
                 if let check = made.check {
                     self.keyCheck = check
@@ -80,6 +69,25 @@ extension AppModel {
                 self.fail(error, id)
             }
         }
+    }
+
+    /// The key an export just made, on its screen: its QR, or its picture.
+    /// On the host and on every device that took part. False if the flow
+    /// was left while the picture was drawn.
+    func showKey(_ key: EmergencyExport, _ id: Int) async throws -> Bool {
+        switch key {
+        case .qr(let text):
+            stopFlow()
+            shownKeyQR = text
+            screen = .emergencyKey(qr: text)
+        case .picture(let key):
+            guard let picture = await KeyPicture.draw(key) else { throw EmergencyError.noKeyInPicture }
+            guard id == flow else { return false }
+            stopFlow()
+            keyPicture = picture
+            screen = .emergencyPicture
+        }
+        return true
     }
 
     /// The emergency key's picture: Another draws the same key anew.
@@ -232,6 +240,7 @@ extension AppModel {
         switch form {
         case .qr(let passphrase):
             guard let text = try? EmergencyKeys.seal(key, decoyEpoch: 0, passphrase: passphrase, name: stored.name) else { return }
+            handOver(.qr(text))
             keyCheck = check
             shownKeyQR = text
             screen = .emergencyKey(qr: text)
@@ -239,6 +248,7 @@ extension AppModel {
             Task {
                 guard let p = try? EmergencyKeys.picture(key, decoyEpoch: 0), let picture = await KeyPicture.draw(p),
                       self.setupKey != nil, self.screen == .emergencyForm(setup: true) else { return }
+                self.handOver(.picture(p))
                 self.keyCheck = check
                 self.keyPicture = picture
                 self.screen = .emergencyPicture
@@ -332,7 +342,7 @@ extension AppModel {
         keyUnsaved = false
         endKeyCheck()
         keyPicture = nil
-        screen = .finished(title: "Emergency key checked", hint: "Keep it away from your devices.")
+        screen = .finished(title: "Emergency key checked", hint: "Your vault is ready")
     }
 
     /// Not now, on the key screens of a two-device vault: the vault is kept,
@@ -343,8 +353,17 @@ extension AppModel {
         screen = resting
     }
 
+    /// Two-device setup: the key made here goes to the other device, which
+    /// shows it too; nil (Not now, or the key screens left) lets it finish.
+    func handOver(_ key: EmergencyExport?) {
+        guard let ch = setupKeyChannel else { return }
+        setupKeyChannel = nil
+        SetupKeyHandoff.send(ch, key)
+    }
+
     /// The key screens end: the setup's key share and the check go.
     func endKeyCheck() {
+        handOver(nil)
         setupKey = nil
         keyCheck = nil
         checkStored = nil

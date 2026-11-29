@@ -51,7 +51,8 @@ import androidx.compose.ui.unit.sp
 import com.vulti.desktop.core.DesktopActions
 import com.vulti.desktop.core.Help
 import com.vulti.desktop.core.LEAVE_CONFIRM
-import com.vulti.desktop.core.NAME_WARNING
+import com.vulti.desktop.core.NAMES_DIFFER
+import com.vulti.desktop.core.NEW_NAME_WARNING
 import com.vulti.desktop.core.THREE_DEVICES_LINE
 import com.vulti.desktop.core.TWO_DEVICES_LINE
 import com.vulti.desktop.core.Screen
@@ -367,19 +368,18 @@ fun NoVaultScreen(formError: String?, a: DesktopActions) = CenteredPage {
     Column(Modifier.widthIn(max = 400.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         CapsuleField(again, { again = it }, "Vault name again", Icons.Key, secure = true, error = formError, focus = focus, tag = "vaultNameAgain",
             onSubmit = { if (same) a.createVault(again, two) })
-        if (again.isNotEmpty() && !same) Hint("Not the name you typed before")
+        if (again.isNotEmpty() && !same) Hint(NAMES_DIFFER) else Warning(NEW_NAME_WARNING)
     }
     Column(Modifier.widthIn(max = 400.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TwoWay("Two devices", "Three devices", two, { two = it }, "devices")
         Text(if (two) TWO_DEVICES_LINE else THREE_DEVICES_LINE, style = MaterialTheme.typography.bodyMedium,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        Warning(NAME_WARNING)
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Primary("Create vault", { a.createVault(again, two) }, enabled = same)
         Secondary("Scan instead", { a.startScan() }, icon = Icons.QrScan)
     }
-    Secondary("Cancel", { a.done() })
+    Small("Cancel", { a.done() })
     FocusOnShow(focus)
 }
 

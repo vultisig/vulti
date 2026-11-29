@@ -39,11 +39,12 @@ struct ExportEmergencyView: View {
             VStack(spacing: 14) {
                 Badge(systemImage: "key.fill")
                 if setup {
-                    Guide(title: "Save your emergency key",
-                          hint: "With either of your two devices it gets you back in. Without it, losing one device loses the vault.")
+                    Guide(title: "Make an emergency key",
+                          hint: "If you lose a device, it gets you back in")
                 } else {
                     Guide(title: "Export emergency key",
-                          hint: model.twoDeviceVault ? "Needs both devices, on this Wi-Fi" : "Needs all three devices, on this Wi-Fi")
+                          hint: model.twoDeviceVault ? "Replaces the current key. Needs both devices, on this Wi-Fi"
+                                                     : "Replaces the current key. Needs all three devices, on this Wi-Fi")
                 }
             }
             VStack(spacing: 14) {
@@ -61,17 +62,13 @@ struct ExportEmergencyView: View {
                     CapsuleField(icon: "key", prompt: "Repeat passphrase", text: $again, focused: $focusedAgain, secure: true)
                         .onSubmit(submit)
                     if let why = problem { Hint(why) }
-                    Warning("You need this passphrase to use the key. It cannot be shown or recovered. Do not use the vault's name.")
+                    Warning("You'll need this passphrase to use the key. It can't be recovered.")
                 }
             }
             .frame(maxWidth: 400)
             VStack(spacing: 8) {
                 Primary(setup ? "Make key" : "Export", action: submit).disabled(!valid)
-                Button(setup ? "Not now" : "Cancel", role: .cancel, action: cancel)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Palette.primary)
-                    .frame(width: PageButton.width, height: 44)
-                    .contentShape(Rectangle())
+                Quiet(setup ? "Not now" : "Cancel", action: cancel)
             }
         }
         .padding(24)
@@ -99,7 +96,9 @@ struct ExportEmergencyView: View {
 
 enum EmergencyCopy {
     static let pictureWarning =
-        "Anyone who has this picture and one of your devices can open the vault. Keep it off your devices."
+        "With one of your devices, this picture opens the vault. Keep it off your devices."
+    static let qrWarning =
+        "With its passphrase and one of your devices, this opens the vault. Keep it off your devices."
 }
 
 /// A line that must be read: a warning sign and the text, tinted.
@@ -135,39 +134,73 @@ struct SaveKeyFileButton: View {
 
     var body: some View {
         Button { saving = true } label: { Label("Save to Files", systemImage: "folder") }
-            .buttonStyle(SecondaryStyle())
+            .buttonStyle(KeyActionStyle())
             .fileExporter(isPresented: $saving, document: ExportedFile(data: png), contentType: .png, defaultFilename: name) { _ in }
     }
 }
 
-/// The key just made, as a picture: Another, Save image, Done.
+/// The key screens' smaller actions (Save image, Save to Files): a gold
+/// word with its icon, side by side under the key, so the screen fits
+/// without scrolling.
+struct KeyActionStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.medium))
+            .lineLimit(1)
+            .foregroundStyle(Palette.primary)
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+            .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+            .contentShape(Rectangle())
+    }
+}
+
+/// The key's picture or QR on its screen: small enough that the screen
+/// fits a phone without scrolling.
+enum KeyArt {
+    static let side: CGFloat = 220
+}
+
+/// The key just made, as a picture: Another (on the picture), Save image,
+/// Save to Files, Done.
 struct EmergencyPictureScreen: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 20) {
-                Guide(title: "Emergency key",
-                      hint: "This picture is the key. With any one of your devices it opens the vault, with no passphrase.")
+            VStack(spacing: 16) {
+                Guide(title: "Your emergency key")
                 if let picture = model.keyPicture {
                     Image(decorative: picture.image, scale: 1)
                         .resizable()
                         .interpolation(.high)
                         .aspectRatio(1, contentMode: .fit)
-                        .frame(maxWidth: 420)
+                        .frame(width: KeyArt.side, height: KeyArt.side)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .overlay(alignment: .bottomTrailing) {
+                            // Another: the same key drawn anew.
+                            Button { model.redrawKeyPicture() } label: {
+                                Image(systemName: "shuffle")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(Palette.onPrimary)
+                                    .frame(width: 40, height: 40)
+                                    .background(Palette.primary, in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(8)
+                            .accessibilityLabel("Another")
+                        }
                     Warning(EmergencyCopy.pictureWarning)
-                    Hint("Exporting again or adding a device replaces this key.")
-                    ButtonPair {
-                        Button { model.redrawKeyPicture() } label: { Label("Another", systemImage: "shuffle") }
-                            .buttonStyle(SecondaryStyle())
+                        .frame(maxWidth: 400)
+                    HStack(spacing: 4) {
                         ShareLink(item: PicturePNG(data: picture.png),
                                   preview: SharePreview("Picture", image: Image(decorative: picture.image, scale: 1))) {
                             Label("Save image", systemImage: "square.and.arrow.down")
                         }
-                        .buttonStyle(SecondaryStyle())
+                        .buttonStyle(KeyActionStyle())
+                        SaveKeyFileButton(png: picture.png, name: "Picture.png")
                     }
-                    SaveKeyFileButton(png: picture.png, name: "Picture.png")
                 }
                 if model.keyCheck != nil {
                     CheckKeyButtons(model: model)
@@ -175,7 +208,8 @@ struct EmergencyPictureScreen: View {
                     Primary("Done") { model.done() }
                 }
             }
-            .padding(24)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
             .frame(maxWidth: .infinity)
         }
     }
@@ -255,35 +289,32 @@ struct CheckKeyButtons: View {
     var body: some View {
         VStack(spacing: 8) {
             Primary("Check key") { model.startKeyCheck() }
-            Button("Not now", role: .cancel) { model.keyNotNow() }
-                .buttonStyle(.plain)
-                .foregroundStyle(Palette.primary)
-                .frame(width: PageButton.width, height: 44)
-                .contentShape(Rectangle())
+            Quiet("Not now") { model.keyNotNow() }
         }
     }
 }
 
-/// The key just made: its QR, what to do with it, Save image, Done (or, in
-/// a two-device vault, Check key).
+/// The key just made: its QR, Save image, Save to Files, Done (or, in a
+/// two-device vault, Check key).
 struct EmergencyKeyScreen: View {
     let qr: String
     @ObservedObject var model: AppModel
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 20) {
-                Guide(title: "Emergency key",
-                      hint: "Keep it away from your devices: print it, or keep the picture somewhere safe. The key, its passphrase and any one of your devices open the vault.")
+            VStack(spacing: 16) {
+                Guide(title: "Your emergency key")
                 QRImage(text: qr)
-                Hint("Exporting again or adding a device replaces this key.")
+                    .frame(width: KeyArt.side, height: KeyArt.side)
+                Warning(EmergencyCopy.qrWarning)
+                    .frame(maxWidth: 400)
                 if let image = EmergencyImage.render(qr) {
                     let picture = Image(decorative: image, scale: 1)
-                    ButtonPair {
+                    HStack(spacing: 4) {
                         ShareLink(item: picture, preview: SharePreview("Vulti emergency key", image: picture)) {
                             Label("Save image", systemImage: "square.and.arrow.down")
                         }
-                        .buttonStyle(SecondaryStyle())
+                        .buttonStyle(KeyActionStyle())
                         if let png = EmergencyImage.png(image) {
                             SaveKeyFileButton(png: png, name: "Emergency key.png")
                         }
@@ -295,7 +326,8 @@ struct EmergencyKeyScreen: View {
                     Primary("Done") { model.done() }
                 }
             }
-            .padding(24)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
             .frame(maxWidth: .infinity)
         }
     }
@@ -315,8 +347,7 @@ struct CheckKeyView: View {
             VStack(spacing: 14) {
                 Badge(systemImage: "checkmark.shield")
                 Guide(title: "Check your emergency key",
-                      hint: text == nil ? "Choose or drop the picture you saved, or scan the QR, to make sure it opens the vault."
-                                        : "Its passphrase")
+                      hint: text != nil ? "Enter its passphrase" : picture ? Self.pictureHint : "Scan the QR you saved, or choose its image")
             }
             if let why = model.checkError {
                 Label(why, systemImage: "xmark.circle.fill")
@@ -330,26 +361,31 @@ struct CheckKeyView: View {
                 Primary("Check") { check(text) }
                     .disabled(passphrase.trimmingCharacters(in: .whitespaces).isEmpty)
             } else {
+                // The way to read back the kind of key just made comes first.
                 ButtonPair {
-                    ChoosePictureButton(model: model)
+                    if picture { ChoosePictureButton(model: model) }
                     Button { model.scanForCheck() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
                         .buttonStyle(SecondaryStyle())
+                    if !picture { ChoosePictureButton(model: model) }
                 }
             }
-            VStack(spacing: 8) {
-                Button("Show key again") { model.showKeyAgain() }
-                    .buttonStyle(SecondaryStyle())
-                Button("Not now", role: .cancel) { model.keyNotNow() }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Palette.primary)
-                    .frame(width: PageButton.width, height: 44)
-                    .contentShape(Rectangle())
+            HStack(spacing: 0) {
+                Quiet("Show key", width: 140) { model.showKeyAgain() }
+                Quiet("Not now", width: 140) { model.keyNotNow() }
             }
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { if text != nil { focused = true } }
     }
+
+    private var picture: Bool { model.keyPicture != nil }
+
+    #if os(macOS)
+    private static let pictureHint = "Choose or drop the picture you saved"
+    #else
+    private static let pictureHint = "Choose the picture you saved"
+    #endif
 
     private func check(_ text: String) {
         guard !passphrase.trimmingCharacters(in: .whitespaces).isEmpty else { return }

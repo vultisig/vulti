@@ -29,6 +29,9 @@ enum SetupHost {
         /// Two devices: the emergency key's share (id 4), in memory only,
         /// for the key screens. Never saved.
         let emergency: KeyShare?
+        /// Two devices: the other device, still connected and waiting for
+        /// the key this device makes (`SetupKeyHandoff`), so it shows it too.
+        var keyChannel: SecureChannel? = nil
     }
 
     /// Runs the whole setup of the vault called `name`, whose (empty) slot
@@ -55,7 +58,7 @@ enum SetupHost {
 
             // Steps 1-3: pair the guests in turn.
             let name = try normalizeVaultName(name: name)
-            var join = JoinProgress().with(1, deviceName)
+            var join = JoinProgress(devices: two ? 2 : 3).with(1, deviceName)
             hooks.progress(join)
             for slot in guestIds {
                 let o = try server.offer(.pair, identity: identity, allowedPeers: nil)
@@ -169,11 +172,13 @@ enum SetupHost {
                                      log: log, names: NameBook(join.heard(except: 1)), decoySlot: decoySlot,
                                      keyCheck: KeyCheckFlag(two ? share.epoch() : nil))
             relays.forEach { $0.cancel() }
-            for (_, ch) in guests { try ch.send(["t": "done"]) }
+            // Two devices: the other device waits for the key made next.
+            for (_, ch) in guests { try ch.send(two ? ["t": "done", "key_follows": true] : ["t": "done"]) }
             try store.saveSetup(stored, decoy: decoy)
-            guests.forEach { $0.1.closeSoon() }
+            if !two { guests.forEach { $0.1.closeSoon() } }
             hooks.progress(join.completed())
-            return Result(stored: stored, unlocked: created.unlocked, emergency: emergency)
+            return Result(stored: stored, unlocked: created.unlocked, emergency: emergency,
+                          keyChannel: two ? guests.first?.1 : nil)
         } catch {
             if let offer { server.withdraw(offer) }
             relays.forEach { $0.cancel() }
@@ -250,6 +255,9 @@ enum SetupGuest {
         let stored: StoredVault
         /// The vault's decoy vault, to store in the decoy slot.
         let decoy: Vault?
+        /// Two devices, from a host that says so: still connected, for the
+        /// emergency key the host makes next (`SetupKeyHandoff.receive`).
+        var keyChannel: SecureChannel? = nil
     }
 
     static func run(qr: String, name: String, slot: VaultSlot, decoySlot: VaultSlot? = nil, deviceName: String? = nil,
@@ -284,7 +292,7 @@ enum SetupGuest {
             }
             guard !two || me == 2 else { throw ProtocolError.malformed("device id \(me)") }
             hooks.assigned(me, two ? 2 : 3)
-            var join = JoinProgress().with(1, nil).merging(JoinProgress.parse(assigned["names"])).with(me, deviceName)
+            var join = JoinProgress(devices: two ? 2 : 3).with(1, nil).merging(JoinProgress.parse(assigned["names"])).with(me, deviceName)
             hooks.progress(join)
             // The other guest, or the emergency key (in the host's memory).
             let other: UInt8 = two ? emergencyDeviceId() : me == 2 ? 3 : 2
@@ -363,11 +371,12 @@ enum SetupGuest {
                                      vault: vault, share: share, log: VaultLog(),
                                      names: NameBook(join.heard(except: me)), decoySlot: decoySlot)
 
-            // Step 12: the host's done.
-            _ = try await ch.next("done")
-            ch.close()
+            // Step 12: the host's done. Two devices: the key may follow.
+            let done = try await ch.next("done")
+            let keyFollows = two && (done["key_follows"] as? Bool) == true
+            if !keyFollows { ch.close() }
             hooks.progress(join.completed())
-            return Result(stored: stored, decoy: decoy)
+            return Result(stored: stored, decoy: decoy, keyChannel: keyFollows ? ch : nil)
         } catch {
             ch.fail(error.reason)
             throw error
@@ -415,5 +424,27 @@ enum SetupGuest {
     static func nextPeer(_ ch: SecureChannel, from: UInt8, peer: SecureSession) async throws -> JSON {
         let m = try await nextRelay(ch, from: from, type: "peer")
         return try Wire.parse(try peer.open(ciphertext: try m.bytes("c")))
+    }
+}
+
+/// Setup with two devices: the emergency key the host makes after setup
+/// (Save your emergency key), handed to the other device so it shows the
+/// same key (docs/APP-PROTOCOL.md "Setup with two devices").
+enum SetupKeyHandoff {
+    /// Host: the key made, or nil for Not now (or leaving the key screens).
+    /// Closes the channel. Errors are ignored: the vault is made either way.
+    static func send(_ ch: SecureChannel, _ key: EmergencyExport?) {
+        var m: JSON = ["t": "setup_key"]
+        if let key { m["key"] = key.wire }
+        try? ch.send(m)
+        ch.closeSoon()
+    }
+
+    /// The other device: the key, or nil (Not now, a lost connection, or a
+    /// key that does not read). Closes the channel.
+    static func receive(_ ch: SecureChannel) async -> EmergencyExport? {
+        defer { ch.close() }
+        guard let m = try? await ch.next("setup_key") else { return nil }
+        return (try? EmergencyExport(wire: m["key"])) ?? nil
     }
 }

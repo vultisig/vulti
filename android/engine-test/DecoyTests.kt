@@ -199,7 +199,10 @@ fun decoyTest(net: LocalNet, hub: TestHub, a: Device, b: Device, bankId: String)
     e.biometrics()
     val at = e.vaults.locate("old")
     check(!at.isDecoy && at.hasVault && at.decoy?.state != null, "delete: the name finds the vault, and its decoy slot with it")
+    val eHadMain = e.vaults.hasMain()
+    check(!e.vaults.hasNoVault(), "no vault: a phone with a vault is not marked empty")
     e.vaults.delete(at.slot, emptyList(), at.decoy)
+    check(e.vaults.hasNoVault() == eHadMain, "no vault: deleting the main vault marks the phone empty (home: Scan and Add vault only)")
     check(e.store.slotCount == slotsE && e.stored("old") == null && e.decoyStored() == null && !e.vaults.hasMain(),
         "delete: the vault's slot and the decoy slot are gone, a filler in place of each: the slot count stays")
     check(e.host("old").next() == Outcome.Failed("no vault") && e.host("older").next() == Outcome.Failed("no vault"),
@@ -215,7 +218,9 @@ fun decoyTest(net: LocalNet, hub: TestHub, a: Device, b: Device, bankId: String)
     val inDecoy = f.vaults.locate("some other name")
     check(inDecoy.isDecoy && inDecoy.hasVault && f.vaults.hasMain() && f.store.quick != null && f.store.inboxCount == 1,
         "wipe: the phone has a vault, a main vault with quick store and inbox, and the decoy is what the name opened")
+    check(!f.vaults.hasNoVault(), "no vault: not before the wipe")
     f.vaults.wipe(inDecoy.slot)
+    check(f.vaults.hasNoVault(), "no vault: after Delete vault in the decoy, the phone is marked empty")
     check(f.store.slotCount in 5..11 && f.stored("old") == null && f.decoyStored() == null && !f.vaults.hasMain() && f.store.main == null &&
         f.store.quick == null && f.store.inboxCount == 0 && f.store.blobs.isEmpty(),
         "wipe: Delete vault in the decoy leaves fresh fillers only: no vault, no decoy, no main vault, quick store, inbox or blobs")

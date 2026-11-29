@@ -87,6 +87,9 @@ class MemoryStore : DeviceStore {
     val inboxCount: Int @Synchronized get() = items.size
 
     @Synchronized override fun hasSlots() = slots != null
+    private var noVault = false
+    @Synchronized override fun noVaultMark() = noVault
+    @Synchronized override fun setNoVaultMark(on: Boolean) { noVault = on }
     @Synchronized override fun createSlots(files: Map<String, ByteArray>) { if (slots == null) slots = files.toMutableMap() }
     @Synchronized override fun readSlot(tag: String) = slots!![tag]
     @Synchronized override fun writeSlot(tag: String, blob: ByteArray) { slots!![tag] = blob }

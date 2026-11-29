@@ -203,17 +203,20 @@ SSH keys) are never shared.
 - **Every other device** (guest): Scan the host's QR (the name is in it), biometrics / device
   passcode ("Add vault <name>?"), "Finding other device", then (first phone) a tick
   with "Paired / Now scan with your third device", then "Creating
-  vault", then the locked home.
+  vault", then the locked home. Two devices: after "Creating vault" the
+  other device shows "Making the emergency key / Choose Picture or QR code
+  on your other device", then the same key the host made, with **Done**
+  (the host runs the check); after Not now on the host, the locked home.
 - Not on Wi-Fi: the hint line says "No Wi-Fi. Join the other device's network",
   unless Tailscale is up on the device.
 
 ## Joining (setup and Add device)
 
 While a vault is set up or a device is added, every device taking part
-shows a small picture above its code or progress line (in a two-device
-setup the third dot stays an empty ring): three dots in a
+shows a small picture above its code or progress line: three dots in a
 triangle (device 1 at the top, 2 bottom left, 3 bottom right) and the lines
-between them. A dot is an empty grey ring until that device joins; then it
+between them; in a two-device setup, two dots side by side (1 left, 2
+right) and the one line between them. A dot is an empty grey ring until that device joins; then it
 fills gold with a small pop and its name appears beside it. A line fills
 gold when both its ends have joined. In Add device the new device's lines
 fill only once the key pieces are handed out, and the lost device's name is
@@ -228,6 +231,12 @@ One screen. Get and Add are shown only when this device has a main vault;
 without one the screen is the Unlock part, plus **Add vault** on Apple
 devices and Android (Windows and Linux create a vault through Unlock:
 "No vault on this device", below).
+A device known to hold no vault (it never had one, or its main vault was
+deleted here) shows only **Scan** and **Add vault**: there is nothing to
+unlock. The hint is then "Scan a Vulti code, or add a vault". It knows
+this from a plain marker beside the slots, not from the slots, which still
+cannot be told apart (APP-PROTOCOL.md "Vaults on a device"). Saving any
+vault clears it.
 
 - **Get**: a site field ("Site, App or File") and a "Get" button, with a
   (+) under Get (a plain gold sign, Get's width) that opens Add,
@@ -624,9 +633,11 @@ never show them, and they are never in the quick store.
     device", then "Making the emergency key". The device locks as the
     export starts (its key share is about to change; Apple before
     biometrics, Android right after them). Each other device, after its
-    scan and approval: "Making an emergency key" with a spinner, then a
-    tick "Emergency key made". Cancelling before the commit changes nothing
-    anywhere.
+    scan and approval: "Making an emergency key" with a spinner, then the
+    same key on the same screen as the host's (below), with **Done**: every
+    device that took part shows the key. A host from before this does not
+    hand it over: then a tick "Emergency key made". Cancelling before the
+    commit changes nothing anywhere.
   - **The emergency key screen** (QR): the key's QR, "Emergency key", the
     line "Keep it away from your devices: print it, or keep the picture
     somewhere safe. The key, its passphrase and any one of your devices
@@ -643,12 +654,15 @@ never show them, and they are never in the quick store.
     Picture.png: Save Image, Save to Files), **Save to Files** (the "save
     as" dialog with the same PNG) and **Done**.
   - Done returns to the locked home. In a two-device vault Done is
-    **Check key** instead, and the run ends with the check of "Adding a
-    vault".
+    **Check key** instead on the host, and the host's run ends with the
+    check of "Adding a vault"; the other device keeps Done. On Windows and
+    Linux (another device's export only) the key screen has **Save to
+    Files**, **Another** for a picture, and Done.
   - Nothing in Settings says whether a key exists, and the decoy vault
     shows the same item and the same screens, ending with a key of the same
     look (a QR, or a picture in a random style).
-- **Delete vault** (red, confirm by typing DELETE): removes this
+- **Delete vault** (red; a dialog, "Delete vault", confirmed by typing
+  DELETE in its field, with Delete vault and Cancel): removes this
   vault from this device only (its slot; and, if it is the main vault, the
   quick store), together with its decoy vault, and returns to the locked
   home. The device's identity key and quick key stay: other vaults use

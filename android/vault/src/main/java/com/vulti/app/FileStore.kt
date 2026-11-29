@@ -106,6 +106,10 @@ class FileStore(context: Context) : DeviceStore {
     @Synchronized
     override fun hasSlots(): Boolean = slots.isDirectory
 
+    private val noVault get() = File(dir, "no-vault")
+    @Synchronized override fun noVaultMark(): Boolean = noVault.exists()
+    @Synchronized override fun setNoVaultMark(on: Boolean) { if (on) noVault.writeBytes(ByteArray(0)) else noVault.delete() }
+
     @Synchronized
     override fun createSlots(files: Map<String, ByteArray>) {
         if (slots.isDirectory) return

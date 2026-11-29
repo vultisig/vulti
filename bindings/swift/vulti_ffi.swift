@@ -1227,6 +1227,13 @@ public func FfiConverterTypeEmergencyKey_lift(_ handle: UInt64) throws -> Emerge
 public protocol EmergencyPictureProtocol: AnyObject, Sendable {
     
     /**
+     * The key as `bytes`, which the host of an export sends to the
+     * devices that took part so they show it too (docs/APP-PROTOCOL.md
+     * "Exporting"). Secret: never stored.
+     */
+    func bytes()  -> Data
+    
+    /**
      * A new `size` x `size` RGBA picture (256 to 4096), opaque.
      */
     func render(size: UInt32)  -> Data
@@ -1302,6 +1309,18 @@ public static func decoy(epoch: UInt32) -> EmergencyPicture  {
 }
     
     /**
+     * The key from `bytes`. `Malformed` if they are not one.
+     */
+public static func fromBytes(bytes: Data)throws  -> EmergencyPicture  {
+    return try  FfiConverterTypeEmergencyPicture_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_constructor_emergencypicture_from_bytes(
+        FfiConverterData.lower(bytes),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * The picture form of the emergency share (id 4).
      */
 public static func fromShare(share: KeyShare)throws  -> EmergencyPicture  {
@@ -1314,6 +1333,20 @@ public static func fromShare(share: KeyShare)throws  -> EmergencyPicture  {
 }
     
 
+    
+    /**
+     * The key as `bytes`, which the host of an export sends to the
+     * devices that took part so they show it too (docs/APP-PROTOCOL.md
+     * "Exporting"). Secret: never stored.
+     */
+open func bytes() -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_emergencypicture_bytes(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
     
     /**
      * A new `size` x `size` RGBA picture (256 to 4096), opaque.
@@ -10116,6 +10149,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_emergencykey_share_for() != 38780) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_method_emergencypicture_bytes() != 46085) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_method_emergencypicture_render() != 21145) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10321,6 +10357,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_emergencypicture_decoy() != 32825) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_bytes() != 51221) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_share() != 15429) {

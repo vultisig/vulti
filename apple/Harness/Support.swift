@@ -136,6 +136,16 @@ func setUp(_ typed: String, host: Device = mac, guests: [Device] = [phone, andro
     }
     for (d, v) in zip([host] + guests, [r.stored] + out.map(\.stored)) where !d.store.hasMain { try d.store.setMain(v.vault) }
     check(guests.allSatisfy { told.get($0.name) == devices }, "each guest was told \(devices) devices")
+    // Two devices: the other device waits for the emergency key the host makes next.
+    if devices == 2, let hc = r.keyChannel, let gc = out.first?.keyChannel, let share = r.emergency {
+        let sent = try EmergencyKeys.seal(share, decoyEpoch: 0, passphrase: "a handed over key", name: r.stored.name)
+        async let got = SetupKeyHandoff.receive(gc)
+        SetupKeyHandoff.send(hc, .qr(sent))
+        if case .qr(let q) = await got { check(q == sent, "the other device gets the key the host made") }
+        else { check(false, "the other device gets the key the host made") }
+    } else {
+        check(devices != 2, "a two-device setup keeps a channel for the key")
+    }
     return (r, out)
 }
 
@@ -306,13 +316,25 @@ func exportKey(host: Device, typed: String, guests: [Device], form: EmergencyFor
             let answer = try await UnlockGuest.answer(
                 qr: s.qr, identity: g.identity, stored: st, name: g.name, locator: loc, approve: { _ in true },
                 rename: nil, add: nil, emergency: EmergencyGuest.Hooks(store: g.store, making: { _ in }))
-            guard case .emergencyMade = answer else { throw ProtocolError.unexpected("not an export") }
+            guard case .emergencyMade(let key) = answer else { throw ProtocolError.unexpected("not an export") }
+            return key
+        }
+    }
+    /// The same key: the same QR text, or the same picture key.
+    func same(_ a: EmergencyExport, _ b: EmergencyExport) -> Bool {
+        switch (a, b) {
+        case (.qr(let x), .qr(let y)): return x == y
+        case (.picture(let x), .picture(let y)): return x.bytes() == y.bytes()
+        default: return false
         }
     }
     do {
         let made = try await withTimeout(60) { try await h.value }
-        for s in scans { try await withTimeout(10) { try await s.value } }
+        var theirs: [EmergencyExport?] = []
+        for s in scans { theirs.append(try await withTimeout(10) { try await s.value }) }
         check(shown.value == Array(1 ... UInt8(guests.count)), "the export showed \(guests.count) QR(s), one per other device")
+        check(theirs.allSatisfy { $0.map { same($0, made.key) } ?? false },
+              "every device that took part got the key the host shows")
         return made
     } catch {
         qrs.values.forEach { $0.fail(error) }

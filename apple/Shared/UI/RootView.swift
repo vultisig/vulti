@@ -86,27 +86,27 @@ struct RootView: View {
                     CreateVaultConfirm(name: name, wifiHint: wifiHint) { model.createVault(name, devices: $0) }
                     Button { model.scan() } label: { Label("Scan instead", systemImage: "qrcode.viewfinder") }
                         .buttonStyle(SecondaryStyle())
-                    Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
+                    Quiet("Cancel") { model.done() }
                 }
-                .padding()
+                .padding(24)
                 .frame(maxWidth: .infinity)
             }
         case .setupQR(let slot, let qr):
             VStack(spacing: 24) {
                 if let j = model.join { JoinGraph(join: j) }
-                Guide(title: slot == 2 ? "Scan with another device" : "Now scan with the third device")
+                Guide(title: slot == 2 ? "Scan with your second device" : "Scan with your third device", hint: wifiHint)
                 QRImage(text: qr)
-                Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
+                Quiet("Cancel") { model.done() }
             }
-            .padding(32)
+            .padding(24)
         case .showQR(let title, let qr):
             VStack(spacing: 24) {
                 if let j = model.join { JoinGraph(join: j) }
-                Guide(title: title)
+                Guide(title: title, hint: wifiHint)
                 QRImage(text: qr)
-                Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
+                Quiet("Cancel") { model.done() }
             }
-            .padding(32)
+            .padding(24)
         case .working(let title, let hint, let done):
             VStack(spacing: 24) {
                 if let j = model.join {
@@ -117,9 +117,9 @@ struct RootView: View {
                     ProgressView().controlSize(.large)
                 }
                 Guide(title: title, hint: wifiHint ?? hint)
-                Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
+                Quiet("Cancel") { model.done() }
             }
-            .padding()
+            .padding(24)
         case .scanning:
             #if os(iOS)
             ZStack(alignment: .bottom) {
@@ -269,11 +269,21 @@ struct DeviceCountChoice: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            Text(devices == 2 ? "Plus an emergency key, in case one is lost." : "Any two of the three open the vault.")
+            Text(devices == 2 ? "Plus an emergency key, if one is lost" : "Any two of them open the vault")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
+    }
+}
+
+/// Under a new vault's name: it is the only way in.
+struct NameWarning: View {
+    var body: some View {
+        Label("This name can't be recovered", systemImage: "exclamationmark.triangle.fill")
+            .font(.callout.weight(.medium))
+            .foregroundStyle(Palette.review)
+            .frame(minHeight: 22)
     }
 }
 
@@ -294,15 +304,11 @@ struct CreateVaultConfirm: View {
         VStack(spacing: 14) {
             CapsuleField(icon: "key", prompt: "Vault name again", text: $again, focused: $focused, secure: true)
                 .onSubmit { if VaultNames.same(name, again) { create(devices) } }
-            if VaultNames.differ(name, again) { Hint("Not the name you typed before") }
+            if VaultNames.differ(name, again) { Hint("Names don't match") }
         }
         .frame(maxWidth: 400)
         .onAppear { focused = true }
-        Text("Don't forget this name. It can't be recovered.")
-            .font(.callout.weight(.medium))
-            .foregroundStyle(Palette.review)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: 320)
+        NameWarning()
         Primary("Create vault") { create(devices) }.disabled(!VaultNames.same(name, again))
     }
 }
@@ -337,31 +343,39 @@ extension AppModel.Screen {
 }
 
 /// Setup and Add device: the three devices as dots in a triangle (1 at the
-/// top, 2 bottom left, 3 bottom right). A dot fills, with its name, when
+/// top, 2 bottom left, 3 bottom right); a two-device setup, two dots side by
+/// side and one line. A dot fills, with its name, when
 /// that device joins; a line fills when both its ends have (the new
 /// device's lines in Add device once the key pieces are handed out).
 struct JoinGraph: View {
     let join: JoinProgress
     private let size = CGSize(width: 260, height: 132)
 
+    private var ids: [UInt8] { join.devices == 2 ? [1, 2] : [1, 2, 3] }
+
     private func point(_ id: UInt8) -> CGPoint {
+        if join.devices == 2 {
+            return CGPoint(x: id == 1 ? 56 : size.width - 56, y: size.height / 2 - 8)
+        }
         switch id {
-        case 1: CGPoint(x: size.width / 2, y: 30)
-        case 2: CGPoint(x: 56, y: size.height - 30)
-        default: CGPoint(x: size.width - 56, y: size.height - 30)
+        case 1: return CGPoint(x: size.width / 2, y: 30)
+        case 2: return CGPoint(x: 56, y: size.height - 30)
+        default: return CGPoint(x: size.width - 56, y: size.height - 30)
         }
     }
 
     var body: some View {
         ZStack {
             line(1, 2)
-            line(1, 3)
-            line(2, 3)
-            ForEach([UInt8(1), 2, 3], id: \.self) { dot($0) }
+            if join.devices != 2 {
+                line(1, 3)
+                line(2, 3)
+            }
+            ForEach(ids, id: \.self) { dot($0) }
         }
         .frame(width: size.width, height: size.height)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(join.joined.count) of 3 joined")
+        .accessibilityLabel("\(join.joined.count) of \(join.devices) joined")
     }
 
     private func line(_ a: UInt8, _ b: UInt8) -> some View {
@@ -396,7 +410,7 @@ struct JoinGraph: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(width: 110)
-                    .position(x: p.x, y: id == 1 ? p.y - 22 : p.y + 22)
+                    .position(x: p.x, y: id == 1 && join.devices != 2 ? p.y - 22 : p.y + 22)
                     .transition(.opacity)
             }
         }
@@ -434,38 +448,29 @@ struct VaultNameView: View {
     @FocusState private var focusedAgain: Bool
 
     var body: some View {
-        VStack(spacing: 28) {
+        VStack(spacing: 24) {
             VStack(spacing: 14) {
-                Badge(systemImage: create ? "plus" : "lock.fill")
+                // Add vault has more to fit above the keyboard: its title alone.
+                if !create { Badge(systemImage: "lock.fill") }
                 Guide(title: create ? "Add vault" : "Unlock vault",
                       hint: wifiHint)
             }
             VStack(spacing: 14) {
-                if create { DeviceCountChoice(devices: $devices) }
                 CapsuleField(icon: "key", prompt: "Vault name", text: $name, focused: $focused, secure: true)
                     .onSubmit { if create { focusedAgain = true } else { submit() } }
                 if create {
                     CapsuleField(icon: "key", prompt: "Vault name again", text: $again, focused: $focusedAgain, secure: true)
                         .onSubmit(submit)
-                    if VaultNames.differ(name, again) { Hint("The two names are not the same") }
-                    Label("Don't forget this name. It can't be recovered.",
-                          systemImage: "exclamationmark.triangle.fill")
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(Palette.review)
-                        .padding(.horizontal, 16).padding(.vertical, 12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Palette.review.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+                    // One line under the fields: the slip if there is one, else the warning.
+                    if VaultNames.differ(name, again) { Hint("Names don't match").frame(minHeight: 22) } else { NameWarning() }
                 }
             }
             .frame(maxWidth: 400)
+            if create { DeviceCountChoice(devices: $devices).frame(maxWidth: 400) }
             VStack(spacing: 8) {
-                Primary(create ? "Create" : "Unlock", action: submit)
+                Primary(create ? "Create vault" : "Unlock", action: submit)
                     .disabled(!valid)
-                Button("Cancel", role: .cancel) { model.done() }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Palette.primary)
-                    .frame(width: PageButton.width, height: 44)
-                    .contentShape(Rectangle())
+                Quiet("Cancel") { model.done() }
             }
         }
         .padding(24)
@@ -570,27 +575,35 @@ struct LockedHome: View {
             }
             ShareLines(model: model)
             VStack(spacing: 12) {
+                // No vault: Add vault is the one filled button, Scan (to join one) under it.
+                if model.noVault { addVaultPrimary }
                 if model.isMac {
                     HStack(spacing: 12) {
-                        Button { model.askUnlock() } label: { Label("Unlock", systemImage: "lock.fill") }
-                            .buttonStyle(WordStyle())
+                        // No vault here: nothing to unlock.
+                        if !model.noVault {
+                            Button { model.askUnlock() } label: { Label("Unlock", systemImage: "lock.fill") }
+                                .buttonStyle(WordStyle())
+                        }
                         Button { model.scan() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
                             .buttonStyle(WordStyle())
-                        if !model.hasMain { addVault }
+                        if !model.hasMain && !model.noVault { addVault }
                     }
                     HStack(spacing: 4) {
-                        Hint("Needs one of your other devices")
+                        // No vault: the buttons say it all.
+                        if !model.noVault { Hint("Needs one of your other devices") }
                         HelpButton(topic: .unlocking)
                     }
                 } else {
                     Button { model.scan() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
                         .buttonStyle(WordStyle())
-                    Button { model.askUnlock() } label: { Label("Unlock", systemImage: "lock.fill") }
-                        .buttonStyle(WordStyle())
-                    if !model.hasMain { addVault }
+                    if !model.noVault {
+                        Button { model.askUnlock() } label: { Label("Unlock", systemImage: "lock.fill") }
+                            .buttonStyle(WordStyle())
+                    }
+                    if !model.hasMain && !model.noVault { addVault }
                     HStack(spacing: 4) {
-                        Hint(model.onWifi ? "Scan a Vulti code, or Unlock to show one"
-                                          : "No Wi-Fi. Join the other device's network")
+                        if !model.onWifi { Hint("No Wi-Fi. Join the other device's network") }
+                        else if !model.noVault { Hint("Scan a Vulti code, or Unlock to show one") }
                         HelpButton(topic: .unlocking)
                     }
                 }
@@ -630,6 +643,11 @@ struct LockedHome: View {
     private var hideButtons: Bool { result != nil || (searching && !model.isMac) }
 
     /// A device with no vault can host a new one (any device can host setup).
+    private var addVaultPrimary: some View {
+        Button { model.askCreate() } label: { Label("Add vault", systemImage: "plus") }
+            .buttonStyle(PrimaryStyle())
+    }
+
     private var addVault: some View {
         Button { model.askCreate() } label: { Label("Add vault", systemImage: "plus") }
             .buttonStyle(WordStyle())

@@ -203,7 +203,14 @@ above:
 - Step 10: the host finalizes both its sessions (for 1 and for 4) and
   checks the guest's `vault_key` against both.
 - Steps 11–12 as above: the vault, the decoy, `done`, every device saves.
-  The host saves the flag "key not checked" (epoch 0) with its vault
+  H→G `done` carries `"key_follows":true` and the host keeps the guest's
+  channel open. After Make key it sends H→G `{"t":"setup_key","key":{...}}`
+  (the key as in an export's `done`: `{"qr":text}` or
+  `{"picture":b64}`); on Not now, a lock, or any other end of the key
+  screens without a key, `{"t":"setup_key"}` with no `key`; then it closes.
+  The guest saves first, then waits for `setup_key` and shows that key
+  (with Done, no check). A guest from before this, or a closed channel,
+  just finishes as before. The host saves the flag "key not checked" (epoch 0) with its vault
   state, keeps the key's `KeyShare` in memory, and goes on to the key
   screens (APP-UI.md "Adding a vault") while unlocked. The key share is
   dropped when the vault locks or the key screens end; it is never saved.
@@ -314,6 +321,12 @@ name. Nothing on the device lists the vaults or their names.
   between 5 and 11 `decoyVaultSlot()` files into it. Deleting a vault removes
   its file and writes one new filler. The app can never tell a filler from
   a vault, and must not try. (These are not the decoy vault, below.)
+- **No vault.** A plain empty file `no-vault` beside `slots` says the device
+  holds no vault: written when the main vault is deleted (or everything is,
+  from the decoy vault), removed whenever any vault is saved. No `slots`
+  directory at all means the same. The locked home then offers only Scan
+  and Add vault. A second, non-main vault on the device is then not offered
+  Unlock until a vault is saved again.
 - **Names.** Always pass what the user typed through `normalizeVaultName`
   before showing it or putting it in a QR. Name fields always start empty:
   nothing is offered or remembered, when creating a vault or unlocking.
@@ -594,11 +607,18 @@ When both guests are ready (ids `a` and `b`; all three deal, participants
    vault's slot and its decoy vault's slot (as `add_commit` does, roster
    unchanged) and answers `{"t":"saved"}`.
 5. The host saves its new share the same way, then H→both
-   `{"t":"done"}`. Connections close. The host locks (its share changed)
+   `{"t":"done","key":{"qr":"<the QR text>"}}`, or for a picture
+   `{"t":"done","key":{"picture":"<b64 EmergencyPicture.bytes()>"}}`.
+   Connections close. The host locks (its share changed)
    and shows `sealEmergencyKey(emergency share, passphrase, vault name)` as
    a QR, or for a picture `EmergencyPicture.fromShare(emergency share)`
    drawn with `render(emergencyPictureSize())` (2048). Each guest shows
-   "Emergency key made"; the guests cannot tell which form was asked for.
+   the same key: the QR text as it came, or
+   `EmergencyPicture.fromBytes(picture)` drawn the same way (each device
+   draws its own picture of the one key). A `done` with no `key` (a host
+   from before), or one that does not read, ends in "Emergency key made":
+   the guest has saved already. In the decoy vault the host hands over its
+   decoy key in the same form, so every device's screens match.
 
 The host holds the emergency share and its own new share, and sees the
 guests' new shares on the way through: it holds two shares of the new set

@@ -379,9 +379,19 @@ void uniffi_vulti_ffi_fn_free_emergencypicture(uint64_t handle, RustCallStatus *
 uint64_t uniffi_vulti_ffi_fn_constructor_emergencypicture_decoy(uint32_t epoch, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYPICTURE_FROM_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYPICTURE_FROM_BYTES
+uint64_t uniffi_vulti_ffi_fn_constructor_emergencypicture_from_bytes(RustBuffer bytes, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYPICTURE_FROM_SHARE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_EMERGENCYPICTURE_FROM_SHARE
 uint64_t uniffi_vulti_ffi_fn_constructor_emergencypicture_from_share(uint64_t share, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYPICTURE_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYPICTURE_BYTES
+RustBuffer uniffi_vulti_ffi_fn_method_emergencypicture_bytes(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYPICTURE_RENDER
@@ -1981,6 +1991,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_emergencykey_share_for(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYPICTURE_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYPICTURE_BYTES
+uint16_t uniffi_vulti_ffi_checksum_method_emergencypicture_bytes(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYPICTURE_RENDER
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYPICTURE_RENDER
 uint16_t uniffi_vulti_ffi_checksum_method_emergencypicture_render(void
@@ -2392,6 +2408,12 @@ uint16_t uniffi_vulti_ffi_checksum_constructor_emergencykey_open(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYPICTURE_DECOY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYPICTURE_DECOY
 uint16_t uniffi_vulti_ffi_checksum_constructor_emergencypicture_decoy(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYPICTURE_FROM_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYPICTURE_FROM_BYTES
+uint16_t uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_bytes(void
     
 );
 #endif

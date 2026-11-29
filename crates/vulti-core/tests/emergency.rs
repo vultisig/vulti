@@ -327,6 +327,19 @@ fn the_picture_and_one_device_open_the_vault_with_no_passphrase() {
         .unwrap()
         .share_for(&devices[1])
         .is_ok());
+    // The bytes the host hands the other devices draw the same key there,
+    // and a decoy's bytes are the same size.
+    let handed = PictureKey::from_bytes(&picture.to_bytes()).unwrap();
+    let theirs = handed.render(OsRng.next_u64(), 900);
+    assert!(open_picture(&theirs, 900, 900)
+        .unwrap()
+        .share_for(&devices[2])
+        .is_ok());
+    assert_eq!(
+        PictureKey::decoy(1, &mut OsRng).to_bytes().len(),
+        picture.to_bytes().len()
+    );
+    assert!(PictureKey::from_bytes(&[1, 2, 3]).is_none());
     // Only the emergency share can be drawn.
     assert_eq!(
         PictureKey::from_share(&devices[0]).err(),

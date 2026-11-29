@@ -68,6 +68,12 @@ interface EngineListener {
     /** Export emergency key, guest: the host's request checked out ("Making an emergency key"). */
     fun onMakingKey(hostName: String) {}
     /**
+     * Setup with two devices, the other device: the vault is saved and the host
+     * is making the emergency key, which this device then shows too ("Making
+     * the emergency key", "Choose Picture or QR code on your other device").
+     */
+    fun onSetupKeyWaiting() {}
+    /**
      * Setup, host: show [qr]; [step] 1 is the first guest ("Scan with your
      * other device", or with three "Scan with another device"), 2 the second
      * ("Now scan with the third device"). [devices]: 2 or 3.
@@ -103,7 +109,8 @@ sealed class Outcome {
      * share (id 4), in memory for the key screens until they end or the vault
      * locks (destroy it then); null with three. [check] goes with it.
      */
-    class SetupHosted(val vault: VaultSession, val emergency: KeyShare?, val check: KeyCheck?) : Outcome() {
+    class SetupHosted(val vault: VaultSession, val emergency: KeyShare?, val check: KeyCheck?,
+                      val handoff: SetupKeyHandoff? = null) : Outcome() {
         override fun toString() = "SetupHosted(${if (emergency != null) 2 else 3} devices)"
     }
     /** Both devices are unlocked. The link is not started: add listeners, then call link.start(). */
@@ -144,7 +151,11 @@ sealed class Outcome {
      * end with Check key, and the caller closes the check when they end. Null
      * with three devices.
      */
-    /** Export emergency key, guest ("Emergency key made"). The phone stays locked. */
+    /**
+     * Export emergency key, guest, from a host that did not hand over the key
+     * ("Emergency key made"); otherwise the guest gets [EmergencyKeyMade] or
+     * [EmergencyPictureMade], with no check. The phone stays locked.
+     */
     object EmergencyMade : Outcome() { override fun toString() = "EmergencyMade" }
     /**
      * Opened with the emergency key on this device alone, no link
@@ -535,7 +546,7 @@ class Engine(
             // session the host runs; there is no second guest and no peer link.
             val two = s.devices == 2
             val peerId = if (two) EMERGENCY_ID else 5 - me
-            var join = JoinProgress().with(1, null).merging(s.assignedNames).with(me, myName)
+            var join = JoinProgress(devices = if (two) 2 else 3).with(1, null).merging(s.assignedNames).with(me, myName)
             listener.onJoin(join)
             pump(s) { s.roster != null }
             val roster = s.roster!!
@@ -590,6 +601,18 @@ class Engine(
             // that sends none leaves it to the vault's first unlock (VaultSession).
             if (decoyBytes != null) decoySlot.save(VaultState(keyShare.toBytes(), roster, decoyBytes, VaultLog().toBytes()))
             vaults.setMainIfNone(vaultBytes, roster)
+            // Two devices: the key the host makes next, shown here too (with Done).
+            // Not now, a lost connection or Cancel: the vault is made either way.
+            if (two && s.keyFollows) {
+                listener.onSetupKeyWaiting()
+                val key = try {
+                    var m: JsonObject
+                    do { m = next() } while (m.type != "setup_key")
+                    handedKey(m["key"])
+                } catch (e: Throwable) { null }
+                conn?.close()
+                if (key != null) return key
+            }
             conn?.close()
             return Outcome.SetupDone(me)
         }
@@ -663,6 +686,8 @@ class Engine(
             var vault: ByteArray? = null
             var decoy: ByteArray? = null
             var done = false
+            /** Two devices: the host hands over the emergency key after `done` (`setup_key`). */
+            var keyFollows = false
             var peer: SecureSession? = null
             /** Relayed link-handshake messages (`m` objects) not yet consumed. */
             val peerInbox = ArrayDeque<JsonObject>()
@@ -755,6 +780,7 @@ class Engine(
                     "done" -> {
                         if (role == Role.SURVIVOR) { if (!commit) throw ProtocolException("done before add_commit") }
                         else if (vault == null) throw ProtocolException("done before vault")
+                        keyFollows = m["key_follows"] == true
                         done = true
                     }
                     else -> {} // ignore unknown
@@ -1384,7 +1410,13 @@ class Engine(
             for (g in byId.values) g.send(mapOf("t" to "emergency_commit"))
             for (g in byId.values) expect(g, "saved", cancellable = false)
             if (newShare != null) vaults.reshared(at, newShare.toBytes(), state.roster, if (two) newShare.epoch() else null)
-            for (g in byId.values) { try { g.send(mapOf("t" to "done")) } catch (_: Exception) {} }
+            // Every device that took part shows the key too.
+            val handed: Map<String, Any> = when (made) {
+                is Outcome.EmergencyKeyMade -> mapOf("qr" to made.qr)
+                is Outcome.EmergencyPictureMade -> mapOf("picture" to B64.encode(made.picture.bytes()))
+                else -> emptyMap()
+            }
+            for (g in byId.values) { try { g.send(mapOf("t" to "done", "key" to handed)) } catch (_: Exception) {} }
             Thread.sleep(200)
             if (!two) return made
             // Two devices: the key screens end with the check, which keeps the slots open until it is closed.
@@ -1432,8 +1464,22 @@ class Engine(
             send(mapOf("t" to "saved"))
             do { m = next(cancellable = false) } while (m.type != "done")
             conn?.close()
-            return Outcome.EmergencyMade
+            // The key the host made, to show here too (with no check: the
+            // host runs that). None from an older host, or one that does not
+            // read: saved already, so the tick.
+            return handedKey(m["key"]) ?: Outcome.EmergencyMade
         }
+
+        private fun handedKey(key: Any?): Outcome? = try {
+            @Suppress("UNCHECKED_CAST") val k = key as? JsonObject
+            val qr = k?.get("qr") as? String
+            when {
+                k == null -> null
+                qr != null && isEmergencyKey(qr) -> Outcome.EmergencyKeyMade(qr)
+                k["picture"] != null -> Outcome.EmergencyPictureMade(EmergencyPicture.fromBytes(k.bytes("picture")))
+                else -> null
+            }
+        } catch (e: Exception) { null }
 
         // ------------------------------------------------------------- setup: host
 
@@ -1449,7 +1495,7 @@ class Engine(
             // Two devices: the emergency key's session (id 4), in memory only.
             val key = if (two) SetupSession.twoDevices(EMERGENCY_ID.toUByte(), setupId) else null
             val myKey = identity.publicKey()
-            var join = JoinProgress().with(1, myName)
+            var join = JoinProgress(devices = if (two) 2 else 3).with(1, myName)
             listener.onJoin(join)
             listenForGuests()
 
@@ -1544,7 +1590,12 @@ class Engine(
                 joined.forEach { it.send(vaultMsg) }
 
                 // 12. `done`, then save: the vault (with two devices the "key not checked" flag), and the decoy vault.
-                joined.forEach { it.send(mapOf("t" to "done")) }
+                // Two devices: the other device stays connected for the key made next.
+                joined.forEach { it.send(if (two) mapOf("t" to "done", "key_follows" to true) else mapOf("t" to "done")) }
+                val handoff = if (two) joined.first().let { g ->
+                    guests.remove(g)
+                    SetupKeyHandoff({ g.send(it) }, { g.conn.close() })
+                } else null
                 slot.save(VaultState(share.toBytes(), roster, vaultBytes, log.toBytes(), join.heard(1),
                     keyUnchecked = if (two) share.epoch() else null))
                 decoySlot.save(VaultState(share.toBytes(), roster, decoy.toBytes(), VaultLog().toBytes()))
@@ -1554,7 +1605,7 @@ class Engine(
                 val session = VaultSession(vault, log, created.unlocked, slot, vaults.blobs, decoySlot, activity = vaults)
                 // No link to wait for: ready at once, as after a recovery.
                 session.ensureReady()
-                return Outcome.SetupHosted(session, keyShare, if (two) KeyCheck.forSetup(slot) else null)
+                return Outcome.SetupHosted(session, keyShare, if (two) KeyCheck.forSetup(slot) else null, handoff)
             } catch (e: Throwable) {
                 keyShare?.destroy()
                 throw e
@@ -1870,6 +1921,32 @@ class Engine(
             session.note("unlock", peerName)
             val link = Link(ch, events, peerName, session, config.pingMs, config.deadMs, onEnd, peerId = peerId)
             return Outcome.Unlocked(session, link)
+        }
+    }
+}
+
+/**
+ * Setup with two devices, host: the other device waits, still connected, for
+ * the emergency key made next (Save your emergency key), so it shows the same
+ * key (docs/APP-PROTOCOL.md "Setup with two devices"). Hand it over once, or
+ * [none] for Not now and for leaving the key screens. Sends off the calling
+ * thread; errors are ignored, the vault is made either way.
+ */
+class SetupKeyHandoff(private val sendFn: (JsonObject) -> Unit, private val closeFn: () -> Unit) {
+    private var finished = false
+
+    fun qr(text: String) = finish(mapOf("qr" to text))
+    fun picture(key: EmergencyPicture) = finish(mapOf("picture" to B64.encode(key.bytes())))
+    fun none() = finish(null)
+
+    @Synchronized private fun finish(key: Map<String, Any>?) {
+        if (finished) return
+        finished = true
+        val m: JsonObject = if (key == null) mapOf("t" to "setup_key") else mapOf("t" to "setup_key", "key" to key)
+        thread(name = "vulti-setup-key", isDaemon = true) {
+            try { sendFn(m) } catch (_: Exception) {}
+            Thread.sleep(200) // let it leave before the connection closes
+            try { closeFn() } catch (_: Exception) {}
         }
     }
 }

@@ -43,6 +43,8 @@ data class UiState(
     val unsynced: Int = 0,
     /** A vault of this phone's own (not only shared logins). */
     val hasOwnVault: Boolean = false,
+    /** Known to hold no vault: the locked home shows only Scan and Add vault (nothing to unlock). */
+    val noVault: Boolean = false,
     /** The unlocked vault's name (Settings). Never saved: it is gone at lock. */
     val vaultName: String? = null,
     /** Ids of the logins marked "Show in decoy". (Nothing here says which vault is open: the screens are the same.) */
@@ -97,6 +99,8 @@ data class UiState(
     val minPassphrase: Int = 8,
     /** A two-device vault's key screens: they end with Check key instead of Done. */
     val checkingKey: Boolean = false,
+    /** The key being checked is a picture (else a QR). */
+    val checkingPicture: Boolean = true,
     /** The list's top line: the emergency key of this two-device vault is not saved (never checked). */
     val keyNotSaved: Boolean = false,
     /** The unlocked vault has two devices (SPEC.md 6.21): Settings' lines say so. */

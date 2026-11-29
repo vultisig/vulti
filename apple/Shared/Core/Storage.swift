@@ -311,6 +311,21 @@ final class VaultStore: @unchecked Sendable {
     private func url(_ slot: VaultSlot) -> URL { slotsURL.appendingPathComponent(slot.tag()) }
 
     /// Creates `slots/` with its decoys the first time it is needed.
+    private var noVaultURL: URL { dir.appendingPathComponent("no-vault") }
+
+    /// This device is known to hold no vault: it never had one (no slots
+    /// yet), or its main vault was deleted here. The locked home then shows
+    /// only Scan and Add vault. Not a secret: a device that has a vault
+    /// shows Get, and one with none says "No vault on this device" anyway.
+    var hasNoVault: Bool {
+        let fm = FileManager.default
+        return fm.fileExists(atPath: noVaultURL.path) || !fm.fileExists(atPath: slotsURL.path)
+    }
+
+    private func markNoVault(_ none: Bool) {
+        if none { try? Data().write(to: noVaultURL) } else { try? FileManager.default.removeItem(at: noVaultURL) }
+    }
+
     private func prepare() throws {
         let fm = FileManager.default
         guard !fm.fileExists(atPath: slotsURL.path) else { return }
@@ -418,6 +433,7 @@ final class VaultStore: @unchecked Sendable {
             try sealed.write(to: url(v.slot), options: .atomic)
             levelLocked()
         }
+        markNoVault(false)
         noteMain(v)
     }
 
@@ -450,7 +466,8 @@ final class VaultStore: @unchecked Sendable {
     /// its files go with it.
     func delete(_ v: StoredVault, blobs ids: [String] = []) {
         ids.forEach { blobs.delete($0) }
-        if isMain(v.vault) { clearMain() }
+        // The main vault gone: the device's one vault, so none is left.
+        if isMain(v.vault) { clearMain(); markNoVault(true) }
         io.withLock {
             for slot in [v.slot, v.decoySlot].compactMap({ $0 }) where FileManager.default.fileExists(atPath: url(slot).path) {
                 try? FileManager.default.removeItem(at: url(slot))
@@ -536,6 +553,7 @@ final class VaultStore: @unchecked Sendable {
         blobs.all.forEach { blobs.delete($0) }
         try? FileManager.default.removeItem(at: slotsURL)
         try? prepare()
+        markNoVault(true)
     }
 
     // MARK: main vault
