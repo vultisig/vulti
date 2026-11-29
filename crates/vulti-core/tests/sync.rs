@@ -1060,7 +1060,12 @@ fn version_only_grows_and_is_equal_on_synced_copies() {
     let (vault, unlocked) = setup();
     let (mut a, mut b) = (VaultLog::default(), VaultLog::default());
     assert_eq!(a.version(), 0);
-    save(&vault, &unlocked, &mut a, &entry("x", "bank.com", "alice", "one", 10));
+    save(
+        &vault,
+        &unlocked,
+        &mut a,
+        &entry("x", "bank.com", "alice", "one", 10),
+    );
     assert_eq!(a.version(), 1);
     // A copy that lacks a change is behind; once synced, both are equal.
     assert!(b.version() < a.version());
@@ -1068,7 +1073,12 @@ fn version_only_grows_and_is_equal_on_synced_copies() {
     assert_eq!(a.version(), b.version());
 
     // An edit retires the old record: the count of records drops, the version does not.
-    save(&vault, &unlocked, &mut a, &entry("x", "bank.com", "alice", "two", 20));
+    save(
+        &vault,
+        &unlocked,
+        &mut a,
+        &entry("x", "bank.com", "alice", "two", 20),
+    );
     let v = a.version();
     unlocked.reconcile(&vault, &mut a, NOW, &mut OsRng).unwrap();
     assert_eq!(a.len(), 1);
@@ -1076,7 +1086,12 @@ fn version_only_grows_and_is_equal_on_synced_copies() {
     assert!(a.version() > b.version());
 
     // Two copies with one different change each: equal, and both behind the merge.
-    save(&vault, &unlocked, &mut b, &entry("y", "mail.example", "bo", "p", 30));
+    save(
+        &vault,
+        &unlocked,
+        &mut b,
+        &entry("y", "mail.example", "bo", "p", 30),
+    );
     let (va, vb) = (a.version(), b.version());
     sync(&vault, &mut a, &mut b);
     assert!(a.version() > va && a.version() > vb);

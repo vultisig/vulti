@@ -311,7 +311,10 @@ let member = SharedMember(id: "m1", name: "Kim's phone", kind: "phone", key: mem
 let sharedState = SharedState(all: false, ids: ["s1", "gone"], members: [member], createdAt: now, updatedAt: now + 5)
 macLog.add(sealed: try viaSession.sealEntry(vault: vault, entry: try sharedEntry(state: sharedState)))
 let withShared = try viaSession.reconcile(vault: vault, log: macLog, now: now)
-check(withShared.shared == sharedState, "the sharing record round-trips through the vault")
+let gotShared = withShared.shared
+check(gotShared?.all == false && gotShared?.ids == sharedState.ids && gotShared?.members == [member]
+      && gotShared?.createdAt == now && gotShared?.updatedAt == now + 5 && gotShared?.base.isEmpty == false,
+      "the sharing record round-trips through the vault")
 check(!withShared.entries.contains { $0.id == "vulti-shared" }, "the sharing record is never an entry")
 let toSend = sharedLogins(state: withShared.shared!, entries: withShared.entries)
 check(toSend.map(\.id) == ["s1"], "only marked logins are shared")

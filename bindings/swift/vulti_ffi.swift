@@ -7290,6 +7290,13 @@ public struct SharedState: Equatable, Hashable {
     public var members: [SharedMember]
     public var createdAt: UInt64
     public var updatedAt: UInt64
+    /**
+     * The record this state was read from. Not for the app to read or
+     * change: copy the state from `VaultContents.shared`, change `all`,
+     * `ids` or `members`, and give it to `shared_entry`, which works out
+     * from this what changed. Empty for a vault that never shared.
+     */
+    public var base: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -7300,12 +7307,19 @@ public struct SharedState: Equatable, Hashable {
         /**
          * Ids of the entries marked as shared. May name entries that do not
          * exist (deleted, or a member's save that has not been accepted yet).
-         */ids: [String], members: [SharedMember], createdAt: UInt64, updatedAt: UInt64) {
+         */ids: [String], members: [SharedMember], createdAt: UInt64, updatedAt: UInt64, 
+        /**
+         * The record this state was read from. Not for the app to read or
+         * change: copy the state from `VaultContents.shared`, change `all`,
+         * `ids` or `members`, and give it to `shared_entry`, which works out
+         * from this what changed. Empty for a vault that never shared.
+         */base: String = "") {
         self.all = all
         self.ids = ids
         self.members = members
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.base = base
     }
 
     
@@ -7328,7 +7342,8 @@ public struct FfiConverterTypeSharedState: FfiConverterRustBuffer {
                 ids: FfiConverterSequenceString.read(from: &buf), 
                 members: FfiConverterSequenceTypeSharedMember.read(from: &buf), 
                 createdAt: FfiConverterUInt64.read(from: &buf), 
-                updatedAt: FfiConverterUInt64.read(from: &buf)
+                updatedAt: FfiConverterUInt64.read(from: &buf), 
+                base: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -7338,6 +7353,7 @@ public struct FfiConverterTypeSharedState: FfiConverterRustBuffer {
         FfiConverterSequenceTypeSharedMember.write(value.members, into: &buf)
         FfiConverterUInt64.write(value.createdAt, into: &buf)
         FfiConverterUInt64.write(value.updatedAt, into: &buf)
+        FfiConverterString.write(value.base, into: &buf)
     }
 }
 
@@ -9713,8 +9729,15 @@ public func sharedDigest(state: SharedState, entries: [Entry]) -> String  {
 })
 }
 /**
- * The record that stores `state` in the vault. Save it like any edited
- * entry (seal with a newer `updated_at`, add, reconcile).
+ * The record that stores `state` in the vault. Take the state from
+ * `VaultContents.shared` (keeping its `base`), change it, set `updated_at`
+ * to `max(now, old updated_at + 1)`, then save the record like any edited
+ * entry (seal, add, reconcile).
+ *
+ * Only what differs from the state as it was read is recorded as changed,
+ * at `updated_at`. When another of the owner's devices changed the record
+ * at the same time, `reconcile` keeps both changes: the later one wins
+ * for each login mark, each member and `all`.
  */
 public func sharedEntry(state: SharedState)throws  -> Entry  {
     return try  FfiConverterTypeEntry_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
@@ -10045,7 +10068,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_shared_digest() != 43467) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_shared_entry() != 20570) {
+    if (uniffi_vulti_ffi_checksum_func_shared_entry() != 37330) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_shared_logins() != 4995) {

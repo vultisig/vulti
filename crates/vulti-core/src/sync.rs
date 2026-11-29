@@ -236,6 +236,14 @@ impl VaultLog {
     }
 }
 
+/// An entry whose versions [`UnlockedVault::reconcile_merging`] merges.
+pub struct Merge<'a> {
+    pub id: &'a str,
+    /// (the newest version, the other versions in the log) -> the merged
+    /// entry, or `None` when the newest already is the merge.
+    pub merge: &'a dyn Fn(&Entry, &[Entry]) -> Option<Entry>,
+}
+
 struct Version {
     record: String,
     entry: Entry,
@@ -328,15 +336,20 @@ struct Scan {
     /// Records to retire.
     drop: Vec<String>,
     invalid: usize,
+    /// The versions of the entry `scan` was asked to keep that did not win.
+    rivals: Vec<Entry>,
 }
 
 impl UnlockedVault {
-    fn scan(&self, log: &VaultLog) -> Scan {
+    /// `keep`: the id of an entry whose losing versions are returned in
+    /// `rivals` (they are still retired).
+    fn scan(&self, log: &VaultLog, keep: Option<&str>) -> Scan {
         let mut scan = Scan {
             winners: BTreeMap::new(),
             proposals: Vec::new(),
             drop: Vec::new(),
             invalid: 0,
+            rivals: Vec::new(),
         };
         for (record, blob) in &log.records {
             let opened = hex::decode(blob)
@@ -364,11 +377,20 @@ impl UnlockedVault {
                     continue;
                 }
             };
+            let kept = keep == Some(v.entry.id.as_str());
             match scan.winners.get(&v.entry.id) {
-                Some(current) if current.rank() >= v.rank() => scan.drop.push(v.record),
+                Some(current) if current.rank() >= v.rank() => {
+                    scan.drop.push(v.record);
+                    if kept {
+                        scan.rivals.push(v.entry);
+                    }
+                }
                 _ => {
                     if let Some(old) = scan.winners.insert(v.entry.id.clone(), v) {
                         scan.drop.push(old.record);
+                        if kept {
+                            scan.rivals.push(old.entry);
+                        }
                     }
                 }
             }
@@ -415,12 +437,50 @@ impl UnlockedVault {
         now: u64,
         rng: &mut impl CryptoRngCore,
     ) -> Result<Reconciled> {
+        self.reconcile_merging(vault, log, now, rng, None)
+    }
+
+    /// [`Self::reconcile`], with one entry whose versions are merged
+    /// instead of the newest winning: a record several devices write at
+    /// once, each without having seen the other's version.
+    ///
+    /// When the log holds more than one version of the entry `merge.id`,
+    /// `merge.merge(newest, others)` is called. If it returns an entry, that
+    /// is written as a new version (`updated_at = max(now, newest + 1)`)
+    /// and wins; `None` keeps the newest as it is. The function must give
+    /// the same answer whatever order the versions arrive in, and `None`
+    /// once the newest already holds everything the others do, so that two
+    /// devices merging the same versions settle after one write each.
+    pub fn reconcile_merging(
+        &self,
+        vault: &VaultPublic,
+        log: &mut VaultLog,
+        now: u64,
+        rng: &mut impl CryptoRngCore,
+        merge: Option<&Merge>,
+    ) -> Result<Reconciled> {
         let Scan {
-            winners,
+            mut winners,
             proposals,
             mut drop,
             invalid,
-        } = self.scan(log);
+            rivals,
+        } = self.scan(log, merge.map(|m| m.id));
+        if let (Some(m), false) = (merge, rivals.is_empty()) {
+            if let Some(newest) = winners.get_mut(m.id) {
+                if let Some(merged) = (m.merge)(&newest.entry, &rivals) {
+                    let entry = Entry {
+                        id: m.id.to_owned(),
+                        updated_at: now.max(newest.entry.updated_at + 1),
+                        ..merged
+                    };
+                    let sealed = self.seal_entry(vault, &entry, rng)?;
+                    log.add(&sealed);
+                    drop.push(std::mem::replace(&mut newest.record, record_id(&sealed)));
+                    newest.entry = entry;
+                }
+            }
+        }
         let mut out = Reconciled {
             dropped: invalid,
             ..Default::default()
@@ -522,7 +582,7 @@ impl UnlockedVault {
         now: u64,
         rng: &mut impl CryptoRngCore,
     ) -> Result<()> {
-        let scan = self.scan(log);
+        let scan = self.scan(log, None);
         let proposal = scan
             .proposals
             .iter()

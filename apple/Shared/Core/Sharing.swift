@@ -17,13 +17,19 @@ enum ShareOps {
         c.shared ?? SharedState(all: false, ids: [], members: [], createdAt: 0, updatedAt: 0)
     }
 
-    /// The record that stores `state`. One that was never saved is created
-    /// now. `VaultOps.save` then makes `updatedAt` newer than the old one.
+    /// The record that stores `state`, which must come from `state(_:)`
+    /// with its `base` kept: `sharedEntry` records what differs from it as
+    /// changed at `updatedAt`, so that a change made on another of the
+    /// owner's devices at the same time is merged, not lost. One that was
+    /// never saved is created now.
     static func record(_ state: SharedState) throws -> Entry {
         var s = state
+        let now = VaultOps.now()
         if s.createdAt == 0 {
-            s.createdAt = VaultOps.now()
-            s.updatedAt = s.createdAt
+            s.createdAt = now
+            s.updatedAt = now
+        } else {
+            s.updatedAt = max(now, s.updatedAt + 1)
         }
         return try sharedEntry(state: s)
     }

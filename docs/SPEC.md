@@ -2540,10 +2540,12 @@ author's judgement.
     owner asked for, but it lets one member put a login for a site in front
     of the others. A change to an existing login still waits for the
     owner.
-29. **The sharing record is last-writer-wins.** (`shared_entry`.) Two of
-    the owner's devices that change it separately before syncing leave only
-    the later change: a member added on one can vanish, or one removed can
-    come back. The decoy record has the same property.
+29. **The decoy record is last-writer-wins.** (`decoy_entry`.) Two of
+    the owner's devices that change which logins show in the decoy vault
+    separately before syncing leave only the later change. The sharing
+    record no longer has this property: its versions are merged part by
+    part (`docs/APP-PROTOCOL.md` "State"), and a member's status is kept
+    in each device's own record.
 30. **A share QR can be scanned by whoever sees it.** (`docs/APP-PROTOCOL.md`
     "Phones".) First contact is unpinned, as in setup. The control is the
     owner's answer to "Share with <name>?", and the name shown is whatever

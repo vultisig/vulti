@@ -1810,7 +1810,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_shared_digest() and 0xFFFF) != 43467) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_shared_entry() and 0xFFFF) != 20570) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_shared_entry() and 0xFFFF) != 37330) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_shared_logins() and 0xFFFF) != 4995) {
@@ -10919,6 +10919,14 @@ data class SharedState (
     var `createdAt`: kotlin.ULong
     , 
     var `updatedAt`: kotlin.ULong
+    , 
+    /**
+     * The record this state was read from. Not for the app to read or
+     * change: copy the state from `VaultContents.shared`, change `all`,
+     * `ids` or `members`, and give it to `shared_entry`, which works out
+     * from this what changed. Empty for a vault that never shared.
+     */
+    var `base`: kotlin.String = "" 
     
 ){
     
@@ -10940,6 +10948,7 @@ public object FfiConverterTypeSharedState: FfiConverterRustBuffer<SharedState> {
             FfiConverterSequenceTypeSharedMember.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
@@ -10948,7 +10957,8 @@ public object FfiConverterTypeSharedState: FfiConverterRustBuffer<SharedState> {
             FfiConverterSequenceString.allocationSize(value.`ids`) +
             FfiConverterSequenceTypeSharedMember.allocationSize(value.`members`) +
             FfiConverterULong.allocationSize(value.`createdAt`) +
-            FfiConverterULong.allocationSize(value.`updatedAt`)
+            FfiConverterULong.allocationSize(value.`updatedAt`) +
+            FfiConverterString.allocationSize(value.`base`)
     )
 
     override fun write(value: SharedState, buf: ByteBuffer) {
@@ -10957,6 +10967,7 @@ public object FfiConverterTypeSharedState: FfiConverterRustBuffer<SharedState> {
             FfiConverterSequenceTypeSharedMember.write(value.`members`, buf)
             FfiConverterULong.write(value.`createdAt`, buf)
             FfiConverterULong.write(value.`updatedAt`, buf)
+            FfiConverterString.write(value.`base`, buf)
     }
 }
 
@@ -13520,8 +13531,15 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
-         * The record that stores `state` in the vault. Save it like any edited
-         * entry (seal with a newer `updated_at`, add, reconcile).
+         * The record that stores `state` in the vault. Take the state from
+         * `VaultContents.shared` (keeping its `base`), change it, set `updated_at`
+         * to `max(now, old updated_at + 1)`, then save the record like any edited
+         * entry (seal, add, reconcile).
+         *
+         * Only what differs from the state as it was read is recorded as changed,
+         * at `updated_at`. When another of the owner's devices changed the record
+         * at the same time, `reconcile` keeps both changes: the later one wins
+         * for each login mark, each member and `all`.
          */
     @Throws(VultiException::class) fun `sharedEntry`(`state`: SharedState): Entry {
             return FfiConverterTypeEntry.lift(

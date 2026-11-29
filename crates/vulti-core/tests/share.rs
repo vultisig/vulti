@@ -5,7 +5,6 @@ use rand_core::OsRng;
 use vulti_core::pairing::{Initiator, Offer, Purpose, SoftwareIdentity};
 use vulti_core::quick::SoftwareDeviceKey;
 use vulti_core::share::{open_with_device, seal_to_device, UnsyncedNote};
-use vulti_core::sharing::{dkg_deal, dkg_finalize};
 use vulti_core::sync::{accepted_entry_id, VaultLog};
 use vulti_core::Error;
 
@@ -44,23 +43,47 @@ fn only_the_member_device_opens_what_was_sealed_to_it() {
 fn an_unsynced_note_opens_only_on_its_device_and_is_nothing_else() {
     let device = SoftwareDeviceKey::generate(&mut OsRng);
     let public = device.public_key().unwrap();
-    let note = UnsyncedNote { site: "bank.example".into(), username: "alice".into(), kind: "edit".into(), at: 1234 };
+    let note = UnsyncedNote {
+        site: "bank.example".into(),
+        username: "alice".into(),
+        kind: "edit".into(),
+        at: 1234,
+    };
     let sealed = note.seal(&public, &mut OsRng).unwrap();
-    assert!(!sealed.windows(12).any(|w| w == b"bank.example"), "ciphertext");
+    assert!(
+        !sealed.windows(12).any(|w| w == b"bank.example"),
+        "ciphertext"
+    );
     assert_eq!(UnsyncedNote::open(&device, &public, &sealed).unwrap(), note);
 
     // The length says nothing about the site's name.
-    let long = UnsyncedNote { site: "a-much-longer-name.bank.example".into(), username: String::new(), ..note.clone() };
+    let long = UnsyncedNote {
+        site: "a-much-longer-name.bank.example".into(),
+        username: String::new(),
+        ..note.clone()
+    };
     assert_eq!(long.seal(&public, &mut OsRng).unwrap().len(), sealed.len());
-    let huge = UnsyncedNote { site: "s".repeat(700), ..note.clone() };
+    let huge = UnsyncedNote {
+        site: "s".repeat(700),
+        ..note.clone()
+    };
     let sealed_huge = huge.seal(&public, &mut OsRng).unwrap();
-    assert_eq!(UnsyncedNote::open(&device, &public, &sealed_huge).unwrap(), huge);
+    assert_eq!(
+        UnsyncedNote::open(&device, &public, &sealed_huge).unwrap(),
+        huge
+    );
 
     let other = SoftwareDeviceKey::generate(&mut OsRng);
-    assert_eq!(UnsyncedNote::open(&other, &other.public_key().unwrap(), &sealed), Err(Error::Decrypt));
+    assert_eq!(
+        UnsyncedNote::open(&other, &other.public_key().unwrap(), &sealed),
+        Err(Error::Decrypt)
+    );
     let mut bad = sealed.clone();
     *bad.last_mut().unwrap() ^= 1;
-    assert_eq!(UnsyncedNote::open(&device, &public, &bad), Err(Error::Decrypt));
+    assert_eq!(
+        UnsyncedNote::open(&device, &public, &bad),
+        Err(Error::Decrypt)
+    );
 
     // Something else sealed to the same key (a share package is JSON too)
     // is not a note, and a note without its tag or of a later version is refused.
@@ -71,7 +94,11 @@ fn an_unsynced_note_opens_only_on_its_device_and_is_nothing_else() {
         r#"{"t":"vulti/unsynced","v":2,"site":"bank.example","username":"alice","kind":"edit","at":1234}"#,
     ] {
         let sealed = seal_to_device(&public, plain.as_bytes(), &mut OsRng).unwrap();
-        assert_eq!(UnsyncedNote::open(&device, &public, &sealed), Err(Error::Malformed), "{plain}");
+        assert_eq!(
+            UnsyncedNote::open(&device, &public, &sealed),
+            Err(Error::Malformed),
+            "{plain}"
+        );
     }
 }
 

@@ -839,6 +839,25 @@ in the vault's log by saving `sharedEntry(state)` like an edited entry
 has `shared == null`; treat that as `all = false`, no ids, no members, and
 create it (`createdAt = now`) on the first change.
 
+Two of the owner's devices may change the state before they have synced.
+Neither change is lost: the record keeps, for each part, the time it last
+changed (`all`; each id ever marked, shared or not; each member added or
+removed), and `reconcile` merges the versions it finds, part by part, the
+later change winning. A tie goes to not shared. For this to work:
+
+- Always start from `VaultContents.shared` and keep its `base` field as
+  it is (it is the record the state was read from; `sharedEntry` compares
+  the state with it to see what changed). Never build a state from
+  scratch for a vault that has one.
+- Set `updatedAt = max(now, old + 1)` **before** calling `sharedEntry`:
+  that is the time recorded for what changed.
+- `reconcile` may add a record to the log (the merged state), so persist
+  the log after every reconcile, as always. Two devices that merge the
+  same versions each write once and then agree.
+- A removed member stays removed even if another device, not yet knowing,
+  saved the state with that member in it. Adding the member again (a new
+  change) brings it back.
+
 - **What is shared** is always `sharedLogins(state, contents.entries)`: no
   files, no items (cards, IDs, ...), and nothing without a password or a
   one-time code.

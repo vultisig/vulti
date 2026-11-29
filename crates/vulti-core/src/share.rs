@@ -106,13 +106,22 @@ impl UnsyncedNote {
     }
 
     /// Open a note sealed to this device's key: one hardware-key operation.
-    pub fn open(device: &dyn DeviceKey, own_public: &PublicKey, sealed: &[u8]) -> Result<UnsyncedNote> {
+    pub fn open(
+        device: &dyn DeviceKey,
+        own_public: &PublicKey,
+        sealed: &[u8],
+    ) -> Result<UnsyncedNote> {
         let bytes = open_with_device(device, own_public, sealed)?;
         let plain: UnsyncedPlain = serde_json::from_slice(&bytes).map_err(|_| Error::Malformed)?;
         if plain.t != UNSYNCED_TAG || plain.v != 1 {
             return Err(Error::Malformed);
         }
-        Ok(UnsyncedNote { site: plain.site, username: plain.username, kind: plain.kind, at: plain.at })
+        Ok(UnsyncedNote {
+            site: plain.site,
+            username: plain.username,
+            kind: plain.kind,
+            at: plain.at,
+        })
     }
 }
 
