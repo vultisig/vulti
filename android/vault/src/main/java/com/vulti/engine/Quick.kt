@@ -83,6 +83,8 @@ class QuickTier(
     private val clockS: () -> Long = ::nowSeconds,
     /** The rate limit on lookups (GetThrottle.kt); null in tests that do not want one. */
     private val throttle: GetThrottle? = null,
+    /** The public half (X9.63) of [key]: what a device package is sealed to. Null: device packages are never opened. */
+    private val publicKey: (() -> ByteArray)? = null,
 ) {
     /** Seconds until a lookup may run; 0 = now. Ask before the user check, so a refused Get never prompts. */
     fun waitSeconds(): Int = throttle?.waitSeconds() ?: 0
@@ -150,6 +152,7 @@ class QuickTier(
         if (!canGet()) return emptyList()
         allowed()
         synchronized(this) { takeApproval() }
+        useWaiting()
         val stores = loadAll()
         return stores.flatMap { it.get(Limited(key, 1), host) }.also { found ->
             throttle?.record(found.isNotEmpty())
@@ -168,6 +171,7 @@ class QuickTier(
         if (!canGet()) return emptyList()
         allowed()
         synchronized(this) { takeApproval() }
+        useWaiting()
         // Files come back too, as names only ("Unlock to open").
         // Each result says whether it is from the shared logins: a locked Edit of one goes to the owner.
         val own = loadStore().findWithFiles(Limited(key, 1), query)
@@ -197,6 +201,8 @@ class QuickTier(
         val shared = toShared ?: (own == null)
         val main = (if (shared) vaults.sharedVault() else own) ?: throw ProtocolException("no vault")
         synchronized(this) { takeApproval() }
+        // A package waiting since an automatic sync first, so this save's upsert is not lost to it.
+        useWaiting()
         val t = clockS().toULong()
         // A locked Edit ([editOf]: the login's username before) may change
         // the username and notes too, once approved at the next unlock.
@@ -269,6 +275,59 @@ class QuickTier(
         val t = clockS().toULong()
         vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(Entry(newEntryId(), host, username, password, "", true, t, t, false)))
         return true
+    }
+
+    /**
+     * Automatic sync (APP-PROTOCOL.md "A locked device of the vault", "A
+     * member"): a device package or share package that came while locked is
+     * opened by the next Get, Fill or Add, under that one approval and before
+     * the lookup, and the quick store is rebuilt from it; then it is deleted.
+     * A device package whose mark is not the main vault's, or whose `seq` is
+     * not above the last one used, is deleted without being used; a share
+     * package is taken only as a scanned one would be. Trouble with a package
+     * never stands in the way of the Get. True if a store was rebuilt.
+     */
+    fun useWaiting(): Boolean {
+        var rebuilt = false
+        val dp = vaults.devicePackage()
+        val own = publicKey?.invoke()
+        val main = vaults.mainVault()
+        if (dp != null && own != null && main != null) {
+            var used = 0L
+            try {
+                val p = openDevicePackage(key, own, dp)
+                if (p.mark == vaultMark(main) && p.seq.toLong() > vaults.deviceSeq()) {
+                    val sites = p.entries.filter { it.quick && !it.deleted && inQuick(it) }.mapNotNull { siteKey(it.host) }.toSet().size
+                    vaults.saveQuick(QuickStore.rebuild(key, p.entries, decoysFor(sites).toUInt()).toBytes())
+                    used = p.seq.toLong()
+                    rebuilt = true
+                }
+            } catch (e: VultiException.DeviceKey) {
+                return rebuilt // no approval in its window: kept for the next Get
+            } catch (e: Exception) {}
+            vaults.dropDevicePackage(dp, used)
+        }
+        val ws = vaults.waitingShare()
+        val m = vaults.membership()
+        if (ws != null && m != null) {
+            try {
+                val pkg = openSharePackage(key, m.key, ws)
+                val roster = pkg.roster.mapKeys { it.key.toInt() }
+                Vault.fromBytes(pkg.vault).unlockChallenge() // parses and is usable
+                if (vaultMark(pkg.vault) == m.mark && pkg.member == m.member && pkg.seq.toLong() > m.seq &&
+                    roster.keys == setOf(1, 2, 3) && roster.values.all { it.size == 65 && it[0] == 4.toByte() } &&
+                    main?.contentEquals(pkg.vault) != true) {
+                    val sites = pkg.logins.filter { it.quick && !it.deleted && inQuick(it) }.mapNotNull { siteKey(it.host) }.toSet().size
+                    val store = QuickStore.rebuild(key, pkg.logins, decoysFor(sites).toUInt()).toBytes()
+                    vaults.acceptShare(pkg, ws, store, m.key)
+                    rebuilt = true
+                }
+            } catch (e: VultiException.DeviceKey) {
+                return rebuilt
+            } catch (e: Exception) {}
+            vaults.dropWaitingShare(ws)
+        }
+        return rebuilt
     }
 
     /**

@@ -217,7 +217,7 @@ fun VultiApp(
                 is Screen.ShareAsk -> ShareAskScreen(s.name, a)
                 is Screen.Result -> ResultScreen(s, a, state.join)
                 is Screen.Home -> LockedHome(s, state.hasMain, state.onWifi, a, state.sharedBy, state.openDialog == "leave",
-                    state.hasOwnVault)
+                    state.hasOwnVault, state.sharedUpdatedMs)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp,
                     // Add on a device with its own vault and shared logins: where to save it.
                     saveToChoice = if (!s.edit && state.hasOwnVault) state.sharedBy else null)
@@ -572,13 +572,13 @@ private fun ResultScreen(s: Screen.Result, a: Actions, join: JoinProgress? = nul
 /** Get and Add belong to the main vault; a phone without one shows only Scan and Unlock. */
 @Composable
 private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions,
-                       sharedBy: String? = null, leaveOpen: Boolean = false, hasOwnVault: Boolean = true) {
+                       sharedBy: String? = null, leaveOpen: Boolean = false, hasOwnVault: Boolean = true, updatedMs: Long = 0) {
     // How Vulti works: opens by itself the first time, then from the (?).
     HelpOnce(HelpTopic.HowItWorks)
     Box(Modifier.fillMaxSize()) {
         // Shared logins are not named here: Get just finds them. A phone whose
         // only logins are shared ones has Leave at the foot of How Vulti works.
-        LockedHomeContent(s, hasMain, onWifi, a, if (hasOwnVault) null else sharedBy, leaveOpen)
+        LockedHomeContent(s, hasMain, onWifi, a, if (hasOwnVault) null else sharedBy, leaveOpen, updatedMs)
     }
 }
 
@@ -627,7 +627,7 @@ fun VultiMark(modifier: Modifier = Modifier) {
 
 @Composable
 private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions,
-                              sharedBy: String?, leaveOpen: Boolean) {
+                              sharedBy: String?, leaveOpen: Boolean, updatedMs: Long = 0) {
     if (!hasMain) {
         CenteredPage { Brand(); UnlockButtons(null, onWifi, a) }
         return
@@ -672,7 +672,7 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                 AnimatedVisibility(!showingResult,
                     enter = fadeIn(tween(320)) + expandVertically(tween(320)),
                     exit = fadeOut(tween(200)) + shrinkVertically(tween(320))) {
-                    Brand(Modifier.padding(bottom = 56.dp), leave = sharedBy?.let { from -> { SharedByLine(from, leaveOpen, a) } })
+                    Brand(Modifier.padding(bottom = 56.dp), leave = sharedBy?.let { from -> { SharedByLine(from, leaveOpen, a, updatedMs) } })
                 }
                 Row(verticalAlignment = Alignment.Top) {
                     OutlinedTextField(
@@ -788,12 +788,19 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
     }
 }
 
-/** "Shared by <name>" and Leave, confirmed: under "with me", and at the foot of How Vulti works on a phone with no vault of its own. */
+/**
+ * "Shared by <name> · Updated <time>" and Leave, confirmed: under "with me", and at the foot of How
+ * Vulti works on a phone with no vault of its own. [updatedMs]: when the owner's logins last came,
+ * by a scan or automatic sync, whether or not anything changed (0: not known, no time shown).
+ */
 @Composable
-private fun SharedByLine(from: String, openAtStart: Boolean, a: Actions) {
+private fun SharedByLine(from: String, openAtStart: Boolean, a: Actions, updatedMs: Long = 0) {
     var confirm by remember { mutableStateOf(openAtStart) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Shared by $from", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val updated = if (updatedMs > 0) " · Updated " + android.text.format.DateUtils.formatSameDayTime(updatedMs, System.currentTimeMillis(),
+            java.text.DateFormat.SHORT, java.text.DateFormat.SHORT) else ""
+        Text("Shared by $from$updated", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         TextButton(onClick = { confirm = true },
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
             Text("Leave", style = MaterialTheme.typography.labelLarge)
@@ -1329,7 +1336,7 @@ private fun SharedWithMe(state: UiState, a: Actions) {
                 ListItem(headlineContent = { Text(site) })
             }
         }
-        item { Box(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) { SharedByLine(from, state.openDialog == "leave", a) } }
+        item { Box(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) { SharedByLine(from, state.openDialog == "leave", a, state.sharedUpdatedMs) } }
     }
 }
 
@@ -2361,6 +2368,12 @@ private fun SettingsScreen(state: UiState, a: Actions) {
                     modifier = Modifier.selectable(selected = selected, role = Role.RadioButton) { a.setAutoLock(m) }.padding(horizontal = 8.dp),
                 )
             }
+            // On this phone only, not in the vault: the daily reminder about locked saves not synced yet.
+            ListItem(
+                headlineContent = { Text("Remind me about unsynced passwords") },
+                trailingContent = { Switch(checked = state.remindUnsynced, onCheckedChange = null) },
+                modifier = Modifier.selectable(selected = state.remindUnsynced, role = Role.Switch) { a.setRemindUnsynced(!state.remindUnsynced) }.padding(horizontal = 8.dp),
+            )
             SectionHeader("AutoFill")
             AutofillRow()
             BreachCheckRow(state.breachCheck, a)

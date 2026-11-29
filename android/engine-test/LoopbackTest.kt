@@ -132,6 +132,15 @@ class MemoryStore : DeviceStore {
     override fun saveSharedQuick(bytes: ByteArray?) { sharedQuick = bytes }
     override fun loadPackage() = pkg
     override fun savePackage(bytes: ByteArray?) { pkg = bytes }
+    @Volatile var mainRoster: ByteArray? = null
+    @Volatile var devicePackage: ByteArray? = null
+    @Volatile var waitingShare: ByteArray? = null
+    override fun loadMainRoster() = mainRoster
+    override fun saveMainRoster(bytes: ByteArray?) { mainRoster = bytes }
+    override fun loadDevicePackage() = devicePackage
+    override fun saveDevicePackage(bytes: ByteArray?) { devicePackage = bytes }
+    override fun loadWaitingShare() = waitingShare
+    override fun saveWaitingShare(bytes: ByteArray?) { waitingShare = bytes }
     @Volatile var activity: ByteArray? = null
     override val keepsActivity get() = true
     override fun loadActivity() = activity
@@ -158,6 +167,19 @@ fun check(ok: Boolean, what: String) {
 }
 
 fun <T> LinkedBlockingQueue<T>.next(): T = poll(30, TimeUnit.SECONDS) ?: error("timed out waiting")
+
+/** Waits until [value] has stayed the same for [quietMs] (more packages may still be on their way from a second host). */
+fun settled(quietMs: Long = 1_000, timeoutMs: Long = 10_000, value: () -> ByteArray?) {
+    val end = System.currentTimeMillis() + timeoutMs
+    var last = value()
+    var since = System.currentTimeMillis()
+    while (System.currentTimeMillis() < end) {
+        Thread.sleep(100)
+        val now = value()
+        if (!(now contentEquals last)) { last = now; since = System.currentTimeMillis() }
+        else if (System.currentTimeMillis() - since >= quietMs) return
+    }
+}
 
 fun eventually(timeoutMs: Long = 10_000, cond: () -> Boolean): Boolean {
     val end = System.currentTimeMillis() + timeoutMs
@@ -187,9 +209,36 @@ class LocalNet {
         }
         override fun stop() { mine?.let { advertised.remove(it) } }
     }
+
+    // Automatic sync: instances with TXT auto=1. They are `_vulti._tcp` like any
+    // host, so a QR guest's finder sees them too (and must get past them).
+    val autoAds = ConcurrentHashMap<String, InetSocketAddress>()
+    private val browsers = java.util.concurrent.CopyOnWriteArrayList<Pair<(SyncInstance) -> Unit, (String) -> Unit>>()
+    fun syncAdvertiser() = object : SyncAdvertiser {
+        var mine: String? = null
+        override fun start(instance: String, port: Int) {
+            val a = InetSocketAddress(InetAddress.getLoopbackAddress(), port)
+            mine = instance; autoAds[instance] = a; advertised[instance] = a
+            browsers.forEach { it.first(SyncInstance(instance, a)) }
+        }
+        override fun stop() {
+            val n = mine ?: return
+            mine = null; autoAds.remove(n); advertised.remove(n)
+            browsers.forEach { it.second(n) }
+        }
+    }
+    fun syncBrowser() = object : SyncBrowser {
+        var mine: Pair<(SyncInstance) -> Unit, (String) -> Unit>? = null
+        override fun start(found: (SyncInstance) -> Unit, lost: (String) -> Unit) {
+            val p = found to lost
+            mine = p; browsers.add(p)
+            autoAds.forEach { (n, a) -> found(SyncInstance(n, a)) }
+        }
+        override fun stop() { mine?.let { browsers.remove(it) }; mine = null }
+    }
 }
 
-val fast = EngineConfig(helloTimeoutMs = 5_000, pingMs = 300, deadMs = 1_200, bindAddress = InetAddress.getLoopbackAddress())
+val fast = EngineConfig(helloTimeoutMs = 5_000, pingMs = 300, deadMs = 1_200, bindAddress = InetAddress.getLoopbackAddress(), autoYieldMs = 300, autoRetryMs = 500)
 
 /** One phone: identity, store, engine, a scripted user, quick tier. */
 class Device(val name: String, net: LocalNet, windowMs: Long = 2_000) {
@@ -216,9 +265,23 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000) {
     var engine: Engine
     val key = WindowKey(windowMs = windowMs)
     val vaults = Vaults(store, key)
-    val quick = QuickTier(vaults, key, authWindowMs = windowMs)
+    val quick = QuickTier(vaults, key, authWindowMs = windowMs, publicKey = { key.publicKey })
     var vault: VaultSession? = null
     var link: Link? = null
+    /** Automatic sync: links it made, and what it told the app. */
+    val autoLinks = java.util.concurrent.CopyOnWriteArrayList<Link>()
+    @Volatile var deviceSynced = 0
+    @Volatile var memberUpdated = 0
+    @Volatile var noLongerShared = 0
+    val auto = AutoSync(identity, vaults, net.syncAdvertiser(), net.syncBrowser(), name, object : AutoSyncListener {
+        override fun onLink(link: Link) { autoLinks.add(link) }
+        override fun onDeviceSynced(atMs: Long) { deviceSynced++ }
+        override fun onMemberUpdated(atMs: Long) { memberUpdated++ }
+        override fun onNoLongerShared() { noLongerShared++ }
+    }, fast, { key.publicKey })
+    init { if (System.getenv("AUTO_LOG") != null) auto.log = { println("      [$name] $it") } }
+    /** The auto links that are up now. */
+    fun liveAutoLinks() = autoLinks.filter { it.linked }
     /** How many times the user was asked for biometrics. */
     @Volatile var approvals = 0
     /** Share host: the names "Share with <name>?" asked about. */
@@ -311,6 +374,7 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000) {
             override fun onContents(contents: VaultContents) { quick.noteEntries(u.vault.vaultBytes, contents.entries); quick.rebuildIfApproved() }
         })
         u.link.start()
+        auto.setUnlocked(u.vault, u.link)
         return true
     }
 
@@ -319,6 +383,7 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000) {
         vault?.lock()
         quick.locked()
         link = null; vault = null
+        auto.setUnlocked(null)
     }
 
     fun entries() = vault?.contents?.entries ?: emptyList()
@@ -821,11 +886,15 @@ fun main(args: Array<String>) {
     val rounds = args.firstOrNull()?.toIntOrNull() ?: 1
     try {
         listTests()
+        // `auto`: only the automatic-sync checks (quicker while working on them).
+        if (args.firstOrNull() == "auto") autoSyncTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        else {
         healthTest()
         photoTests()
         for (r in 1..rounds) {
             println("---- round $r of $rounds")
             runAll()
+        }
         }
     } catch (e: Throwable) {
         e.printStackTrace(); println("FAIL  test aborted: $e"); exitProcess(1)
@@ -1343,6 +1412,7 @@ fun runAll() {
     addDeviceTest(net)
     vaultsTest(net, a, b)
     shareTest(net)
+    autoSyncTest(net)
     backupTest(net)
     emergencyTest(net)
 }
@@ -2885,6 +2955,190 @@ fun m0Key(): ByteArray = WindowKey(1).publicKey
 
 /** The decoy vault's bytes of the vault unlocked on [d] (the decoy itself here). */
 fun decoyOf(d: Device): ByteArray = d.vault!!.vaultBytes
+
+// ------------------------------------------------------------ automatic sync
+
+/**
+ * Automatic sync (APP-PROTOCOL.md "Automatic sync"). Discovery is the
+ * engine's own SyncAdvertiser / SyncBrowser, fed by [LocalNet] over loopback
+ * instead of DNS-SD; every connection, offer, handshake and message is real.
+ */
+fun autoSyncTest(net: LocalNet) {
+    val hub = TestHub("Auto Mac")
+    net.fixed += HubCandidate(hub.name, hub.address)
+    val a = Device("Auto A", net)
+    val b = Device("Auto B", net)
+    val c = Device("Auto C", net)
+    val (sA, sB) = setupVault(hub, a, b, "auto")
+    // The phones replace the Mac: three engine devices, C is device 1.
+    val (hH, hS, hN) = phoneAddDevice(a, b, c, "auto")
+    check(sA == Outcome.SetupDone(2) && sB == Outcome.SetupDone(3) && hH == Outcome.AddedDevice(1) && hS == Outcome.Added && hN == Outcome.AddedHere(1),
+        "auto: a vault on three phones, C as device 1 ($hH / $hS / $hN)")
+    val rosters = listOf(a, b, c).map { it.vaults.mainRoster() }
+    check(rosters.all { r -> r != null && r.roster.keys == setOf(1, 2, 3) && r.roster.getValue(1).contentEquals(c.identity.publicKey()) &&
+        r.roster.getValue(2).contentEquals(a.identity.publicKey()) && r.roster.getValue(3).contentEquals(b.identity.publicKey()) } &&
+        Json.parseObject(String(a.store.mainRoster!!)).keys == setOf("v", "roster", "seq"),
+        "auto: each phone keeps its main vault's roster (public keys) beside the main vault, written when the vault is saved")
+
+    // ---- a third locked phone: its inbox reaches the vault, a device package comes back ----
+    c.biometrics()
+    c.quick.saveLocked("locked.example", "c", "l0cked")
+    check(c.store.inboxCount == 1, "auto: C has one locked save in its inbox")
+    val (h0, g0) = hostAndJoin(a, b, "auto")
+    check(a.adopt(h0) && b.adopt(g0) && eventually { a.vault!!.ready && b.vault!!.ready }, "auto: A and B unlock with each other ($h0 / $g0)")
+    val kept = a.vault!!.add("kept.example", "k", "k33p", "")
+    check(eventually { b.entry(kept.id) != null }, "auto: their QR link syncs")
+    listOf(a, b, c).forEach { it.auto.start() }
+    check(eventually { a.auto.instance != null && b.auto.instance != null && c.auto.instance == null } &&
+        a.auto.instance!!.matches(Regex("[0-9a-f]{16}")) && net.autoAds.size == 2,
+        "auto: the two unlocked phones advertise auto=1 under a random 16-hex name; the locked one does not")
+    check(eventually { c.store.devicePackage != null && c.store.inboxCount == 0 && c.deviceSynced > 0 },
+        "auto: the locked phone got a device package and its inbox items were taken (${c.deviceSynced} syncs)")
+    check(eventually { a.entries().any { it.host == "locked.example" && it.password == "l0cked" } && b.entries().any { it.host == "locked.example" } },
+        "auto: its locked save joined the vault on both unlocked phones")
+    check(a.liveAutoLinks().isEmpty() && b.liveAutoLinks().isEmpty(), "auto: the QR link between A and B stays the only link between them")
+    check(eventually { a.vault!!.contents.devices.any { it.id.toInt() == 1 && it.syncedAt > 0u } },
+        "auto: the host recorded device 1's sync (Settings' device sync times)")
+    val added = a.vault!!.add("added.example", "n", "n3w", "")
+    Thread.sleep(1_100) // the package seq is in seconds
+    val before = c.store.devicePackage
+    val added2 = a.vault!!.edit(a.entry(added.id)!!, "added.example", "n", "n3wer", "", true)
+    check(eventually { c.store.devicePackage != null && !c.store.devicePackage!!.contentEquals(before) },
+        "auto: a change on the unlocked pair sends the locked phone a new package while connected")
+    settled { c.store.devicePackage } // both unlocked phones send one
+    c.biometrics()
+    val got = c.quick.lookup("added.example")
+    check(got.map { it.password } == listOf(added2.password) && c.store.devicePackage == null && c.vaults.deviceSeq() > 0,
+        "auto: C's next Get opens the package, rebuilds the quick store before the lookup and deletes it (${got.map { it.password }}, waiting ${c.store.devicePackage != null}, seq ${c.vaults.deviceSeq()})")
+    c.biometrics()
+    check(c.quick.lookup("locked.example").map { it.password } == listOf("l0cked") && run { c.biometrics(); c.quick.lookup("kept.example").size == 1 },
+        "auto: and finds everything the vault holds, its own locked save included")
+    // An older package (seq not above the last used) is deleted unopened.
+    // C stops syncing meanwhile, so a real new package cannot replace the planted one.
+    c.auto.stop()
+    val stale = sealDevicePackage(c.key.publicKey, DevicePackage(vaultMark(c.store.main!!), 5u, emptyList()))
+    c.store.devicePackage = stale
+    c.biometrics()
+    check(c.quick.lookup("kept.example").size == 1 && c.store.devicePackage == null, "auto: a package not newer than the last one used is dropped, the store kept")
+    val alien = sealDevicePackage(c.key.publicKey, DevicePackage("0123456789abcdef", (nowSeconds() + 100).toULong(), emptyList()))
+    c.store.devicePackage = alien
+    c.biometrics()
+    check(c.quick.lookup("kept.example").size == 1 && c.store.devicePackage == null, "auto: a package for another vault's mark is dropped, the store kept")
+    c.auto.start()
+
+    // ---- two unlocked devices auto-link (the lower id connects) ----
+    a.link!!.bye()
+    check(eventually { a.link?.linked == false && b.link?.linked == false }, "auto: A and B leave their QR link, both still unlocked")
+    a.auto.setUnlocked(a.vault, null); b.auto.setUnlocked(b.vault, null)
+    check(eventually { a.liveAutoLinks().size == 1 && b.liveAutoLinks().size == 1 },
+        "auto: the two unlocked phones link by themselves (${a.liveAutoLinks().size} / ${b.liveAutoLinks().size})")
+    Thread.sleep(800) // longer than the higher id's wait
+    check(a.liveAutoLinks().size == 1 && b.liveAutoLinks().size == 1 && a.liveAutoLinks()[0].peerId == 3 && b.liveAutoLinks()[0].peerId == 2,
+        "auto: exactly one link between them, not two")
+    val viaAuto = b.vault!!.add("auto-linked.example", "x", "x1", "")
+    check(eventually { a.entry(viaAuto.id) != null } && eventually { a.liveAutoLinks()[0].syncedAtMs > 0 },
+        "auto: the automatic link syncs like an unlock's link (Synced <time>)")
+    check(eventually { c.deviceSynced > 0 && c.store.devicePackage != null }, "auto: the locked phone reconnected to the new hosts")
+
+    // ---- a member gets updates without scanning, and its save reaches the owner ----
+    val m = Device("Auto M", net, windowMs = 14_000)
+    a.vault!!.setShared(a.entry(kept.id)!!, true)
+    val (hm, gm, askedM) = shareWith(a, m)
+    check(askedM == "Auto M" && hm is Outcome.SharedWith && gm is Outcome.SharedBy && m.vaults.isMember(), "auto: M joins by the share QR once ($hm / $gm)")
+    m.auto.start()
+    check(eventually { m.memberUpdated >= 2 }, "auto: M connects to both owner phones by itself and is updated (${m.memberUpdated})")
+    val updates = m.memberUpdated
+    a.vault!!.setShared(a.entry(added.id)!!, true)
+    check(eventually { m.memberUpdated > updates && m.store.waitingShare != null }, "auto: a change to what is shared reaches M while connected, stored sealed")
+    settled { m.store.waitingShare } // both owner phones send one
+    m.biometrics()
+    val gotM = m.quick.lookup("added.example").map { it.password }
+    check(gotM == listOf(added2.password) && m.store.waitingShare == null,
+        "auto: M's next Get opens the waiting package first and finds the newly shared login ($gotM, waiting ${m.store.waitingShare != null})")
+    val memberId = m.vaults.membership()!!.member
+    check(eventually { a.vault!!.sharedState().members.first { it.id == memberId }.let { it.lastSeen > 0u && it.synced == a.vault!!.currentSharedDigest() } },
+        "auto: the owner records Last connected and Up to date, as for a scan")
+    m.biometrics()
+    m.quick.saveLocked("member.example", "mm", "m3mber")
+    m.auto.stop(); m.auto.start() // the next appearance delivers it
+    check(eventually { a.entries().any { it.host == "member.example" } && m.store.inboxCount == 0 },
+        "auto: M's locked save reaches the owner with no scan, and leaves M's inbox")
+    check(m.approvals == 3, "auto: M was never asked for anything by automatic sync (${m.approvals} approvals, all its own Gets and Adds)")
+
+    // ---- a guest the host turns away during a QR session tries again ----
+    m.biometrics()
+    m.quick.saveLocked("retry.example", "r", "r3try")
+    // A hosts a QR session; so, for the test, do the other hosts: automatic guests are closed before the offer.
+    listOf(a, b, c).forEach { it.auto.paused = true }
+    m.auto.stop(); m.auto.start()
+    Thread.sleep(800)
+    check(m.store.inboxCount == 1, "auto: while A shows a QR, M is turned away and keeps its save")
+    listOf(a, b, c).forEach { it.auto.paused = false }
+    check(eventually { a.entries().any { it.host == "retry.example" } && m.store.inboxCount == 0 },
+        "auto: M tries again once A's QR session ends, with no new appearance, and its save arrives")
+
+    // ---- a stranger (unpinned) is refused ----
+    val s = Device("Stranger", net)
+    s.store.main = c.store.main
+    s.store.mainRoster = MainRoster(mapOf(1 to SoftwareIdentity().publicKey(), 2 to a.identity.publicKey(), 3 to s.identity.publicKey())).toBytes()
+    val devicesBefore = a.vault!!.contents.devices.size
+    s.auto.start()
+    Thread.sleep(1_000)
+    check(s.store.devicePackage == null && s.deviceSynced == 0 && a.vault!!.contents.devices.size == devicesBefore,
+        "auto: a device not in the vault's roster is refused at the handshake")
+    s.auto.stop()
+
+    // ---- a QR unlock still works while automatic sync runs ----
+    a.lock()
+    check(eventually { b.liveAutoLinks().isEmpty() }, "auto: A locks; its automatic link ends")
+    check(eventually { a.deviceSynced > 0 }, "auto: A, now locked, syncs with B as a locked device")
+    c.auto.paused = true // C hosts a QR session: it comes first
+    c.qrs.clear()
+    val hq2 = c.host("auto")
+    val qr2 = c.qrs.next()
+    val gq2 = a.scan(qr2)
+    val hq2o = hq2.next(); val gq2o = gq2.next()
+    c.auto.paused = false
+    check(net.autoAds.isNotEmpty() && c.adopt(hq2o) && a.adopt(gq2o) && eventually { a.entry(viaAuto.id) != null && c.entry(viaAuto.id) != null },
+        "auto: a QR unlock works while automatic hosts are on the network (the guest gets past them) ($hq2o / $gq2o)")
+
+    // ---- an owner in its decoy vault answers sync_none; the device and the member keep everything ----
+    listOf(a, b, c).forEach { it.lock() }
+    check(eventually { net.autoAds.isEmpty() }, "auto: nothing advertises once every phone is locked")
+    c.biometrics()
+    c.quick.saveLocked("waits.example", "w", "w8")
+    val cPackage = c.store.devicePackage
+    val cQuick = c.store.quick!!.copyOf()
+    val cSynced = c.deviceSynced
+    val mMember = m.vaults.membership()!!
+    val mQuick = m.store.sharedQuick!!.copyOf()
+    val mUpdated = m.memberUpdated
+    val (hd, gd) = hostAndJoin(a, b, "not auto")
+    check(a.adopt(hd) && b.adopt(gd) && a.vault!!.isDecoy && eventually { a.vault!!.ready }, "auto: A and B open the decoy vault ($hd / $gd)")
+    check(eventually { net.autoAds.size == 2 }, "auto: the decoy vault advertises like any vault")
+    Thread.sleep(1_500)
+    check(c.store.inboxCount == 1 && c.deviceSynced == cSynced && c.store.devicePackage.contentEquals(cPackage) && c.store.quick!!.contentEquals(cQuick) &&
+        a.entries().none { it.host == "waits.example" },
+        "auto: the locked phone gets sync_none from the decoy: nothing taken, nothing stored, nothing shown")
+    check(m.vaults.membership()!!.let { it.member == mMember.member && it.seq == mMember.seq } && m.store.sharedQuick!!.contentEquals(mQuick) &&
+        m.memberUpdated == mUpdated && m.vaults.isMember(), "auto: the real vault's member keeps everything too")
+    a.lock(); b.lock()
+
+    // ---- a removed member gets share_removed ----
+    val (hr, gr) = hostAndJoin(a, b, "auto")
+    check(a.adopt(hr) && b.adopt(gr) && eventually { a.vault!!.ready && b.vault!!.ready }, "auto: the real vault again ($hr / $gr)")
+    check(eventually { c.store.inboxCount == 0 && a.entries().any { it.host == "waits.example" } }, "auto: and now the locked phone's save is taken")
+    check(eventually { m.memberUpdated > mUpdated }, "auto: and the member is updated again")
+    a.vault!!.removeMember(memberId)
+    check(eventually { !m.vaults.isMember() && m.noLongerShared > 0 && m.store.waitingShare == null && m.store.sharedQuick == null },
+        "auto: a member removed while connected is told share_removed and leaves")
+    m.biometrics()
+    check(m.quick.lookup("kept.example").isEmpty(), "auto: and Get finds nothing after leaving")
+
+    listOf(a, b, c, m, s).forEach { it.auto.stop() }
+    a.lock(); b.lock()
+    check(eventually { net.autoAds.isEmpty() }, "auto: in the background nothing advertises")
+}
 
 // ---------------------------------------------------------------- photos
 

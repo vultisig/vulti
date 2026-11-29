@@ -14,6 +14,8 @@ struct VultiPhoneApp: App {
         .onChange(of: phase) { _, p in
             // Phones lock when the app goes to the background.
             if p == .background { PhonePlatform.lockInBackground(model) }
+            // Automatic sync runs only while the app is in the foreground.
+            if p == .active { model.cameToForeground() }
         }
     }
 }

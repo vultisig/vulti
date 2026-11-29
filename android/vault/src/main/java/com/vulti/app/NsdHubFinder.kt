@@ -86,6 +86,8 @@ class NsdHubFinder(
             val callback = object : NsdManager.ServiceInfoCallback {
                 override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) { done.countDown() }
                 override fun onServiceUpdated(info: NsdServiceInfo) {
+                    // An automatic-sync host (TXT auto=1) never owns a QR's session.
+                    if (isAuto(info)) { done.countDown(); return }
                     if (info.hostAddresses.isNotEmpty() && out == null) {
                         out = info.hostAddresses to info.port
                         done.countDown()
@@ -105,7 +107,7 @@ class NsdHubFinder(
                 }
                 override fun onServiceResolved(info: NsdServiceInfo) {
                     @Suppress("DEPRECATION")
-                    info.host?.let { out = listOf(it) to info.port }
+                    if (!isAuto(info)) info.host?.let { out = listOf(it) to info.port }
                     done.countDown()
                 }
             })

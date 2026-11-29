@@ -30,6 +30,8 @@ import com.vulti.app.ui.ActivityRow
 import com.vulti.app.ui.DeviceRow
 import com.vulti.app.ui.FilePreview
 import com.vulti.app.ui.NO_PREVIEW
+import com.vulti.engine.AutoSync
+import com.vulti.engine.AutoSyncListener
 import com.vulti.engine.Emergency
 import com.vulti.engine.NoKeyInPictureException
 import com.vulti.engine.Engine
@@ -163,6 +165,8 @@ interface Ui {
     fun pickPhotos(): Boolean
     /** The system "save as" dialog; the answer comes back in [Controller.exported]. */
     fun exportFile(name: String, mime: String): Boolean
+    /** The system's notification permission question (Android 13+), for the daily reminder. */
+    fun askNotifications() {}
     /** The share sheet with one PNG named [name] (the emergency key's Save image). False: it could not open. */
     fun shareImage(png: ByteArray, name: String): Boolean = false
     /** The system photo picker (one image); the answer comes back in [Controller.picturePicked]. */
@@ -183,7 +187,9 @@ class Controller private constructor(context: Context) {
         throttle = GetThrottle(
             load = { throttlePrefs.getString("get", null) },
             save = { throttlePrefs.edit().putString("get", it).commit() },
-            clock = { android.os.SystemClock.elapsedRealtime() / 1000.0 }))
+            clock = { android.os.SystemClock.elapsedRealtime() / 1000.0 }),
+        // A device package from automatic sync is sealed to the quick key's public half.
+        publicKey = QuickKey::publicKey)
 
     @Volatile private var engine: Engine? = null
     @Volatile private var hasMainCache: Boolean? = null
@@ -236,8 +242,84 @@ class Controller private constructor(context: Context) {
             // An earlier member's files go beside a vault of its own.
             try { vaults.moveMembershipAside(); hasMainCache = null } catch (e: Exception) { Log.w(TAG, "member: ${e::class.java.simpleName}") }
             try { QuickKey.ensure() } catch (e: Exception) { Log.w(TAG, "quick key: ${e::class.java.simpleName}") }
+            try { Reminder.update(app) } catch (e: Exception) { Log.w(TAG, "reminder: ${e::class.java.simpleName}") }
         }
     }
+
+    // ------------------------------------------------------- automatic sync
+    // APP-PROTOCOL.md "Automatic sync": with the app in front, an unlocked vault
+    // is offered on the network, and this phone finds its own vault's other
+    // devices and its owner's. Never a prompt, a sound or a notification.
+
+    /** All automatic-sync calls run here, in order (the identity key may be slow the first time). */
+    private val autoExec = Executors.newSingleThreadExecutor()
+    /** Links automatic sync made while this vault is unlocked (the unlock's own is [link]). */
+    private val autoLinks = java.util.concurrent.CopyOnWriteArrayList<Link>()
+
+    private val autoListener = object : AutoSyncListener {
+        /** On the automatic-sync thread, before the link starts: listen now, show it on main. */
+        override fun onLink(link: Link) {
+            val v = vault ?: return
+            link.listeners.add(object : LinkListener {
+                override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) {
+                    data()
+                    val me = deviceId
+                    if (linked && syncedAtMs > 0 && me != null) io.execute {
+                        if (vault === v) runCatching { v.noteSynced(me, deviceName, syncedAtMs / 1000) }
+                    }
+                }
+            })
+            autoLinks.add(link)
+            data()
+        }
+        /** A locked phone of the vault: its saves were taken; the next Get uses the package. */
+        override fun onDeviceSynced(atMs: Long) {
+            try { Reminder.update(app) } catch (_: Exception) {}
+            data()
+        }
+        override fun onMemberUpdated(atMs: Long) {
+            prefs.edit().putLong("member_updated", atMs).apply()
+            try { Reminder.update(app) } catch (_: Exception) {}
+            data()
+        }
+        override fun onNoLongerShared() {
+            hasMainCache = null
+            sharedByCache = null
+            sharedSites = null
+            withMeOnly = false
+            prefs.edit().remove("member_updated").apply()
+            onMain { if (vault == null && screen is Screen.Home) show(Screen.Home()) else data() }
+        }
+    }
+
+    private val autoSync: AutoSync by lazy {
+        AutoSync(KeystoreIdentity.getOrCreate(), vaults, NsdSyncAdvertiser(app), NsdSyncBrowser(app), deviceName, autoListener,
+            deviceKey = QuickKey::publicKey).also { a -> a.log = { Log.i(TAG, "auto: $it") } }
+    }
+
+    private fun auto(body: (AutoSync) -> Unit) = autoExec.execute {
+        try { body(autoSync) } catch (e: Exception) { Log.w(TAG, "auto: ${e::class.java.simpleName}") }
+    }
+
+    /** A QR session comes first: automatic connections wait while one runs. */
+    private fun qrRunning(on: Boolean) = auto { it.paused = on; if (!on) it.refresh() }
+
+    /** The linked device's name ("Linked to <name>"): the unlock's link or one automatic sync made. */
+    fun linkedTo(): String? = (listOfNotNull(link) + autoLinks).firstOrNull { it.linked }?.peerName
+
+    /** When the last delta came over any link (ms, 0 = never): "Synced <time>". */
+    fun syncedAtMs(): Long = (listOfNotNull(link) + autoLinks).maxOfOrNull { it.syncedAtMs } ?: 0L
+
+    /** A member: when its owner's logins last came (ms, 0 = never), "Updated <time>". */
+    fun sharedUpdatedMs(): Long = if (sharedBy() == null) 0L else prefs.getLong("member_updated", 0L)
+
+    /** Settings, "Remind me about unsynced passwords" (this device only). */
+    var remindUnsynced: Boolean
+        get() = Reminder.enabled(app)
+        set(v) {
+            prefs.edit().putBoolean("remind_unsynced", v).apply()
+            io.execute { try { Reminder.update(app) } catch (_: Exception) {} }
+        }
 
     val deviceName: String by lazy {
         Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
@@ -703,6 +785,11 @@ class Controller private constructor(context: Context) {
     @Volatile private var cancelRequested = false
     /** Set by VultiApp: some Vulti activity is started. */
     @Volatile var foreground = false
+        set(v) {
+            val was = field
+            field = v
+            if (v != was) auto { if (v) it.start() else it.stop() }
+        }
 
     /**
      * Call right after an approval: what [vaultName] finds here (its slot and
@@ -714,6 +801,7 @@ class Controller private constructor(context: Context) {
         runningSetup = setup
         cancelRequested = false
         join = null
+        qrRunning(true)
         worker.execute {
             val outcome = try {
                 // A vault from before slots existed moves into its slot under this same approval.
@@ -732,6 +820,8 @@ class Controller private constructor(context: Context) {
                 runningSetup = false
                 hasMainCache = null
                 sharedByCache = null
+                qrRunning(false)
+                try { Reminder.update(app) } catch (_: Exception) {}
             }
             if (outcome != null) Log.i(TAG, "outcome: $outcome")
             onMain {
@@ -834,6 +924,8 @@ class Controller private constructor(context: Context) {
             }
         })
         if (l != null) startLink(uv, l)
+        autoLinks.clear()
+        auto { it.setUnlocked(uv, l) }
         // If no initial delta arrives (link dropped at once, or no link), show the list anyway.
         main.postDelayed({ io.execute { if (vault === uv) uv.ensureReady() } }, if (l == null) 0L else 5_000L)
         touch()
@@ -916,7 +1008,7 @@ class Controller private constructor(context: Context) {
         io.execute {
             try {
                 // Save never uses the decoy vault: the login also waits for the main vault (no key needed).
-                if (alsoForMain) try { quick.saveForMain(host, username, password) } catch (e: Exception) {}
+                if (alsoForMain) try { quick.saveForMain(host, username, password); Reminder.update(app) } catch (e: Exception) {}
                 val old = id?.let { v.entry(it) }
                 val saved = if (old != null) v.edit(old, host, username, password, notes, quickAccess, totp, page)
                 else v.add(host, username, password, notes, quickAccess, totp, page)
@@ -1092,6 +1184,7 @@ class Controller private constructor(context: Context) {
         runningSetup = false
         cancelRequested = false
         push(Screen.Busy())
+        qrRunning(true)
         val l = object : EngineListener {
             override fun onQr(qr: String) = onMain { if (vault === v) show(Screen.ShareCode(qr)) }
             override fun onShareAsk(name: String) = onMain { if (vault === v) show(Screen.ShareAsk(name)) }
@@ -1107,6 +1200,7 @@ class Controller private constructor(context: Context) {
             } finally {
                 engine = null
                 running = false
+                qrRunning(false)
             }
             Log.i(TAG, "outcome: $outcome")
             onMain {
@@ -1145,6 +1239,7 @@ class Controller private constructor(context: Context) {
             running = true
             runningSetup = false
             cancelRequested = false
+            qrRunning(true)
             worker.execute {
                 val outcome = try {
                     val e = newEngine()
@@ -1159,7 +1254,9 @@ class Controller private constructor(context: Context) {
                     hasMainCache = null
                     sharedByCache = null
                     sharedSites = null
+                    qrRunning(false)
                 }
+                if (outcome is Outcome.SharedBy) prefs.edit().putLong("member_updated", System.currentTimeMillis()).apply()
                 Log.i(TAG, "outcome: $outcome")
                 onMain {
                     stack.clear()
@@ -1179,6 +1276,9 @@ class Controller private constructor(context: Context) {
     fun leave() {
         io.execute {
             try { vaults.leave() } catch (e: Exception) { Log.w(TAG, "leave: ${e::class.java.simpleName}") }
+            prefs.edit().remove("member_updated").apply()
+            auto { it.refresh() }
+            try { Reminder.update(app) } catch (_: Exception) {}
             hasMainCache = null
             sharedByCache = null
             sharedSites = null
@@ -1634,6 +1734,8 @@ class Controller private constructor(context: Context) {
     fun lock() {
         engine?.cancel()
         link?.bye()
+        if (vault != null) auto { it.setUnlocked(null) }
+        autoLinks.clear()
         vault?.lock()
         quick.locked()
         vault = null
@@ -1751,7 +1853,10 @@ class Controller private constructor(context: Context) {
                     // A member's saves reach the owner with its next scan of the owner's code.
                     val note = if (owner != null) "Saved. Scan $owner's code to send it."
                         else if (edit) "Saved. Approve it at next unlock." else "Saved. Joins the vault at next unlock."
-                    onMain { stack.clear(); show(Screen.Home(note = note)) }
+                    try { Reminder.update(app) } catch (_: Exception) {}
+                    // The daily reminder needs notifications: asked the first time a locked save waits for this phone's own vault.
+                    val ask = owner == null && sharedBy() == null && Reminder.shouldAsk(app)
+                    onMain { stack.clear(); show(Screen.Home(note = note)); if (ask) ui?.askNotifications() }
                 } catch (e: Exception) {
                     Log.w(TAG, "locked save: ${e::class.java.simpleName}")
                     onMain { error("Not saved") }
@@ -1831,6 +1936,8 @@ class Controller private constructor(context: Context) {
         lock()
         io.execute {
             try { if (wipe) vaults.wipe(slot) else vaults.delete(slot, blobs, decoySlot) } catch (e: Exception) { Log.w(TAG, "delete: ${e::class.java.simpleName}") }
+            try { Reminder.update(app) } catch (_: Exception) {}
+            auto { it.refresh() }
             hasMainCache = null
             sharedByCache = null
             onMain { home() }

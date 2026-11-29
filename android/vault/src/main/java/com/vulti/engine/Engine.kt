@@ -155,6 +155,18 @@ class EngineConfig(
     val shareDoneTimeoutMs: Long = 120_000,
     /** Host: interface to listen on; null = all (the app). Tests use loopback. */
     val bindAddress: InetAddress? = null,
+    /**
+     * Automatic sync, two unlocked devices of one vault: the one with the
+     * higher id waits this long for the lower one to connect before it
+     * connects itself.
+     */
+    val autoYieldMs: Long = 3_000,
+    /**
+     * Automatic sync: a guest whose host closed before sending its offer
+     * (busy with a QR session) tries that host again after this long, for
+     * as long as the host stays visible.
+     */
+    val autoRetryMs: Long = 5_000,
 )
 
 /** A scanned QR: the offer part, the vault it is for, and whether it starts a setup or an unlock. */
@@ -176,6 +188,7 @@ fun readScan(text: String): Scanned {
     return try {
         val purpose = readOffer(parts.qr).purpose
         if (purpose == SessionPurpose.SHARE) throw ProtocolException("not a Vulti code") // a share QR has no name in it
+        if (purpose == SessionPurpose.SYNC) throw ProtocolException("not a Vulti code") // automatic sync has no QR
         Scanned(parts.qr, normalizeVaultName(parts.vaultName), purpose)
     } catch (e: VultiException) {
         throw ProtocolException("not a Vulti code")
@@ -242,6 +255,8 @@ class Engine(
         SessionPurpose.RESHARE -> addAsNewPhone(scan.qr, at)
         // A share code names no vault and goes to joinShare, never here.
         SessionPurpose.SHARE -> { at.close(); Outcome.Failed("wrong code type") }
+        // Automatic sync never comes as a QR (readScan refuses it).
+        SessionPurpose.SYNC -> { at.close(); Outcome.Failed("wrong code type") }
     }
 
     /**
@@ -525,7 +540,7 @@ class Engine(
             // The decoy vault the Mac made: the same share and roster, its own empty log. A Mac
             // that sends none leaves it to the vault's first unlock (VaultSession).
             if (decoyBytes != null) decoySlot.save(VaultState(keyShare.toBytes(), roster, decoyBytes, VaultLog().toBytes()))
-            vaults.setMainIfNone(vaultBytes)
+            vaults.setMainIfNone(vaultBytes, roster)
             conn?.close()
             return Outcome.SetupDone(me)
         }
@@ -921,7 +936,7 @@ class Engine(
             slot.save(VaultState(share.toBytes(), roster, vaultBytes, log, join.heard(me)))
             listener.onJoin(join.completed())
             if (decoyBytes != null) decoySlot.save(VaultState(share.toBytes(), roster, decoyBytes, VaultLog().toBytes()))
-            vaults.setMainIfNone(vaultBytes)
+            vaults.setMainIfNone(vaultBytes, roster)
             send(mapOf("t" to "saved"))
 
             // 10.
@@ -1615,13 +1630,18 @@ class Engine(
             val log = VaultLog.fromBytes(slot.state!!.log)
             // Locked saves join the log before the first reconcile, which waits for the peer's delta.
             // They belong to the main vault, which the decoy vault never is.
-            if (!at.isDecoy) vaults.importInbox(slot, log)
+            if (!at.isDecoy) {
+                vaults.importInbox(slot, log)
+                // The unlock rebuilds the quick store from the whole vault: a device package
+                // from an automatic sync is older than that.
+                if (vaults.isMain(vault.toBytes())) vaults.dropDevicePackage()
+            }
             // With its decoy slot the session is the real vault's and keeps the decoy up to date;
             // without one it is the decoy vault's, which manages nothing.
             val session = VaultSession(vault, log, unlocked, slot, vaults.blobs, at.decoy, activity = vaults)
             // The activity list: who this unlock was with; written at the first reconcile, with what the box holds.
             session.note("unlock", peerName)
-            val link = Link(ch, events, peerName, session, config.pingMs, config.deadMs, onEnd)
+            val link = Link(ch, events, peerName, session, config.pingMs, config.deadMs, onEnd, peerId = peerId)
             return Outcome.Unlocked(session, link)
         }
     }

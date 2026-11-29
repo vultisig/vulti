@@ -98,6 +98,7 @@ struct SharedContainer: Sendable {
 
     func wipe() {
         for u in [quickURL, vaultURL, inboxURL, activityURL] { try? FileManager.default.removeItem(at: u) }
+        clearSyncFiles()
     }
 
     /// The logins someone shared with this device (docs/APP-PROTOCOL.md

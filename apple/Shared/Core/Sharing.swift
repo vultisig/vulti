@@ -176,6 +176,8 @@ extension SharedContainer {
         wipe()
         try? FileManager.default.removeItem(at: membershipURL)
         try? FileManager.default.removeItem(at: packageURL)
+        try? FileManager.default.removeItem(at: pendingURL)
+        try? FileManager.default.removeItem(at: updatedURL)
     }
 }
 

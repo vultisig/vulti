@@ -12,8 +12,11 @@ import CryptoKit
 import Foundation
 import Network
 
+// Line-buffered, so a crash shows the last check.
+setvbuf(stdout, nil, _IOLBF, 0)
 // No provider extension here: leave the system's passkey list alone.
 PasskeyList.enabled = false
+UnsyncedReminder.enabled = false
 
 func check(_ ok: Bool, _ what: String) {
     print(ok ? "ok   " : "FAIL ", what)
@@ -42,14 +45,6 @@ if CommandLine.arguments.contains("--probe") {
     exit(found.isEmpty ? 1 : 0)
 }
 
-final class Box<T>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var _value: T?
-    var value: T? {
-        get { lock.withLock { _value } }
-        set { lock.withLock { _value = newValue } }
-    }
-}
 
 /// Every join picture a device was given, in order.
 final class Joins: @unchecked Sendable {
@@ -102,7 +97,7 @@ final class Device: @unchecked Sendable {
         self.name = name
         dir = tmp.appendingPathComponent(name)
         store = VaultStore(dir: dir, secrets: MemorySecrets())
-        quick = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: key, auth: auth)
+        quick = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: key, auth: auth, packages: store.main)
     }
     /// What the app does after a user check: the slot for a typed name.
     func slot(_ vault: String) throws -> VaultSlot { try store.slot(name: vault, key: key.provider(AuthGrant(context: nil))) }
@@ -220,8 +215,9 @@ try await macAfterSetup.save(EntryList.new(site: "first.example", username: "u",
 check(await macAfterSetup.session.contents.entries.map(\.host) == ["first.example"], "Mac saves an entry straight after setup")
 check(await eventually { macStates.value?.rebuilds == 2 } && mac.auth.count == 1,
       "Mac's first rebuild with a site asks once (\(mac.auth.count))")
-check(try await mac.quick.get(site: "https://first.example/login") == [Credential(username: "u", password: "p1", notes: "n")]
-      && mac.auth.count == 2, "Get on the Mac finds it, with a fresh user check")
+let firstGet = try await mac.quick.get(site: "https://first.example/login")
+check(firstGet == [Credential(username: "u", password: "p1", notes: "n")]
+      && mac.auth.count == 2, "Get on the Mac finds it, with a fresh user check (\(firstGet), \(mac.auth.count) checks)")
 macAfterSetup.lock()
 try mac.reload()
 
@@ -370,6 +366,7 @@ try await a.host.save(future)
 let futureSaved = await a.host.session.contents.entries.first { $0.id == future.id }
 check(futureSaved?.updatedAt == future.updatedAt + 1, "an edit sets updatedAt = max(now, old + 1)")
 try await a.host.delete(futureSaved!)
+check(await eventually { await !a.guest.session.contents.entries.contains { $0.host == "future.example" } }, "a delete on the Mac reaches the phone")
 check(await eventually { a.guestState.value.map { $0.rebuilds >= 4 } ?? false },
       "the phone rebuilt its quick store after each change (\(a.guestState.value?.rebuilds ?? 0) rebuilds)")
 check(phone.auth.count == macGuestAuthBefore, "phone rebuilds ran under the unlock approval's check: no extra prompt")
@@ -1677,6 +1674,8 @@ try await HealthTest.run()
 try await HistoryPhotoTest.run()
 
 try await BackupTest.run()
+// Automatic sync on the local network (AutoSyncTest.swift).
+try await AutoSyncTest.run()
 
 // Last, because the Android device is "lost" in it.
 print("-- add device: a new phone takes the lost phone's place")

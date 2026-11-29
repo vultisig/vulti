@@ -15,14 +15,35 @@ actor QuickTier {
     /// activity box, docs/SPEC.md 6.19); nil records nothing.
     let activity: SharedContainer?
 
+    /// Packages automatic sync left beside the main vault: the next lookup
+    /// opens them under its own check (docs/APP-PROTOCOL.md "A locked
+    /// device of the vault", "A member"), from `packages`, else from the
+    /// `activity` container. nil: none (tests).
+    let pending: PendingPackages?
+
     init(url: URL, sharedURL: URL? = nil, key: QuickKey, auth: Authenticator, throttle: GetThrottle? = nil,
-         activity: SharedContainer? = nil) {
+         activity: SharedContainer? = nil, packages: SharedContainer? = nil) {
         self.url = url
         self.sharedURL = sharedURL
         self.key = key
         self.auth = auth
         self.throttle = throttle
         self.activity = activity
+        pending = (packages ?? activity).map { c in PendingPackages(main: c, ownKey: { [key] in try key.publicKey() }) }
+    }
+
+    /// Before a lookup, under its check: what arrived replaces the store
+    /// it is for. A failure leaves the store as it was; the lookup runs.
+    private func applyPending(_ grant: AuthGrant, extra: [QuickRefresh] = []) {
+        let waiting = pending.map { $0.isWaiting ? $0.refresh(key: key.provider(grant)) : [] } ?? []
+        for r in waiting + extra {
+            do {
+                try rebuild(r.entries, grant, to: r.shared ? (sharedURL ?? url) : url)
+                try r.commit()
+            } catch {
+                Log.net("quick refresh: \(error)")
+            }
+        }
     }
 
     /// The rate limit, before the user check. A refusal is recorded too.
@@ -83,7 +104,7 @@ actor QuickTier {
         try allowed()
         let grant = try await auth.authenticate(reason: "Get \(host)")
         defer { grant.invalidate() }
-        if let entries = rebuildFirst { try rebuild(entries, grant) }
+        if let entries = rebuildFirst { try rebuild(entries, grant) } else { applyPending(grant) }
         let k = key.provider(grant)
         let found = try loadAll().flatMap { try $0.get(key: k, host: host) }
         throttle?.record(found: !found.isEmpty)
@@ -99,6 +120,7 @@ actor QuickTier {
         try allowed()
         let grant = try await auth.authenticate(reason: "Get \(host)")
         defer { grant.invalidate() }
+        applyPending(grant)
         let k = key.provider(grant)
         let found = try tagged { try $0.find(key: k, query: host) }
         throttle?.record(found: !found.isEmpty)
@@ -120,17 +142,16 @@ actor QuickTier {
         try allowed()
         let grant = try await auth.authenticate(reason: "Get \(query)")
         defer { grant.invalidate() }
+        var extra: [QuickRefresh] = []
         if let refresh {
             do {
-                if let r = try refresh(key.provider(grant)) {
-                    try rebuild(r.entries, grant, to: sharedURL)
-                    try r.commit()
-                }
+                if let r = try refresh(key.provider(grant)) { extra.append(r) }
             } catch {
                 // What the store holds still answers the Get.
                 Log.net("quick refresh: \(error)")
             }
         }
+        applyPending(grant, extra: extra)
         let k = key.provider(grant)
         let found = try tagged { try $0.findWithFiles(key: k, query: query) }
         throttle?.record(found: !found.isEmpty)
@@ -154,6 +175,7 @@ actor QuickTier {
         try allowed()
         let grant = try await auth.authenticate(reason: "Get \(host)")
         defer { grant.invalidate() }
+        applyPending(grant)
         let stores = loadAll()
         let k = key.provider(grant)
         // A bare host ("intranet") is already a name lookup: nothing is exact.
@@ -182,6 +204,8 @@ actor QuickTier {
             try await lockedAdd(entry, shared: true) { try member.addProposal($0) }
         } else {
             try await lockedAdd(entry) { try main.addProposal($0) }
+            // The daily reminder follows the inbox (app and extensions alike).
+            UnsyncedReminder.saved(main)
         }
     }
 
@@ -190,6 +214,8 @@ actor QuickTier {
         guard !entry.password.isEmpty else { throw SiteError() }
         let grant = try await auth.authenticate(reason: "Add \(host)")
         defer { grant.invalidate() }
+        // A package waiting would otherwise replace the store without this save.
+        applyPending(grant)
         try propose(entry)
         let at = shared ? sharedURL ?? url : url
         let s = load(at)
@@ -213,6 +239,7 @@ actor QuickTier {
         try throttle?.check()
         let grant = try await auth.authenticate(reason: "Sign in to \(rpId)")
         defer { grant.invalidate() }
+        applyPending(grant)
         let found = try load().passkeys(key: key.provider(grant), rpId: rpId, allow: allow)
         throttle?.record(found: !found.isEmpty)
         return found
@@ -230,6 +257,7 @@ actor QuickTier {
         guard let host = Sites.lookupHost(pk.rpId) else { throw SiteError() }
         let grant = try await auth.authenticate(reason: "Save a passkey for \(pk.rpId)")
         defer { grant.invalidate() }
+        applyPending(grant)
         let s = load()
         let k = key.provider(grant)
         if !excluded.isEmpty, !(try s.passkeys(key: k, rpId: pk.rpId, allow: excluded)).isEmpty {
@@ -243,9 +271,11 @@ actor QuickTier {
 
     func createPasskey(rpId: String, userName: String, userHandle: Data, excluded: [Data],
                        main: SharedContainer) async throws -> Passkey {
-        try await createPasskey(rpId: rpId, userName: userName, userHandle: userHandle, excluded: excluded) {
+        let pk = try await createPasskey(rpId: rpId, userName: userName, userHandle: userHandle, excluded: excluded) {
             try main.addProposal($0)
         }
+        UnsyncedReminder.saved(main)
+        return pk
     }
 
     /// Rebuilds the store from an unlocked vault's entries. Needs one key
@@ -328,6 +358,9 @@ final class SessionGrant: @unchecked Sendable {
 struct QuickRefresh: @unchecked Sendable {
     let entries: [Entry]
     let commit: () throws -> Void
+    /// For the shared store (a member's package); false: this device's own
+    /// store (a device package of the main vault).
+    var shared = true
 }
 
 struct PasskeyExists: Error, LocalizedError {

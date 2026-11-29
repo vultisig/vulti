@@ -504,6 +504,10 @@ struct LockedHome: View {
             if !hideButtons {
             Group {
             if let notice = model.notice { Hint(notice) }
+            // Automatic sync while locked: the usual line, nothing else.
+            if model.hasMain, let at = model.lockedSync {
+                Hint("Synced \(at.formatted(date: .omitted, time: .shortened))")
+            }
             ShareLines(model: model)
             VStack(spacing: 12) {
                 if model.isMac {
@@ -816,12 +820,18 @@ struct LeaveSharing: View {
     @State private var leaving = false
 
     var body: some View {
+        VStack(spacing: 2) {
         HStack(spacing: 8) {
             Hint("Shared by \(from)")
             Button("Leave") { leaving = true }
                 .buttonStyle(.plain)
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(Palette.error)
+        }
+        // Automatic sync: the same line whether or not anything changed.
+        if let at = model.memberUpdated {
+            Hint("Updated \(at.formatted(date: .omitted, time: .shortened))")
+        }
         }
         .confirmationDialog("Remove the shared logins from this device?", isPresented: $leaving,
                             titleVisibility: .visible) {

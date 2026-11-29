@@ -2141,6 +2141,157 @@ pub fn open_share_package(key: Arc<dyn DeviceKeyProvider>, own_key: Vec<u8>, sea
     })
 }
 
+// ---------------------------------------------------------- device packages
+
+/// Largest device package before sealing: 512 KiB. A `device_package`
+/// frame base64-encodes the sealed package (+49 bytes), wraps it in its
+/// inner JSON, seals that in the session (+16) and base64-encodes it again
+/// in the outer JSON: about 4/3 * 4/3 of this, 932 KB at the cap, inside
+/// the 1 MiB frame with room for the envelopes.
+const MAX_DEVICE_PACKAGE: usize = 512 * 1024;
+/// What sealing adds: the ephemeral key (33) and the tag (16).
+const DEVICE_SEAL_OVERHEAD: usize = 33 + 16;
+
+/// What an unlocked device of a vault sends a locked device of the same
+/// vault (automatic sync), so the locked device can rebuild its quick store
+/// with `QuickStore.rebuild` at its next Get.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DevicePackage {
+    /// The vault mark of the vault the entries come from (16 lowercase hex
+    /// characters). A device drops a package whose mark is not its main
+    /// vault's.
+    pub mark: String,
+    /// Unix seconds when the package was made, above the `seq` the guest
+    /// said it holds. A device drops a package that is not newer than the
+    /// last one it used.
+    pub seq: u64,
+    /// What the sender's own quick store is rebuilt from (the reconciled
+    /// entries). Sealing keeps only what `QuickStore.rebuild` reads: for a
+    /// live quick login `host`, `username`, `password`, `notes`, `totp` and
+    /// `passkey`; for a live file its `label` and `name`. Opened entries have
+    /// an empty `id`, zero dates, and a `file` with only `label` and `name`.
+    /// Pass them straight to `QuickStore.rebuild`, never to a vault log.
+    pub entries: Vec<Entry>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct DevicePackageNote {
+    v: u8,
+    mark: String,
+    seq: u64,
+    entries: Vec<DeviceEntryNote>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct DeviceEntryNote {
+    #[serde(default)]
+    quick: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    host: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    username: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    password: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    notes: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    totp: Option<vulti_core::totp::Totp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    passkey: Option<vulti_core::passkey::Passkey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file: Option<DeviceFileNote>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct DeviceFileNote {
+    label: String,
+    name: String,
+}
+
+/// Seal a device package to another device of the same vault: its quick
+/// device key (X9.63), as it gave it in `device_hello`. Fails if the
+/// package is too large to send in one frame.
+#[uniffi::export]
+pub fn seal_device_package(device_key: Vec<u8>, package: DevicePackage) -> Result<Vec<u8>> {
+    let recipient = PublicKey::from_sec1_bytes(&device_key)
+        .map_err(|_| VultiError::Malformed { reason: "bad device key".into() })?;
+    let entries: Vec<vault::Entry> = package.entries.into_iter().map(Into::into).collect();
+    let note = DevicePackageNote {
+        v: 1,
+        mark: package.mark,
+        seq: package.seq,
+        entries: vulti_core::device::quick_view(&entries)
+            .into_iter()
+            .map(|e| DeviceEntryNote {
+                quick: e.quick,
+                host: e.host.clone(),
+                username: e.username.clone(),
+                password: e.password.clone(),
+                notes: e.notes.clone(),
+                totp: e.totp.clone(),
+                passkey: e.passkey.clone(),
+                file: e.file.as_ref().map(|f| DeviceFileNote { label: f.label.clone(), name: f.name.clone() }),
+            })
+            .collect(),
+    };
+    let plain = to_blob(&note)?;
+    if plain.len() > MAX_DEVICE_PACKAGE {
+        return Err(VultiError::Other { reason: "too many logins for one device package".into() });
+    }
+    Ok(vulti_core::device::seal_to_own_device(&recipient, &plain, &mut OsRng)?)
+}
+
+/// Open a device package sealed to this device's key. One device-key
+/// operation, so call it under a user check (the Get it is opened for).
+/// `own_key` is that key's public half. A share package does not open here.
+#[uniffi::export]
+pub fn open_device_package(key: Arc<dyn DeviceKeyProvider>, own_key: Vec<u8>, sealed: Vec<u8>) -> Result<DevicePackage> {
+    let own = PublicKey::from_sec1_bytes(&own_key)
+        .map_err(|_| VultiError::Malformed { reason: "bad device key".into() })?;
+    // Refuse what could never have been sealed, before using the key.
+    if sealed.len() > MAX_DEVICE_PACKAGE + DEVICE_SEAL_OVERHEAD {
+        return Err(VultiError::Malformed { reason: "device package too large".into() });
+    }
+    let plain = vulti_core::device::open_on_own_device(&Adapter(key.as_ref()), &own, &sealed)?;
+    let note: DevicePackageNote = from_blob(&plain)?;
+    if note.v != 1 {
+        return Err(VultiError::Malformed { reason: "unknown device package".into() });
+    }
+    Ok(DevicePackage {
+        mark: note.mark,
+        seq: note.seq,
+        entries: note
+            .entries
+            .into_iter()
+            .map(|n| Entry {
+                id: String::new(),
+                host: n.host,
+                username: n.username,
+                password: n.password,
+                notes: n.notes,
+                quick: n.quick,
+                created_at: 0,
+                updated_at: 0,
+                deleted: false,
+                file: n.file.map(|f| FileRef {
+                    label: f.label,
+                    name: f.name,
+                    mime: String::new(),
+                    size: 0,
+                    blob: String::new(),
+                    key: String::new(),
+                }),
+                totp: n.totp.map(Into::into),
+                passkey: n.passkey.map(Into::into),
+                edit_of: None,
+                password_history: Vec::new(),
+                item: None,
+                login_url: None,
+            })
+            .collect(),
+    })
+}
+
 /// Result of `UnlockedVault.reconcile`.
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct VaultContents {
@@ -2461,6 +2612,9 @@ pub enum SessionPurpose {
     Reshare,
     /// Hand shared logins to someone else's device, or refresh them.
     Share,
+    /// Automatic sync on the local network (no QR). The host sends the QR
+    /// text in a plain `offer` frame; both sides always pin.
+    Sync,
 }
 
 impl From<SessionPurpose> for pairing::Purpose {
@@ -2470,6 +2624,7 @@ impl From<SessionPurpose> for pairing::Purpose {
             SessionPurpose::Unlock => Self::Unlock,
             SessionPurpose::Reshare => Self::Reshare,
             SessionPurpose::Share => Self::Share,
+            SessionPurpose::Sync => Self::Sync,
         }
     }
 }
@@ -2481,6 +2636,7 @@ impl From<pairing::Purpose> for SessionPurpose {
             pairing::Purpose::Unlock => Self::Unlock,
             pairing::Purpose::Reshare => Self::Reshare,
             pairing::Purpose::Share => Self::Share,
+            pairing::Purpose::Sync => Self::Sync,
         }
     }
 }

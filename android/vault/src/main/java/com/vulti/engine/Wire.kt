@@ -61,6 +61,9 @@ class FrameConnection(private val socket: Socket) : AutoCloseable {
     /** 0 = wait forever. */
     fun setReadTimeout(ms: Int) { socket.soTimeout = ms }
 
+    /** Nothing more will be sent; what was sent still arrives (a last answer before closing). */
+    fun shutdownOutput() { try { socket.shutdownOutput() } catch (_: Exception) {} }
+
     override fun close() {
         try { socket.close() } catch (_: Exception) {}
     }
@@ -92,6 +95,29 @@ fun interface HubFinder {
  */
 interface Advertiser {
     fun start(name: String, port: Int)
+    fun stop()
+}
+
+/** An automatic-sync host seen on the network: its instance name and where it listens. */
+data class SyncInstance(val name: String, val address: InetSocketAddress)
+
+/**
+ * Automatic sync, host (APP-PROTOCOL.md "Automatic sync"): advertise
+ * `_vulti._tcp` under [instance] (16 random lowercase hex characters) on
+ * [port] with the TXT record `auto=1` and nothing else.
+ */
+interface SyncAdvertiser {
+    fun start(instance: String, port: Int)
+    fun stop()
+}
+
+/**
+ * Automatic sync, guest: browse `_vulti._tcp` and report every instance whose
+ * TXT record has `auto=1` ([found], on any thread) and its going away
+ * ([lost], by instance name). Android uses NsdManager; tests feed it directly.
+ */
+interface SyncBrowser {
+    fun start(found: (SyncInstance) -> Unit, lost: (String) -> Unit)
     fun stop()
 }
 

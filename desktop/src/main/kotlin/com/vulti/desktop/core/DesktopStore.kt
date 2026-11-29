@@ -7,6 +7,13 @@
 //   quick.bin     the main vault's quick store (opaque ciphertext)
 //   inbox/<id>    locked saves for the main vault, until its next unlock
 //   member.json   a member's membership (APP-PROTOCOL.md "Sharing"; absent: not a member)
+//   member/       what was shared with this account: the owner's vault, its
+//                 quick store, the last package (sealed to this device), and
+//                 waiting.bin, a package from automatic sync until the next Get
+//   main.roster   the main vault's roster (public keys) and the seq of the
+//                 last device package a Get used (APP-PROTOCOL.md "Automatic sync")
+//   device.bin    a device package from automatic sync, sealed to this
+//                 device, until the next Get
 //   blobs/<id>    encrypted files of every vault, by blob id
 //
 // No file lists the vaults, and no name or tag is written anywhere else. What
@@ -39,6 +46,9 @@ class DesktopStore(val dir: Path) : DeviceStore {
     private val sharedFile = memberDir.resolve("main.vault")
     private val sharedQuickFile = memberDir.resolve("quick.bin")
     private val packageFile = memberDir.resolve("package.bin")
+    private val waitingShareFile = memberDir.resolve("waiting.bin")
+    private val mainRosterFile = dir.resolve("main.roster")
+    private val devicePackageFile = dir.resolve("device.bin")
 
     init {
         Fs.ensureDir(dir)
@@ -146,6 +156,18 @@ class DesktopStore(val dir: Path) : DeviceStore {
     @Synchronized override fun loadPackage(): ByteArray? = read(packageFile)
     @Synchronized override fun savePackage(bytes: ByteArray?) = putShared(packageFile, bytes)
 
+    @Synchronized override fun loadWaitingShare(): ByteArray? = read(waitingShareFile)
+    @Synchronized override fun saveWaitingShare(bytes: ByteArray?) = putShared(waitingShareFile, bytes)
+
+    // Automatic sync, beside the main vault (Vaults clears both with it).
+    @Synchronized override fun loadMainRoster(): ByteArray? = read(mainRosterFile)
+    @Synchronized override fun saveMainRoster(bytes: ByteArray?) = put(mainRosterFile, bytes)
+    @Synchronized override fun loadDevicePackage(): ByteArray? = read(devicePackageFile)
+    @Synchronized override fun saveDevicePackage(bytes: ByteArray?) = put(devicePackageFile, bytes)
+
+    /** The daily reminder: [unsyncedSaves] of this store. */
+    @Synchronized fun unsyncedSaves(): List<Long> = unsyncedSaves(dir)
+
     @Synchronized override fun inbox(): Map<String, ByteArray> = files(inboxDir).associate { it.name to Files.readAllBytes(it) }
 
     @Synchronized override fun addInbox(item: ByteArray) {
@@ -178,6 +200,32 @@ class DesktopStore(val dir: Path) : DeviceStore {
     override fun deleteBlob(id: String) { Files.deleteIfExists(blob(id)) }
 
     override fun deleteAllBlobs() { files(blobsDir).forEach { Files.deleteIfExists(it) } }
+
+    companion object {
+        /**
+         * The daily reminder (APP-PROTOCOL.md "Daily reminder: saves not
+         * synced yet"): when each save waiting for the main vault was queued
+         * (its file's time, ms); empty with no main vault or with a
+         * membership. Reads main.vault, member.json and the first bytes of
+         * each inbox file only: no key, no approval, and no store is made
+         * (whose start tidies files), so another process may call it.
+         */
+        fun unsyncedSaves(dir: Path): List<Long> {
+            if (Files.exists(dir.resolve("member.json"))) return emptyList()
+            val main = dir.resolve("main.vault").takeIf { it.isRegularFile() }?.let { Files.readAllBytes(it) } ?: return emptyList()
+            val mark = com.vulti.engine.Vaults.inboxMark(main)
+            val inbox = dir.resolve("inbox")
+            if (!inbox.isDirectory()) return emptyList()
+            return inbox.listDirectoryEntries().filter { it.isRegularFile() && !it.name.endsWith(".tmp") }.mapNotNull { f ->
+                try {
+                    val head = Files.newInputStream(f).use { it.readNBytes(mark.size) }
+                    if (head.contentEquals(mark)) Files.getLastModifiedTime(f).toMillis() else null
+                } catch (e: IOException) {
+                    null
+                }
+            }
+        }
+    }
 
     /** Tests: the slot files (count, times). */
     internal fun slotFiles(): List<Path> = synchronized(this) { files(slots) }

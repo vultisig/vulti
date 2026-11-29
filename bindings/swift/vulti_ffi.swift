@@ -4639,6 +4639,105 @@ public func FfiConverterTypeDecoyState_lift(_ buf: RustBuffer) throws -> DecoySt
 
 
 /**
+ * What an unlocked device of a vault sends a locked device of the same
+ * vault (automatic sync), so the locked device can rebuild its quick store
+ * with `QuickStore.rebuild` at its next Get.
+ */
+public struct DevicePackage: Equatable, Hashable {
+    /**
+     * The vault mark of the vault the entries come from (16 lowercase hex
+     * characters). A device drops a package whose mark is not its main
+     * vault's.
+     */
+    public var mark: String
+    /**
+     * Unix seconds when the package was made, above the `seq` the guest
+     * said it holds. A device drops a package that is not newer than the
+     * last one it used.
+     */
+    public var seq: UInt64
+    /**
+     * What the sender's own quick store is rebuilt from (the reconciled
+     * entries). Sealing keeps only what `QuickStore.rebuild` reads: for a
+     * live quick login `host`, `username`, `password`, `notes`, `totp` and
+     * `passkey`; for a live file its `label` and `name`. Opened entries have
+     * an empty `id`, zero dates, and a `file` with only `label` and `name`.
+     * Pass them straight to `QuickStore.rebuild`, never to a vault log.
+     */
+    public var entries: [Entry]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The vault mark of the vault the entries come from (16 lowercase hex
+         * characters). A device drops a package whose mark is not its main
+         * vault's.
+         */mark: String, 
+        /**
+         * Unix seconds when the package was made, above the `seq` the guest
+         * said it holds. A device drops a package that is not newer than the
+         * last one it used.
+         */seq: UInt64, 
+        /**
+         * What the sender's own quick store is rebuilt from (the reconciled
+         * entries). Sealing keeps only what `QuickStore.rebuild` reads: for a
+         * live quick login `host`, `username`, `password`, `notes`, `totp` and
+         * `passkey`; for a live file its `label` and `name`. Opened entries have
+         * an empty `id`, zero dates, and a `file` with only `label` and `name`.
+         * Pass them straight to `QuickStore.rebuild`, never to a vault log.
+         */entries: [Entry]) {
+        self.mark = mark
+        self.seq = seq
+        self.entries = entries
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DevicePackage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDevicePackage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DevicePackage {
+        return
+            try DevicePackage(
+                mark: FfiConverterString.read(from: &buf), 
+                seq: FfiConverterUInt64.read(from: &buf), 
+                entries: FfiConverterSequenceTypeEntry.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DevicePackage, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.mark, into: &buf)
+        FfiConverterUInt64.write(value.seq, into: &buf)
+        FfiConverterSequenceTypeEntry.write(value.entries, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDevicePackage_lift(_ buf: RustBuffer) throws -> DevicePackage {
+    return try FfiConverterTypeDevicePackage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeDevicePackage_lower(_ value: DevicePackage) -> RustBuffer {
+    return FfiConverterTypeDevicePackage.lower(value)
+}
+
+
+/**
  * When a device of the vault last synced, as it recorded itself. Kept in
  * the vault (as a record the apps never see as an entry), so every device
  * sees every device's, the newest one winning.
@@ -7490,6 +7589,11 @@ public enum SessionPurpose: Equatable, Hashable {
      * Hand shared logins to someone else's device, or refresh them.
      */
     case share
+    /**
+     * Automatic sync on the local network (no QR). The host sends the QR
+     * text in a plain `offer` frame; both sides always pin.
+     */
+    case sync
 
 
 
@@ -7519,6 +7623,8 @@ public struct FfiConverterTypeSessionPurpose: FfiConverterRustBuffer {
         
         case 4: return .share
         
+        case 5: return .sync
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -7541,6 +7647,10 @@ public struct FfiConverterTypeSessionPurpose: FfiConverterRustBuffer {
         
         case .share:
             writeInt(&buf, Int32(4))
+        
+        
+        case .sync:
+            writeInt(&buf, Int32(5))
         
         }
     }
@@ -8839,6 +8949,21 @@ public func normalizeVaultName(name: String)throws  -> String  {
 })
 }
 /**
+ * Open a device package sealed to this device's key. One device-key
+ * operation, so call it under a user check (the Get it is opened for).
+ * `own_key` is that key's public half. A share package does not open here.
+ */
+public func openDevicePackage(key: DeviceKeyProvider, ownKey: Data, sealed: Data)throws  -> DevicePackage  {
+    return try  FfiConverterTypeDevicePackage_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_open_device_package(
+        FfiConverterTypeDeviceKeyProvider_lower(key),
+        FfiConverterData.lower(ownKey),
+        FfiConverterData.lower(sealed),uniffiCallStatus
+    )
+})
+}
+/**
  * Decrypt the blob a file entry points at. Fails if it is not that blob.
  */
 public func openFile(file: FileRef, blob: Data)throws  -> Data  {
@@ -9045,6 +9170,20 @@ public func rosterFingerprint(devices: [UInt8: Data], vaultPublicKey: Data)throw
     uniffi_vulti_ffi_fn_func_roster_fingerprint(
         FfiConverterDictionaryUInt8Data.lower(devices),
         FfiConverterData.lower(vaultPublicKey),uniffiCallStatus
+    )
+})
+}
+/**
+ * Seal a device package to another device of the same vault: its quick
+ * device key (X9.63), as it gave it in `device_hello`. Fails if the
+ * package is too large to send in one frame.
+ */
+public func sealDevicePackage(deviceKey: Data, package: DevicePackage)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_seal_device_package(
+        FfiConverterData.lower(deviceKey),
+        FfiConverterTypeDevicePackage_lower(package),uniffiCallStatus
     )
 })
 }
@@ -9358,6 +9497,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_normalize_vault_name() != 38359) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_open_device_package() != 41477) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_open_file() != 21268) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -9404,6 +9546,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_roster_fingerprint() != 13249) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_seal_device_package() != 49486) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_seal_emergency_key() != 58775) {

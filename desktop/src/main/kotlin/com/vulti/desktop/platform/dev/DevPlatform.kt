@@ -226,6 +226,23 @@ class DevPlatform(
 
     override fun openCamera(): com.vulti.desktop.platform.Camera? = camera()
 
+    /** Every reminder shown (its text) and cleared (null), in order: what the tests look at. */
+    val reminders = java.util.concurrent.CopyOnWriteArrayList<String?>()
+    /** The reminder's click, as the tests press it. */
+    @Volatile var reminderOpen: () -> Unit = {}
+
+    /** Recorded; in development (not in the tests) also shown through the tray. */
+    override fun showReminder(text: String, onOpen: () -> Unit, onClosed: () -> Unit) {
+        reminders += text
+        reminderOpen = onOpen
+        if (System.getProperty("vulti.test") == null) super.showReminder(text, onOpen, onClosed)
+    }
+
+    override fun clearReminder() {
+        reminders += null
+        if (System.getProperty("vulti.test") == null) super.clearReminder()
+    }
+
     /** Chrome, Brave and Firefox on macOS, under the dev host name. */
     override fun registerBrowserHost(relay: Path, extensionId: String, firefoxId: String): List<BrowserTarget> {
         val support = Paths.get(System.getProperty("user.home")).resolve("Library/Application Support")

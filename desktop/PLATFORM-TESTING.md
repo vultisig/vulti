@@ -143,6 +143,15 @@ Once with a built-in webcam and once with a USB (UVC) webcam; once on a machine 
 5. In the app: Scan shows the live preview within a second or two (a spinner first is fine); holding up a phone's unlock code reads it, the preview disappears and the camera light goes off at once. Cancel on Scan also turns the light off. Unplug a USB camera while on Scan: the screen falls back to "Open picture…" / "Paste", no error dialog.
 6. Windows N without the Media Feature Pack (if one is at hand): `none (Media Foundation is missing ...)`.
 
+### W10. Automatic sync and the daily reminder
+
+With a phone of the vault (or a member's phone) on the same Wi-Fi, the Vulti app open on it.
+
+1. Unlock on the PC, then lock the phone and add a login there while locked. Within a few seconds the login is in the PC's list and the phone's Get finds logins added on the PC since. No prompt, no sound, no notification on either. Windows Defender Firewall: the first time, Windows may ask to allow Vulti on private networks; allowed, it works; on a public network profile it does not (report what you see).
+2. Settings, the phone's row says "Synced just now". A member's phone: Settings > Shared with shows "Up to date · Last connected just now", and the phone shows "Updated <time>".
+3. Lock the PC, unlock the phone: a login saved while locked on the PC reaches the phone; Get on the PC finds the phone's new login (one Windows Hello prompt, the Get's own).
+4. Reminder: with a locked save on the PC waiting (PC locked, no phone around), set the clock to the next day at 09:59 (or wait), then 10:00: within a minute a notification "1 password saved on this computer hasn't synced yet. ..." appears (a tray icon's toast, attributed to Vulti or Java). Clicking it brings the window to the front. Unlocking with a phone removes the tray icon. Settings, "Remind me about unsynced passwords" off: nothing at 10:00. Quit Vulti before 10:00 and start it after: the reminder comes at start (once that day).
+
 ---
 
 ## Linux: Ubuntu 24.04 (GNOME, Wayland) and Fedora 41 (GNOME) and Fedora KDE / Kubuntu (Plasma 6), x86_64; once on aarch64 (e.g. a Raspberry Pi 5 or an ARM VM, glibc >= 2.28)
@@ -246,6 +255,13 @@ On x86_64 with a built-in or USB (UVC) webcam, and once on aarch64 (a USB webcam
 6. A laptop with an IR camera as well (Windows Hello type): the colour camera is chosen, not the IR one (GREY only, skipped).
 7. In the app: as W9 step 5. Also inside the Flatpak/sandbox if one is built (a sandbox without `--device=all` sees no /dev/video*: `none (no camera ...)`).
 
+### L10. Automatic sync and the daily reminder
+
+1. As W10 steps 1 to 3. With firewalld or ufw on, mDNS (5353/udp) and Vulti's ports must be open on the home zone; report what was needed.
+2. `systemctl --user list-timers vulti-remind.timer` (after a new login following the install): next run at 10:00.
+3. As W10 step 4, the notification from GNOME Shell / Plasma (D-Bus), named Vulti with its icon; clicking it opens Vulti. Unlocking removes it.
+4. Vulti not running at 10:00: the timer starts `Vulti --remind`, the notification appears; clicking it starts Vulti; `pgrep -f -- --remind` shows it gone after the click or a dismiss. With Vulti running, `/opt/vulti/bin/Vulti --remind` shows no window and no second Vulti.
+
 ---
 
 ## What to report back
@@ -256,3 +272,4 @@ For each step: pass / fail, and for a failure the exact `PlatformCheck` line (it
 2. Windows: the Hello dialog not appearing in front of the window (HWND route).
 3. Linux: a tpm2-tss struct larger than assumed or an ESAPI signature mismatch (`TpmKeys.kt`); shows as `protection=Software (system keyring)` on a TPM machine with `tss` access.
 4. Linux: dbus-java signal classes not matching (no `lock event` lines on GNOME / KDE).
+5. The reminder: D-Bus `Notify` signature mismatches (no notification on Linux, the tray tried instead), or the tray toast not shown on Windows 11 (`LinuxNotifications.kt`, `TrayReminder.kt`).

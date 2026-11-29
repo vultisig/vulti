@@ -1,0 +1,879 @@
+// Automatic sync on the local network, with no QR (docs/APP-PROTOCOL.md
+// "Automatic sync (no QR)").
+//
+// Host: a device whose vault is unlocked listens on a port of its own and
+// advertises `_vulti._tcp` with TXT `auto=1` under a random 16-hex name.
+// For every connection it speaks first (`offer` with a new
+// `SessionInitiator(.sync)`), pins the vault's other two devices and every
+// phone member, and then, by what the guest says in `sync_hello`: answers
+// `sync_none` (another vault, or this is the decoy), links with an unlocked
+// device of the vault, keeps a locked device's quick store up to date with
+// device packages, or keeps a phone member's shared logins up to date with
+// share packages.
+//
+// Guest: every device in the foreground with a main vault or a membership
+// browses for `auto=1` and connects to each host once per appearance. A
+// locked device and a member store what they are sent; the next Get opens
+// it under its own approval (`PendingPackages`, used by `QuickTier`).
+import CryptoKit
+import Foundation
+import Network
+
+enum AutoSync {
+    /// The TXT record every automatic-sync host advertises, and nothing else.
+    static let txtKey = "auto"
+    /// 16 random lowercase hex characters, new each time a host starts.
+    static func instanceName() -> String { Wire.hex(Wire.random(8)) }
+}
+
+// MARK: - files beside the main vault
+
+/// What automatic sync keeps beside the main vault (iPhone and Mac: in the
+/// App Group container, so the AutoFill extensions' Get applies it too):
+///
+///   roster.json   {"v":1,"device":N,"roster":{"1":"<b64>",...}}  public keys
+///   device.bin    the last device package, still sealed
+///   device.json   {"v":1,"mark":"<main mark when device.bin came>","used":<seq>,"usedMark":"<mark>"}
+///   member/pending.bin   the last share package, still sealed
+///   member/updated.json  {"v":1,"at":<Unix seconds of the last automatic sync>}
+extension SharedContainer {
+    var rosterURL: URL { dir.appendingPathComponent("roster.json") }
+    var devicePackageURL: URL { dir.appendingPathComponent("device.bin") }
+    var deviceSyncURL: URL { dir.appendingPathComponent("device.json") }
+    /// Member folder: a share package that came by automatic sync.
+    var pendingURL: URL { dir.appendingPathComponent("pending.bin") }
+    /// Member folder: when the shared logins were last brought up to date.
+    var updatedURL: URL { dir.appendingPathComponent("updated.json") }
+
+    func saveRoster(device: UInt8, roster: [UInt8: Data]) throws {
+        let j: JSON = ["v": 1, "device": Int(device), "roster": Wire.idMap(roster)]
+        let data = try Wire.json(j)
+        if (try? Data(contentsOf: rosterURL)) == data { return }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try data.write(to: rosterURL, options: .atomic)
+    }
+
+    /// The main vault's device id and roster, as last saved.
+    func mainRoster() -> (device: UInt8, roster: [UInt8: Data])? {
+        guard let d = try? Data(contentsOf: rosterURL), let j = try? Wire.parse(d),
+              (j["v"] as? NSNumber)?.intValue == 1, let device = try? j.deviceId("device"),
+              let roster = try? Wire.parseIdMap(j["roster"], field: "roster"), roster[device] != nil else { return nil }
+        return (device, roster)
+    }
+
+    /// The main vault's mark, or nil without a main vault.
+    var mainMark: String? { vaultBytes().map(ShareOps.mark) }
+
+    private func deviceSync() -> JSON {
+        (try? Data(contentsOf: deviceSyncURL)).flatMap { try? Wire.parse($0) } ?? ["v": 1]
+    }
+
+    private func writeDeviceSync(_ j: JSON) {
+        try? Wire.json(j).write(to: deviceSyncURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+    }
+
+    /// The `seq` of the last device package used for the main vault (0 if none).
+    var usedDeviceSeq: UInt64 {
+        let j = deviceSync()
+        guard let mark = mainMark, j["usedMark"] as? String == mark else { return 0 }
+        return (j["used"] as? NSNumber)?.uint64Value ?? 0
+    }
+
+    /// A device package arrived: replaces the one waiting.
+    func storeDevicePackage(_ sealed: Data) throws {
+        guard let mark = mainMark else { throw StorageError(message: "No vault") }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try sealed.write(to: devicePackageURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+        var j = deviceSync()
+        j["mark"] = mark
+        writeDeviceSync(j)
+    }
+
+    /// A package was used (or dropped) for `seq`.
+    func usedDevicePackage(seq: UInt64?) {
+        try? FileManager.default.removeItem(at: devicePackageURL)
+        guard let seq, let mark = mainMark else { return }
+        var j = deviceSync()
+        j["used"] = seq
+        j["usedMark"] = mark
+        writeDeviceSync(j)
+    }
+
+    /// The main vault was unlocked: what its own log gives is newer than
+    /// any package waiting, which goes.
+    func dropDevicePackage() { try? FileManager.default.removeItem(at: devicePackageURL) }
+
+    func clearSyncFiles() {
+        for u in [rosterURL, devicePackageURL, deviceSyncURL] { try? FileManager.default.removeItem(at: u) }
+    }
+
+    /// Inbox items for the published vault, oldest first, with their
+    /// 8-byte vault prefix (what `device_hello` sends).
+    func inboxItems(limit: Int = ShareOps.maxSaves) -> [(url: URL, item: Data)] {
+        guard let bytes = vaultBytes() else { return [] }
+        let prefix = Data(SHA256.hash(data: bytes).prefix(8))
+        let files = ((try? FileManager.default.contentsOfDirectory(
+            at: inboxURL, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+            .filter { $0.pathExtension == "bin" }
+            .map { ($0, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) }
+            .sorted { $0.1 < $1.1 }
+        var out: [(url: URL, item: Data)] = []
+        for (f, _) in files {
+            guard out.count < limit, let d = try? Data(contentsOf: f), d.count > prefix.count,
+                  d.prefix(prefix.count) == prefix, d.count - prefix.count <= ShareOps.maxSave else { continue }
+            out.append((f, d))
+        }
+        return out
+    }
+
+    /// Member: when its shared logins were last brought up to date.
+    func lastUpdated() -> Date? {
+        guard let d = try? Data(contentsOf: updatedURL), let j = try? Wire.parse(d),
+              let at = (j["at"] as? NSNumber)?.doubleValue else { return nil }
+        return Date(timeIntervalSince1970: at)
+    }
+
+    func noteUpdated(_ at: Date = Date()) {
+        guard FileManager.default.fileExists(atPath: membershipURL.path) else { return }
+        try? Wire.json(["v": 1, "at": UInt64(at.timeIntervalSince1970)]).write(to: updatedURL, options: .atomic)
+    }
+}
+
+// MARK: - the next Get opens what arrived
+
+/// A device package (owner device) or share package (member) waiting
+/// beside the main vault is opened by the next Get or Fill, under that
+/// Get's own approval, and rebuilds the quick store before the lookup.
+struct PendingPackages: Sendable {
+    let main: SharedContainer
+    /// This device's quick key, public half.
+    let ownKey: @Sendable () throws -> Data
+
+    var isWaiting: Bool {
+        FileManager.default.fileExists(atPath: main.devicePackageURL.path)
+            || FileManager.default.fileExists(atPath: main.member.pendingURL.path)
+    }
+
+    /// What to write, found under a Get's check (`key`). Packages that do
+    /// not count are deleted.
+    func refresh(key: DeviceKeyProvider) -> [QuickRefresh] {
+        var out: [QuickRefresh] = []
+        if let r = device(key: key) { out.append(r) }
+        if let r = member(key: key) { out.append(r) }
+        return out
+    }
+
+    private func device(key: DeviceKeyProvider) -> QuickRefresh? {
+        guard let sealed = try? Data(contentsOf: main.devicePackageURL) else { return nil }
+        let main = self.main
+        // Stored for another main vault than today's: deleted unopened.
+        let storedFor = (try? Data(contentsOf: main.deviceSyncURL)).flatMap { try? Wire.parse($0) }?["mark"] as? String
+        guard let mark = main.mainMark, storedFor == mark, let own = try? ownKey() else {
+            main.usedDevicePackage(seq: nil)
+            return nil
+        }
+        do {
+            let p = try openDevicePackage(key: key, ownKey: own, sealed: sealed)
+            guard p.mark == mark, p.seq > main.usedDeviceSeq else {
+                main.usedDevicePackage(seq: nil)
+                return nil
+            }
+            return QuickRefresh(entries: p.entries, commit: {
+                main.usedDevicePackage(seq: p.seq)
+                PasskeyList.replace(with: p.entries)
+            }, shared: false)
+        } catch VultiError.DeviceKey(let why) {
+            // The approval did not cover it: try again at the next Get.
+            Log.net("device package: \(why)")
+            return nil
+        } catch {
+            Log.net("device package: \(error)")
+            main.usedDevicePackage(seq: nil)
+            return nil
+        }
+    }
+
+    private func member(key: DeviceKeyProvider) -> QuickRefresh? {
+        let member = main.member
+        guard let sealed = try? Data(contentsOf: member.pendingURL) else { return nil }
+        let drop = { try? FileManager.default.removeItem(at: member.pendingURL) }
+        guard let m = member.membership() else { drop(); return nil }
+        do {
+            let p = try openSharePackage(key: key, ownKey: m.key, sealed: sealed)
+            guard ShareOps.mark(p.vault) == m.mark, p.vault != main.vaultBytes(),
+                  let a = try MemberOps.check(p, sealed: sealed, current: m, ownKey: m.key, owner: m.owner) else {
+                drop()
+                return nil
+            }
+            return QuickRefresh(entries: a.entries, commit: {
+                try MemberOps.commit(a, member: member)
+                drop()
+            }, shared: true)
+        } catch VultiError.DeviceKey(let why) {
+            Log.net("share package: \(why)")
+            return nil
+        } catch {
+            Log.net("share package: \(error)")
+            drop()
+            return nil
+        }
+    }
+}
+
+// MARK: - a session that stays open
+
+/// One automatic-sync connection after the handshake that stays open:
+/// pings after 20 s of silence, lost after 50 s without anything, `bye`
+/// when either side stops. Used by both sides for device and member
+/// sessions (a link uses `Link`).
+final class KeptSession: @unchecked Sendable {
+    let channel: SecureChannel
+    private let timing: Link.Timing
+    private let lock = NSLock()
+    private var ended = false
+    private var tasks: [Task<Void, Never>] = []
+    private var onEnd: (@Sendable () -> Void)?
+
+    init(channel: SecureChannel, timing: Link.Timing) {
+        self.channel = channel
+        self.timing = timing
+    }
+
+    var isOpen: Bool { lock.withLock { !ended } }
+
+    /// `handle` gets every message but `ping` and `bye`; false ends the
+    /// session. `end` is called once.
+    func start(handle: @escaping @Sendable (JSON) async -> Bool, end: @escaping @Sendable () -> Void) {
+        lock.withLock { onEnd = end }
+        let reader = Task.detached { [weak self] in
+            guard let self else { return }
+            while self.isOpen {
+                guard let m = try? await self.channel.next({ _ in true }) else { self.finish(bye: false); return }
+                switch m.t {
+                case "ping": continue
+                case "bye": self.finish(bye: false); return
+                default:
+                    if await !handle(m) { self.finish(bye: false); return }
+                }
+            }
+        }
+        let timers = Task.detached { [weak self] in
+            while let self, self.isOpen {
+                try? await Task.sleep(nanoseconds: UInt64(self.timing.tick * 1_000_000_000))
+                guard self.isOpen else { return }
+                let now = Date()
+                if now.timeIntervalSince(self.channel.lastReceived) >= self.timing.lost { self.finish(bye: false); return }
+                if now.timeIntervalSince(self.channel.lastSent) >= self.timing.ping { self.send(["t": "ping"]) }
+            }
+        }
+        lock.withLock { tasks = [reader, timers] }
+    }
+
+    func send(_ m: JSON) {
+        guard isOpen else { return }
+        do { try channel.send(m) } catch { finish(bye: false) }
+    }
+
+    /// This side stops (locks, goes to the background): `bye`, then close.
+    func close() { finish(bye: true) }
+
+    private func finish(bye: Bool) {
+        let (cb, all): ((@Sendable () -> Void)?, [Task<Void, Never>]) = lock.withLock {
+            if ended { return (nil, []) }
+            ended = true
+            let cb = onEnd
+            onEnd = nil
+            return (cb, tasks)
+        }
+        guard cb != nil || !all.isEmpty else { return }
+        if bye { try? channel.send(["t": "bye"]) }
+        channel.closeSoon()
+        all.forEach { $0.cancel() }
+        cb?()
+    }
+}
+
+/// Runs `body` once per trigger, never two at a time; triggers during a
+/// run cause one more run.
+private final class Coalescer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var running = false
+    private var again = false
+    private let body: @Sendable () async -> Void
+    init(_ body: @escaping @Sendable () async -> Void) { self.body = body }
+
+    func trigger() {
+        let start: Bool = lock.withLock {
+            if running { again = true; return false }
+            running = true
+            return true
+        }
+        guard start else { return }
+        Task.detached { [self] in
+            while true {
+                await body()
+                let more: Bool = lock.withLock {
+                    if again { again = false; return true }
+                    running = false
+                    return false
+                }
+                if !more { return }
+            }
+        }
+    }
+}
+
+// MARK: - host
+
+/// The automatic-sync host of one unlocked vault (docs/APP-PROTOCOL.md
+/// "Who advertises, who connects"). Runs from unlock to lock.
+final class AutoSyncHost: @unchecked Sendable {
+    let device: UnlockedDevice
+    let identity: IdentityKeyProvider
+    /// "Shared by" on share packages.
+    let from: String
+    let timing: Link.Timing
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "vulti.autohost")
+    private let lock = NSLock()
+    private var stopped = false
+    private var sessions: [UUID: KeptSession] = [:]
+    /// Per device id: the device package last sent and what it held, for
+    /// `device_same`.
+    private var lastSent: [UInt8: (seq: UInt64, entries: [Entry])] = [:]
+    private var lastSeq: UInt64 = 0
+    private var _paused = false
+
+    /// A QR session is on screen: automatic connections are refused meanwhile.
+    var paused: Bool {
+        get { lock.withLock { _paused } }
+        set { lock.withLock { _paused = newValue } }
+    }
+
+    /// Completed device and member syncs (tests).
+    private(set) var served = 0
+
+    /// `advertise` false: no Bonjour (the harness, on loopback).
+    init(device: UnlockedDevice, identity: IdentityKeyProvider, from: String, advertise: Bool = true,
+         loopbackOnly: Bool = false, timing: Link.Timing = Link.Timing()) throws {
+        self.device = device
+        self.identity = identity
+        self.from = from
+        self.timing = timing
+        let params = NWParameters.tcp
+        params.allowLocalEndpointReuse = true
+        if loopbackOnly {
+            params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+            listener = try NWListener(using: params)
+        } else {
+            listener = try NWListener(using: params, on: .any)
+        }
+        if advertise {
+            listener.service = NWListener.Service(name: AutoSync.instanceName(), type: Wire.serviceType, domain: nil,
+                                                  txtRecord: NWTXTRecord([AutoSync.txtKey: "1"]))
+        }
+    }
+
+    /// Starts listening; returns the port.
+    func start() async throws -> UInt16 {
+        let ready = OneShot<UInt16>()
+        listener.stateUpdateHandler = { [listener] state in
+            switch state {
+            case .ready: ready.resolve(listener.port?.rawValue ?? 0)
+            case .failed(let e): Log.net("auto: listener failed: \(e)"); ready.fail(e)
+            default: break
+            }
+        }
+        listener.newConnectionHandler = { [weak self] c in self?.handle(c) }
+        listener.start(queue: queue)
+        return try await withTimeout(10) { try await ready.wait() }
+    }
+
+    /// Lock: stop advertising; every device and member session gets `bye`.
+    /// (Links are the device's and close with it.)
+    func stop() {
+        listener.cancel()
+        let all: [KeptSession] = lock.withLock {
+            stopped = true
+            defer { sessions = [:] }
+            return Array(sessions.values)
+        }
+        all.forEach { $0.close() }
+    }
+
+    private var isStopped: Bool { lock.withLock { stopped } }
+
+    /// The pinned peers: the vault's other two devices and every phone member.
+    private func allowedPeers() -> [Data] {
+        let stored = device.session.stored
+        let members = ShareOps.state(device.state.contents).members
+            .filter { $0.kind == "phone" && !$0.identity.isEmpty }.map(\.identity)
+        return stored.peers(except: stored.deviceId) + members
+    }
+
+    private func handle(_ nw: NWConnection) {
+        let conn = FramedConnection(nw)
+        Task.detached { [weak self] in
+            do {
+                try await conn.start()
+                guard let self, !self.isStopped, !self.paused, !self.device.isLocked else { conn.close(); return }
+                // 1. A new initiator for every connection; the host speaks first.
+                let initiator = try SessionInitiator(purpose: .sync, identity: self.identity)
+                let qr = initiator.qr()
+                let sid = Wire.hex(try readOffer(qr: qr).sessionId)
+                try conn.send(["t": "offer", "qr": qr])
+                let hello = try await withTimeout(15) { try await conn.receive() }
+                guard hello.t == "hello", (try hello.string("sid")).lowercased() == sid else {
+                    conn.sendAndClose(["t": "error", "reason": "unknown session"])
+                    return
+                }
+                let done: InitiatorResult
+                do {
+                    done = try initiator.finish(response: try hello.bytes("response"), allowedPeers: self.allowedPeers())
+                } catch {
+                    // A failed handshake: closed, nothing shown.
+                    conn.sendAndClose(["t": "error", "reason": "handshake failed"])
+                    return
+                }
+                let ch = SecureChannel(conn: conn, session: done.session, peerName: "auto")
+                try conn.send(["t": "finish", "finish": Wire.b64(done.finishMessage)])
+                await self.serve(ch)
+            } catch {
+                Log.net("auto: connection dropped: \(error)")
+                conn.close()
+            }
+        }
+    }
+
+    private func serve(_ ch: SecureChannel) async {
+        do {
+            let hello = try await withTimeout(15) { try await ch.next("sync_hello") }
+            let stored = device.session.stored
+            // 4. Another vault (or this one is the decoy): nothing more.
+            guard hello["mark"] as? String == ShareOps.mark(try stored.vault.toBytes()) else {
+                try? ch.send(["t": "sync_none"])
+                ch.closeSoon()
+                return
+            }
+            let peer = ch.session.peerIdentity()
+            if let id = stored.roster.first(where: { $0.value == peer })?.key, id != stored.deviceId {
+                guard (try? hello.int("device")) == Int(id) else { ch.close(); return }
+                if hello["unlocked"] as? Bool == true {
+                    // Already linked (an unlock, or the other side connected first).
+                    guard !device.isLinked(to: id) else { ch.closeSoon(); return }
+                    device.attachLink(channel: ch, peerId: id, peerName: device.name(of: id), timing: timing)
+                } else {
+                    try await serveDevice(ch, id)
+                }
+            } else if ShareOps.state(device.state.contents).members.contains(where: { $0.kind == "phone" && $0.identity == peer }) {
+                try await serveMember(ch, peer)
+            } else {
+                ch.close()
+            }
+        } catch {
+            Log.net("auto: \(error)")
+            ch.close()
+        }
+    }
+
+    private func keep(_ s: KeptSession) -> UUID? {
+        let id = UUID()
+        let ok: Bool = lock.withLock {
+            if stopped { return false }
+            sessions[id] = s
+            return true
+        }
+        return ok ? id : nil
+    }
+
+    private func drop(_ id: UUID) { _ = lock.withLock { sessions.removeValue(forKey: id) } }
+
+    private func nextSeq(after held: UInt64) -> UInt64 {
+        lock.withLock {
+            let s = max(VaultOps.now(), lastSeq + 1, held + 1)
+            lastSeq = s
+            return s
+        }
+    }
+
+    // MARK: a locked device of the vault
+
+    private func serveDevice(_ ch: SecureChannel, _ id: UInt8) async throws {
+        let dh = try await withTimeout(15) { try await ch.next("device_hello") }
+        let key = try dh.bytes("key")
+        guard ShareOps.isDeviceKey(key) else { throw ProtocolError.malformed("bad key in device_hello") }
+        let held = min((dh["seq"] as? NSNumber)?.uint64Value ?? 0, VaultOps.now() + 3600)
+        // 2. Its locked saves join the log, as at an unlock.
+        let items = ((dh["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves)
+            .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
+        try await device.takeInInbox(items)
+        let session = KeptSession(channel: ch, timing: timing)
+        guard let token = keep(session) else { ch.close(); return }
+        let device = self.device
+        let sent = Box<[Entry]?>()
+        /// 3. A package, or `device_same` when it would hold what the
+        /// device has.
+        let push: @Sendable (_ first: Bool) -> Void = { [weak self] first in
+            guard let self, session.isOpen else { return }
+            let entries = device.state.contents.entries
+            if !first, sent.value == entries { return }
+            let last = self.lock.withLock { self.lastSent[id] }
+            if first, let last, last.seq == held, last.entries == entries {
+                sent.value = entries
+                session.send(["t": "device_same"])
+                return
+            }
+            do {
+                let seq = self.nextSeq(after: max(held, last?.seq ?? 0))
+                let sealed = try sealDevicePackage(deviceKey: key, package: DevicePackage(
+                    mark: ShareOps.mark(try device.session.stored.vault.toBytes()), seq: seq, entries: entries))
+                sent.value = entries
+                self.lock.withLock { self.lastSent[id] = (seq, entries) }
+                session.send(["t": "device_package", "package": Wire.b64(sealed)])
+            } catch {
+                Log.net("auto: device package: \(error)")
+                session.close()
+            }
+        }
+        let coalesce = Coalescer { push(false) }
+        let watch = device.watch { _ in coalesce.trigger() }
+        session.start(handle: { [weak self] m in
+            if m.t == "device_done" {
+                // 5. Settings shows it as the device's last sync.
+                device.noteSynced(device: id, name: device.name(of: id), at: Date())
+                self?.lock.withLock { self?.served += 1 }
+            }
+            return true
+        }, end: { [weak self] in
+            device.unwatch(watch)
+            self?.drop(token)
+        })
+        push(true)
+    }
+
+    // MARK: a phone member
+
+    private func serveMember(_ ch: SecureChannel, _ peer: Data) async throws {
+        let sh = try await withTimeout(15) { try await ch.next("share_hello") }
+        let memberId = sh["member"] as? String ?? ""
+        let key = (try? sh.bytes("key")) ?? Data()
+        let state = ShareOps.state(device.state.contents)
+        // No question here: anything but a current member gets share_removed.
+        guard !memberId.isEmpty, let member = state.members.first(where: { $0.id == memberId }),
+              member.identity == peer, member.key == key else {
+            try? ch.send(["t": "share_removed"])
+            ch.closeSoon()
+            return
+        }
+        let saves = ((sh["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves)
+            .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
+        try await device.takeIn(saves)
+        let held = min((sh["seq"] as? NSNumber)?.uint64Value ?? 0, VaultOps.now() + 3600)
+        let session = KeptSession(channel: ch, timing: timing)
+        guard let token = keep(session) else { ch.close(); return }
+        let device = self.device, from = self.from
+        /// Digests of the packages sent and not yet answered, oldest first.
+        let waiting = Box<[String]>()
+        waiting.value = []
+        let lastDigest = Box<String>()
+        let push: @Sendable () async -> Void = {
+            guard session.isOpen else { return }
+            let contents = device.state.contents
+            guard let m = ShareOps.state(contents).members.first(where: { $0.id == memberId }),
+                  m.identity == peer, m.key == key else {
+                // Removed while connected.
+                session.send(["t": "share_removed"])
+                session.close()
+                return
+            }
+            let digest = ShareOps.digest(contents)
+            if lastDigest.value == digest { return }
+            do {
+                let sealed = try await device.session.sealShare(for: m, from: from, after: held)
+                lastDigest.value = sealed.digest
+                waiting.value = (waiting.value ?? []) + [sealed.digest]
+                session.send(["t": "share_package", "package": Wire.b64(sealed.bytes)])
+            } catch {
+                Log.net("auto: share package: \(error)")
+                session.close()
+            }
+        }
+        let coalesce = Coalescer(push)
+        let watch = device.watch { _ in coalesce.trigger() }
+        session.start(handle: { [weak self] m in
+            guard m.t == "share_done" else { return true }
+            var w = waiting.value ?? []
+            guard !w.isEmpty else { return true }
+            let digest = w.removeFirst()
+            waiting.value = w
+            let now = VaultOps.now()
+            do { try await device.trackMember(memberId) { $0.lastSeen = now; $0.synced = digest } } catch {
+                Log.net("auto: track: \(error)")
+            }
+            self?.lock.withLock { self?.served += 1 }
+            return true
+        }, end: { [weak self] in
+            device.unwatch(watch)
+            self?.drop(token)
+        })
+        coalesce.trigger()
+    }
+
+    var servedCount: Int { lock.withLock { served } }
+}
+
+/// A value shared between closures.
+final class Box<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _value: T?
+    var value: T? {
+        get { lock.withLock { _value } }
+        set { lock.withLock { _value = newValue } }
+    }
+}
+
+// MARK: - guest
+
+/// Everything a guest needs, read when it connects.
+struct AutoSyncContext: @unchecked Sendable {
+    let identity: IdentityKeyProvider
+    /// This device's name, for `share_hello`.
+    let name: String
+    let main: SharedContainer
+    /// The quick device key, public half.
+    let ownKey: Data
+    /// The main vault is unlocked here (not the decoy): its device, to link.
+    let unlocked: UnlockedDevice?
+}
+
+/// The guest side: connects to automatic-sync hosts and keeps the sessions
+/// that stay open, until `closeAll`.
+final class AutoSyncGuest: @unchecked Sendable {
+    enum Event: Sendable, Equatable {
+        /// An owner device took a device package (or there was nothing new,
+        /// or the host is another vault: the same on screen).
+        case synced
+        /// A member's shared logins were brought up to date (the same
+        /// whether or not anything changed).
+        case updated
+        /// The owner no longer shares with this device: it left.
+        case removed
+        /// Linked with an unlocked device of the vault.
+        case linked
+    }
+
+    let timing: Link.Timing
+    private let context: @Sendable () -> AutoSyncContext?
+    private let events: @Sendable (Event) -> Void
+    private let lock = NSLock()
+    private var sessions: [UUID: KeptSession] = [:]
+    private var closed = false
+
+    init(timing: Link.Timing = Link.Timing(), context: @escaping @Sendable () -> AutoSyncContext?,
+         events: @escaping @Sendable (Event) -> Void) {
+        self.timing = timing
+        self.context = context
+        self.events = events
+    }
+
+    /// Ends every session (`bye`): the app went to the background, or the
+    /// device locked or unlocked (it connects again in its new role).
+    func closeAll() {
+        let all: [KeptSession] = lock.withLock { defer { sessions = [:] }; return Array(sessions.values) }
+        all.forEach { $0.close() }
+    }
+
+    var openSessions: Int { lock.withLock { sessions.count } }
+
+    /// One host seen: connect, open the session, and keep it if it stays
+    /// open. Nothing is shown for a failure. Returns true when it should be
+    /// tried again shortly: this device shows a QR, or the host closed before
+    /// its offer (it is busy with a QR session of its own).
+    @discardableResult
+    func connect(_ endpoint: NWEndpoint) async -> Bool {
+        guard let ctx = context() else { return true }
+        let conn = FramedConnection(endpoint: endpoint)
+        do {
+            try await conn.start()
+            let offer: JSON
+            do {
+                offer = try await withTimeout(10) { try await conn.receive() }
+            } catch {
+                conn.close()
+                return true
+            }
+            guard offer.t == "offer", let qr = offer["qr"] as? String,
+                  let info = try? readOffer(qr: qr), info.purpose == .sync else {
+                Log.net("auto: not an automatic-sync offer")
+                conn.close()
+                return false
+            }
+            let me = try ctx.identity.publicKey()
+            let own = ctx.main.mainRoster()
+            let membership = ctx.main.member.membership()
+            let ownPeers = own.map { $0.roster.sorted { $0.key < $1.key }.map(\.value).filter { $0 != me } } ?? []
+            let memberPeers = membership.map { $0.roster.sorted { $0.key < $1.key }.map(\.value) } ?? []
+            // Always pinned: the main vault's other devices, the owner's devices.
+            let pinned = ownPeers + memberPeers.filter { !ownPeers.contains($0) }
+            guard !pinned.isEmpty, pinned.contains(info.identity) else {
+                Log.net("auto: not one of this device's hosts")
+                conn.close()
+                return false
+            }
+            let responder = try SessionResponder(qr: qr, identity: ctx.identity, allowedPeers: pinned)
+            try conn.send(["t": "hello", "sid": Wire.hex(info.sessionId), "response": Wire.b64(responder.response())])
+            let reply = try await withTimeout(15) { try await conn.receive() }
+            guard reply.t == "finish" else {
+                Log.net("auto: host refused: \(reply["reason"] as? String ?? reply.t)")
+                conn.close()
+                return false
+            }
+            let ch = SecureChannel(conn: conn, session: try responder.complete(finishMessage: try reply.bytes("finish")),
+                                   peerName: "auto")
+            let host = ch.session.peerIdentity()
+            if let own, ownPeers.contains(host), let hostId = own.roster.first(where: { $0.value == host })?.key {
+                try await asOwner(ch, ctx, device: own.device, host: hostId)
+            } else if let membership, memberPeers.contains(host) {
+                try await asMember(ch, ctx, membership)
+            } else {
+                ch.close()
+            }
+        } catch {
+            Log.net("auto: \(error)")
+            conn.close()
+        }
+        return false
+    }
+
+    private func keep(_ s: KeptSession) -> UUID {
+        let id = UUID()
+        lock.withLock { sessions[id] = s }
+        return id
+    }
+
+    private func drop(_ id: UUID) { _ = lock.withLock { sessions.removeValue(forKey: id) } }
+
+    private func asOwner(_ ch: SecureChannel, _ ctx: AutoSyncContext, device me: UInt8, host: UInt8) async throws {
+        guard let mark = ctx.main.mainMark else { ch.close(); return }
+        if let unlocked = ctx.unlocked {
+            // Two unlocked devices: only the lower id connects.
+            guard me < host, !unlocked.isLinked(to: host) else { ch.close(); return }
+            try ch.send(["t": "sync_hello", "mark": mark, "device": Int(me), "unlocked": true, "member": ""])
+            let first = try await withTimeout(15) { try await ch.next { _ in true } }
+            if first.t == "sync_none" { ch.closeSoon(); events(.synced); return }
+            ch.mailbox.putBack(first)
+            unlocked.attachLink(channel: ch, peerId: host, peerName: unlocked.name(of: host), timing: timing)
+            events(.linked)
+            return
+        }
+        let main = ctx.main
+        let items = main.inboxItems()
+        try ch.send(["t": "sync_hello", "mark": mark, "device": Int(me), "unlocked": false, "member": ""])
+        try ch.send(["t": "device_hello", "key": Wire.b64(ctx.ownKey), "seq": main.usedDeviceSeq,
+                     "saves": items.map { Wire.b64($0.item) }])
+        let session = KeptSession(channel: ch, timing: timing)
+        let token = keep(session)
+        let delivered = Box<Bool>()
+        let events = self.events
+        session.start(handle: { m in
+            switch m.t {
+            case "sync_none":
+                events(.synced)
+                return false
+            case "device_package", "device_same":
+                // H took the saves before it answered.
+                if delivered.value != true {
+                    delivered.value = true
+                    main.removeItems(items.map(\.url))
+                }
+                if m.t == "device_package" {
+                    guard let sealed = try? m.bytes("package"),
+                          (try? main.storeDevicePackage(sealed)) != nil else { return false }
+                }
+                session.send(["t": "device_done"])
+                events(.synced)
+                return true
+            default:
+                return true
+            }
+        }, end: { [weak self] in self?.drop(token) })
+    }
+
+    private func asMember(_ ch: SecureChannel, _ ctx: AutoSyncContext, _ m: Membership) async throws {
+        let member = ctx.main.member
+        let queued = member.queuedSaves()
+        try ch.send(["t": "sync_hello", "mark": m.mark, "device": 0, "unlocked": false, "member": m.member])
+        try ch.send(["t": "share_hello", "name": ctx.name, "key": Wire.b64(m.key), "member": m.member, "mark": m.mark,
+                     "seq": m.seq, "saves": queued.map { Wire.b64($0.save) }])
+        let session = KeptSession(channel: ch, timing: timing)
+        let token = keep(session)
+        let delivered = Box<Bool>()
+        let events = self.events
+        session.start(handle: { msg in
+            switch msg.t {
+            case "sync_none":
+                member.noteUpdated()
+                events(.updated)
+                return false
+            case "share_package":
+                if delivered.value != true {
+                    delivered.value = true
+                    member.removeItems(queued.map(\.url))
+                }
+                // Stored, not opened: the next Get opens it.
+                guard let sealed = try? msg.bytes("package"),
+                      (try? sealed.write(to: member.pendingURL, options: [.atomic, .completeFileProtectionUnlessOpen])) != nil
+                else { return false }
+                session.send(["t": "share_done"])
+                member.noteUpdated()
+                events(.updated)
+                return true
+            case "share_removed":
+                member.leave()
+                events(.removed)
+                return false
+            case "share_denied":
+                return false
+            default:
+                return true
+            }
+        }, end: { [weak self] in self?.drop(token) })
+    }
+}
+
+/// Browses for automatic-sync hosts (`_vulti._tcp` with `auto=1`) and hands
+/// each one to the guest once per appearance.
+final class AutoSyncBrowser: @unchecked Sendable {
+    private let browser = NWBrowser(for: .bonjourWithTXTRecord(type: Wire.serviceType, domain: nil), using: .tcp)
+    private let lock = NSLock()
+    private var seen: Set<String> = []
+    private let found: @Sendable (NWEndpoint) -> Void
+
+    init(found: @escaping @Sendable (NWEndpoint) -> Void) { self.found = found }
+
+    func start() {
+        browser.browseResultsChangedHandler = { [weak self] results, _ in
+            guard let self else { return }
+            var now: [String: NWEndpoint] = [:]
+            for r in results {
+                guard case .bonjour(let txt) = r.metadata, txt[AutoSync.txtKey] == "1" else { continue }
+                now["\(r.endpoint)"] = r.endpoint
+            }
+            let new: [NWEndpoint] = self.lock.withLock {
+                // Gone from the list: the next appearance connects again.
+                self.seen = self.seen.intersection(now.keys)
+                let fresh = now.filter { !self.seen.contains($0.key) }
+                self.seen.formUnion(fresh.keys)
+                return Array(fresh.values)
+            }
+            new.forEach(self.found)
+        }
+        browser.stateUpdateHandler = { s in Log.net("auto browser \(s)") }
+        browser.start(queue: DispatchQueue(label: "vulti.autobrowse"))
+    }
+
+    func stop() { browser.cancel() }
+
+    /// Whether [endpoint] is still in the current results (a retry stops once it is gone).
+    func isVisible(_ endpoint: NWEndpoint) -> Bool { lock.withLock { seen.contains("\(endpoint)") } }
+}

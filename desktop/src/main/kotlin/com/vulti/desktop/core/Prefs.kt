@@ -1,5 +1,7 @@
 // Small settings that are not about any vault: the auto-lock time, which
-// help sheets have opened by themselves, the Get rate limit's counts. Never
+// help sheets have opened by themselves, the Get rate limit's counts, the
+// daily reminder's switch ("Remind me about unsynced passwords", on by
+// default) and when it last fired, when a member's logins last came. Never
 // a vault's name, tag or anything that says which vault was opened.
 package com.vulti.desktop.core
 
@@ -19,6 +21,7 @@ class Prefs(private val file: Path) {
 
     @Synchronized fun string(key: String): String? = values[key] as? String
     @Synchronized fun int(key: String, default: Int): Int = (values[key] as? Number)?.toInt() ?: default
+    @Synchronized fun long(key: String, default: Long): Long = (values[key] as? Number)?.toLong() ?: default
     @Synchronized fun bool(key: String): Boolean = values[key] == true
     @Synchronized fun bool(key: String, default: Boolean): Boolean = values[key] as? Boolean ?: default
 

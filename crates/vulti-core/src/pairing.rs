@@ -96,6 +96,9 @@ pub enum Purpose {
     Reshare = 3,
     /// Hand shared logins to someone else's device, or refresh them.
     Share = 4,
+    /// Automatic sync on the local network: no QR, the offer is sent over
+    /// the connection, and both sides always pin.
+    Sync = 5,
 }
 
 impl Purpose {
@@ -105,6 +108,7 @@ impl Purpose {
             2 => Ok(Self::Unlock),
             3 => Ok(Self::Reshare),
             4 => Ok(Self::Share),
+            5 => Ok(Self::Sync),
             _ => Err(Error::Malformed),
         }
     }

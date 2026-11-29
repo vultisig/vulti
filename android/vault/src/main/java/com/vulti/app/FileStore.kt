@@ -9,6 +9,9 @@
 //   member.json   a member's membership (APP-PROTOCOL.md "Sharing"; absent: not a member)
 //   member/       what was shared with it: the owner's vault, its quick store,
 //                 the last package (sealed to this device); beside any vault of its own
+//   main.roster   the main vault's roster (public keys) and the last device package's seq (automatic sync)
+//   device.bin    a device package from automatic sync, sealed to this device, until the next Get
+//   member/waiting.bin  a member's share package from automatic sync, sealed, until the next Get
 //   blobs/<id>    encrypted files of every vault, by blob id (APP-PROTOCOL.md "Files")
 //
 // No file lists the vaults and no name or tag is written anywhere else. What
@@ -45,6 +48,9 @@ class FileStore(context: Context) : DeviceStore {
     private val packageFile = File(memberDir, "package.bin")
     private val activityFile = File(dir, "activity.bin")
     private val blobsDir = File(dir, "blobs")
+    private val mainRosterFile = File(dir, "main.roster")
+    private val devicePackageFile = File(dir, "device.bin")
+    private val waitingShareFile = File(memberDir, "waiting.bin")
 
     // The single vault of earlier versions; state.json was its commit marker.
     private val oldState = File(dir, "state.json")
@@ -188,6 +194,24 @@ class FileStore(context: Context) : DeviceStore {
     override fun savePackage(bytes: ByteArray?) = putShared(packageFile, bytes)
 
     @Synchronized
+    override fun loadMainRoster(): ByteArray? = mainRosterFile.takeIf { it.isFile }?.readBytes()
+
+    @Synchronized
+    override fun saveMainRoster(bytes: ByteArray?) = put(mainRosterFile, bytes)
+
+    @Synchronized
+    override fun loadDevicePackage(): ByteArray? = devicePackageFile.takeIf { it.isFile }?.readBytes()
+
+    @Synchronized
+    override fun saveDevicePackage(bytes: ByteArray?) = put(devicePackageFile, bytes)
+
+    @Synchronized
+    override fun loadWaitingShare(): ByteArray? = waitingShareFile.takeIf { it.isFile }?.readBytes()
+
+    @Synchronized
+    override fun saveWaitingShare(bytes: ByteArray?) = putShared(waitingShareFile, bytes)
+
+    @Synchronized
     override fun inbox(): Map<String, ByteArray> =
         inboxDir.listFiles().orEmpty().filter { it.isFile }.associate { it.name to it.readBytes() }
 
@@ -221,6 +245,26 @@ class FileStore(context: Context) : DeviceStore {
     override fun deleteBlob(id: String) { blobFile(id).delete() }
 
     override fun deleteAllBlobs() { blobsDir.listFiles().orEmpty().forEach { it.delete() } }
+
+    companion object {
+        /**
+         * The daily reminder (APP-PROTOCOL.md "Daily reminder"): when each save
+         * waiting for the main vault was queued (ms), or empty on a device with
+         * no main vault or with a membership. Reads only main.vault, member.json
+         * and the inbox, outside the slots; opens nothing, so it needs no
+         * approval and no key, and makes no FileStore (whose start tidies files).
+         */
+        fun unsyncedSaves(context: Context): List<Long> {
+            val dir = File(context.noBackupFilesDir, "vulti")
+            if (File(dir, "member.json").isFile) return emptyList()
+            val main = File(dir, "main.vault").takeIf { it.isFile }?.readBytes() ?: return emptyList()
+            val mark = com.vulti.engine.Vaults.inboxMark(main)
+            return File(dir, "inbox").listFiles().orEmpty().filter { it.isFile }.mapNotNull { f ->
+                val head = try { f.inputStream().use { it.readNBytes(mark.size) } } catch (e: IOException) { null }
+                if (head != null && head.contentEquals(mark)) f.lastModified() else null
+            }
+        }
+    }
 
     @Synchronized
     override fun legacyVault(): ByteArray? = if (oldState.exists()) oldVault.readBytes() else null

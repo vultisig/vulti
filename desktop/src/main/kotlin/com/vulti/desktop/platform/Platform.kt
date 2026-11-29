@@ -204,6 +204,23 @@ interface Platform {
      */
     fun openCamera(): Camera? = null
 
+    /**
+     * The daily reminder (docs/APP-PROTOCOL.md "Daily reminder: saves not
+     * synced yet"), the only notification Vulti sends: one system
+     * notification with [text] (it names no vault, site or login), replacing
+     * any shown before. [onOpen]: the person clicked it. [onClosed]: it went
+     * away (dismissed or expired), where the system says so. Never blocks for
+     * long. Default: an AWT tray icon's message (TrayReminder).
+     */
+    fun showReminder(text: String, onOpen: () -> Unit = {}, onClosed: () -> Unit = {}) {
+        com.vulti.desktop.platform.common.TrayReminder.show("Vulti", text, onOpen)
+    }
+
+    /** Removes the reminder if it is shown (the inbox is empty, or the setting is off). Default: the tray icon goes. */
+    fun clearReminder() {
+        com.vulti.desktop.platform.common.TrayReminder.clear()
+    }
+
     companion object {
         /** Set by tests and the dev launcher; otherwise chosen from os.name. */
         @Volatile var override: Platform? = null

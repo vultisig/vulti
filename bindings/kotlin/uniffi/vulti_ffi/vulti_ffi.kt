@@ -849,6 +849,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_normalize_vault_name(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_open_device_package(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_open_file(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_open_share_package(
@@ -880,6 +882,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_func_reshare_finalize(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_roster_fingerprint(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_seal_device_package(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_seal_emergency_key(
     ): Int
@@ -1408,6 +1412,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_normalize_vault_name(`name`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_open_device_package(`key`: Long,`ownKey`: RustBuffer.ByValue,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_open_file(`file`: RustBuffer.ByValue,`blob`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_open_share_package(`key`: Long,`ownKey`: RustBuffer.ByValue,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1439,6 +1445,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_func_reshare_finalize(`deviceId`: Byte,`oldPublicShares`: RustBuffer.ByValue,`participants`: RustBuffer.ByValue,`dealings`: RustBuffer.ByValue,`sharesForMe`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_func_roster_fingerprint(`devices`: RustBuffer.ByValue,`vaultPublicKey`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_seal_device_package(`deviceKey`: RustBuffer.ByValue,`package`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_seal_emergency_key(`share`: Long,`passphrase`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1688,6 +1696,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_normalize_vault_name() and 0xFFFF) != 38359) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_open_device_package() and 0xFFFF) != 41477) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_open_file() and 0xFFFF) != 21268) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1734,6 +1745,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_roster_fingerprint() and 0xFFFF) != 13249) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_seal_device_package() and 0xFFFF) != 49486) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_seal_emergency_key() and 0xFFFF) != 58775) {
@@ -8801,6 +8815,72 @@ public object FfiConverterTypeDecoyState: FfiConverterRustBuffer<DecoyState> {
 
 
 /**
+ * What an unlocked device of a vault sends a locked device of the same
+ * vault (automatic sync), so the locked device can rebuild its quick store
+ * with `QuickStore.rebuild` at its next Get.
+ */
+data class DevicePackage (
+    /**
+     * The vault mark of the vault the entries come from (16 lowercase hex
+     * characters). A device drops a package whose mark is not its main
+     * vault's.
+     */
+    var `mark`: kotlin.String
+    , 
+    /**
+     * Unix seconds when the package was made, above the `seq` the guest
+     * said it holds. A device drops a package that is not newer than the
+     * last one it used.
+     */
+    var `seq`: kotlin.ULong
+    , 
+    /**
+     * What the sender's own quick store is rebuilt from (the reconciled
+     * entries). Sealing keeps only what `QuickStore.rebuild` reads: for a
+     * live quick login `host`, `username`, `password`, `notes`, `totp` and
+     * `passkey`; for a live file its `label` and `name`. Opened entries have
+     * an empty `id`, zero dates, and a `file` with only `label` and `name`.
+     * Pass them straight to `QuickStore.rebuild`, never to a vault log.
+     */
+    var `entries`: List<Entry>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDevicePackage: FfiConverterRustBuffer<DevicePackage> {
+    override fun read(buf: ByteBuffer): DevicePackage {
+        return DevicePackage(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterSequenceTypeEntry.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DevicePackage) = (
+            FfiConverterString.allocationSize(value.`mark`) +
+            FfiConverterULong.allocationSize(value.`seq`) +
+            FfiConverterSequenceTypeEntry.allocationSize(value.`entries`)
+    )
+
+    override fun write(value: DevicePackage, buf: ByteBuffer) {
+            FfiConverterString.write(value.`mark`, buf)
+            FfiConverterULong.write(value.`seq`, buf)
+            FfiConverterSequenceTypeEntry.write(value.`entries`, buf)
+    }
+}
+
+
+
+/**
  * When a device of the vault last synced, as it recorded itself. Kept in
  * the vault (as a record the apps never see as an entry), so every device
  * sees every device's, the newest one winning.
@@ -10967,7 +11047,12 @@ enum class SessionPurpose {
     /**
      * Hand shared logins to someone else's device, or refresh them.
      */
-    SHARE;
+    SHARE,
+    /**
+     * Automatic sync on the local network (no QR). The host sends the QR
+     * text in a plain `offer` frame; both sides always pin.
+     */
+    SYNC;
 
     
 
@@ -12547,6 +12632,25 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * Open a device package sealed to this device's key. One device-key
+         * operation, so call it under a user check (the Get it is opened for).
+         * `own_key` is that key's public half. A share package does not open here.
+         */
+    @Throws(VultiException::class) fun `openDevicePackage`(`key`: DeviceKeyProvider, `ownKey`: kotlin.ByteArray, `sealed`: kotlin.ByteArray): DevicePackage {
+            return FfiConverterTypeDevicePackage.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_open_device_package(
+    
+        
+        FfiConverterTypeDeviceKeyProvider.lower(`key`),
+        FfiConverterByteArray.lower(`ownKey`),
+        FfiConverterByteArray.lower(`sealed`),_status)
+}
+    )
+    }
+    
+
+        /**
          * Decrypt the blob a file entry points at. Fails if it is not that blob.
          */
     @Throws(VultiException::class) fun `openFile`(`file`: FileRef, `blob`: kotlin.ByteArray): kotlin.ByteArray {
@@ -12809,6 +12913,24 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterMapUByteByteArray.lower(`devices`),
         FfiConverterByteArray.lower(`vaultPublicKey`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Seal a device package to another device of the same vault: its quick
+         * device key (X9.63), as it gave it in `device_hello`. Fails if the
+         * package is too large to send in one frame.
+         */
+    @Throws(VultiException::class) fun `sealDevicePackage`(`deviceKey`: kotlin.ByteArray, `package`: DevicePackage): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_seal_device_package(
+    
+        
+        FfiConverterByteArray.lower(`deviceKey`),
+        FfiConverterTypeDevicePackage.lower(`package`),_status)
 }
     )
     }

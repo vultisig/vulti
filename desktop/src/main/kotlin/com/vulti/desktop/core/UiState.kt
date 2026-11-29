@@ -32,7 +32,8 @@ sealed class Screen {
      *
      * Sharing (docs/APP-UI.md "Sharing", "On the other person's device"):
      * while the state's `sharedBy` is set this computer is a member: one line
-     * under Get and Add, "Shared by <name>", and a small **Leave** (confirm
+     * under Get and Add, "Shared by <name>" (with " · Updated <time>" once
+     * `sharedUpdatedMs` is known), and a small **Leave** (confirm
      * "Remove the shared logins from this device?", then
      * [DesktopActions.leaveSharing]). While the state's `offers` is not empty
      * (no vault here, another account shared with this one), each shows
@@ -156,7 +157,9 @@ sealed class Screen {
     object Pending : Screen()
 
     /**
-     * Settings: Auto-lock 1 / 5 / 15 minutes; this vault's name, "Device N of
+     * Settings: Auto-lock 1 / 5 / 15 minutes; **Remind me about unsynced
+     * passwords** (`remindUnsynced`, [DesktopActions.setRemindUnsynced]), on
+     * this computer only; this vault's name, "Device N of
      * 3", key storage; the vault's devices (the state's `devices`, each with
      * "Synced <time>" or "Not synced yet"); Rename vault; Add device with
      * [ADD_DEVICE_LINE]; Browsers (AutoFill); Sharing; Delete vault (type
@@ -312,6 +315,14 @@ data class UiState(
     val accountLabel: String = "",
     /** Locked: this computer is a member; "Shared by <name>" and Leave on the home. Null: not a member. */
     val sharedBy: String? = null,
+    /**
+     * A member: when its owner's logins last came, by a scan or automatic
+     * sync (ms; 0 = not known): "Shared by <name> · Updated <time>", the same
+     * line whether or not anything changed.
+     */
+    val sharedUpdatedMs: Long = 0,
+    /** Settings, "Remind me about unsynced passwords" (this computer only, not in the vault). */
+    val remindUnsynced: Boolean = true,
     /** This computer has a vault of its own (beside any shared logins): with [sharedBy], Add offers "Save to". */
     val hasOwnVault: Boolean = false,
     /** Add's "Save to" last chosen: the shared logins rather than this computer's own vault. */
@@ -486,6 +497,8 @@ interface DesktopActions {
 
     /** 1, 5 or 15. */
     fun setAutoLock(minutes: Int)
+    /** Settings, "Remind me about unsynced passwords": the daily reminder on this computer. */
+    fun setRemindUnsynced(on: Boolean)
     /** Rename on [Screen.Rename]: both names typed. */
     fun renameVault(typed: String, again: String)
     /** Add device: replaces a lost device. */

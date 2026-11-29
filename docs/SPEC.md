@@ -553,10 +553,14 @@ the device's own quick store in the same step, under one approval, so Get
 finds it there at once. On the iPhone a save made in the AutoFill extension
 is queued in the shared container and added to the log by the app later.
 
-**When sync runs.** In the apps, only over the link that follows an unlock:
-once when the link opens, then after every change while it is open. Two
-locked devices do not sync with each other, and the third device catches up
-the next time it takes part in an unlock.
+**When sync runs.** In the apps, over the link that follows an unlock (once
+when the link opens, then after every change while it is open), and
+automatically whenever an unlocked device and another device of the vault
+have the app open on the same network (docs/APP-PROTOCOL.md "Automatic
+sync"): two unlocked devices link; a locked one gets a device package for
+its quick store (applied at its next Get) and hands over its inbox, and its
+log catches up at its next unlock. Two locked devices still do not sync
+with each other.
 
 **Sync.** Run in both directions over a session:
 
@@ -2118,8 +2122,9 @@ independently audited.
 
 - Any transport other than the local network: no relay server, no Bluetooth.
   Two devices that are not on the same Wi-Fi cannot unlock or sync.
-- Sync between locked devices. Records move only over the link that follows
-  an unlock (6.5).
+- Sync between two locked devices. A locked device gets what Get needs
+  from an unlocked one automatically, but its records only at its next
+  unlock (6.5).
 - A Safari web extension, on macOS or iOS (8.5).
 - Registration of the native-messaging host for browsers other than Chrome,
   Brave and Firefox on macOS, and Chrome, Edge, Brave, Chromium and Firefox
@@ -2134,8 +2139,7 @@ independently audited.
   edits and clears them when it deletes. CSV and credential-exchange import
   still skip cards and IDs.
 - Sharing: a device that is both an owner's device and a member of someone
-  else's vault; a member of two vaults; sharing files or notes; updates to
-  a phone member without scanning again; a member editing or deleting
+  else's vault; a member of two vaults; sharing files or notes; a member editing or deleting
   (6.11).
 - Files over 16 MiB, and replacing a stored file's contents (an edit
   changes the label and notes only).

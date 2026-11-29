@@ -118,6 +118,42 @@ class Membership(
     }
 }
 
+/**
+ * Automatic sync: the main vault's roster (public identity keys only), kept
+ * beside the main vault and written whenever the main vault is saved, so a
+ * locked device knows whom to pin; and the `seq` of the last device package
+ * a Get used. `{"v":1,"roster":{"1":"<b64>",...},"seq":<seq>}`.
+ */
+class MainRoster(val roster: Map<Int, ByteArray>, val seq: Long = 0) {
+    fun toBytes(): ByteArray = Json.write(mapOf(
+        "v" to 1,
+        "roster" to roster.toSortedMap().mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) },
+        "seq" to seq,
+    )).toByteArray(Charsets.UTF_8)
+
+    /** This device's id in the roster, or null. */
+    fun idOf(key: ByteArray): Int? = roster.entries.firstOrNull { it.value.contentEquals(key) }?.key
+
+    companion object {
+        fun fromBytes(bytes: ByteArray): MainRoster? = try {
+            val j = Json.parseObject(String(bytes, Charsets.UTF_8))
+            if ((j["v"] as? Number)?.toInt() != 1) null
+            else MainRoster(j.obj("roster").map { (k, v) -> k.toInt() to B64.decode(v as String) }.toMap(),
+                (j["seq"] as? Number)?.toLong() ?: 0L)
+        } catch (e: Exception) { null }
+
+        /** Write [roster] beside the main vault if [vault] is the main vault and it changed. */
+        internal fun keep(files: DeviceStore, vault: ByteArray, roster: Map<Int, ByteArray>) {
+            synchronized(files) {
+                if (files.loadMain()?.contentEquals(vault) != true) return
+                val old = files.loadMainRoster()?.let { fromBytes(it) }
+                if (old != null && old.roster.keys == roster.keys && old.roster.all { (k, v) -> roster[k]?.contentEquals(v) == true }) return
+                files.saveMainRoster(MainRoster(roster, old?.seq ?: 0).toBytes())
+            }
+        }
+    }
+}
+
 /** The vault mark: the first 8 bytes of SHA-256(`Vault.toBytes()`) as 16 lowercase hex characters. */
 fun vaultMark(vault: ByteArray): String = hex(Vaults.inboxMark(vault))
 
@@ -183,6 +219,19 @@ interface DeviceStore {
      */
     val keepsActivity: Boolean get() = false
 
+    // Automatic sync (APP-PROTOCOL.md "Automatic sync"). Defaults keep a store
+    // that does not hold them working: such a device takes no part as a
+    // locked device, and a member stores nothing waiting.
+    /** The main vault's roster as [MainRoster.toBytes], beside the main vault; null: none yet. */
+    fun loadMainRoster(): ByteArray? = null
+    fun saveMainRoster(bytes: ByteArray?) {}
+    /** A device package as it came (sealed to this device's key), beside the main vault, waiting for the next Get. */
+    fun loadDevicePackage(): ByteArray? = null
+    fun saveDevicePackage(bytes: ByteArray?) {}
+    /** A member's share package that came by automatic sync, still sealed, waiting for the next Get. */
+    fun loadWaitingShare(): ByteArray? = null
+    fun saveWaitingShare(bytes: ByteArray?) {}
+
     // Blobs (APP-PROTOCOL.md "Files"): one directory per device, outside the
     // slots, shared by every vault; a blob is named by its blob id. Callers go
     // through [BlobStore], which checks the id before it is used as a file name.
@@ -222,6 +271,8 @@ class Slot internal constructor(
         if (closed) throw LockedException()
         files.writeSlot(tag, handle.seal(s.toBlob()))
         state = s
+        // Automatic sync: a locked device pins its main vault's roster, kept beside it.
+        try { MainRoster.keep(files, s.vault, s.roster) } catch (e: Exception) {}
     }
 
     @Synchronized
@@ -392,6 +443,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             files.deleteAllSlots()
             files.saveMain(null)
             files.saveQuick(null)
+            files.saveMainRoster(null)
+            files.saveDevicePackage(null)
             files.savePasskeys(null)
             files.saveActivity(null)
             files.inbox().keys.forEach { files.removeInbox(it) }
@@ -447,6 +500,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             files.saveQuick(null)
             files.savePasskeys(null)
             files.saveMain(vault)
+            files.saveMainRoster(null)
+            files.saveDevicePackage(null)
             // There from the start, so its being there says nothing.
             if (files.keepsActivity && files.loadActivity() == null) files.saveActivity(ActivityBox().toBytes())
         }
@@ -456,12 +511,17 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     fun clearMain() = synchronized(files) {
         files.saveMain(null)
         files.saveQuick(null)
+        files.saveMainRoster(null)
+        files.saveDevicePackage(null)
         files.savePasskeys(null)
         files.saveActivity(null)
     }
 
-    /** The first vault set up on a device becomes its main vault. */
-    internal fun setMainIfNone(vault: ByteArray) = synchronized(files) { if (!hasMain()) setMain(vault) }
+    /** The first vault set up on a device becomes its main vault; [roster] is kept beside it for automatic sync. */
+    internal fun setMainIfNone(vault: ByteArray, roster: Map<Int, ByteArray>? = null) = synchronized(files) {
+        if (!hasMain()) setMain(vault)
+        if (roster != null) MainRoster.keep(files, vault, roster)
+    }
 
     fun loadQuick(): ByteArray? = files.loadQuick()
     fun saveQuick(bytes: ByteArray) = files.saveQuick(bytes)
@@ -621,6 +681,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.saveShared(null)
         files.saveSharedQuick(null)
         files.savePackage(null)
+        files.saveWaitingShare(null)
     }
 
     /**
@@ -648,6 +709,68 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
 
     /** Remove inbox items by id (the saves a member delivered). */
     fun removeInbox(ids: List<String>) = synchronized(files) { ids.forEach { files.removeInbox(it) } }
+
+    // ------------------------------------------------------- automatic sync
+
+    /** The main vault's roster as kept beside it, or null (no main vault, or not written yet). */
+    fun mainRoster(): MainRoster? = synchronized(files) {
+        if (files.loadMain() == null) null else files.loadMainRoster()?.let { MainRoster.fromBytes(it) }
+    }
+
+    /** The `seq` of the last device package a Get used (0: none). */
+    fun deviceSeq(): Long = mainRoster()?.seq ?: 0L
+
+    /** A device package that came for the main vault: replaces any waiting one. */
+    fun storeDevicePackage(sealed: ByteArray) = synchronized(files) { if (files.loadMain() != null) files.saveDevicePackage(sealed) }
+
+    /** The device package waiting for the next Get, or null. */
+    fun devicePackage(): ByteArray? = synchronized(files) { if (files.loadMain() == null) null else files.loadDevicePackage() }
+
+    /** Remove the waiting device package if it is still [sealed] (a newer one may have come meanwhile); [usedSeq] > 0: a Get used it. */
+    fun dropDevicePackage(sealed: ByteArray? = null, usedSeq: Long = 0) = synchronized(files) {
+        val held = files.loadDevicePackage()
+        if (held != null && (sealed == null || held.contentEquals(sealed))) files.saveDevicePackage(null)
+        if (usedSeq > 0) mainRoster()?.let { if (usedSeq > it.seq) files.saveMainRoster(MainRoster(it.roster, usedSeq).toBytes()) }
+    }
+
+    /** A member's share package from an automatic sync, kept sealed until the next Get. */
+    fun storeWaitingShare(sealed: ByteArray) = synchronized(files) { if (isMember()) files.saveWaitingShare(sealed) }
+
+    fun waitingShare(): ByteArray? = synchronized(files) { if (isMember()) files.loadWaitingShare() else null }
+
+    /** Remove the waiting share package if it is still [sealed]. */
+    fun dropWaitingShare(sealed: ByteArray? = null) = synchronized(files) {
+        val held = files.loadWaitingShare()
+        if (held != null && (sealed == null || held.contentEquals(sealed))) files.saveWaitingShare(null)
+    }
+
+    /**
+     * A locked device's inbox as it goes out in `device_hello`: (item id,
+     * whole inbox item, its vault mark included) for the main vault, at most
+     * [MAX_SHARE_SAVES], fitting one frame with room to spare.
+     */
+    fun mainSaves(maxEncoded: Int = MAX_FRAME / 2): List<Pair<String, ByteArray>> = synchronized(files) {
+        val main = files.loadMain() ?: return@synchronized emptyList()
+        val mark = inboxMark(main)
+        val out = ArrayList<Pair<String, ByteArray>>()
+        var size = 0
+        for ((id, item) in files.inbox()) {
+            if (!item.startsWith(mark) || item.size <= mark.size) continue
+            if (item.size > MAX_SHARE_SAVE + mark.size) continue
+            val encoded = (item.size + 2) / 3 * 4 + 3
+            if (out.size >= MAX_SHARE_SAVES || size + encoded > maxEncoded) continue
+            size += encoded
+            out += id to item
+        }
+        out
+    }
+
+    /** How many saves wait in the inbox for the main vault (the daily reminder); no key needed. */
+    fun mainInboxCount(): Int = synchronized(files) {
+        val main = files.loadMain() ?: return@synchronized 0
+        val mark = inboxMark(main)
+        files.inbox().values.count { it.startsWith(mark) }
+    }
 
     // ---------------------------------------------------------------- legacy
 

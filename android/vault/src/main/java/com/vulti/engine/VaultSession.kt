@@ -525,6 +525,22 @@ class VaultSession(
     }
 
     /**
+     * Automatic sync, a locked device's `device_hello` (APP-PROTOCOL.md "A
+     * locked device of the vault"): its inbox items join the log as at an
+     * unlock (`VaultLog.add`, then one reconcile). Only items marked with this
+     * vault count; an item the log refuses is dropped. Returns how many joined.
+     */
+    fun takeInInbox(items: List<ByteArray>): Int {
+        val mark = Vaults.inboxMark(vaultBytes)
+        val saves = items.take(MAX_SHARE_SAVES).filter { it.size > mark.size && mark.indices.all { i -> it[i] == mark[i] } }
+            .map { it.copyOfRange(mark.size, it.size) }.filter { it.size <= MAX_SHARE_SAVE }
+        if (saves.isEmpty()) return 0
+        var added = 0
+        mutate { saves.forEach { s -> try { log.add(s); added++ } catch (e: VultiException) {} } }
+        return added
+    }
+
+    /**
      * What [member] receives: this vault's public bytes, its roster, the
      * shared logins, and `seq` = now, sealed to the member's device key.
      * [after]: the `seq` the member says it holds; the package is newer
