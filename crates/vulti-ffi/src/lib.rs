@@ -27,6 +27,8 @@ pub use health::*;
 
 const THRESHOLD: u8 = 2;
 const MEMBERS: [u8; 3] = [1, 2, 3];
+/// A two-device vault's members: the two devices and the emergency key.
+const TWO_DEVICE_MEMBERS: [u8; 3] = [1, 2, 4];
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum VultiError {
@@ -854,6 +856,20 @@ impl KeyShare {
         self.0.public.epoch
     }
 
+    /// The ids that hold a share, devices and the emergency key alike:
+    /// [1, 2, 3], [1, 2, 3, 4] (three devices and a key) or [1, 2, 4] (two
+    /// devices and their key). An id may be in it with no device yet (after
+    /// a recovery, before the third device is added).
+    pub fn members(&self) -> Vec<u8> {
+        self.0.public.verification_shares.keys().copied().collect()
+    }
+
+    /// Whether the sharing has an emergency key (id 4). Says nothing about
+    /// whether the user still has it.
+    pub fn has_emergency_key(&self) -> bool {
+        self.0.public.verification_shares.contains_key(&vulti_core::emergency::EMERGENCY_ID)
+    }
+
     /// Public description of the sharing. Not secret; sync it freely.
     pub fn public_shares(&self) -> Result<Vec<u8>> {
         to_blob(&self.0.public)
@@ -877,31 +893,56 @@ impl KeyShare {
 
 // -------------------------------------------------------------- vault setup
 
-/// One device's side of the initial three-device vault setup.
+/// One member's side of the initial vault setup.
 ///
-/// 1. Every device creates a session with the same `context` (a random
+/// 1. Every member creates a session with the same `context` (a random
 ///    session id from the pairing QR) and broadcasts `dealing()`.
-/// 2. Every device sends `share_for(n)` privately to device `n`, over a
+/// 2. Every member sends `share_for(n)` privately to member `n`, over a
 ///    channel encrypted to that device's pairing key.
-/// 3. Every device calls `finalize` with all three dealings and the three
+/// 3. Every member calls `finalize` with all three dealings and the three
 ///    shares addressed to it (its own included).
+///
+/// Three devices: members 1, 2 and 3 (`new`). Two devices: members 1, 2
+/// and the emergency key 4 (`two_devices`); the host runs the key's
+/// session too, in memory, and shows its share as the emergency key
+/// (docs/SPEC.md 6.21).
 #[derive(uniffi::Object)]
 pub struct SetupSession {
     me: u8,
+    members: Vec<u8>,
     context: Vec<u8>,
     secret: DealerSecret,
     dealing: Dealing,
 }
 
-#[uniffi::export]
 impl SetupSession {
-    #[uniffi::constructor]
-    pub fn new(device_id: u8, context: Vec<u8>) -> Result<Arc<Self>> {
-        if !MEMBERS.contains(&device_id) {
+    fn make(device_id: u8, context: Vec<u8>, members: &[u8]) -> Result<Arc<Self>> {
+        if !members.contains(&device_id) {
             return Err(vulti_core::Error::BadDeviceId.into());
         }
         let (secret, dealing) = sharing::dkg_deal(device_id, THRESHOLD, &context, &mut OsRng)?;
-        Ok(Arc::new(Self { me: device_id, context, secret, dealing }))
+        Ok(Arc::new(Self { me: device_id, members: members.to_vec(), context, secret, dealing }))
+    }
+}
+
+#[uniffi::export]
+impl SetupSession {
+    /// Three-device setup: members 1, 2 and 3.
+    #[uniffi::constructor]
+    pub fn new(device_id: u8, context: Vec<u8>) -> Result<Arc<Self>> {
+        Self::make(device_id, context, &MEMBERS)
+    }
+
+    /// Two-device setup: members 1, 2 and the emergency key (4). The host
+    /// makes one for 1 and one for 4; the phone one for 2.
+    #[uniffi::constructor]
+    pub fn two_devices(device_id: u8, context: Vec<u8>) -> Result<Arc<Self>> {
+        Self::make(device_id, context, &TWO_DEVICE_MEMBERS)
+    }
+
+    /// The members of this setup, in order: [1, 2, 3] or [1, 2, 4].
+    pub fn members(&self) -> Vec<u8> {
+        self.members.clone()
     }
 
     pub fn dealing(&self) -> Result<Vec<u8>> {
@@ -917,7 +958,7 @@ impl SetupSession {
         let share = sharing::dkg_finalize(
             self.me,
             THRESHOLD,
-            &MEMBERS,
+            &self.members,
             &self.context,
             &parse_all::<Dealing>(&dealings)?,
             &parse_shares(shares_for_me)?,
@@ -994,10 +1035,18 @@ pub fn min_passphrase_length() -> u32 {
     vulti_core::emergency::MIN_PASSPHRASE as u32
 }
 
+/// The members an export deals to: every device taking part (all of the
+/// vault's devices) and the emergency key. Three devices: [1, 2, 3, 4];
+/// two devices: their ids and 4.
+#[uniffi::export]
+pub fn emergency_members(participants: Vec<u8>) -> Vec<u8> {
+    vulti_core::emergency::export_members(&participants)
+}
+
 /// Export emergency key: like `reshare_finalize`, but the new set is the
-/// three devices and the emergency key (ids 1, 2, 3 and 4). Every device of
-/// the export calls it for its own id; the host also calls it for id 4,
-/// whose share it then passes to `seal_emergency_key`.
+/// devices taking part and the emergency key (`emergency_members`). Every
+/// device of the export calls it for its own id; the host also calls it for
+/// id 4, whose share it then passes to `seal_emergency_key`.
 #[uniffi::export]
 pub fn emergency_finalize(
     device_id: u8,
@@ -1011,7 +1060,7 @@ pub fn emergency_finalize(
         &from_blob::<PublicShares>(&old_public_shares)?,
         &participants,
         THRESHOLD,
-        &vulti_core::emergency::EXPORT_MEMBERS,
+        &vulti_core::emergency::export_members(&participants),
         &parse_all::<Dealing>(&dealings)?,
         &parse_shares(shares_for_me)?,
     )?;
@@ -2099,6 +2148,38 @@ pub fn shared_digest(state: SharedState, entries: Vec<Entry>) -> String {
         parts.push(totp.unwrap_or_default());
     }
     vulti_core::share::digest(&parts)
+}
+
+/// What a locked device keeps beside a queued save to list its unsynced
+/// changes (docs/SPEC.md 6.7): never a password.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct UnsyncedNote {
+    pub site: String,
+    pub username: String,
+    /// "add", "edit" or "passkey".
+    pub kind: String,
+    /// Unix seconds when it was saved.
+    pub at: u64,
+}
+
+/// Seal a note to this device's own quick key (`device_key`: its public
+/// half, X9.63). Needs no user check.
+#[uniffi::export]
+pub fn seal_unsynced_note(device_key: Vec<u8>, note: UnsyncedNote) -> Result<Vec<u8>> {
+    let recipient = PublicKey::from_sec1_bytes(&device_key)
+        .map_err(|_| VultiError::Malformed { reason: "bad device key".into() })?;
+    let note = vulti_core::share::UnsyncedNote { site: note.site, username: note.username, kind: note.kind, at: note.at };
+    Ok(note.seal(&recipient, &mut OsRng)?)
+}
+
+/// Open a note sealed with `seal_unsynced_note`. One device-key operation,
+/// so call it under a user check. Fails for anything that is not a note.
+#[uniffi::export]
+pub fn open_unsynced_note(key: Arc<dyn DeviceKeyProvider>, own_key: Vec<u8>, sealed: Vec<u8>) -> Result<UnsyncedNote> {
+    let own = PublicKey::from_sec1_bytes(&own_key)
+        .map_err(|_| VultiError::Malformed { reason: "bad device key".into() })?;
+    let n = vulti_core::share::UnsyncedNote::open(&Adapter(key.as_ref()), &own, &sealed)?;
+    Ok(UnsyncedNote { site: n.site, username: n.username, kind: n.kind, at: n.at })
 }
 
 /// The id an entry will have if `sealed` (a login a member or a locked

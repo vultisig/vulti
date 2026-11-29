@@ -1,45 +1,63 @@
-// Setup (`pair` sessions) from docs/APP-PROTOCOL.md v3. The Mac always
-// hosts and is device 1; the phones become 2 and 3 in the order they scan.
-// There is nothing for the user to confirm. UI-free: the apps and the
-// loopback harness drive it through hooks.
+// Setup (`pair` sessions) from docs/APP-PROTOCOL.md v3. Any device can
+// host; the host is device 1 and the others become 2 and 3 in the order
+// they scan. With two devices (docs/APP-PROTOCOL.md "Setup with two
+// devices") there is one guest, id 2, and the host also runs the emergency
+// key's session (id 4) in memory. There is nothing for the user to confirm.
+// UI-free: the apps and the loopback harness drive it through hooks.
 import Foundation
 
 struct SetupHostHooks {
-    /// A QR to show for phone slot `slot` (2 or 3).
+    /// A QR to show for guest slot `slot` (2 or 3).
     var showQR: (_ slot: UInt8, _ qr: String) -> Void = { _, _ in }
-    /// The phone for `slot` is paired (after `assigned`).
+    /// The guest for `slot` is paired (after `assigned`).
     var paired: (_ slot: UInt8) -> Void = { _ in }
-    /// Who has joined so far (the Mac from the start).
+    /// Who has joined so far (the host from the start).
     var progress: (_ p: JoinProgress) -> Void = { _ in }
+}
+
+enum SetupError: Error, LocalizedError, Equatable {
+    /// Two-device setup with a phone that does not know `devices`.
+    case updateOther
+    var errorDescription: String? { "Update Vulti on the phone" }
 }
 
 enum SetupHost {
     struct Result: @unchecked Sendable {
         let stored: StoredVault
-        /// The Mac created the vault, so it opens it straight away.
+        /// The host created the vault, so it opens it straight away.
         let unlocked: UnlockedVault
+        /// Two devices: the emergency key's share (id 4), in memory only,
+        /// for the key screens. Never saved.
+        let emergency: KeyShare?
     }
 
-    /// Runs the whole three-device setup of the vault called `name`, whose
-    /// (empty) slot on this Mac is `slot`. On success the vault has been
-    /// saved to `store` and `done` sent to both phones.
+    /// Runs the whole setup of the vault called `name`, whose (empty) slot
+    /// on this device is `slot`, with `devices` devices (2 or 3). On success
+    /// the vault has been saved to `store` (with the "key not checked" flag
+    /// for two devices) and `done` sent to every guest.
     static func run(server: HostServer, identity: IdentityKeyProvider, store: VaultStore,
                     name: String, slot: VaultSlot, decoySlot: VaultSlot? = nil, deviceName: String? = nil,
-                    hooks: SetupHostHooks) async throws -> Result {
+                    devices: Int = 3, hooks: SetupHostHooks) async throws -> Result {
+        let two = devices == 2
         var channels: [UInt8: SecureChannel] = [:]
         var offer: HostServer.Offer?
         var relays: [Task<Void, Never>] = []
         let abort = Abort(server: server)
         do {
             let setupId = Wire.random(16)
-            let me = try SetupSession(deviceId: 1, context: setupId)
+            let me = try two ? SetupSession.twoDevices(deviceId: 1, context: setupId)
+                             : SetupSession(deviceId: 1, context: setupId)
+            // Two devices: the emergency key's session, run here.
+            let keySession = two ? try SetupSession.twoDevices(deviceId: emergencyDeviceId(), context: setupId) : nil
+            let k = emergencyDeviceId()
             let myIdentity = try identity.publicKey()
+            let guestIds: [UInt8] = two ? [2] : [2, 3]
 
-            // Steps 1-3: pair two phones in turn.
+            // Steps 1-3: pair the guests in turn.
             let name = try normalizeVaultName(name: name)
             var join = JoinProgress().with(1, deviceName)
             hooks.progress(join)
-            for slot: UInt8 in [2, 3] {
+            for slot in guestIds {
                 let o = try server.offer(.pair, identity: identity, allowedPeers: nil)
                 offer = o
                 abort.offer = o
@@ -48,7 +66,7 @@ enum SetupHost {
                 offer = nil
                 abort.offer = nil
                 channels[slot] = ch
-                // If any phone drops, abort everything rather than wait.
+                // If any guest drops, abort everything rather than wait.
                 abort.add(ch)
                 let confirmed = try await ch.next("confirmed")
                 let peer = ch.session.peerIdentity()
@@ -57,45 +75,78 @@ enum SetupHost {
                     throw ProtocolError.mismatch("device already paired")
                 }
                 join = join.with(slot, confirmed["name"] as? String)
-                try ch.send(["t": "assigned", "device_id": Int(slot), "setup_id": Wire.b64(setupId),
-                             "names": JoinProgress.wire(join.joined)])
+                var assigned: JSON = ["t": "assigned", "device_id": Int(slot), "setup_id": Wire.b64(setupId),
+                                      "names": JoinProgress.wire(join.joined)]
+                if two { assigned["devices"] = 2 }
+                try ch.send(assigned)
                 hooks.paired(slot)
                 hooks.progress(join)
             }
-            let c2 = channels[2]!, c3 = channels[3]!
+            let guests = guestIds.map { ($0, channels[$0]!) }
 
             // Step 4: roster.
-            let roster: [UInt8: Data] = [1: myIdentity, 2: c2.session.peerIdentity(), 3: c3.session.peerIdentity()]
-            let rosterMsg: JSON = ["t": "roster", "devices": Wire.idMap(roster), "names": JoinProgress.wire(join.joined)]
-            try c2.send(rosterMsg)
-            try c3.send(rosterMsg)
+            var roster: [UInt8: Data] = [1: myIdentity]
+            for (id, ch) in guests { roster[id] = ch.session.peerIdentity() }
+            var rosterMsg: JSON = ["t": "roster", "devices": Wire.idMap(roster), "names": JoinProgress.wire(join.joined)]
+            if two { rosterMsg["members"] = [1, 2, Int(k)] }
+            for (_, ch) in guests { try ch.send(rosterMsg) }
 
             // Peer link and peer shares: relay 2 <-> 3 without interpreting `m`.
-            relays = [relay(from: 2, c2, to: 3, c3), relay(from: 3, c3, to: 2, c2)]
+            if !two {
+                let c2 = channels[2]!, c3 = channels[3]!
+                relays = [relay(from: 2, c2, to: 3, c3), relay(from: 3, c3, to: 2, c2)]
+            }
 
             // Step 8: dealings.
-            let d2 = try await c2.next("dealing").bytes("dealing")
-            let d3 = try await c3.next("dealing").bytes("dealing")
-            let dealings: [UInt8: Data] = [1: try me.dealing(), 2: d2, 3: d3]
+            var dealings: [UInt8: Data] = [1: try me.dealing()]
+            if let keySession { dealings[k] = try keySession.dealing() }
+            for (id, ch) in guests {
+                do {
+                    dealings[id] = try await ch.next("dealing").bytes("dealing")
+                } catch ProtocolError.remote(let why) where two {
+                    // An older phone refuses a roster of two.
+                    _ = why
+                    throw SetupError.updateOther
+                }
+            }
             let dealingsMsg: JSON = ["t": "dealings", "dealings": Wire.idMap(dealings)]
-            try c2.send(dealingsMsg)
-            try c3.send(dealingsMsg)
+            for (_, ch) in guests { try ch.send(dealingsMsg) }
 
-            // Step 9: private shares Mac <-> phones.
-            for (id, ch) in [(UInt8(2), c2), (UInt8(3), c3)] {
+            // Step 9: private shares host <-> guests (and the key's, for 2).
+            for (id, ch) in guests {
                 try ch.send(["t": "share", "from": 1, "share": Wire.b64(try me.shareFor(recipient: id))])
+                if let keySession {
+                    try ch.send(["t": "share", "from": Int(k), "share": Wire.b64(try keySession.shareFor(recipient: id))])
+                }
             }
             var mine: [UInt8: Data] = [1: try me.shareFor(recipient: 1)]
-            for (id, ch) in [(UInt8(2), c2), (UInt8(3), c3)] {
-                let m = try await ch.next("share")
-                guard try m.deviceId("from") == id else { throw ProtocolError.mismatch("share sender") }
-                mine[id] = try m.bytes("share")
+            var forKey: [UInt8: Data] = [:]
+            if let keySession {
+                mine[k] = try keySession.shareFor(recipient: 1)
+                forKey[1] = try me.shareFor(recipient: k)
+                forKey[k] = try keySession.shareFor(recipient: k)
+            }
+            for (id, ch) in guests {
+                // Two devices: one share for the host, one (`to` 4) for the key.
+                for _ in 0 ..< (two ? 2 : 1) {
+                    let m = try await ch.next("share")
+                    guard try m.deviceId("from") == id else { throw ProtocolError.mismatch("share sender") }
+                    if m["to"] == nil {
+                        guard mine[id] == nil else { throw ProtocolError.mismatch("share twice") }
+                        mine[id] = try m.bytes("share")
+                    } else {
+                        guard two, try m.int("to") == Int(k), forKey[id] == nil else { throw ProtocolError.mismatch("share to") }
+                        forKey[id] = try m.bytes("share")
+                    }
+                }
             }
 
             // Step 10: finalize and compare vault keys.
             let share = try me.finalize(dealings: ordered(dealings), sharesForMe: mine)
             let vaultKey = share.vaultPublicKey()
-            for ch in [c2, c3] {
+            let emergency = try keySession?.finalize(dealings: ordered(dealings), sharesForMe: forKey)
+            if let emergency, emergency.vaultPublicKey() != vaultKey { throw ProtocolError.mismatch("vault key") }
+            for (_, ch) in guests {
                 let ready = try await ch.next("ready")
                 guard try ready.bytes("vault_key") == vaultKey else { throw ProtocolError.mismatch("vault key") }
             }
@@ -111,20 +162,19 @@ enum SetupHost {
             _ = log.add(sealed: try created.unlocked.sealEntry(vault: vault, entry: record))
             let vaultMsg: JSON = ["t": "vault", "vault": Wire.b64(try vault.toBytes()),
                                   "decoy": Wire.b64(try decoy.toBytes())]
-            try c2.send(vaultMsg)
-            try c3.send(vaultMsg)
+            for (_, ch) in guests { try ch.send(vaultMsg) }
 
-            // Step 12: done; save when sent.
+            // Step 12: done; save when sent. Two devices: the key is not
+            // checked yet (epoch 0).
             let stored = StoredVault(name: name, slot: slot, deviceId: 1, roster: roster, vault: vault, share: share,
-                                     log: log, names: NameBook(join.heard(except: 1)), decoySlot: decoySlot)
+                                     log: log, names: NameBook(join.heard(except: 1)), decoySlot: decoySlot,
+                                     keyCheck: KeyCheckFlag(two ? share.epoch() : nil))
             relays.forEach { $0.cancel() }
-            try c2.send(["t": "done"])
-            try c3.send(["t": "done"])
+            for (_, ch) in guests { try ch.send(["t": "done"]) }
             try store.saveSetup(stored, decoy: decoy)
-            c2.closeSoon()
-            c3.closeSoon()
+            guests.forEach { $0.1.closeSoon() }
             hooks.progress(join.completed())
-            return Result(stored: stored, unlocked: created.unlocked)
+            return Result(stored: stored, unlocked: created.unlocked, emergency: emergency)
         } catch {
             if let offer { server.withdraw(offer) }
             relays.forEach { $0.cancel() }
@@ -183,17 +233,18 @@ final class Abort: @unchecked Sendable {
 func ordered(_ map: [UInt8: Data]) -> [Data] { map.sorted { $0.key < $1.key }.map(\.value) }
 
 struct SetupGuestHooks {
-    /// The Mac answered and assigned this phone its id (2 or 3).
-    var assigned: (_ deviceId: UInt8) -> Void = { _ in }
-    /// Both phones are paired; the vault is being created.
+    /// The host answered and assigned this device its id (2 or 3), in a
+    /// setup of `devices` devices (2 or 3).
+    var assigned: (_ deviceId: UInt8, _ devices: Int) -> Void = { _, _ in }
+    /// Every guest is paired; the vault is being created.
     var creating: () -> Void = {}
-    /// Who has joined so far, as the Mac said.
+    /// Who has joined so far, as the host said.
     var progress: (_ p: JoinProgress) -> Void = { _ in }
 }
 
 enum SetupGuest {
     /// Answers a scanned setup QR (`qr` and `name` from `splitQr`) and runs
-    /// setup to the Mac's `done`. `slot` is this phone's empty slot for
+    /// setup to the host's `done`. `slot` is this device's empty slot for
     /// `name`. Returns the new vault state WITHOUT saving it; the caller
     /// saves it (`VaultStore.saveSetup`), so a failure leaves nothing behind.
     struct Result: @unchecked Sendable {
@@ -213,9 +264,9 @@ enum SetupGuest {
                                                  complete: { try responder.complete(finishMessage: $0) })
         do {
             let myIdentity = try identity.publicKey()
-            guard ch.session.peerIdentity() == info.identity else { throw ProtocolError.mismatch("Mac identity") }
+            guard ch.session.peerIdentity() == info.identity else { throw ProtocolError.mismatch("host identity") }
 
-            // Step 1: nothing to confirm; this phone's name for the picture.
+            // Step 1: nothing to confirm; this device's name for the picture.
             var confirmed: JSON = ["t": "confirmed"]
             if let n = DeviceNames.clean(deviceName) { confirmed["name"] = n }
             try ch.send(confirmed)
@@ -225,47 +276,81 @@ enum SetupGuest {
             let me = try assigned.deviceId("device_id")
             guard me == 2 || me == 3 else { throw ProtocolError.malformed("device id \(me)") }
             let setupId = try assigned.bytes("setup_id")
-            hooks.assigned(me)
+            // Two devices: the host, this device and the emergency key.
+            let two: Bool
+            switch assigned["devices"] {
+            case nil: two = false
+            case let n as NSNumber where n.intValue == 2 || n.intValue == 3: two = n.intValue == 2
+            default: throw ProtocolError.malformed("devices")
+            }
+            guard !two || me == 2 else { throw ProtocolError.malformed("device id \(me)") }
+            hooks.assigned(me, two ? 2 : 3)
             var join = JoinProgress().with(1, nil).merging(JoinProgress.parse(assigned["names"])).with(me, deviceName)
             hooks.progress(join)
-            let other: UInt8 = me == 2 ? 3 : 2
+            // The other guest, or the emergency key (in the host's memory).
+            let other: UInt8 = two ? emergencyDeviceId() : me == 2 ? 3 : 2
 
             // Step 4: roster.
             let rosterMsg = try await ch.next("roster")
             let roster = try Wire.parseIdMap(rosterMsg["devices"], field: "devices")
-            guard Set(roster.keys) == [1, 2, 3] else { throw ProtocolError.malformed("roster ids") }
-            guard roster[1] == ch.session.peerIdentity() else { throw ProtocolError.mismatch("roster Mac key") }
+            let devices: Set<UInt8> = two ? [1, 2] : [1, 2, 3]
+            guard Set(roster.keys) == devices else { throw ProtocolError.malformed("roster ids") }
+            if two {
+                guard let members = rosterMsg["members"] as? [NSNumber], members.map(\.intValue) == [1, 2, 4] else {
+                    throw ProtocolError.malformed("roster members")
+                }
+            }
+            guard roster[1] == ch.session.peerIdentity() else { throw ProtocolError.mismatch("roster host key") }
             guard roster[me] == myIdentity else { throw ProtocolError.mismatch("roster own key") }
-            guard Set(roster.values).count == 3 else { throw ProtocolError.mismatch("duplicate keys in roster") }
-            join = join.merging(JoinProgress.parse(rosterMsg["names"])).with(other, nil)
+            guard Set(roster.values).count == devices.count else { throw ProtocolError.mismatch("duplicate keys in roster") }
+            join = join.merging(JoinProgress.parse(rosterMsg["names"]))
+            if !two { join = join.with(other, nil) }
             hooks.creating()
             hooks.progress(join)
 
-            // Steps 5-7: peer link to the other phone, relayed by the Mac.
-            let peer = try await peerLink(ch, me: me, other: other, roster: roster, identity: identity)
+            // Steps 5-7: peer link to the other guest, relayed by the host.
+            // None with two devices.
+            var peer: SecureSession?
+            if !two { peer = try await peerLink(ch, me: me, other: other, roster: roster, identity: identity) }
 
             // Step 8: dealings.
-            let setup = try SetupSession(deviceId: me, context: setupId)
+            let setup = try two ? SetupSession.twoDevices(deviceId: me, context: setupId)
+                                : SetupSession(deviceId: me, context: setupId)
             let myDealing = try setup.dealing()
             try ch.send(["t": "dealing", "dealing": Wire.b64(myDealing)])
             let dealings = try Wire.parseIdMap(try await ch.next("dealings")["dealings"], field: "dealings")
-            guard Set(dealings.keys) == [1, 2, 3], dealings[me] == myDealing else {
+            guard Set(dealings.keys) == Set(setup.members()), dealings[me] == myDealing else {
                 throw ProtocolError.mismatch("dealings")
             }
 
             // Step 9: private shares.
             try ch.send(["t": "share", "from": Int(me), "share": Wire.b64(try setup.shareFor(recipient: 1))])
-            let peerShare: JSON = ["t": "share", "from": Int(me), "share": Wire.b64(try setup.shareFor(recipient: other))]
-            try sendPeer(ch, to: other, peer: peer, peerShare)
             var mine: [UInt8: Data] = [me: try setup.shareFor(recipient: me)]
-            let fromHost = try await ch.next("share")
-            guard try fromHost.deviceId("from") == 1 else { throw ProtocolError.mismatch("Mac share sender") }
-            mine[1] = try fromHost.bytes("share")
-            let fromPeer = try await nextPeer(ch, from: other, peer: peer)
-            guard fromPeer.t == "share", try fromPeer.deviceId("from") == other else {
-                throw ProtocolError.unexpected("peer sent \(fromPeer.t)")
+            if let peer {
+                let peerShare: JSON = ["t": "share", "from": Int(me), "share": Wire.b64(try setup.shareFor(recipient: other))]
+                try sendPeer(ch, to: other, peer: peer, peerShare)
+                let fromHost = try await ch.next("share")
+                guard try fromHost.deviceId("from") == 1 else { throw ProtocolError.mismatch("host share sender") }
+                mine[1] = try fromHost.bytes("share")
+                let fromPeer = try await nextPeer(ch, from: other, peer: peer)
+                guard fromPeer.t == "share", try fromPeer.deviceId("from") == other else {
+                    throw ProtocolError.unexpected("peer sent \(fromPeer.t)")
+                }
+                mine[other] = try fromPeer.bytes("share")
+            } else {
+                // The key's share goes to the host, marked `to` 4.
+                try ch.send(["t": "share", "from": Int(me), "to": Int(other),
+                             "share": Wire.b64(try setup.shareFor(recipient: other))])
+                // The host's and the key's, in either order.
+                for _ in 0 ..< 2 {
+                    let m = try await ch.next("share")
+                    let from = try m.int("from")
+                    guard from == 1 || from == Int(other), mine[UInt8(from)] == nil, m["to"] == nil else {
+                        throw ProtocolError.mismatch("host share sender")
+                    }
+                    mine[UInt8(from)] = try m.bytes("share")
+                }
             }
-            mine[other] = try fromPeer.bytes("share")
 
             // Step 10: finalize, ready.
             let share = try setup.finalize(dealings: ordered(dealings), sharesForMe: mine)
@@ -279,7 +364,7 @@ enum SetupGuest {
                                      vault: vault, share: share, log: VaultLog(),
                                      names: NameBook(join.heard(except: me)), decoySlot: decoySlot)
 
-            // Step 12: the Mac's done.
+            // Step 12: the host's done.
             _ = try await ch.next("done")
             ch.close()
             hooks.progress(join.completed())

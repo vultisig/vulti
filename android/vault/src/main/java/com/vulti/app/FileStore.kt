@@ -58,6 +58,9 @@ class FileStore(context: Context) : DeviceStore {
     private val oldLog = File(dir, "log.bin")
     private val oldShare = File(dir, "share.enc")
 
+    /** An inbox item's unsynced note: the item's name with this after it. */
+    private val NOTE = ".note"
+
     private fun randomName() = hex(ByteArray(16).also { SecureRandom().nextBytes(it) })
 
     /** Whole file or nothing: written beside [file], synced, then renamed over it. */
@@ -213,16 +216,33 @@ class FileStore(context: Context) : DeviceStore {
 
     @Synchronized
     override fun inbox(): Map<String, ByteArray> =
-        inboxDir.listFiles().orEmpty().filter { it.isFile }.associate { it.name to it.readBytes() }
+        inboxDir.listFiles().orEmpty().filter { it.isFile && !it.name.endsWith(NOTE) }.associate { it.name to it.readBytes() }
 
+    override fun addInbox(item: ByteArray) = addInbox(item, null)
+
+    /** The note is the item's name with ".note": written, listed and removed with it. */
     @Synchronized
-    override fun addInbox(item: ByteArray) {
+    override fun addInbox(item: ByteArray, note: ByteArray?) {
         inboxDir.mkdirs()
-        write(File(inboxDir, randomName()), item)
+        val name = randomName()
+        write(File(inboxDir, name), item)
+        // The save stands without its note.
+        if (note != null) try { write(File(inboxDir, name + NOTE), note) } catch (_: Exception) {}
     }
 
     @Synchronized
-    override fun removeInbox(id: String) { File(inboxDir, id).delete() }
+    override fun removeInbox(id: String) {
+        File(inboxDir, id).delete()
+        File(inboxDir, id + NOTE).delete()
+    }
+
+    /** Notes whose item is still there; a lone note is ignored. */
+    @Synchronized
+    override fun inboxNotes(): Map<String, ByteArray> =
+        inboxDir.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(NOTE) && File(inboxDir, it.name.removeSuffix(NOTE)).isFile }
+            .associate { it.name.removeSuffix(NOTE) to it.readBytes() }
+
+    override fun inboxTime(id: String): Long = File(inboxDir, id).lastModified()
 
     /** Blob ids come from other devices: one that is not 64 hex characters never becomes a path. */
     private fun blobFile(id: String): File {
@@ -258,10 +278,10 @@ class FileStore(context: Context) : DeviceStore {
             val dir = File(context.noBackupFilesDir, "vulti")
             if (File(dir, "member.json").isFile) return emptyList()
             val main = File(dir, "main.vault").takeIf { it.isFile }?.readBytes() ?: return emptyList()
-            val mark = com.vulti.engine.Vaults.inboxMark(main)
-            return File(dir, "inbox").listFiles().orEmpty().filter { it.isFile }.mapNotNull { f ->
-                val head = try { f.inputStream().use { it.readNBytes(mark.size) } } catch (e: IOException) { null }
-                if (head != null && head.contentEquals(mark)) f.lastModified() else null
+            // The same test as the locked home's count (Vaults.unsyncedCount); a note is not an item.
+            return File(dir, "inbox").listFiles().orEmpty().filter { it.isFile && !it.name.endsWith(".note") }.mapNotNull { f ->
+                val head = try { f.inputStream().use { it.readNBytes(8) } } catch (e: IOException) { null }
+                if (head != null && com.vulti.engine.Vaults.isUnsynced(head, main)) f.lastModified() else null
             }
         }
     }

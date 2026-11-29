@@ -819,6 +819,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_emergency_finalize(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_emergency_members(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_emergency_picture_size(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_file_blob_id(
@@ -857,6 +859,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_open_site_url(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_open_unsynced_note(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_parse_otpauth(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_passkey_aaguid(
@@ -890,6 +894,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_func_seal_file(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_seal_share_package(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_seal_unsynced_note(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_share_status_entry(
     ): Int
@@ -936,6 +942,10 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_method_keyshare_device_id(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_keyshare_epoch(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_keyshare_has_emergency_key(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_keyshare_members(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_keyshare_partial_unlock(
     ): Int
@@ -990,6 +1000,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_method_setupsession_dealing(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_setupsession_finalize(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_setupsession_members(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_setupsession_share_for(
     ): Int
@@ -1076,6 +1088,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_constructor_sessionresponder_new(
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_setupsession_new(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_constructor_setupsession_two_devices(
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_vault_create(
     ): Int
@@ -1174,6 +1188,10 @@ internal object UniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_fn_method_keyshare_epoch(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Int
+    external fun uniffi_vulti_ffi_fn_method_keyshare_has_emergency_key(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_vulti_ffi_fn_method_keyshare_members(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_keyshare_partial_unlock(`ptr`: Long,`challenge`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_keyshare_public_shares(`ptr`: Long,uniffi_out_err: Pointer, 
@@ -1262,10 +1280,14 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_vulti_ffi_fn_constructor_setupsession_new(`deviceId`: Byte,`context`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_vulti_ffi_fn_constructor_setupsession_two_devices(`deviceId`: Byte,`context`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_vulti_ffi_fn_method_setupsession_dealing(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_setupsession_finalize(`ptr`: Long,`dealings`: RustBuffer.ByValue,`sharesForMe`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_vulti_ffi_fn_method_setupsession_members(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_setupsession_share_for(`ptr`: Long,`recipient`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_clone_unlockedvault(`handle`: Long,uniffi_out_err: Pointer, 
@@ -1388,6 +1410,8 @@ internal object UniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_fn_func_emergency_finalize(`deviceId`: Byte,`oldPublicShares`: RustBuffer.ByValue,`participants`: RustBuffer.ByValue,`dealings`: RustBuffer.ByValue,`sharesForMe`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_vulti_ffi_fn_func_emergency_members(`participants`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_emergency_picture_size(uniffi_out_err: Pointer, 
     ): Int
     external fun uniffi_vulti_ffi_fn_func_file_blob_id(`blob`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1426,6 +1450,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_open_site_url(`host`: RustBuffer.ByValue,`loginUrl`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_open_unsynced_note(`key`: Long,`ownKey`: RustBuffer.ByValue,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_parse_otpauth(`uri`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_passkey_aaguid(uniffi_out_err: Pointer, 
@@ -1459,6 +1485,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_func_seal_file(`plaintext`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_seal_share_package(`memberKey`: RustBuffer.ByValue,`package`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_seal_unsynced_note(`deviceKey`: RustBuffer.ByValue,`note`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_share_status_entry(`status`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1656,7 +1684,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_emergency_device_id() and 0xFFFF) != 34178) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_emergency_finalize() and 0xFFFF) != 35327) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_emergency_finalize() and 0xFFFF) != 39695) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_emergency_members() and 0xFFFF) != 38934) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_emergency_picture_size() and 0xFFFF) != 63974) {
@@ -1716,6 +1747,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_open_site_url() and 0xFFFF) != 38639) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_open_unsynced_note() and 0xFFFF) != 53140) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_parse_otpauth() and 0xFFFF) != 25113) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1765,6 +1799,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_seal_share_package() and 0xFFFF) != 7903) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_seal_unsynced_note() and 0xFFFF) != 8486) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_share_status_entry() and 0xFFFF) != 28987) {
@@ -1834,6 +1871,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_epoch() and 0xFFFF) != 28506) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_has_emergency_key() and 0xFFFF) != 63282) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_members() and 0xFFFF) != 30554) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_partial_unlock() and 0xFFFF) != 19268) {
@@ -1915,6 +1958,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_setupsession_finalize() and 0xFFFF) != 53767) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_setupsession_members() and 0xFFFF) != 60698) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_setupsession_share_for() and 0xFFFF) != 23341) {
@@ -2043,7 +2089,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_constructor_sessionresponder_new() and 0xFFFF) != 264) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_constructor_setupsession_new() and 0xFFFF) != 1888) {
+    if ((lib.uniffi_vulti_ffi_checksum_constructor_setupsession_new() and 0xFFFF) != 40307) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_constructor_setupsession_two_devices() and 0xFFFF) != 3332) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_vault_create() and 0xFFFF) != 52336) {
@@ -4236,6 +4285,20 @@ public interface KeyShareInterface {
     fun `epoch`(): kotlin.UInt
     
     /**
+     * Whether the sharing has an emergency key (id 4). Says nothing about
+     * whether the user still has it.
+     */
+    fun `hasEmergencyKey`(): kotlin.Boolean
+    
+    /**
+     * The ids that hold a share, devices and the emergency key alike:
+     * [1, 2, 3], [1, 2, 3, 4] (three devices and a key) or [1, 2, 4] (two
+     * devices and their key). An id may be in it with no device yet (after
+     * a recovery, before the third device is added).
+     */
+    fun `members`(): kotlin.ByteArray
+    
+    /**
      * This device's contribution to a full unlock. ONLY call after
      * authenticating the requesting device and getting user approval: this
      * is the step that lets the other device decrypt.
@@ -4389,6 +4452,42 @@ open class KeyShare: Disposable, AutoCloseable, KeyShareInterface
     callWithHandle {
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_vulti_ffi_fn_method_keyshare_epoch(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Whether the sharing has an emergency key (id 4). Says nothing about
+     * whether the user still has it.
+     */override fun `hasEmergencyKey`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_keyshare_has_emergency_key(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The ids that hold a share, devices and the emergency key alike:
+     * [1, 2, 3], [1, 2, 3, 4] (three devices and a key) or [1, 2, 4] (two
+     * devices and their key). An id may be in it with no device yet (after
+     * a recovery, before the third device is added).
+     */override fun `members`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_keyshare_members(
         it,
         _status)
 }
@@ -6432,20 +6531,30 @@ public object FfiConverterTypeSessionResponder: FfiConverter<SessionResponder, L
 
 
 /**
- * One device's side of the initial three-device vault setup.
+ * One member's side of the initial vault setup.
  *
- * 1. Every device creates a session with the same `context` (a random
+ * 1. Every member creates a session with the same `context` (a random
  * session id from the pairing QR) and broadcasts `dealing()`.
- * 2. Every device sends `share_for(n)` privately to device `n`, over a
+ * 2. Every member sends `share_for(n)` privately to member `n`, over a
  * channel encrypted to that device's pairing key.
- * 3. Every device calls `finalize` with all three dealings and the three
+ * 3. Every member calls `finalize` with all three dealings and the three
  * shares addressed to it (its own included).
+ *
+ * Three devices: members 1, 2 and 3 (`new`). Two devices: members 1, 2
+ * and the emergency key 4 (`two_devices`); the host runs the key's
+ * session too, in memory, and shows its share as the emergency key
+ * (docs/SPEC.md 6.21).
  */
 public interface SetupSessionInterface {
     
     fun `dealing`(): kotlin.ByteArray
     
     fun `finalize`(`dealings`: List<kotlin.ByteArray>, `sharesForMe`: Map<kotlin.UByte, kotlin.ByteArray>): KeyShare
+    
+    /**
+     * The members of this setup, in order: [1, 2, 3] or [1, 2, 4].
+     */
+    fun `members`(): kotlin.ByteArray
     
     /**
      * SECRET. Send only to `recipient`, encrypted.
@@ -6456,14 +6565,19 @@ public interface SetupSessionInterface {
 }
 
 /**
- * One device's side of the initial three-device vault setup.
+ * One member's side of the initial vault setup.
  *
- * 1. Every device creates a session with the same `context` (a random
+ * 1. Every member creates a session with the same `context` (a random
  * session id from the pairing QR) and broadcasts `dealing()`.
- * 2. Every device sends `share_for(n)` privately to device `n`, over a
+ * 2. Every member sends `share_for(n)` privately to member `n`, over a
  * channel encrypted to that device's pairing key.
- * 3. Every device calls `finalize` with all three dealings and the three
+ * 3. Every member calls `finalize` with all three dealings and the three
  * shares addressed to it (its own included).
+ *
+ * Three devices: members 1, 2 and 3 (`new`). Two devices: members 1, 2
+ * and the emergency key 4 (`two_devices`); the host runs the key's
+ * session too, in memory, and shows its share as the emergency key
+ * (docs/SPEC.md 6.21).
  */
 open class SetupSession: Disposable, AutoCloseable, SetupSessionInterface
 {
@@ -6489,6 +6603,9 @@ open class SetupSession: Disposable, AutoCloseable, SetupSessionInterface
         this.handle = 0
         this.cleanable = null
     }
+    /**
+     * Three-device setup: members 1, 2 and 3.
+     */
     constructor(`deviceId`: kotlin.UByte, `context`: kotlin.ByteArray) :
         this(UniffiWithHandle, 
     uniffiRustCallWithError(VultiException) { _status ->
@@ -6613,6 +6730,22 @@ open class SetupSession: Disposable, AutoCloseable, SetupSessionInterface
 
     
     /**
+     * The members of this setup, in order: [1, 2, 3] or [1, 2, 4].
+     */override fun `members`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_setupsession_members(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * SECRET. Send only to `recipient`, encrypted.
      */
     @Throws(VultiException::class)override fun `shareFor`(`recipient`: kotlin.UByte): kotlin.ByteArray {
@@ -6635,11 +6768,27 @@ open class SetupSession: Disposable, AutoCloseable, SetupSessionInterface
 
 
     
-    
+    companion object {
+        
     /**
-     * @suppress
+     * Two-device setup: members 1, 2 and the emergency key (4). The host
+     * makes one for 1 and one for 4; the phone one for 2.
      */
-    companion object
+    @Throws(VultiException::class) fun `twoDevices`(`deviceId`: kotlin.UByte, `context`: kotlin.ByteArray): SetupSession {
+            return FfiConverterTypeSetupSession.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_constructor_setupsession_two_devices(
+    
+        
+        FfiConverterUByte.lower(`deviceId`),
+        FfiConverterByteArray.lower(`context`),_status)
+}
+    )
+    }
+    
+
+        
+    }
     
 }
 
@@ -10989,6 +11138,64 @@ public object FfiConverterTypeTotpCode: FfiConverterRustBuffer<TotpCode> {
 
 
 /**
+ * What a locked device keeps beside a queued save to list its unsynced
+ * changes (docs/SPEC.md 6.7): never a password.
+ */
+data class UnsyncedNote (
+    var `site`: kotlin.String
+    , 
+    var `username`: kotlin.String
+    , 
+    /**
+     * "add", "edit" or "passkey".
+     */
+    var `kind`: kotlin.String
+    , 
+    /**
+     * Unix seconds when it was saved.
+     */
+    var `at`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeUnsyncedNote: FfiConverterRustBuffer<UnsyncedNote> {
+    override fun read(buf: ByteBuffer): UnsyncedNote {
+        return UnsyncedNote(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: UnsyncedNote) = (
+            FfiConverterString.allocationSize(value.`site`) +
+            FfiConverterString.allocationSize(value.`username`) +
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterULong.allocationSize(value.`at`)
+    )
+
+    override fun write(value: UnsyncedNote, buf: ByteBuffer) {
+            FfiConverterString.write(value.`site`, buf)
+            FfiConverterString.write(value.`username`, buf)
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterULong.write(value.`at`, buf)
+    }
+}
+
+
+
+/**
  * Result of `UnlockedVault.reconcile`.
  */
 data class VaultContents (
@@ -12627,9 +12834,9 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
 
         /**
          * Export emergency key: like `reshare_finalize`, but the new set is the
-         * three devices and the emergency key (ids 1, 2, 3 and 4). Every device of
-         * the export calls it for its own id; the host also calls it for id 4,
-         * whose share it then passes to `seal_emergency_key`.
+         * devices taking part and the emergency key (`emergency_members`). Every
+         * device of the export calls it for its own id; the host also calls it for
+         * id 4, whose share it then passes to `seal_emergency_key`.
          */
     @Throws(VultiException::class) fun `emergencyFinalize`(`deviceId`: kotlin.UByte, `oldPublicShares`: kotlin.ByteArray, `participants`: kotlin.ByteArray, `dealings`: List<kotlin.ByteArray>, `sharesForMe`: Map<kotlin.UByte, kotlin.ByteArray>): KeyShare {
             return FfiConverterTypeKeyShare.lift(
@@ -12642,6 +12849,22 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterByteArray.lower(`participants`),
         FfiConverterSequenceByteArray.lower(`dealings`),
         FfiConverterMapUByteByteArray.lower(`sharesForMe`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The members an export deals to: every device taking part (all of the
+         * vault's devices) and the emergency key. Three devices: [1, 2, 3, 4];
+         * two devices: their ids and 4.
+         */ fun `emergencyMembers`(`participants`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_emergency_members(
+    
+        
+        FfiConverterByteArray.lower(`participants`),_status)
 }
     )
     }
@@ -12941,6 +13164,24 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * Open a note sealed with `seal_unsynced_note`. One device-key operation,
+         * so call it under a user check. Fails for anything that is not a note.
+         */
+    @Throws(VultiException::class) fun `openUnsyncedNote`(`key`: DeviceKeyProvider, `ownKey`: kotlin.ByteArray, `sealed`: kotlin.ByteArray): UnsyncedNote {
+            return FfiConverterTypeUnsyncedNote.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_open_unsynced_note(
+    
+        
+        FfiConverterTypeDeviceKeyProvider.lower(`key`),
+        FfiConverterByteArray.lower(`ownKey`),
+        FfiConverterByteArray.lower(`sealed`),_status)
+}
+    )
+    }
+    
+
+        /**
          * Parse a scanned `otpauth://totp/...` QR into a code generator. Rejects
          * HOTP URIs and anything without a valid base32 secret.
          */
@@ -13222,6 +13463,23 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterByteArray.lower(`memberKey`),
         FfiConverterTypeSharePackage.lower(`package`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Seal a note to this device's own quick key (`device_key`: its public
+         * half, X9.63). Needs no user check.
+         */
+    @Throws(VultiException::class) fun `sealUnsyncedNote`(`deviceKey`: kotlin.ByteArray, `note`: UnsyncedNote): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_seal_unsynced_note(
+    
+        
+        FfiConverterByteArray.lower(`deviceKey`),
+        FfiConverterTypeUnsyncedNote.lower(`note`),_status)
 }
     )
     }

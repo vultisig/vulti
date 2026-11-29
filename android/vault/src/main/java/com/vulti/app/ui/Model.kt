@@ -39,6 +39,8 @@ data class UiState(
     val autoLockMinutes: Int = 5,
     /** The locked home offers Get and Add: a main vault, or logins someone shared with this phone. */
     val hasMain: Boolean = false,
+    /** Saves made while locked that have not joined their vault yet: the locked home's label. */
+    val unsynced: Int = 0,
     /** A vault of this phone's own (not only shared logins). */
     val hasOwnVault: Boolean = false,
     /** The unlocked vault's name (Settings). Never saved: it is gone at lock. */
@@ -94,6 +96,12 @@ data class UiState(
     val openedWithKey: Boolean = false,
     /** Export emergency key: Export is enabled from this many characters. */
     val minPassphrase: Int = 8,
+    /** A two-device vault's key screens: they end with Check key instead of Done. */
+    val checkingKey: Boolean = false,
+    /** The list's top line: the emergency key of this two-device vault is not saved (never checked). */
+    val keyNotSaved: Boolean = false,
+    /** The unlocked vault has two devices (SPEC.md 6.21): Settings' lines say so. */
+    val twoDevices: Boolean = false,
     /** A dialog or menu to show open from the start ("delete", "delete-vault", "sort", "filter", "add", "row": the first row's menu, "remove-member": the first member's, "leave"); demo screens only. */
     val openDialog: String? = null,
 )
@@ -112,6 +120,8 @@ interface Actions {
 
     fun get(site: String)
     fun openAddLocked(site: String)
+    /** The locked home's "unsynced changes" label: one user check, then the list. */
+    fun openUnsynced() {}
     /** Locked Edit of a Get result: username, password and notes, held for approval at the next unlock. */
     fun editLocked(login: FoundLogin)
     /** [toShared]: Add's "Save to" choice; null where there is none. [loginPage]: the form's Login page field. */
@@ -204,6 +214,22 @@ interface Actions {
     fun choosePicture() {}
     /** Open on the picture's "Emergency key" screen: the vault name only. */
     fun openWithPicture(vaultName: String, error: (String) -> Unit) {}
+    /** Locked home of a device with no vault: Add vault (this device hosts the setup). */
+    fun openAddVault() {}
+    /** Add vault's Create vault: the name and 2 or 3 devices. */
+    fun addVault(name: String, devices: Int, error: (String) -> Unit) {}
+    /** Save your emergency key, Make key: a picture, or a QR under the passphrase. */
+    fun makeKey(picture: Boolean, passphrase: String, repeat: String, error: (String) -> Unit) {}
+    /** Check key, on the key screen of a two-device vault. */
+    fun checkKey() {}
+    /** Show key again, on the check screen. */
+    fun showKeyAgain() {}
+    /** Scan, on the check screen. */
+    fun checkScan() {}
+    /** Choose image, on the check screen. */
+    fun checkChoosePicture() {}
+    /** The check's passphrase for a scanned QR key. */
+    fun checkPassphrase(text: String, passphrase: String) {}
     fun copy(text: String, secret: Boolean)
     /** The list's "Password health". */
     fun openHealth() {}

@@ -24,24 +24,46 @@ class VaultState(
     val deviceId: Int = KeyShare.fromBytes(share).deviceId().toInt(),
     /** The other devices' Tailscale addresses, from unlocks (APP-PROTOCOL.md "Over Tailscale"). */
     val addrs: Map<Int, List<String>> = emptyMap(),
+    /**
+     * Two-device vaults (SPEC.md 6.21): the "key not checked" flag, as the
+     * share's epoch when it was set; null: no flag. It holds only while the
+     * share is still at that epoch ([keyNotChecked]). Never in a decoy slot.
+     */
+    val keyUnchecked: UInt? = null,
 ) {
+    /** The emergency key made at [keyUnchecked] has not been checked, and the share has not moved on since. */
+    fun keyNotChecked(): Boolean = keyUnchecked != null && try {
+        KeyShare.fromBytes(share).epoch() == keyUnchecked
+    } catch (e: Exception) { false }
+
+    /**
+     * The vault's devices (APP-PROTOCOL.md "Exporting"): the roster's ids that
+     * hold a share (`KeyShare.members()`), without the emergency key. Two in
+     * a two-device vault, and after a recovery until the third is added.
+     */
+    fun devices(): List<Int> {
+        val members = KeyShare.fromBytes(share).members().map { it.toInt() and 0xff }.toSet()
+        return roster.keys.filter { it in members && it != EMERGENCY_ID }.sorted()
+    }
+
     /** Pinned identity keys of the two other devices, sorted by id. */
     fun others(): List<ByteArray> = roster.filterKeys { it != deviceId }.toSortedMap().values.toList()
 
     /** Device id whose identity key is [key], or null. */
     fun idOf(key: ByteArray): Int? = roster.entries.firstOrNull { it.value.contentEquals(key) }?.key
 
-    fun with(log: ByteArray = this.log, names: Map<Int, String> = this.names, addrs: Map<Int, List<String>> = this.addrs) =
-        VaultState(share, roster, vault, log, names, deviceId, addrs)
+    fun with(log: ByteArray = this.log, names: Map<Int, String> = this.names, addrs: Map<Int, List<String>> = this.addrs,
+             keyUnchecked: UInt? = this.keyUnchecked) =
+        VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked)
 
     /**
      * Add device: the new key share and roster. The name of a device whose
      * key changed (the lost phone) is dropped; the new phone gives its own at
      * its first unlock.
      */
-    fun reshared(share: ByteArray, roster: Map<Int, ByteArray>) =
+    fun reshared(share: ByteArray, roster: Map<Int, ByteArray>, keyUnchecked: UInt? = null) =
         VaultState(share, roster, vault, log, names.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true }, deviceId,
-            addrs.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true })
+            addrs.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true }, keyUnchecked)
 
     fun toBlob(): ByteArray = Json.write(mapOf(
         "v" to 1,
@@ -51,7 +73,7 @@ class VaultState(
         "roster" to roster.toSortedMap().mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) },
         "names" to names.toSortedMap().mapKeys { it.key.toString() },
         "addrs" to addrs.toSortedMap().mapKeys { it.key.toString() },
-    )).toByteArray(Charsets.UTF_8)
+    ) + (keyUnchecked?.let { mapOf("key_unchecked" to it.toLong()) } ?: emptyMap())).toByteArray(Charsets.UTF_8)
 
     companion object {
         fun fromBlob(plain: ByteArray): VaultState {
@@ -66,6 +88,7 @@ class VaultState(
                 addrs = (j["addrs"] as? Map<*, *>).orEmpty().mapNotNull { (k, v) ->
                     (k as? String)?.toIntOrNull()?.takeIf { it in 1..3 }?.let { id -> Tailnet.parse(v).takeIf { it.isNotEmpty() }?.let { id to it } }
                 }.toMap(),
+                keyUnchecked = (j["key_unchecked"] as? Number)?.toLong()?.takeIf { it in 0..0xFFFF_FFFFL }?.toUInt(),
             )
         }
     }
@@ -195,7 +218,18 @@ interface DeviceStore {
     /** Locked saves waiting for an unlock, by an opaque item id. */
     fun inbox(): Map<String, ByteArray>
     fun addInbox(item: ByteArray)
+    /** Removes the item and, with it, its note. The one place inbox items go. */
     fun removeInbox(id: String)
+    /**
+     * A locked save with its unsynced note ([Vaults.addToInbox]): the note is
+     * kept under the item's id and goes when the item does. A store that
+     * keeps no notes lists its unsynced changes without their sites.
+     */
+    fun addInbox(item: ByteArray, note: ByteArray?) = addInbox(item)
+    /** The notes kept beside inbox items, by item id. */
+    fun inboxNotes(): Map<String, ByteArray> = emptyMap()
+    /** When an inbox item was written (Unix ms); 0: not known. */
+    fun inboxTime(id: String): Long = 0L
     /** A member's membership ([Membership.toBytes]), beside the main vault's files; null when this device is not a member. */
     fun loadMembership(): ByteArray?
     fun saveMembership(bytes: ByteArray?)
@@ -479,10 +513,11 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * overwritten, so it is gone from this device. Nothing happens when [at]
      * is the decoy vault.
      */
-    fun reshared(at: Located, share: ByteArray, roster: Map<Int, ByteArray>) {
+    fun reshared(at: Located, share: ByteArray, roster: Map<Int, ByteArray>, keyUnchecked: UInt? = null) {
         if (at.isDecoy) return
         val real = at.slot.state ?: throw ProtocolException("no vault")
-        at.slot.save(real.reshared(share, roster))
+        // The "key not checked" flag is the real vault's only; the decoy slot's copy never has it.
+        at.slot.save(real.reshared(share, roster, keyUnchecked))
         at.decoy?.let { d -> d.state?.let { d.save(it.reshared(share, roster)) } }
         if (isMain(real.vault)) recordActivity("device_added")
     }
@@ -600,8 +635,51 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
 
     // ----------------------------------------------------------------- inbox
 
-    /** A locked save for the main vault: kept until that vault is next unlocked. */
-    fun addToInbox(vault: ByteArray, sealedEntry: ByteArray) = files.addInbox(inboxMark(vault) + sealedEntry)
+    /**
+     * A locked save for the main vault: kept until that vault is next
+     * unlocked. [note]: what was saved, sealed to this device's quick key
+     * (`sealUnsyncedNote`), for the locked home's list of unsynced changes.
+     */
+    fun addToInbox(vault: ByteArray, sealedEntry: ByteArray, note: ByteArray? = null) =
+        files.addInbox(inboxMark(vault) + sealedEntry, note)
+
+    /**
+     * The inbox items that have not joined their vault yet, oldest first:
+     * this device's own (marked for the main vault) and the saves for the
+     * owner of the shared logins. Needs no key: an item says which vault it
+     * is for and nothing else. Each with whether it is a shared one.
+     */
+    private fun unsyncedItems(): List<Pair<String, Boolean>> = synchronized(files) {
+        val own = files.loadMain()
+        val shared = if (isMember()) files.loadShared() else null
+        files.inbox().mapNotNull { (id, item) ->
+            when {
+                isUnsynced(item, own) -> id to false
+                isUnsynced(item, shared) -> id to true
+                else -> null
+            }
+        }.sortedWith(compareBy({ files.inboxTime(it.first) }, { it.first }))
+    }
+
+    /** How many saves made while locked have not joined their vault yet: the one count of "unsynced" on this device. */
+    fun unsyncedCount(): Int = unsyncedItems().size
+
+    /**
+     * The unsynced changes, newest first: each item's note through [open]
+     * (one device-key operation each, under one approval). An item without a
+     * note, or whose note does not open, is listed without a site. At most
+     * [limit] are listed; the rest are counted.
+     */
+    fun unsynced(limit: Int = MAX_UNSYNCED_LISTED, open: (ByteArray) -> UnsyncedNote?): UnsyncedList {
+        val items = unsyncedItems().asReversed()
+        val notes = synchronized(files) { files.inboxNotes() }
+        val changes = items.take(limit).map { (id, shared) ->
+            val n = notes[id]?.let { try { open(it) } catch (_: VultiException) { null } }
+            if (n != null) UnsyncedChange(n.site, n.username, n.kind, n.at.toLong() * 1000, shared)
+            else UnsyncedChange(null, "", "", files.inboxTime(id), shared)
+        }
+        return UnsyncedList(changes, items.size - changes.size)
+    }
 
     /**
      * At unlock, before the first reconcile: move this vault's locked saves
@@ -787,11 +865,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     }
 
     /** How many saves wait in the inbox for the main vault (the daily reminder); no key needed. */
-    fun mainInboxCount(): Int = synchronized(files) {
-        val main = files.loadMain() ?: return@synchronized 0
-        val mark = inboxMark(main)
-        files.inbox().values.count { it.startsWith(mark) }
-    }
+    fun mainInboxCount(): Int = unsyncedItems().count { !it.second }
 
     // ---------------------------------------------------------------- legacy
 
@@ -819,6 +893,16 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     companion object {
         /** What ties an inbox item to its vault: the first 8 bytes of SHA-256(`Vault.toBytes()`). */
         fun inboxMark(vault: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(vault).copyOf(8)
+
+        /**
+         * The one test of "unsynced": an inbox item ([head]: at least its
+         * first 8 bytes) is a save that has not joined [vault] yet. The
+         * locked home's label and list and the daily reminder all use it.
+         */
+        fun isUnsynced(head: ByteArray, vault: ByteArray?): Boolean {
+            val mark = inboxMark(vault ?: return false)
+            return head.size >= mark.size && head.copyOf(mark.size).contentEquals(mark)
+        }
     }
 }
 
@@ -850,3 +934,27 @@ class WaitingShare(val sealed: ByteArray, val version: Long, val seq: Long) {
         }
     }
 }
+
+/** The most notes one look at the unsynced changes opens. */
+const val MAX_UNSYNCED_LISTED = 50
+
+/**
+ * One save made while locked that has not joined its vault yet, as the
+ * locked home lists it. Never a password. [site] null: saved without a note.
+ * [kind]: "add", "edit" or "passkey". [shared]: saved to the logins someone
+ * shared with this device, so their owner gets it.
+ */
+data class UnsyncedChange(val site: String?, val username: String, val kind: String, val atMs: Long, val shared: Boolean) {
+    val what: String get() = when (kind) {
+        "add" -> "Added"
+        "edit" -> "Edited"
+        "passkey" -> "Passkey added"
+        else -> "Saved change"
+    }
+}
+
+/** What the locked home's "unsynced changes" shows; [more]: further changes, not listed. */
+data class UnsyncedList(val changes: List<UnsyncedChange>, val more: Int)
+
+/** "1 unsynced change", "3 unsynced changes". */
+fun unsyncedLabel(count: Int): String = if (count == 1) "1 unsynced change" else "$count unsynced changes"

@@ -35,6 +35,7 @@ import com.vulti.engine.AutoSyncListener
 import com.vulti.engine.Emergency
 import com.vulti.engine.NoKeyInPictureException
 import com.vulti.engine.Engine
+import com.vulti.engine.UnsyncedList
 import com.vulti.engine.StaleKeyException
 import com.vulti.engine.WrongPassphraseException
 import com.vulti.engine.GetThrottle
@@ -107,6 +108,12 @@ sealed class Screen {
     data class AddLocked(val site: String = "", val username: String = "", val password: String = "",
                          val edit: Boolean = false, val totp: Totp? = null, val notes: String = "",
                          val shared: Boolean = false, val loginPage: String = "") : Screen()
+    /**
+     * The locked home's unsynced changes, after their user check: what was
+     * saved here and has not joined its vault, and how it syncs. Not a data
+     * class: the sites must never be logged.
+     */
+    class Unsynced(val list: UnsyncedList) : Screen() { override fun toString() = "Unsynced" }
     // Unlocked
     object VaultList : Screen()
     /** [note]: one line under a file's buttons ("No preview. Use Export"). */
@@ -150,6 +157,14 @@ sealed class Screen {
     }
     /** A chosen picture that holds a key: Vault name, Open (no passphrase). */
     class OpenPicture(val key: uniffi.vulti_ffi.EmergencyKey) : Screen() { override fun toString() = "OpenPicture" }
+    /** Add vault (host): the name, Two devices / Three devices, Create vault. */
+    object AddVault : Screen()
+    /** Setup with two devices, host: "Save your emergency key", the export form's choice, Make key. */
+    object SaveKey : Screen()
+    /** "Check your emergency key": Choose image, Scan, Show key again; [error] the last check's answer. */
+    data class CheckKey(val error: String? = null) : Screen()
+    /** The check, a scanned QR key: its passphrase. Not a data class: the key must never be logged. */
+    class CheckPassphrase(val text: String) : Screen() { override fun toString() = "CheckPassphrase" }
 }
 
 /** What Get was asked for and what it found, each login with its own site. */
@@ -188,7 +203,7 @@ class Controller private constructor(context: Context) {
             load = { throttlePrefs.getString("get", null) },
             save = { throttlePrefs.edit().putString("get", it).commit() },
             clock = { android.os.SystemClock.elapsedRealtime() / 1000.0 }),
-        // A device package from automatic sync is sealed to the quick key's public half.
+        // A device package from automatic sync, and a locked save's unsynced note, are sealed to the quick key's public half.
         publicKey = QuickKey::publicKey)
 
     @Volatile private var engine: Engine? = null
@@ -275,11 +290,15 @@ class Controller private constructor(context: Context) {
         /** A locked phone of the vault: its saves were taken; the next Get uses the package. */
         override fun onDeviceSynced(atMs: Long) {
             try { Reminder.update(app) } catch (_: Exception) {}
+            // The host took the inbox, notes and all: the label follows.
+            refreshUnsynced()
             data()
         }
         override fun onMemberUpdated(atMs: Long) {
             prefs.edit().putLong("member_updated", atMs).apply()
             try { Reminder.update(app) } catch (_: Exception) {}
+            // The owner took this member's saves.
+            refreshUnsynced()
             data()
         }
         override fun onNoLongerShared() {
@@ -288,6 +307,7 @@ class Controller private constructor(context: Context) {
             sharedSites = null
             withMeOnly = false
             prefs.edit().remove("member_updated").apply()
+            refreshUnsynced()
             onMain { if (vault == null && screen is Screen.Home) show(Screen.Home()) else data() }
         }
     }
@@ -340,9 +360,13 @@ class Controller private constructor(context: Context) {
             dropKeyImage(); inSystemDialog = false
         }
         (screen as? Screen.OpenPicture)?.let { if (s !is Screen.OpenPicture && s !is Screen.Busy) it.key.destroy() }
+        // The key screens of a two-device vault: the key's share and the check last as long as they do.
+        if ((keyCheck != null || setupKey != null) && !inKeyFlow(s)) endKeyFlow()
         screen = s
         // The join picture lasts to the end of its run's screens.
         if (s is Screen.Home || s == Screen.VaultList || (s is Screen.Result && !s.ok)) join = null
+        // Whatever led back to the home screen may have saved, taken in or delivered something.
+        if (s is Screen.Home) refreshUnsynced()
         onChange?.invoke(true)
     }
 
@@ -388,9 +412,13 @@ class Controller private constructor(context: Context) {
         when (val s = screen) {
             Screen.VaultList -> return false
             is Screen.Home -> if (s.found != null || s.notFound != null || s.note != null) show(Screen.Home()) else return false
-            Screen.Scan, is Screen.Busy, is Screen.ShowCode, is Screen.ShareCode, is Screen.ShareAsk -> cancel()
+            // Check key: back from its Scan returns to the check.
+            Screen.Scan -> if (keyCheck != null) show(Screen.CheckKey()) else cancel()
+            is Screen.Busy, is Screen.ShowCode, is Screen.ShareCode, is Screen.ShareAsk -> cancel()
             Screen.VaultName, Screen.NoVault, is Screen.Result, is Screen.OpenKey, is Screen.EmergencyKeyCode,
-            is Screen.KeyPicture, is Screen.OpenPicture -> home()
+            is Screen.KeyPicture, is Screen.OpenPicture, Screen.SaveKey, Screen.AddVault -> home()
+            is Screen.CheckKey -> keyScreen?.let { show(it) } ?: home()
+            is Screen.CheckPassphrase -> show(Screen.CheckKey())
             else -> {
                 val prev = stack.removeLastOrNull()
                 if (prev == null || (prev is Screen.Detail && vault?.entry(prev.id) == null)) home()
@@ -435,6 +463,13 @@ class Controller private constructor(context: Context) {
         override fun onEmergencyQr(step: Int, qr: String) =
             show(Screen.ShowCode(qr, if (step == 1) "Scan with your other device" else "Now scan with your third device"))
         override fun onEmergencyWorking() = show(Screen.Busy("Making the emergency key"))
+        override fun onSetupQr(step: Int, devices: Int, qr: String) =
+            show(Screen.ShowCode(qr, when {
+                devices == 2 -> "Scan with your other device"
+                step == 1 -> "Scan with another device"
+                else -> "Now scan with the third device"
+            }))
+        override fun onSetupCreating() = show(Screen.Busy("Creating vault"))
         override fun onMakingKey(hostName: String) {
             // Like Add device, the other devices wait for the third scan: it keeps running in the background.
             runningSetup = true
@@ -465,6 +500,8 @@ class Controller private constructor(context: Context) {
      * approval, and is the only question of the whole run.
      */
     fun scanned(text: String) {
+        // Check key: the scanned QR is read back, never opened as a vault.
+        if (keyCheck != null && screen == Screen.Scan) { checkScanned(text); return }
         // An emergency key, not a device's code ("Opening with the emergency key").
         if (try { Emergency.isKey(text) } catch (e: Exception) { false }) { stack.clear(); show(Screen.OpenKey(text)); return }
         val scan = try { readScan(text) } catch (e: Exception) { null }
@@ -530,6 +567,8 @@ class Controller private constructor(context: Context) {
     fun addDevice() {
         val v = vault ?: return
         val name = v.slot.name
+        // A two-device vault: Add device brings in a third device (or, with the key, the lost one back).
+        val two = twoDevices
         val u = ui ?: return
         u.authenticate("Add a device") { ok ->
             if (!ok) return@authenticate
@@ -539,6 +578,7 @@ class Controller private constructor(context: Context) {
             emergency = null
             lock()
             addingWithKey = key != null
+            addingToTwo = two
             show(Screen.Busy())
             run(true, name) { e, at ->
                 try {
@@ -613,6 +653,155 @@ class Controller private constructor(context: Context) {
         }
     }
 
+    // -------------------------------------------- two-device vaults (SPEC 6.21)
+
+    /** The Add device running now is on a two-device vault (for its result line). */
+    @Volatile private var addingToTwo = false
+    /** Setup with two devices, host: the key's share, in memory until the key screens end or the vault locks. */
+    private var setupKey: KeyShare? = null
+    /** The check that ends the key screens of a two-device vault; null otherwise. */
+    private var keyCheck: com.vulti.engine.KeyCheck? = null
+    /** The key screen to go back to (Show key again). */
+    private var keyScreen: Screen? = null
+
+    /** The key screens end with Check key instead of Done. */
+    val checkingKey: Boolean get() = keyCheck != null
+
+    /** The unlocked vault is a two-device vault (its devices, as an export counts them). */
+    val twoDevices: Boolean get() = try { vault?.slot?.state?.devices()?.size == 2 } catch (e: Exception) { false }
+
+    /**
+     * The list's top line: the emergency key made at this share's epoch was
+     * never checked. Only the real vault keeps the flag.
+     */
+    val keyNotSaved: Boolean get() = emergency == null && try {
+        vault?.let { !it.isDecoy && it.slot.state?.keyNotChecked() == true } == true
+    } catch (e: Exception) { false }
+
+    private fun inKeyFlow(s: Screen) = s == Screen.SaveKey || s is Screen.EmergencyKeyCode || s is Screen.KeyPicture ||
+        s is Screen.CheckKey || s is Screen.CheckPassphrase || s == Screen.Scan || s is Screen.Busy
+
+    private fun endKeyFlow() {
+        keyCheck?.close(); keyCheck = null
+        setupKey?.destroy(); setupKey = null
+        keyScreen = null
+    }
+
+    /** Locked home, Add vault: the name and the choice. */
+    fun openAddVault() { stack.clear(); show(Screen.AddVault) }
+
+    /**
+     * Create vault: one approval ("Add vault <name>?"), then this device
+     * hosts the setup (id 1) and shows the code(s). [devices] 2 or 3.
+     */
+    fun addVault(typed: String, devices: Int, error: (String) -> Unit) {
+        val name = try { normalizeVaultName(typed) } catch (e: Exception) { return error("Not a vault name") }
+        val u = ui ?: return
+        u.authenticate("Add vault $name?") { ok ->
+            if (!ok) return@authenticate
+            quick.approved()
+            show(Screen.Busy())
+            // The host waits for the other devices: it keeps running in the background.
+            run(true, name) { e, at ->
+                if (!at.isEmpty) refuse(at, Screen.Result(false, "Already set up")) else e.hostSetup(at, devices)
+            }
+        }
+    }
+
+    /** Save your emergency key, Make key: the picture, or a QR under [passphrase]. */
+    fun makeKey(picture: Boolean, passphrase: String, repeat: String, error: (String) -> Unit) {
+        val key = setupKey ?: return
+        val name = vault?.slot?.name ?: return
+        if (!picture) {
+            if (!passphraseReady(passphrase, repeat)) return
+            val same = try { normalizeVaultName(passphrase) == name } catch (e: Exception) { false }
+            if (same) return error("Use something other than the vault's name")
+        }
+        show(Screen.Busy())
+        io.execute {
+            val made: Any? = try {
+                if (picture) uniffi.vulti_ffi.EmergencyPicture.fromShare(key) else uniffi.vulti_ffi.sealEmergencyKey(key, passphrase, name)
+            } catch (e: Exception) { null }
+            onMain {
+                when {
+                    screen !is Screen.Busy || setupKey !== key -> {}
+                    made is uniffi.vulti_ffi.EmergencyPicture -> drawPicture(made)
+                    made is String -> show(Screen.EmergencyKeyCode(made))
+                    else -> show(Screen.Result(false, "Could not make the key"))
+                }
+            }
+        }
+    }
+
+    /** Check key, on the key screen. */
+    fun checkKey() {
+        val s = screen
+        if (keyCheck == null || (s !is Screen.EmergencyKeyCode && s !is Screen.KeyPicture)) return
+        keyScreen = s
+        show(Screen.CheckKey())
+    }
+
+    /** Show key again, on the check screen. */
+    fun showKeyAgain() { keyScreen?.let { show(it) } }
+
+    /** Scan, on the check screen: a printed QR. */
+    fun checkScan() { if (keyCheck != null) show(Screen.Scan) }
+
+    /** Choose image, on the check screen. */
+    fun checkChoosePicture() {
+        val u = ui ?: return
+        if (keyCheck == null) return
+        inSystemDialog = true
+        if (!u.pickPicture()) inSystemDialog = false
+    }
+
+    private fun checkScanned(text: String) {
+        val isKey = try { Emergency.isKey(text) } catch (e: Exception) { false }
+        show(if (isKey) Screen.CheckPassphrase(text.trim()) else Screen.CheckKey(NoKeyInPictureException().message))
+    }
+
+    private fun checkPicture(bytes: ByteArray?) {
+        inSystemDialog = false
+        if (bytes == null) return
+        show(Screen.Busy())
+        io.execute {
+            val px = com.vulti.app.PictureCodec.rgba(bytes)
+            // The QR's saved image: its text, then its passphrase.
+            val qr = px?.let { com.vulti.app.PictureCodec.qrText(it) }?.takeIf { try { Emergency.isKey(it) } catch (e: Exception) { false } }
+            if (qr != null) { onMain { show(Screen.CheckPassphrase(qr.trim())) }; return@execute }
+            val key = try { px?.let { Emergency.openPicture(it.rgba, it.width, it.height) } } catch (e: Exception) { null }
+            if (key == null) onMain { show(Screen.CheckKey(NoKeyInPictureException().message)) } else runCheck(key)
+        }
+    }
+
+    /** The check's passphrase screen, Check. */
+    fun checkPassphrase(text: String, passphrase: String) {
+        if (keyCheck == null) return
+        show(Screen.Busy())
+        io.execute {
+            val key = try { Emergency.open(text, passphrase) } catch (e: Exception) { null }
+            if (key == null) onMain { show(Screen.CheckKey("Wrong passphrase")) } else runCheck(key)
+        }
+    }
+
+    /** On [io]: the key read back must open the vault with this device's share; a pass clears the flag. */
+    private fun runCheck(key: uniffi.vulti_ffi.EmergencyKey) {
+        val check = keyCheck
+        val line = try {
+            check?.check(key) ?: throw com.vulti.engine.NotThisVaultKeyException()
+            null
+        } catch (e: com.vulti.engine.NotThisVaultKeyException) {
+            e.message
+        } catch (e: Exception) {
+            com.vulti.engine.NotThisVaultKeyException().message
+        } finally { key.destroy() }
+        onMain {
+            if (keyCheck !== check || screen !is Screen.Busy) return@onMain
+            if (line != null) show(Screen.CheckKey(line))
+            else { stack.clear(); show(Screen.Result(true, "Emergency key checked", "Keep it away from your devices.")) }
+        }
+    }
+
     /** Draws [picture] (a new style and palette each time) and shows it. */
     private fun drawPicture(picture: uniffi.vulti_ffi.EmergencyPicture) {
         io.execute {
@@ -638,6 +827,8 @@ class Controller private constructor(context: Context) {
     /** Choose image, on the home screen: the system photo picker. */
     fun choosePicture() {
         if (vault != null && screen != Screen.Scan) return
+        // The check's Scan may run while the new vault is unlocked: the picker must not lock it.
+        if (keyCheck != null) { checkChoosePicture(); return }
         ui?.pickPicture()
     }
 
@@ -646,6 +837,7 @@ class Controller private constructor(context: Context) {
      * the vault name is asked. Holds none (or is not an image): one message.
      */
     fun picturePicked(bytes: ByteArray?) {
+        if (keyCheck != null && (screen is Screen.CheckKey || screen == Screen.Scan)) { checkPicture(bytes); return }
         if (bytes == null || (vault != null && screen != Screen.Scan)) return
         show(Screen.Busy())
         io.execute {
@@ -828,6 +1020,19 @@ class Controller private constructor(context: Context) {
                 when (outcome) {
                     null -> {}
                     is Outcome.SetupDone -> home()
+                    is Outcome.SetupHosted -> {
+                        // This device made the vault: unlocked here, with no link.
+                        adopt(outcome.vault, null)
+                        if (outcome.emergency != null && foreground) {
+                            setupKey = outcome.emergency
+                            keyCheck = outcome.check
+                            show(Screen.SaveKey)
+                        } else {
+                            outcome.emergency?.destroy()
+                            outcome.check?.close()
+                            if (!foreground) lock()
+                        }
+                    }
                     is Outcome.Unlocked -> {
                         adopt(outcome.vault, outcome.link)
                         if (!foreground) lock() // finished after the app went to the background
@@ -837,14 +1042,25 @@ class Controller private constructor(context: Context) {
                     // Add device. Every device ends locked.
                     is Outcome.Added, is Outcome.AddedDevice -> {
                         stack.clear()
-                        show(Screen.Result(true, "Device added",
-                            if (addingWithKey) "Add your third device the same way, then export a new emergency key"
-                            else "Your lost device can no longer unlock the vault"))
+                        show(Screen.Result(true, "Device added", when {
+                            // A two-device vault has its two devices again: the next export makes its key.
+                            addingWithKey && addingToTwo -> "Now export a new emergency key with both devices"
+                            addingWithKey -> "Add your third device the same way, then export a new emergency key"
+                            addingToTwo -> "Your vault now has three devices. Export a new emergency key if you want one"
+                            else -> "Your lost device can no longer unlock the vault"
+                        }))
                     }
                     is Outcome.AddedHere -> { stack.clear(); show(Screen.Result(true, "Device added", "Unlock with one of your devices to bring your passwords over")) }
                     // Export emergency key: the host is locked; the key is on this screen only, until Done.
-                    is Outcome.EmergencyKeyMade -> { stack.clear(); if (foreground) show(Screen.EmergencyKeyCode(outcome.qr)) else home() }
-                    is Outcome.EmergencyPictureMade -> { stack.clear(); if (foreground) { show(Screen.Busy()); drawPicture(outcome.picture) } else home() }
+                    // Two devices: the key screens end with the check (closed with them).
+                    is Outcome.EmergencyKeyMade -> {
+                        stack.clear(); keyCheck = outcome.check
+                        if (foreground) show(Screen.EmergencyKeyCode(outcome.qr)) else home()
+                    }
+                    is Outcome.EmergencyPictureMade -> {
+                        stack.clear(); keyCheck = outcome.check
+                        if (foreground) { show(Screen.Busy()); drawPicture(outcome.picture) } else home()
+                    }
                     is Outcome.EmergencyMade -> { stack.clear(); show(Screen.Result(true, "Emergency key made")) }
                     is Outcome.Recovered -> {
                         emergency = outcome.emergency
@@ -858,6 +1074,7 @@ class Controller private constructor(context: Context) {
                     is Outcome.SharedWith, is Outcome.SharedBy, Outcome.NotShared, Outcome.NoLongerShared -> home()
                 }
                 addingWithKey = false
+                addingToTwo = false
             }
         }
     }
@@ -1781,13 +1998,49 @@ class Controller private constructor(context: Context) {
             is Screen.Busy -> if (!runningSetup) cancel() // setup keeps running: the Mac waits for the other phone
             Screen.VaultName, Screen.NoVault, is Screen.Result, is Screen.OpenKey, is Screen.OpenPicture -> home() // nothing with a vault name or a key stays up
             // The key goes with the screen, except while Save image's share sheet is in front.
-            is Screen.EmergencyKeyCode, is Screen.KeyPicture -> if (inSystemDialog) inSystemDialog = false else home()
-            is Screen.Home -> show(Screen.Home())
+            is Screen.EmergencyKeyCode, is Screen.KeyPicture, is Screen.CheckKey, is Screen.CheckPassphrase, Screen.AddVault ->
+                if (inSystemDialog) inSystemDialog = false else home()
+            is Screen.Home, is Screen.Unsynced -> { stack.clear(); show(Screen.Home()) }
             else -> {}
         }
     }
 
     // ------------------------------------------------------------ locked home
+
+    /**
+     * Saves made while locked that have not joined their vault yet: the
+     * label above the Get field. A count only, read without any key.
+     */
+    @Volatile var unsyncedCount = 0
+        private set
+
+    /**
+     * Counts them again: when the home screen is shown, when the app comes to
+     * the front (AutoFill may have saved), and after anything that takes
+     * saves in or delivers them.
+     */
+    fun refreshUnsynced() = io.execute {
+        val n = try { vaults.unsyncedCount() } catch (e: Exception) { 0 }
+        if (n != unsyncedCount) { unsyncedCount = n; data() }
+    }
+
+    /** A tap on the label: one user check, then the list. */
+    fun openUnsynced() {
+        val u = ui ?: return
+        if (vault != null) return
+        u.authenticate("Show unsynced changes") { ok ->
+            if (!ok) return@authenticate
+            quick.approved()
+            io.execute {
+                try {
+                    val list = quick.unsynced()
+                    onMain { if (screen is Screen.Home) push(Screen.Unsynced(list)) }
+                } catch (e: Exception) {
+                    Log.w(TAG, "unsynced: ${e::class.java.simpleName}")
+                }
+            }
+        }
+    }
 
     fun get(site: String) {
         val host = getQuery(site)
@@ -1904,7 +2157,9 @@ class Controller private constructor(context: Context) {
         val v = vault ?: return emptyList()
         val me = deviceId
         val names = v.slot?.state?.names.orEmpty()
-        return (1..3).map { id ->
+        // The vault's devices: two in a two-device vault.
+        val ids = v.slot?.state?.roster?.keys?.sorted()?.takeIf { it.isNotEmpty() } ?: (1..3).toList()
+        return ids.map { id ->
             val seen = v.contents.devices.firstOrNull { it.id.toInt() == id }
             DeviceRow(id, seen?.name ?: names[id] ?: if (id == me) deviceName else "Device $id",
                 seen?.syncedAt?.toLong()?.times(1000), id == me)

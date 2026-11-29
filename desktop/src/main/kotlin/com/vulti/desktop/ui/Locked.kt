@@ -54,10 +54,16 @@ import com.vulti.desktop.core.Help
 import com.vulti.desktop.core.LEAVE_CONFIRM
 import com.vulti.desktop.core.NAME_WARNING
 import com.vulti.desktop.core.REPLACE_HINT
+import com.vulti.desktop.core.THREE_DEVICES_HINT
+import com.vulti.desktop.core.THREE_DEVICES_LINE
+import com.vulti.desktop.core.TWO_DEVICES_HINT
+import com.vulti.desktop.core.TWO_DEVICES_LINE
 import com.vulti.desktop.core.Screen
 import com.vulti.desktop.core.SharedFolder
 import com.vulti.desktop.core.UiState
+import com.vulti.engine.UnsyncedChange
 import com.vulti.engine.fullSite
+import com.vulti.engine.unsyncedLabel
 import com.vulti.engine.isBareName
 import uniffi.vulti_ffi.FoundLogin
 
@@ -107,7 +113,11 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                 when {
                     // This computer cannot keep a device key: say why, in place of Get.
                     problem != null -> Box(Modifier.widthIn(max = 480.dp)) { Warning(problem) }
-                    state.hasMain -> GetRow(site, { site = it }, get, showingResult, a)
+                    state.hasMain -> {
+                        // Saves made while locked that have not joined the vault yet; a click lists them.
+                        if (state.unsynced > 0 && !showingResult) UnsyncedLabel(state.unsynced, a)
+                        GetRow(site, { site = it }, get, showingResult, a)
+                    }
                 }
                 if (problem == null && state.hasMain) {
                     if (showingResult && s.found != null) {
@@ -145,6 +155,80 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
             }
         }
     }
+}
+
+// -------------------------------------------------------- unsynced changes
+
+/** "3 unsynced changes" above the Get field, only while there are some. A click asks for the user check and opens the list. */
+@Composable
+private fun UnsyncedLabel(count: Int, a: DesktopActions) {
+    Small(unsyncedLabel(count), { a.openUnsynced() }, Modifier.testTag("unsynced"), color = reviewAmber)
+}
+
+/** How this computer's own unsynced changes sync, one short line each, in the order shown. */
+fun unsyncedOwnLines(): List<String> = listOf(
+    "Saved on this computer while locked.",
+    // Automatic sync first: it needs nothing done here.
+    "Open Vulti near your other devices to sync them: when one is unlocked on the same Wi-Fi, they sync by themselves.",
+    "Or unlock here with another of your devices.",
+)
+
+/** The same for saves to the logins [from] shares with this computer. [folder]: they go through the shared folder. */
+fun unsyncedSharedLines(from: String, folder: Boolean): List<String> =
+    if (folder) listOf("Saved for $from.", "$from gets them at their next unlock.")
+    else listOf(
+        "Saved for $from.",
+        "Open Vulti near $from's device to send them: when it is unlocked on the same Wi-Fi, they go by themselves.",
+        "Or scan $from's share code.",
+    )
+
+/** The list behind the label: what was saved (never a password), then how it syncs. */
+@Composable
+fun UnsyncedScreen(s: Screen.Unsynced, state: UiState, a: DesktopActions) {
+    val own = s.list.changes.filter { !it.shared }
+    val shared = s.list.changes.filter { it.shared }
+    BarPage(title = "Unsynced changes", leading = { BackArrow(a) }) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (own.isNotEmpty()) {
+                UnsyncedGroup(own, unsyncedOwnLines())
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Word("Unlock", { a.startUnlock() })
+                    Word("Scan", { a.startScan() }, icon = Icons.QrScan)
+                }
+            }
+            if (shared.isNotEmpty()) {
+                UnsyncedGroup(shared, unsyncedSharedLines(state.sharedBy ?: "their owner", s.folder))
+                if (own.isEmpty() && !s.folder) Word("Scan", { a.startScan() }, icon = Icons.QrScan)
+            }
+            if (s.list.more > 0) Hint("and ${s.list.more} more")
+        }
+    }
+}
+
+@Composable
+private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>) {
+    val now = LocalEnv.current.now()
+    VCard(Modifier.widthIn(max = 520.dp)) {
+        changes.forEachIndexed { i, c ->
+            if (i > 0) CardDivider()
+            Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(c.site ?: "Saved change", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    if (c.username.isNotEmpty()) {
+                        Text(c.username, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                }
+                Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) {
+                    if (c.site != null) {
+                        Text(c.what, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = reviewAmber)
+                    }
+                    if (c.atMs > 0) Text(ago(c.atMs, now), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) { lines.forEach { Hint(it) } }
 }
 
 /** Get: the biggest field and the filled button, since it is what the home is for. */
@@ -281,16 +365,23 @@ fun VaultNameScreen(formError: String?, a: DesktopActions) = CenteredPage {
 fun NoVaultScreen(formError: String?, a: DesktopActions) = CenteredPage {
     var again by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
+    var two by remember { mutableStateOf(true) }
     val same = again.isNotEmpty() && a.matchesTypedName(again)
-    Guide("No vault on this computer", "Create one with that name? Have 2 phones ready, on this Wi-Fi")
+    Guide("No vault on this computer", "Create one with that name?")
     Column(Modifier.widthIn(max = 400.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        CapsuleField(again, { again = it }, "Vault name again", Icons.Key, secure = true, error = formError, focus = focus,
-            onSubmit = { if (same) a.createVault(again) })
+        CapsuleField(again, { again = it }, "Vault name again", Icons.Key, secure = true, error = formError, focus = focus, tag = "vaultNameAgain",
+            onSubmit = { if (same) a.createVault(again, two) })
         if (again.isNotEmpty() && !same) Hint("Not the name you typed before")
+    }
+    Column(Modifier.widthIn(max = 400.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        TwoWay("Two devices", "Three devices", two, { two = it }, "devices")
+        Text(if (two) TWO_DEVICES_LINE else THREE_DEVICES_LINE, style = MaterialTheme.typography.bodyMedium,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Hint(if (two) TWO_DEVICES_HINT else THREE_DEVICES_HINT)
         Warning(NAME_WARNING)
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Primary("Create vault", { a.createVault(again) }, enabled = same)
+        Primary("Create vault", { a.createVault(again, two) }, enabled = same)
         Secondary("Scan instead", { a.startScan() }, icon = Icons.QrScan)
     }
     Hint(REPLACE_HINT)

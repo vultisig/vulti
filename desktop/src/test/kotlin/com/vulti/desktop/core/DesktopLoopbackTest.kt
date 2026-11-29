@@ -39,7 +39,7 @@ class DesktopLoopbackTest {
         d.screen<Screen.NoVault>("no vault")
         assertFalse(d.model.matchesTypedName("hom"))
         assertTrue(d.model.matchesTypedName(name.uppercase()))
-        d.model.createVault(name)
+        d.model.createVault(name, twoDevices = false)
         val first = d.screen<Screen.ShowCode>("phone 1 code") { it.title == "Scan with phone 1" }
         // Phone 1 reads the code from a picture of it, as a camera would.
         val read = QrCodes.decode(QrCodes.image(QrCodes.matrix(first.qr)))
@@ -834,6 +834,15 @@ class DesktopLoopbackTest {
         d.screen<Screen.AddLocked>("add")
         d.model.saveLocked("desk-locked.example", "dl", "dl0cked")
         d.screen<Screen.Home>("saved") { it.note == "Saved. Joins the vault at next unlock." }
+        // The locked home says so, and the save has its note beside it.
+        val inbox = d.dir.resolve("store/inbox")
+        fun notes() = Files.list(inbox).use { s -> s.filter { it.fileName.toString().endsWith(".note") }.count() }
+        assertTrue(eventually { d.model.state.value.unsynced == 1 } && notes() == 1L, "one unsynced change, with its note")
+        d.model.openUnsynced()
+        val listed = d.screen<Screen.Unsynced>("unsynced").list
+        assertEquals(listOf("desk-locked.example dl Added"), listed.changes.map { "${it.site} ${it.username} ${it.what}" })
+        d.model.back()
+        d.screen<Screen.Home>("home again")
 
         // The phones unlock with each other; phone A hosts automatic sync.
         a.auto.start()
@@ -844,6 +853,8 @@ class DesktopLoopbackTest {
         assertTrue(eventually { login(a.entries(), "desk-locked.example")?.password == "dl0cked" }, "the desktop's locked save reached the phone")
         assertTrue(eventually { DesktopStore.unsyncedSaves(d.dir.resolve("store")).isEmpty() && Files.isRegularFile(d.dir.resolve("store/device.bin")) },
             "the desktop's inbox was taken and its device package stored")
+        assertTrue(eventually { d.model.state.value.unsynced == 0 } && notes() == 0L,
+            "the note went with the save, and the label is gone without anything done here")
         val pkg = d.dir.resolve("store/device.bin")
         val before = Files.readAllBytes(pkg)
         a.vault!!.add("phone-new.example", "pn", "ph0ne", "")

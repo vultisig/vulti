@@ -43,7 +43,7 @@ struct RootView: View {
         // Files dragged onto the window: kept in the vault. On Scan, an
         // image: a code or an emergency key picture to read.
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            let scanning = model.screen == .scanning
+            let scanning = model.screen == .scanning || model.checkingKey
             Task {
                 var urls: [URL] = []
                 for p in providers {
@@ -79,20 +79,19 @@ struct RootView: View {
         case .vaultName(let create):
             VaultNameView(model: model, create: create, wifiHint: wifiHint)
         case .noSuchVault(let name):
-            VStack(spacing: 24) {
-                Image(systemName: "questionmark.circle").font(.system(size: 72)).foregroundStyle(.secondary)
-                if model.isMac {
-                    CreateVaultConfirm(name: name) { model.createVault(name) }
+            // Any device can create a vault and host its setup.
+            ScrollView {
+                VStack(spacing: 24) {
+                    Image(systemName: "questionmark.circle").font(.system(size: 72)).foregroundStyle(.secondary)
+                    CreateVaultConfirm(name: name, wifiHint: wifiHint) { model.createVault(name, devices: $0) }
                     Button { model.scan() } label: { Label("Scan instead", systemImage: "qrcode.viewfinder") }
                         .buttonStyle(SecondaryStyle())
-                    Hint("To replace a lost device: Add device on another of your devices, then scan its code")
-                } else {
-                    Guide(title: "No vault on this device", hint: wifiHint ?? "Create the vault on your other device, then scan it")
-                    Primary("Scan", systemImage: "qrcode.viewfinder") { model.scan() }
+                    Hint("To join a vault or replace a lost device: show its code on one of your devices, then scan it")
+                    Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
                 }
-                Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
+                .padding()
+                .frame(maxWidth: .infinity)
             }
-            .padding()
         case .setupQR(let slot, let qr):
             VStack(spacing: 24) {
                 if let j = model.join { JoinGraph(join: j) }
@@ -204,11 +203,42 @@ struct RootView: View {
             }
             .padding()
         case .emergencyKey(let qr):
-            EmergencyKeyScreen(qr: qr) { model.done() }
+            EmergencyKeyScreen(qr: qr, model: model) { model.done() }
         case .emergencyPicture:
             EmergencyPictureScreen(model: model)
         case .emergencyOpen(let text):
             EmergencyOpenView(model: model, text: text)
+        case .emergencyForm(let setup):
+            ExportEmergencyView(model: model, setup: setup,
+                                cancel: { if setup { model.keyNotNow() } else { model.done() } }) { form in
+                if setup { model.makeSetupKey(form) } else { model.exportEmergencyKey(form) }
+            }
+        case .checkKey(let text):
+            CheckKeyView(model: model, text: text).id(text ?? "")
+        case .checkScan:
+            #if os(iOS)
+            ZStack(alignment: .bottom) {
+                QRScanner { model.checkScanned($0) }.ignoresSafeArea()
+                VStack(spacing: 16) {
+                    Text("Point at the emergency key's QR")
+                        .font(.callout.weight(.medium))
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: Capsule())
+                    Button("Cancel") { model.startKeyCheck() }
+                        .buttonStyle(SecondaryStyle(filled: true))
+                }
+                .padding(.bottom, 40)
+            }
+            #else
+            VStack(spacing: 20) {
+                Guide(title: "Hold the key's QR up to the camera", hint: "Or drop its image here.")
+                QRScanner { model.checkScanned($0) }
+                    .frame(width: 420, height: 315)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                Button("Cancel", role: .cancel) { model.startKeyCheck() }.buttonStyle(SecondaryStyle())
+            }
+            .padding(32)
+            #endif
         case .locked:
             LockedHome(model: model)
         case .unlocked:
@@ -228,19 +258,49 @@ enum VaultNames {
     static func differ(_ a: String, _ b: String) -> Bool { !b.isEmpty && !same(a, b) }
 }
 
-/// Mac, after Unlock found no vault: create one with the name just typed.
-/// The name is not shown; it is typed once more, unseen, so a slip is caught.
+/// Two devices (first, chosen) or three, with what each means
+/// (docs/APP-UI.md "Adding a vault").
+struct DeviceCountChoice: View {
+    @Binding var devices: Int
+    var body: some View {
+        VStack(spacing: 10) {
+            Picker("Devices", selection: $devices) {
+                Text("Two devices").tag(2)
+                Text("Three devices").tag(3)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            Text(devices == 2
+                 ? "This device and one other. You also save an emergency key: with either device it gets you back in."
+                 : "This device and two others. Any two open the vault. An emergency key is optional.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+    }
+
+    static func hint(_ devices: Int) -> String {
+        devices == 2 ? "Have your other device ready, on this Wi-Fi" : "Have 2 other devices ready, on this Wi-Fi"
+    }
+}
+
+/// After Unlock found no vault: create one with the name just typed, with
+/// two or three devices. The name is not shown; it is typed once more,
+/// unseen, so a slip is caught.
 struct CreateVaultConfirm: View {
     let name: String
-    let create: () -> Void
+    var wifiHint: String? = nil
+    let create: (_ devices: Int) -> Void
     @State private var again = ""
+    @State private var devices = 2
     @FocusState private var focused: Bool
 
     var body: some View {
-        Guide(title: "No vault on this device", hint: "Create one with that name? Have 2 other devices ready, on this Wi-Fi")
+        Guide(title: "No vault on this device", hint: wifiHint ?? "Create one with that name? \(DeviceCountChoice.hint(devices))")
+        DeviceCountChoice(devices: $devices).frame(maxWidth: 400)
         VStack(spacing: 14) {
             CapsuleField(icon: "key", prompt: "Vault name again", text: $again, focused: $focused, secure: true)
-                .onSubmit { if VaultNames.same(name, again) { create() } }
+                .onSubmit { if VaultNames.same(name, again) { create(devices) } }
             if VaultNames.differ(name, again) { Hint("Not the name you typed before") }
         }
         .frame(maxWidth: 400)
@@ -250,7 +310,7 @@ struct CreateVaultConfirm: View {
             .foregroundStyle(Palette.review)
             .multilineTextAlignment(.center)
             .frame(maxWidth: 320)
-        Primary("Create vault", action: create).disabled(!VaultNames.same(name, again))
+        Primary("Create vault") { create(devices) }.disabled(!VaultNames.same(name, again))
     }
 }
 
@@ -274,6 +334,9 @@ extension AppModel.Screen {
         case .emergencyKey: "emergencykey"
         case .emergencyPicture: "emergencypicture"
         case .emergencyOpen: "emergencyopen"
+        case .emergencyForm(let setup): "emergencyform\(setup)"
+        case .checkKey: "checkkey"
+        case .checkScan: "checkscan"
         case .locked: "locked"
         case .unlocked: "unlocked"
         }
@@ -373,6 +436,7 @@ struct VaultNameView: View {
     /// Add vault: the name again, since it is typed unseen and a slip
     /// would name the vault something nobody knows.
     @State private var again = ""
+    @State private var devices = 2
     @FocusState private var focused: Bool
     @FocusState private var focusedAgain: Bool
 
@@ -381,9 +445,10 @@ struct VaultNameView: View {
             VStack(spacing: 14) {
                 Badge(systemImage: create ? "plus" : "lock.fill")
                 Guide(title: create ? "Add vault" : "Unlock vault",
-                      hint: wifiHint ?? (create ? "Have 2 other devices ready, on this Wi-Fi" : nil))
+                      hint: wifiHint ?? (create ? DeviceCountChoice.hint(devices) : nil))
             }
             VStack(spacing: 14) {
+                if create { DeviceCountChoice(devices: $devices) }
                 CapsuleField(icon: "key", prompt: "Vault name", text: $name, focused: $focused, secure: true)
                     .onSubmit { if create { focusedAgain = true } else { submit() } }
                 if create {
@@ -419,7 +484,7 @@ struct VaultNameView: View {
 
     private func submit() {
         guard valid else { return }
-        model.submitVaultName(name, create: create)
+        model.submitVaultName(name, create: create, devices: devices)
     }
 }
 
@@ -447,6 +512,8 @@ struct LockedHome: View {
             Spacer(minLength: 0)
             if model.canGet {
             VStack(spacing: 12) {
+                // Saves made while locked that have not joined the vault yet; a tap lists them.
+                if result == nil { UnsyncedLabel(model: model) }
                 // Get is what the home screen is for: the biggest field and the filled button.
                 HStack(alignment: .top, spacing: 10) {
                     CapsuleField(icon: "magnifyingglass", prompt: "Site, App or File", text: $site, focused: $searching)
@@ -541,8 +608,11 @@ struct LockedHome: View {
         // Get and dismiss: the logo and buttons step aside, the result rises in.
         .animation(.smooth(duration: 0.32), value: result != nil)
         .animation(.smooth(duration: 0.25), value: hideButtons)
+        .animation(.smooth(duration: 0.25), value: model.unsyncedCount)
         .animation(.smooth(duration: 0.2), value: hidePlus)
         .padding()
+        .sheet(item: $model.unsyncedList) { UnsyncedSheet(model: model, list: $0).vultiTheme() }
+        .onAppear { model.refreshUnsynced() }
         // How Vulti works: opens by itself the first time, then from the (?) by the description.
         .helpOnce(.howItWorks)
         // A tap on empty space ends the search and brings the buttons back.
@@ -552,7 +622,11 @@ struct LockedHome: View {
         })
         .onDisappear(perform: clear)
         // Not on .inactive: the Face ID sheet makes the scene inactive.
-        .onChange(of: phase) { _, p in if p == .background { clear() } }
+        .onChange(of: phase) { _, p in
+            if p == .background { clear() }
+            // An extension may have saved while the app was away.
+            if p == .active { model.refreshUnsynced() }
+        }
         .onChange(of: site) { _, s in if s != asked { result = nil } }
     }
 

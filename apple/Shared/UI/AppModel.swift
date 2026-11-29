@@ -76,7 +76,7 @@ final class AppModel: ObservableObject {
         case vaultName(create: Bool)
         /// Unlock found no vault under the typed name on this device.
         case noSuchVault(name: String)
-        /// Mac: setup QR for phone slot 2 or 3.
+        /// Setup QR for guest slot 2 or 3.
         case setupQR(slot: UInt8, qr: String)
         /// A QR with what to scan it with (Add device).
         case showQR(title: String, qr: String)
@@ -103,6 +103,15 @@ final class AppModel: ObservableObject {
         /// A scanned emergency key: its passphrase and the vault name. Nil:
         /// a chosen picture (`pictureKey`), only the vault name.
         case emergencyOpen(text: String?)
+        /// Picture or QR code (and its passphrase). `setup`: Save your
+        /// emergency key after a two-device setup (Make key); otherwise
+        /// Export emergency key from the list's banner.
+        case emergencyForm(setup: Bool)
+        /// Check your emergency key (two-device vaults). `text`: a scanned
+        /// QR key, waiting for its passphrase.
+        case checkKey(text: String?)
+        /// The camera, for the check.
+        case checkScan
         case locked
         case unlocked
     }
@@ -142,6 +151,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var onWifi = true
     /// One line under the locked home after a locked Add.
     @Published var notice: String?
+    /// Saves made while locked that have not joined their vault yet: the
+    /// locked home's label. A count only, read without any key.
+    @Published private(set) var unsyncedCount = 0
+    /// The list behind the label, while its sheet is open. Memory only.
+    @Published var unsyncedList: UnsyncedList?
     /// An Add form to show (prefilled).
     @Published var draft: AddDraft?
     @Published var error: String?
@@ -172,6 +186,23 @@ final class AppModel: ObservableObject {
     /// A chosen picture that holds a key, waiting for the vault name.
     var pictureKey: EmergencyKey?
     @Published var openedWithEmergency = false
+    /// Two-device setup: the emergency key's share, in memory until the key
+    /// screens end or the vault locks. Never saved.
+    var setupKey: KeyShare?
+    /// The key screens end with the check (two-device vaults): what the key
+    /// read back must match. Nil: they end with Done.
+    @Published var keyCheck: EmergencyCheck?
+    /// The vault whose "key not checked" flag a passing check clears.
+    var checkStored: StoredVault?
+    /// The QR key on screen, for Show key again.
+    var shownKeyQR: String?
+    /// Why the last check failed, on the check screen.
+    @Published var checkError: String?
+    /// The unlocked vault's emergency key is not checked yet (the list's
+    /// banner).
+    @Published var keyUnsaved = false
+    /// The unlocked vault has two devices (docs/SPEC.md 6.21).
+    @Published private(set) var twoDeviceVault = false
     @Published var autoLockMinutes: Int {
         didSet { UserDefaults.standard.set(autoLockMinutes, forKey: "autoLockMinutes") }
     }
@@ -252,6 +283,7 @@ final class AppModel: ObservableObject {
         keyStorage = idKind == .software || quickKey?.storage != .secureEnclave ? .software : .secureEnclave
         self.hasMain = hasMain
         setUpSharing()
+        refreshUnsynced()
         screen = resting
         memberUpdated = store.member.lastUpdated()
         startAutoSync()
@@ -314,6 +346,7 @@ final class AppModel: ObservableObject {
         join = nil
         keyPicture = nil
         pictureKey = nil
+        endKeyCheck()
         shareAnswer?.fail(ProtocolError.cancelled)
         shareAnswer = nil
         task?.cancel()
@@ -356,18 +389,20 @@ final class AppModel: ObservableObject {
     }
 
     /// The vault-name screen's button. False if `typed` is not a name.
-    @discardableResult func submitVaultName(_ typed: String, create: Bool) -> Bool {
+    @discardableResult func submitVaultName(_ typed: String, create: Bool, devices: Int = 2) -> Bool {
         guard let name = try? normalizeVaultName(name: typed) else { return false }
-        if create { createVault(name) } else { showCode(name) }
+        if create { createVault(name, devices: devices) } else { showCode(name) }
         return true
     }
 
     // MARK: setup
 
-    /// Mac: creates the vault called `name`, after an unlock found that this
-    /// Mac has no vault.
-    func createVault(_ name: String) {
-        guard isMac, let identity, device == nil else { return }
+    /// Creates the vault called `name` with `devices` devices (2 or 3),
+    /// hosting setup as device 1, after an unlock found that this device
+    /// has no vault. Any device can host.
+    func createVault(_ name: String, devices: Int = 2) {
+        guard let identity, device == nil else { return }
+        let two = devices == 2
         let id = begin()
         let store = self.store
         screen = .working(title: "", hint: nil, done: false) // until the first QR
@@ -382,21 +417,33 @@ final class AppModel: ObservableObject {
                 _ = try await server.start()
                 var hooks = SetupHostHooks()
                 hooks.progress = self.joinHook(id)
-                hooks.showQR = { slot, qr in Task { @MainActor in self.show(.setupQR(slot: slot, qr: qr), id) } }
+                hooks.showQR = { slot, qr in
+                    Task { @MainActor in
+                        self.show(two ? .showQR(title: "Scan with your other device", qr: qr) : .setupQR(slot: slot, qr: qr), id)
+                    }
+                }
                 hooks.paired = { slot in
-                    if slot == 3 { Task { @MainActor in self.show(.working(title: "Creating vault", hint: nil, done: false), id) } }
+                    if slot == 3 || two {
+                        Task { @MainActor in self.show(.working(title: "Creating vault", hint: nil, done: false), id) }
+                    }
                 }
                 // Engines are nonisolated async: they run off the main actor,
                 // and Cancel (task.cancel) reaches them.
                 let r = try await SetupHost.run(server: server, identity: identity, store: store,
                                                 name: name, slot: found.slot, decoySlot: found.decoySlot,
-                                                deviceName: self.platform.deviceName, hooks: hooks)
+                                                deviceName: self.platform.deviceName, devices: devices, hooks: hooks)
                 // Saved: the vault exists now, whatever the UI does next.
                 self.adoptFirstVault(r.stored)
                 self.server?.stop()
                 self.server = nil
-                // Straight into the vault: the Mac just created it.
+                // Straight into the vault: this device just created it.
                 try await self.enterUnlocked(r.stored, r.unlocked, outcome: nil, grant: grant, id)
+                // Two devices: on to Save your emergency key, while unlocked.
+                if let key = r.emergency, id == self.flow, self.device != nil {
+                    self.setupKey = key
+                    self.checkStored = r.stored
+                    self.screen = .emergencyForm(setup: true)
+                }
             } catch {
                 grant?.invalidate()
                 self.fail(error, id)
@@ -469,9 +516,9 @@ final class AppModel: ObservableObject {
         let store = self.store
         show(.working(title: "Finding other device", hint: nil, done: false), id)
         var hooks = SetupGuestHooks()
-        hooks.assigned = { me in
+        hooks.assigned = { me, devices in
             Task { @MainActor in
-                self.show(me == 2
+                self.show(me == 2 && devices == 3
                     ? .working(title: "Paired", hint: "Now scan with your third device", done: true)
                     : .working(title: "Creating vault", hint: nil, done: false), id)
             }
@@ -638,7 +685,11 @@ final class AppModel: ObservableObject {
         deviceId = stored.deviceId
         vaultName = stored.name
         isDecoyVault = stored.isDecoy
+        keyUnsaved = stored.keyNotChecked
+        twoDeviceVault = stored.isTwoDevice
         notice = nil
+        unsyncedList = nil
+        refreshUnsynced()
         lastActivity = Date()
         refresh()
         screen = .unlocked
@@ -680,6 +731,10 @@ final class AppModel: ObservableObject {
         cancelDraft()
         emergencyShare = nil
         openedWithEmergency = false
+        unsyncedList = nil
+        refreshUnsynced()
+        keyUnsaved = false
+        twoDeviceVault = false
         screen = resting
     }
 
@@ -707,11 +762,12 @@ final class AppModel: ObservableObject {
     /// Phone: the app went to the background. Locks, and stops any flow
     /// (the network does not run in the background).
     func backgrounded() {
+        unsyncedList = nil
         if device != nil { lock() }
         stopAutoSync()
         switch screen {
         case .scanning, .hosting, .approve, .working, .setupQR, .showQR, .failed, .finished, .vaultName, .noSuchVault,
-             .sharing, .shareAsk, .emergencyOpen: done()
+             .sharing, .shareAsk, .emergencyOpen, .emergencyForm, .checkKey, .checkScan: done()
         default: break
         }
     }
@@ -737,6 +793,34 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Counts the unsynced changes again: when the app comes to the front
+    /// (an extension may have saved), after a locked save, and after
+    /// anything that takes saves in or delivers them.
+    func refreshUnsynced() {
+        let store = self.store
+        Task {
+            let n = await Task.detached { store.unsyncedCount() }.value
+            if n != unsyncedCount { unsyncedCount = n }
+        }
+    }
+
+    /// A tap on the label: one user check, then the list.
+    func showUnsynced() {
+        guard let quick, unsyncedList == nil else { return }
+        let main = store.main
+        Task {
+            do {
+                let list = try await quick.unsynced(main: main)
+                // Only on the screen it was asked from.
+                if screen == .locked { unsyncedList = list }
+            } catch is AuthCancelled {
+            } catch {
+                self.error = FailureText.describe(error)
+            }
+            refreshUnsynced()
+        }
+    }
+
     /// Locked Add, or a normal save when unlocked. Returns true when saved.
     func add(site: String, username: String, password: String, notes: String = "", quick isQuick: Bool = true,
              totp: Totp? = nil, editOf: String? = nil, toShared: Bool? = nil, loginPage: String = "") async -> Bool {
@@ -757,6 +841,7 @@ final class AppModel: ObservableObject {
             try await quick.lockedAdd(entry, main: store.main, toShared: shared)
             notice = editOf != nil ? "Saved. Approve it at next unlock." : "Saved. Joins the vault at next unlock."
             if shared { memberSaved() }
+            refreshUnsynced()
             return true
         } catch is AuthCancelled {
             return false
@@ -1125,7 +1210,8 @@ final class AppModel: ObservableObject {
     }
 
     var devices: [DeviceRow] {
-        (1...3).map { (id: UInt8) in
+        let ids = stored.map { Array($0.roster.keys).sorted() } ?? [1, 2, 3]
+        return ids.map { (id: UInt8) in
             let seen = contents.devices.first { $0.id == id }
             let name = seen?.name ?? stored?.names[id] ?? (id == deviceId ? platform.deviceName : "Device \(id)")
             return DeviceRow(id: id, name: name, syncedAt: seen.map { Date(timeIntervalSince1970: TimeInterval($0.syncedAt)) },
@@ -1223,6 +1309,8 @@ final class AppModel: ObservableObject {
         let deviceName = platform.deviceName
         let auth = self.auth
         let decoyVault = contents.decoy?.vault
+        // A two-device vault gets its third device.
+        let two = stored.isTwoDevice
         screen = .working(title: "", hint: nil, done: false)
         task = Task {
             do {
@@ -1247,7 +1335,9 @@ final class AppModel: ObservableObject {
                 let join = self.join
                 self.lock()
                 self.join = join?.completed()
-                self.screen = .finished(title: "Device added", hint: "Your lost device can no longer unlock the vault")
+                self.screen = .finished(title: "Device added",
+                                        hint: two ? "The vault has three devices now. Any two open it; an emergency key is optional"
+                                                  : "Your lost device can no longer unlock the vault")
             } catch {
                 if id == self.flow {
                     self.stopFlow()

@@ -23,6 +23,15 @@ sealed class Screen {
     object Loading : Screen()
 
     /**
+     * The locked home's unsynced changes, after their user check (docs/APP-UI.md
+     * "Locked home"): what was saved here and has not joined its vault, and
+     * how it syncs. [folder]: the saves for shared logins go through this
+     * computer's shared folder, not a scan. Not a data class: the sites must
+     * never be logged.
+     */
+    class Unsynced(val list: com.vulti.engine.UnsyncedList, val folder: Boolean = false) : Screen() { override fun toString() = "Unsynced" }
+
+    /**
      * Locked home. Get (a site field, "Get") and its results only when the
      * state's `hasMain`; always "Unlock" and "Scan".
      * [found]: Get's logins, each with Copy; [notFound]: "None found" with Add
@@ -51,11 +60,14 @@ sealed class Screen {
 
     /**
      * Unlock found no vault at all on this computer: "No vault on this
-     * computer", hint "Create one with that name? Have 2 phones ready, on this
-     * Wi-Fi", a "Vault name again" field (the name is not shown; while it
-     * differs, [DesktopActions.matchesTypedName] false: "Not the name you
-     * typed before"), the warning [NAME_WARNING], "Create vault" (enabled
-     * once it matches), "Scan instead", the hint [REPLACE_HINT], Cancel.
+     * computer", hint "Create one with that name?", a "Vault name again"
+     * field (the name is not shown; while it differs,
+     * [DesktopActions.matchesTypedName] false: "Not the name you typed
+     * before"), the choice **Two devices** (first, chosen) / **Three
+     * devices** with [TWO_DEVICES_LINE] / [THREE_DEVICES_LINE] and the hint
+     * [TWO_DEVICES_HINT] / [THREE_DEVICES_HINT] under it, the warning
+     * [NAME_WARNING], "Create vault" (enabled once it matches), "Scan
+     * instead", the hint [REPLACE_HINT], Cancel.
      */
     object NoVault : Screen()
 
@@ -183,6 +195,38 @@ sealed class Screen {
 
     /** An otpauth:// link: Add code to (suggested logins, "New login with this code", all logins). */
     data class AddCode(val totp: Totp) : Screen()
+
+    // ---- setup with two devices: the emergency key (unlocked; docs/APP-UI.md "Adding a vault")
+
+    /**
+     * "Save your emergency key": the choice **Picture** (first, chosen; the
+     * warning [KEY_PICTURE_WARNING]) or **QR code** (**Passphrase** and
+     * **Repeat passphrase**, dots with an eye, the warning
+     * [KEY_PASSPHRASE_WARNING]); **Make key**
+     * ([DesktopActions.makeEmergencyKey]; errors in `formError`) and
+     * **Not now** ([DesktopActions.done]).
+     */
+    object KeyForm : Screen()
+
+    /**
+     * The emergency key: "Emergency key" with [qr] drawn as a QR (the line
+     * [KEY_QR_LINE]) or the [picture] (opaque RGBA, [size] square; the line
+     * [KEY_PICTURE_LINE], the warning [KEY_PICTURE_WARNING], **Another**);
+     * the hint [KEY_REPLACED_HINT]; **Save image** (the "save as" dialog,
+     * [DesktopActions.saveKeyImage]) and **Check key**. SECRET: memory only.
+     */
+    class KeyShown(val qr: String?, val picture: ByteArray?, val size: Int) : Screen()
+
+    /**
+     * "Check your emergency key" with [CHECK_KEY_LINE]: **Choose image**
+     * (or an image dropped on the window, [DesktopActions.keyImage]) and
+     * **Show key again**. [askPassphrase]: a QR was read, so its
+     * **Passphrase** and **Check** ([DesktopActions.keyPassphrase]). Errors
+     * ("That isn't this vault's key", "Wrong passphrase", "This picture
+     * doesn't open a vault") in `formError`; a pass ends in a tick
+     * "Emergency key checked" / "Keep it away from your devices." and Done.
+     */
+    data class CheckKey(val askPassphrase: Boolean = false) : Screen()
 }
 
 /** Get's answer: what was asked for, and each login with its own site. */
@@ -277,6 +321,8 @@ data class UiState(
     val screen: Screen = Screen.Loading,
     /** This computer has a main vault: the locked home offers Get. */
     val hasMain: Boolean = false,
+    /** Saves made while locked that have not joined their vault yet: the locked home's label. */
+    val unsynced: Int = 0,
     /** A vault is unlocked (the list and its screens). */
     val unlocked: Boolean = false,
     /** The unlocked vault's entries, all of them. */
@@ -329,8 +375,14 @@ data class UiState(
     val saveToShared: Boolean = false,
     /** Locked, with no vault here: what other accounts shared with this one ("<name> shared logins with you"). */
     val offers: List<SharedFolder.Offer> = emptyList(),
-    /** Settings: the vault's three devices. */
+    /** Settings: the vault's devices (three, or two in a two-device vault). */
     val devices: List<DeviceRow> = emptyList(),
+    /**
+     * The unlocked vault's emergency key was never checked (a two-device
+     * setup left before its check): the list's top line [KEY_NOT_SAVED]
+     * with [KEY_EXPORT_FROM_PHONE]. Never for the decoy vault.
+     */
+    val keyNotSaved: Boolean = false,
     /** Generate password's options. */
     val genStyle: GenStyle = GenStyle(),
     /** Ids of the logins that also show in the decoy (the row's "decoy" pill, the detail's switch). */
@@ -384,8 +436,8 @@ interface DesktopActions {
     fun unlock(typed: String)
     /** On [Screen.NoVault]: [again] is the name typed before (normalized); enables Create vault. */
     fun matchesTypedName(again: String): Boolean
-    /** Create vault on [Screen.NoVault], with the name typed again. */
-    fun createVault(again: String)
+    /** Create vault on [Screen.NoVault], with the name typed again; [twoDevices]: this computer and one phone (the default). */
+    fun createVault(again: String, twoDevices: Boolean = true)
     /** Scan (locked home, or "Scan instead"). */
     fun startScan()
     /** A code was read (camera, picture, clipboard): text as in the QR. */
@@ -397,6 +449,8 @@ interface DesktopActions {
 
     /** Get on the locked home: the user check, then one lookup. */
     fun get(site: String)
+    /** The locked home's "unsynced changes" label: one user check, then the list. */
+    fun openUnsynced() {}
     /** Add under "None found", prefilled with [site]. */
     fun openAddLocked(site: String)
     /** Edit on a Get result: a new username, password or notes for it, held for approval at the next unlock. */
@@ -493,6 +547,23 @@ interface DesktopActions {
     fun discardImportFile()
     fun closeImport()
 
+    // ---- setup with two devices: the emergency key
+
+    /** Make key on [Screen.KeyForm]: a [picture], or a QR under [passphrase] typed twice ([again]). */
+    fun makeEmergencyKey(picture: Boolean, passphrase: String = "", again: String = "")
+    /** Another on the key picture: the same key in another style. */
+    fun anotherKeyPicture()
+    /** Save image on [Screen.KeyShown]: a PNG (no metadata) to [target], which the "save as" dialog chose. */
+    fun saveKeyImage(target: Path)
+    /** Check key on [Screen.KeyShown]. */
+    fun checkEmergencyKey()
+    /** Show key again on [Screen.CheckKey]. */
+    fun showKeyAgain()
+    /** Choose image (or a drop) on [Screen.CheckKey]: the key picture or an image of the key's QR. */
+    fun keyImage(file: Path)
+    /** The passphrase of the QR read on [Screen.CheckKey]. */
+    fun keyPassphrase(passphrase: String)
+
     // ---- settings
 
     /** 1, 5 or 15. */
@@ -515,6 +586,19 @@ interface DesktopActions {
     fun dismissError()
 }
 
+const val TWO_DEVICES_LINE = "This computer and one phone. You also save an emergency key: with either device it gets you back in."
+const val TWO_DEVICES_HINT = "Have your phone ready, on this Wi-Fi"
+const val THREE_DEVICES_LINE = "This computer and two phones. Any two open the vault. An emergency key is optional."
+const val THREE_DEVICES_HINT = "Have 2 other devices ready, on this Wi-Fi"
+const val KEY_PICTURE_WARNING = "Anyone who has this picture and one of your devices can open the vault. Keep it off your devices."
+const val KEY_PASSPHRASE_WARNING = "You need this passphrase to use the key. It cannot be shown or recovered. Do not use the vault's name."
+const val KEY_QR_LINE = "Keep it away from your devices: print it, or keep the picture somewhere safe. The key, its passphrase and any one of your devices open the vault."
+const val KEY_PICTURE_LINE = "This picture is the key. With any one of your devices it opens the vault, with no passphrase."
+const val KEY_REPLACED_HINT = "Exporting again or adding a device replaces this key."
+const val CHECK_KEY_LINE = "Choose or drop the picture you saved, or an image of the QR, to make sure it opens the vault."
+const val KEY_NOT_SAVED = "Your emergency key is not saved. With two devices it is the only way back if one is lost."
+/** This computer cannot host an export: the line goes on with where to make one. */
+const val KEY_EXPORT_FROM_PHONE = "Export it from your phone: Settings, Export emergency key."
 const val NAME_WARNING = "Do not forget this name. It is the only way into the vault and cannot be shown or recovered."
 const val REPLACE_HINT = "To replace a lost computer: Add device on another of your devices, then scan its code"
 const val ADD_DEVICE_LINE = "Replaces a lost device. Needs your other device and the new one, on this Wi-Fi. The lost device can no longer unlock the vault."

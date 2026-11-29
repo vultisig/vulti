@@ -118,7 +118,9 @@ extension AppModel {
         case .synced:
             lockedSync = Date()
             remindAboutInbox() // the host took the inbox
+            refreshUnsynced()  // and the notes went with it: the label follows
         case .updated:
+            refreshUnsynced()  // the owner took this member's saves
             memberUpdated = store.member.lastUpdated()
             membership = store.member.membership()
         case .removed:
@@ -128,6 +130,7 @@ extension AppModel {
             memberUpdated = nil
             hasMain = store.hasMain
             notice = ShareError.removed.errorDescription
+            refreshUnsynced()
             if !canGet { stopAutoSync() }
         case .linked:
             break // the device's state says "Linked to <name>"

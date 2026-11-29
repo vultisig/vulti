@@ -1673,6 +1673,9 @@ try await HealthTest.run()
 // Password history across two devices; photos without their metadata (HistoryPhotoTest.swift).
 try await HistoryPhotoTest.run()
 
+// The locked home's unsynced changes (UnsyncedTest.swift).
+try await UnsyncedTest.run()
+
 try await BackupTest.run()
 // Automatic sync on the local network (AutoSyncTest.swift).
 try await AutoSyncTest.run()
@@ -1844,6 +1847,8 @@ do {
 
 // The emergency key, with its own three devices (EmergencyTest.swift).
 try await EmergencyTest.run()
+// Two-device vaults, and setups hosted by a phone (TwoDeviceTest.swift).
+try await TwoDeviceTest.run()
 
 print("-- Get rate limit")
 do {

@@ -168,17 +168,33 @@ class DesktopStore(val dir: Path) : DeviceStore {
     /** The daily reminder: [unsyncedSaves] of this store. */
     @Synchronized fun unsyncedSaves(): List<Long> = unsyncedSaves(dir)
 
-    @Synchronized override fun inbox(): Map<String, ByteArray> = files(inboxDir).associate { it.name to Files.readAllBytes(it) }
+    @Synchronized override fun inbox(): Map<String, ByteArray> =
+        files(inboxDir).filter { !it.name.endsWith(NOTE) }.associate { it.name to Files.readAllBytes(it) }
 
-    @Synchronized override fun addInbox(item: ByteArray) {
+    override fun addInbox(item: ByteArray) = addInbox(item, null)
+
+    /** The unsynced note is the item's name with ".note": written, listed and removed with it. */
+    @Synchronized override fun addInbox(item: ByteArray, note: ByteArray?) {
         Fs.ensureDir(inboxDir)
-        Fs.writeAtomic(inboxDir.resolve(Fs.randomName()), item)
+        val name = Fs.randomName()
+        Fs.writeAtomic(inboxDir.resolve(name), item)
+        // The save stands without its note.
+        if (note != null) try { Fs.writeAtomic(inboxDir.resolve(name + NOTE), note) } catch (_: Exception) {}
     }
 
     @Synchronized override fun removeInbox(id: String) {
         require(id.all { it.isLetterOrDigit() }) { "not an inbox id" }
         Files.deleteIfExists(inboxDir.resolve(id))
+        Files.deleteIfExists(inboxDir.resolve(id + NOTE))
     }
+
+    /** Notes whose item is still there; a lone note is ignored. */
+    @Synchronized override fun inboxNotes(): Map<String, ByteArray> =
+        files(inboxDir).filter { it.name.endsWith(NOTE) && inboxDir.resolve(it.name.removeSuffix(NOTE)).isRegularFile() }
+            .associate { it.name.removeSuffix(NOTE) to Files.readAllBytes(it) }
+
+    @Synchronized override fun inboxTime(id: String): Long =
+        try { Files.getLastModifiedTime(inboxDir.resolve(id)).toMillis() } catch (e: IOException) { 0L }
 
     /** Blob ids come from other devices: one that is not 64 hex characters never becomes a path. */
     private fun blob(id: String): Path {
@@ -202,6 +218,9 @@ class DesktopStore(val dir: Path) : DeviceStore {
     override fun deleteAllBlobs() { files(blobsDir).forEach { Files.deleteIfExists(it) } }
 
     companion object {
+        /** An inbox item's unsynced note: the item's name with this after it. */
+        private const val NOTE = ".note"
+
         /**
          * The daily reminder (APP-PROTOCOL.md "Daily reminder: saves not
          * synced yet"): when each save waiting for the main vault was queued
@@ -213,13 +232,13 @@ class DesktopStore(val dir: Path) : DeviceStore {
         fun unsyncedSaves(dir: Path): List<Long> {
             if (Files.exists(dir.resolve("member.json"))) return emptyList()
             val main = dir.resolve("main.vault").takeIf { it.isRegularFile() }?.let { Files.readAllBytes(it) } ?: return emptyList()
-            val mark = com.vulti.engine.Vaults.inboxMark(main)
             val inbox = dir.resolve("inbox")
             if (!inbox.isDirectory()) return emptyList()
-            return inbox.listDirectoryEntries().filter { it.isRegularFile() && !it.name.endsWith(".tmp") }.mapNotNull { f ->
+            // The same test as the locked home's count (Vaults.unsyncedCount); a note is not an item.
+            return inbox.listDirectoryEntries().filter { it.isRegularFile() && !it.name.endsWith(".tmp") && !it.name.endsWith(NOTE) }.mapNotNull { f ->
                 try {
-                    val head = Files.newInputStream(f).use { it.readNBytes(mark.size) }
-                    if (head.contentEquals(mark)) Files.getLastModifiedTime(f).toMillis() else null
+                    val head = Files.newInputStream(f).use { it.readNBytes(8) }
+                    if (com.vulti.engine.Vaults.isUnsynced(head, main)) Files.getLastModifiedTime(f).toMillis() else null
                 } catch (e: IOException) {
                     null
                 }

@@ -53,6 +53,10 @@ enum AutoSyncTest {
         try await android.quick.lockedAdd(EntryList.new(site: "auto-inbox.example", username: "ivy", password: "inbox-pw"),
                                           main: android.store.main)
         check(android.store.main.inboxItems().count >= 1, "the locked device has a save waiting in its inbox")
+        let waiting = android.store.unsyncedCount()
+        check(waiting >= 1 && UnsyncedTest.files(android.store.main, "note").count >= 1
+              && UnsyncedReminder.plan(android.store.main)?.count == waiting,
+              "it is an unsynced change with its note, and the reminder counts the same (\(waiting))")
         try await owner.save(EntryList.new(site: "auto-new.example", username: "nat", password: "new-pw"))
         check(try await ShareTest.found(android, "auto-new.example").isEmpty, "before it syncs, the locked device has nothing new")
         let authBefore = android.auth.count
@@ -62,6 +66,9 @@ enum AutoSyncTest {
               "the locked device gets a device package, with no question asked")
         check(android.auth.count == authBefore, "no approval during the session")
         check(android.store.main.inboxItems().isEmpty, "the inbox items the host took are deleted")
+        check(android.store.unsyncedCount() == 0 && UnsyncedTest.files(android.store.main, "note").isEmpty
+              && UnsyncedReminder.plan(android.store.main) == nil,
+              "their notes went with them: nothing is unsynced, and nothing to remind about")
         check(await hosts(owner).contains("auto-inbox.example"), "its inbox save reached the vault")
         check(await settled(a), "and the owner's linked phone has it too")
         check(await eventually { await owner.session.contents.devices.contains { $0.id == 3 && $0.syncedAt + 60 >= VaultOps.now() } },
@@ -109,6 +116,8 @@ enum AutoSyncTest {
         check(try await ShareTest.found(m, "auto-new.example").isEmpty, "a newly shared login is not on the member yet")
         try await m.quick.lockedAdd(EntryList.new(site: "auto-member.example", username: "mem", password: "mem-pw"),
                                     main: m.store.main)
+        check(m.store.unsyncedCount() == 1 && UnsyncedTest.files(m.store.member, "note").count == 1,
+              "the member's save is its one unsynced change")
         let seqBefore = m.store.member.membership()!.seq
         let (mg, me) = guest(m)
         await mg.connect(hostAt)
@@ -117,6 +126,8 @@ enum AutoSyncTest {
         check(m.store.member.lastUpdated() != nil, "it shows \"Updated <time>\"")
         check(await eventually { await hosts(owner).contains("auto-member.example") } && m.store.member.queuedSaves().isEmpty,
               "its save reached the owner and left its inbox")
+        check(m.store.unsyncedCount() == 0 && UnsyncedTest.files(m.store.member, "note").isEmpty,
+              "with its note: the member has nothing unsynced")
         let memberId = m.store.member.membership()!.member
         check(await eventually {
             let c = await owner.session.contents

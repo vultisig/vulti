@@ -73,3 +73,52 @@ object Emergency {
         return Outcome.Recovered(session, emergency)
     }
 }
+
+/** The check: "That isn't this vault's key" (a key replaced since, or another vault's). */
+class NotThisVaultKeyException : ProtocolException("That isn't this vault's key")
+
+/**
+ * The check that ends the key screens of a two-device vault (APP-PROTOCOL.md
+ * "Setup with two devices", "The check"): the saved key read back must open
+ * the vault with this device's share. A pass clears the "key not checked"
+ * flag. In memory only, and only while the key screens last: [close] when
+ * they end (it closes the slots an export kept open for it).
+ *
+ * In the decoy vault (an export from it) the key holds a share of nothing,
+ * so the check passes for a key of the epoch shown, and nothing is written:
+ * the same screens and answers.
+ */
+class KeyCheck internal constructor(
+    private val slot: Slot,
+    /** Decoy: the epoch of the key shown; null for the real vault. */
+    private val decoyEpoch: UInt?,
+    /** What to close with the check (an export's slots); null: they belong to the unlocked vault. */
+    private val owned: Located?,
+) {
+    /** [NotThisVaultKeyException] when [key] does not open this vault. The caller destroys [key]. */
+    fun check(key: EmergencyKey) {
+        val expected = decoyEpoch
+        if (expected != null) {
+            if (key.epoch() != expected) throw NotThisVaultKeyException()
+            return
+        }
+        val state = slot.state ?: throw NotThisVaultKeyException()
+        val own = KeyShare.fromBytes(state.share)
+        try {
+            key.shareFor(own).destroy()
+        } catch (e: VultiException) {
+            throw NotThisVaultKeyException()
+        } finally { own.destroy() }
+        if (state.keyUnchecked != null) slot.save(state.with(keyUnchecked = null))
+    }
+
+    fun close() { owned?.close() }
+
+    companion object {
+        /**
+         * Setup with two devices, host: [slot] is the new vault's (held by its
+         * unlocked session). Always the real vault: a setup has no decoy.
+         */
+        fun forSetup(slot: Slot): KeyCheck = KeyCheck(slot, null, null)
+    }
+}

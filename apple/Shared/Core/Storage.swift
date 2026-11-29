@@ -188,6 +188,20 @@ final class NameBook: @unchecked Sendable {
     }
 }
 
+/// Two-device vaults (docs/SPEC.md 6.21): "the emergency key is not
+/// checked yet", with the epoch of the share it was set at. Shared by every
+/// copy of a `StoredVault`, like `NameBook`, so the open vault's own saves
+/// keep what a check decided. Kept in the vault's slot; never in the decoy.
+final class KeyCheckFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _epoch: UInt32?
+    init(_ epoch: UInt32? = nil) { _epoch = epoch }
+    var epoch: UInt32? {
+        get { lock.withLock { _epoch } }
+        set { lock.withLock { _epoch = newValue } }
+    }
+}
+
 /// Everything a device keeps for one vault. It all lives in the vault's
 /// slot (`VaultStore`), found only by the vault's name.
 struct StoredVault: @unchecked Sendable {
@@ -208,6 +222,21 @@ struct StoredVault: @unchecked Sendable {
     /// This is the decoy vault: what opened because the typed name is not
     /// the vault's. Held in memory only; nothing stored says so.
     var isDecoy = false
+    /// Two-device vaults: the emergency key made at setup or export has not
+    /// been read back yet (`keyNotChecked`).
+    var keyCheck = KeyCheckFlag()
+
+    /// The flag holds: set at this share's epoch, and not the decoy vault.
+    var keyNotChecked: Bool { !isDecoy && keyCheck.epoch == share.epoch() }
+    /// The ids of the vault's devices (docs/APP-PROTOCOL.md "Exporting"):
+    /// the roster's ids that hold a share, without the emergency key.
+    var deviceIds: [UInt8] {
+        let members = Set(share.members())
+        return roster.keys.filter { members.contains($0) && $0 != emergencyDeviceId() }.sorted()
+    }
+    /// A two-device vault (docs/SPEC.md 6.21), or one that has two devices
+    /// again after a recovery.
+    var isTwoDevice: Bool { deviceIds.count == 2 }
 
     var vaultPublicKey: Data { share.vaultPublicKey() }
     func fingerprint() throws -> String { try rosterFingerprint(devices: roster, vaultPublicKey: vaultPublicKey) }
@@ -322,7 +351,8 @@ final class VaultStore: @unchecked Sendable {
             vault: try Vault.fromBytes(bytes: try j.bytes("vault")), share: share,
             log: try VaultLog.fromBytes(bytes: try j.bytes("log")),
             names: NameBook(Dictionary(uniqueKeysWithValues: names.compactMap { k, v in UInt8(k).map { ($0, v) } })),
-            addrs: AddressBook.parse(j["addrs"]))
+            addrs: AddressBook.parse(j["addrs"]),
+            keyCheck: KeyCheckFlag((j["key_unchecked"] as? NSNumber).map { $0.uint32Value }))
     }
 
     /// What a typed name opens on this device (docs/APP-PROTOCOL.md "The
@@ -375,7 +405,7 @@ final class VaultStore: @unchecked Sendable {
     /// Writes the whole vault into its slot.
     func save(_ v: StoredVault) throws {
         try prepare()
-        let j: JSON = [
+        var j: JSON = [
             "v": 1,
             "share": Wire.b64(try v.share.toBytes()),
             "vault": Wire.b64(try v.vault.toBytes()),
@@ -384,6 +414,8 @@ final class VaultStore: @unchecked Sendable {
             "names": Dictionary(uniqueKeysWithValues: v.names.all.map { (String($0.key), $0.value) }),
             "addrs": v.addrs.json(),
         ]
+        // Only at the share's own epoch: a later export or reshare clears it.
+        if !v.isDecoy, let e = v.keyCheck.epoch, e == v.share.epoch() { j["key_unchecked"] = Int(e) }
         let sealed = try v.slot.seal(plaintext: try Wire.json(j))
         try io.withLock {
             try sealed.write(to: url(v.slot), options: .atomic)
@@ -434,7 +466,10 @@ final class VaultStore: @unchecked Sendable {
     /// Add device: the vault's new key share and roster, in its slot and
     /// its decoy vault's slot (which keeps a copy of both). The old share is
     /// overwritten, so it is gone from this device.
-    func reshared(_ v: StoredVault, share: KeyShare, roster: [UInt8: Data]) throws {
+    /// `keyUnchecked`: a two-device export; the new key is not checked yet
+    /// (docs/APP-PROTOCOL.md "Exporting"). Otherwise any flag lapses with
+    /// the old epoch.
+    func reshared(_ v: StoredVault, share: KeyShare, roster: [UInt8: Data], keyUnchecked: Bool = false) throws {
         guard !v.isDecoy else { return }
         // The replaced device's name goes with its key.
         let names = NameBook(v.names.all.filter { roster[$0.key] == v.roster[$0.key] })
@@ -444,6 +479,7 @@ final class VaultStore: @unchecked Sendable {
         real.roster = roster
         real.names = names
         real.addrs = addrs
+        real.keyCheck = KeyCheckFlag(keyUnchecked ? share.epoch() : nil)
         try save(real)
         if let slot = v.decoySlot, var decoy = try? load(slot, name: v.name) {
             decoy.share = share
@@ -452,6 +488,23 @@ final class VaultStore: @unchecked Sendable {
             decoy.addrs = addrs
             try save(decoy)
         }
+    }
+
+    /// Sets (at the share's epoch) or clears the "key not checked" flag.
+    /// `reload`: the vault is not open here (after an export, which locks),
+    /// so its slot is read again and only the flag changes; otherwise `v` is
+    /// the open vault and is saved as it is. Nothing for the decoy vault.
+    func setKeyUnchecked(_ v: StoredVault, _ unchecked: Bool, reload: Bool) throws {
+        guard !v.isDecoy else { return }
+        var target = v
+        if reload, let fresh = try load(v.slot, name: v.name) {
+            target = fresh
+            target.decoySlot = v.decoySlot
+        }
+        let e: UInt32? = unchecked ? target.share.epoch() : nil
+        v.keyCheck.epoch = e
+        target.keyCheck.epoch = e
+        try save(target)
     }
 
     /// Rename, step 1: the vault is also written into the slot of its new
@@ -492,6 +545,11 @@ final class VaultStore: @unchecked Sendable {
 
     var hasMain: Bool { main.vault() != nil }
 
+    /// Saves made while locked that have not joined their vault yet: this
+    /// device's own, and the ones for the owner of the shared logins. The
+    /// one count of "unsynced" on this device; needs no key.
+    func unsyncedCount() -> Int { main.unsyncedCount() + member.unsyncedCount() }
+
     func isMain(_ vault: Vault) -> Bool {
         guard let mine = try? vault.toBytes() else { return false }
         return main.vaultBytes() == mine
@@ -502,6 +560,7 @@ final class VaultStore: @unchecked Sendable {
     func setMain(_ vault: Vault) throws {
         guard !isMain(vault) else { return }
         try? FileManager.default.removeItem(at: main.quickURL)
+        main.removeNotes()
         // The roster and packages were the previous main vault's.
         main.clearSyncFiles()
         try main.publish(vault)

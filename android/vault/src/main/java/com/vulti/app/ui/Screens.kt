@@ -156,6 +156,9 @@ import com.vulti.engine.hasFiles
 import com.vulti.engine.isBareName
 import com.vulti.engine.shownKinds
 import com.vulti.engine.updateTarget
+import com.vulti.engine.UnsyncedChange
+import com.vulti.engine.UnsyncedList
+import com.vulti.engine.unsyncedLabel
 import com.vulti.engine.visibleEntries
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.LoginHealth
@@ -217,7 +220,8 @@ fun VultiApp(
                 is Screen.ShareAsk -> ShareAskScreen(s.name, a)
                 is Screen.Result -> ResultScreen(s, a, state.join)
                 is Screen.Home -> LockedHome(s, state.hasMain, state.onWifi, a, state.sharedBy, state.openDialog == "leave",
-                    state.hasOwnVault, state.sharedUpdatedMs)
+                    state.hasOwnVault, state.sharedUpdatedMs, state.unsynced)
+                is Screen.Unsynced -> UnsyncedScreen(s.list, state.sharedBy, a)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp,
                     // Add on a device with its own vault and shared logins: where to save it.
                     saveToChoice = if (!s.edit && state.hasOwnVault) state.sharedBy else null)
@@ -247,10 +251,14 @@ fun VultiApp(
                 Screen.SettingsPage -> SettingsScreen(state, a)
                 Screen.Health -> HealthScreen(state, a)
                 Screen.ExportKey -> ExportKeyScreen(state.minPassphrase, a)
-                is Screen.EmergencyKeyCode -> EmergencyKeyScreen(s.qr, a)
+                Screen.SaveKey -> ExportKeyScreen(state.minPassphrase, a, setup = true)
+                Screen.AddVault -> AddVaultScreen(state.onWifi, a)
+                is Screen.CheckKey -> CheckKeyScreen(s.error, a)
+                is Screen.CheckPassphrase -> CheckPassphraseScreen(s.text, a)
+                is Screen.EmergencyKeyCode -> EmergencyKeyScreen(s.qr, state.checkingKey, a)
                 is Screen.OpenKey -> OpenKeyScreen(s.text, a)
                 Screen.ActivityPage -> ActivityScreen(state, a)
-                is Screen.KeyPicture -> KeyPictureScreen(s.image, a)
+                is Screen.KeyPicture -> KeyPictureScreen(s.image, state.checkingKey, a)
                 is Screen.OpenPicture -> OpenPictureScreen(a)
             }
             }
@@ -572,13 +580,14 @@ private fun ResultScreen(s: Screen.Result, a: Actions, join: JoinProgress? = nul
 /** Get and Add belong to the main vault; a phone without one shows only Scan and Unlock. */
 @Composable
 private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions,
-                       sharedBy: String? = null, leaveOpen: Boolean = false, hasOwnVault: Boolean = true, updatedMs: Long = 0) {
+                       sharedBy: String? = null, leaveOpen: Boolean = false, hasOwnVault: Boolean = true, updatedMs: Long = 0,
+                       unsynced: Int = 0) {
     // How Vulti works: opens by itself the first time, then from the (?).
     HelpOnce(HelpTopic.HowItWorks)
     Box(Modifier.fillMaxSize()) {
         // Shared logins are not named here: Get just finds them. A phone whose
         // only logins are shared ones has Leave at the foot of How Vulti works.
-        LockedHomeContent(s, hasMain, onWifi, a, if (hasOwnVault) null else sharedBy, leaveOpen, updatedMs)
+        LockedHomeContent(s, hasMain, onWifi, a, if (hasOwnVault) null else sharedBy, leaveOpen, updatedMs, unsynced)
     }
 }
 
@@ -627,9 +636,9 @@ fun VultiMark(modifier: Modifier = Modifier) {
 
 @Composable
 private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions,
-                              sharedBy: String?, leaveOpen: Boolean, updatedMs: Long = 0) {
+                              sharedBy: String?, leaveOpen: Boolean, updatedMs: Long = 0, unsynced: Int = 0) {
     if (!hasMain) {
-        CenteredPage { Brand(); UnlockButtons(null, onWifi, a) }
+        CenteredPage { Brand(); UnlockButtons(null, onWifi, a, addVault = true) }
         return
     }
     val asked = s.found?.site ?: s.notFound ?: ""
@@ -674,6 +683,8 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                     exit = fadeOut(tween(200)) + shrinkVertically(tween(320))) {
                     Brand(Modifier.padding(bottom = 56.dp), leave = sharedBy?.let { from -> { SharedByLine(from, leaveOpen, a, updatedMs) } })
                 }
+                // Saves made while locked that have not joined the vault yet; a tap lists them.
+                if (unsynced > 0 && !showingResult) UnsyncedLabel(unsynced, a)
                 Row(verticalAlignment = Alignment.Top) {
                     OutlinedTextField(
                         value = site,
@@ -852,18 +863,103 @@ private fun FileCard(label: String, fileName: String, unlock: () -> Unit) {
 
 /** Scan another device's code (primary), or Unlock to show one for another phone. */
 @Composable
-private fun UnlockButtons(note: String?, onWifi: Boolean, a: Actions) {
+private fun UnlockButtons(note: String?, onWifi: Boolean, a: Actions, addVault: Boolean = false) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         note?.let { Hint(it, Modifier.padding(bottom = 24.dp)) }
         // Get above is the lead; unlocking is the way to the full list.
         // Plain gold words, no outline: they sit quietly under the search field.
         Word("Scan", { a.startScan() }, icon = Icons.QrScan)
         Word("Unlock", { a.startUnlock() }, Modifier.padding(top = 4.dp), icon = Icons.Lock)
+        // A device with no vault can host a new one (any device can host setup).
+        if (addVault) Word("Add vault", { a.openAddVault() }, Modifier.padding(top = 4.dp), icon = Icons.Add)
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Hint(if (onWifi) "Scan a Vulti code, or Unlock to show one" else NO_WIFI)
             HelpButton(HelpTopic.Unlocking)
         }
     }
+}
+
+// -------------------------------------------------------- unsynced changes
+
+/** "3 unsynced changes" above the Get field, only while there are some. A tap asks for the user check and opens the list. */
+@Composable
+private fun UnsyncedLabel(count: Int, a: Actions) {
+    TextButton(onClick = { a.openUnsynced() }, colors = ButtonDefaults.textButtonColors(contentColor = reviewAmber)) {
+        Text(unsyncedLabel(count), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+    }
+}
+
+/** How this phone's own unsynced changes sync, one short line each, in the order shown. */
+private fun unsyncedOwnLines(): List<String> = listOf(
+    "Saved on this phone while locked.",
+    // Automatic sync first: it needs nothing done here.
+    "Open Vulti near your other devices to sync them: when one is unlocked on the same Wi-Fi, they sync by themselves.",
+    "Or unlock here with another of your devices.",
+)
+
+/** The same for saves to the logins [from] shares with this phone. */
+private fun unsyncedSharedLines(from: String): List<String> = listOf(
+    "Saved for $from.",
+    "Open Vulti near $from's device to send them: when it is unlocked on the same Wi-Fi, they go by themselves.",
+    "Or scan $from's share code.",
+)
+
+/** The list behind the label: what was saved (never a password), then how it syncs. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UnsyncedScreen(list: UnsyncedList, sharedBy: String?, a: Actions) {
+    val own = list.changes.filter { !it.shared }
+    val shared = list.changes.filter { it.shared }
+    Scaffold(topBar = { TopAppBar(title = { Text("Unsynced changes") }, navigationIcon = { BackArrow(a) }) }) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState())
+                .padding(horizontal = Gutter).padding(bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (own.isNotEmpty()) {
+                UnsyncedGroup(own, unsyncedOwnLines())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Word("Unlock", { a.startUnlock() })
+                    Word("Scan", { a.startScan() }, icon = Icons.QrScan)
+                }
+            }
+            if (shared.isNotEmpty()) {
+                UnsyncedGroup(shared, unsyncedSharedLines(sharedBy ?: "their owner"))
+                if (own.isEmpty()) Word("Scan", { a.startScan() }, icon = Icons.QrScan)
+            }
+            if (list.more > 0) Hint("and ${list.more} more")
+        }
+    }
+}
+
+@Composable
+private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>) {
+    Card(Modifier.fillMaxWidth().widthIn(max = 480.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        changes.forEachIndexed { i, c ->
+            if (i > 0) HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
+            Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(c.site ?: "Saved change", style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    if (c.username.isNotEmpty()) {
+                        Text(c.username, style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
+                Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) {
+                    if (c.site != null) {
+                        Text(c.what, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = reviewAmber)
+                    }
+                    if (c.atMs > 0) {
+                        Text(ago(c.atMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) { lines.forEach { Hint(it) } }
 }
 
 /** A labelled value with Copy; a secret is masked until revealed. */
@@ -1212,6 +1308,7 @@ private fun VaultList(state: UiState, a: Actions) {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             if (state.openedWithKey) OpenedWithKeyLine(a)
+            else if (state.keyNotSaved) KeyNotSavedLine(a)
             val withMe = state.sharedBy != null
             if (state.ready && (!empty || withMe)) DecoyPill(state.vaultName ?: "", state.decoyOnly, state.sharedOnly,
                 if (withMe) state.withMeOnly else null, a)
@@ -2030,7 +2127,7 @@ private fun ItemDetail(e: Entry, inDecoy: Boolean, confirmOpen: Boolean, a: Acti
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Delete $title?") },
-            text = { Text("Deletes it from all three devices") },
+            text = { Text("Deletes it from all your devices") },
             confirmButton = {
                 TextButton(onClick = { confirm = false; a.delete(e.id) },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") }
@@ -2212,7 +2309,7 @@ private fun FileDetail(e: Entry, here: Boolean, note: String?, confirmOpen: Bool
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Delete ${f.label}?") },
-            text = { Text("Deletes it from all three devices") },
+            text = { Text("Deletes it from all your devices") },
             confirmButton = {
                 TextButton(onClick = { confirm = false; a.delete(e.id) },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") }
@@ -2417,7 +2514,8 @@ private fun SettingsScreen(state: UiState, a: Actions) {
             ExportSection(state, a)
             ListItem(
                 headlineContent = { Text("Export emergency key", color = MaterialTheme.colorScheme.primary) },
-                supportingContent = { Text("For when two of your devices are lost. Needs all three devices, on this Wi-Fi.") },
+                supportingContent = { Text(if (state.twoDevices) "For when one of your devices is lost. Needs both devices, on this Wi-Fi."
+                    else "For when two of your devices are lost. Needs all three devices, on this Wi-Fi.") },
                 modifier = Modifier.clickable(role = Role.Button) { a.openExportKey() }.padding(horizontal = 8.dp),
             )
             Spacer(Modifier.height(32.dp))
@@ -2427,7 +2525,7 @@ private fun SettingsScreen(state: UiState, a: Actions) {
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
                     modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 200.dp),
                 ) { Text("Delete vault") }
-                Hint("Your other two devices keep the vault.", Modifier.padding(top = 12.dp))
+                Hint(if (state.twoDevices) "Your other device keeps the vault." else "Your other two devices keep the vault.", Modifier.padding(top = 12.dp))
             }
         }
     }
@@ -2730,16 +2828,22 @@ const val PICTURE_WARNING = "Anyone who has this picture and one of your devices
  * Picture (no passphrase) or QR code (the passphrase twice), then Export.
  */
 @Composable
-private fun ExportKeyScreen(minPassphrase: Int, a: Actions) = CenteredPage {
+private fun ExportKeyScreen(minPassphrase: Int, a: Actions, setup: Boolean = false) = CenteredPage {
     var picture by remember { mutableStateOf(true) }
     var pass by remember { mutableStateOf("") }
     var repeat by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val ready = picture || (pass == repeat && pass.trim().let { it.codePointCount(0, it.length) } >= minPassphrase)
-    val go = { if (ready) { if (picture) a.exportPicture() else a.exportKey(pass, repeat) { error = it } } }
+    val go = {
+        if (ready) {
+            // Setup with two devices: the key is made here, from the share this device holds in memory.
+            if (setup) a.makeKey(picture, pass, repeat) { error = it }
+            else if (picture) a.exportPicture() else a.exportKey(pass, repeat) { error = it }
+        }
+    }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Badge(Icons.Key)
-        Guide("Export emergency key",
+        Guide(if (setup) "Save your emergency key" else "Export emergency key",
             if (picture) PICTURE_WARNING
             else "You need this passphrase to use the key. It cannot be shown or recovered. Do not use the vault's name.")
     }
@@ -2752,20 +2856,21 @@ private fun ExportKeyScreen(minPassphrase: Int, a: Actions) = CenteredPage {
         SecretField(repeat, { repeat = it; error = null }, "Repeat passphrase", last = true, onGo = go)
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Primary("Export", go, enabled = ready)
-        CancelButton { a.back() }
+        Primary(if (setup) "Make key" else "Export", go, enabled = ready)
+        if (setup) Secondary("Not now", { a.home() }) else CancelButton { a.back() }
     }
 }
 
 /** The emergency key: shown once, after the device locked. */
 @Composable
-private fun EmergencyKeyScreen(qr: String, a: Actions) = CenteredPage {
+private fun EmergencyKeyScreen(qr: String, checking: Boolean, a: Actions) = CenteredPage {
     Guide("Emergency key",
         "Keep it away from your devices: print it, or keep the picture somewhere safe. The key, its passphrase and any one of your devices open the vault.")
     QrCard(qr)
     Hint("Exporting again or adding a device replaces this key.")
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Primary("Done", { a.home() })
+        // Two devices: the key is the only way back if one is lost, so the screens end with the check.
+        if (checking) Primary("Check key", { a.checkKey() }) else Primary("Done", { a.home() })
         Row {
             Secondary("Save image", { a.saveKeyImage() })
             Secondary("Save to Files", { a.saveKeyFile() })
@@ -2775,7 +2880,7 @@ private fun EmergencyKeyScreen(qr: String, a: Actions) = CenteredPage {
 
 /** The emergency key as a picture: shown once, after the device locked. */
 @Composable
-private fun KeyPictureScreen(image: android.graphics.Bitmap, a: Actions) = CenteredPage {
+private fun KeyPictureScreen(image: android.graphics.Bitmap, checking: Boolean, a: Actions) = CenteredPage {
     Guide("Emergency key", "This picture is the key. With any one of your devices it opens the vault, with no passphrase.")
     androidx.compose.foundation.Image(
         bitmap = image.asImageBitmap(), contentDescription = null,
@@ -2784,7 +2889,7 @@ private fun KeyPictureScreen(image: android.graphics.Bitmap, a: Actions) = Cente
     Hint(PICTURE_WARNING)
     Hint("Exporting again or adding a device replaces this key.")
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Primary("Done", { a.home() })
+        if (checking) Primary("Check key", { a.checkKey() }) else Primary("Done", { a.home() })
         Row {
             Secondary("Another", { a.anotherPicture() })
             Secondary("Save image", { a.saveKeyImage() })
@@ -2847,5 +2952,95 @@ private fun OpenedWithKeyLine(a: Actions) {
             Text("Opened with your emergency key", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             TextButton(onClick = { a.addDevice() }) { Text("Add device") }
         }
+    }
+}
+
+/** The top of the list while a two-device vault's emergency key was never checked: Export emergency key. */
+@Composable
+private fun KeyNotSavedLine(a: Actions) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(16.dp))
+                Text("Your emergency key is not saved. With two devices it is the only way back if one is lost.",
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            }
+            TextButton(onClick = { a.openExportKey() }, modifier = Modifier.align(Alignment.End)) { Text("Export emergency key") }
+        }
+    }
+}
+
+/**
+ * Add vault (APP-UI.md "Adding a vault"): the name, Two devices (first) or
+ * Three devices, Create vault. This device hosts the setup. The name is typed
+ * like a vault name and remembered nowhere.
+ */
+@Composable
+private fun AddVaultScreen(onWifi: Boolean, a: Actions) = CenteredPage {
+    var name by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var two by remember { mutableStateOf(true) }
+    val go = { if (name.isNotBlank()) a.addVault(name, if (two) 2 else 3) { error = it } }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Badge(Icons.Add)
+        Guide("Add vault", "Do not forget this name. It is the only way into the vault and cannot be shown or recovered.")
+    }
+    SecretField(name, { name = it; error = null }, "Vault name", error, last = true, onGo = go)
+    SingleChoiceSegmentedButtonRow {
+        SegmentedButton(selected = two, onClick = { two = true }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Two devices") }
+        SegmentedButton(selected = !two, onClick = { two = false }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("Three devices") }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(if (two) "This device and one other. You also save an emergency key: with either device it gets you back in."
+            else "This device and two others. Any two open the vault. An emergency key is optional.",
+            style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        Hint(when {
+            !onWifi -> NO_WIFI
+            two -> "Have your other device ready, on this Wi-Fi"
+            else -> "Have 2 other devices ready, on this Wi-Fi"
+        })
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Primary("Create vault", go, enabled = name.isNotBlank())
+        CancelButton { a.home() }
+    }
+}
+
+/** "Check your emergency key": read the saved key back before it is relied on. */
+@Composable
+private fun CheckKeyScreen(error: String?, a: Actions) = CenteredPage {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Badge(Icons.Key)
+        Guide("Check your emergency key", "Choose the picture you saved, or scan the QR, to make sure it opens the vault.")
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center) }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Primary("Choose image", { a.checkChoosePicture() })
+        Secondary("Scan", { a.checkScan() }, icon = Icons.QrScan)
+        Secondary("Show key again", { a.showKeyAgain() })
+        TextButton(onClick = { a.home() }, modifier = Modifier.width(ButtonWidth).heightIn(min = 48.dp)) {
+            Text("Not now", style = MaterialTheme.typography.titleSmall)
+        }
+    }
+}
+
+/** The check of a QR key: its passphrase. */
+@Composable
+private fun CheckPassphraseScreen(text: String, a: Actions) = CenteredPage {
+    var pass by remember { mutableStateOf("") }
+    val go = { if (pass.isNotEmpty()) a.checkPassphrase(text, pass) }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Badge(Icons.Key)
+        Guide("Check your emergency key")
+    }
+    SecretField(pass, { pass = it }, "Passphrase", last = true, onGo = go)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Primary("Check", go, enabled = pass.isNotEmpty())
+        CancelButton { a.back() }
     }
 }

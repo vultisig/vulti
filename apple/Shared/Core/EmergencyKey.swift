@@ -1,7 +1,8 @@
 // The emergency key (docs/APP-PROTOCOL.md "The emergency key"): a fourth
 // key share, id 4, kept offline as a QR under a passphrase or as a
 // picture with no passphrase (PictureCodec.swift). Export needs
-// all three devices: they reshare to ids 1, 2, 3 and 4, so the previous
+// every device of the vault (three, or two in a two-device vault): they
+// reshare to their ids and 4, so the previous
 // key (if any) stops working everywhere. With the key, one device opens the
 // vault on its own and can add new devices. UI-free, like setup.
 import Foundation
@@ -16,12 +17,15 @@ enum EmergencyError: Error, LocalizedError, Equatable {
     case passphrase(String)
     /// The chosen image holds no key (or is not an image).
     case noKeyInPicture
+    /// The check of a two-device key: the key read back is not this vault's.
+    case notThisVault
 
     var errorDescription: String? {
         switch self {
         case .wrongPassphrase: return "Wrong passphrase"
         case .replaced: return "This key no longer opens the vault"
         case .sameDevice: return "Scan with your third device"
+        case .notThisVault: return "That isn't this vault's key"
         case .passphrase(let why): return why
         case .noKeyInPicture: return "This picture doesn't open a vault"
         }
@@ -101,18 +105,52 @@ enum EmergencyKeys {
     }
 }
 
-private let everyone = Data([1, 2, 3])
+/// What reading back a two-device key found (docs/APP-PROTOCOL.md "Setup
+/// with two devices", the check).
+struct EmergencyCheck: @unchecked Sendable {
+    /// The host's share the key must open the vault with; nil in the decoy
+    /// vault, whose key holds a share of nothing.
+    let share: KeyShare?
+    /// The decoy vault: the epoch of the key it showed.
+    let decoyEpoch: UInt32
+
+    /// Throws `notThisVault` unless `key` is the key just made. In the
+    /// decoy vault a key at the epoch shown passes, so the screens match.
+    func verify(_ key: EmergencyKey) throws {
+        if let share {
+            do { _ = try key.shareFor(own: share) } catch VultiError.StaleShare { throw EmergencyError.notThisVault }
+        } else if key.epoch() != decoyEpoch {
+            throw EmergencyError.notThisVault
+        }
+    }
+}
+
+/// The key an export made, and how to check it.
+struct EmergencyMade: @unchecked Sendable {
+    let key: EmergencyExport
+    /// A two-device vault: its run ends with the check.
+    let check: EmergencyCheck?
+}
 
 enum EmergencyHost {
-    /// Export, on the unlocked device `stored` (any device): the other two
-    /// scan in turn (`showQR` step 1 and 2), then all three reshare. Saves
-    /// this device's new share and returns the key: its QR text, or its
-    /// picture. In the decoy vault the same messages run, nothing is saved
-    /// anywhere, and the key holds a share of nothing.
+    /// Export, on the unlocked device `stored` (any device): the vault's other
+    /// devices scan in turn (`showQR` step 1, and 2 with three devices),
+    /// then they all reshare. Saves this device's new share (and, with two
+    /// devices, the "key not checked" flag) and returns the key: its QR text,
+    /// or its picture. In the decoy vault the same messages run, nothing is
+    /// saved anywhere, and the key holds a share of nothing.
     static func run(server: HostServer, identity: IdentityKeyProvider, stored: StoredVault, store: VaultStore,
                     form: EmergencyForm, name: String,
                     showQR: (_ step: UInt8, _ qr: String) -> Void,
                     working: @escaping @Sendable () -> Void = {}) async throws -> EmergencyExport {
+        try await export(server: server, identity: identity, stored: stored, store: store, form: form, name: name,
+                         showQR: showQR, working: working).key
+    }
+
+    static func export(server: HostServer, identity: IdentityKeyProvider, stored: StoredVault, store: VaultStore,
+                       form: EmergencyForm, name: String,
+                       showQR: (_ step: UInt8, _ qr: String) -> Void,
+                       working: @escaping @Sendable () -> Void = {}) async throws -> EmergencyMade {
         if case .qr(let passphrase) = form, let why = EmergencyKeys.problem(passphrase, name: stored.name) {
             throw EmergencyError.passphrase(why)
         }
@@ -121,8 +159,13 @@ enum EmergencyHost {
         let abort = Abort(server: server)
         do {
             let h = stored.deviceId
+            // Every device of the vault deals, to those devices and the key.
+            let ids = stored.deviceIds
+            guard ids.contains(h), ids.count >= 2 else { throw VultiError.UnknownDevice }
+            let participants = Data(ids)
+            let members = [UInt8](emergencyMembers(participants: participants))
             let challenge = try stored.vault.unlockChallenge()
-            for step: UInt8 in [1, 2] {
+            for step in 1 ... UInt8(ids.count - 1) {
                 let o = try server.offer(.unlock, identity: identity, allowedPeers: stored.peers(except: h))
                 offer = o
                 abort.offer = o
@@ -131,7 +174,8 @@ enum EmergencyHost {
                 offer = nil
                 abort.offer = nil
                 abort.add(ch)
-                guard let id = stored.roster.first(where: { $0.value == ch.session.peerIdentity() })?.key, id != h else {
+                guard let id = stored.roster.first(where: { $0.value == ch.session.peerIdentity() })?.key, id != h,
+                      ids.contains(id) else {
                     ch.fail("unknown device")
                     throw VultiError.UnknownDevice
                 }
@@ -145,24 +189,27 @@ enum EmergencyHost {
             }
             working()
 
-            // 2. Every device deals, to 1, 2, 3 and 4.
+            // 2. Every device deals, to the devices and 4.
             let oldPublic = try stored.share.publicShares()
-            for g in guests { try g.ch.send(["t": "emergency_deal", "public_shares": Wire.b64(oldPublic)]) }
-            let me = try ReshareSession(current: stored.share, participants: everyone)
+            for g in guests {
+                try g.ch.send(["t": "emergency_deal", "public_shares": Wire.b64(oldPublic),
+                               "participants": ids.map { Int($0) }])
+            }
+            let me = try ReshareSession(current: stored.share, participants: participants)
             var dealings: [UInt8: Data] = [h: try me.dealing()]
             // Shares by recipient, then by dealer.
             var shares: [UInt8: [UInt8: Data]] = [:]
-            for r in [UInt8(1), 2, 3, emergencyDeviceId()] { shares[r] = [h: try me.shareFor(recipient: r)] }
+            for r in members { shares[r] = [h: try me.shareFor(recipient: r)] }
             for g in guests {
                 let m = try await g.ch.next("dealing")
                 dealings[g.id] = try m.bytes("dealing")
                 let theirs = try Wire.parseIdMap(m["shares"], field: "shares")
-                let wanted = Set([UInt8(1), 2, 3, emergencyDeviceId()]).subtracting([g.id])
+                let wanted = Set(members).subtracting([g.id])
                 guard Set(theirs.keys) == wanted else { throw ProtocolError.mismatch("shares") }
                 for (r, s) in theirs { shares[r]?[g.id] = s }
             }
 
-            // 3. Each guest gets the dealings and its two shares.
+            // 3. Each guest gets the dealings and its shares from the others.
             for g in guests {
                 let forIt = (shares[g.id] ?? [:]).filter { $0.key != g.id }
                 try g.ch.send(["t": "dealings", "dealings": Wire.idMap(dealings), "shares": Wire.idMap(forIt)])
@@ -177,7 +224,7 @@ enum EmergencyHost {
             var key: KeyShare?
             if !stored.isDecoy {
                 let finalize = { (id: UInt8) in
-                    try emergencyFinalize(deviceId: id, oldPublicShares: oldPublic, participants: everyone,
+                    try emergencyFinalize(deviceId: id, oldPublicShares: oldPublic, participants: participants,
                                           dealings: ordered(dealings), sharesForMe: shares[id] ?? [:])
                 }
                 mine = try finalize(h)
@@ -194,13 +241,15 @@ enum EmergencyHost {
                 made = .picture(try EmergencyKeys.picture(key, decoyEpoch: stored.share.epoch() + 1))
             }
 
-            // 4-5. The guests save, then this device.
+            // 4-5. The guests save, then this device. Two devices: the key is
+            // not checked yet.
+            let two = ids.count == 2
             for g in guests { try g.ch.send(["t": "emergency_commit"]) }
             for g in guests { _ = try await g.ch.next("saved") }
-            if let mine { try store.reshared(stored, share: mine, roster: stored.roster) }
+            if let mine { try store.reshared(stored, share: mine, roster: stored.roster, keyUnchecked: two) }
             for g in guests { try g.ch.send(["t": "done"]) }
             guests.forEach { $0.ch.closeSoon() }
-            return made
+            return EmergencyMade(key: made, check: two ? EmergencyCheck(share: mine, decoyEpoch: stored.share.epoch() + 1) : nil)
         } catch {
             if let offer { server.withdraw(offer) }
             let reason = (error as? LocalizedError)?.errorDescription ?? "\(error)"
@@ -217,7 +266,7 @@ enum EmergencyGuest {
         let making: @Sendable (_ hostName: String) -> Void
     }
 
-    /// One of the other two devices, after `emergency_request` from `h`
+    /// One of the vault's other devices, after `emergency_request` from `h`
     /// (its challenge already checked against `stored`).
     static func take(_ ch: SecureChannel, stored: StoredVault, host h: UInt8, request: JSON, _ hooks: Hooks) async throws {
         let me = stored.deviceId
@@ -227,23 +276,34 @@ enum EmergencyGuest {
 
         // 2. The same sharing as the host's; deal to the others and the key.
         let oldPublic = try stored.share.publicShares()
-        guard try await ch.next("emergency_deal").bytes("public_shares") == oldPublic else {
+        let deal = try await ch.next("emergency_deal")
+        guard try deal.bytes("public_shares") == oldPublic else {
             throw ProtocolError.mismatch("public shares")
         }
-        let session = try ReshareSession(current: stored.share, participants: everyone)
+        // The devices taking part (absent: the three).
+        var ids: [UInt8] = [1, 2, 3]
+        if let list = deal["participants"] {
+            guard let nums = list as? [NSNumber] else { throw ProtocolError.malformed("participants") }
+            ids = nums.compactMap { (1...3).contains($0.intValue) ? UInt8($0.intValue) : nil }
+            guard ids.count == nums.count, ids == Set(ids).sorted() else { throw ProtocolError.malformed("participants") }
+        }
+        guard ids.count >= 2, ids.contains(me), ids.contains(h) else { throw ProtocolError.mismatch("participants") }
+        let participants = Data(ids)
+        let members = [UInt8](emergencyMembers(participants: participants))
+        let session = try ReshareSession(current: stored.share, participants: participants)
         let myDealing = try session.dealing()
         var out: [UInt8: Data] = [:]
-        for r in [UInt8(1), 2, 3, emergencyDeviceId()] where r != me { out[r] = try session.shareFor(recipient: r) }
+        for r in members where r != me { out[r] = try session.shareFor(recipient: r) }
         try ch.send(["t": "dealing", "dealing": Wire.b64(myDealing), "shares": Wire.idMap(out)])
 
         // 3. The dealings and this device's new share.
         let m = try await ch.next("dealings")
         let dealings = try Wire.parseIdMap(m["dealings"], field: "dealings")
         var mine = try Wire.parseIdMap(m["shares"], field: "shares")
-        guard Set(dealings.keys) == [1, 2, 3], dealings[me] == myDealing,
-              Set(mine.keys) == Set([UInt8(1), 2, 3]).subtracting([me]) else { throw ProtocolError.mismatch("dealings") }
+        guard Set(dealings.keys) == Set(ids), dealings[me] == myDealing,
+              Set(mine.keys) == Set(ids).subtracting([me]) else { throw ProtocolError.mismatch("dealings") }
         mine[me] = try session.shareFor(recipient: me)
-        let share = try emergencyFinalize(deviceId: me, oldPublicShares: oldPublic, participants: everyone,
+        let share = try emergencyFinalize(deviceId: me, oldPublicShares: oldPublic, participants: participants,
                                           dealings: ordered(dealings), sharesForMe: mine)
         try ch.send(["t": "ready", "vault_key": Wire.b64(share.vaultPublicKey())])
 

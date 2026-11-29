@@ -36,8 +36,19 @@ use zeroize::Zeroize;
 
 /// The x-coordinate of the emergency share.
 pub const EMERGENCY_ID: DeviceId = 4;
-/// The members of an export: the three devices and the emergency key.
+/// The members of a three-device export: the three devices and the emergency key.
 pub const EXPORT_MEMBERS: [DeviceId; 4] = [1, 2, 3, EMERGENCY_ID];
+
+/// The members an export deals to: the devices taking part (every device
+/// of the vault) and the emergency key, in order. A two-device vault
+/// exports to its two ids and 4 (docs/SPEC.md 6.21).
+pub fn export_members(participants: &[DeviceId]) -> Vec<DeviceId> {
+    let mut m: Vec<DeviceId> = participants.iter().copied().filter(|&d| d != EMERGENCY_ID).collect();
+    m.push(EMERGENCY_ID);
+    m.sort_unstable();
+    m.dedup();
+    m
+}
 /// The shortest passphrase accepted, in characters after trimming.
 pub const MIN_PASSPHRASE: usize = 8;
 

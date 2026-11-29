@@ -53,10 +53,11 @@ enum UnsyncedReminder {
     /// The saves waiting and when each fires, or nil for no reminder.
     static func plan(_ main: SharedContainer, now: Date = Date(), calendar: Calendar = .current) -> (count: Int, dates: [Date])? {
         guard isOn(main), main.vault() != nil, main.member.membership() == nil else { return nil }
-        let items = main.inboxItems(limit: Int.max)
+        // The same saves the locked home counts as unsynced changes.
+        let items = main.unsyncedItems()
         guard !items.isEmpty else { return nil }
         let oldest = items.compactMap {
-            try? $0.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
         }.min() ?? now
         return (items.count, fireDates(oldest: oldest, now: now, calendar: calendar))
     }
@@ -101,7 +102,7 @@ enum UnsyncedReminder {
     /// which asks the next time it runs with a save waiting.
     static func askOnce(_ main: SharedContainer) {
         guard enabled, isOn(main), !FileManager.default.fileExists(atPath: askedURL(main).path),
-              main.vault() != nil, main.member.membership() == nil, !main.inboxItems(limit: 1).isEmpty else { return }
+              main.vault() != nil, main.member.membership() == nil, main.unsyncedCount() > 0 else { return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, error in
             if error == nil {
                 try? Data().write(to: askedURL(main))

@@ -436,9 +436,10 @@ Sources: `sharing.rs`, `vault.rs`, `pairing.rs` (`Roster`),
 Flow as run by the apps (`docs/APP-PROTOCOL.md` "Setup";
 `apple/Shared/Core/Setup.swift`, `android/.../engine/Engine.kt`):
 
-1. **Pair.** The Mac hosts and is device 1. It shows one QR per phone
-   (purpose Pair, `allowed = None`); the phones become devices 2 and 3 in the
-   order they scan. Nothing is confirmed by the user.
+1. **Pair.** The host (any device: a computer or a phone) is device 1. It
+   shows one QR per other device (purpose Pair, `allowed = None`); they
+   become devices 2 and 3 in the order they scan (two devices: only 2, and
+   the emergency key is 4, 6.21). Nothing is confirmed by the user.
 2. **Roster.** The Mac builds the roster (id → identity key) and sends it to
    both phones. Device 2 then opens a session with device 3, each pinning the
    other's identity key from the roster. The handshake and everything sent
@@ -713,6 +714,26 @@ Android the key is usable for 15 s after an authentication, and the app
 allows one key operation per Get, two per locked Add, and rebuilds only
 inside that window (`android/README.md`). Section 10.1 says what this does
 and does not guarantee.
+
+**Unsynced changes.** A locked save waits in the inbox, sealed to the vault
+key, so a locked device cannot read back what it has queued, and the quick
+store keeps no readable list of sites. To show the person what has not
+joined the vault yet, the device keeps a small note beside each queued
+save: `{site, username, kind, at}` (`UnsyncedNote`, `kind` is `add`, `edit`
+or `passkey`; never a password), sealed to its own quick key with
+`share::seal_to_device`. Writing a note needs the public half only, so the
+AutoFill and share extensions write it too with no extra approval; opening
+one is a device-key operation, so the list is shown only after a user check
+(one approval, at most 50 notes). The plaintext carries the tag
+`vulti/unsynced` and a version, so a note is never taken for a share
+package and a share package never opens as a note, and it is padded to a
+multiple of 256 bytes, so a note's length does not give away the length of
+the site's name. What a copy of the storage shows is unchanged: how many
+saves are waiting and when each was made, which the inbox already showed.
+The count on the locked home is the number of inbox items marked for the
+main vault (and, on a member, for the shared vault): it needs no key and
+says nothing about any other vault on the device. Notes are removed with
+their items and never leave the device.
 
 **Rate limit in the apps.** The device key has no limit of its own, so the
 apps count lookups (`GetThrottle`): 5 that find nothing, then one per 10
@@ -1781,6 +1802,50 @@ carried in a path (some reset links) would be stored; the form shows the
 field before saving. Windows and Linux keep the field through edits and
 sync and write it to the CSV, but show no field for it and open nothing
 with it.
+
+
+### 6.21 Two-device vaults
+
+Sources: `vulti-ffi/src/lib.rs` (`SetupSession.twoDevices`,
+`emergency_members`, `KeyShare.members`, `KeyShare.hasEmergencyKey`),
+`vulti-core/src/emergency.rs` (`export_members`). App rules:
+`docs/APP-PROTOCOL.md` "Setup with two devices" and "Exporting (all your
+devices)"; screens: `docs/APP-UI.md` "Adding a vault". Tests:
+`tests/emergency.rs` (two devices), the harness and engine setup tests.
+
+A vault can be set up with two devices instead of three: any two, phones
+or computers. The emergency key (6.18) is then the third share, made at setup
+and not optional. Two devices is the default; three is offered beside it.
+
+- **The sharing.** Still 2-of-3, the same polynomial and threshold, over
+  members 1, 2 and 4: the two devices and the emergency key. The host
+  (id 1, any kind of device) runs the key's setup session (id 4) as well, in
+  memory, so it holds two shares until it has shown the key; as an export
+  host already does (6.18). Nothing else in the vault differs: `P`, `E`,
+  the decoy vault, the roster (two devices).
+- **What opens it.** Both devices, as any vault; or either device and the
+  key. A full unlock always needs both devices. Get (the quick tier) is
+  unchanged.
+- **The key must be kept.** Setup ends with the key in the form the user
+  picks (picture first, or QR code under a passphrase, 6.18), then a check
+  that the saved key reads back and opens the vault with the host's share
+  (`EmergencyKey.shareFor`). Until a check passes, the host keeps a flag in
+  the vault's own state, with the epoch it was set at; after each unlock of
+  that vault while its share is still at that epoch, the host says the key
+  is not saved yet. Any later export or reshare moves the epoch on and
+  clears it. The decoy vault keeps no flag.
+- **Export** (6.18) deals from every device of the vault to those devices
+  and 4 (`export_members`): with two devices, from both, to their ids and
+  4. It revokes the previous key as before, and in a two-device vault it
+  ends with the same check.
+- **Recovery** is as in 6.18: one device and the key add a new device (to
+  ids 1, 2 and 3); the vault then has two devices again and no key, and the
+  next export (both devices) makes it a two-device vault with a key. The
+  host says so.
+- **A third device.** Add device with both devices (6.8: participants the
+  two, members 1, 2 and 3; the new device takes id 3) makes it a
+  three-device vault. Like any Add device it revokes the key; with three
+  devices the key is optional again.
 
 ## 7. Data formats and storage
 

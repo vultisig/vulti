@@ -4,7 +4,8 @@
 use rand_core::OsRng;
 use std::collections::BTreeMap;
 use vulti_core::emergency::{
-    decoy_emergency_key, is_emergency_key, open_emergency_key, seal_emergency_key, EMERGENCY_ID, EXPORT_MEMBERS,
+    decoy_emergency_key, export_members, is_emergency_key, open_emergency_key, seal_emergency_key, EMERGENCY_ID,
+    EXPORT_MEMBERS,
 };
 use vulti_core::sharing::{dkg_deal, dkg_finalize, reshare_deal, reshare_finalize, KeyShare};
 use vulti_core::unlock::partial_unlock;
@@ -187,6 +188,75 @@ fn the_decoy_key_looks_the_same_and_opens_nothing() {
     // A vault that never exported has no share 4 to match.
     let k = open_emergency_key(&real, PASS).unwrap();
     assert_eq!(k.share_for(&old[0]).err(), Some(Error::EpochMismatch));
+}
+
+// ------------------------------------------------------------ two devices (6.21)
+
+/// Two-device setup: the host deals for itself and for the key; members 1, 2 and 4.
+fn run_two_device_dkg() -> BTreeMap<u8, KeyShare> {
+    const TWO: [u8; 3] = [1, 2, EMERGENCY_ID];
+    let dealt: Vec<_> = TWO.iter().map(|&m| dkg_deal(m, 2, b"ctx2", &mut OsRng).unwrap()).collect();
+    let dealings: Vec<_> = dealt.iter().map(|(_, d)| d.clone()).collect();
+    TWO.iter()
+        .map(|&me| {
+            let shares: BTreeMap<u8, Scalar> =
+                dealt.iter().zip(TWO).map(|((s, _), d)| (d, s.share_for(me).unwrap())).collect();
+            (me, dkg_finalize(me, 2, &TWO, b"ctx2", &dealings, &shares).unwrap())
+        })
+        .collect()
+}
+
+#[test]
+fn export_members_are_the_devices_and_the_key() {
+    assert_eq!(export_members(&[1, 2, 3]), EXPORT_MEMBERS.to_vec());
+    assert_eq!(export_members(&[2, 1]), vec![1, 2, 4]);
+    assert_eq!(export_members(&[1, 3, 4]), vec![1, 3, 4]);
+}
+
+#[test]
+fn a_two_device_vault_opens_with_both_devices_or_either_one_and_its_key() {
+    let mut all = run_two_device_dkg();
+    let key = all.remove(&EMERGENCY_ID).unwrap();
+    let (a, b) = (&all[&1], &all[&2]);
+    assert_eq!(a.public.verification_shares.keys().copied().collect::<Vec<_>>(), vec![1, 2, 4]);
+    let vault = VaultPublic::create(&a.public.group_public, &mut OsRng).unwrap();
+    let sealed = vault.seal_entry(&entry(), &mut OsRng).unwrap();
+    assert!(opens(&vault, a, b, &sealed).is_ok());
+
+    // The key, as made at setup (epoch 0), opens with either device.
+    let qr = seal_emergency_key(&key, PASS, &mut OsRng).unwrap();
+    let opened = open_emergency_key(&qr, PASS).unwrap();
+    for d in [a, b] {
+        assert_eq!(opens(&vault, d, &opened.share_for(d).unwrap(), &sealed).unwrap().password, "pw");
+    }
+
+    // A new export with both devices deals to 1, 2 and 4 and revokes the first key.
+    let mut next = reshare(&[a, b], &export_members(&[1, 2]));
+    let key2 = next.remove(&EMERGENCY_ID).unwrap();
+    assert!(next.values().all(|d| d.public.epoch == 1 && d.public.verification_shares.len() == 3));
+    assert!(next.values().all(|d| opened.share_for(d).err() == Some(Error::EpochMismatch)));
+    let qr2 = seal_emergency_key(&key2, PASS, &mut OsRng).unwrap();
+    let opened2 = open_emergency_key(&qr2, PASS).unwrap();
+    assert!(opens(&vault, &next[&2], &opened2.share_for(&next[&2]).unwrap(), &sealed).is_ok());
+
+    // Device 2 is lost: device 1 and the key bring in a new phone (Add
+    // device with the key, to 1, 2 and 3); then a new export with the two
+    // makes it a two-device vault with a key again.
+    let k = opened2.share_for(&next[&1]).unwrap();
+    let recovered = reshare(&[&next[&1], &k], &MEMBERS);
+    assert!(opens(&vault, &recovered[&1], &recovered[&2], &sealed).is_ok());
+    assert!(recovered.values().all(|d| opened2.share_for(d).err() == Some(Error::EpochMismatch)));
+    let mut again = reshare(&[&recovered[&1], &recovered[&2]], &export_members(&[1, 2]));
+    let key3 = again.remove(&EMERGENCY_ID).unwrap();
+    assert_eq!(again[&1].public.verification_shares.keys().copied().collect::<Vec<_>>(), vec![1, 2, 4]);
+    assert!(opens(&vault, &again[&1], &key3, &sealed).is_ok());
+
+    // Adding a third device (the two to 1, 2, 3) makes it a three-device
+    // vault and revokes the key.
+    let three = reshare(&[&again[&1], &again[&2]], &MEMBERS);
+    assert!(opens(&vault, &three[&3], &three[&1], &sealed).is_ok());
+    let opened3 = open_emergency_key(&seal_emergency_key(&key3, PASS, &mut OsRng).unwrap(), PASS).unwrap();
+    assert!(three.values().all(|d| opened3.share_for(d).err() == Some(Error::EpochMismatch)));
 }
 
 // ------------------------------------------------------------ the picture

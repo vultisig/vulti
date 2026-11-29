@@ -172,6 +172,7 @@ class MainActivity : FragmentActivity(), Ui {
         super.onStart()
         controller.ui = this
         controller.onChange = { render() }
+        controller.refreshUnsynced()
         connectivity().registerNetworkCallback(
             NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), wifiWatcher)
         render()
@@ -242,6 +243,7 @@ class MainActivity : FragmentActivity(), Ui {
             preview = controller.preview,
             autoLockMinutes = controller.autoLockMinutes,
             hasMain = controller.hasMain(),
+            unsynced = controller.unsyncedCount,
             vaultName = controller.vaultName,
             decoyIds = controller.decoyIds(),
             decoyOnly = controller.decoyOnly,
@@ -270,6 +272,9 @@ class MainActivity : FragmentActivity(), Ui {
             csvSaved = controller.savedCsv != null,
             openedWithKey = controller.openedWithKey,
             minPassphrase = controller.minPassphrase,
+            checkingKey = controller.checkingKey,
+            keyNotSaved = controller.keyNotSaved,
+            twoDevices = controller.twoDevices,
         )
     }
 
@@ -286,7 +291,8 @@ class MainActivity : FragmentActivity(), Ui {
         val secret = s is Screen.Home || s is Screen.AddLocked || s is Screen.Detail || s is Screen.Edit ||
             s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview || s == Screen.Camera ||
             s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.Health || s == Screen.ActivityPage || (s is Screen.Busy && s.hint != null) ||
-            s == Screen.ExportKey || s is Screen.EmergencyKeyCode || s is Screen.OpenKey || s is Screen.KeyPicture || s is Screen.OpenPicture
+            s == Screen.ExportKey || s is Screen.EmergencyKeyCode || s is Screen.OpenKey || s is Screen.KeyPicture || s is Screen.OpenPicture ||
+            s == Screen.AddVault || s == Screen.SaveKey || s is Screen.CheckKey || s is Screen.CheckPassphrase
         if (secret && !BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (s == Screen.SettingsPage && keyStorageLabel == null) {
@@ -377,6 +383,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun openPending() = c.openPending()
         override fun openSettings() = c.openSettings()
         override fun openActivity() = c.openActivity()
+        override fun openUnsynced() = c.openUnsynced()
         override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
                                loginPage: String, error: (String) -> Unit) =
             c.saveEntry(id, site, username, password, notes, quick, totp, loginPage, error)
@@ -429,6 +436,15 @@ class MainActivity : FragmentActivity(), Ui {
         override fun anotherPicture() = c.anotherPicture()
         override fun choosePicture() = c.choosePicture()
         override fun openWithPicture(vaultName: String, error: (String) -> Unit) = c.openWithPicture(vaultName, error)
+        override fun openAddVault() = c.openAddVault()
+        override fun addVault(name: String, devices: Int, error: (String) -> Unit) = c.addVault(name, devices, error)
+        override fun makeKey(picture: Boolean, passphrase: String, repeat: String, error: (String) -> Unit) =
+            c.makeKey(picture, passphrase, repeat, error)
+        override fun checkKey() = c.checkKey()
+        override fun showKeyAgain() = c.showKeyAgain()
+        override fun checkScan() = c.checkScan()
+        override fun checkChoosePicture() = c.checkChoosePicture()
+        override fun checkPassphrase(text: String, passphrase: String) = c.checkPassphrase(text, passphrase)
         override fun copy(text: String, secret: Boolean) = Clip.copy(this@MainActivity, text, secret)
         override fun openHealth() = c.openHealth()
         override fun setBreachCheck(on: Boolean) { c.breachCheck = on; render() }
