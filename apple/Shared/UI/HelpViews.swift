@@ -28,8 +28,8 @@ enum HelpTopic: String, Identifiable, CaseIterable {
     var panels: [HelpPanel] {
         switch self {
         case .howItWorks: [
-            HelpPanel("Your vault lives on 3 devices. Each holds one key piece.", Draw.threeDevices),
-            HelpPanel("Any 2 together unlock it. One alone can't, so a lost device is safe.", Draw.twoOfThree),
+            HelpPanel("Your vault lives on 3 devices, or on 2 and an emergency key. Each holds one key piece.", Draw.threeDevices),
+            HelpPanel("Any 2 pieces together unlock it. One alone can't, so a lost device is safe.", Draw.twoOfThree),
             HelpPanel("To unlock, scan your other device's code, then Face ID.", Draw.quickUnlock),
         ]
         case .unlocking: [
@@ -55,7 +55,7 @@ enum HelpTopic: String, Identifiable, CaseIterable {
         ]
         case .newDevice: [
             HelpPanel("Lost or replacing a device?", Draw.lostDevice),
-            HelpPanel("Your two other devices bring in the new one.", Draw.bringIn),
+            HelpPanel("Your other two devices, or one and your emergency key, bring in the new one.", Draw.bringIn),
             HelpPanel("The old one's key piece stops working, even if it is found.", Draw.oldRevoked),
         ]
         case .vault: [

@@ -184,10 +184,12 @@ enum AddDeviceGuest {
         s.progress(join)
         try ch.send(["t": "add_ready"])
 
-        // 3. The roster: only the lost device's key may change.
+        // 3. The roster: only the lost device's key may change. In a
+        // two-device vault `lost` is not in it yet, and is added.
         let rosterMsg = try await ch.next("roster")
         let roster = try Wire.parseIdMap(rosterMsg["devices"], field: "devices")
-        guard Set(roster.keys) == [1, 2, 3], roster[h] == stored.roster[h], roster[me] == stored.roster[me],
+        guard Set(roster.keys) == [1, 2, 3], Set(stored.roster.keys).isSubset(of: [1, 2, 3]),
+              roster[h] == stored.roster[h], roster[me] == stored.roster[me],
               Set(roster.values).count == 3 else { throw ProtocolError.mismatch("roster") }
         join = join.with(lost, JoinProgress.parse(rosterMsg["names"])[lost])
         s.progress(join)
@@ -266,10 +268,12 @@ enum AddDeviceGuest {
             hooks.progress(join)
 
             // 3. Roster and the key shares as they are now. The host is
-            // whichever id holds the key this session was opened with.
+            // whichever id holds the key this session was opened with. A
+            // two-device vault opened with the key has two ids in it.
             let rosterMsg = try await ch.next("roster")
             let roster = try Wire.parseIdMap(rosterMsg["devices"], field: "devices")
-            guard Set(roster.keys) == [1, 2, 3], roster[me] == myIdentity, Set(roster.values).count == 3,
+            guard Set(roster.keys).isSubset(of: [1, 2, 3]), roster.count >= 2, roster[me] == myIdentity,
+                  Set(roster.values).count == roster.count,
                   let h = roster.first(where: { $0.value == ch.session.peerIdentity() })?.key, h != me
             else { throw ProtocolError.mismatch("roster") }
             let oldPublic = try rosterMsg.bytes("public_shares")

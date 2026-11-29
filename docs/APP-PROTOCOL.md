@@ -1148,8 +1148,15 @@ above:
   passphrase)`, then `shareFor(host's share)`. Success clears the flag.
   `StaleShare`: "That isn't this vault's key". Wrong passphrase: "Wrong
   passphrase". A picture with no key: "This picture doesn't open a vault".
-- An older phone that does not know `devices` answers as for three
-  devices and fails at `roster`; the host shows "Update Vulti on the phone".
+- **In the decoy vault** (an export from the decoy of a two-device vault)
+  the key shown holds a share of nothing, so `shareFor` cannot pass. The
+  check passes instead for a key that reads back with the epoch of the key
+  shown, and saves nothing; the screens are the same. The decoy keeps no
+  flag, so it never shows the not-saved line.
+- An older device that does not know `devices` answers as for three
+  devices and fails at `roster`; the host shows "Update Vulti on the phone"
+  (or its failure line).
+- **Rename** in a two-device vault asks for one scan, as export does.
 
 ## Unlock and link (`unlock` session)
 

@@ -187,7 +187,8 @@ SSH keys) are never shared.
 ## Joining (setup and Add device)
 
 While a vault is set up or a device is added, every device taking part
-shows a small picture above its code or progress line: three dots in a
+shows a small picture above its code or progress line (in a two-device
+setup the third dot stays an empty ring): three dots in a
 triangle (device 1 at the top, 2 bottom left, 3 bottom right) and the lines
 between them. A dot is an empty grey ring until that device joins; then it
 fills gold with a small pop and its name appears beside it. A line fills

@@ -204,7 +204,9 @@ enum RenameHost {
         var channels: [SecureChannel] = []
         do {
             let challenge = try stored.vault.unlockChallenge()
-            for phone: UInt8 in [1, 2] {
+            // Every other device of the vault: one in a two-device vault.
+            let others = max(1, stored.roster.count - 1)
+            for phone in 1 ... UInt8(others) {
                 let offer = try server.offer(.unlock, identity: identity, allowedPeers: stored.peers(except: stored.deviceId))
                 showQR(phone, try qrWithVault(qr: offer.qr, vaultName: stored.name))
                 let ch: SecureChannel

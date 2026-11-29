@@ -1844,6 +1844,8 @@ do {
 
 // The emergency key, with its own three devices (EmergencyTest.swift).
 try await EmergencyTest.run()
+// Two-device vaults, and setups hosted by a phone (TwoDeviceTest.swift).
+try await TwoDeviceTest.run()
 
 print("-- Get rate limit")
 do {

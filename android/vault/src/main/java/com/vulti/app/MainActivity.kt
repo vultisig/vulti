@@ -270,6 +270,9 @@ class MainActivity : FragmentActivity(), Ui {
             csvSaved = controller.savedCsv != null,
             openedWithKey = controller.openedWithKey,
             minPassphrase = controller.minPassphrase,
+            checkingKey = controller.checkingKey,
+            keyNotSaved = controller.keyNotSaved,
+            twoDevices = controller.twoDevices,
         )
     }
 
@@ -286,7 +289,8 @@ class MainActivity : FragmentActivity(), Ui {
         val secret = s is Screen.Home || s is Screen.AddLocked || s is Screen.Detail || s is Screen.Edit ||
             s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview || s == Screen.Camera ||
             s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.Health || s == Screen.ActivityPage || (s is Screen.Busy && s.hint != null) ||
-            s == Screen.ExportKey || s is Screen.EmergencyKeyCode || s is Screen.OpenKey || s is Screen.KeyPicture || s is Screen.OpenPicture
+            s == Screen.ExportKey || s is Screen.EmergencyKeyCode || s is Screen.OpenKey || s is Screen.KeyPicture || s is Screen.OpenPicture ||
+            s == Screen.AddVault || s == Screen.SaveKey || s is Screen.CheckKey || s is Screen.CheckPassphrase
         if (secret && !BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (s == Screen.SettingsPage && keyStorageLabel == null) {
@@ -429,6 +433,15 @@ class MainActivity : FragmentActivity(), Ui {
         override fun anotherPicture() = c.anotherPicture()
         override fun choosePicture() = c.choosePicture()
         override fun openWithPicture(vaultName: String, error: (String) -> Unit) = c.openWithPicture(vaultName, error)
+        override fun openAddVault() = c.openAddVault()
+        override fun addVault(name: String, devices: Int, error: (String) -> Unit) = c.addVault(name, devices, error)
+        override fun makeKey(picture: Boolean, passphrase: String, repeat: String, error: (String) -> Unit) =
+            c.makeKey(picture, passphrase, repeat, error)
+        override fun checkKey() = c.checkKey()
+        override fun showKeyAgain() = c.showKeyAgain()
+        override fun checkScan() = c.checkScan()
+        override fun checkChoosePicture() = c.checkChoosePicture()
+        override fun checkPassphrase(text: String, passphrase: String) = c.checkPassphrase(text, passphrase)
         override fun copy(text: String, secret: Boolean) = Clip.copy(this@MainActivity, text, secret)
         override fun openHealth() = c.openHealth()
         override fun setBreachCheck(on: Boolean) { c.breachCheck = on; render() }
