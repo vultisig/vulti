@@ -1236,6 +1236,23 @@ impl EmergencyPicture {
         )))
     }
 
+    /// The key as `bytes`, which the host of an export sends to the
+    /// devices that took part so they show it too (docs/APP-PROTOCOL.md
+    /// "Exporting"). Secret: never stored.
+    pub fn bytes(&self) -> Vec<u8> {
+        self.0.to_bytes()
+    }
+
+    /// The key from `bytes`. `Malformed` if they are not one.
+    #[uniffi::constructor]
+    pub fn from_bytes(bytes: Vec<u8>) -> Result<Arc<Self>> {
+        vulti_core::emergency::PictureKey::from_bytes(&bytes)
+            .map(|k| Arc::new(Self(k)))
+            .ok_or_else(|| VultiError::Malformed {
+                reason: "emergency picture".into(),
+            })
+    }
+
     /// A new `size` x `size` RGBA picture (256 to 4096), opaque.
     pub fn render(&self, size: u32) -> Vec<u8> {
         self.0.render(OsRng.next_u64(), size.clamp(256, 4096))

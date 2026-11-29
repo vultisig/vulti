@@ -600,8 +600,8 @@ fun emergencyTest(net: LocalNet) {
     b.makingKeyFor = null; c.makingKeyFor = null
     val (eH, e1, e2) = phoneExport(a, listOf(b, c), "main", pass)
     val qr1 = (eH as? Outcome.EmergencyKeyMade)?.qr ?: error("export failed: $eH / $e1 / $e2")
-    check(e1 == Outcome.EmergencyMade && e2 == Outcome.EmergencyMade && b.makingKeyFor == "Pixel E1" && c.makingKeyFor == "Pixel E1",
-        "export: the host shows the key, both others \"Emergency key made\" ($eH / $e1 / $e2)")
+    check(gotQr(e1, qr1) && gotQr(e2, qr1) && b.makingKeyFor == "Pixel E1" && c.makingKeyFor == "Pixel E1",
+        "export: the host and both others show the same key, the others with no check ($eH / $e1 / $e2)")
     check(Emergency.isKey(qr1) && qr1.length == 172, "export: the key is a VULTIK1 text of 172 characters")
     check(listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 1u, epoch0 + 1u) } &&
         listOf(a, b, c).all { KeyShare.fromBytes(it.stored("main")!!.share).vaultPublicKey().contentEquals(key) },
@@ -626,7 +626,7 @@ fun emergencyTest(net: LocalNet) {
     // ---- export from the decoy vault: the same steps, nothing saved, a key of nothing ----
     val (dH, d1, d2) = phoneExport(c, listOf(a, b), "not the name", pass)
     val decoyQr = (dH as? Outcome.EmergencyKeyMade)?.qr ?: error("decoy export failed: $dH / $d1 / $d2")
-    check(d1 == Outcome.EmergencyMade && d2 == Outcome.EmergencyMade && decoyQr.length == qr1.length && Emergency.isKey(decoyQr),
+    check(gotQr(d1, decoyQr) && gotQr(d2, decoyQr) && decoyQr.length == qr1.length && Emergency.isKey(decoyQr),
         "decoy export: every device shows the same screens, the host a key of the same length ($dH / $d1 / $d2)")
     check(listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 1u, epoch0 + 1u) }, "decoy export: no device saves anything")
     check(runCatching { Emergency.open(decoyQr, pass) }.isSuccess && throws<StaleKeyException> { recoverOn(a, decoyQr, pass) },
@@ -636,8 +636,8 @@ fun emergencyTest(net: LocalNet) {
     // ---- the key as a picture: no passphrase ----
     val (pH, p1, p2) = phoneExport(a, listOf(b, c), "main", null)
     val picture = (pH as? Outcome.EmergencyPictureMade)?.picture ?: error("picture export failed: $pH / $p1 / $p2")
-    check(p1 == Outcome.EmergencyMade && p2 == Outcome.EmergencyMade && listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 2u, epoch0 + 2u) },
-        "picture export: the same three-device export, every share moves on ($pH / $p1 / $p2)")
+    check(gotPicture(p1, picture) && gotPicture(p2, picture) && listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 2u, epoch0 + 2u) },
+        "picture export: the same three-device export, every share moves on, every device shows the key ($pH / $p1 / $p2)")
     check(listOf(a, b, c).all { d -> throws<StaleKeyException> { recoverOn(d, qr1, pass) } }, "picture export: it replaces the QR key")
     val size = Emergency.pictureSize
     val rgba = picture.render(size.toUInt())
@@ -669,7 +669,7 @@ fun emergencyTest(net: LocalNet) {
         "picture: an image with no key says \"This picture doesn't open a vault\"")
     val (qH, q1, q2) = phoneExport(b, listOf(a, c), "not the name", null)
     val decoyPicture = (qH as? Outcome.EmergencyPictureMade)?.picture ?: error("decoy picture export failed: $qH")
-    check(q1 == Outcome.EmergencyMade && q2 == Outcome.EmergencyMade && listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 2u, epoch0 + 2u) },
+    check(gotPicture(q1, decoyPicture) && gotPicture(q2, decoyPicture) && listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 2u, epoch0 + 2u) },
         "decoy picture export: the same screens, nothing saved")
     check(throws<StaleKeyException> { recoverFromPicture(a, pngOf(pictureImage(decoyPicture.render(size.toUInt()), size))) },
         "decoy picture export: its picture reads as a key and opens no vault")
@@ -815,7 +815,7 @@ fun twoDeviceTest(net: LocalNet) {
     // ---- export with one guest: the old key is revoked, the check ends it ----
     val (xH, xG) = phoneExport(b, listOf(a), "two", pass)
     val made = xH as? Outcome.EmergencyKeyMade ?: error("two-device export failed: $xH / $xG")
-    check(xG == Outcome.EmergencyMade && made.check != null, "two-device export: one guest, the host's run ends with the check ($xH / $xG)")
+    check(gotQr(xG, made.qr) && made.check != null, "two-device export: one guest, which shows the key too; the host's run ends with the check ($xH / $xG)")
     check(listOf(a, b).all { d -> throws<StaleKeyException> { recoverOn(d, qr0, pass, "two") } }, "two-device export: the old key is revoked")
     val sB1 = b.stored("two")!!
     check(membersOf(sB1) == listOf(1, 2, 4) && sB1.keyNotChecked() && sB1.keyUnchecked == KeyShare.fromBytes(sB1.share).epoch() &&
@@ -832,7 +832,7 @@ fun twoDeviceTest(net: LocalNet) {
         val before = listOf(a, b).map { epochsOf(it, "two") }
         val (dH, dG) = phoneExport(a, listOf(b), "not the name", pass)
         val dm = dH as? Outcome.EmergencyKeyMade ?: error("decoy two-device export failed: $dH / $dG")
-        check(dG == Outcome.EmergencyMade && dm.check != null, "decoy two-device export: the same screens, with the check")
+        check(gotQr(dG, dm.qr) && dm.check != null, "decoy two-device export: the same screens, with the check")
         dm.check!!.check(Emergency.open(dm.qr, pass))
         check(throws<NotThisVaultKeyException> { dm.check!!.check(Emergency.open(qr0, pass)) }, "decoy two-device export: the check answers as in the vault")
         dm.check!!.close()
@@ -875,7 +875,7 @@ fun twoDeviceTest(net: LocalNet) {
     f.lock(); e.lock()
     val (yH, yG) = phoneExport(f, listOf(e), "rec", null)
     val pic = yH as? Outcome.EmergencyPictureMade ?: error("export after recovery failed: $yH / $yG")
-    check(yG == Outcome.EmergencyMade && pic.check != null && listOf(e, f).all { membersOf(it.stored("rec")) == listOf(1, 2, 4) },
+    check(gotPicture(yG, pic.picture) && pic.check != null && listOf(e, f).all { membersOf(it.stored("rec")) == listOf(1, 2, 4) },
         "two devices, recovery: the next export (both devices) makes it a two-device vault with a key")
     val size = Emergency.pictureSize
     val png = pngOf(pictureImage(pic.picture.render(size.toUInt()), size))
@@ -884,3 +884,10 @@ fun twoDeviceTest(net: LocalNet) {
     rr.vault.lock()
     pic.check!!.close()
 }
+
+/** An export's guest got the host's QR [qr] to show, with no check (the host runs it). */
+private fun gotQr(o: Outcome, qr: String) = o is Outcome.EmergencyKeyMade && o.qr == qr && o.check == null
+
+/** An export's guest got the host's picture key to show, with no check. */
+private fun gotPicture(o: Outcome, picture: EmergencyPicture) =
+    o is Outcome.EmergencyPictureMade && o.picture.bytes().contentEquals(picture.bytes()) && o.check == null

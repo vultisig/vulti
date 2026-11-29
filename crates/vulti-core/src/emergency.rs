@@ -312,6 +312,19 @@ impl PictureKey {
         k
     }
 
+    /// The key as bytes, for the host of an export to hand it to the
+    /// devices that took part, so they show it too. A decoy's bytes look
+    /// the same. Secret.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.body.to_vec()
+    }
+
+    /// The key from [`PictureKey::to_bytes`]. `None` if it is not one.
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let body: [u8; BODY] = bytes.try_into().ok()?;
+        Some(PictureKey { body })
+    }
+
     /// A `size` x `size` RGBA picture of the key, its style, palette and
     /// decoration picked from `seed`: every call with a new seed draws a
     /// different picture of the same key.

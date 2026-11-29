@@ -157,7 +157,11 @@ sealed class Outcome {
      * end with Check key, and the caller closes the check when they end. Null
      * with three devices.
      */
-    /** Export emergency key, guest ("Emergency key made"). The phone stays locked. */
+    /**
+     * Export emergency key, guest, from a host that did not hand over the key
+     * ("Emergency key made"); otherwise the guest gets [EmergencyKeyMade] or
+     * [EmergencyPictureMade], with no check. The phone stays locked.
+     */
     object EmergencyMade : Outcome() { override fun toString() = "EmergencyMade" }
     /**
      * Opened with the emergency key on this device alone, no link
@@ -548,7 +552,7 @@ class Engine(
             // session the host runs; there is no second guest and no peer link.
             val two = s.devices == 2
             val peerId = if (two) EMERGENCY_ID else 5 - me
-            var join = JoinProgress().with(1, null).merging(s.assignedNames).with(me, myName)
+            var join = JoinProgress(devices = if (two) 2 else 3).with(1, null).merging(s.assignedNames).with(me, myName)
             listener.onJoin(join)
             pump(s) { s.roster != null }
             val roster = s.roster!!
@@ -1420,7 +1424,13 @@ class Engine(
             for (g in byId.values) g.send(mapOf("t" to "emergency_commit"))
             for (g in byId.values) expect(g, "saved", cancellable = false)
             if (newShare != null) vaults.reshared(at, newShare.toBytes(), state.roster, if (two) newShare.epoch() else null)
-            for (g in byId.values) { try { g.send(mapOf("t" to "done")) } catch (_: Exception) {} }
+            // Every device that took part shows the key too.
+            val handed: Map<String, Any> = when (made) {
+                is Outcome.EmergencyKeyMade -> mapOf("qr" to made.qr)
+                is Outcome.EmergencyPictureMade -> mapOf("picture" to B64.encode(made.picture.bytes()))
+                else -> emptyMap()
+            }
+            for (g in byId.values) { try { g.send(mapOf("t" to "done", "key" to handed)) } catch (_: Exception) {} }
             Thread.sleep(200)
             if (!two) return made
             // Two devices: the key screens end with the check, which keeps the slots open until it is closed.
@@ -1468,8 +1478,22 @@ class Engine(
             send(mapOf("t" to "saved"))
             do { m = next(cancellable = false) } while (m.type != "done")
             conn?.close()
-            return Outcome.EmergencyMade
+            // The key the host made, to show here too (with no check: the
+            // host runs that). None from an older host, or one that does not
+            // read: saved already, so the tick.
+            return handedKey(m["key"]) ?: Outcome.EmergencyMade
         }
+
+        private fun handedKey(key: Any?): Outcome? = try {
+            @Suppress("UNCHECKED_CAST") val k = key as? JsonObject
+            val qr = k?.get("qr") as? String
+            when {
+                k == null -> null
+                qr != null && isEmergencyKey(qr) -> Outcome.EmergencyKeyMade(qr)
+                k["picture"] != null -> Outcome.EmergencyPictureMade(EmergencyPicture.fromBytes(k.bytes("picture")))
+                else -> null
+            }
+        } catch (e: Exception) { null }
 
         // ------------------------------------------------------------- setup: host
 
@@ -1485,7 +1509,7 @@ class Engine(
             // Two devices: the emergency key's session (id 4), in memory only.
             val key = if (two) SetupSession.twoDevices(EMERGENCY_ID.toUByte(), setupId) else null
             val myKey = identity.publicKey()
-            var join = JoinProgress().with(1, myName)
+            var join = JoinProgress(devices = if (two) 2 else 3).with(1, myName)
             listener.onJoin(join)
             listenForGuests()
 

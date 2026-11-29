@@ -12,6 +12,8 @@ data class JoinProgress(
     /** Add device: the new device's id; its lines fill only when [complete]. */
     val newcomer: Int? = null,
     val complete: Boolean = false,
+    /** The vault's devices: 3, or 2 for a two-device setup (two dots, one line). */
+    val devices: Int = 3,
 ) {
     /** A line is filled when both ends have joined, the new device's once the run is complete. */
     fun edge(a: Int, b: Int): Boolean {

@@ -1626,6 +1626,11 @@ Limits:
   together. Keep the key where a thief of a device would not also find it.
 - **The host sees every share** of the new set while it computes the
   emergency share (it holds two in any case, since it shows the key).
+- **Every device that took part shows the key.** The host hands it over in
+  its last message, inside the session's encryption, so the key is on each
+  of their screens until Done, in memory only. Each of them already holds a
+  share, so a device and its own screen together are as much as the key and
+  that device: the same as on the host. **[inferred]**
 - **A decoy key opens nothing** if tested with one of the owner's devices,
   with the same message as a revoked key (issue 32).
 - Apple and Android have each been tested against their own engines only;

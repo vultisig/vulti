@@ -933,6 +933,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_emergencykey_share_for(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_method_emergencypicture_bytes(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_method_emergencypicture_render(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_identitykeyprovider_public_key(
@@ -1079,6 +1081,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_emergencypicture_decoy(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_bytes(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_share(
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_keyshare_from_bytes(
@@ -1178,8 +1182,12 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_vulti_ffi_fn_constructor_emergencypicture_decoy(`epoch`: Int,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_vulti_ffi_fn_constructor_emergencypicture_from_bytes(`bytes`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_vulti_ffi_fn_constructor_emergencypicture_from_share(`share`: Long,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_vulti_ffi_fn_method_emergencypicture_bytes(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_emergencypicture_render(`ptr`: Long,`size`: Int,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_clone_identitykeyprovider(`handle`: Long,uniffi_out_err: Pointer, 
@@ -1890,6 +1898,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_emergencykey_share_for() and 0xFFFF) != 38780) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_method_emergencypicture_bytes() and 0xFFFF) != 46085) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_method_emergencypicture_render() and 0xFFFF) != 21145) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2107,6 +2118,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_emergencypicture_decoy() and 0xFFFF) != 32825) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_bytes() and 0xFFFF) != 51221) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_share() and 0xFFFF) != 15429) {
@@ -3645,6 +3659,13 @@ public object FfiConverterTypeEmergencyKey: FfiConverter<EmergencyKey, Long> {
 public interface EmergencyPictureInterface {
     
     /**
+     * The key as `bytes`, which the host of an export sends to the
+     * devices that took part so they show it too (docs/APP-PROTOCOL.md
+     * "Exporting"). Secret: never stored.
+     */
+    fun `bytes`(): kotlin.ByteArray
+    
+    /**
      * A new `size` x `size` RGBA picture (256 to 4096), opaque.
      */
     fun `render`(`size`: kotlin.UInt): kotlin.ByteArray
@@ -3765,6 +3786,24 @@ open class EmergencyPicture: Disposable, AutoCloseable, EmergencyPictureInterfac
 
     
     /**
+     * The key as `bytes`, which the host of an export sends to the
+     * devices that took part so they show it too (docs/APP-PROTOCOL.md
+     * "Exporting"). Secret: never stored.
+     */override fun `bytes`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_emergencypicture_bytes(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * A new `size` x `size` RGBA picture (256 to 4096), opaque.
      */override fun `render`(`size`: kotlin.UInt): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
@@ -3798,6 +3837,22 @@ open class EmergencyPicture: Disposable, AutoCloseable, EmergencyPictureInterfac
     
         
         FfiConverterUInt.lower(`epoch`),_status)
+}
+    )
+    }
+    
+
+        
+    /**
+     * The key from `bytes`. `Malformed` if they are not one.
+     */
+    @Throws(VultiException::class) fun `fromBytes`(`bytes`: kotlin.ByteArray): EmergencyPicture {
+            return FfiConverterTypeEmergencyPicture.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_constructor_emergencypicture_from_bytes(
+    
+        
+        FfiConverterByteArray.lower(`bytes`),_status)
 }
     )
     }

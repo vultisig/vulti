@@ -185,6 +185,8 @@ class DesktopModel(
     private var keyCheck: com.vulti.engine.KeyCheck? = null
     /** The key as last shown (Show key again). Memory only, with [emergencyShare]. */
     private var keyShown: Screen.KeyShown? = null
+    /** The picture key another device's export handed this computer, for Another. Memory only. */
+    @Volatile private var handedPicture: uniffi.vulti_ffi.EmergencyPicture? = null
     /** The check read a QR: its text, until its passphrase is typed. Memory only. */
     private var checkQr: String? = null
 
@@ -559,7 +561,7 @@ class DesktopModel(
             Screen.VaultList, Screen.Loading -> {}
             is Screen.Home -> if (s.found != null || s.notFound != null || s.note != null) show(Screen.Home())
             // Scan on the key check: back to the check.
-            is Screen.Scan -> if (s.forKey) { if (emergencyShare != null) show(Screen.CheckKey()) else done() } else done()
+            is Screen.Scan -> if (s.forKey) { if (emergencyShare != null) show(Screen.CheckKey(picture = keyShown?.picture != null)) else done() } else done()
             is Screen.Busy, is Screen.ShowCode, is Screen.ShareAsk -> done()
             Screen.VaultName, Screen.NoVault, is Screen.Result -> done()
             // From the check, back to the key; from the key screens otherwise, out (as Not now).
@@ -624,7 +626,7 @@ class DesktopModel(
      */
     override fun createVault(again: String, twoDevices: Boolean) = onMain {
         val name = noVaultName ?: return@onMain
-        if (!matchesTypedName(again)) { formError("Not the name you typed before"); return@onMain }
+        if (!matchesTypedName(again)) { formError("Names don't match"); return@onMain }
         val id = begin()
         show(Screen.Busy())
         approve("Add vault", id) {
@@ -636,8 +638,8 @@ class DesktopModel(
                 val listener = object : SetupListener {
                     override fun onSetupQr(phone: Int, qr: String) = show(Screen.ShowCode(when {
                         twoDevices -> "Scan with your other device"
-                        phone == 1 -> "Scan with another device"
-                        else -> "Now scan with the third device"
+                        phone == 1 -> "Scan with your second device"
+                        else -> "Scan with your third device"
                     }, qr), id)
                     override fun onCreating() = show(Screen.Busy("Creating vault"), id)
                 }
@@ -678,6 +680,7 @@ class DesktopModel(
     /** The key screens' secrets go: the key's share, the key shown, a QR read for the check. */
     private fun dropKey() {
         emergencyShare?.let { k -> emergencyShare = null; try { k.destroy() } catch (_: Exception) {} }
+        handedPicture?.let { k -> handedPicture = null; try { k.destroy() } catch (_: Exception) {} }
         keyCheck?.let { c -> keyCheck = null; try { c.close() } catch (_: Exception) {} }
         keyShown = null
         checkQr = null
@@ -703,11 +706,15 @@ class DesktopModel(
         }
         io.execute {
             val shown = try {
+                // The other device of the setup shows the same key.
                 if (picture) {
                     val size = uniffi.vulti_ffi.emergencyPictureSize().toInt()
-                    uniffi.vulti_ffi.EmergencyPicture.fromShare(key).use { Screen.KeyShown(null, it.render(size.toUInt()), size) }
+                    uniffi.vulti_ffi.EmergencyPicture.fromShare(key).use {
+                        Screen.KeyShown(null, it.render(size.toUInt()), size)
+                    }
                 } else {
-                    Screen.KeyShown(uniffi.vulti_ffi.sealEmergencyKey(key, passphrase, name), null, 0)
+                    val qr = uniffi.vulti_ffi.sealEmergencyKey(key, passphrase, name)
+                    Screen.KeyShown(qr, null, 0)
                 }
             } catch (e: Exception) {
                 warn("emergency key", e)
@@ -742,14 +749,39 @@ class DesktopModel(
 
     /** Another on the key picture: the same key, drawn again in another style. */
     override fun anotherKeyPicture() = onMain {
-        val key = emergencyShare ?: return@onMain
         val s = screen as? Screen.KeyShown ?: return@onMain
         if (s.picture == null) return@onMain
+        val handed = handedPicture
+        val key = emergencyShare
+        if (handed == null && key == null) return@onMain
         io.execute {
             val again = try {
-                uniffi.vulti_ffi.EmergencyPicture.fromShare(key).use { Screen.KeyShown(null, it.render(s.size.toUInt()), s.size) }
+                if (handed != null) Screen.KeyShown(null, handed.render(s.size.toUInt()), s.size, check = false)
+                else uniffi.vulti_ffi.EmergencyPicture.fromShare(key!!).use { Screen.KeyShown(null, it.render(s.size.toUInt()), s.size) }
             } catch (e: Exception) { warn("emergency key", e); null } ?: return@execute
-            onMain { if (emergencyShare === key && screen === s) { keyShown = again; show(again) } }
+            onMain { if (screen === s && (handedPicture === handed && emergencyShare === key)) { keyShown = again; show(again) } }
+        }
+    }
+
+    /**
+     * Export emergency key hosted by another device: the key it made, here
+     * too, with Done (the host runs a two-device vault's check).
+     */
+    private fun showHandedKey(qr: String?, picture: uniffi.vulti_ffi.EmergencyPicture?) {
+        dropKey()
+        if (qr != null) { val s = Screen.KeyShown(qr, null, 0, check = false); keyShown = s; show(s); return }
+        val key = picture ?: return
+        show(Screen.Busy())
+        handedPicture = key  // after: leaving the key screens drops it
+        io.execute {
+            val size = uniffi.vulti_ffi.emergencyPictureSize().toInt()
+            val shown = try { Screen.KeyShown(null, key.render(size.toUInt()), size, check = false) } catch (e: Exception) { warn("emergency key", e); null }
+            onMain {
+                if (handedPicture !== key || screen !is Screen.Busy) return@onMain
+                if (shown == null) { show(Screen.Result(true, "Emergency key made")); return@onMain }
+                keyShown = shown
+                show(shown)
+            }
         }
     }
 
@@ -773,7 +805,7 @@ class DesktopModel(
     override fun checkEmergencyKey() = onMain {
         if (emergencyShare == null || screen !is Screen.KeyShown) return@onMain
         checkQr = null
-        show(Screen.CheckKey())
+        show(Screen.CheckKey(picture = keyShown?.picture != null))
     }
 
     /** Show key again, from the check. */
@@ -837,7 +869,7 @@ class DesktopModel(
             show(Screen.CheckKey(askPassphrase = true))
         } else {
             checkQr = null
-            show(Screen.CheckKey())
+            show(Screen.CheckKey(picture = keyShown?.picture != null))
             formError = "That isn't this vault's key"
             publish()
         }
@@ -865,7 +897,7 @@ class DesktopModel(
                 if (vault !== v || keyCheck !== c || screen !is Screen.CheckKey) return@onMain
                 if (line != null) { formError(line); return@onMain }
                 stack.clear()
-                show(Screen.Result(true, "Emergency key checked", "Keep it away from your devices."))
+                show(Screen.Result(true, "Emergency key checked", "Your vault is ready"))
             }
         }
     }
@@ -1110,8 +1142,10 @@ class DesktopModel(
                     is Outcome.Denied -> if (back != null && vault != null) { stack.addLast(Screen.VaultList); show(back) } else show(Screen.Result(false, "Denied"))
                     // Export emergency key from another device: this computer was one of the three.
                     Outcome.EmergencyMade -> show(Screen.Result(true, "Emergency key made"))
-                    // Exporting and opening with the key are not offered on this computer yet.
-                    is Outcome.EmergencyKeyMade, is Outcome.EmergencyPictureMade -> show(resting())
+                    // Export from another device, which handed over the key: shown here too.
+                    // (This computer does not host an export.)
+                    is Outcome.EmergencyKeyMade -> showHandedKey(outcome.qr, null)
+                    is Outcome.EmergencyPictureMade -> showHandedKey(null, outcome.picture)
                     is Outcome.Recovered -> { outcome.vault.lock(); show(resting()) }
                     is Outcome.Cancelled -> show(resting())
                     is Outcome.Failed -> show(Screen.Result(false, failureLine(outcome.reason)))
@@ -1872,7 +1906,7 @@ class DesktopModel(
         val session = vault ?: return@onMain
         val newName = try { normalizeVaultName(typed) } catch (e: Exception) { formError("Not a vault name"); return@onMain }
         val same = try { normalizeVaultName(again) == newName } catch (e: Exception) { false }
-        if (!same) { formError("The two names are not the same"); return@onMain }
+        if (!same) { formError("Names don't match"); return@onMain }
         val id = begin()
         show(Screen.Busy())
         approve("Rename vault", id) {

@@ -1004,6 +1004,11 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var deleting = false
     @State private var typed = ""
+
+    /// Under Delete vault, and in its dialog.
+    private var keepsLine: String {
+        model.twoDeviceVault ? "Your other device keeps the vault." : "Your other two devices keep the vault."
+    }
     @State private var renaming = false
     @State private var exporting = false
 
@@ -1092,22 +1097,25 @@ struct SettingsView: View {
                 ExportSection(model: model)
                 EmergencySettingsSection(twoDevices: model.twoDeviceVault) { exporting = true }
                 Section {
-                    if deleting {
-                        TextField("Type DELETE", text: $typed).plainEntry()
-                        Button("Delete vault", role: .destructive) {
-                            dismiss()
-                            model.deleteVault()
-                        }
-                        .vultiDestructive()
-                        .disabled(typed != "DELETE")
-                    } else {
-                        Button("Delete vault", role: .destructive) { deleting = true }.vultiDestructive()
-                    }
+                    Button("Delete vault", role: .destructive) { typed = ""; deleting = true }.vultiDestructive()
                 } footer: {
-                    Text(model.twoDeviceVault ? "Your other device keeps the vault." : "Your other two devices keep the vault.")
+                    Text(keepsLine)
                 }
             }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
             .formStyle(.grouped)
+            // Delete vault, confirmed by typing DELETE in a dialog.
+            .alert("Delete vault", isPresented: $deleting) {
+                TextField("Type DELETE", text: $typed).plainEntry()
+                Button("Delete vault", role: .destructive) {
+                    guard typed == "DELETE" else { return }
+                    dismiss()
+                    model.deleteVault()
+                }
+                .disabled(typed != "DELETE")
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(keepsLine)
+            }
             .navigationTitle("Settings")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.vultiAction() }

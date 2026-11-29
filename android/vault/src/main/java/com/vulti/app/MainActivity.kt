@@ -256,6 +256,7 @@ class MainActivity : FragmentActivity(), Ui {
             sharedSitesMissing = controller.sharedSitesMissing,
             join = controller.join,
             hasOwnVault = controller.hasOwnVault(),
+            noVault = controller.hasNoVault(),
             shareAll = controller.shareAll(),
             members = controller.members(),
             sharedDigest = controller.sharedDigest(),
@@ -274,6 +275,7 @@ class MainActivity : FragmentActivity(), Ui {
             openedWithKey = controller.openedWithKey,
             minPassphrase = controller.minPassphrase,
             checkingKey = controller.checkingKey,
+            checkingPicture = controller.checkingPicture,
             keyNotSaved = controller.keyNotSaved,
             twoDevices = controller.twoDevices,
         )

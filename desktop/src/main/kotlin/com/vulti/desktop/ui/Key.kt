@@ -34,14 +34,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.vulti.desktop.core.CHECK_KEY_LINE
+import com.vulti.desktop.core.CHECK_PICTURE_LINE
+import com.vulti.desktop.core.CHECK_QR_LINE
+import com.vulti.desktop.core.KEY_FORM_LINE
+import com.vulti.desktop.core.KEY_QR_WARNING
 import com.vulti.desktop.core.DesktopActions
 import com.vulti.desktop.core.EmergencyImages
 import com.vulti.desktop.core.KEY_PASSPHRASE_WARNING
-import com.vulti.desktop.core.KEY_PICTURE_LINE
 import com.vulti.desktop.core.KEY_PICTURE_WARNING
-import com.vulti.desktop.core.KEY_QR_LINE
-import com.vulti.desktop.core.KEY_REPLACED_HINT
 import com.vulti.desktop.core.Screen
 
 /** A two-way choice in a pill, the first segment chosen to start with (Two devices / Three devices, Picture / QR code). */
@@ -77,7 +77,7 @@ fun KeyFormScreen(formError: String?, a: DesktopActions) = CenteredPage {
     val make = { a.makeEmergencyKey(picture, pass, again) }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Badge(Icons.Key)
-        Guide("Save your emergency key", "With two devices it is the only way back if one is lost.")
+        Guide("Make an emergency key", KEY_FORM_LINE)
     }
     TwoWay("Picture", "QR code", picture, { picture = it }, "keyForm")
     Column(Modifier.widthIn(max = 400.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -95,8 +95,8 @@ fun KeyFormScreen(formError: String?, a: DesktopActions) = CenteredPage {
         val min = remember { try { uniffi.vulti_ffi.minPassphraseLength().toInt() } catch (e: Throwable) { 8 } }
         Primary("Make key", make, enabled = picture || (pass.length >= min && pass == again))
         // Two devices: both show the key; saving it on one of them is enough.
-        Secondary("Saved on my other device", { a.keySavedElsewhere() })
-        Secondary("Not now", { a.done() })
+        Small("Saved on my other device", { a.keySavedElsewhere() })
+        Small("Not now", { a.done() })
     }
 }
 
@@ -108,7 +108,7 @@ fun KeyFormScreen(formError: String?, a: DesktopActions) = CenteredPage {
 @Composable
 fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions) = CenteredPage {
     val env = LocalEnv.current
-    Guide("Emergency key", if (s.picture != null) KEY_PICTURE_LINE else KEY_QR_LINE)
+    Guide("Your emergency key")
     if (s.picture != null) {
         val bitmap = remember(s) { EmergencyImages.image(s.picture, s.size).toComposeImageBitmap() }
         Image(bitmap, contentDescription = "Emergency key picture", Modifier.size(320.dp).clip(RoundedCornerShape(20.dp)).testTag("keyPicture"),
@@ -116,14 +116,20 @@ fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions) = CenteredPage {
         Warning(KEY_PICTURE_WARNING)
     } else {
         QrCard(s.qr ?: "")
+        Warning(KEY_QR_WARNING)
     }
-    Hint(KEY_REPLACED_HINT)
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Primary("Check key", { a.checkEmergencyKey() })
-        Secondary("Save to Files", {
+    // The saves beside each other under the key, then the one way on.
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Small("Save to Files", {
             env.saveFile("Save emergency key", if (s.picture != null) "picture.png" else "emergency-key.png")?.let(a::saveKeyImage)
-        }, icon = Icons.Image)
-        if (s.picture != null) Secondary("Another", { a.anotherKeyPicture() })
+        })
+        if (s.picture != null) Small("Another", { a.anotherKeyPicture() })
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (s.check) {
+            Primary("Check key", { a.checkEmergencyKey() })
+            Small("Not now", { a.done() })
+        } else Primary("Done", { a.done() })
     }
 }
 
@@ -133,7 +139,7 @@ fun CheckKeyScreen(s: Screen.CheckKey, formError: String?, a: DesktopActions) = 
     val env = LocalEnv.current
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Badge(Icons.Key)
-        Guide("Check your emergency key", CHECK_KEY_LINE)
+        Guide("Check your emergency key", if (s.askPassphrase) "Enter its passphrase" else if (s.picture) CHECK_PICTURE_LINE else CHECK_QR_LINE)
     }
     if (s.askPassphrase) {
         var pass by remember { mutableStateOf("") }
@@ -144,8 +150,18 @@ fun CheckKeyScreen(s: Screen.CheckKey, formError: String?, a: DesktopActions) = 
         Primary("Check", { a.keyPassphrase(pass) }, enabled = pass.isNotEmpty())
     } else {
         formError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
-        Primary("Choose image", { env.openFile("Choose image", picture = true)?.let(a::keyImage) }, icon = Icons.Image)
-        Secondary("Scan", { a.scanForCheck() }, icon = Icons.QrScan)
+        val choose = { env.openFile("Choose image", picture = true)?.let(a::keyImage); Unit }
+        // The way to read back the kind of key just made comes first, filled.
+        if (s.picture) {
+            Primary("Choose image", choose, icon = Icons.Image)
+            Secondary("Scan", { a.scanForCheck() }, icon = Icons.QrScan)
+        } else {
+            Primary("Scan", { a.scanForCheck() }, icon = Icons.QrScan)
+            Secondary("Choose image", choose, icon = Icons.Image)
+        }
     }
-    Secondary("Show key again", { a.showKeyAgain() })
+    Row {
+        Small("Show key", { a.showKeyAgain() })
+        Small("Not now", { a.done() })
+    }
 }

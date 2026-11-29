@@ -113,7 +113,7 @@ class TwoDeviceTest : LoopbackHarness() {
         d.model.keyImage(file)
         val ok = d.screen<Screen.Result>("checked") { it.ok }
         assertEquals("Emergency key checked", ok.title)
-        assertEquals("Keep it away from your devices.", ok.hint)
+        assertEquals("Your vault is ready", ok.hint)
         assertFalse(d.state.keyNotSaved, "a pass clears the flag")
         d.model.done()
         d.await("list") { it.screen == Screen.VaultList }
@@ -155,7 +155,7 @@ class TwoDeviceTest : LoopbackHarness() {
         d.model.scanForCheck()
         d.screen<Screen.Scan>("scan for the check") { it.forKey }
         d.model.scanned("VULTI1:not-a-key")
-        d.await("not a key") { it.screen == Screen.CheckKey() && it.formError == "That isn't this vault's key" }
+        d.await("not a key") { it.screen == Screen.CheckKey(picture = false) && it.formError == "That isn't this vault's key" }
         d.model.scanForCheck()
         d.screen<Screen.Scan>("scan again") { it.forKey }
         d.model.back()
@@ -204,8 +204,14 @@ class TwoDeviceTest : LoopbackHarness() {
         d.model.scanned(qr)
         val made = host.next()
         assertTrue(made is Outcome.EmergencyPictureMade, "exported: $made")
-        assertEquals("Emergency key made", d.screen<Screen.Result>("guest done") { it.ok }.title)
+        // The desktop shows the key too, with Done instead of Check key.
+        val shown = d.screen<Screen.KeyShown>("guest shows the key") { it.picture != null }
+        assertFalse(shown.check, "the host runs the check")
+        val shownPicture = shown.picture!!
         assertNull(p.emergencyQrs.poll(), "one guest only")
+        d.model.anotherKeyPicture()
+        val other = d.screen<Screen.KeyShown>("another") { it !== shown && it.picture != null }
+        assertFalse(other.picture!!.contentEquals(shownPicture), "Another draws it anew")
         d.model.done()
 
         // The new key opens with the desktop's new share: both unlock, and the epoch moved on, so no line.
@@ -221,7 +227,10 @@ class TwoDeviceTest : LoopbackHarness() {
             assertEquals(listOf(1, 2, 4), own.members().map { it.toInt() })
             key.shareFor(own).destroy()
         }
-        at.close(); key.destroy()
+        // The picture the desktop showed is the same key.
+        val theirs = EmergencyKey.fromPicture(shownPicture, size, size)
+        KeyShare.fromBytes(at.slot.state!!.share).use { own -> theirs.shareFor(own).destroy() }
+        at.close(); key.destroy(); theirs.destroy()
         made.check?.close()
     }
 

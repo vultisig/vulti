@@ -55,7 +55,7 @@ enum SetupHost {
 
             // Steps 1-3: pair the guests in turn.
             let name = try normalizeVaultName(name: name)
-            var join = JoinProgress().with(1, deviceName)
+            var join = JoinProgress(devices: two ? 2 : 3).with(1, deviceName)
             hooks.progress(join)
             for slot in guestIds {
                 let o = try server.offer(.pair, identity: identity, allowedPeers: nil)
@@ -292,7 +292,7 @@ enum SetupGuest {
             }
             guard !two || me == 2 else { throw ProtocolError.malformed("device id \(me)") }
             hooks.assigned(me, two ? 2 : 3)
-            var join = JoinProgress().with(1, nil).merging(JoinProgress.parse(assigned["names"])).with(me, deviceName)
+            var join = JoinProgress(devices: two ? 2 : 3).with(1, nil).merging(JoinProgress.parse(assigned["names"])).with(me, deviceName)
             hooks.progress(join)
             // The other guest, or the emergency key (in the host's memory).
             let other: UInt8 = two ? emergencyDeviceId() : me == 2 ? 3 : 2

@@ -210,6 +210,9 @@ class LegacyVault(val share: ByteArray, val roster: Map<Int, ByteArray>, val vau
 /** The files. Implementations only move bytes: what they mean is decided in [Vaults]. */
 interface DeviceStore {
     fun hasSlots(): Boolean
+    /** Its main vault was deleted here, so it holds none ([Vaults.hasNoVault]). Not a secret. */
+    fun noVaultMark(): Boolean = false
+    fun setNoVaultMark(on: Boolean) {}
     /** Create the slots directory holding exactly these files; all or nothing. */
     fun createSlots(files: Map<String, ByteArray>)
     fun readSlot(tag: String): ByteArray?
@@ -362,6 +365,7 @@ class Slot internal constructor(
         files.writeSlot(tag, handle.seal(out.toBlob()))
         Recents.set(files, tag, out.recent)
         state = out
+        files.setNoVaultMark(false)
         // Automatic sync: a locked device pins its main vault's roster, kept beside it.
         try { MainRoster.keep(files, s.vault, s.roster) } catch (e: Exception) {}
     }
@@ -543,7 +547,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
                 files.deleteSlot(decoy.tag)
                 decoyVaultSlot().let { files.writeSlot(it.tag, it.blob) }
             }
-            if (isMain(vault)) clearMain()
+            // The main vault gone: the device's one vault, so none is left.
+            if (isMain(vault)) { clearMain(); files.setNoVaultMark(true) }
             // Its locked saves can never join it now.
             val mark = inboxMark(vault)
             files.inbox().forEach { (id, item) -> if (item.startsWith(mark)) files.removeInbox(id) }
@@ -576,6 +581,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         }
         files.deleteAllBlobs()
         ensureSlots()
+        files.setNoVaultMark(true)
     }
 
     /**
@@ -614,6 +620,14 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     fun mainVault(): ByteArray? = files.loadMain() ?: files.legacyVault()
 
     fun hasMain(): Boolean = mainVault() != null
+
+    /**
+     * Known to hold no vault: it never had one (no slots yet, no old vault),
+     * or its main vault was deleted here. The locked home then shows only Scan
+     * and Add vault: there is nothing to unlock. Not a secret: a device with a
+     * vault shows Get, and one with none says "No vault on this device" anyway.
+     */
+    fun hasNoVault(): Boolean = files.noVaultMark() || (!files.hasSlots() && files.legacyVault() == null)
 
     fun isMain(vault: ByteArray): Boolean = mainVault()?.contentEquals(vault) == true
 

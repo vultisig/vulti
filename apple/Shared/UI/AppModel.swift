@@ -154,6 +154,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var vaultName = ""
     /// This device has a main vault, so Get and Add work while locked.
     @Published var hasMain = false
+    /// Known to hold no vault (`VaultStore.hasNoVault`): the locked home
+    /// shows only Scan and Add vault.
+    @Published var noVault = false
     @Published private(set) var onWifi = true
     /// One line under the locked home after a locked Add.
     @Published var notice: String?
@@ -289,6 +292,7 @@ final class AppModel: ObservableObject {
         }
         keyStorage = idKind == .software || quickKey?.storage != .secureEnclave ? .software : .secureEnclave
         self.hasMain = hasMain
+        noVault = store.hasNoVault
         setUpSharing()
         refreshUnsynced()
         screen = resting
@@ -331,7 +335,7 @@ final class AppModel: ObservableObject {
                 return (grant, try store.find(name: name, key: provider))
             }.value
             // Moving an earlier vault into its slot makes it the main vault.
-            hasMain = store.hasMain
+            hasMain = store.hasMain; noVault = store.hasNoVault
             return found
         } catch {
             grant.invalidate()
@@ -470,7 +474,7 @@ final class AppModel: ObservableObject {
     /// The first vault set up on a device becomes its main vault.
     private func adoptFirstVault(_ v: StoredVault) {
         if !store.hasMain { try? store.setMain(v) }
-        hasMain = store.hasMain
+        hasMain = store.hasMain; noVault = store.hasNoVault
         startAutoSync()
     }
 
@@ -658,8 +662,14 @@ final class AppModel: ObservableObject {
             grant.invalidate()
             if id == flow { task = nil }
             show(.finished(title: "Device added", hint: "Your lost device can no longer unlock the vault"), id)
-        case .emergencyMade:
+        case .emergencyMade(let key):
             grant.invalidate()
+            // The key the host made, here too, with Done (the host runs a
+            // two-device vault's check). A host that sends none: the tick.
+            if let key, id == flow {
+                keyCheck = nil
+                if try await showKey(key, id) { return }
+            }
             if id == flow { task = nil }
             show(.finished(title: "Emergency key made", hint: ""), id)
         }
@@ -679,7 +689,7 @@ final class AppModel: ObservableObject {
             store.noteMain(stored)
             store.main.dropDevicePackage()
         }
-        hasMain = store.hasMain
+        hasMain = store.hasMain; noVault = store.hasNoVault
         // Every unlock, real or decoy, leaves the same trace in the files.
         await Task.detached { store.level() }.value
         let quick = isMain ? self.quick : nil
@@ -1409,12 +1419,12 @@ final class AppModel: ObservableObject {
         Task {
             if stored.isDecoy {
                 await Task.detached { store.deleteEverything() }.value
-                self.hasMain = store.hasMain
+                self.hasMain = store.hasMain; self.noVault = store.hasNoVault
                 self.screen = self.resting
                 return
             }
             await Task.detached { store.delete(stored, blobs: blobs) }.value
-            self.hasMain = store.hasMain
+            self.hasMain = store.hasMain; self.noVault = store.hasNoVault
             self.screen = self.resting
         }
     }

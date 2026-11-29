@@ -172,55 +172,65 @@ SSH keys) are never shared.
 
 ## Adding a vault
 
-- **The host** (any device: Mac, Windows/Linux, iPhone, Android; Add vault
-  from the locked home): the name, a two-way choice
-  **Two devices** (first, chosen) / **Three devices**, "Create vault"
-  (with the warning not to forget the name). Under the choice:
-  - Two devices: "Plus an emergency key, in case one is lost."
-  - Three devices: "Any two of the three open the vault."
-  The name warning: "Don't forget this name. It can't be recovered."
-- Three devices: the QR with "Scan with another device", then "Now scan
-  with the third device", then "Creating vault", then straight to the
+- **The locked home with no vault**: **Add vault** (the one filled button)
+  and **Scan** under it, and the (?); no hint line.
+- **The host** (any device: Mac, Windows/Linux, iPhone, Android): the title
+  "Add vault" (no badge, so the screen fits above the keyboard), **Vault
+  name**, **Vault name again**, then one line under them: "Names don't
+  match" while they differ, else the warning "This name can't be
+  recovered". Then **Two devices** (first, chosen) / **Three devices** with
+  "Plus an emergency key, if one is lost" or "Any two of them open the
+  vault", **Create vault** and **Cancel**.
+- Every screen of the flow ends with its one filled button, and Cancel or
+  Not now as a smaller gold word under it.
+- Three devices: the QR with "Scan with your second device", then "Scan
+  with your third device", then "Creating vault", then straight to the
   **unlocked, empty vault list**.
-- Two devices: the QR with "Scan with your other device", then "Creating vault",
-  then **Save your emergency key**: the export form's choice (**Picture**
-  first, or **QR code** with its passphrase twice), **Make key**, **Saved
-  on my other device** (this device drops its "not saved" line) and **Not
-  now**. The guest shows the same key screens at the same time, so the key
-  can be saved on either device or both. After **Make key**, the
-  emergency key screen as after an export, with **Save image**, **Save to
-  Files** (Windows and Linux, with no share sheet: Save to Files only)
-  and, instead of Done, **Check key**; then **Check your emergency
-  key**: "Choose or drop the picture you saved, or scan the QR, to make
-  sure it opens the vault." (Android, with nothing to drop on:
-  "Choose the picture you saved, or scan the QR, …") with **Choose image**, **Scan** (QR) and
-  **Show key again**; a QR asks for its passphrase. Then a tick "Emergency
-  key checked / Keep it away from your devices." and **Done** to the
-  unlocked, empty vault list (the guest: its locked home). Leaving before the check (Not now, or
-  locking): the vault is kept, and after each unlock until the key is
-  exported and checked, the list's top line says "Your emergency key is
-  not saved. With two devices it is the only way back if one is lost."
-  with **Export emergency key** (Windows and Linux, which do not export
-  keys, end the line with "Export it from your other device: Settings,
-  Export emergency key." instead).
-- **Every other device** (guest): Scan the host's QR (the name is in it), biometrics / device
-  passcode ("Add vault <name>?"), "Finding other device", then (first phone) a tick
-  with "Paired / Now scan with your third device", then "Creating
-  vault", then "Vault created" with **Done** (to the locked home). In a
-  two-device setup it goes on instead to **Save your emergency key**, as the
-  host does (above), with the vault still locked. From a host that sends no
-  key, "Vault created" says "Finish on your other device: save the
-  emergency key".
+- Two devices: the QR with "Scan with your other device", then "Creating
+  vault", then **Make an emergency key** / "If you lose a device, it gets
+  you back in": **Picture** (first, chosen; the warning "With one of your
+  devices, this picture opens the vault. Keep it off your devices.") or
+  **QR code** (**Passphrase**, **Repeat passphrase**, the warning "You'll
+  need this passphrase to use the key. It can't be recovered."), **Make
+  key**, **Saved on my other device** (this device drops its "not saved"
+  line) and **Not now**. The other device shows the same screens at the
+  same time, so the key can be saved on either device or both. Then **Your emergency key**: the key, its warning
+  (a QR: "With its passphrase and one of your devices, this opens the
+  vault. Keep it off your devices."), **Save image** and **Save to Files**
+  side by side (Windows and Linux: Save to Files, and Another for a
+  picture), **Check key** and **Not now**. Then **Check your emergency
+  key**, whose first button reads back the kind of key just made: a
+  picture, "Choose the picture you saved" (Mac and Windows/Linux: "Choose
+  or drop …") with **Choose image** first and **Scan**; a QR, "Scan the QR
+  you saved, or choose its image" with **Scan** first; under them **Show
+  key** and **Not now** side by side. A QR then asks "Enter its
+  passphrase". Then a tick "Emergency key checked / Your vault is ready"
+  and **Done** to the unlocked, empty vault list (the other device: its
+  locked home). Leaving before the check
+  (Not now, or locking): the vault is kept, and after each unlock until
+  the key is exported and checked, the list's top line says "Your
+  emergency key is not saved. With two devices it is the only way back if
+  one is lost." with **Export emergency key** (Windows and Linux, which do
+  not export keys, end the line with "Export it from your other device:
+  Settings, Export emergency key." instead).
+- **Every other device** (guest): Scan the host's QR (the name is in it),
+  biometrics / device passcode ("Add vault <name>?"), "Finding other
+  device", then (first phone) a tick with "Paired / Now scan with your
+  third device", then "Creating vault", then "Vault created" with **Done**
+  (to the locked home). In a two-device setup it goes on instead to **Make
+  an emergency key**, as the host does (above), with the vault still
+  locked. From a host that sends no key, "Vault created" says "Finish on
+  your other device: save the emergency key".
 - Not on Wi-Fi: the hint line says "No Wi-Fi. Join the other device's network",
   unless Tailscale is up on the device.
 
 ## Joining (setup and Add device)
 
 While a vault is set up or a device is added, every device taking part
-shows a small picture above its code or progress line (in a two-device
-setup the third dot stays an empty ring): three dots in a
+shows a small picture above its code or progress line: three dots in a
 triangle (device 1 at the top, 2 bottom left, 3 bottom right) and the lines
-between them. A dot is an empty grey ring until that device joins; then it
+between them; in a two-device setup, two dots side by side (1 left, 2
+right) and the one line between them. A dot is an empty grey ring until that device joins; then it
 fills gold with a small pop and its name appears beside it. A line fills
 gold when both its ends have joined. In Add device the new device's lines
 fill only once the key pieces are handed out, and the lost device's name is
@@ -235,6 +245,12 @@ One screen. Get and Add are shown only when this device has a main vault;
 without one the screen is the Unlock part, plus **Add vault** on Apple
 devices and Android (Windows and Linux create a vault through Unlock:
 "No vault on this device", below).
+A device known to hold no vault (it never had one, or its main vault was
+deleted here) shows only **Scan** and **Add vault**: there is nothing to
+unlock. The hint is then "Scan a Vulti code, or add a vault". It knows
+this from a plain marker beside the slots, not from the slots, which still
+cannot be told apart (APP-PROTOCOL.md "Vaults on a device"). Saving any
+vault clears it.
 
 - **Get**: a site field ("Site, App or File") and a "Get" button, with a
   (+) under Get (a plain gold sign, Get's width) that opens Add,
@@ -642,13 +658,11 @@ never show them, and they are never in the quick store.
   with the line "For when two of your devices are lost. Needs all three
   devices, on this Wi-Fi." (two-device vault: "For when one of your
   devices is lost. Needs both devices, on this Wi-Fi.").
-  - **The form**: a two-way choice, **Picture** (first, chosen) and **QR
-    code**. Picture: the warning "Anyone who has this picture and one of
-    your devices can open the vault. Keep it off your devices." and
-    **Export**, always enabled. QR code: **Passphrase** and **Repeat
-    passphrase** (typed like a vault name: dots, with an eye), the warning
-    "You need this passphrase to use the key. It cannot be shown or
-    recovered. Do not use the vault's name.", and **Export** (enabled at 8
+  - **The form**: "Export emergency key" / "Replaces the current key.
+    Needs both devices, on this Wi-Fi" (three devices: "… all three
+    devices …"; Android: "… every device …"), then the choice and warnings
+    of "Adding a vault": Picture, with **Export** always enabled; QR code,
+    with **Export** (enabled at 8
     characters, both fields the same; the vault's name is refused with "Use
     something other than the vault's name").
   - **The run**: biometrics / device passcode, the QR with "Scan with your
@@ -656,31 +670,32 @@ never show them, and they are never in the quick store.
     device", then "Making the emergency key". The device locks as the
     export starts (its key share is about to change; Apple before
     biometrics, Android right after them). Each other device, after its
-    scan and approval: "Making an emergency key" with a spinner, then a
-    tick "Emergency key made". Cancelling before the commit changes nothing
-    anywhere.
-  - **The emergency key screen** (QR): the key's QR, "Emergency key", the
-    line "Keep it away from your devices: print it, or keep the picture
-    somewhere safe. The key, its passphrase and any one of your devices
-    open the vault.", the hint "Exporting again or adding a device replaces
-    this key.", **Save image** (the share sheet; Apple's has Save Image and
+    scan and approval: "Making an emergency key" with a spinner, then the
+    same key on the same screen as the host's (below), with **Done**: every
+    device that took part shows the key. A host from before this does not
+    hand it over: then a tick "Emergency key made". Cancelling before the
+    commit changes nothing anywhere.
+  - **The emergency key screen** (QR): "Your emergency key", the key's QR,
+    its warning (as in "Adding a vault"), **Save image** (the share sheet; Apple's has Save Image and
     Print), **Save to Files** (the system "save as" dialog with a PNG,
     Emergency key.png on Apple and emergency-key.png on Android, to a
     folder the user picks) and **Done**.
-  - **The emergency key picture screen** (Picture): "Emergency key", the
-    line "This picture is the key. With any one of your devices it opens
-    the vault, with no passphrase.", the picture, the warning of the form,
-    the same hint, **Another** (the same key drawn again in another style
+  - **The emergency key picture screen** (Picture): "Your emergency key",
+    the picture, the warning of the form, **Another** (a button on the
+    picture) (the same key drawn again in another style
     and colours), **Save image** (the share sheet with a PNG named
     Picture.png: Save Image, Save to Files), **Save to Files** (the "save
     as" dialog with the same PNG) and **Done**.
   - Done returns to the locked home. In a two-device vault Done is
-    **Check key** instead, and the run ends with the check of "Adding a
-    vault".
+    **Check key** instead on the host, and the host's run ends with the
+    check of "Adding a vault"; the other device keeps Done. On Windows and
+    Linux (another device's export only) the key screen has **Save to
+    Files**, **Another** for a picture, and Done.
   - Nothing in Settings says whether a key exists, and the decoy vault
     shows the same item and the same screens, ending with a key of the same
     look (a QR, or a picture in a random style).
-- **Delete vault** (red, confirm by typing DELETE): removes this
+- **Delete vault** (red; a dialog, "Delete vault", confirmed by typing
+  DELETE in its field, with Delete vault and Cancel): removes this
   vault from this device only (its slot; and, if it is the main vault, the
   quick store), together with its decoy vault, and returns to the locked
   home. The device's identity key and quick key stay: other vaults use

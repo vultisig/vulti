@@ -309,12 +309,12 @@ abstract class LoopbackHarness {
         assertFalse(d.model.matchesTypedName("hom"))
         assertTrue(d.model.matchesTypedName(name.uppercase()))
         d.model.createVault(name, twoDevices = false)
-        val first = d.screen<Screen.ShowCode>("phone 1 code") { it.title == "Scan with another device" }
+        val first = d.screen<Screen.ShowCode>("phone 1 code") { it.title == "Scan with your second device" }
         // Phone 1 reads the code from a picture of it, as a camera would.
         val read = QrCodes.decode(QrCodes.image(QrCodes.matrix(first.qr)))
         assertEquals(first.qr, read)
         val qa = a.scan(read!!)
-        val second = d.screen<Screen.ShowCode>("phone 2 code") { it.title == "Now scan with the third device" }
+        val second = d.screen<Screen.ShowCode>("phone 2 code") { it.title == "Scan with your third device" }
         val qb = b.scan(second.qr)
         assertTrue(qa.next() is Outcome.SetupDone, "phone 1 set up")
         assertTrue(qb.next() is Outcome.SetupDone, "phone 2 set up")

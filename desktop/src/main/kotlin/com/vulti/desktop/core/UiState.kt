@@ -228,9 +228,10 @@ sealed class Screen {
      * [KEY_QR_LINE]) or the [picture] (opaque RGBA, [size] square; the line
      * [KEY_PICTURE_LINE], the warning [KEY_PICTURE_WARNING], **Another**);
      * the hint [KEY_REPLACED_HINT]; **Save to Files** (the "save as" dialog,
-     * [DesktopActions.saveKeyImage]) and **Check key**. SECRET: memory only.
+     * [DesktopActions.saveKeyImage]) and **Check key**; without [check] (a key
+     * another device's export handed over), **Done**. SECRET: memory only.
      */
-    class KeyShown(val qr: String?, val picture: ByteArray?, val size: Int) : Screen()
+    class KeyShown(val qr: String?, val picture: ByteArray?, val size: Int, val check: Boolean = true) : Screen()
 
     /**
      * "Check your emergency key" with [CHECK_KEY_LINE]: **Choose image**
@@ -241,7 +242,7 @@ sealed class Screen {
      * doesn't open a vault") in `formError`; a pass ends in a tick
      * "Emergency key checked" / "Keep it away from your devices." and Done.
      */
-    data class CheckKey(val askPassphrase: Boolean = false) : Screen()
+    data class CheckKey(val askPassphrase: Boolean = false, val picture: Boolean = true) : Screen()
 }
 
 /** Get's answer: what was asked for, and each login with its own site. */
@@ -616,14 +617,16 @@ interface DesktopActions {
     fun dismissError()
 }
 
-const val TWO_DEVICES_LINE = "Plus an emergency key, in case one is lost."
-const val THREE_DEVICES_LINE = "Any two of the three open the vault."
-const val KEY_PICTURE_WARNING = "Anyone who has this picture and one of your devices can open the vault. Keep it off your devices."
-const val KEY_PASSPHRASE_WARNING = "You need this passphrase to use the key. It cannot be shown or recovered. Do not use the vault's name."
-const val KEY_QR_LINE = "Keep it away from your devices: print it, or keep the picture somewhere safe. The key, its passphrase and any one of your devices open the vault."
-const val KEY_PICTURE_LINE = "This picture is the key. With any one of your devices it opens the vault, with no passphrase."
-const val KEY_REPLACED_HINT = "Exporting again or adding a device replaces this key."
-const val CHECK_KEY_LINE = "Choose or drop the picture you saved, or scan the QR, to make sure it opens the vault."
+const val TWO_DEVICES_LINE = "Plus an emergency key, if one is lost"
+const val THREE_DEVICES_LINE = "Any two of them open the vault"
+const val KEY_PICTURE_WARNING = "With one of your devices, this picture opens the vault. Keep it off your devices."
+const val KEY_PASSPHRASE_WARNING = "You'll need this passphrase to use the key. It can't be recovered."
+const val KEY_QR_WARNING = "With its passphrase and one of your devices, this opens the vault. Keep it off your devices."
+const val KEY_FORM_LINE = "If you lose a device, it gets you back in"
+const val CHECK_PICTURE_LINE = "Choose or drop the picture you saved"
+const val CHECK_QR_LINE = "Scan the QR you saved, or choose its image"
+const val NAMES_DIFFER = "Names don't match"
+const val NEW_NAME_WARNING = "This name can't be recovered"
 const val KEY_NOT_SAVED = "Your emergency key is not saved. With two devices it is the only way back if one is lost."
 /** This computer cannot host an export: the line goes on with where to make one. */
 const val KEY_EXPORT_ELSEWHERE = "Export it from your other device: Settings, Export emergency key."

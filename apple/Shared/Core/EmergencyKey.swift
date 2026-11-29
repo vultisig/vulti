@@ -42,6 +42,30 @@ enum EmergencyForm: Equatable, Sendable {
 enum EmergencyExport {
     case qr(String)
     case picture(EmergencyPicture)
+
+    /// The key as the host hands it to the devices that took part, in its
+    /// `done` (docs/APP-PROTOCOL.md "Exporting"), so they show it too.
+    var wire: JSON {
+        switch self {
+        case .qr(let text): return ["qr": text]
+        case .picture(let key): return ["picture": Wire.b64(key.bytes())]
+        }
+    }
+
+    /// The key in a host's `done`; nil from a host that sends none.
+    init?(wire: Any?) throws {
+        guard let k = wire as? JSON else {
+            if wire == nil { return nil }
+            throw ProtocolError.malformed("key")
+        }
+        if let text = k["qr"] as? String, isEmergencyKey(text: text) {
+            self = .qr(text)
+        } else if k["picture"] != nil {
+            self = .picture(try EmergencyPicture.fromBytes(bytes: try k.bytes("picture")))
+        } else {
+            throw ProtocolError.malformed("key")
+        }
+    }
 }
 
 enum EmergencyKeys {
@@ -239,7 +263,8 @@ enum EmergencyHost {
             for g in guests { try g.ch.send(["t": "emergency_commit"]) }
             for g in guests { _ = try await g.ch.next("saved") }
             if let mine { try store.reshared(stored, share: mine, roster: stored.roster, keyUnchecked: two) }
-            for g in guests { try g.ch.send(["t": "done"]) }
+            // Every device that took part shows the key too.
+            for g in guests { try g.ch.send(["t": "done", "key": made.wire]) }
             guests.forEach { $0.ch.closeSoon() }
             return EmergencyMade(key: made, check: two ? EmergencyCheck(share: mine, decoyEpoch: stored.share.epoch() + 1) : nil)
         } catch {
@@ -259,8 +284,10 @@ enum EmergencyGuest {
     }
 
     /// One of the vault's other devices, after `emergency_request` from `h`
-    /// (its challenge already checked against `stored`).
-    static func take(_ ch: SecureChannel, stored: StoredVault, host h: UInt8, request: JSON, _ hooks: Hooks) async throws {
+    /// (its challenge already checked against `stored`). Returns the key the
+    /// host made, to show here too; nil from a host that does not send it.
+    static func take(_ ch: SecureChannel, stored: StoredVault, host h: UInt8, request: JSON,
+                     _ hooks: Hooks) async throws -> EmergencyExport? {
         let me = stored.deviceId
         guard h != me else { throw ProtocolError.unexpected("emergency_request from this device") }
         hooks.making(DeviceNames.clean(request["host"] as? String) ?? stored.names[h] ?? DeviceNames.fallback)
@@ -303,8 +330,11 @@ enum EmergencyGuest {
         _ = try await ch.next("emergency_commit")
         if !stored.isDecoy { try hooks.store.reshared(stored, share: share, roster: stored.roster) }
         try ch.send(["t": "saved"])
-        _ = try await ch.next("done")
+        let done = try await ch.next("done")
         ch.close()
+        // Saved already: a key that does not read is not shown, but the
+        // export stands.
+        return (try? EmergencyExport(wire: done["key"])) ?? nil
     }
 }
 

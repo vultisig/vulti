@@ -12,6 +12,9 @@ struct JoinProgress: Equatable, Sendable {
     /// key pieces are handed out (`complete`).
     var newcomer: UInt8?
     var complete = false
+    /// The vault's devices: 3, or 2 for a two-device setup (then the
+    /// picture has two dots and one line).
+    var devices = 3
 
     /// A line is filled when both ends have joined, and for the new
     /// device's lines when the run is complete.

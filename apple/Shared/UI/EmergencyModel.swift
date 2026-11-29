@@ -59,18 +59,7 @@ extension AppModel {
                         }
                     })
                 guard id == self.flow else { return }
-                switch made.key {
-                case .qr(let text):
-                    self.stopFlow()
-                    self.shownKeyQR = text
-                    self.screen = .emergencyKey(qr: text)
-                case .picture(let key):
-                    guard let picture = await KeyPicture.draw(key) else { throw EmergencyError.noKeyInPicture }
-                    guard id == self.flow else { return }
-                    self.stopFlow()
-                    self.keyPicture = picture
-                    self.screen = .emergencyPicture
-                }
+                guard try await self.showKey(made.key, id) else { return }
                 // A two-device vault: the key screens end with the check.
                 if let check = made.check {
                     self.keyCheck = check
@@ -80,6 +69,25 @@ extension AppModel {
                 self.fail(error, id)
             }
         }
+    }
+
+    /// The key an export just made, on its screen: its QR, or its picture.
+    /// On the host and on every device that took part. False if the flow
+    /// was left while the picture was drawn.
+    func showKey(_ key: EmergencyExport, _ id: Int) async throws -> Bool {
+        switch key {
+        case .qr(let text):
+            stopFlow()
+            shownKeyQR = text
+            screen = .emergencyKey(qr: text)
+        case .picture(let key):
+            guard let picture = await KeyPicture.draw(key) else { throw EmergencyError.noKeyInPicture }
+            guard id == flow else { return false }
+            stopFlow()
+            keyPicture = picture
+            screen = .emergencyPicture
+        }
+        return true
     }
 
     /// The emergency key's picture: Another draws the same key anew.
@@ -333,7 +341,7 @@ extension AppModel {
         keyUnsaved = false
         endKeyCheck()
         keyPicture = nil
-        screen = .finished(title: "Emergency key checked", hint: "Keep it away from your devices.")
+        screen = .finished(title: "Emergency key checked", hint: "Your vault is ready")
     }
 
     /// Saved on my other device, on Save your emergency key in setup: this

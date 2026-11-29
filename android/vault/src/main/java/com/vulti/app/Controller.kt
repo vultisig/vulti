@@ -406,6 +406,9 @@ class Controller private constructor(context: Context) {
     /** A vault of this phone's own (not only shared logins). */
     fun hasOwnVault(): Boolean = try { vaults.hasMain() } catch (e: Exception) { false }
 
+    /** Known to hold no vault: the locked home shows only Scan and Add vault. */
+    fun hasNoVault(): Boolean = try { vaults.hasNoVault() } catch (e: Exception) { false }
+
     val isUnlocked get() = vault != null
 
     /** The main vault's passkeys as the system lists them (no key needed). */
@@ -488,8 +491,8 @@ class Controller private constructor(context: Context) {
         override fun onSetupQr(step: Int, devices: Int, qr: String) =
             show(Screen.ShowCode(qr, when {
                 devices == 2 -> "Scan with your other device"
-                step == 1 -> "Scan with another device"
-                else -> "Now scan with the third device"
+                step == 1 -> "Scan with your second device"
+                else -> "Scan with your third device"
             }))
         override fun onSetupCreating() = show(Screen.Busy("Creating vault"))
         override fun onMakingKey(hostName: String) {
@@ -689,6 +692,9 @@ class Controller private constructor(context: Context) {
     /** The key screens end with Check key instead of Done. */
     val checkingKey: Boolean get() = keyCheck != null
 
+    /** The key being checked is a picture (else a QR): the check offers its way first. */
+    val checkingPicture: Boolean get() = keyScreen is Screen.KeyPicture
+
     /** The unlocked vault is a two-device vault (its devices, as an export counts them). */
     val twoDevices: Boolean get() = try { vault?.slot?.state?.devices()?.size == 2 } catch (e: Exception) { false }
 
@@ -748,8 +754,9 @@ class Controller private constructor(context: Context) {
             onMain {
                 when {
                     screen !is Screen.Busy || setupKey !== key -> {}
-                    made is uniffi.vulti_ffi.EmergencyPicture -> drawPicture(made)
-                    made is String -> show(Screen.EmergencyKeyCode(made))
+                    // The other device of the setup shows the same key.
+                    made is uniffi.vulti_ffi.EmergencyPicture -> { drawPicture(made) }
+                    made is String -> { show(Screen.EmergencyKeyCode(made)) }
                     else -> show(Screen.Result(false, "Could not make the key"))
                 }
             }
@@ -836,7 +843,7 @@ class Controller private constructor(context: Context) {
         onMain {
             if (keyCheck !== check || screen !is Screen.Busy) return@onMain
             if (line != null) show(Screen.CheckKey(line))
-            else { stack.clear(); show(Screen.Result(true, "Emergency key checked", "Keep it away from your devices.")) }
+            else { stack.clear(); show(Screen.Result(true, "Emergency key checked", "Your vault is ready")) }
         }
     }
 
