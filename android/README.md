@@ -20,24 +20,35 @@ imports, tested on the desktop JVM:
 | File | What |
 |---|---|
 | `Wire.kt`, `Json.kt` | frames, base64, `Channel` (sealed send + reader thread), `HubFinder` / `Advertiser` interfaces |
-| `Engine.kt` | `readScan` (QR to offer, vault name, purpose), setup (guest; also saves the decoy vault the Mac sends), unlock as guest (`join`) and host (`host`) of whatever the name found (`Located`); both end unlocked. Rename vault (`rename`) as guest of the Mac; Add device as host (`hostAddDevice`), as the other device that has the vault (`survive`) and as the new device (`addAsNewPhone`); the phones' `share` session as owner (`hostShare`) and member (`joinShare`) |
+| `Engine.kt` | `readScan` (QR to offer, vault name, purpose), setup (guest; also saves the decoy vault the Mac sends), unlock as guest (`join`) and host (`host`) of whatever the name found (`Located`); both end unlocked. Rename vault (`rename`) as guest of the Mac; Add device as host (`hostAddDevice`), as the other device that has the vault (`survive`) and as the new device (`addAsNewPhone`); the phones' `share` session as owner (`hostShare`) and member (`joinShare`); Export emergency key as host (`exportEmergencyKey`) and as one of the other devices (`emergency_request` in `join`); Add device with the emergency key (`addDeviceWithKey`, and `"emergency": true` on the new device) |
+| `Emergency.kt` | the emergency key without the network: `isKey`, `open` (wrong passphrase), `recover` (this device's share and the key's, unlocked here alone, no link) |
 | `Link.kt` | the open link: `summary` / `delta` / `changed`, `ping`, 50 s loss, `bye`; `blob_want` / `blob` / `blob_none` (one 262144-byte piece per loop turn) |
-| `VaultSession.kt` | the unlocked vault: add / edit / delete / resolve, files (add, edit, open, missing blobs, `goneBlobs` deleted after every reconcile), reconcile, `changed` detection; in the real vault also the decoy: `keepDecoy` after every reconcile, `setInDecoy`; sharing: the shared state (`setShared`, `setShareAll`, members), taking in a member's saves, the sealed package |
+| `VaultSession.kt` | the unlocked vault: add / edit / delete / resolve, items (`addItem`, `editItem`), files (add, edit, open, missing blobs, `goneBlobs` deleted after every reconcile), reconcile, `changed` detection; in the real vault also the decoy: `keepDecoy` after every reconcile, `setInDecoy`; sharing: the shared state (`setShared`, `setShareAll`, members), taking in a member's saves, the sealed package |
 | `Quick.kt` | quick tier of the main vault: Get, locked Add (into the inbox), rebuild policy; site-field parsing; a member's package opened and its quick store built under the scan's one approval |
+| `Items.kt` | cards, IDs, Wi-Fi, notes and SSH keys: new and edited item entries from the core's `itemKinds()` |
+| `ListModel.kt` | list search, sort, the filter (Passwords / Files / 2FA / the item kinds / All) and the decoy pill's filter, a file's row text ("PDF · 1.2 MB"), which files Open can show, pending-save banner |
 | `ListModel.kt` | list search, sort, the All / Logins / Files filter and the decoy pill's filter, a file's row text ("PDF · 1.2 MB"), which files Open can show, pending-save banner |
+| `Health.kt` | password health of the unlocked vault (the core's report) and the optional Have I Been Pwned range check (`BreachCheck`, fetch injectable); memory only, cleared at lock |
 | `AutofillPolicy.kt` | which site an autofill request is for |
 | `Store.kt` | what is persisted: `Slot` (one vault's sealed blob, found by name), `Located` (what a name finds: the vault, or else the decoy vault), `Vaults` (`locate`, fillers, main vault, inbox, delete, migration, membership: accept, leave, saves to send), `BlobStore` (files by blob id, checked with `isFileBlobId`), `DeviceStore` (the files) |
+| `Backup.kt` | Backup and export text and helpers; `VaultSession` writes a backup straight to the chosen stream, restores one through the sync path, and makes the logins CSV |
 
 `vault/src/main/java/com/vulti/app/` is the Android side: `ui/` (every
-screen in Jetpack Compose with Material 3: `Screens.kt`, plus `Model.kt` for
-the `UiState` / `Actions` the screens use, `Theme.kt`, `Icons.kt`),
+screen in Jetpack Compose with Material 3: `Screens.kt` and `HealthScreens.kt`, plus `Model.kt` for
+the `UiState` / `Actions` the screens use, `Export.kt` for Settings, Backup and export, `Theme.kt`, `Icons.kt`),
 `MainActivity` (hosts the UI and connects it to `Controller`), `Controller`
 (state machine), `Keys`
 (AndroidKeyStore: identity, quick key), `FileStore`,
 `NsdHubFinder` / `NsdAdvertiser` (`_vulti._tcp`), `QrScanner` (CameraX +
-ZXing), `Biometrics`, `Autofill` + `FillActivity`, `VultiApp` (background
+ZXing), `Biometrics`, `Autofill` + `FillActivity`, `ShareActivity` (Vulti in the share sheet), `VultiApp` (background
 lock, clipboard clear, save hand-off), `Preview` (Open: images, text and PDF
-shown from memory).
+shown from memory), `PhotoCamera` (+ Take Photo: CameraX capture into
+memory), `PhotoPrep` (a photo decoded, turned upright, scaled to 4096 px at
+most and re-encoded as a JPEG, then `engine/PhotoClean.strip`: no EXIF, GPS,
+XMP or comment is sealed). + Choose from Photos is the system photo picker
+(`PickMultipleVisualMedia`, up to 20, no permission). A login's detail shows
+its **Password history** (folded, masked, Copy); every edit goes through
+`withPasswordHistory` in `VaultSession.edit`.
 
 ## Build
 
@@ -102,6 +113,19 @@ phones replace the lost Mac, the new device takes id 1, all three hold the
 new roster and shares at the next epoch with the same vault key, the
 replacement unlocks with a phone and gets the entries, and the old Mac can
 no longer unlock.
+For the emergency key (`docs/APP-PROTOCOL.md` "The emergency key"), on three
+phones: a key that cannot be sealed (passphrase too short) fails on all three
+before anything is saved; an export hosted by a phone gives a 172-character
+`VULTIK1` key and moves every share (vault and decoy slot) to the next epoch
+with the same vault key; the key, its passphrase and either other phone open
+the vault with its entries; a wrong passphrase fails, and the key alone does
+not open the vault; an export from the decoy vault runs the same steps on all
+three, saves nothing, and gives a key of the same length that opens with its
+passphrase but opens no vault, while the real key still works; a second
+export makes the first key stale on every phone; Add device with the key
+(no first code) gives the new device the lower free id, it unlocks with the
+survivor and gets the entries, the key is spent, and the replaced phone can
+no longer unlock.
 
 For sharing (`docs/APP-PROTOCOL.md` "Sharing"), with the test Mac written from
 the document as host and as guest, and a member phone written from the
@@ -154,8 +178,10 @@ or a text from memory and gives a PDF to `PdfRenderer` through an anonymous
 memory file (`memfd`), all dropped when the preview closes and at lock, so
 there is no preview copy to remove at app start. Export writes the decrypted
 file only where the user picks in the system "save as" dialog. While the
-system picker or "save as" dialog is in front, going to the background does
-not lock (the idle auto-lock still does).
+system picker, photo picker or "save as" dialog is in front, going to the
+background does not lock (the idle auto-lock still does). A photo, picked or
+taken, is read into memory, re-encoded and sealed there; no copy of it is
+written anywhere but the blob store.
 
 No file, preference, log line or Intent holds a vault's name or tag. A name is
 in memory only on the screens that show it and, with the `VaultSlot`, while
@@ -399,6 +425,17 @@ services → "Autofill using another service" and restart the browser.
   app process; only a one-time token is in the Intent.
 - Fill and a locked Save use the main vault. On a phone without one, Fill is
   not offered and a locked Save does nothing.
+
+## Share sheet
+
+`ShareActivity` takes text shared to Vulti (`ACTION_SEND`, `text/plain`) and
+uses the first https or http address in it. It shows the site with **Get**
+(biometrics, one lookup for exactly that site as Fill does it, then the
+login with Copy for username, password and one-time code; a copy is marked
+sensitive and cleared after a minute) and **New login** (the app's Add form
+with the site and, as the login page, the shared address without its query
+or fragment). The window is `FLAG_SECURE` in release builds. Not yet run on
+a device.
 
 ## Troubleshooting
 

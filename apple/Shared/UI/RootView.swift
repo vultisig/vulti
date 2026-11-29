@@ -1,6 +1,7 @@
 // Every screen of docs/APP-UI.md, the same code on Mac and iPhone.
 import Combine
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct RootView: View {
     @ObservedObject var model: AppModel
@@ -33,9 +34,35 @@ struct RootView: View {
             if let t = CredentialExchange.token(a) { model.receiveExchange(t) }
         }
         #if os(iOS)
-        // otpauth:// setup links (the Mac gets them in its app delegate).
-        .onOpenURL { model.receiveOtpauth($0) }
+        // otpauth:// setup links, and files opened with Vulti (the share
+        // sheet, Files); the Mac gets both in its app delegate.
+        .onOpenURL { url in
+            if url.isFileURL { model.receiveFiles([url]) } else { model.receiveOtpauth(url) }
+        }
         #endif
+        // Files dragged onto the window: kept in the vault. On Scan, an
+        // image: a code or an emergency key picture to read.
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            let scanning = model.screen == .scanning
+            Task {
+                var urls: [URL] = []
+                for p in providers {
+                    if let url = try? await p.loadItem(forTypeIdentifier: UTType.fileURL.identifier) as? URL { urls.append(url) }
+                    else if let data = try? await p.loadItem(forTypeIdentifier: UTType.fileURL.identifier) as? Data,
+                            let url = URL(dataRepresentation: data, relativeTo: nil) { urls.append(url) }
+                }
+                await MainActor.run {
+                    if scanning, let url = urls.first {
+                        let scoped = url.startAccessingSecurityScopedResource()
+                        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                        if let data = try? Data(contentsOf: url) { model.scanImage(data) }
+                    } else {
+                        model.receiveFiles(urls)
+                    }
+                }
+            }
+            return true
+        }
         .alert("Error", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: {
@@ -104,9 +131,10 @@ struct RootView: View {
                         .font(.callout.weight(.medium))
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .background(.ultraThinMaterial, in: Capsule())
+                    ScanPictureHint(model: model)
                     // Choose image on the left; an equal space on the right keeps Cancel centred.
                     HStack(spacing: 8) {
-                        GalleryButton { model.scanned($0) }
+                        ChoosePictureButton(model: model, icon: true)
                         Button("Cancel") { model.done() }
                             .buttonStyle(SecondaryStyle(filled: true))
                         Color.clear.frame(width: 56, height: 56)
@@ -116,11 +144,15 @@ struct RootView: View {
             }
             #else
             VStack(spacing: 20) {
-                Guide(title: "Hold the code up to the camera", hint: "The code on your other device")
+                Guide(title: "Hold the code up to the camera", hint: "The code on your other device. Or drop an image here, or choose one.")
                 QRScanner { model.scanned($0) }
                     .frame(width: 420, height: 315)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
-                Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
+                HStack(spacing: 12) {
+                    ChoosePictureButton(model: model)
+                    Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
+                }
+                Hint("An emergency key picture can't be scanned. Choose or drop the image instead.")
             }
             .padding(32)
             #endif
@@ -171,6 +203,12 @@ struct RootView: View {
                 Primary("Done") { model.done() }
             }
             .padding()
+        case .emergencyKey(let qr):
+            EmergencyKeyScreen(qr: qr) { model.done() }
+        case .emergencyPicture:
+            EmergencyPictureScreen(model: model)
+        case .emergencyOpen(let text):
+            EmergencyOpenView(model: model, text: text)
         case .locked:
             LockedHome(model: model)
         case .unlocked:
@@ -233,6 +271,9 @@ extension AppModel.Screen {
         case .finished: "finished"
         case .sharing: "sharing"
         case .shareAsk: "shareask"
+        case .emergencyKey: "emergencykey"
+        case .emergencyPicture: "emergencypicture"
+        case .emergencyOpen: "emergencyopen"
         case .locked: "locked"
         case .unlocked: "unlocked"
         }

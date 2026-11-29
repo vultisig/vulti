@@ -39,6 +39,8 @@ final class GetThrottle: @unchecked Sendable {
         var finds = GetThrottle.findCap
         /// Boot-clock seconds when the allowances were last brought up to date.
         var at = 0.0
+        /// Boot-clock seconds when a refusal was last put in the activity box.
+        var logged: Double?
     }
 
     private let secrets: SecretStore
@@ -85,6 +87,19 @@ final class GetThrottle: @unchecked Sendable {
             let wait = max(s.misses >= 1 ? 0 : (1 - s.misses) * Self.missEvery,
                            s.finds >= 1 ? 0 : (1 - s.finds) * Self.findEvery)
             if wait > 0 { throw GetThrottled(seconds: Int(wait.rounded(.up))) }
+        }
+    }
+
+    /// After a refusal: whether to record it in the activity box. At most
+    /// one per 10 minutes, so tapping Get over and over cannot push the
+    /// older events out of the box.
+    func shouldLogRefusal() -> Bool {
+        lock.withLock {
+            var s = current()
+            if let last = s.logged, s.at >= last, s.at - last < Self.missEvery { return false }
+            s.logged = s.at
+            store(s)
+            return true
         }
     }
 

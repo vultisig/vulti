@@ -11,6 +11,7 @@ import com.vulti.engine.Kind
 import com.vulti.engine.Sort
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.FoundLogin
+import uniffi.vulti_ffi.PasswordHealth
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.SharedMember
@@ -69,8 +70,26 @@ data class UiState(
     val deviceId: Int? = null,
     /** Settings: each device of the vault and when it last synced. */
     val devices: List<DeviceRow> = emptyList(),
+    /** Settings, Activity: newest first. */
+    val activity: List<ActivityRow> = emptyList(),
     /** "StrongBox" / "TEE" / "Software"; null until known. */
     val keyStorage: String? = null,
+    /** Password health of the unlocked vault (HealthScreens.kt); null while locked. */
+    val health: PasswordHealth? = null,
+    /** Settings: the breach check is on. */
+    val breachCheck: Boolean = false,
+    /** Settings, Backup and export: the files a backup would hold (how many, bytes). */
+    val backupFiles: Pair<Int, Long> = 0 to 0L,
+    /** The line under Backup and export: what the last backup, restore or CSV did. */
+    val exportNote: String? = null,
+    /** A backup, restore or CSV is being written or read. */
+    val exportBusy: Boolean = false,
+    /** A CSV was just saved: ask whether to delete it. */
+    val csvSaved: Boolean = false,
+    /** Opened with the emergency key: the list's line "Opened with your emergency key" with Add device. No link. */
+    val openedWithKey: Boolean = false,
+    /** Export emergency key: Export is enabled from this many characters. */
+    val minPassphrase: Int = 8,
     /** A dialog or menu to show open from the start ("delete", "delete-vault", "sort", "filter", "add", "row": the first row's menu, "remove-member": the first member's, "leave"); demo screens only. */
     val openDialog: String? = null,
 )
@@ -80,8 +99,6 @@ interface Actions {
     fun back(): Boolean
     fun home()
     fun cancel()
-    /** Choose image on the scan screen: the QR read from a picture. */
-    fun scannedImage(text: String)
 
     fun startScan()
     /** Unlock (host): opens the "Vault name" screen. */
@@ -93,16 +110,29 @@ interface Actions {
     fun openAddLocked(site: String)
     /** Locked Edit of a Get result: username, password and notes, held for approval at the next unlock. */
     fun editLocked(login: FoundLogin)
-    /** [toShared]: Add's "Save to" choice; null where there is none. */
-    fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?, error: (String) -> Unit)
+    /** [toShared]: Add's "Save to" choice; null where there is none. [loginPage]: the form's Login page field. */
+    fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?, loginPage: String,
+                   error: (String) -> Unit)
 
     fun openDetail(id: String)
     fun openEdit(id: String?)
     fun openPending()
     fun openSettings()
-    fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?, error: (String) -> Unit)
+    /** Settings, Activity. */
+    fun openActivity() {}
+    /** [loginPage]: the form's Login page field, as typed ("" for none). */
+    fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
+                  loginPage: String, error: (String) -> Unit)
+    /** "+", Card / ID / Wi-Fi / Secure note / SSH key: the item form for [kind]. */
+    fun openNewItem(kind: String) {}
+    /** Save from an item's form: id == null adds a new item of [kind]; otherwise Edit (title, fields, notes). */
+    fun saveItem(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) {}
     /** "+", File: the system file picker; then the Add form (or "Too large. 16 MB at most"). */
     fun pickFile()
+    /** "+", Take Photo: the camera inside Vulti; then the file form for the photo. */
+    fun takePhoto()
+    /** "+", Choose from Photos: the system photo picker (several). One photo opens the file form; several are each saved. */
+    fun pickPhotos()
     /** Save from the file form: id == null adds the picked file; otherwise Edit (label and notes only). */
     fun saveFile(id: String?, label: String, notes: String, error: (String) -> Unit)
     fun openFile(id: String)
@@ -142,7 +172,39 @@ interface Actions {
     fun deleteVault()
     /** Settings, Add device: replace a lost device. */
     fun addDevice() {}
+    /** Settings, Save encrypted backup: the "save as" dialog, then the backup ([withFiles]: with the files' blobs). */
+    fun saveBackup(withFiles: Boolean) {}
+    /** Settings, Restore from backup: the system picker, then the merge. */
+    fun restoreBackup() {}
+    /** Settings, Export passwords as CSV, after its warning: the "save as" dialog. */
+    fun exportCsv() {}
+    /** After a CSV export: Delete CSV (true) or Keep. */
+    fun doneWithCsv(delete: Boolean) {}
+    /** Settings, Export emergency key: the passphrase form. */
+    fun openExportKey() {}
+    /** The form's Export: biometrics, then the codes for the two other devices. */
+    fun exportKey(passphrase: String, repeat: String, error: (String) -> Unit) {}
+    /** Open on the "Emergency key" screen: the scanned key [text], its passphrase and the vault name. */
+    fun openWithKey(text: String, passphrase: String, vaultName: String, error: (String) -> Unit) {}
+    /** Save image on the emergency key screen: the share sheet. */
+    fun saveKeyImage() {}
+    /** Save to Files on the emergency key screen: the system "save as" dialog. */
+    fun saveKeyFile() {}
+    /** The export form's Export with Picture chosen: no passphrase. */
+    fun exportPicture() {}
+    /** Another, on the picture screen: the same key drawn anew. */
+    fun anotherPicture() {}
+    /** Choose image, on the home screen: the photo picker. */
+    fun choosePicture() {}
+    /** Open on the picture's "Emergency key" screen: the vault name only. */
+    fun openWithPicture(vaultName: String, error: (String) -> Unit) {}
     fun copy(text: String, secret: Boolean)
+    /** The list's "Password health". */
+    fun openHealth() {}
+    /** Settings: the breach check on or off. */
+    fun setBreachCheck(on: Boolean) {}
+    /** "Open site" and "Change password on site": [url] (the login page, or https://<host>/) in the default browser. */
+    fun openSite(url: String) {}
 }
 
 const val NO_WIFI = Controller.NO_WIFI
@@ -191,6 +253,9 @@ const val NOT_SHARED_YET = "Not shared with anyone yet"
 fun memberLine(m: SharedMember, digest: String, ago: (Long) -> String): String =
     (if (m.kind == "mac") "Account here" else "Device") + " · " + ShareStatus.of(m, digest).label + " · " +
         if (m.lastSeen == 0uL) "Never connected" else "Last connected " + ago(m.lastSeen.toLong() * 1000)
+
+/** One row of Settings, Activity: what happened ([activityLine]), on which device, when. */
+data class ActivityRow(val id: String, val text: String, val device: String, val atMs: Long)
 
 /** A device of the vault in Settings. [syncedAtMs]: its last sync, null if it never recorded one. */
 data class DeviceRow(val id: Int, val name: String, val syncedAtMs: Long?, val isThis: Boolean)

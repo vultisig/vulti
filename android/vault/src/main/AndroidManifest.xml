@@ -11,7 +11,9 @@
     <!-- NsdManager needs nothing more: mDNS runs in the system daemon, so no
          multicast lock / CHANGE_WIFI_MULTICAST_STATE, and NEARBY_WIFI_DEVICES
          is only for Wi-Fi Direct / Aware. -->
-    <!-- QR scanning. -->
+    <!-- QR scanning, and "+ Take Photo" (the in-app camera; the photo stays in
+         memory). "Choose from Photos" is the system photo picker, which needs no
+         permission, so there is no READ_MEDIA_IMAGES. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- BiometricPrompt. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
@@ -55,6 +57,34 @@
             android:noHistory="true"
             android:theme="@style/Theme.Vulti.Fill" />
 
+        <!-- Vulti in the share sheet: a page's address shared from a browser. Get its login, or add a new one. -->
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true"
+            android:label="Vulti"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@style/Theme.Vulti.Fill">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!-- Files of any type, one or several, shared to Vulti: kept in the vault. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- Open with Vulti, from a file manager or a download. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
         <!-- Passkeys: sign in with one picked in a browser's sheet, or save a new one. -->
         <activity
             android:name=".PasskeyActivity"
@@ -94,5 +124,15 @@
                 android:name="android.autofill"
                 android:resource="@xml/autofill_service" />
         </service>
+        <!-- The emergency key's Save image: one PNG from the cache, for the share sheet. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.share"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/share_paths" />
+        </provider>
     </application>
 </manifest>

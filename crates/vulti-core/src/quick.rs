@@ -21,7 +21,8 @@ use crate::totp::Totp;
 /// What the core copies into a quick store: a login, a standalone code or
 /// a passkey.
 fn in_quick(e: &Entry) -> bool {
-    !e.password.is_empty() || e.totp.is_some() || e.passkey.is_some()
+    // Items (cards, keys, ...) are full tier only and never come here.
+    e.item.is_none() && (!e.password.is_empty() || e.totp.is_some() || e.passkey.is_some())
 }
 
 /// What goes into a name slot (read on the home screen) and what `find` and

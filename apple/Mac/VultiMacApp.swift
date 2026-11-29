@@ -24,6 +24,9 @@ struct VultiMacApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            // File > Import from iPhone or iPad (Continuity Camera): Take
+            // Photo on a nearby iPhone adds it to the unlocked vault.
+            ImportFromDevicesCommands()
         }
     }
 }
@@ -39,9 +42,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// otpauth:// links delivered before the window (and model) appeared.
     private var earlyLinks: [URL] = []
 
-    /// otpauth:// setup links (Vulti picked under "Set Up Codes In").
+    /// otpauth:// setup links (Vulti picked under "Set Up Codes In"), and
+    /// files opened with Vulti or dropped on its Dock icon.
     func application(_ application: NSApplication, open urls: [URL]) {
-        if let model { urls.forEach(model.receiveOtpauth) } else { earlyLinks += urls }
+        if let model { deliver(urls, to: model) } else { earlyLinks += urls }
+    }
+
+    private func deliver(_ urls: [URL], to model: AppModel) {
+        let files = urls.filter(\.isFileURL)
+        if !files.isEmpty { model.receiveFiles(files) }
+        urls.filter { !$0.isFileURL }.forEach(model.receiveOtpauth)
     }
 
     /// Passwords > Export to app, when AppKit rather than the scene gets it.
@@ -62,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard activityMonitor == nil else { return }
         self.model = model
         if let t = earlyExchange { earlyExchange = nil; model.receiveExchange(t) }
-        earlyLinks.forEach(model.receiveOtpauth)
+        deliver(earlyLinks, to: model)
         earlyLinks = []
         activityMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.keyDown, .leftMouseDown, .rightMouseDown, .scrollWheel, .mouseMoved]) { [weak model] e in

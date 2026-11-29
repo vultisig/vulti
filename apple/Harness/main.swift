@@ -471,7 +471,9 @@ let extSecrets = MemorySecrets()
 let extKey = QuickKeyLoader.load(extSecrets, create: true)!
 check(QuickKeyLoader.load(extSecrets, create: false)?.storage == extKey.storage, "the extension loads the app's device key")
 let extTier = QuickTier(url: group.quickURL, key: android.key, auth: android.auth)
-try await extTier.lockedAdd(EntryList.new(site: "https://news.example/login", username: "dan", password: "news-pw"), main: group)
+// As the share sheet's New login saves it: the shared address is the login page.
+try await extTier.lockedAdd(EntryList.new(site: "https://news.example/login", username: "dan", password: "news-pw",
+                                          loginPage: "https://jo:pw@News.example/login?next=/home#form"), main: group)
 check(try await extTier.get(site: "news.example") == [Credential(username: "dan", password: "news-pw")],
       "a save from the extension is fillable at once")
 check(try group.importProposals(into: android.stored, store: android.store) == 1, "the app imports the extension's save")
@@ -481,6 +483,10 @@ let x = try await unlock(host: mac, guest: android)
 let xSettled = await settled(x)
 let macHasNews = await x.host.session.contents.entries.contains { $0.host == "news.example" && $0.username == "dan" }
 check(xSettled && macHasNews, "the extension's save joins the vault at the next unlock, on both devices")
+let newsPages = await [x.host.session.contents.entries, x.guest.session.contents.entries]
+    .map { $0.first { $0.host == "news.example" }?.loginUrl }
+check(newsPages == ["https://news.example/login", "https://news.example/login"],
+      "its login page comes with it, without the query, fragment or credentials (\(newsPages))")
 x.lock()
 try mac.reload(); try android.reload()
 
@@ -667,6 +673,8 @@ let d3 = try await unlock(host: phone, guest: mac, vault: "nope")
 _ = await settled(d3)
 let d3Password = await d3.host.session.contents.entries.first?.password
 check(d3Password == "changed-pw", "the decoy copy follows an edit made in the real vault")
+let d3History = await d3.host.session.contents.entries.first?.passwordHistory
+check(d3History?.isEmpty == true, "and has no password history: the real vault's earlier password stays out of the decoy")
 // The decoy's own "Show in decoy" works on its screen, and changes nothing real.
 let d3Entry = await d3.host.session.contents.entries[0]
 try await d3.host.setDecoy(d3Entry.id, true)
@@ -687,6 +695,8 @@ let r3Entries = await r3.host.session.contents.entries
 check(r3Entries.contains { $0.id == harmless.id && $0.password == "changed-pw" }
       && !r3Entries.contains { $0.host == "made-in-decoy.example" },
       "the real vault keeps the login and never sees what was typed into the decoy")
+check(r3Entries.first { $0.id == harmless.id }?.passwordHistory.first?.password == harmless.password,
+      "the real vault keeps the replaced password in the login's history")
 r3.lock()
 let d4 = try await unlock(host: mac, guest: phone, vault: "x")
 _ = await settled(d4)
@@ -717,6 +727,119 @@ do {
           && (5...11).contains(pre.slotFiles.count),
           "Delete vault in the decoy leaves no vault under any name, only new fillers")
     _ = count
+}
+
+print("-- activity")
+do {
+    // docs/SPEC.md 6.19: locked events sealed into the box, read only by an
+    // unlocked vault; the decoy shows only what it may, and looks the same.
+    try phone.reload()
+    final class ActivityClock: @unchecked Sendable { var t = 1000.0 }
+    let clock = ActivityClock()
+    let tier = QuickTier(url: phone.store.quickURL, key: phone.key, auth: phone.auth,
+                         throttle: GetThrottle(secrets: MemorySecrets(), clock: { clock.t }), activity: phone.store.main)
+    let boxURL = phone.store.main.activityURL
+    let size = Int(activityBoxSize())
+    check((try? Data(contentsOf: boxURL))?.count == size && (try? Data(contentsOf: mac.store.main.activityURL))?.count == size,
+          "every device with a main vault has an activity box, all of one size")
+    // Locked: a Get that finds, Gets that find nothing, a locked Add, a refused Get.
+    let found = try await tier.findWithFiles(site: "bank.com") ?? []
+    _ = try await tier.findWithFiles(site: "nowhere-at-all.example")
+    try await tier.lockedAdd(EntryList.new(site: "activity-add.example", username: "act", password: "act-pw"),
+                             main: phone.store.main)
+    for i in 0..<4 { _ = try? await tier.findWithFiles(site: "miss\(i).example") }
+    var refused = false
+    do { _ = try await tier.findWithFiles(site: "one-more.example") } catch is GetThrottled { refused = true }
+    _ = try? await tier.findWithFiles(site: "and-another.example") // refused again at once: not recorded twice
+    let locked = try Data(contentsOf: boxURL)
+    let lockedText = String(decoding: locked, as: UTF8.self)
+    check(!found.isEmpty && refused && locked.count == size
+          && !lockedText.contains("bank.com") && !lockedText.contains("activity-add") && !lockedText.contains("get"),
+          "locked events go into the box sealed: the same size, nothing readable")
+
+    /// The lines a device's vault shows.
+    func lines(_ d: UnlockedDevice) async -> [String] { await d.session.contents.activity.map { activityLine(event: $0) } }
+    /// What this device's decoy slot holds, read with the real vault's session.
+    func decoyLines(_ d: Device, _ u: UnlockedDevice) async -> [String] {
+        let s = u.session.stored
+        guard let state = await u.session.contents.decoy, let dv = try? Vault.fromBytes(bytes: state.vault),
+              let held = try? d.store.loadDecoy(of: s, vault: state.vault),
+              let c = try? u.session.unlocked.openDecoy(decoy: dv).reconcile(vault: dv, log: held.log, now: VaultOps.now())
+        else { return [] }
+        return c.activity.map { activityLine(event: $0) }
+    }
+    func count(_ l: [String], _ s: String) -> Int { l.filter { $0 == s }.count }
+
+    let ra = try await unlock(host: mac, guest: phone)
+    _ = await settled(ra)
+    let want = ["Get for bank.com", "Get found nothing", "Locked Add for activity-add.example",
+                "Get refused (too many tries)", "Unlocked with Test Mac"]
+    check(await eventually { let l = await lines(ra.guest); return want.allSatisfy(l.contains) },
+          "the phone's unlock reads what happened while it was locked")
+    check(await eventually { let l = await lines(ra.host); return want.allSatisfy(l.contains) && l.contains("Unlocked with Test Phone") },
+          "the Mac shows the phone's events too (synced), and its own unlock")
+    let raEvents = await ra.host.session.contents.activity
+    check(raEvents.filter { $0.kind == "get_refused" }.count == 1, "a refusal is recorded once per 10 minutes")
+    check(raEvents.filter { $0.kind == "add" }.map(\.device) == [2] && raEvents.contains { $0.kind == "unlock" && $0.device == 1 },
+          "each event says which device it happened on")
+    check(zip(raEvents, raEvents.dropFirst()).allSatisfy { $0.at >= $1.at }, "newest first")
+    // The real vault writes the decoy's activity: what it may show, never a real site.
+    check(await eventually { await decoyLines(phone, ra.guest).contains("Get refused (too many tries)") },
+          "the real unlock gives the decoy vault the refusal")
+    let raDecoy = await decoyLines(phone, ra.guest)
+    check(!raDecoy.contains { $0.contains("bank.com") || $0.contains("activity-add") || $0.contains("Locked") }
+          && raDecoy.contains("Unlocked with Test Mac"),
+          "the decoy vault gets the unlocks, never a site it does not hold or a locked Add: \(raDecoy)")
+    try await Task.sleep(nanoseconds: 500_000_000)
+    ra.lock()
+    let afterReal = try Data(contentsOf: boxURL)
+
+    // A wrong name: the decoy vault, which leaves the box exactly as it was.
+    let da = try await unlock(host: phone, guest: mac, vault: "a wrong name")
+    _ = await settled(da)
+    check(await eventually { await lines(da.host).contains("Unlocked with Test Mac") }, "the decoy vault records its own unlock")
+    let dl = await lines(da.host)
+    check(!dl.contains { $0.contains("bank.com") || $0.contains("activity-add") || $0.contains("Locked") || $0.contains("decoy") }
+          && dl.contains("Get refused (too many tries)") && dl.contains("Get found nothing"),
+          "inside the decoy the list has the same kind of rows, and no real site: \(dl)")
+    try await Task.sleep(nanoseconds: 500_000_000)
+    da.lock()
+    check(try Data(contentsOf: boxURL) == afterReal, "a decoy unlock does not change the box")
+
+    // A refusal made now reaches the decoy straight from the box, as the real vault's.
+    clock.t += 700
+    _ = try? await tier.findWithFiles(site: "late.example") // one more miss is allowed by now
+    _ = try? await tier.findWithFiles(site: "later.example") // refused, and recorded: 10 minutes since the last
+    let db = try await unlock(host: phone, guest: mac, vault: "another wrong name")
+    _ = await settled(db)
+    check(await eventually { count(await lines(db.host), "Get refused (too many tries)") == 2 },
+          "the decoy reads the new refusal from the box itself")
+    try await Task.sleep(nanoseconds: 300_000_000)
+    db.lock()
+    let boxBefore = try Data(contentsOf: boxURL)
+    let rb = try await unlock(host: mac, guest: phone)
+    _ = await settled(rb)
+    check(await eventually { count(await lines(rb.guest), "Get refused (too many tries)") == 2 },
+          "the real vault shows the same refusals: \(await lines(rb.guest).filter { $0.contains("refused") })")
+    check(await eventually { await lines(rb.host).contains("In the decoy vault: Unlocked with Test Mac") },
+          "the owner sees that the decoy vault was opened, and with which device")
+    try await Task.sleep(nanoseconds: 500_000_000)
+    rb.lock()
+    check(try Data(contentsOf: boxURL) == boxBefore, "a real unlock that changes nothing in the decoy leaves the box as it was")
+
+    // The bound: the box keeps its size, the list its length.
+    for _ in 0..<(Int(activityBoxCells()) + 30) { phone.store.main.recordActivity("get_none") }
+    check((try Data(contentsOf: boxURL)).count == size, "the box keeps its size however much happens")
+    let rc = try await unlock(host: mac, guest: phone)
+    _ = await settled(rc)
+    let inBox = try rc.guest.session.unlocked.openActivityBox(activityBox: ActivityBox.fromBytes(bytes: Data(contentsOf: boxURL)),
+                                                              device: 2)
+    check(inBox.count == Int(activityBoxCells()) && !inBox.contains { $0.kind == "add" },
+          "the box holds the newest \(activityBoxCells()) events; older ones were pushed out")
+    let shown = await rc.guest.session.contents.activity.count
+    check(shown <= Int(activityMaxShown()), "at most \(activityMaxShown()) events are kept: \(shown)")
+    try await Task.sleep(nanoseconds: 300_000_000)
+    rc.lock()
 }
 
 print("-- rename: the Mac hosts, both phones scan")
@@ -859,6 +982,8 @@ do {
           "import: an otpauth URI or a bare setup key becomes a code; HOTP and junk do not")
     let chrome = try PasswordImport.plan(Data("name,url,username,password,note\nGH,https://github.com/,me,pw,\n".utf8), existing: [])
     check(chrome.entries.map(\.host) == ["github.com"], "Chrome's column names work too")
+    check(plan.entries.map(\.loginUrl) == ["https://www.bank.example/login", nil, nil] && chrome.entries[0].loginUrl == nil,
+          "import: a row's URL with a page is the login page; the site alone is not (\(plan.entries.map(\.loginUrl)))")
     check((try? PasswordImport.plan(Data("a,b\n1,2\n".utf8), existing: [])) == nil, "a CSV without login columns is refused")
 
     let s = try VaultSession.open(stored: second.stored, unlocked: second.unlocked, store: nil)
@@ -869,6 +994,38 @@ do {
     check(hosts.count == before + 3 && hosts.contains("www.bank.example") && hosts.contains("mail.example"),
           "an import saves every entry in one batch")
     check(try await s.summary() != summary, "the batch changes the log")
+
+    // The login page (SPEC 6.20): in the vault, through an edit, in the
+    // CSV export, and never in the quick store.
+    check(EntryList.loginPage("https://u:p@Accounts.Example.com/signin?next=1#top", site: "example.com") == "https://accounts.example.com/signin"
+          && EntryList.loginPage("https://example.com/", site: "example.com") == nil
+          && EntryList.loginPage("ftp://example.com/x", site: "example.com") == nil
+          && EntryList.loginPage("javascript:alert(1)", site: "example.com") == nil,
+          "login page: scheme, host and path only; https or http only; the site alone is nothing")
+    var bank = await s.contents.entries.first { $0.host == "www.bank.example" }!
+    check(bank.loginUrl == "https://www.bank.example/login", "the login page round trips through the vault")
+    try await s.save(EntryList.edited(bank, site: bank.host, username: bank.username, password: "changed", notes: bank.notes,
+                                      quick: bank.quick))
+    bank = await s.contents.entries.first { $0.id == bank.id }!
+    check(bank.password == "changed" && bank.loginUrl == "https://www.bank.example/login",
+          "an edit that does not touch the login page keeps it")
+    check(openSiteUrl(host: bank.host, loginUrl: bank.loginUrl) == "https://www.bank.example/login"
+          && openSiteUrl(host: "mail.example", loginUrl: nil) == "https://mail.example/"
+          && openSiteUrl(host: "mail.example", loginUrl: "javascript:alert(1)") == "https://mail.example/",
+          "Open site opens the login page, or https://<site>/ without one")
+    let exported = PasswordImport.parseCSV(loginsCsv(entries: await s.contents.entries))
+    check(exported.first { $0[0] == "www.bank.example" }?[1] == "https://www.bank.example/login"
+          && exported.first { $0[0] == "mail.example" }?[1] == "https://mail.example",
+          "CSV export: the URL column is the login page when there is one")
+    let pageStore = try QuickStore.rebuild(key: mac.key.provider(AuthGrant(context: nil)), entries: [bank], decoys: 0)
+    let pageFound = try pageStore.find(key: mac.key.provider(AuthGrant(context: nil)), query: "www.bank.example")
+    let pageBytes = try pageStore.toBytes()
+    check(pageFound.map(\.password) == ["changed"] && pageFound.map(\.site) == ["bank.example"]
+          && pageBytes.range(of: Data("/login".utf8)) == nil,
+          "the quick store is built without the login page: Get returns the site, username and password only")
+    try await s.save(EntryList.edited(bank, site: bank.host, username: bank.username, password: bank.password, notes: bank.notes,
+                                      quick: bank.quick, loginPage: ""))
+    check(await s.contents.entries.first { $0.id == bank.id }?.loginUrl == nil, "clearing the field removes the login page")
 }
 
 // Credential exchange (Passwords > Export to app): items to entries.
@@ -1149,6 +1306,125 @@ do {
           "the blob store refuses anything that is not a blob id")
 }
 
+print("-- cards, IDs, Wi-Fi, notes and SSH keys")
+do {
+    let it = try await unlock(host: mac, guest: phone)
+    check(await settled(it), "Mac and phone link")
+    let loginsBefore = await it.host.session.contents.entries
+    check(!loginsBefore.isEmpty && loginsBefore.allSatisfy { $0.item == nil },
+          "entries saved before items existed read with no item (\(loginsBefore.count))")
+    let card = Items.new(kind: "card", title: "Visa", fields: ["cardholder": "A Smith", "number": "4111 1111 1111 1111",
+                                                             "expiry": "08/29", "cvv": "123", "pin": "0000", "unused": ""],
+                         notes: "travel card")
+    let passport = Items.new(kind: "identity", title: "", fields: ["document": "Passport", "name": "Alice Smith",
+                                                                 "number": "PA1234567", "issuer": "New Zealand",
+                                                                 "issued": "2021-03-01", "expires": "2031-03-01"], notes: "")
+    let wifi = Items.new(kind: "wifi", title: "", fields: ["ssid": "Home;5G", "password": "correct horse", "security": "WPA"], notes: "")
+    let note = Items.new(kind: "note", title: "Safe", fields: [:], notes: "12-34-56\nturn left first")
+    let ssh = Items.new(kind: "ssh", title: "github", fields: [
+        "private_key": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----\n",
+        "public_key": "ssh-ed25519 AAAAC3NzaC1 alice@mac", "passphrase": "hunter2"], notes: "")
+    let made = [card, passport, wifi, note, ssh]
+    check(made.allSatisfy { $0.host.isEmpty && $0.username.isEmpty && $0.password.isEmpty && !$0.quick && $0.file == nil }
+          && card.item?.fields["unused"] == nil,
+          "an item entry has no site, username or password, is not quick, and keeps no empty field")
+    check(Items.kinds.map(\.kind) == ["card", "identity", "wifi", "note", "ssh"]
+          && Items.kind("card")!.fields.filter(\.secret).map(\.key) == ["number", "cvv", "pin"]
+          && Items.kind("ssh")!.fields.filter(\.secret).map(\.key) == ["private_key", "passphrase"]
+          && Items.kind("wifi")!.fields.filter(\.secret).map(\.key) == ["password"],
+          "five kinds; card number, CVV, PIN, Wi-Fi password, private key and passphrase are secret")
+    try await it.host.saveAll(made)
+    check(await settled(it), "five items saved on the Mac sync")
+    for e in made {
+        let there = await it.guest.session.contents.entries.first { $0.id == e.id }
+        check(there?.item == e.item && there?.notes == e.notes && there?.createdAt == e.createdAt && there?.quick == false,
+              "the \(Items.kind(e.item!.kind)!.name) arrives on the phone unchanged")
+    }
+    let all = await it.guest.session.contents.entries
+    check(EntryList.title(card) == "Visa" && EntryList.title(passport) == "Passport" && EntryList.title(wifi) == "Home;5G"
+          && EntryList.title(note) == "Safe", "an item is called by its title, else its first field (an ID's kind, a network's name)")
+    let byFilter: [EntryFilter: String] = [.cards: card.id, .ids: passport.id, .wifi: wifi.id, .notes: note.id, .ssh: ssh.id]
+    check(byFilter.allSatisfy { EntryList.visible(all, query: "", sort: .name, filter: $0.key).map(\.id) == [$0.value] },
+          "each item filter shows exactly its kind")
+    check(EntryList.visible(all, query: "", sort: .name, filter: .passwords).allSatisfy { $0.item == nil }
+          && EntryList.visible(all, query: "", sort: .name, filter: .files).allSatisfy { $0.item == nil },
+          "Passwords and Files show no items")
+    check(EntryFilter.offered(all) && EntryFilter.shown(all, current: .all).contains(.ssh)
+          && !EntryFilter.shown(loginsBefore, current: .all).contains(.cards)
+          && EntryFilter.cards.label == "Cards" && EntryFilter.ssh.label == "SSH keys",
+          "the filter offers an item kind once the vault holds one")
+    check(EntryList.visible(all, query: "new zealand", sort: .name).map(\.id) == [passport.id]
+          && EntryList.visible(all, query: "wi-fi", sort: .name).map(\.id) == [wifi.id]
+          && EntryList.visible(all, query: "turn left", sort: .name).map(\.id) == [note.id],
+          "search finds an item by a field, its kind or its notes")
+    check(EntryList.visible(all, query: "4111", sort: .name).isEmpty && EntryList.visible(all, query: "hunter2", sort: .name).isEmpty
+          && EntryList.visible(all, query: "correct horse", sort: .name).isEmpty,
+          "search never looks in a secret")
+    let byName = EntryList.visible(made, query: "", sort: .name).map(EntryList.title)
+    check(byName == ["github", "Home;5G", "Passport", "Safe", "Visa"], "items sort by their title: \(byName)")
+    check(wifiQr(item: wifi.item!) == "WIFI:T:WPA;S:Home\\;5G;P:correct horse;;" && wifiQr(item: card.item!) == nil,
+          "Show QR gives the standard Wi-Fi join code, escaped")
+
+    // Nothing of an item reaches the quick tier, or a member.
+    check(try QuickStore.rebuild(key: mac.key.provider(AuthGrant(context: nil)), entries: made, decoys: 0).count() == 0,
+          "no item reaches the quick store")
+    let everything = SharedState(all: true, ids: made.map(\.id), members: [], createdAt: 0, updatedAt: 0)
+    check(sharedLogins(state: everything, entries: all).allSatisfy { $0.item == nil },
+          "items are never shared, even with Share all logins")
+
+    // An edit on the phone (a new CVV) reaches the Mac; a field this
+    // version does not know is kept.
+    var withUnknown = card
+    withUnknown.item!.fields["billing_zip"] = "1010"
+    let keep = Items.edited(withUnknown, title: "Visa", fields: ["number": "4111 1111 1111 1111", "cvv": "999"], notes: "x")
+    check(keep.item?.fields["billing_zip"] == "1010" && keep.item?.fields["cardholder"] == nil && keep.item?.fields["cvv"] == "999",
+          "an edit replaces the kind's fields and keeps unknown ones")
+    let onPhone = await it.guest.session.contents.entries.first { $0.id == card.id }!
+    var fields = onPhone.item!.fields
+    fields["cvv"] = "999"
+    let edited = Items.edited(onPhone, title: "Visa Gold", fields: fields, notes: onPhone.notes)
+    try await it.guest.save(edited)
+    check(await settled(it), "an edited card syncs")
+    let onMac = await it.host.session.contents.entries.first { $0.id == card.id }
+    check(onMac?.item?.fields["cvv"] == "999" && onMac?.item?.title == "Visa Gold" && onMac?.createdAt == card.createdAt
+          && (onMac?.updatedAt ?? 0) > card.updatedAt, "the Mac has the edit, with the same id and date added")
+
+    // In the decoy, like a login.
+    try await it.host.setDecoy(wifi.id, true)
+    check(await settled(it), "putting the Wi-Fi network in the decoy syncs")
+    _ = await decoyKept(it.host)
+    it.lock()
+    let dv = try await unlock(host: mac, guest: android, vault: "not the name")
+    check(await settled(dv), "the decoy vault opens")
+    let inDecoy = await dv.guest.session.contents.entries.first { $0.id == wifi.id }
+    check(inDecoy?.item == wifi.item && inDecoy?.quick == false, "the decoy holds a copy of the item")
+    dv.lock()
+
+    // Read back from storage at the next unlock, the other way round.
+    let again = try await unlock(host: phone, guest: mac)
+    check(await settled(again), "Mac and phone link again")
+    let reread = await again.host.session.contents.entries
+    for e in [edited, passport, wifi, note, ssh] {
+        check(reread.first { $0.id == e.id }?.item == e.item, "the \(Items.kind(e.item!.kind)!.name) reads back from storage unchanged")
+    }
+    check(loginsBefore.allSatisfy { l in reread.contains { $0.id == l.id && $0.item == nil && $0.password == l.password } },
+          "the logins are unchanged by all this")
+    let marker = VaultOps.deletionMarker(ssh)
+    check(marker.item == nil && marker.notes.isEmpty && marker.deleted, "a delete marker keeps nothing of the item")
+
+    // Clean up for the sections that follow: out of the decoy, then delete.
+    try await again.guest.setDecoy(wifi.id, false)
+    for e in made {
+        let current = await again.guest.session.contents.entries.first { $0.id == e.id }!
+        try await again.guest.delete(current)
+    }
+    check(await settled(again), "deletes sync")
+    let left = await again.host.session.contents.entries.filter { $0.item != nil }
+    check(left.isEmpty, "a delete on the Mac removes every item on the phone")
+    _ = await decoyKept(again.guest)
+    again.lock()
+}
+
 print("-- blobs that must be dropped")
 do {
     // The Mac gets three more files while only the phone is linked; then
@@ -1395,6 +1671,13 @@ do {
 // Sharing with other people's phones and other Mac accounts (ShareTest.swift).
 try await ShareTest.run()
 
+// Password health and the breach check (HealthTest.swift).
+try await HealthTest.run()
+// Password history across two devices; photos without their metadata (HistoryPhotoTest.swift).
+try await HistoryPhotoTest.run()
+
+try await BackupTest.run()
+
 // Last, because the Android device is "lost" in it.
 print("-- add device: a new phone takes the lost phone's place")
 /// `host` (the Mac unless named) adds `newPhone` with `survivor`, from the
@@ -1559,6 +1842,9 @@ do {
         check(true, "the lost Mac can no longer unlock")
     }
 }
+
+// The emergency key, with its own three devices (EmergencyTest.swift).
+try await EmergencyTest.run()
 
 print("-- Get rate limit")
 do {

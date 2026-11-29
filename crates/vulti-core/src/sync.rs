@@ -247,6 +247,7 @@ fn login_key(entry: &Entry) -> Option<(String, String)> {
 /// What a locked device may write: see [`UnlockedVault::scan`].
 fn proposable(e: &Entry) -> bool {
     !e.deleted
+        && e.item.is_none()
         && match &e.passkey {
             Some(_) => e.password.is_empty() && e.edit_of.is_none(),
             None => !e.password.is_empty() || e.file.is_some(),
@@ -300,7 +301,7 @@ impl UnlockedVault {
                 // A locked device may only propose a login, a file or a new
                 // passkey (with no password: it cannot carry a password
                 // change). Anything else it writes (a delete marker, an
-                // empty password with nothing else) is dropped.
+                // empty password with nothing else, a typed item) is dropped.
                 Ok((entry, false)) if proposable(&entry) => {
                     scan.proposals.push(Version { record: record.clone(), entry });
                     continue;
@@ -382,11 +383,15 @@ impl UnlockedVault {
                 group.sort_by(|a, b| a.rank().cmp(&b.rank()));
                 let chosen = group.last().expect("group is never empty");
                 // An edit whose login is gone is kept as a new login.
+                // A locked device cannot write history, and its login
+                // page is kept only when it is on the login's own site.
                 let entry = Entry {
                     id: accepted_id(&chosen.record),
                     created_at: now,
                     updated_at: now,
                     edit_of: None,
+                    password_history: Vec::new(),
+                    login_url: crate::login_page::of_proposal(&chosen.entry),
                     ..chosen.entry.clone()
                 };
                 self.write(vault, log, &entry, rng)?;
@@ -461,6 +466,8 @@ impl UnlockedVault {
                     created_at: now,
                     updated_at: now,
                     edit_of: None,
+                    password_history: Vec::new(),
+                    login_url: crate::login_page::of_proposal(&proposal.entry),
                     ..proposal.entry.clone()
                 };
                 self.write(vault, log, &entry, rng)?;
@@ -473,16 +480,18 @@ impl UnlockedVault {
                     .filter(|e| !e.deleted)
                     .ok_or(Error::NoSuchRecord)?;
                 // The password changes; for an edit, the username and notes
-                // too. The entry keeps its id, host, code and quick-tier
-                // setting.
+                // too. The entry keeps its id, host, code, login page and
+                // quick-tier setting.
                 let edit = proposal.entry.edit_of.is_some();
-                let entry = Entry {
+                let mut entry = Entry {
                     password: proposal.entry.password.clone(),
                     username: if edit { proposal.entry.username.clone() } else { current.username.clone() },
                     notes: if edit { proposal.entry.notes.clone() } else { current.notes.clone() },
                     updated_at: now.max(current.updated_at + 1),
                     ..current.clone()
                 };
+                // The replaced password goes into the history.
+                entry.carry_password_history(current, now);
                 self.write(vault, log, &entry, rng)?;
             }
         }

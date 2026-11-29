@@ -1,0 +1,88 @@
+// Password health of the unlocked vault (docs/APP-UI.md "Password health"):
+// the core's report (`passwordHealth`) over the unlocked entries, and the
+// optional breach check's replies. Memory only: nothing is stored or synced,
+// and everything is dropped at lock. Never used by Get or AutoFill.
+import Combine
+import Foundation
+
+@MainActor
+final class HealthModel: ObservableObject {
+    static let breachKey = "breachCheck"
+    static let empty = PasswordHealth(logins: [], reused: 0, weak: 0, noTotp: 0, old: 0, breached: 0, checked: 0, atRisk: 0)
+
+    @Published private(set) var report = HealthModel.empty
+    /// Settings: the breach check (off by default). A device setting, the
+    /// same in every vault on the device.
+    @Published var breachCheck: Bool {
+        didSet {
+            defaults.set(breachCheck, forKey: Self.breachKey)
+            if !breachCheck { ranges = [:] }
+            recompute()
+        }
+    }
+    /// The breach check's replies by prefix. Memory only, cleared at lock.
+    private(set) var ranges: [String: String] = [:]
+    private var entries: [Entry] = []
+    private(set) var unlocked = false
+    private var fetching: Task<Void, Never>?
+    /// Bumped at lock and at each fetch; replies of an older one are dropped.
+    private var generation = 0
+    private let fetch: BreachCheck.Fetch
+    private let now: () -> Date
+    private let defaults: UserDefaults
+    /// The app's subscription to its model (HealthViews.swift).
+    var sub: AnyCancellable?
+
+    init(fetch: @escaping BreachCheck.Fetch = BreachCheck.hibp, now: @escaping () -> Date = Date.init,
+         defaults: UserDefaults = .standard) {
+        self.fetch = fetch
+        self.now = now
+        self.defaults = defaults
+        breachCheck = defaults.bool(forKey: Self.breachKey)
+    }
+
+    func health(of id: String) -> LoginHealth? { report.logins.first { $0.id == id } }
+
+    /// New contents of the unlocked vault, or `unlocked: false` at lock.
+    func update(_ entries: [Entry], unlocked: Bool) {
+        self.unlocked = unlocked
+        guard unlocked else {
+            generation += 1
+            fetching?.cancel()
+            fetching = nil
+            ranges = [:]
+            self.entries = []
+            report = Self.empty
+            return
+        }
+        self.entries = entries
+        recompute()
+    }
+
+    /// Waits for a breach check in flight (the harness).
+    func settle() async { await fetching?.value }
+
+    private func analyse() {
+        report = passwordHealth(entries: entries, now: UInt64(now().timeIntervalSince1970), ranges: ranges)
+    }
+
+    private func recompute() {
+        analyse()
+        guard breachCheck, unlocked, fetching == nil else { return }
+        let missing = breachPrefixes(entries: entries).filter { ranges[$0] == nil }
+        guard !missing.isEmpty else { return }
+        generation += 1
+        let gen = generation
+        let fetch = self.fetch
+        fetching = Task { [weak self] in
+            let got = await BreachCheck.ranges(missing, fetch: fetch)
+            guard let self, gen == self.generation else { return }
+            self.fetching = nil
+            // Failures are quiet: what came back counts; the rest is asked
+            // for again at the next change.
+            guard self.unlocked, self.breachCheck else { return }
+            self.ranges.merge(got) { a, _ in a }
+            self.analyse()
+        }
+    }
+}

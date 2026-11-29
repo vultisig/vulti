@@ -89,6 +89,39 @@ do {
     check(true, "lost device's share is rejected as stale")
 }
 
+// --- emergency key: all three deal to 1, 2, 3 and 4; the QR plus any one device opens ---
+let all = Data([1, 2, 3])
+let emPublic = try fresh[0].publicShares()
+let em = try fresh.map { try ReshareSession(current: $0, participants: all) }
+let emDealings = try em.map { try $0.dealing() }
+let emShares = try ([1, 2, 3, emergencyDeviceId()] as [UInt8]).map { me in
+    try emergencyFinalize(deviceId: me, oldPublicShares: emPublic, participants: all, dealings: emDealings,
+                          sharesForMe: Dictionary(uniqueKeysWithValues: try zip(ids, em).map { ($0, try $1.shareFor(recipient: me)) }))
+}
+let emQR = try sealEmergencyKey(share: emShares[3], passphrase: "lantern 42 river", vaultName: "main")
+check(isEmergencyKey(text: emQR) && emQR.count == 172, "the emergency key is a \(emQR.count)-character QR")
+let opened4 = try EmergencyKey.open(text: emQR, passphrase: "lantern 42 river")
+check(try unlock(emShares[1], try opened4.shareFor(own: emShares[1])).openEntry(sealed: sealed) == entry,
+      "the emergency key and one device unlock")
+do { _ = try EmergencyKey.open(text: emQR, passphrase: "lantern 42 rivers"); check(false, "wrong passphrase") } catch {
+    check(true, "a wrong passphrase is refused")
+}
+do { _ = try opened4.shareFor(own: fresh[0]); check(false, "old epoch") } catch VultiError.StaleShare {
+    check(true, "the key does not belong to the shares from before the export")
+}
+do { _ = try sealEmergencyKey(share: emShares[3], passphrase: " Main  Vault one", vaultName: "main vault one"); check(false, "name") } catch {
+    check(true, "the vault's name is refused as the passphrase")
+}
+let pictureKey = try EmergencyPicture.fromShare(share: emShares[3])
+let picture = pictureKey.render(size: 600)
+check(picture.count == 600 * 600 * 4, "the picture is RGBA")
+let fromPicture = try EmergencyKey.fromPicture(rgba: picture, width: 600, height: 600)
+check(try unlock(emShares[2], try fromPicture.shareFor(own: emShares[2])).openEntry(sealed: sealed) == entry,
+      "the picture, with no passphrase, and one device unlock")
+do { _ = try EmergencyKey.fromPicture(rgba: Data(repeating: 128, count: 300 * 300 * 4), width: 300, height: 300); check(false, "empty") } catch VultiError.Other {
+    check(true, "an image with no key in it is refused")
+}
+
 // --- quick tier through a platform key ---
 let key = SoftwareKey()
 let store = QuickStore()

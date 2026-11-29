@@ -36,6 +36,14 @@ fun siteToHost(input: String): String? {
 }
 
 /**
+ * The web address in text shared to Vulti (a browser shares the page's
+ * address, some apps a title and then the address): the first https or http
+ * address that names a site. Null when there is none.
+ */
+fun sharedAddress(text: String): String? = text.split(Regex("\\s+"))
+    .firstOrNull { (it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)) && siteToHost(it) != null }
+
+/**
  * What Get looks up for what was typed: a bare name as typed ("github",
  * "tax return", which can also name a file), otherwise the site's host.
  * Null when it is neither.
@@ -79,9 +87,23 @@ class QuickTier(
     /** Seconds until a lookup may run; 0 = now. Ask before the user check, so a refused Get never prompts. */
     fun waitSeconds(): Int = throttle?.waitSeconds() ?: 0
 
+    /** The rate limit, before the user check. A refusal goes into the activity box (at most one per 10 minutes). */
     private fun allowed() {
         val wait = waitSeconds()
-        if (wait > 0) throw GetThrottledException(wait)
+        if (wait > 0) {
+            if (throttle?.shouldLogRefusal() == true) vaults.recordActivity("get_refused", now = clockS())
+            throw GetThrottledException(wait)
+        }
+    }
+
+    /**
+     * A lookup that ran, into the activity box (SPEC.md 6.19): [kind] ("get"
+     * or "fill") with what it found, or a Get that found nothing, whose site
+     * is not kept.
+     */
+    private fun note(kind: String, site: String, found: List<FoundLogin>) {
+        if (found.isEmpty()) vaults.recordActivity("get_none", now = clockS())
+        else vaults.recordActivity(kind, site, found = found, now = clockS())
     }
 
     private var approvedAt = 0L
@@ -129,7 +151,10 @@ class QuickTier(
         allowed()
         synchronized(this) { takeApproval() }
         val stores = loadAll()
-        return stores.flatMap { it.get(Limited(key, 1), host) }.also { throttle?.record(it.isNotEmpty()) }
+        return stores.flatMap { it.get(Limited(key, 1), host) }.also { found ->
+            throttle?.record(found.isNotEmpty())
+            note("fill", host, found.map { FoundLogin(host, it.username, it.password) })
+        }
     }
 
     /**
@@ -147,7 +172,10 @@ class QuickTier(
         // Each result says whether it is from the shared logins: a locked Edit of one goes to the owner.
         val own = loadStore().findWithFiles(Limited(key, 1), query)
         val shared = loadShared()?.findWithFiles(Limited(key, 1), query)?.map { it.copy(shared = true) }.orEmpty()
-        return (own + shared).also { throttle?.record(it.isNotEmpty()) }
+        return (own + shared).also {
+            throttle?.record(it.isNotEmpty())
+            note("get", query, it)
+        }
     }
 
     /**
@@ -157,10 +185,12 @@ class QuickTier(
      * [toShared]: into the logins someone shared with this device (the
      * owner gets it) instead of its own vault. Null: its own vault when it
      * has one, otherwise the shared logins. A locked Edit of a shared login
-     * passes true.
+     * passes true. [loginUrl]: a new login's login page (SPEC.md 6.20),
+     * already through `normalizeLoginUrl`; it goes with the proposal only,
+     * never into the quick store.
      */
     fun saveLocked(site: String, username: String, password: String, totp: Totp? = null,
-                   notes: String = "", editOf: String? = null, toShared: Boolean? = null): Entry {
+                   notes: String = "", editOf: String? = null, toShared: Boolean? = null, loginUrl: String? = null): Entry {
         val host = siteToHost(site) ?: throw ProtocolException("not a site")
         if (password.isEmpty()) throw ProtocolException("empty password")
         val own = vaults.mainVault()
@@ -170,13 +200,17 @@ class QuickTier(
         val t = clockS().toULong()
         // A locked Edit ([editOf]: the login's username before) may change
         // the username and notes too, once approved at the next unlock.
-        val entry = Entry(newEntryId(), host, username, password, notes, true, t, t, false, totp = totp, editOf = editOf)
+        val entry = Entry(newEntryId(), host, username, password, notes, true, t, t, false, totp = totp, editOf = editOf,
+            loginUrl = if (editOf == null) loginUrl else null)
         vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(entry))
         val quick = if (shared) loadShared() ?: QuickStore() else loadStore()
         // Two operations: the site's slot and its name slot.
         if (editOf != null) quick.upsertEdit(Limited(key, 2), host, editOf, Credential(username, password, totp, notes))
         else quick.upsert(Limited(key, 2), host, Credential(username, password, totp, notes))
-        if (shared) vaults.saveSharedQuick(quick.toBytes()) else vaults.saveQuick(quick.toBytes())
+        if (shared) vaults.saveSharedQuick(quick.toBytes()) else {
+            vaults.saveQuick(quick.toBytes())
+            vaults.recordActivity(if (editOf == null) "add" else "edit", host, now = t.toLong())
+        }
         return entry
     }
 

@@ -9,3 +9,9 @@ license = "UNLICENSED"
 
 [profile.release]
 lto = true
+
+# The emergency key's PBKDF2 loop (2^20 SHA-256 compressions in the core's
+# own loop) would take seconds per key in an unoptimised SHA-256; the
+# engine tests and the harness link the debug build.
+[profile.dev.package.sha2]
+opt-level = 3

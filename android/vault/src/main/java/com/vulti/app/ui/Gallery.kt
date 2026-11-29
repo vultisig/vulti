@@ -46,9 +46,15 @@ fun GalleryButton(modifier: Modifier = Modifier, onCode: (String) -> Unit) {
             if (code != null) onCode(code) else Toast.makeText(context, "No code in that image", Toast.LENGTH_SHORT).show()
         }
     }
+    GalleryIcon(modifier) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+}
+
+/** The gallery square over the camera, beside Cancel: Choose image. */
+@Composable
+fun GalleryIcon(modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(modifier.size(56.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center) {
-        IconButton(onClick = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+        IconButton(onClick = onClick) {
             Icon(Icons.Gallery, contentDescription = "Choose image", tint = Color.White, modifier = Modifier.size(28.dp))
         }
     }

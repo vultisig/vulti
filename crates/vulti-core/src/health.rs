@@ -1,0 +1,520 @@
+//! Password health: which logins of an unlocked vault deserve a new
+//! password, and why. Computed from the unlocked entries each time it is
+//! shown; nothing here is stored or synced.
+//!
+//! A login is flagged when its password is
+//!
+//! * **reused**: the same password is on another login;
+//! * **weak**: guessing it, if the site's password list leaks, takes under
+//!   [`WEAK_BELOW_SECS`] (a year) where the site stored it properly
+//!   ([`genpass::PROPER_GUESSES_PER_SEC`], the generator's own measure);
+//! * **old**: the entry has not changed for [`OLD_AFTER_SECS`] (a year);
+//! * **breached** (optional): Have I Been Pwned's list of leaked passwords
+//!   has it. Only the first five hex characters of its SHA-1 are sent
+//!   ([`breach_prefix`]); the reply, every suffix under that prefix, is
+//!   matched here ([`breach_count`]);
+//!
+//! and the login has **no one-time code** when it carries no TOTP.
+//!
+//! Strength of a password Vulti did not make is estimated by the cheapest
+//! way to build it from pieces an attacker tries first: words from the
+//! BIP-39 list and a short list of the most common passwords (capitalised
+//! or with digits for letters), years, runs (`aaaa`), sequences (`1234`,
+//! `abcd`) and keyboard rows, and single characters for the rest. A password
+//! in the generator's shape is measured exactly as the generator measures it.
+
+use crate::genpass::{self, PasswordStyle, CARELESS_GUESSES_PER_SEC, PROPER_GUESSES_PER_SEC, SPECIALS};
+use crate::vault::Entry;
+use sha1::{Digest, Sha1};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::OnceLock;
+
+const YEAR_SECS: f64 = 365.25 * 86_400.0;
+
+/// A password is weak when guessing it takes less than this (seconds) where
+/// the site stored it properly. A year is longer than a leak usually goes
+/// unnoticed, so a password that holds out that long is still unguessed when
+/// the site tells you to change it. The generator's default (about 11 years)
+/// passes; three bare words (about 12 hours) do not.
+pub const WEAK_BELOW_SECS: f64 = YEAR_SECS;
+
+/// An entry is old when it has not changed for this long (seconds): a year.
+/// Changing passwords on a schedule is no longer advised (NIST SP 800-63B),
+/// so this is a gentle nudge, not an alarm: a year is long enough that a
+/// leak from back then may have surfaced since, and short enough that the
+/// list stays short for a vault that is looked after.
+pub const OLD_AFTER_SECS: u64 = 365 * 86_400;
+
+/// How long guessing a password takes (on average) if a site's password
+/// list leaks: stored carelessly and stored properly, as the generator says.
+pub fn guess_times(password: &str) -> genpass::CrackTimes {
+    let bits = match vulti_style(password) {
+        Some(style) => return genpass::crack_times(style),
+        None => estimate_bits(password),
+    };
+    let half = 2f64.powf(bits) / 2.0;
+    genpass::CrackTimes { careless_secs: half / CARELESS_GUESSES_PER_SEC, proper_secs: half / PROPER_GUESSES_PER_SEC }
+}
+
+/// The detail's line for a weak password.
+pub fn weak_line(password: &str) -> String {
+    let t = guess_times(password);
+    let d = genpass::human_duration(t.proper_secs);
+    let d = if d.starts_with("under") { d } else { format!("about {d}") };
+    format!("If the site's password list leaks, guessing it takes {d}, even where the site stored it properly.")
+}
+
+pub fn is_weak(password: &str) -> bool {
+    guess_times(password).proper_secs < WEAK_BELOW_SECS
+}
+
+/// The generator's shape: capitalised BIP-39 words, then optionally three
+/// digits, then optionally one of [`SPECIALS`].
+fn vulti_style(pw: &str) -> Option<PasswordStyle> {
+    let mut rest = pw;
+    let special = rest.as_bytes().last().is_some_and(|b| SPECIALS.contains(b));
+    if special {
+        rest = &rest[..rest.len() - 1];
+    }
+    let b = rest.as_bytes();
+    let digits = b.len() >= 3 && b[b.len() - 3..].iter().all(u8::is_ascii_digit);
+    if digits {
+        rest = &rest[..rest.len() - 3];
+    }
+    if rest.is_empty() || !rest.bytes().all(|c| c.is_ascii_alphabetic()) {
+        return None;
+    }
+    let words = bip39();
+    let mut count = 0u8;
+    let mut start = 0;
+    let bytes = rest.as_bytes();
+    if !bytes[0].is_ascii_uppercase() {
+        return None;
+    }
+    for i in 1..=bytes.len() {
+        if i == bytes.len() || bytes[i].is_ascii_uppercase() {
+            let w = rest[start..i].to_ascii_lowercase();
+            if !words.contains(w.as_str()) {
+                return None;
+            }
+            count = count.checked_add(1)?;
+            start = i;
+        }
+    }
+    Some(PasswordStyle { words: count, digits, special })
+}
+
+fn bip39() -> &'static HashSet<&'static str> {
+    static S: OnceLock<HashSet<&'static str>> = OnceLock::new();
+    S.get_or_init(|| genpass::word_list().into_iter().collect())
+}
+
+/// The very first passwords and words any attacker tries (beyond the BIP-39
+/// list, which already holds many common English words). Counted as if from
+/// a list of [`COMMON_SIZE`], so a password made of them is weak.
+const COMMON: &[&str] = &[
+    "password", "passwd", "pass", "qwerty", "qwertz", "azerty", "asdf", "asdfgh", "zxcvbn", "qazwsx",
+    "letmein", "welcome", "admin", "administrator", "root", "login", "iloveyou", "love", "monkey",
+    "dragon", "sunshine", "princess", "football", "baseball", "soccer", "hockey", "shadow", "master",
+    "superman", "batman", "trustno", "starwars", "hello", "freedom", "whatever", "secret", "summer",
+    "winter", "spring", "autumn", "michael", "jennifer", "jordan", "hunter", "ranger", "buster",
+    "charlie", "thomas", "robert", "daniel", "jessica", "ashley", "michelle", "nicole", "matthew",
+    "andrew", "joshua", "pepper", "ginger", "cookie", "cheese", "chocolate", "flower", "killer",
+    "computer", "internet", "google", "apple", "facebook", "samsung", "changeme", "default", "guest",
+    "test", "user", "temp", "abc", "qwe", "zaq", "mypass", "mypassword", "passpass", "access",
+    "money", "bailey", "maggie", "tigger", "purple", "orange", "yankees", "lakers", "liverpool",
+    "arsenal", "chelsea", "barcelona", "madrid", "london", "paris", "berlin", "january", "february",
+    "march", "april", "june", "july", "august", "september", "october", "november", "december",
+    "monday", "friday", "sunday", "angel", "baby", "family", "forever", "lovely", "babygirl",
+    "pokemon", "minecraft", "fortnite", "matrix", "ninja", "mustang", "ferrari", "porsche", "harley",
+];
+const COMMON_SIZE: f64 = 10_000.0;
+
+fn common() -> &'static HashSet<&'static str> {
+    static S: OnceLock<HashSet<&'static str>> = OnceLock::new();
+    S.get_or_init(|| COMMON.iter().copied().collect())
+}
+
+const KEYBOARD_ROWS: &[&str] = &["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm", "qwertzuiop", "azertyuiop"];
+
+fn class_bits(c: char) -> f64 {
+    match c {
+        'a'..='z' | 'A'..='Z' => 26f64.log2(),
+        '0'..='9' => 10f64.log2(),
+        c if c.is_ascii() => 33f64.log2(),
+        _ => 100f64.log2(),
+    }
+}
+
+fn unleet(c: char) -> char {
+    match c {
+        '0' => 'o',
+        '1' | '!' => 'i',
+        '3' => 'e',
+        '4' | '@' => 'a',
+        '5' | '$' => 's',
+        '7' => 't',
+        '8' => 'b',
+        c => c.to_ascii_lowercase(),
+    }
+}
+
+/// Bits of the cheapest way to build `pw` from the pieces above.
+fn estimate_bits(pw: &str) -> f64 {
+    let chars: Vec<char> = pw.chars().collect();
+    let n = chars.len();
+    if n == 0 {
+        return 0.0;
+    }
+    let mut best = vec![f64::INFINITY; n + 1];
+    best[0] = 0.0;
+    for i in 0..n {
+        let here = best[i];
+        if !here.is_finite() {
+            continue;
+        }
+        let mut relax = |j: usize, bits: f64| {
+            if here + bits < best[j] {
+                best[j] = here + bits;
+            }
+        };
+        // One character on its own.
+        relax(i + 1, class_bits(chars[i]));
+        // A word: lowercase, capitalised, all capitals, or with digits for letters.
+        for j in (i + 3)..=n.min(i + 14) {
+            let piece: String = chars[i..j].iter().collect();
+            let lower = piece.to_lowercase();
+            let plain: String = chars[i..j].iter().map(|&c| unleet(c)).collect();
+            let case_bits = if piece == lower {
+                0.0
+            } else if piece.chars().next().is_some_and(char::is_uppercase) && piece[1..] == lower[1..]
+                || piece == piece.to_uppercase()
+            {
+                1.0
+            } else {
+                (j - i) as f64
+            };
+            let leet_bits = if plain != lower { 2.0 } else { 0.0 };
+            let list_bits = if bip39().contains(lower.as_str()) {
+                Some(2048f64.log2())
+            } else if common().contains(lower.as_str()) {
+                Some(COMMON_SIZE.log2())
+            } else if bip39().contains(plain.as_str()) {
+                Some(2048f64.log2() + leet_bits)
+            } else if common().contains(plain.as_str()) {
+                Some(COMMON_SIZE.log2() + leet_bits)
+            } else {
+                None
+            };
+            if let Some(b) = list_bits {
+                relax(j, b + case_bits);
+            }
+            // A year, 1900 to 2099.
+            if j - i == 4 && (lower.starts_with("19") || lower.starts_with("20")) && lower.bytes().all(|c| c.is_ascii_digit()) {
+                relax(j, 200f64.log2());
+            }
+        }
+        // A run of one character, or a sequence up or down (abcd, 4321), or
+        // a stretch of a keyboard row.
+        let mut j = i + 1;
+        while j < n && chars[j] == chars[i] {
+            j += 1;
+        }
+        for k in (i + 3)..=j {
+            relax(k, class_bits(chars[i]) + ((k - i) as f64).log2());
+        }
+        for step in [1i32, -1] {
+            let mut j = i + 1;
+            while j < n
+                && chars[j].is_ascii_alphanumeric()
+                && chars[j - 1].is_ascii_alphanumeric()
+                && chars[j].to_ascii_lowercase() as i32 - chars[j - 1].to_ascii_lowercase() as i32 == step
+            {
+                j += 1;
+            }
+            for k in (i + 3)..=j {
+                relax(k, class_bits(chars[i]) + 1.0 + ((k - i) as f64).log2());
+            }
+        }
+        let lower_rest: String = chars[i..].iter().collect::<String>().to_lowercase();
+        for row in KEYBOARD_ROWS {
+            for (a, _) in row.char_indices() {
+                let mut len = 0;
+                for (x, y) in row[a..].chars().zip(lower_rest.chars()) {
+                    if x != y {
+                        break;
+                    }
+                    len += 1;
+                }
+                for k in 3..=len {
+                    relax(i + k, 6.0 + (k as f64).log2());
+                }
+            }
+        }
+    }
+    best[n]
+}
+
+// ------------------------------------------------------------ breaches
+
+/// The SHA-1 of `password` in upper-case hex, as Have I Been Pwned lists it.
+fn sha1_hex(password: &str) -> String {
+    hex::encode_upper(Sha1::digest(password.as_bytes()))
+}
+
+/// What a breach check sends for `password`: the first five hex characters
+/// of its SHA-1 (`GET https://api.pwnedpasswords.com/range/<prefix>`).
+pub fn breach_prefix(password: &str) -> String {
+    sha1_hex(password)[..5].to_owned()
+}
+
+/// How often `password` appears in a range reply (lines `SUFFIX:COUNT`),
+/// 0 if it does not. Padding lines (`Add-Padding: true`) have count 0.
+pub fn breach_count(password: &str, range: &str) -> u64 {
+    let hash = sha1_hex(password);
+    let suffix = &hash[5..];
+    range
+        .lines()
+        .filter_map(|l| l.trim().split_once(':'))
+        .find(|(s, _)| s.eq_ignore_ascii_case(suffix))
+        .and_then(|(_, c)| c.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+// ------------------------------------------------------------ the report
+
+/// What is wrong with one login. Only flagged logins are in a [`Report`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoginHealth {
+    pub id: String,
+    /// How many logins (this one included) have this password; 0 if only
+    /// this one.
+    pub reused: u32,
+    /// Set when weak: the detail's line saying how long guessing takes.
+    pub weak: Option<String>,
+    pub no_totp: bool,
+    pub old: bool,
+    /// Times the password appears in Have I Been Pwned's list; 0 when not
+    /// found or not checked.
+    pub breaches: u64,
+}
+
+impl LoginHealth {
+    pub fn flagged(&self) -> bool {
+        self.reused > 0 || self.weak.is_some() || self.no_totp || self.old || self.breaches > 0
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    /// Flagged logins, in the order given.
+    pub logins: Vec<LoginHealth>,
+    pub reused: u32,
+    pub weak: u32,
+    pub no_totp: u32,
+    pub old: u32,
+    pub breached: u32,
+    /// Logins looked at (live, not a file, with a password).
+    pub checked: u32,
+    /// Flagged logins whose password itself wants changing (breached,
+    /// reused, weak or old; a missing code alone does not count): the
+    /// number the list shows beside "Password health".
+    pub at_risk: u32,
+}
+
+/// The logins health looks at: live, not a file, with a password (a code
+/// saved alone and a note have none).
+fn is_login(e: &Entry) -> bool {
+    !e.deleted && e.file.is_none() && !e.password.is_empty()
+}
+
+/// The prefixes a breach check asks for, one per distinct password, sorted.
+pub fn breach_prefixes(entries: &[Entry]) -> Vec<String> {
+    entries.iter().filter(|e| is_login(e)).map(|e| breach_prefix(&e.password)).collect::<BTreeSet<_>>().into_iter().collect()
+}
+
+/// The health of every login in `entries` at `now` (Unix seconds).
+/// `ranges` holds the breach check's replies by prefix; a prefix that is
+/// missing (check off, or its fetch failed) counts as not breached.
+pub fn analyze(entries: &[Entry], now: u64, ranges: &HashMap<String, String>) -> Report {
+    let logins: Vec<&Entry> = entries.iter().filter(|e| is_login(e)).collect();
+    let mut uses: HashMap<&str, u32> = HashMap::new();
+    for e in &logins {
+        *uses.entry(e.password.as_str()).or_default() += 1;
+    }
+    let mut weak_cache: HashMap<&str, Option<String>> = HashMap::new();
+    let mut report = Report { checked: logins.len() as u32, ..Report::default() };
+    for e in logins {
+        let n = uses[e.password.as_str()];
+        let weak = weak_cache
+            .entry(e.password.as_str())
+            .or_insert_with(|| is_weak(&e.password).then(|| weak_line(&e.password)))
+            .clone();
+        let breaches = ranges.get(&breach_prefix(&e.password)).map_or(0, |r| breach_count(&e.password, r));
+        let h = LoginHealth {
+            id: e.id.clone(),
+            reused: if n > 1 { n } else { 0 },
+            weak,
+            no_totp: e.totp.is_none(),
+            // When the password itself last changed: the history says so
+            // once it has changed (6.15); before that, the last edit.
+            old: now.saturating_sub(e.password_history.first().map_or(e.updated_at, |p| p.replaced_at)) > OLD_AFTER_SECS,
+            breaches,
+        };
+        if !h.flagged() {
+            continue;
+        }
+        report.reused += (h.reused > 0) as u32;
+        report.weak += h.weak.is_some() as u32;
+        report.no_totp += h.no_totp as u32;
+        report.old += h.old as u32;
+        report.breached += (h.breaches > 0) as u32;
+        report.at_risk += (h.reused > 0 || h.weak.is_some() || h.old || h.breaches > 0) as u32;
+        report.logins.push(h);
+    }
+    report
+}
+
+/// Where "Change password on site" goes: the site itself, `https://<host>/`.
+/// `None` for an entry without a usable host.
+pub fn change_password_url(host: &str) -> Option<String> {
+    let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    let ok = !h.is_empty()
+        && h.len() <= 253
+        && h.contains(['.', ':', '['])
+        && h.bytes().all(|c| c.is_ascii_alphanumeric() || b".-:[]".contains(&c));
+    ok.then(|| format!("https://{h}/"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::totp::Totp;
+
+    fn login(id: &str, host: &str, password: &str, updated_at: u64) -> Entry {
+        Entry {
+            login_url: None,
+            password_history: Vec::new(),
+            passkey: None,
+            item: None,
+            id: id.into(),
+            host: host.into(),
+            username: "me".into(),
+            password: password.into(),
+            notes: String::new(),
+            quick: true,
+            created_at: updated_at,
+            updated_at,
+            deleted: false,
+            file: None,
+            totp: None,
+            edit_of: None,
+        }
+    }
+
+    const NOW: u64 = 1_800_000_000;
+    const DAY: u64 = 86_400;
+
+    #[test]
+    fn generated_passwords_measure_as_the_generator_says() {
+        let t = guess_times("BridgeOrbitTiger482!");
+        assert_eq!(genpass::human_duration(t.proper_secs), "11 years");
+        assert_eq!(genpass::human_duration(t.careless_secs), "34 seconds");
+        assert!(!is_weak("BridgeOrbitTiger482!"));
+        // The generator's own options: three bare words are weak, four are not.
+        assert!(is_weak("BridgeOrbitTiger"));
+        assert!(!is_weak("BridgeOrbitTigerAbandon"));
+        assert!(is_weak("BridgeOrbit482!"));
+    }
+
+    #[test]
+    fn weak_passwords() {
+        for pw in [
+            "123456", "password", "Password1", "P@ssw0rd!", "qwerty123", "Summer2024!", "letmein", "iloveyou",
+            "aaaaaaaaaaaa", "abcdefgh", "monkey99", "Liverpool1892", "zxcvbnm,./", "hello", "Jennifer1987",
+            "1q2w3e4r", "abc", "",
+        ] {
+            assert!(is_weak(pw), "{pw} should be weak: {}", weak_line(pw));
+        }
+    }
+
+    #[test]
+    fn strong_passwords() {
+        for pw in ["x7#Kp9!vQ2$m", "correct horse battery staple", "Tr0ub4dor&3xQ", "hT8@qL2!zR5w", "9fK2mX7pQ4vB8nL3"] {
+            assert!(!is_weak(pw), "{pw} should not be weak ({} bits)", estimate_bits(pw));
+        }
+        assert!(weak_line("password").contains("under a second"), "{}", weak_line("password"));
+    }
+
+    #[test]
+    fn breach_matching() {
+        // SHA-1("password") = 5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8.
+        assert_eq!(breach_prefix("password"), "5BAA6");
+        let reply = "0018A45C4D1DEF81644B54AB7F969B88D65:1\r\n1E4C9B93F3F0682250B6CF8331B7EE68FD8:9659365\r\n1E4C9B93F3F0682250B6CF8331B7EE68FD9:0\r\n";
+        assert_eq!(breach_count("password", reply), 9_659_365);
+        assert_eq!(breach_count("password", &reply.to_lowercase()), 9_659_365);
+        assert_eq!(breach_count("password", "1E4C9B93F3F0682250B6CF8331B7EE68FD9:0"), 0);
+        assert_eq!(breach_count("password", ""), 0);
+        assert_eq!(breach_count("password", "garbage\nlines:x\n"), 0);
+    }
+
+    #[test]
+    fn the_report() {
+        let mut with_code = login("c", "code.com", "x7#Kp9!vQ2$m", NOW);
+        with_code.totp = Some(Totp::from_secret("JBSWY3DPEHPK3PXP", "code.com", "me").unwrap());
+        let file = login("f", "", "", NOW);
+        let mut gone = login("g", "gone.com", "password", NOW);
+        gone.deleted = true;
+        let mut note = login("n", "", "", NOW);
+        note.notes = "just a note".into();
+        let entries = vec![
+            login("a", "bank.com", "hT8@qL2!zR5w", NOW),
+            login("b", "shop.com", "hT8@qL2!zR5w", NOW - 400 * DAY),
+            with_code,
+            login("w", "weak.com", "password", NOW - 10 * DAY),
+            gone,
+            note,
+            file,
+        ];
+        let r = analyze(&entries, NOW, &HashMap::new());
+        assert_eq!(r.checked, 4, "the deleted one, the note and the file are not logins");
+        assert_eq!(r.logins.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), ["a", "b", "w"], "c has nothing wrong");
+        assert_eq!((r.reused, r.weak, r.no_totp, r.old, r.breached), (2, 1, 3, 1, 0));
+        assert_eq!(r.at_risk, 3);
+        let b = &r.logins[1];
+        assert_eq!(b.reused, 2);
+        assert!(b.old && b.no_totp && b.weak.is_none());
+        assert!(r.logins[2].weak.is_some());
+        // A notes edit today does not make an old password new: the history
+        // says when the password last changed.
+        let mut edited = login("h", "h.example", "Tr0ub4dor&3-horse-staple", NOW);
+        edited.password_history =
+            vec![crate::vault::PastPassword { password: "before".into(), replaced_at: NOW - 2 * OLD_AFTER_SECS }];
+        assert!(analyze(&[edited], NOW, &HashMap::new()).logins[0].old);
+        // A year to the day is not old yet.
+        assert!(!analyze(&[login("y", "y.com", "x7#Kp9!vQ2$m", NOW - 365 * DAY)], NOW, &HashMap::new())
+            .logins
+            .iter()
+            .any(|l| l.old));
+
+        // The breach check: the replies come in by prefix; nothing missing is breached.
+        let want: BTreeSet<String> = ["hT8@qL2!zR5w", "x7#Kp9!vQ2$m", "password"].iter().map(|p| breach_prefix(p)).collect();
+        assert_eq!(breach_prefixes(&entries), want.into_iter().collect::<Vec<_>>(), "one per distinct password, the deleted one's not again");
+        let mut ranges = HashMap::new();
+        ranges.insert("5BAA6".to_owned(), "1E4C9B93F3F0682250B6CF8331B7EE68FD8:42\r\n".to_owned());
+        let r = analyze(&entries, NOW, &ranges);
+        assert_eq!(r.breached, 1);
+        assert_eq!(r.logins.iter().find(|l| l.id == "w").unwrap().breaches, 42);
+    }
+
+    #[test]
+    fn change_password_urls() {
+        assert_eq!(change_password_url("bank.com").as_deref(), Some("https://bank.com/"));
+        assert_eq!(change_password_url("Login.Bank.co.uk.").as_deref(), Some("https://login.bank.co.uk/"));
+        assert_eq!(change_password_url("192.168.1.10:8443").as_deref(), Some("https://192.168.1.10:8443/"));
+        assert_eq!(change_password_url(""), None);
+        assert_eq!(change_password_url("My bank"), None);
+        assert_eq!(change_password_url("evil.com/path?x"), None);
+        assert_eq!(change_password_url("user@evil.com"), None);
+    }
+}

@@ -715,6 +715,7 @@ class DesktopModel(
         override fun onRenaming(newName: String) = show(Screen.Busy("Renaming vault", "New name: $newName"), id)
         override fun onAdding(hostName: String) = show(Screen.Busy("Adding a device", "Now scan $hostName with the new device"), id)
         override fun onAddingThisPhone() = show(Screen.Busy("Adding this computer"), id)
+        override fun onMakingKey(hostName: String) = show(Screen.Busy("Making an emergency key"), id)
         override fun onAddQr(step: Int, qr: String) =
             show(Screen.ShowCode(if (step == 1) "Scan with your other device" else "Now scan with the new device", qr), id)
         override fun onAddWorking() = show(Screen.Busy("Adding the new device"), id)
@@ -789,6 +790,11 @@ class DesktopModel(
                     is Outcome.AddedHere -> show(Screen.Result(true, "Computer added", "Unlock with one of your devices to bring your passwords over"))
                     // Don't, on the share host: back to the vault.
                     is Outcome.Denied -> if (back != null && vault != null) { stack.addLast(Screen.VaultList); show(back) } else show(Screen.Result(false, "Denied"))
+                    // Export emergency key from another device: this computer was one of the three.
+                    Outcome.EmergencyMade -> show(Screen.Result(true, "Emergency key made"))
+                    // Exporting and opening with the key are not offered on this computer yet.
+                    is Outcome.EmergencyKeyMade, is Outcome.EmergencyPictureMade -> show(resting())
+                    is Outcome.Recovered -> { outcome.vault.lock(); show(resting()) }
                     is Outcome.Cancelled -> show(resting())
                     is Outcome.Failed -> show(Screen.Result(false, failureLine(outcome.reason)))
                 }
@@ -877,6 +883,7 @@ class DesktopModel(
         show(Screen.VaultList)
         if (!prefs.bool("help.browsers")) { prefs.set("help.browsers", true); help = Help.BROWSERS; publish() }
         pendingCode?.let { pendingCode = null; push(Screen.AddCode(it)) }
+        pendingDrops.takeIf { it.isNotEmpty() }?.let { pendingDrops = emptyList(); deliverDrops(it) }
     }
 
     /** After every reconcile: what the quick store should hold, and the rebuild if an approval allows it. */
@@ -953,6 +960,42 @@ class DesktopModel(
                     bytes.size > max -> push(Screen.AddFile(name, bytes.size.toLong(), tooLarge = true))
                     else -> { push(Screen.AddFile(name, bytes.size.toLong())); picked = Picked(name, mime, bytes) }
                 }
+            }
+        }
+    }
+
+    /** Files dropped while locked. Paths only; they are read once the vault is open. */
+    private var pendingDrops: List<Path> = emptyList()
+
+    override fun filesDropped(files: List<Path>) = onMain {
+        if (files.isEmpty()) return@onMain
+        if (vault == null) {
+            pendingDrops = files.take(MAX_DROP)
+            stack.clear()
+            show(Screen.Home(note = if (files.size > 1) "Unlock to add the files" else "Unlock to add the file"))
+            return@onMain
+        }
+        deliverDrops(files)
+    }
+
+    private fun deliverDrops(files: List<Path>) {
+        if (files.size == 1) { filePicked(files[0]); return }
+        val v = vault ?: return
+        io.execute {
+            val max = maxFileSize().toLong()
+            var failed = 0
+            files.take(MAX_DROP).forEach { file ->
+                val name = file.fileName?.toString()?.takeIf { it.isNotBlank() } ?: "file"
+                try {
+                    if (Files.size(file) > max) throw IllegalStateException("too large")
+                    val bytes = Files.readAllBytes(file)
+                    if (bytes.size > max) throw IllegalStateException("too large")
+                    val mime = java.net.URLConnection.guessContentTypeFromName(name) ?: try { Files.probeContentType(file) } catch (e: Exception) { null } ?: ""
+                    v.addFile("", name, mime, bytes, "")
+                } catch (e: Exception) { warn("drop", e); failed++ }
+            }
+            if (failed > 0) onMain {
+                if (vault === v) { error = if (failed == 1) "1 file was not added" else "$failed files were not added"; publish() }
             }
         }
     }
@@ -1706,6 +1749,8 @@ class DesktopModel(
     override fun dismissError() = onMain { error = null; publish() }
 
     companion object {
+        /** At most this many files from one drop. */
+        private const val MAX_DROP = 20
         /** The extension's id, fixed by the `key` in extension/manifest.json (apple/Mac/BrowserService.swift). */
         const val EXTENSION_ID = "cdjidhmjomifpbpcpkfaafcplpjeffge"
         /** How long Scan waits for the camera before showing its preview with a spinner. */

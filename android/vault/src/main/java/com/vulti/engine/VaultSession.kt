@@ -39,6 +39,12 @@ class VaultSession(
      */
     val decoySlot: Slot?,
     private val clock: () -> Long = ::nowSeconds,
+    /**
+     * Where the main vault's activity box is (SPEC.md 6.19): read at every
+     * reconcile when it changed; the real vault also tells it the decoy's key.
+     * Null: no activity is kept beyond what the log already holds.
+     */
+    private val activity: Vaults? = null,
 ) {
     interface Listener {
         /** New list contents (after every reconcile). Called on the thread that made the change. */
@@ -78,7 +84,9 @@ class VaultSession(
 
     /** Reconcile and, in the real vault, keep the decoy up to date. Call with [lock] held. */
     private fun reconcile(): VaultContents {
-        val c = unlocked.reconcile(vault, log, now())
+        // What is waiting goes in first, so one reconcile reads it with the rest.
+        keepActivity()
+        var c = unlocked.reconcile(vault, log, now())
         val d = decoySlot ?: return ownState(c)
         return keepDecoy(d, c)
     }
@@ -143,16 +151,93 @@ class VaultSession(
                 d.save(held)
             }
             val dlog = decoyLog ?: VaultLog.fromBytes(held.log).also { decoyLog = it }
-            // 3. It shows exactly the entries chosen for it. Files are never in the decoy.
+            // 3. It shows exactly the entries chosen for it (logins and items). Files are never in the decoy.
             val ids = state.ids.toSet()
             // The same devices and sync times as here: the decoy looks like any vault.
             val wanted = c.entries.filter { it.id in ids && it.file == null } + c.devices.map { deviceEntry(it) }
-            if (decoyKey!!.mirror(decoyVault!!, dlog, wanted, now())) d.saveLog(dlog.toBytes())
+            var decoyChanged = decoyKey!!.mirror(decoyVault!!, dlog, wanted, now())
+            // 4. Its activity: as many records as here, of the same size, with what it may show;
+            //    and what happened in it comes here. Only when something it is made from changed.
+            val shown = c.entries.filter { it.id in ids && it.file == null }
+            val what = (listOf(hex(state.vault)) + c.activity.map { it.id } +
+                shown.map { "${it.id} ${it.host} ${it.username} ${it.password}" }).joinToString("\n")
+            if (what != decoyActivityDone) {
+                val r = unlocked.keepDecoyActivity(vault, log, decoyVault!!, dlog, me, shown, now())
+                decoyChanged = decoyChanged || r.decoyChanged
+                // The box learns the decoy's key and logins, so the decoy sees the locked Gets
+                // it may see (main vault only; written only when that changes). On [worker]:
+                // when the decoy changed it seals every cell's second half again.
+                val a = activity
+                if (a != null && a.isMain(real.vault)) {
+                    val dv = decoyVault!!
+                    worker.execute {
+                        try { a.changeActivity { box -> unlocked.setActivityDecoy(box, dv, shown) } } catch (e: Exception) {}
+                    }
+                }
+                decoyActivityDone = what
+                if (r.realChanged) c = unlocked.reconcile(vault, log, now())
+            }
+            if (decoyChanged) d.saveLog(dlog.toBytes())
         } catch (e: VultiException) {
         } catch (e: ProtocolException) {
         }
         return c
     }
+
+    // ------------------------------------------------------------- activity
+    // SPEC.md 6.19: this device's record of what happened, in the log so it
+    // syncs; what happened while locked comes from the activity box.
+
+    private val me: UByte get() = slot.state!!.deviceId.toUByte()
+    /** Events waiting for the next reconcile. Under [lock]. */
+    private val pendingActivity = ArrayList<ActivityEvent>()
+    /** The activity box as last read: it is opened again only when it changed. */
+    private var boxRead: ByteArray? = null
+    /** What the decoy's activity was last kept for ([keepDecoy] step 4). */
+    private var decoyActivityDone: String? = null
+
+    /** Something that happened while unlocked: into this device's activity record at the next reconcile. */
+    fun note(kind: String, name: String = "", count: Int = 0) {
+        synchronized(lock) { if (!isLocked) pendingActivity += activityEvent(kind, "", name, count.toUInt(), now()) }
+    }
+
+    /**
+     * Writes what is waiting. When the box changed since it was last read
+     * (at unlock, or a browser fill meanwhile), it is opened on [worker],
+     * away from the link and the lock: that is one key operation per cell.
+     * The box itself is never changed here, so a real and a decoy unlock
+     * leave it the same. True if the log changed. Call with [lock] held.
+     */
+    private fun keepActivity(): Boolean {
+        val bytes = activity?.activityBytes()
+        if (bytes != null && !bytes.contentEquals(boxRead)) {
+            boxRead = bytes
+            val id = me
+            worker.execute { readBox(bytes, id) }
+        }
+        if (pendingActivity.isEmpty()) return false
+        val events = ArrayList(pendingActivity)
+        pendingActivity.clear()
+        return try { unlocked.addActivity(vault, log, me, events, now()) } catch (e: VultiException) { false }
+    }
+
+    /** What the box holds that this vault can read, into the log (on [worker]). */
+    private fun readBox(bytes: ByteArray, id: UByte) {
+        val events = try {
+            ActivityBox.fromBytes(bytes).use { unlocked.openActivityBox(it, id) }
+        } catch (e: Exception) {
+            return // locked meanwhile, or not a box
+        }
+        if (events.isEmpty()) return
+        synchronized(lock) {
+            if (isLocked) return
+            pendingActivity += events
+        }
+        try { mutate {} } catch (e: LockedException) {} catch (e: VultiException) {} catch (e: ProtocolException) {}
+    }
+
+    /** Opens the activity box, one task at a time. Stopped at lock. */
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "vault-activity").apply { isDaemon = true } }
 
     /** The decoy vault already in the decoy slot, if it is this vault's (the Mac sent it at setup). */
     private fun heldDecoy(d: Slot): ByteArray? {
@@ -190,11 +275,14 @@ class VaultSession(
         try { mutate {} } catch (_: LockedException) {}
     }
 
-    /** "+": new entry with quick = true by default and createdAt = now. */
+    /**
+     * "+": new entry with quick = true by default and createdAt = now.
+     * [loginUrl]: the login page (SPEC.md 6.20), already through `normalizeLoginUrl`.
+     */
     fun add(host: String, username: String, password: String, notes: String, quick: Boolean = true,
-            totp: Totp? = null): Entry {
+            totp: Totp? = null, loginUrl: String? = null): Entry {
         val t = now()
-        val e = Entry(newEntryId(), host, username, password, notes, quick, t, t, false, totp = totp)
+        val e = Entry(newEntryId(), host, username, password, notes, quick, t, t, false, totp = totp, loginUrl = loginUrl)
         mutate { log.add(unlocked.sealEntry(vault, e)) }
         return e
     }
@@ -209,20 +297,41 @@ class VaultSession(
         mutate { entries.forEach { log.add(unlocked.sealEntry(vault, it)) } }
     }
 
-    /** Edit keeps id and createdAt. */
+    /**
+     * Edit keeps id and createdAt. A changed password goes into the login's password history.
+     * The login page stays as it is unless [loginUrl] is given (null removes it).
+     */
     fun edit(old: Entry, host: String, username: String, password: String, notes: String, quick: Boolean,
-             totp: Totp? = null): Entry {
-        val e = old.copy(host = host, username = username, password = password, notes = notes, quick = quick,
-            totp = totp, updatedAt = maxOf(now(), old.updatedAt + 1u), deleted = false)
+             totp: Totp? = null, loginUrl: String? = old.loginUrl): Entry {
+        val t = now()
+        val e = withPasswordHistory(old, old.copy(host = host, username = username, password = password, notes = notes, quick = quick,
+            totp = totp, loginUrl = loginUrl, updatedAt = maxOf(t, old.updatedAt + 1u), deleted = false), t)
         mutate { log.add(unlocked.sealEntry(vault, e)) }
         return e
     }
 
-    /** The deletion marker keeps `file`, so every device learns which blob to drop. */
+    /** The deletion marker keeps `file`, so every device learns which blob to drop; an item's fields go. */
     fun delete(old: Entry) {
-        val e = old.copy(host = "", username = "", password = "", notes = "", quick = false,
+        val e = old.copy(host = "", username = "", password = "", notes = "", quick = false, item = null,
             updatedAt = maxOf(now(), old.updatedAt + 1u), deleted = true)
         mutate { log.add(unlocked.sealEntry(vault, e)) }
+    }
+
+    // ------------------------------------------------------------- items
+
+    /** "+", Card / ID / Wi-Fi / Secure note / SSH key (unlocked only): a new item entry. */
+    fun addItem(kind: String, title: String, fields: Map<String, String>, notes: String): Entry {
+        val e = Items.newEntry(kind, title, fields, notes, now())
+        mutate { log.add(unlocked.sealEntry(vault, e)) }
+        return e
+    }
+
+    /** Edit of an item: title, the kind's fields and notes; unknown fields are kept. */
+    fun editItem(old: Entry, title: String, fields: Map<String, String>, notes: String): Entry {
+        if (old.item == null) throw ProtocolException("not an item")
+        val e = Items.edited(old, title, fields, notes, now())
+        mutate { log.add(unlocked.sealEntry(vault, e)) }
+        return e
     }
 
     // ------------------------------------------------------------- files
@@ -313,6 +422,7 @@ class VaultSession(
             val ids = if (on) (old.ids + e.id).distinct() else old.ids - e.id
             if (ids != old.ids) {
                 log.add(unlocked.sealEntry(vault, decoyEntry(old.copy(ids = ids, updatedAt = maxOf(now(), old.updatedAt + 1u)))))
+                pendingActivity += activityEvent("decoy", "", "", ids.size.toUInt(), now())
             }
         }
     }
@@ -363,9 +473,10 @@ class VaultSession(
         log.add(unlocked.sealEntry(vault, sharedEntry(changed.copy(updatedAt = at))))
     }
 
-    /** Share / Stop sharing, the "Shared" switch. `ids` may name entries that do not exist; it is never pruned. Not for files. */
+    /** Share / Stop sharing, the "Shared" switch. `ids` may name entries that do not exist; it is never pruned. Not for files or items. */
     fun setShared(e: Entry, on: Boolean): Boolean {
         if (e.file != null) throw ProtocolException("a file cannot be shared")
+        if (e.item != null) throw ProtocolException("an item cannot be shared")
         return mutate {
             saveShared { s ->
                 val ids = if (on) (s.ids + e.id).distinct() else s.ids - e.id
@@ -380,10 +491,12 @@ class VaultSession(
     /** A new phone after Share: a member with the same identity is replaced. Members of every kind stay otherwise. */
     fun addMember(m: SharedMember): Boolean = mutate {
         saveShared { s -> s.copy(members = s.members.filter { m.identity.isEmpty() || !it.identity.contentEquals(m.identity) } + m) }
+        pendingActivity += activityEvent("shared", "", m.name, 0u, now())
     }
 
     /** Remove, in Settings, Sharing: a phone or a Mac account. */
     fun removeMember(id: String): Boolean = mutate {
+        sharedState().members.firstOrNull { it.id == id }?.let { pendingActivity += activityEvent("unshared", "", it.name, 0u, now()) }
         saveShared { s -> if (s.members.none { it.id == id }) null else s.copy(members = s.members.filter { it.id != id }) }
     }
 
@@ -395,7 +508,7 @@ class VaultSession(
      * [MAX_SHARE_SAVE] bytes, or one that would change a login that is not
      * shared ([UnlockedVault.memberSaveAllowed]) is not taken.
      */
-    fun takeIn(saves: List<ByteArray>): Boolean {
+    fun takeIn(saves: List<ByteArray>, from: String = ""): Boolean {
         if (saves.isEmpty()) return false
         return mutate {
             val now = contents
@@ -404,6 +517,7 @@ class VaultSession(
                 s.size <= MAX_SHARE_SAVE && unlocked.memberSaveAllowed(s, now.entries, state) &&
                     try { log.add(s); true } catch (e: VultiException) { false }
             }
+            if (added.isNotEmpty()) pendingActivity += activityEvent("saves_taken", "", from, added.size.toUInt(), now())
             if (added.isNotEmpty()) saveShared { s ->
                 if (s.all) null else (s.ids + added.map { acceptedEntryId(it) }).distinct().let { ids -> if (ids == s.ids) null else s.copy(ids = ids) }
             }
@@ -452,6 +566,72 @@ class VaultSession(
         return mutate { saveShared(::tracked) }
     }
 
+    // ------------------------------------------------------------- export (Backup.kt)
+
+    /** Files a backup would hold (Settings' "Include files"): how many, and their bytes. */
+    fun backupFiles(): Pair<Int, Long> {
+        val live = contents.blobs.toSet()
+        val held = contents.entries.mapNotNull { it.file }.filter { it.blob in live && blobs.has(it.blob) }.associate { it.blob to it.size.toLong() }
+        return held.size to held.values.sum()
+    }
+
+    /**
+     * Writes this vault's encrypted backup to [out]: the sealed header, then
+     * each blob of a live file that this device holds, one at a time.
+     * [withFiles] false leaves every blob out (the files' entries stay).
+     */
+    fun writeBackup(out: java.io.OutputStream, withFiles: Boolean): BackupMade {
+        val (ids, missing) = if (withFiles) contents.blobs.partition { blobs.has(it) } else emptyList<String>() to emptyList()
+        // Sizes first, so the header can list them; then the blobs again to write them.
+        val list = ids.mapNotNull { id -> blobs.read(id)?.let { backupBlob(id, it.size) } }
+        val head = synchronized(lock) {
+            if (isLocked) throw LockedException()
+            unlocked.backupHeader(vault, log, list, withFiles, now())
+        }
+        out.write(head)
+        var total = head.size.toLong()
+        for (b in list) {
+            val blob = blobs.read(b.id)?.takeIf { it.size.toULong() == b.size } ?: throw BackupException(BackupText.CHANGED)
+            out.write(blob)
+            total += blob.size
+        }
+        out.flush()
+        return BackupMade(total, list.size, missing.size + (ids.size - list.size))
+    }
+
+    /**
+     * Restores the backup in [input] (SPEC.md 6.17): its log is merged like a
+     * peer's delta and reconciled, so nothing newer is overwritten and a
+     * delete made since stands. A backup of another vault, or a changed one,
+     * throws before anything changes. Then each blob is read and kept if it
+     * is the blob its id names and a live file here still lacks it.
+     */
+    fun restoreBackup(input: java.io.InputStream): BackupRestore {
+        val pre = input.readExactly(backupPreambleLength().toInt()) ?: throw BackupException(BackupText.NOT_BACKUP)
+        val length = backupHeaderLength(pre)
+        val head = input.readExactly(length.toInt()) ?: throw BackupException(BackupText.NOT_BACKUP)
+        val opened = synchronized(lock) {
+            if (isLocked) throw LockedException()
+            unlocked.openBackup(vault, pre + head)
+        }
+        val had = contents.entries.map { it.id }.toSet()
+        try {
+            mutate { log.apply(vault, opened.log.deltaFor(log.summary())) }
+        } finally {
+            opened.log.destroy()
+        }
+        val added = contents.entries.count { it.id !in had }
+        var files = 0
+        for (b in opened.blobs) {
+            val blob = input.readExactly(b.size.toInt())?.takeIf { fileBlobId(it) == b.id } ?: throw BackupException(BackupText.CUT_SHORT)
+            if (!blobs.has(b.id) && storeBlob(b.id, blob)) files++
+        }
+        return BackupRestore(opened.createdAt.toLong(), opened.withFiles, added, files)
+    }
+
+    /** Every login as CSV (plain text: Title, URL, Username, Password, Notes, OTPAuth). */
+    fun loginsCsv(): ByteArray = uniffi.vulti_ffi.loginsCsv(contents.entries).toByteArray(Charsets.UTF_8)
+
     // ------------------------------------------------------------- sync
 
     fun summary(): ByteArray = synchronized(lock) { log.summary() }
@@ -488,6 +668,8 @@ class VaultSession(
         synchronized(lock) {
             if (isLocked) return
             isLocked = true
+            pendingActivity.clear()
+            worker.shutdown()
             unlocked.destroy()
             dropDecoy()
             slot.close()

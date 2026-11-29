@@ -125,6 +125,7 @@ impl State {
                 let mut id = [0u8; 16];
                 rand_core::RngCore::fill_bytes(&mut OsRng, &mut id);
                 let entry = Entry {
+                    login_url: None,
                     id: hex::encode(id),
                     host: host.clone(),
                     username: username.clone(),
@@ -138,6 +139,8 @@ impl State {
                     totp: None,
                     passkey: None,
                     edit_of: None,
+                    password_history: Vec::new(),
+                    item: None,
                 };
                 // Full tier: sealed to the vault key and added to the vault
                 // log. It syncs as ciphertext and is merged at the next

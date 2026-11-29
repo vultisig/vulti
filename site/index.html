@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vulti — a private vault with no servers</title>
+<meta name="description" content="Vulti is a secure private vault for passwords, passkeys, files, notes and 2FA codes, with no hosted servers and multi-device authentication.">
+<link rel="icon" href="logo.png">
+<meta property="og:title" content="Vulti">
+<meta property="og:description" content="A secure private vault for passwords, passkeys, files, notes and 2FA codes, with no hosted servers and multi-device authentication.">
+<meta property="og:image" content="logo.png">
+<style>
+  :root {
+    --bg: #fcfaf6; --panel: #ffffff; --line: #e7dfd2; --text: #231c13; --muted: #6b5f50;
+    --gold: #94681f; --gold-bg: #f6ead6; --good: #2f7a45; --bad: #b3472f;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #12100d; --panel: #1a1712; --line: #2e281f; --text: #f1eadf; --muted: #a79a88;
+      --gold: #e3b46f; --gold-bg: #2a2115; --good: #7fcf95; --bad: #e2705a; }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 20px; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 0 24px; }
+  a { color: var(--gold); }
+  p, h1, h2, h3, ul { margin: 0; }
+  h1 { font-size: 34px; line-height: 1.2; letter-spacing: -0.02em; }
+  h2 { font-size: 24px; line-height: 1.25; letter-spacing: -0.015em; margin-bottom: 18px; }
+  h3 { font-size: 17px; line-height: 1.35; }
+  section { padding: 44px 0; border-top: 1px solid var(--line); }
+  .muted { color: var(--muted); }
+
+  header { padding: 22px 0; }
+  header .wrap { display: flex; justify-content: space-between; align-items: center; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: var(--text); text-decoration: none; }
+  .brand img { width: 30px; height: 30px; }
+  header nav { display: flex; gap: 22px; font-size: 15px; }
+  header nav a { color: var(--muted); text-decoration: none; }
+  header nav a:hover { color: var(--text); }
+
+  .intro { padding-top: 40px; padding-bottom: 52px; }
+  .intro h1 { margin-bottom: 18px; }
+  .intro p { font-size: 20px; line-height: 1.55; max-width: 680px; }
+  .intro p + p { margin-top: 14px; font-size: 17px; color: var(--muted); }
+  .btn { display: inline-block; margin-top: 26px; margin-right: 14px; padding: 11px 20px; border-radius: 9px; background: var(--gold); color: var(--bg); font-weight: 600; text-decoration: none; font-size: 16px; }
+  .link { font-size: 16px; }
+  .intro p.credit { margin-top: 26px; font-size: 14px; color: var(--muted); }
+
+  .intro { display: grid; grid-template-columns: 1.1fr 1fr; gap: 48px; align-items: center; }
+  .ic svg, .fi svg { stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* three devices */
+  .rig { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); padding: 16px; }
+  .rig-top { display: flex; justify-content: space-between; font: 12.5px/1 var(--mono); color: var(--muted); padding: 2px 2px 14px; }
+  .rig-top .st { color: var(--bad); } .rig.open .rig-top .st { color: var(--good); }
+  .dev { display: grid; grid-template-columns: 38px 1fr auto; gap: 12px; align-items: center; width: 100%; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); padding: 12px; margin-bottom: 8px; font: inherit; color: inherit; text-align: left; cursor: pointer; transition: border-color .25s, background .25s; }
+  .dev .ic { width: 38px; height: 38px; border-radius: 9px; border: 1px solid var(--line); display: grid; place-items: center; color: var(--muted); background: var(--panel); }
+  .dev .ic svg { width: 20px; height: 20px; }
+  .dev b { display: block; font-size: 15.5px; }
+  .dev small { font: 12.5px/1.4 var(--mono); color: var(--muted); }
+  .dev .pill { font: 11.5px/1 var(--mono); border: 1px solid var(--line); border-radius: 99px; padding: 5px 9px; color: var(--muted); }
+  .dev.on { border-color: var(--gold); background: var(--gold-bg); }
+  .dev.on .ic, .dev.on small { color: var(--gold); }
+  .dev.on .pill { background: var(--gold); border-color: var(--gold); color: var(--bg); }
+  .vault { display: flex; align-items: center; gap: 12px; border: 1px dashed var(--line); border-radius: 12px; padding: 12px; margin-top: 12px; transition: border-color .25s; }
+  .vault .ic { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; color: var(--bad); flex: 0 0 auto; }
+  .vault .ic svg { width: 19px; height: 19px; }
+  .vault b { display: block; font-size: 15.5px; }
+  .vault span span { font-size: 13.5px; color: var(--muted); }
+  .rig.open .vault { border-style: solid; border-color: var(--good); }
+  .rig.open .vault .ic { color: var(--good); border-color: var(--good); }
+  .hint { margin-top: 10px; font-size: 13.5px; color: var(--muted); text-align: center; }
+
+  /* screenshots */
+  .shot { display: block; }
+  .shot img { display: block; width: 100%; height: auto; filter: drop-shadow(0 18px 36px rgba(0,0,0,.28)); }
+  .shot.sheet img { border-radius: 12px; border: 1px solid var(--line); }
+  .cap { font-size: 14px; color: var(--muted); margin-top: 12px; text-align: center; }
+  .gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; align-items: start; }
+  .gallery h3 { margin: 16px 0 4px; }
+  .gallery p { color: var(--muted); font-size: 15.5px; }
+  .how { display: grid; grid-template-columns: 1fr 400px; gap: 48px; align-items: center; }
+  .how .rig { margin-top: 26px; }
+  .how .mac { width: 86%; margin: 0 auto; }
+
+  /* device frames */
+  .mac { width: 100%; }
+  .mac .lid { background: #0c0c0e; border: 1px solid #2c2c30; border-radius: 16px 16px 0 0; padding: 2.2% 2.2% 2.6%; }
+  .mac .scr { position: relative; aspect-ratio: 16 / 10; border-radius: 5px; overflow: hidden; display: grid; place-items: center;
+    background: radial-gradient(120% 90% at 20% 10%, #e9c07f 0%, #b07a35 38%, #4a2f12 100%); }
+  .mac .scr::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 4.2%; background: rgba(20,14,6,.35); backdrop-filter: blur(6px); }
+  .mac .scr .shot { position: absolute; top: 8%; height: 88%; left: 50%; transform: translateX(-50%); aspect-ratio: 520 / 720; }
+  .mac .scr .shot img { height: 100%; width: 100%; filter: drop-shadow(0 10px 24px rgba(0,0,0,.45)); }
+  .mac .base { position: relative; height: 0; padding-bottom: 2.4%; margin: 0 -7%; border-radius: 0 0 14px 14px / 0 0 100% 100%;
+    background: linear-gradient(#d6d6da, #9a9aa0 60%, #6f6f75); }
+  .mac .base::before { content: ""; position: absolute; left: 50%; top: 0; width: 16%; height: 38%; transform: translateX(-50%); background: #86868c; border-radius: 0 0 8px 8px; }
+  .iphone { position: relative; width: 100%; background: #0c0c0e; border: 1px solid #3a3a40; border-radius: 15% / 7%; padding: 0;
+    box-shadow: 0 0 0 2px #1b1b1f, 0 24px 50px -18px rgba(0,0,0,.55); }
+  .iphone .shot { margin: 3.6%; }
+  .iphone .shot img { border-radius: 12.5% / 5.8%; filter: none; }
+  .duo { position: relative; padding: 0 0 6% 0; }
+  .duo .iphone { position: absolute; right: 0; bottom: 0; width: 25%; }
+  .duo .mac { width: 82%; margin-left: 6%; }
+
+  .gallery .iphone, .split .iphone { max-width: 250px; margin: 0 auto; }
+  .gallery > div { text-align: center; }
+
+  /* diagrams */
+  .diagram { margin-top: 26px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); padding: 18px; overflow-x: auto; }
+  .diagram svg { display: block; width: 100%; min-width: 620px; height: auto; }
+  figure { margin: 0; }
+  .d-box { fill: var(--bg); stroke: var(--line); stroke-width: 1.5; }
+  .d-gold { fill: var(--gold-bg); stroke: var(--gold); stroke-width: 1.5; }
+  .d-t { fill: var(--text); font: 600 14px -apple-system, "Segoe UI", system-ui, sans-serif; }
+  .d-s { fill: var(--muted); font: 12px var(--mono); }
+  .d-line { stroke: var(--gold); stroke-width: 1.8; fill: none; }
+  .d-dash { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 5; fill: none; }
+  .d-t.d-good { fill: var(--good); } .d-t.d-badt { fill: var(--bad); }
+
+  /* decoy */
+  .split { display: grid; grid-template-columns: 1fr 340px; gap: 48px; align-items: center; }
+  .split p + p { margin-top: 12px; }
+  .phone { border: 1px solid var(--line); border-radius: 32px; padding: 10px; background: var(--bg); box-shadow: 0 20px 50px -20px rgba(0,0,0,.35); }
+  .screen { background: var(--panel); border-radius: 23px; padding: 18px 16px 0; min-height: 400px; display: flex; flex-direction: column; overflow: hidden; }
+  .screen .lbl { font-size: 12.5px; color: var(--muted); margin-bottom: 5px; }
+  .field { border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; font: 600 15.5px/1.2 var(--mono); background: var(--bg); min-height: 43px; margin-bottom: 14px; }
+  .caret { display: inline-block; width: 2px; height: 1.05em; background: var(--gold); vertical-align: -3px; margin-left: 1px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .rows { flex: 1; }
+  .row { display: flex; align-items: center; gap: 11px; padding: 9px 2px; border-top: 1px solid var(--line); font-size: 14.5px; line-height: 1.35; max-height: 58px; overflow: hidden; transition: max-height .4s, opacity .3s, padding .4s, border-color .4s; }
+  .row .fav { width: 30px; height: 30px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); display: grid; place-items: center; font-weight: 700; font-size: 12.5px; color: var(--muted); flex: 0 0 auto; }
+  .row small { display: block; color: var(--muted); font-size: 12.5px; }
+  .row.gone { max-height: 0; opacity: 0; padding-top: 0; padding-bottom: 0; border-color: transparent; }
+  .truth { margin: 10px -16px 0; padding: 11px 16px; border-top: 1px dashed var(--line); font: 12.5px/1.4 var(--mono); color: var(--muted); }
+  .truth b { color: var(--gold); font-weight: 500; }
+
+  .list { list-style: none; padding: 0; display: grid; gap: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: hidden; }
+  .list li { display: grid; grid-template-columns: 26px 190px 1fr; gap: 14px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+  .list li:last-child { border-bottom: 0; }
+  .list b { font-weight: 600; }
+  .fi { color: var(--gold); padding-top: 2px; } .fi svg { width: 22px; height: 22px; display: block; }
+  .get { display: flex; gap: 22px; align-items: center; } .get img { width: 84px; height: 84px; flex: 0 0 auto; }
+  .list span { color: var(--muted); font-size: 16px; }
+
+  ol.steps { padding-left: 22px; display: grid; gap: 12px; margin: 0; }
+  ol.steps li::marker { color: var(--gold); font-weight: 600; }
+  ol.steps b { font-weight: 600; }
+
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+  table { border-collapse: collapse; width: 100%; min-width: 660px; font-size: 15px; }
+  th, td { text-align: left; padding: 13px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { font-weight: 600; font-size: 14px; }
+  td { color: var(--muted); }
+  td:first-child { color: var(--text); font-weight: 600; }
+  td.v, th.v { background: var(--gold-bg); color: var(--text); }
+  .note { margin-top: 10px; font-size: 13.5px; color: var(--muted); }
+
+  ul.plain { padding-left: 20px; display: grid; gap: 8px; color: var(--muted); }
+  ul.plain b { color: var(--text); font-weight: 600; }
+  .plats { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 4px; }
+  .plats span { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 7px 12px; font-size: 14.5px; }
+
+  footer { border-top: 1px solid var(--line); padding: 24px 0 40px; font-size: 14px; color: var(--muted); }
+  :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .caret { animation: none; } }
+  @media (max-width: 860px) { .intro, .split, .how { grid-template-columns: 1fr; gap: 32px; } .gallery { grid-template-columns: 1fr; max-width: 420px; margin: 0 auto; } .how .mac { max-width: 380px; margin: 0 auto; } .duo { max-width: 460px; margin: 0 auto; } .phone { max-width: 320px; margin: 0 auto; width: 100%; } }
+  @media (max-width: 640px) {
+    .wrap { padding: 0 16px; }
+    h1 { font-size: 28px; }
+    .intro p { font-size: 18px; }
+    header nav a:not(:last-child) { display: none; }
+    .list li { grid-template-columns: 26px 1fr; gap: 2px 12px; } .list li span:last-child { grid-column: 2; }
+    .get { flex-direction: column; align-items: flex-start; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="logo.png" alt="">Vulti</a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#how">Setup</a>
+      <a href="#compare">Compare</a>
+      <a href="#get">Download</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+
+<div class="wrap intro">
+  <div>
+  <h1>A private vault with no servers.</h1>
+  <p>Vulti is a secure private vault for passwords, passkeys, files, notes and 2FA codes, with no hosted servers and multi-device authentication.</p>
+  <p>The vault is stored only on your own devices, and it takes two of them together to open it. There is no master password, and a single lost device can't open the vault.</p>
+  <a class="btn" href="#get">Download</a>
+  <a class="link" href="#how">How setup works</a>
+  <p class="credit">Built by the founder of Vultisig, implemented by Fable 5.2.</p>
+  </div>
+  <div>
+    <div class="duo"><div class="mac"><div class="lid"><div class="scr"><picture class="shot"><source srcset="img/vault-dark.png" media="(prefers-color-scheme: dark)"><img src="img/vault-light.png" alt="Vulti on a Mac: the unlocked vault, a list of logins with two marked decoy" width="520" height="720" loading="lazy"></picture></div></div><div class="base"></div></div><div class="iphone"><picture class="shot"><source srcset="img/ios-vault-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-vault-light.png" alt="Vulti on an iPhone showing the same vault" width="690" height="1500" loading="lazy"></picture></div></div>
+  </div>
+</div>
+
+<section id="look">
+  <div class="wrap">
+    <h2>The app</h2>
+    <div class="gallery">
+      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-locked-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-locked-light.png" alt="Vulti locked on an iPhone: a site field and a Get button" width="690" height="1500" loading="lazy"></picture></div><h3>Locked</h3><p>Type a site name and approve with Touch ID to get the login for that one site.</p></div>
+      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-login-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-login-light.png" alt="A login on an iPhone with username, password, one-time code, and Shared and Show in decoy switches" width="690" height="1500" loading="lazy"></picture></div><h3>Unlocked</h3><p>Each login shows its password and 2FA code, with switches for sharing it or adding it to the decoy.</p></div>
+      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-settings-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-settings-light.png" alt="Vulti settings on an iPhone: auto-lock, AutoFill, sharing and the vault devices" width="690" height="1500" loading="lazy"></picture></div><h3>Settings</h3><p>Auto-lock, AutoFill for Safari, Chrome, Brave and Firefox, sharing, and the vault's three devices.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <h2>Features</h2>
+    <ul class="list">
+      <li><span class="fi"><svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="5"/><circle cx="16" cy="12" r="5"/></svg></span><b>Two devices to unlock</b><span>The vault key is split across three of your devices, such as a computer, a phone and a spare. Any two of them can open the vault together.</span></li>
+      <li><span class="fi"><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9.5 4.3 4.3 0 0 1 17.5 18z"/><path d="M4 4l16 16"/></svg></span><b>No hosted servers</b><span>Your devices sync directly with each other over Wi‑Fi or Tailscale. Vulti runs no servers and has no accounts.</span></li>
+      <li><span class="fi"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span><b>Filling logins</b><span>A single device can fill the login for one site after Face ID or a fingerprint. This works in Chrome, Firefox and system AutoFill.</span></li>
+      <li><span class="fi"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/></svg></span><b>Passwords and passkeys</b><span>Vulti saves both and signs in with both. Passkeys work through AutoFill on iPhone and Mac.</span></li>
+      <li><span class="fi"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><b>2FA codes</b><span>Scan a site's setup QR code and Vulti keeps the code with that login.</span></li>
+      <li><span class="fi"><svg viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/></svg></span><b>Files and notes</b><span>Documents and recovery codes can go in the vault too. Opening a file takes two devices.</span></li>
+      <li><span class="fi"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><b>Save while locked</b><span>Any device can add a new login without unlocking. It syncs to the others and appears in the vault at the next unlock.</span></li>
+      <li><span class="fi"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="12" height="14" rx="2"/><path d="M19 7v12a2 2 0 0 1-2 2H8" stroke-dasharray="3 3"/></svg></span><b>Decoy vault</b><span>Typing any name other than the vault's opens a decoy vault that holds only the logins you picked for it.</span></li>
+      <li><span class="fi"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.3 0 4 1.5 4.5 4"/></svg></span><b>Sharing</b><span>Share selected logins with family members' phones. They can use those logins but can't see the rest of the vault.</span></li>
+      <li><span class="fi"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg></span><b>Lost device</b><span>The two remaining devices can add a replacement, after which the lost device's part of the key no longer works.</span></li>
+      <li><span class="fi"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M5.6 5.6l3.9 3.9M14.5 14.5l3.9 3.9M18.4 5.6l-3.9 3.9M9.5 14.5l-3.9 3.9"/></svg></span><b>Emergency key</b><span>A backup key that you print as a QR code and protect with a passphrase. Together with one remaining device, it opens the vault and lets you add new devices.</span></li>
+      <li><span class="fi"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h13"/></svg></span><b>Password generator</b><span>Generates passwords of two to five random words and shows how long each would take to guess.</span></li>
+      <li><span class="fi"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/></svg></span><b>Import</b><span>Imports a CSV file from Apple Passwords, Safari or Chrome, or takes logins straight from Apple's Passwords app.</span></li>
+      <li><span class="fi"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg></span><b>Open source</b><span>The apps, the browser extension and the cryptography are public. Every platform uses the same Rust core.</span></li>
+    </ul>
+  </div>
+</section>
+
+<section id="local">
+  <div class="wrap">
+    <h2>How devices sync</h2>
+    <p class="muted">Most password managers keep an encrypted copy of your vault on their servers. Vulti's devices sync directly with each other over the same Wi‑Fi network, or over Tailscale when they are apart.</p>
+    <figure class="diagram">
+      <svg viewBox="0 0 900 270" role="img" aria-label="Other managers sync every device through a company server. Vulti devices sync directly with each other over Wi‑Fi or a tailnet.">
+        <text class="d-s" x="20" y="24">OTHER PASSWORD MANAGERS</text>
+        <path class="d-dash" d="M90 200 190 106M220 200V106M350 200 250 106"/>
+        <rect class="d-box" x="150" y="44" width="140" height="62" rx="12"/><text class="d-t d-badt" x="220" y="72" text-anchor="middle">Their server</text><text class="d-s" x="220" y="91" text-anchor="middle">copy of your vault</text>
+        <rect class="d-box" x="30" y="200" width="120" height="50" rx="10"/><text class="d-t" x="90" y="230" text-anchor="middle">Computer</text>
+        <rect class="d-box" x="160" y="200" width="120" height="50" rx="10"/><text class="d-t" x="220" y="230" text-anchor="middle">Phone</text>
+        <rect class="d-box" x="290" y="200" width="120" height="50" rx="10"/><text class="d-t" x="350" y="230" text-anchor="middle">Tablet</text>
+        <path class="d-dash" d="M450 20v236" opacity=".5"/>
+        <text class="d-s" x="490" y="24">VULTI</text>
+        <path class="d-line" d="M580 106 660 200M800 106 720 200M650 75h80"/>
+        <rect class="d-gold" x="510" y="44" width="140" height="62" rx="12"/><text class="d-t" x="580" y="72" text-anchor="middle">Computer</text><text class="d-s" x="580" y="91" text-anchor="middle">key part 1</text>
+        <rect class="d-gold" x="730" y="44" width="140" height="62" rx="12"/><text class="d-t" x="800" y="72" text-anchor="middle">Phone</text><text class="d-s" x="800" y="91" text-anchor="middle">key part 2</text>
+        <rect class="d-gold" x="620" y="200" width="140" height="50" rx="12"/><text class="d-t" x="690" y="222" text-anchor="middle">Spare</text><text class="d-s" x="690" y="240" text-anchor="middle">key part 3</text>
+        <text class="d-s" x="690" y="150" text-anchor="middle">Wi‑Fi or tailnet</text>
+      </svg>
+    </figure>
+  </div>
+</section>
+
+<section id="decoy">
+  <div class="wrap split">
+    <div>
+      <h2>The decoy vault</h2>
+      <p>You unlock by typing the vault's name. The correct name opens the real vault, and any other name opens a decoy that contains only the logins you chose for it.</p>
+      <p class="muted">The decoy has the same screens and settings as the real vault, and Vulti never reports a wrong name, so you can open the decoy if you are ever forced to unlock.</p>
+    </div>
+    <div><div class="iphone"><picture class="shot"><source srcset="img/ios-unlock-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-unlock-light.png" alt="Vulti on an iPhone asking for the vault name" width="690" height="1500" loading="lazy"></picture></div></div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <h2>Setting it up</h2>
+    <div class="how">
+      <div>
+    <ol class="steps">
+      <li>Create the vault on your computer and give it a name.</li>
+      <li>Scan the QR code with your phone, then add a third device the same way. Each device generates its own part of the key and keeps it in its security chip.</li>
+      <li>Unlock by scanning a QR code on one device with another. Any two of the three will do, on the same Wi‑Fi or over Tailscale.</li>
+      <li>For everyday logins, one device fills a single site after Face ID or a fingerprint.</li>
+      <li>Print an emergency key and store it somewhere safe in case you lose two devices.</li>
+    </ol>
+      <div>
+    <div class="rig" id="rig">
+      <div class="rig-top"><span>vault key · any 2 of 3</span><span class="st" id="rig-st">locked</span></div>
+      <button class="dev" data-d="1"><span class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M1 20h22"/></svg></span><span><b>Computer</b><small>key part 1</small></span><span class="pill">off</span></button>
+      <button class="dev" data-d="2"><span class="ic"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18h2"/></svg></span><span><b>Phone</b><small>key part 2</small></span><span class="pill">off</span></button>
+      <button class="dev" data-d="3"><span class="ic"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M10 17h4"/></svg></span><span><b>Spare</b><small>key part 3</small></span><span class="pill">off</span></button>
+      <div class="vault" aria-live="polite"><span class="ic"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path id="shackle" d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span><span><b id="vault-b"></b><span id="vault-s"></span></span></div>
+    </div>
+    <p class="hint">Click the devices to try it.</p>
+  </div>
+      </div>
+      <div><div class="mac"><div class="lid"><div class="scr"><picture class="shot"><source srcset="img/setup-dark.png" media="(prefers-color-scheme: dark)"><img src="img/setup-light.png" alt="Vulti setup on a Mac: a QR code for the second phone to scan" width="520" height="720" loading="lazy"></picture></div></div><div class="base"></div></div></div>
+    </div>
+
+    <figure class="diagram">
+      <svg viewBox="0 0 900 250" role="img" aria-label="Unlocking the whole vault takes two devices and a QR scan. Filling one login takes one device and Face ID.">
+        <text class="d-s" x="20" y="24">OPEN THE WHOLE VAULT</text>
+        <rect class="d-gold" x="20" y="40" width="150" height="76" rx="12"/><text class="d-t" x="95" y="74" text-anchor="middle">Computer</text><text class="d-s" x="95" y="94" text-anchor="middle">shows QR</text>
+        <rect class="d-gold" x="250" y="40" width="150" height="76" rx="12"/><text class="d-t" x="325" y="74" text-anchor="middle">Phone</text><text class="d-s" x="325" y="94" text-anchor="middle">scans it</text>
+        <path class="d-line" d="M170 78h80"/><text class="d-s" x="210" y="68" text-anchor="middle">scan</text>
+        <path class="d-line" d="M400 78h70m-8-6 8 6-8 6"/>
+        <rect class="d-box" x="480" y="40" width="400" height="76" rx="12"/><text class="d-t d-good" x="500" y="74">Everything unlocked</text><text class="d-s" x="500" y="94">browse, edit, files, sharing, settings</text>
+        <text class="d-s" x="20" y="158">FILL ONE LOGIN</text>
+        <rect class="d-gold" x="20" y="174" width="150" height="62" rx="12"/><text class="d-t" x="95" y="202" text-anchor="middle">Any one device</text><text class="d-s" x="95" y="221" text-anchor="middle">+ Face ID</text>
+        <path class="d-line" d="M170 205h300m-8-6 8 6-8 6"/><text class="d-s" x="320" y="195" text-anchor="middle">asks for one site</text>
+        <rect class="d-box" x="480" y="174" width="400" height="62" rx="12"/><text class="d-t" x="500" y="202">That site's login only</text><text class="d-s" x="500" y="221">no list, no search, no export</text>
+      </svg>
+    </figure>
+  </div>
+</section>
+
+<section id="compare">
+  <div class="wrap">
+    <h2>Compared with other password managers</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th></th><th class="v">Vulti</th><th>iCloud Keychain</th><th>1Password</th><th>Bitwarden</th></tr></thead>
+        <tbody>
+          <tr><td>What unlocks it</td><td class="v">Two of your three devices</td><td>Device passcode</td><td>Account password</td><td>Master password</td></tr>
+          <tr><td>Where the vault is stored</td><td class="v">Only on your devices</td><td>Apple's servers</td><td>1Password's servers</td><td>Bitwarden's servers, or your own</td></tr>
+          <tr><td>Account needed</td><td class="v">No</td><td>Yes</td><td>Yes, paid</td><td>Yes</td></tr>
+          <tr><td>If you lose devices</td><td class="v">Any two devices still work, and the emergency key covers losing two</td><td>Apple account recovery</td><td>Emergency Kit and account password</td><td>Master password</td></tr>
+          <tr><td>Decoy vault</td><td class="v">Yes</td><td>No</td><td>No</td><td>No</td></tr>
+          <tr><td>Open source</td><td class="v">Yes</td><td>No</td><td>No</td><td>Yes</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="limits">
+  <div class="wrap">
+    <h2>Limits</h2>
+    <ul class="plain">
+      <li>Setup needs three devices on the same Wi‑Fi network. Unlocking afterwards also works over Tailscale.</li>
+      <li>The vault name is never stored, so it can't be recovered if you forget it. The emergency key needs it as well.</li>
+      <li>Vulti has not had an independent security audit yet.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="get">
+  <div class="wrap get">
+    <img src="logo.png" alt="">
+    <div>
+      <h2>Download</h2>
+      <div class="plats"><span>Mac</span><span>iPhone</span><span>Android</span><span>Windows</span><span>Linux</span><span>Chrome</span><span>Firefox</span></div>
+      <a class="btn" href="#get">Download Vulti</a>
+      <a class="link" href="#get">Source code</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer><div class="wrap">© 2026 Vulti. Built by the founder of Vultisig, implemented by Fable 5.2.</div></footer>
+
+<script>
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const rig = document.getElementById('rig'), devs = [...rig.querySelectorAll('.dev')];
+  let auto = true;
+  function render() {
+    const n = devs.filter(d => d.classList.contains('on')).length, open = n >= 2;
+    devs.forEach(d => { const on = d.classList.contains('on'); d.setAttribute('aria-pressed', on); d.querySelector('.pill').textContent = on ? 'here' : 'off'; });
+    rig.classList.toggle('open', open);
+    document.getElementById('rig-st').textContent = open ? 'unlocked' : 'locked';
+    document.getElementById('shackle').setAttribute('d', open ? 'M8 11V7a4 4 0 0 1 7.5-2' : 'M8 11V7a4 4 0 0 1 8 0v4');
+    document.getElementById('vault-b').textContent = open ? 'Vault unlocked' : 'Vault locked';
+    document.getElementById('vault-s').textContent = open ? 'Any two devices will do.' : n === 1 ? 'One device is not enough.' : 'Needs two devices.';
+  }
+  devs.forEach(d => d.addEventListener('click', () => { auto = false; d.classList.toggle('on'); render(); }));
+  const demo = [[1], [1, 2], [2], [2, 3], [3], [1, 3]]; let di = 0;
+  devs[0].classList.add('on'); render();
+  if (!reduce) setInterval(() => {
+    if (!auto) return;
+    const s = demo[di = (di + 1) % demo.length];
+    devs.forEach(d => d.classList.toggle('on', s.includes(+d.dataset.d))); render();
+  }, 2200);
+
+</script>
+</body>
+</html>

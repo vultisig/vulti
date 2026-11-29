@@ -10,8 +10,12 @@ enum DecoyOps {
     /// no decoy yet; otherwise makes this device's decoy vault hold exactly
     /// the chosen entries and returns nil. In the decoy vault it only makes
     /// sure the vault has a (hollow) decoy state, so both look the same.
+    /// `realChanged`: the decoy's activity brought events into this vault's
+    /// log (reconcile and save it then). `activityDone`: what the activity
+    /// step last ran on in this session; it runs again only when that
+    /// changes (it reads both vaults, and must not hold up the link).
     static func keep(_ contents: VaultContents, _ unlocked: UnlockedVault, _ stored: StoredVault,
-                     store: VaultStore) throws -> Entry? {
+                     store: VaultStore, realChanged: inout Bool, activityDone: inout String?) throws -> Entry? {
         let now = VaultOps.now()
         if stored.isDecoy {
             // The decoy vault looks like any vault: it has a decoy state of
@@ -34,12 +38,31 @@ enum DecoyOps {
         let existing = try? store.loadDecoy(of: stored, vault: state.vault)
         guard let decoy = existing ?? store.newDecoy(of: stored, vault: vault) else { return nil }
         let ids = Set(state.ids)
+        let shown = contents.entries.filter { ids.contains($0.id) }
         let changed = try unlocked.openDecoy(decoy: vault)
             .mirror(vault: vault, log: decoy.log,
                     // The same devices and sync times as here: the decoy looks like any vault.
-                    wanted: contents.entries.filter { ids.contains($0.id) } + contents.devices.map { deviceEntry(seen: $0) },
+                    wanted: shown + contents.devices.map { deviceEntry(seen: $0) },
                     now: now)
-        if changed || existing == nil { try store.save(decoy) }
+        // Its activity: as many records as here, of the same size, with what
+        // it may show; and what happened in it comes here.
+        let what = ([Wire.hex(state.vault)] + contents.activity.map(\.id)
+                    + shown.map { "\($0.id) \($0.host) \($0.username) \($0.password)" }).joined(separator: "\n")
+        var decoyChanged = false
+        if what != activityDone || existing == nil {
+            let activity = try unlocked.keepDecoyActivity(vault: stored.vault, log: stored.log, decoy: vault, decoyLog: decoy.log,
+                                                          device: stored.deviceId, wanted: shown, now: now)
+            realChanged = activity.realChanged
+            decoyChanged = activity.decoyChanged
+            // The box learns the decoy's key and logins, so the decoy sees the
+            // locked Gets it may see (main vault only; written only on change).
+            if store.isMain(stored.vault) {
+                let box = store.main.activityBox() ?? ActivityBox()
+                if try unlocked.setActivityDecoy(activityBox: box, decoy: vault, wanted: shown) { try store.main.saveActivity(box) }
+            }
+            activityDone = what
+        }
+        if changed || decoyChanged || existing == nil { try store.save(decoy) }
         return nil
     }
 
@@ -94,10 +117,11 @@ enum VaultOps {
 
     /// A delete marker keeps the id (and dates); nothing readable stays.
     /// A file's marker keeps `file`, so every device learns which blob to
-    /// drop.
+    /// drop. An item's fields go.
     static func deletionMarker(_ entry: Entry) -> Entry {
         var e = entry
         e.deleted = true
+        e.item = nil
         e.host = ""
         e.username = ""
         e.password = ""

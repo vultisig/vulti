@@ -37,14 +37,15 @@ class GetThrottle(
         const val FIND_EVERY = 120.0
     }
 
-    private class State(var misses: Double, var finds: Double, var at: Double)
+    /** [logged]: when a refusal was last put in the activity box (boot-clock seconds), or null. */
+    private class State(var misses: Double, var finds: Double, var at: Double, var logged: Double? = null)
 
     /** The allowances as of now. A boot clock that went backwards is a restart: no refill for the time before it. */
     private fun current(): State {
         val now = clock()
         val parts = load()?.split(' ')?.mapNotNull { it.toDoubleOrNull() }
-        if (parts == null || parts.size != 3) return State(MISS_CAP, FIND_CAP, now)
-        val s = State(parts[0], parts[1], parts[2])
+        if (parts == null || parts.size !in 3..4) return State(MISS_CAP, FIND_CAP, now)
+        val s = State(parts[0], parts[1], parts[2], parts.getOrNull(3))
         if (now >= s.at) {
             s.misses = min(MISS_CAP, s.misses + (now - s.at) / MISS_EVERY)
             s.finds = min(FIND_CAP, s.finds + (now - s.at) / FIND_EVERY)
@@ -53,7 +54,22 @@ class GetThrottle(
         return s
     }
 
-    private fun store(s: State) = save("${s.misses} ${s.finds} ${s.at}")
+    private fun store(s: State) = save("${s.misses} ${s.finds} ${s.at}" + (s.logged?.let { " $it" } ?: ""))
+
+    /**
+     * After a refusal: whether to record it in the activity box. At most one
+     * per 10 minutes, so tapping Get over and over cannot push the older
+     * events out of the box.
+     */
+    @Synchronized
+    fun shouldLogRefusal(): Boolean {
+        val s = current()
+        val last = s.logged
+        if (last != null && s.at >= last && s.at - last < MISS_EVERY) return false
+        s.logged = s.at
+        store(s)
+        return true
+    }
 
     /** Seconds until a lookup may run; 0 = now. Ask before the user check. */
     @Synchronized

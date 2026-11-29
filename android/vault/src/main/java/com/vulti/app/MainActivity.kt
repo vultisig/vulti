@@ -20,7 +20,9 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.vulti.engine.PhotoClean
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,6 +52,8 @@ import uniffi.vulti_ffi.FoundLogin
 import java.util.concurrent.Executors
 
 const val EXTRA_SAVE_TOKEN = "com.vulti.app.SAVE_TOKEN"
+/** Files shared to Vulti, passed on by ShareActivity with read permission. */
+const val EXTRA_SHARED_FILES = "com.vulti.app.SHARED_FILES"
 
 class MainActivity : FragmentActivity(), Ui {
     private lateinit var controller: Controller
@@ -65,6 +69,20 @@ class MainActivity : FragmentActivity(), Ui {
 
     // "+", File: the system picker, one file of any type.
     private val openDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> controller.filePicked(uri) }
+    /** Choose image: the system photo picker; the image is read into memory, no copy is kept. */
+    private val pickVisual = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        io.execute {
+            val bytes = try { contentResolver.openInputStream(uri)?.use { it.readBytes() } } catch (e: Exception) { null }
+            runOnUiThread { controller.picturePicked(bytes) }
+        }
+    }
+
+    // "+", Choose from Photos: the system photo picker, several images. It needs no
+    // permission and gives only what the user picks.
+    private val pickMedia = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PhotoClean.PICK_LIMIT)) { uris ->
+        controller.photosPicked(uris)
+    }
 
     // Export: the system "save as" dialog with the file's own name and type.
     private var exportMime = "application/octet-stream"
@@ -79,7 +97,8 @@ class MainActivity : FragmentActivity(), Ui {
         controller.onWifi = ::onWifi
         state = snapshot()
         setContent {
-            VultiApp(state, actions, scanTotp = { onResult -> TotpCameraHost(onResult) }) { modifier ->
+            VultiApp(state, actions, scanTotp = { onResult -> TotpCameraHost(onResult) },
+                takePhoto = { PhotoCamera(this@MainActivity, controller::photoTaken, controller::cameraDenied) }) { modifier ->
                 AndroidView(
                     factory = { ctx ->
                         PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
@@ -97,12 +116,14 @@ class MainActivity : FragmentActivity(), Ui {
         })
         handleSaveIntent(intent)
         handleOtpauth(intent)
+        handleSharedFiles(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleSaveIntent(intent)
         handleOtpauth(intent)
+        handleSharedFiles(intent)
     }
 
     /** A site's otpauth:// setup link (Vulti picked to open them). */
@@ -112,9 +133,16 @@ class MainActivity : FragmentActivity(), Ui {
         controller.receiveOtpauth(uri.toString())
     }
 
+    @Suppress("DEPRECATION")
+    private fun handleSharedFiles(intent: Intent?) {
+        val uris = intent?.getParcelableArrayListExtra<android.net.Uri>(EXTRA_SHARED_FILES) ?: return
+        intent.removeExtra(EXTRA_SHARED_FILES)
+        controller.filesShared(uris)
+    }
+
     private fun handleSaveIntent(intent: Intent?) {
         val r = SaveHandoff.take(intent?.getStringExtra(EXTRA_SAVE_TOKEN)) ?: return
-        controller.openSave(r.site, r.username, r.password)
+        controller.openSave(r.site, r.username, r.password, r.loginPage)
     }
 
     private val wifiWatcher = object : ConnectivityManager.NetworkCallback() {
@@ -164,6 +192,25 @@ class MainActivity : FragmentActivity(), Ui {
 
     override fun pickFile(): Boolean = try { openDocument.launch(arrayOf("*/*")); true } catch (e: ActivityNotFoundException) { false }
 
+    override fun pickPhotos(): Boolean = try {
+        pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)); true
+    } catch (e: ActivityNotFoundException) { false }
+
+    override fun pickPicture(): Boolean = try {
+        pickVisual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)); true
+    } catch (e: ActivityNotFoundException) { false }
+
+    /** The emergency key's Save image: a PNG in the cache, offered through the share sheet (deleted when its screen goes). */
+    override fun shareImage(png: ByteArray, name: String): Boolean = try {
+        val dir = java.io.File(cacheDir, "share").apply { deleteRecursively(); mkdirs() }
+        val f = java.io.File(dir, name).apply { writeBytes(png) }
+        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.share", f)
+        val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(Intent.createChooser(send, null))
+        true
+    } catch (e: Exception) { false }
+
     override fun exportFile(name: String, mime: String): Boolean {
         exportMime = mime
         return try { createDocument.launch(name); true } catch (e: ActivityNotFoundException) { false }
@@ -205,7 +252,16 @@ class MainActivity : FragmentActivity(), Ui {
             sharedBy = controller.sharedBy(),
             deviceId = controller.deviceId,
             devices = controller.devices(),
+            activity = controller.activity(),
             keyStorage = keyStorageLabel,
+            health = if (v != null) controller.healthReport else null,
+            breachCheck = controller.breachCheck,
+            backupFiles = if (controller.screen == Screen.SettingsPage) controller.backupFiles() else (0 to 0L),
+            exportNote = controller.exportNote,
+            exportBusy = controller.exportBusy,
+            csvSaved = controller.savedCsv != null,
+            openedWithKey = controller.openedWithKey,
+            minPassphrase = controller.minPassphrase,
         )
     }
 
@@ -220,8 +276,9 @@ class MainActivity : FragmentActivity(), Ui {
         // The share QR and "Share with <name>?" name no vault and hold no login, so they are not secret
         // (the lists of logins, in the vault and in Settings, are).
         val secret = s is Screen.Home || s is Screen.AddLocked || s is Screen.Detail || s is Screen.Edit ||
-            s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview ||
-            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || (s is Screen.Busy && s.hint != null)
+            s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview || s == Screen.Camera ||
+            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.Health || s == Screen.ActivityPage || (s is Screen.Busy && s.hint != null) ||
+            s == Screen.ExportKey || s is Screen.EmergencyKeyCode || s is Screen.OpenKey || s is Screen.KeyPicture || s is Screen.OpenPicture
         if (secret && !BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (s == Screen.SettingsPage && keyStorageLabel == null) {
@@ -296,7 +353,6 @@ class MainActivity : FragmentActivity(), Ui {
         override fun back() = c.back()
         override fun home() = c.home()
         override fun cancel() = c.cancel()
-        override fun scannedImage(text: String) { stopScanner(); c.scanned(text) }
         override fun startScan() = c.startScan()
         override fun startUnlock() = c.startUnlock()
         override fun unlock(name: String, error: (String) -> Unit) = c.unlock(name, error)
@@ -306,15 +362,22 @@ class MainActivity : FragmentActivity(), Ui {
             c.openAddLocked(login.site, login.username, login.password, edit = true, totp = login.totp, notes = login.notes,
                 shared = login.shared)
         override fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?,
-                                error: (String) -> Unit) =
-            c.saveLocked(site, username, password, notes, toShared, error)
+                                loginPage: String, error: (String) -> Unit) =
+            c.saveLocked(site, username, password, notes, toShared, loginPage, error)
         override fun openDetail(id: String) = c.openDetail(id)
         override fun openEdit(id: String?) = c.openEdit(id)
         override fun openPending() = c.openPending()
         override fun openSettings() = c.openSettings()
-        override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?, error: (String) -> Unit) =
-            c.saveEntry(id, site, username, password, notes, quick, totp, error)
+        override fun openActivity() = c.openActivity()
+        override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
+                               loginPage: String, error: (String) -> Unit) =
+            c.saveEntry(id, site, username, password, notes, quick, totp, loginPage, error)
+        override fun openNewItem(kind: String) = c.openNewItem(kind)
+        override fun saveItem(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) =
+            c.saveItem(id, kind, title, fields, notes, error)
         override fun pickFile() = c.pickFile()
+        override fun takePhoto() = c.takePhoto()
+        override fun pickPhotos() = c.pickPhotos()
         override fun saveFile(id: String?, label: String, notes: String, error: (String) -> Unit) = c.saveFile(id, label, notes, error)
         override fun openFile(id: String) = c.openFile(id)
         override fun exportFile(id: String) = c.exportFile(id)
@@ -343,6 +406,27 @@ class MainActivity : FragmentActivity(), Ui {
         override fun setAutoLock(minutes: Int) { c.autoLockMinutes = minutes; render() }
         override fun deleteVault() = c.deleteVault()
         override fun addDevice() = c.addDevice()
+        override fun saveBackup(withFiles: Boolean) = c.saveBackup(withFiles)
+        override fun restoreBackup() = c.restoreBackup()
+        override fun exportCsv() = c.exportCsv()
+        override fun doneWithCsv(delete: Boolean) = c.doneWithCsv(delete)
+        override fun openExportKey() = c.openExportKey()
+        override fun exportKey(passphrase: String, repeat: String, error: (String) -> Unit) = c.exportKey(passphrase, repeat, error)
+        override fun openWithKey(text: String, passphrase: String, vaultName: String, error: (String) -> Unit) =
+            c.openWithKey(text, passphrase, vaultName, error)
+        override fun saveKeyImage() = c.saveKeyImage()
+        override fun saveKeyFile() = c.saveKeyFile()
+        override fun exportPicture() = c.exportPicture()
+        override fun anotherPicture() = c.anotherPicture()
+        override fun choosePicture() = c.choosePicture()
+        override fun openWithPicture(vaultName: String, error: (String) -> Unit) = c.openWithPicture(vaultName, error)
         override fun copy(text: String, secret: Boolean) = Clip.copy(this@MainActivity, text, secret)
+        override fun openHealth() = c.openHealth()
+        override fun setBreachCheck(on: Boolean) { c.breachCheck = on; render() }
+        override fun openSite(url: String) {
+            // The default browser. Leaving Vulti locks it, as always on a phone.
+            try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            catch (_: android.content.ActivityNotFoundException) {}
+        }
     }
 }

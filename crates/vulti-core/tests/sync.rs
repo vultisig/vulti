@@ -33,6 +33,7 @@ fn setup() -> (VaultPublic, UnlockedVault) {
 
 fn entry(id: &str, host: &str, user: &str, pw: &str, at: u64) -> Entry {
     Entry {
+        login_url: None,
         id: id.into(),
         host: host.into(),
         username: user.into(),
@@ -46,6 +47,8 @@ fn entry(id: &str, host: &str, user: &str, pw: &str, at: u64) -> Entry {
         totp: None,
         edit_of: None,
         passkey: None,
+        password_history: Vec::new(),
+        item: None,
     }
 }
 
@@ -565,4 +568,78 @@ fn the_decoy_vault_opens_for_two_devices_and_for_its_real_vault_only() {
     let again = real_unlocked.create_decoy(group, &mut OsRng).unwrap();
     assert_eq!(again.entry_public, decoy.entry_public);
     assert!(real_unlocked.open_decoy(&again).is_ok());
+}
+
+fn with_page(e: Entry, page: &str) -> Entry {
+    Entry { login_url: Some(page.into()), ..e }
+}
+
+#[test]
+fn the_login_page_stays_in_the_vault_and_old_records_open_without_one() {
+    let (vault, unlocked) = setup();
+    let mut log = VaultLog::default();
+    let page = "https://accounts.bank.com/signin";
+    save(&vault, &unlocked, &mut log, &with_page(entry("a", "bank.com", "alice", "pw1", 10), page));
+    save(&vault, &unlocked, &mut log, &entry("b", "mail.example", "alice", "pw2", 10));
+    let got = unlocked.reconcile(&vault, &mut log, NOW, &mut OsRng).unwrap();
+    assert_eq!(got.entries[0].login_url.as_deref(), Some(page));
+    assert_eq!(got.entries[1].login_url, None);
+
+    // Additive: a record written before the field parses, and an entry
+    // without a login page is written exactly as before.
+    let plain = serde_json::to_string(&entry("b", "mail.example", "alice", "pw2", 10)).unwrap();
+    assert!(!plain.contains("login_url"));
+    let old: Entry = serde_json::from_str(&plain).unwrap();
+    assert_eq!(old.login_url, None);
+
+    // Never in the quick store: what Get returns has no such field, and
+    // the store's bytes do not hold it.
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let quick = QuickStore::rebuild(&device, &got.entries, 0, &mut OsRng).unwrap();
+    let found = quick.get(&device, "bank.com").unwrap().unwrap();
+    assert_eq!(found, vec![Credential { username: "alice".into(), password: "pw1".into(), totp: None, notes: String::new(), passkey: None }]);
+    assert!(!serde_json::to_string(&found).unwrap().contains("signin"));
+
+    // A deletion marker drops it.
+    let marker = with_page(Entry { deleted: true, ..entry("a", "bank.com", "", "", 20) }, page);
+    let sealed = unlocked.seal_entry(&vault, &marker, &mut OsRng).unwrap();
+    assert_eq!(unlocked.open_entry(&sealed).unwrap().login_url, None);
+}
+
+#[test]
+fn a_locked_save_brings_a_login_page_only_with_a_new_login_on_its_own_site() {
+    let (vault, unlocked) = setup();
+    let mut log = VaultLog::default();
+    save(&vault, &unlocked, &mut log, &with_page(entry("a", "bank.com", "alice", "pw1", 10), "https://bank.com/old-login"));
+
+    // New logins: the page is kept (normalised again) when it is on the
+    // login's own site, and dropped when it points somewhere else.
+    locked_save(&vault, &mut log, &with_page(entry("x", "shop.example", "alice", "pw", 11), "https://Login.shop.example/in?session=1#x"));
+    locked_save(&vault, &mut log, &with_page(entry("y", "mail.example", "alice", "pw", 11), "https://evil.example/mail"));
+    locked_save(&vault, &mut log, &with_page(entry("z", "news.example", "alice", "pw", 11), "javascript:alert(1)"));
+    locked_save(&vault, &mut log, &with_page(entry("w", "plain.example", "alice", "pw", 11), "https://plain.example/"));
+    // A locked save for an existing login: Update never changes its page.
+    locked_save(&vault, &mut log, &with_page(entry("q", "bank.com", "alice", "pw2", 12), "https://bank.com/new-login"));
+
+    let got = unlocked.reconcile(&vault, &mut log, NOW, &mut OsRng).unwrap();
+    assert_eq!((got.accepted, got.pending.len()), (4, 1));
+    let page = |host: &str| got.entries.iter().find(|e| e.host == host).unwrap().login_url.clone();
+    assert_eq!(page("shop.example").as_deref(), Some("https://login.shop.example/in"));
+    assert_eq!(page("mail.example"), None);
+    assert_eq!(page("news.example"), None);
+    assert_eq!(page("plain.example"), None);
+
+    let record = got.pending[0].record.clone();
+    unlocked.resolve(&vault, &mut log, &record, Resolution::Update { entry_id: "a".into() }, NOW + 1, &mut OsRng).unwrap();
+    let got = unlocked.reconcile(&vault, &mut log, NOW + 2, &mut OsRng).unwrap();
+    let bank = got.entries.iter().find(|e| e.id == "a").unwrap();
+    assert_eq!((bank.password.as_str(), bank.login_url.as_deref()), ("pw2", Some("https://bank.com/old-login")));
+
+    // Kept as a separate new login: the same rule as any new login.
+    locked_save(&vault, &mut log, &with_page(entry("r", "bank.com", "alice", "pw3", 13), "https://bank.com/new-login"));
+    let got = unlocked.reconcile(&vault, &mut log, NOW + 3, &mut OsRng).unwrap();
+    let record = got.pending[0].record.clone();
+    unlocked.resolve(&vault, &mut log, &record, Resolution::AddAsNew, NOW + 4, &mut OsRng).unwrap();
+    let got = unlocked.reconcile(&vault, &mut log, NOW + 5, &mut OsRng).unwrap();
+    assert!(got.entries.iter().any(|e| e.password == "pw3" && e.login_url.as_deref() == Some("https://bank.com/new-login")));
 }

@@ -43,7 +43,7 @@ impl Default for PasswordStyle {
     }
 }
 
-fn word_list() -> Vec<&'static str> {
+pub(crate) fn word_list() -> Vec<&'static str> {
     WORDS.lines().filter(|w| !w.is_empty()).collect()
 }
 
