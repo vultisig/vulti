@@ -1813,7 +1813,9 @@ and not optional. Two devices is the default; three is offered beside it.
   holds two shares in memory while it shows the key; neither saves it. Nothing else in the vault differs: `P`, `E`,
   the decoy vault, the roster (two devices).
 - **What opens it.** Both devices, as any vault; or either device and the
-  key. A full unlock always needs both devices. Get (the quick tier) is
+  key. A full unlock otherwise always needs both devices; at setup, each
+  device opens the new vault with its own share and the key's, which it
+  holds in memory until its key screens end. Get (the quick tier) is
   unchanged.
 - **The key must be kept.** Setup ends with the key in the form the user
   picks (picture first, or QR code under a passphrase, 6.18), then a check

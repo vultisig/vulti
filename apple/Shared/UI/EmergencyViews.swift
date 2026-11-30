@@ -68,8 +68,9 @@ struct ExportEmergencyView: View {
             .frame(maxWidth: 400)
             VStack(spacing: 8) {
                 Primary(setup ? "Make key" : "Export", action: submit).disabled(!valid)
+                // Setup: the key is saved here or on the other device; no Not now.
                 if setup { Quiet("Saved on my other device") { model.keySavedElsewhere() } }
-                Quiet(setup ? "Not now" : "Cancel", action: cancel)
+                else { Quiet("Cancel", action: cancel) }
             }
         }
         .padding(24)
@@ -198,6 +199,7 @@ struct EmergencyPictureScreen: View {
                         .frame(width: KeyArt.side, height: KeyArt.side)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                         .keyDraggable(picture.png, name: "Picture.png", preview: Image(decorative: picture.image, scale: 1))
+                        .fullScreenOnTap(Image(decorative: picture.image, scale: 1).resizable().interpolation(.high))
                         .overlay(alignment: .bottomTrailing) {
                             // Another: the same key drawn anew.
                             Button { model.redrawKeyPicture() } label: {
@@ -303,14 +305,12 @@ struct ChoosePictureButton: View {
     }
 }
 
-/// Two-device vaults: Check key instead of Done, and Not now.
+/// Two-device vaults: Check key instead of Done. The key must be checked
+/// (or, at setup, saved on the other device); there is no Not now.
 struct CheckKeyButtons: View {
     @ObservedObject var model: AppModel
     var body: some View {
-        VStack(spacing: 8) {
-            Primary("Check key") { model.startKeyCheck() }
-            Quiet("Not now") { model.keyNotNow() }
-        }
+        Primary("Check key") { model.startKeyCheck() }
     }
 }
 
@@ -329,6 +329,7 @@ struct EmergencyKeyScreen: View {
                 QRImage(text: qr)
                     .frame(width: KeyArt.side, height: KeyArt.side)
                     .keyDraggableIf(png, image: image, name: "Emergency key.png")
+                    .fullScreenOnTap(QRImage(text: qr))
                 Warning(EmergencyCopy.qrWarning)
                     .frame(maxWidth: 400)
                 if let image {
@@ -358,7 +359,7 @@ struct EmergencyKeyScreen: View {
 
 /// Check your emergency key (two-device vaults): the saved picture (Choose
 /// image or a drop), or the printed QR (Scan), whose passphrase is then
-/// asked. Show key again goes back to the key.
+/// asked.
 struct CheckKeyView: View {
     @ObservedObject var model: AppModel
     let text: String?
@@ -391,10 +392,6 @@ struct CheckKeyView: View {
                         .buttonStyle(SecondaryStyle())
                     if !picture { ChoosePictureButton(model: model) }
                 }
-            }
-            HStack(spacing: 0) {
-                Quiet("Show key", width: 140) { model.showKeyAgain() }
-                Quiet("Not now", width: 140) { model.keyNotNow() }
             }
         }
         .padding(24)
@@ -524,4 +521,41 @@ struct EmergencyBanner: View {
             }
         }
     }
+}
+
+/// The key's picture or QR: tapped, it fills the screen on white with
+/// nothing else (no status bar or buttons), for a screenshot; a tap closes
+/// it (docs/APP-UI.md, the key screen).
+struct FullScreenOnTap<Big: View>: ViewModifier {
+    let big: Big
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .onTapGesture { shown = true }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Shows it full screen")
+            #if os(iOS)
+            .fullScreenCover(isPresented: $shown) { page }
+            #else
+            .sheet(isPresented: $shown) { page.frame(minWidth: 640, minHeight: 640) }
+            #endif
+    }
+
+    private var page: some View {
+        ZStack {
+            Color.white.ignoresSafeArea()
+            big.aspectRatio(1, contentMode: .fit).padding(16)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { shown = false }
+        #if os(iOS)
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
+        #endif
+    }
+}
+
+extension View {
+    func fullScreenOnTap<Big: View>(_ big: Big) -> some View { modifier(FullScreenOnTap(big: big)) }
 }

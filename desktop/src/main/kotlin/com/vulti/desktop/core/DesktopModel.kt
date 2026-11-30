@@ -179,12 +179,12 @@ class DesktopModel(
      */
     @Volatile private var emergencyShare: uniffi.vulti_ffi.KeyShare? = null
     /**
-     * Two-device setup, guest: the check against the new vault's slots (which
-     * it holds open), since this computer stays locked; null on the host,
-     * which checks against its unlocked vault. Closed with [emergencyShare].
+     * Two-device setup, guest: the engine's check against the new vault's
+     * slot (held by the vault, unlocked here with the key's share); null on
+     * the host, which checks with [KeyFlag]. Closed with [emergencyShare].
      */
     private var keyCheck: com.vulti.engine.KeyCheck? = null
-    /** The key as last shown (Show key again). Memory only, with [emergencyShare]. */
+    /** The key as last shown (back from the check). Memory only, with [emergencyShare]. */
     private var keyShown: Screen.KeyShown? = null
     /** The picture key another device's export handed this computer, for Another. Memory only. */
     @Volatile private var handedPicture: uniffi.vulti_ffi.EmergencyPicture? = null
@@ -566,9 +566,10 @@ class DesktopModel(
             is Screen.Scan -> if (s.forKey) { if (emergencyShare != null) show(Screen.CheckKey(picture = keyShown?.picture != null)) else done() } else done()
             is Screen.Busy, is Screen.ShowCode, is Screen.ShareAsk -> done()
             Screen.VaultName, Screen.NoVault, is Screen.Result -> done()
-            // From the check, back to the key; from the key screens otherwise, out (as Not now).
-            is Screen.CheckKey -> showKeyAgain()
-            Screen.KeyForm, is Screen.KeyShown -> done()
+            // From the check, back to the key. A two-device vault's key screens have no
+            // Not now: they stay until the key is checked (or saved on the other device).
+            is Screen.CheckKey -> keyShown?.let { if (emergencyShare != null) { checkQr = null; show(it) } }
+            Screen.KeyForm, is Screen.KeyShown -> if (emergencyShare == null) done()
             else -> {
                 val prev = stack.removeLastOrNull()
                 if (prev == null || (prev is Screen.Detail && vault?.entry(prev.id) == null)) home()
@@ -696,7 +697,6 @@ class DesktopModel(
     override fun makeEmergencyKey(picture: Boolean, passphrase: String, again: String) = onMain {
         val key = emergencyShare ?: return@onMain
         if (screen !is Screen.KeyForm) return@onMain
-        // The guest of a two-device setup is locked: the name comes with its check.
         val name = vault?.slot?.name ?: keyCheck?.vaultName ?: return@onMain
         if (!picture) {
             val min = uniffi.vulti_ffi.minPassphraseLength().toInt()
@@ -810,14 +810,6 @@ class DesktopModel(
         show(Screen.CheckKey(picture = keyShown?.picture != null))
     }
 
-    /** Show key again, from the check. */
-    override fun showKeyAgain() = onMain {
-        val shown = keyShown ?: return@onMain
-        if (emergencyShare == null || screen !is Screen.CheckKey) return@onMain
-        checkQr = null
-        show(shown)
-    }
-
     /**
      * Choose image, or an image dropped on the check: the key picture, or an
      * image of the key's QR (whose passphrase is asked for next).
@@ -880,7 +872,7 @@ class DesktopModel(
     /** [key] against this computer's share; a pass clears the flag and ends the key screens. */
     private fun checkKey(key: uniffi.vulti_ffi.EmergencyKey) {
         val v = vault
-        // The guest of a two-device setup stays locked: its check holds the slots.
+        // The guest of a two-device setup checks with the engine's check, the host with KeyFlag.
         val c = keyCheck
         if (v == null && c == null) { key.destroy(); return }
         io.execute {
@@ -1105,7 +1097,7 @@ class DesktopModel(
                 if (id != flow) {
                     // Cancelled or moved on meanwhile: nothing stays unlocked.
                     if (outcome is Outcome.Unlocked) { outcome.link.bye(); outcome.vault.lock() }
-                    if (outcome is Outcome.SetupDone) { outcome.emergency?.destroy(); outcome.check?.close() }
+                    if (outcome is Outcome.SetupDone) { outcome.emergency?.destroy(); outcome.check?.close(); outcome.vault?.lock() }
                     publish()
                     return@onMain
                 }
@@ -1122,13 +1114,17 @@ class DesktopModel(
                     is Outcome.SetupDone -> {
                         val key = outcome.emergency
                         val check = outcome.check
-                        if (key != null && check != null) {
-                            // Two devices: this computer shows the emergency key too, and stays locked.
+                        val opened = outcome.vault
+                        if (key != null && check != null && opened != null) {
+                            // Two devices: its own share and the key's opened the vault here, as on the
+                            // host (no link, no emergency line); then this computer shows the key too.
+                            enterUnlocked(opened, null, id)
+                            if (vault !== opened) { key.destroy(); check.close(); return@onMain }
                             emergencyShare = key
                             keyCheck = check
                             show(Screen.KeyForm)
                         } else {
-                            key?.destroy(); check?.close()
+                            key?.destroy(); check?.close(); opened?.lock()
                             // An older host keeps the key to itself.
                             show(Screen.Result(true, "Vault created",
                                 if (outcome.twoDevices && key == null) "Finish on your other device: save the emergency key" else null))

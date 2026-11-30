@@ -24,6 +24,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -1062,9 +1063,8 @@ private fun ExportKeyScreen(minPassphrase: Int, a: Actions, setup: Boolean = fal
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Primary(if (setup) "Make key" else "Export", go, enabled = ready)
         if (setup) {
-            // Two devices: both show the key; saving it on one of them is enough.
+            // Two devices: both show the key; saving it on one of them is enough. No Not now.
             Quiet("Saved on my other device", { a.savedOnOtherDevice() })
-            Quiet("Not now", { a.home() })
         } else CancelButton { a.back() }
     }
 }
@@ -1089,7 +1089,15 @@ private fun KeySaveRow(a: Actions) = Row(horizontalArrangement = Arrangement.spa
 @Composable
 private fun EmergencyKeyScreen(qr: String, checking: Boolean, a: Actions) = CenteredPage {
     Guide("Your emergency key")
-    QrCard(qr, max = KeyArt)
+    var big by remember { mutableStateOf(false) }
+    Box(Modifier.size(KeyArt).clickable(onClickLabel = "Show full screen") { big = true }) { QrCard(qr, max = KeyArt) }
+    if (big) FullScreenKey({ big = false }) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val px = with(LocalDensity.current) { minOf(maxWidth, maxHeight).roundToPx() }
+            val bitmap = remember(qr, px) { qrBitmap(qr, px) }
+            Image(bitmap.asImageBitmap(), contentDescription = null, Modifier.fillMaxSize(), filterQuality = FilterQuality.None)
+        }
+    }
     KeyWarning(QR_WARNING)
     KeySaveRow(a)
     KeyDone(checking, a)
@@ -1099,16 +1107,21 @@ private fun EmergencyKeyScreen(qr: String, checking: Boolean, a: Actions) = Cent
 @Composable
 private fun KeyPictureScreen(image: android.graphics.Bitmap, checking: Boolean, a: Actions) = CenteredPage {
     Guide("Your emergency key")
+    var big by remember { mutableStateOf(false) }
     Box(Modifier.size(KeyArt)) {
         androidx.compose.foundation.Image(
             bitmap = image.asImageBitmap(), contentDescription = null,
-            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)),
+            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Show full screen") { big = true },
         )
         // Another: the same key drawn anew.
         FilledIconButton(onClick = { a.anotherPicture() }, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(40.dp)
             .semantics { contentDescription = "Another" }) {
             Icon(Icons.Shuffle, contentDescription = null, Modifier.size(20.dp))
         }
+    }
+    if (big) FullScreenKey({ big = false }) {
+        androidx.compose.foundation.Image(image.asImageBitmap(), contentDescription = null, Modifier.fillMaxSize(),
+            filterQuality = FilterQuality.High)
     }
     KeyWarning(PICTURE_WARNING)
     KeySaveRow(a)
@@ -1117,14 +1130,50 @@ private fun KeyPictureScreen(image: android.graphics.Bitmap, checking: Boolean, 
 
 /**
  * Under the key: Done, or in a two-device vault (the key is the only way
- * back if one is lost) Check key, with Not now.
+ * back if one is lost) Check key, with no Not now.
  */
 @Composable
 private fun KeyDone(checking: Boolean, a: Actions) = Column(horizontalAlignment = Alignment.CenterHorizontally) {
-    if (checking) {
-        Primary("Check key", { a.checkKey() })
-        Quiet("Not now", { a.home() })
-    } else Primary("Done", { a.home() })
+    if (checking) Primary("Check key", { a.checkKey() })
+    else Primary("Done", { a.home() })
+}
+
+/**
+ * The key's picture or QR, tapped (APP-UI.md "Adding a vault"): alone,
+ * filling the screen on white, square with a little padding, with the
+ * status and navigation bars hidden and nothing else; a tap closes it.
+ * It may be screenshotted, in release builds too: the point of it is a clean
+ * capture of the key. The key screen beneath stays blocked (MainActivity).
+ */
+@Composable
+private fun FullScreenKey(close: () -> Unit, content: @Composable () -> Unit) = androidx.compose.ui.window.Dialog(
+    onDismissRequest = close,
+    properties = androidx.compose.ui.window.DialogProperties(
+        usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
+        securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOff,
+    ),
+) {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        if (window != null) {
+            window.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+            window.setDimAmount(0f)
+            val c = androidx.core.view.WindowInsetsControllerCompat(window, view)
+            c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            c.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {}
+    }
+    val tap = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Box(
+        Modifier.fillMaxSize().background(Color.White)
+            .clickable(interactionSource = tap, indication = null, onClickLabel = "Close") { close() }
+            .padding(16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.aspectRatio(1f)) { content() }
+    }
 }
 
 /** A line that must be read about the key: tinted, with a warning sign. */
@@ -1261,10 +1310,6 @@ private fun CheckKeyScreen(error: String?, picture: Boolean, a: Actions) = Cente
         } else {
             Primary("Scan", { a.checkScan() }, Icons.QrScan)
             Secondary("Choose image", { a.checkChoosePicture() })
-        }
-        Row {
-            Quiet("Show key", { a.showKeyAgain() }, 140.dp)
-            Quiet("Not now", { a.home() }, 140.dp)
         }
     }
 }

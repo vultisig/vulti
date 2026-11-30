@@ -220,7 +220,7 @@ sealed class Screen {
      * **Repeat passphrase**, dots with an eye, the warning
      * [KEY_PASSPHRASE_WARNING]); **Make key**
      * ([DesktopActions.makeEmergencyKey]; errors in `formError`) and
-     * **Not now** ([DesktopActions.done]).
+     * **Saved on my other device** ([DesktopActions.keySavedElsewhere]); no Not now.
      */
     object KeyForm : Screen()
 
@@ -229,7 +229,8 @@ sealed class Screen {
      * [KEY_QR_LINE]) or the [picture] (opaque RGBA, [size] square; the line
      * [KEY_PICTURE_LINE], the warning [KEY_PICTURE_WARNING], **Another**);
      * the hint [KEY_REPLACED_HINT]; **Save to Files** (the "save as" dialog,
-     * [DesktopActions.saveKeyImage]) and **Check key**; without [check] (a key
+     * [DesktopActions.saveKeyImage]) and **Check key** (no Not now; a click on the
+     * picture or QR shows it alone over the whole window); without [check] (a key
      * another device's export handed over), **Done**. SECRET: memory only.
      */
     class KeyShown(val qr: String?, val picture: ByteArray?, val size: Int, val check: Boolean = true) : Screen()
@@ -237,7 +238,7 @@ sealed class Screen {
     /**
      * "Check your emergency key" with [CHECK_KEY_LINE]: **Choose image**
      * (or an image dropped on the window, [DesktopActions.keyImage]), **Scan**
-     * ([DesktopActions.scanForCheck]) and **Show key again**. [askPassphrase]: a QR was read, so its
+     * ([DesktopActions.scanForCheck]), and nothing under them. [askPassphrase]: a QR was read, so its
      * **Passphrase** and **Check** ([DesktopActions.keyPassphrase]). Errors
      * ("That isn't this vault's key", "Wrong passphrase", "This picture
      * doesn't open a vault") in `formError`; a pass ends in a tick
@@ -590,8 +591,6 @@ interface DesktopActions {
     fun saveKeyImage(target: Path)
     /** Check key on [Screen.KeyShown]. */
     fun checkEmergencyKey()
-    /** Show key again on [Screen.CheckKey]. */
-    fun showKeyAgain()
     /** Scan on [Screen.CheckKey]: the camera (or a picture, or the clipboard) for the key's QR. */
     fun scanForCheck()
     /** Choose image (or a drop) on [Screen.CheckKey]: the key picture or an image of the key's QR. */

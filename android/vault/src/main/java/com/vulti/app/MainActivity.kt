@@ -449,7 +449,6 @@ class MainActivity : FragmentActivity(), Ui {
             c.makeKey(picture, passphrase, repeat, error)
         override fun savedOnOtherDevice() = c.savedOnOtherDevice()
         override fun checkKey() = c.checkKey()
-        override fun showKeyAgain() = c.showKeyAgain()
         override fun checkScan() = c.checkScan()
         override fun checkChoosePicture() = c.checkChoosePicture()
         override fun checkPassphrase(text: String, passphrase: String) = c.checkPassphrase(text, passphrase)

@@ -197,22 +197,27 @@ SSH keys) are never shared.
   devices, this picture opens the vault. Keep it off your devices.") or
   **QR code** (**Passphrase**, **Repeat passphrase**, the warning "You'll
   need this passphrase to use the key. It can't be recovered."), **Make
-  key**, **Saved on my other device** (this device drops its "not saved"
-  line) and **Not now**. The other device shows the same screens at the
-  same time, so the key can be saved on either device or both. Then **Your emergency key**: the key, its warning
+  key** and **Saved on my other device** (this device drops its "not saved"
+  line), with no Not now: the key must be saved. The other device shows
+  the same screens at the same time, so the key can be saved on either
+  device or both; each draws its own picture of the same key (another
+  style and colours), and either picture opens the vault. Then **Your
+  emergency key**: the key, its warning
   (a QR: "With its passphrase and one of your devices, this opens the
   vault. Keep it off your devices."), **Save image** and **Save to Files**
   side by side (Windows and Linux: Save to Files, and Another for a
-  picture), **Check key** and **Not now**. Then **Check your emergency
+  picture), and **Check key**. Tapping the picture or QR shows it alone,
+  filling the screen on white with no status bar or buttons, for a
+  screenshot (allowed on Android release builds too, which block
+  screenshots of the key screen itself); a tap closes it. Then **Check your emergency
   key**, whose first button reads back the kind of key just made: a
   picture, "Choose the picture you saved" (Mac and Windows/Linux: "Choose
   or drop …") with **Choose image** first and **Scan**; a QR, "Scan the QR
-  you saved, or choose its image" with **Scan** first; under them **Show
-  key** and **Not now** side by side. A QR then asks "Enter its
+  you saved, or choose its image" with **Scan** first, and nothing under
+  them. A QR then asks "Enter its
   passphrase". Then a tick "Emergency key checked / Your vault is ready"
-  and **Done** to the unlocked, empty vault list (the other device: its
-  locked home). Leaving before the check
-  (Not now, or locking): the vault is kept, and after each unlock until
+  and **Done** to the unlocked, empty vault list, on either device.
+  Leaving before the check (locking, or the app closing): the vault is kept, and after each unlock until
   the key is exported and checked, the list's top line says "Your
   emergency key is not saved. With two devices it is the only way back if
   one is lost." with **Export emergency key** (Windows and Linux, which do
@@ -223,8 +228,8 @@ SSH keys) are never shared.
   device", then (first phone) a tick with "Paired / Now scan with your
   third device", then "Creating vault", then "Vault created" with **Done**
   (to the locked home). In a two-device setup it goes on instead to **Make
-  an emergency key**, as the host does (above), with the vault still
-  locked. From a host that sends no key, "Vault created" says "Finish on
+  an emergency key**, as the host does (above): its own share and the key
+  it was sent open the vault here, so it too is unlocked, with no link. From a host that sends no key, "Vault created" says "Finish on
   your other device: save the emergency key".
 - Not on Wi-Fi: the hint line says "No Wi-Fi. Join the other device's network",
   unless Tailscale is up on the device.

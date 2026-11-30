@@ -33,6 +33,11 @@ enum TwoDeviceTest {
         check(try m.load(vault)!.isTwoDevice && p.load(vault)!.isTwoDevice, "both see a two-device vault")
         check(gs[0].emergency?.deviceId() == emergencyDeviceId() && gs[0].emergency?.vaultPublicKey() == r.stored.vaultPublicKey,
               "the guest got the same emergency key from the host, to show it too")
+        let gk = gs[0].emergency!, challenge = try ps.vault.unlockChallenge()
+        let opened = try ps.vault.unlock(publicShares: try ps.share.publicShares(),
+                                         partials: [try ps.share.partialUnlock(challenge: challenge), try gk.partialUnlock(challenge: challenge)])
+        check(try opened.reconcile(vault: ps.vault, log: ps.log, now: VaultOps.now()).entries.isEmpty,
+              "the guest opens the new vault itself, with its share and the key's")
         check(try flagged(m) && flagged(p), "both saved \"key not checked\"")
         check(try m.find("not the name").vault?.keyNotChecked == false, "and the decoy vault keeps no flag")
 

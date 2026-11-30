@@ -775,10 +775,17 @@ fun twoDeviceTest(net: LocalNet) {
     check(emB != null && emB.deviceId().toInt() == EMERGENCY_ID && emB.vaultPublicKey().contentEquals(em!!.vaultPublicKey()) && doneB.check != null,
         "two devices: the guest's outcome carries the key's share (id 4) of the vault, with its check")
     check(b.stored("two")!!.keyNotChecked(), "two devices: the guest sets the flag \"key not checked\" too")
-    // Saved on my other device: the guest's flag goes, as a passed check clears it.
+    // The guest ends unlocked, as the host: its share and the key's open the vault here, with no link.
+    val openB = doneB.vault
+    check(openB != null && !openB.isDecoy && openB.slot.state!!.keyNotChecked(),
+        "two devices: the guest opens the vault with the key's share (unlocked, the flag on the open vault)")
+    val fromB = openB!!.add("guest.example", "u", "guest-secret", "")
+    check(openB.entry(fromB.id)?.password == "guest-secret", "two devices: the guest's open vault reads and writes entries")
+    // Saved on my other device: the guest's flag goes, as a passed check clears it, on the open vault's copy too.
     doneB.check!!.savedElsewhere()
-    check(b.stored("two")!!.keyUnchecked == null, "two devices: \"Saved on my other device\" clears the guest's flag")
-    emB!!.destroy(); doneB.check!!.close()
+    check(b.stored("two")!!.keyUnchecked == null && !openB.slot.state!!.keyNotChecked(),
+        "two devices: \"Saved on my other device\" clears the guest's flag")
+    emB!!.destroy(); doneB.check!!.close(); openB.lock()
     check(synchronized(b.stages) { b.stages.toList() } == listOf(Stage.CREATING_VAULT),
         "two devices: the guest goes straight to \"Creating vault\" (no \"Now scan with your third device\")")
     val kept = hosted.vault.add("two.example", "u2", "s3cret2", "")
@@ -803,8 +810,8 @@ fun twoDeviceTest(net: LocalNet) {
     }
 
     // ---- both unlock; either device and the key open it ----
-    check(unlockBoth(b, a, "two") && eventually { b.entry(kept.id)?.password == "s3cret2" },
-        "two devices: both devices unlock together and the entry arrives")
+    check(unlockBoth(b, a, "two") && eventually { b.entry(kept.id)?.password == "s3cret2" && a.entry(fromB.id)?.password == "guest-secret" },
+        "two devices: both devices unlock together and each one's entry arrives")
     b.lock(); a.lock()
     for (d in listOf(a, b)) {
         val r = recoverOn(d, qr0, pass, "two")
@@ -854,8 +861,10 @@ fun twoDeviceTest(net: LocalNet) {
     // ---- recovery in a two-device vault, then an export makes it a two-device vault with a key ----
     val d = Device("Pixel R1", net)
     val e = Device("Pixel R2", net)
-    val (oD, _) = phoneSetup(d, listOf(e), "rec")
+    val (oD, outsE) = phoneSetup(d, listOf(e), "rec")
     val hd = oD as? Outcome.SetupHosted ?: error("second two-device setup failed: $oD")
+    // The guest's key screens end at once: its key's share and the vault it opened go.
+    (outsE.single() as? Outcome.SetupDone)?.let { it.emergency?.destroy(); it.check?.close(); it.vault?.lock() }
     val recKept = hd.vault.add("rec.example", "r", "rpw", "")
     val qrR = sealEmergencyKey(hd.emergency!!, pass, "rec")
     hd.emergency!!.destroy(); hd.check!!.close(); hd.vault.lock()

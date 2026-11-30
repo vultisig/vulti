@@ -101,14 +101,17 @@ sealed class Outcome {
      * devices, the key's share (id 4) the host sent with `done`, in memory for
      * the key screens until they end (destroy it then), with [check]; null
      * from a host that sends none (it alone has the key to save) and with three.
+     * [vault]: with [emergency], the vault opened with it (lock it when not kept).
      */
     data class SetupDone(
         val deviceId: Int,
         val twoDevices: Boolean = false,
         val emergency: KeyShare? = null,
         val check: KeyCheck? = null,
+        /** With [emergency]: the new vault, unlocked here by this device's share and the key's, with no link. */
+        val vault: VaultSession? = null,
     ) : Outcome() {
-        override fun toString() = "SetupDone($deviceId, twoDevices=$twoDevices, key=${emergency != null})"
+        override fun toString() = "SetupDone($deviceId, twoDevices=$twoDevices, key=${emergency != null}, unlocked=${vault != null})"
     }
     /**
      * Setup, host ([Engine.hostSetup]): the new vault, unlocked here with no
@@ -622,9 +625,18 @@ class Engine(
             vaults.setMainIfNone(vaultBytes, roster)
             conn?.close()
             if (emergency == null) return Outcome.SetupDone(me, twoDevices = two)
-            // The key screens end with the check, which keeps the slots open until it is closed.
+            // Two devices: this device's share and the key's (in memory) open the vault here,
+            // as the host's does, with no link; the session keeps the slots open.
+            val session = try {
+                val vault = Vault.fromBytes(vaultBytes)
+                val challenge = vault.unlockChallenge()
+                val unlocked = vault.unlock(keyShare.publicShares(),
+                    listOf(keyShare.partialUnlock(challenge), emergency.partialUnlock(challenge)))
+                VaultSession(vault, VaultLog.fromBytes(slot.state!!.log), unlocked, slot, vaults.blobs, decoySlot, activity = vaults)
+                    .also { it.ensureReady() }
+            } catch (e: Throwable) { emergency.destroy(); throw e }
             keepSlots = true
-            return Outcome.SetupDone(me, twoDevices = true, emergency = emergency, check = KeyCheck.forSetup(slot, at))
+            return Outcome.SetupDone(me, twoDevices = true, emergency = emergency, check = KeyCheck.forSetup(slot), vault = session)
         }
 
         /**

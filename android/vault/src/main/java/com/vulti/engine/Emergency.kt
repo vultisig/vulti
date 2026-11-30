@@ -127,9 +127,9 @@ class KeyCheck internal constructor(
     companion object {
         /**
          * Setup with two devices: [slot] is the new vault's, held by its
-         * unlocked session on the host ([owned] null), or by the check itself
-         * on the guest, whose vault stays locked ([owned] its slots, closed
-         * with the check). Always the real vault: a setup has no decoy.
+         * unlocked session on either device (the guest's opened with the
+         * key's share), so [owned] is null. Always the real vault: a setup
+         * has no decoy.
          */
         fun forSetup(slot: Slot, owned: Located? = null): KeyCheck = KeyCheck(slot, null, owned)
     }

@@ -278,7 +278,6 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun anotherKeyPicture() = note("anotherKeyPicture")
     override fun saveKeyImage(target: Path) = note("saveKeyImage")
     override fun checkEmergencyKey() = note("checkEmergencyKey")
-    override fun showKeyAgain() = note("showKeyAgain")
     override fun scanForCheck() = note("scanForCheck")
     override fun keyImage(file: Path) = note("keyImage")
     override fun keyPassphrase(passphrase: String) = note("keyPassphrase")
