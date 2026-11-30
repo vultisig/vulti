@@ -160,10 +160,10 @@ class UiFlowTest {
     }
 
     @Test
-    fun keyFormSavedOnMyOtherDevice() = uiTest(Fixtures.locked.copy(screen = Screen.KeyForm)) { fake ->
-        // Between Make key and Not now; on the guest of a two-device setup the computer is locked.
+    fun keyFormSavedOnMyOtherDevice() = uiTest(Fixtures.unlocked(screen = Screen.KeyForm)) { fake ->
+        // Under Make key, with no Not now: the key must be saved (here or on the other device).
         onNodeWithText("Make key").assertExists()
-        onNodeWithText("Not now").assertExists()
+        onNodeWithText("Not now").assertDoesNotExist()
         onNodeWithText("Saved on my other device").performClick()
         mainClock.advanceTimeBy(300)
         assertTrue("keySavedElsewhere" in fake.calls, "${fake.calls}")
@@ -213,12 +213,38 @@ class UiFlowTest {
     @Test
     fun keyScreensSaveToFilesAndScan() = uiTest(Fixtures.unlocked(screen = Screen.KeyShown("VULTIK1:EXAMPLE-ONLY", null, 0))) { fake ->
         onNodeWithText("Save to Files").assertExists()
+        onNodeWithText("Check key").assertExists()
+        onNodeWithText("Not now").assertDoesNotExist()
+        // The QR clicked: alone over the window; a click closes it.
+        onNodeWithTag("keyFullScreen").assertDoesNotExist()
+        onNodeWithTag("keyQr").performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("keyFullScreen").assertExists()
+        onNodeWithTag("keyFullScreen").performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("keyFullScreen").assertDoesNotExist()
+        onNodeWithText("Check key").assertExists()
         fake.state = fake.state.copy(screen = Screen.CheckKey(picture = false))
         mainClock.advanceTimeBy(300)
         onNodeWithText(com.vulti.desktop.core.CHECK_QR_LINE).assertExists()
+        // Nothing under Scan and Choose image.
+        onNodeWithText("Show key").assertDoesNotExist()
+        onNodeWithText("Not now").assertDoesNotExist()
         onNodeWithText("Scan").performClick()
         mainClock.advanceTimeBy(300)
         assertTrue("scanForCheck" in fake.calls, "${fake.calls}")
+    }
+
+    @Test
+    fun keyPictureFullScreenAndAnother() = uiTest(Fixtures.unlocked(screen = Screen.KeyShown(null, ByteArray(16 * 16 * 4) { -1 }, 16))) { fake ->
+        onNodeWithTag("keyPicture").performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("keyFullScreen").assertExists().performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("keyFullScreen").assertDoesNotExist()
+        onNodeWithText("Another").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("anotherKeyPicture" in fake.calls, "${fake.calls}")
     }
 
     @Test

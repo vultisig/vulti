@@ -171,9 +171,9 @@ sealed class Screen {
     class OpenPicture(val key: uniffi.vulti_ffi.EmergencyKey) : Screen() { override fun toString() = "OpenPicture" }
     /** Add vault (host): the name, Two devices / Three devices, Create vault. */
     object AddVault : Screen()
-    /** Setup with two devices, host: "Save your emergency key", the export form's choice, Make key. */
+    /** Setup with two devices, host and guest: "Make an emergency key", the export form's choice, Make key. */
     object SaveKey : Screen()
-    /** "Check your emergency key": Choose image, Scan, Show key again; [error] the last check's answer. */
+    /** "Check your emergency key": Choose image, Scan; [error] the last check's answer. */
     data class CheckKey(val error: String? = null) : Screen()
     /** The check, a scanned QR key: its passphrase. Not a data class: the key must never be logged. */
     class CheckPassphrase(val text: String) : Screen() { override fun toString() = "CheckPassphrase" }
@@ -439,9 +439,13 @@ class Controller private constructor(context: Context) {
             is Screen.Home -> if (s.found != null || s.notFound != null || s.note != null) show(Screen.Home()) else return false
             // Check key: back from its Scan returns to the check.
             Screen.Scan -> if (keyCheck != null) show(Screen.CheckKey()) else cancel()
-            is Screen.Busy, is Screen.ShowCode, is Screen.ShareCode, is Screen.ShareAsk -> cancel()
-            Screen.VaultName, is Screen.NoVault, is Screen.Result, is Screen.OpenKey, is Screen.EmergencyKeyCode,
-            is Screen.KeyPicture, is Screen.OpenPicture, Screen.SaveKey, Screen.AddVault -> home()
+            // Making or checking a two-device vault's key (nothing running): it stays.
+            is Screen.Busy -> if (running || keyCheck == null) cancel()
+            is Screen.ShowCode, is Screen.ShareCode, is Screen.ShareAsk -> cancel()
+            // A two-device vault's key screens have no Not now: back stays until the key is checked.
+            Screen.SaveKey, is Screen.EmergencyKeyCode, is Screen.KeyPicture -> if (keyCheck == null) home()
+            Screen.VaultName, is Screen.NoVault, is Screen.Result, is Screen.OpenKey,
+            is Screen.OpenPicture, Screen.AddVault -> home()
             is Screen.CheckKey -> keyScreen?.let { show(it) } ?: home()
             is Screen.CheckPassphrase -> show(Screen.CheckKey())
             else -> {
@@ -682,11 +686,11 @@ class Controller private constructor(context: Context) {
 
     /** The Add device running now is on a two-device vault (for its result line). */
     @Volatile private var addingToTwo = false
-    /** Setup with two devices, host: the key's share, in memory until the key screens end or the vault locks. */
+    /** Setup with two devices (host and guest): the key's share, in memory until the key screens end or the vault locks. */
     private var setupKey: KeyShare? = null
     /** The check that ends the key screens of a two-device vault; null otherwise. */
     private var keyCheck: com.vulti.engine.KeyCheck? = null
-    /** The key screen to go back to (Show key again). */
+    /** The key screen the check came from (its kind: picture or QR). */
     private var keyScreen: Screen? = null
 
     /** The key screens end with Check key instead of Done. */
@@ -739,7 +743,6 @@ class Controller private constructor(context: Context) {
     /** Save your emergency key, Make key: the picture, or a QR under [passphrase]. */
     fun makeKey(picture: Boolean, passphrase: String, repeat: String, error: (String) -> Unit) {
         val key = setupKey ?: return
-        // The guest of a two-device setup is locked: the name comes with its check.
         val name = vault?.slot?.name ?: keyCheck?.vaultName ?: return
         if (!picture) {
             if (!passphraseReady(passphrase, repeat)) return
@@ -766,7 +769,7 @@ class Controller private constructor(context: Context) {
     /**
      * Save your emergency key, "Saved on my other device": this device clears
      * its "key not checked" flag, as a passed check does, and goes back to
-     * the resting screen (locked on the guest, the vault on the host).
+     * the resting screen (the unlocked vault, on either device).
      */
     fun savedOnOtherDevice() {
         val check = keyCheck ?: return
@@ -785,9 +788,6 @@ class Controller private constructor(context: Context) {
         keyScreen = s
         show(Screen.CheckKey())
     }
-
-    /** Show key again, on the check screen. */
-    fun showKeyAgain() { keyScreen?.let { show(it) } }
 
     /** Scan, on the check screen: a printed QR. */
     fun checkScan() { if (keyCheck != null) show(Screen.Scan) }
@@ -1066,11 +1066,20 @@ class Controller private constructor(context: Context) {
                     null -> {}
                     is Outcome.SetupDone -> {
                         stack.clear()
-                        if (outcome.emergency != null && outcome.check != null && foreground) {
-                            // Two devices: this device shows the emergency key too; the vault stays locked here.
-                            setupKey = outcome.emergency
-                            keyCheck = outcome.check
-                            show(Screen.SaveKey)
+                        val opened = outcome.vault
+                        if (opened != null) {
+                            // Two devices: its own share and the key's opened the vault here, as on
+                            // the host (no link, no emergency banner); then the key screens too.
+                            adopt(opened, null)
+                            if (outcome.emergency != null && outcome.check != null && foreground) {
+                                setupKey = outcome.emergency
+                                keyCheck = outcome.check
+                                show(Screen.SaveKey)
+                            } else {
+                                outcome.emergency?.destroy()
+                                outcome.check?.close()
+                                if (!foreground) lock()
+                            }
                         } else {
                             outcome.emergency?.destroy()
                             outcome.check?.close()

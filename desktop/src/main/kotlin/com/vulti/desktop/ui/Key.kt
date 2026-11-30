@@ -5,6 +5,11 @@
 package com.vulti.desktop.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +38,14 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import com.vulti.desktop.core.CHECK_PICTURE_LINE
 import com.vulti.desktop.core.CHECK_QR_LINE
 import com.vulti.desktop.core.KEY_FORM_LINE
@@ -94,9 +106,8 @@ fun KeyFormScreen(formError: String?, a: DesktopActions) = CenteredPage {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val min = remember { try { uniffi.vulti_ffi.minPassphraseLength().toInt() } catch (e: Throwable) { 8 } }
         Primary("Make key", make, enabled = picture || (pass.length >= min && pass == again))
-        // Two devices: both show the key; saving it on one of them is enough.
+        // Two devices: both show the key; saving it on one of them is enough. No Not now.
         Small("Saved on my other device", { a.keySavedElsewhere() })
-        Small("Not now", { a.done() })
     }
 }
 
@@ -109,13 +120,20 @@ fun KeyFormScreen(formError: String?, a: DesktopActions) = CenteredPage {
 fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions) = CenteredPage {
     val env = LocalEnv.current
     Guide("Your emergency key")
+    // Clicked, the picture or QR fills the window alone (FullScreenKey); a click closes it.
+    var big by remember(s) { mutableStateOf(false) }
     if (s.picture != null) {
         val bitmap = remember(s) { EmergencyImages.image(s.picture, s.size).toComposeImageBitmap() }
-        Image(bitmap, contentDescription = "Emergency key picture", Modifier.size(320.dp).clip(RoundedCornerShape(20.dp)).testTag("keyPicture"),
+        Image(bitmap, contentDescription = "Emergency key picture", Modifier.size(320.dp).clip(RoundedCornerShape(20.dp))
+            .clickable(onClickLabel = "Show full screen") { big = true }.testTag("keyPicture"),
             filterQuality = FilterQuality.Medium)
+        if (big) FullScreenKey({ big = false }) {
+            Image(bitmap, contentDescription = "Emergency key picture", Modifier.fillMaxSize(), filterQuality = FilterQuality.High)
+        }
         Warning(KEY_PICTURE_WARNING)
     } else {
-        QrCard(s.qr ?: "")
+        Box(Modifier.widthIn(max = 320.dp).clickable(onClickLabel = "Show full screen") { big = true }.testTag("keyQr")) { QrCard(s.qr ?: "") }
+        if (big) FullScreenKey({ big = false }) { QrCard(s.qr ?: "", side = 4000.dp) }
         Warning(KEY_QR_WARNING)
     }
     // The saves beside each other under the key, then the one way on.
@@ -126,11 +144,38 @@ fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions) = CenteredPage {
         if (s.picture != null) Small("Another", { a.anotherKeyPicture() })
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (s.check) {
-            Primary("Check key", { a.checkEmergencyKey() })
-            Small("Not now", { a.done() })
-        } else Primary("Done", { a.done() })
+        // A two-device vault's key must be checked: no Not now.
+        if (s.check) Primary("Check key", { a.checkEmergencyKey() })
+        else Primary("Done", { a.done() })
     }
+}
+
+/**
+ * The key's picture or QR, clicked (docs/APP-UI.md "Adding a vault"): alone
+ * over the whole window on white, square with a little padding, with no
+ * bar or buttons; a click (or Escape) closes it.
+ */
+@Composable
+private fun FullScreenKey(close: () -> Unit, content: @Composable () -> Unit) = Popup(
+    popupPositionProvider = WholeWindow,
+    onDismissRequest = close,
+    properties = PopupProperties(focusable = true),
+) {
+    val tap = remember { MutableInteractionSource() }
+    Box(
+        Modifier.fillMaxSize().background(Color.White)
+            .clickable(interactionSource = tap, indication = null, onClickLabel = "Close") { close() }
+            .padding(24.dp).testTag("keyFullScreen"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.aspectRatio(1f)) { content() }
+    }
+}
+
+/** The popup over the whole window, from its top left corner. */
+private object WholeWindow : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) =
+        IntOffset.Zero
 }
 
 /** "Check your emergency key": the saved key read back from an image (chosen or dropped) or scanned; a QR asks for its passphrase. */
@@ -159,9 +204,5 @@ fun CheckKeyScreen(s: Screen.CheckKey, formError: String?, a: DesktopActions) = 
             Primary("Scan", { a.scanForCheck() }, icon = Icons.QrScan)
             Secondary("Choose image", choose, icon = Icons.Image)
         }
-    }
-    Row {
-        Small("Show key", { a.showKeyAgain() })
-        Small("Not now", { a.done() })
     }
 }

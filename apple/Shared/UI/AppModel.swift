@@ -518,8 +518,9 @@ final class AppModel: ObservableObject {
                     try await self.joinAsNewPhone(parts.qr, name, found, identity, id)
                 } else if adding {
                     guard found.vault == nil else { throw VaultNameError.alreadySetUp }
-                    g.invalidate() // setup needs no more key operations
-                    try await self.join(parts.qr, name, found, identity, id)
+                    // Kept for a two-device setup, which opens the vault here
+                    // at the end; join() lets it go otherwise.
+                    try await self.join(parts.qr, name, found, identity, g, id)
                 } else {
                     guard let stored = found.vault else { throw VaultNameError.missing }
                     try await self.unlockAsGuest(parts.qr, identity, stored, g, id)
@@ -532,7 +533,7 @@ final class AppModel: ObservableObject {
     }
 
     private func join(_ qr: String, _ name: String, _ found: VaultStore.Found, _ identity: IdentityKeyProvider,
-                      _ id: Int) async throws {
+                      _ grant: AuthGrant, _ id: Int) async throws {
         let store = self.store
         show(.working(title: "Finding other device", hint: nil, done: false), id)
         var hooks = SetupGuestHooks()
@@ -550,15 +551,23 @@ final class AppModel: ObservableObject {
                                          identity: identity, locator: BonjourHosts(), hooks: hooks)
         try await Task.detached { try store.saveSetup(r.stored, decoy: r.decoy) }.value
         adoptFirstVault(r.stored)
-        if id == flow { task = nil }
-        // Two devices: Save your emergency key here too (the host shows it
-        // as well), with the vault still locked.
+        // Two devices: this device's share and the key's (in memory) open the
+        // vault here, as the host's does, then Save your emergency key here too.
         if let key = r.emergency, id == flow {
+            let challenge = try r.stored.vault.unlockChallenge()
+            let unlocked = try r.stored.vault.unlock(publicShares: try r.stored.share.publicShares(),
+                                                     partials: [try r.stored.share.partialUnlock(challenge: challenge),
+                                                                try key.partialUnlock(challenge: challenge)])
+            try await enterUnlocked(r.stored, unlocked, outcome: nil, grant: grant, id)
+            if id == flow { task = nil }
+            guard id == flow, device != nil else { return }
             setupKey = key
             checkStored = r.stored
             screen = .emergencyForm(setup: true)
             return
         }
+        grant.invalidate()
+        if id == flow { task = nil }
         show(.finished(title: "Vault created",
                        hint: r.stored.share.hasEmergencyKey() ? "Finish on your other device: save the emergency key" : ""), id)
     }

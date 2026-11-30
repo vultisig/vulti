@@ -38,6 +38,11 @@ class TwoDeviceTest : LoopbackHarness() {
         // The phone has the key too (from `done`): the key's share, id 4, of this vault; the flag is set there as well.
         val em = assertNotNull((o as Outcome.SetupDone).emergency, "the phone holds the key's share")
         assertNotNull(o.check, "the phone's key screens end with the check")
+        // The guest ends unlocked too: its own share and the key's opened the vault, which reads and writes.
+        val opened = assertNotNull(o.vault, "the phone opened the vault with the key's share")
+        assertTrue(opened.contents.entries.none { !it.deleted }, "a new vault is empty")
+        opened.add("guest.example", "u", "fake-password", "")
+        assertEquals("fake-password", login(opened.contents.entries, "guest.example")?.password, "the guest's vault is readable")
         p.approve()
         val at = p.vaults.locate(name)
         try {
@@ -46,8 +51,12 @@ class TwoDeviceTest : LoopbackHarness() {
             KeyShare.fromBytes(st.share).use { own -> assertTrue(own.vaultPublicKey().contentEquals(em.vaultPublicKey()), "the key is this vault's") }
             assertTrue(st.keyNotChecked(), "the phone's flag is set at setup")
         } finally { at.close() }
-        em.destroy(); o.check!!.close()
+        em.destroy(); o.check!!.close(); opened.lock()
         d.screen<Screen.KeyForm>("save your emergency key")
+        // No Not now: back stays on the key screens.
+        d.model.back()
+        Thread.sleep(200)
+        assertEquals(Screen.KeyForm, d.state.screen, "back stays on the key form")
         val s = d.state
         assertTrue(s.unlocked)
         assertEquals(1, s.deviceId)
@@ -105,8 +114,8 @@ class TwoDeviceTest : LoopbackHarness() {
         d.model.keyImage(otherFile)
         formError(d, "That isn't this vault's key")
         assertTrue(d.state.keyNotSaved, "a failed check keeps the flag")
-        // Show key again, then the real one (a drop goes the same way).
-        d.model.showKeyAgain()
+        // Back to the key, then the real one (a drop goes the same way).
+        d.model.back()
         d.screen<Screen.KeyShown>("shown again")
         d.model.checkEmergencyKey()
         d.screen<Screen.CheckKey>("check again")
@@ -118,10 +127,12 @@ class TwoDeviceTest : LoopbackHarness() {
         d.model.done()
         d.await("list") { it.screen == Screen.VaultList }
 
-        // Both devices unlock the vault, either way round; the flag stays cleared.
+        // Both devices unlock the vault, either way round; the flag stays cleared. What the
+        // phone wrote while it was open there after setup comes over.
         d.lock()
         unlockHosted(d, p)
         assertFalse(d.state.keyNotSaved)
+        d.await("the guest's login") { login(it.entries, "guest.example") != null }
         lockBoth(d, p)
         unlockScanned(d, p)
         lockBoth(d, p)
@@ -164,7 +175,7 @@ class TwoDeviceTest : LoopbackHarness() {
         d.screen<Screen.Scan>("scan the QR") { it.forKey }
         d.model.scanned(shown.qr!!)
         d.screen<Screen.CheckKey>("asks the passphrase after a scan") { it.askPassphrase }
-        d.model.showKeyAgain()
+        d.model.back()
         d.screen<Screen.KeyShown>("shown again")
         d.model.checkEmergencyKey()
         d.screen<Screen.CheckKey>("check by image")
@@ -178,18 +189,15 @@ class TwoDeviceTest : LoopbackHarness() {
         assertFalse(d.state.keyNotSaved)
     }
 
-    @Test fun notNowKeepsTheFlagUntilAnExportFromThePhone() {
+    @Test fun leavingBeforeTheCheckKeepsTheFlagUntilAnExportFromThePhone() {
         val d = desk(); val p = phone("Pixel")
         setupTwo(d, p, "home")
-        // Not now: the key's share is gone; the list says the key is not saved.
-        d.model.done()
-        val list = d.await("list") { it.screen == Screen.VaultList }
-        assertTrue(list.keyNotSaved)
-        d.model.checkEmergencyKey()
-        Thread.sleep(200)
-        assertEquals(Screen.VaultList, d.state.screen, "no key screens without the key")
+        // Locking before the check (there is no Not now): the key's share is gone.
         d.lock()
         assertFalse(d.state.keyNotSaved)
+        d.model.checkEmergencyKey()
+        Thread.sleep(200)
+        assertTrue(d.state.screen is Screen.Home, "no key screens without the key")
 
         // After each unlock while the flag holds.
         unlockHosted(d, p)
@@ -234,7 +242,7 @@ class TwoDeviceTest : LoopbackHarness() {
         made.check?.close()
     }
 
-    /** The phone hosts "Setup with two devices"; the desktop scans and ends locked on Save your emergency key. */
+    /** The phone hosts "Setup with two devices"; the desktop scans and ends unlocked on Save your emergency key. */
     private fun phoneHostsTwo(d: Desk, p: Phone, name: String): Outcome.SetupHosted {
         val host = p.hostSetup(name, 2)
         val qr = p.setupQrs.next()
@@ -243,23 +251,50 @@ class TwoDeviceTest : LoopbackHarness() {
         val hosted = host.next()
         assertTrue(hosted is Outcome.SetupHosted && hosted.emergency != null && hosted.check != null, "phone hosted: $hosted")
         d.screen<Screen.KeyForm>("the desktop, guest, saves the key too")
-        assertFalse(d.state.unlocked, "the guest stays locked")
+        // Its own share and the key's opened the vault here, with no link and no emergency line.
+        val s = d.state
+        assertTrue(s.unlocked, "the guest ends unlocked")
+        assertNull(s.linkedTo)
+        assertEquals(listOf(1, 2), s.devices.map { it.id })
+        assertTrue(s.keyNotSaved, "the guest's flag is set at setup")
+        d.model.closeHelp()
         return hosted as Outcome.SetupHosted
     }
 
-    @Test fun theGuestShowsTheKeyAndChecksItWhileLocked() {
+    @Test fun theGuestEndsUnlockedWithTheVaultReadable() {
+        val d = desk(); val p = phone("Pixel")
+        val hosted = phoneHostsTwo(d, p, "home")
+        // What the host wrote before the guest's key screens, and what the guest writes now.
+        hosted.vault.add("host.example", "u", "fake-host-password", "")
+        d.model.keySavedElsewhere()
+        d.await("unlocked list") { it.screen == Screen.VaultList && it.ready }
+        assertTrue(d.state.unlocked)
+        d.add("desk.example", password = "fake-desk-password")
+        assertEquals("fake-desk-password", login(d.state.entries, "desk.example")?.password)
+        hosted.emergency!!.destroy(); hosted.check!!.close(); hosted.vault.lock()
+        d.lock()
+        // Both unlock: each side's login is in the vault.
+        unlockHosted(d, p)
+        d.await("both logins") { login(it.entries, "desk.example") != null && login(it.entries, "host.example") != null }
+        assertEquals("fake-host-password", login(d.state.entries, "host.example")?.password)
+        lockBoth(d, p)
+    }
+
+    @Test fun theGuestShowsTheKeyAndChecksIt() {
         val d = desk(); val p = phone("Pixel")
         val hosted = phoneHostsTwo(d, p, "home")
         val file = dir.resolve("guest-picture.png")
         makeAndSave(d, picture = true, passphrase = "", file = file)
-        assertFalse(d.state.unlocked)
+        assertTrue(d.state.unlocked)
         d.model.checkEmergencyKey()
         d.screen<Screen.CheckKey>("check")
         d.model.keyImage(file)
         assertEquals("Emergency key checked", d.screen<Screen.Result>("checked on the guest") { it.ok }.title)
+        assertFalse(d.state.keyNotSaved, "the check cleared the open vault's flag")
         d.model.done()
-        d.screen<Screen.Home>("locked home")
-        assertFalse(d.state.unlocked)
+        d.await("unlocked, empty list") { it.screen == Screen.VaultList }
+        assertTrue(d.state.unlocked)
+        d.lock()
         // The key the guest saved is the host's key too: it passes the phone's check.
         val read = EmergencyImages.read(file) as KeyRead.Picture
         hosted.check!!.check(read.key)
@@ -276,9 +311,11 @@ class TwoDeviceTest : LoopbackHarness() {
         val d = desk(); val p = phone("Pixel")
         val hosted = phoneHostsTwo(d, p, "home")
         d.model.keySavedElsewhere()
-        d.screen<Screen.Home>("locked home")
-        assertFalse(d.state.unlocked)
-        // The phone (Not now there) keeps its flag.
+        d.await("unlocked list") { it.screen == Screen.VaultList }
+        assertTrue(d.state.unlocked)
+        assertFalse(d.state.keyNotSaved, "\"Saved on my other device\" cleared the open vault's flag")
+        d.lock()
+        // The phone (which saved nothing) keeps its flag.
         hosted.emergency!!.destroy(); hosted.check!!.close()
         assertTrue(hosted.vault.slot.state!!.keyNotChecked(), "the host keeps its flag")
         hosted.vault.lock()

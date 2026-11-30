@@ -233,8 +233,6 @@ interface Actions {
     fun savedOnOtherDevice() {}
     /** Check key, on the key screen of a two-device vault. */
     fun checkKey() {}
-    /** Show key again, on the check screen. */
-    fun showKeyAgain() {}
     /** Scan, on the check screen. */
     fun checkScan() {}
     /** Choose image, on the check screen. */
