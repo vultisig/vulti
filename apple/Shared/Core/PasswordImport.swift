@@ -24,9 +24,10 @@ enum ImportError: Error, LocalizedError {
 struct ImportPlan: Sendable {
     /// New entries, ready to save.
     var entries: [Entry]
-    /// Rows already in the vault (same site, username and password), or
-    /// repeated in the file.
+    /// Rows already in the vault (same site, username and password).
     var duplicates: Int
+    /// Rows repeating an earlier row of the same file, imported once.
+    var repeated: Int = 0
     /// Rows with no site, password or notes.
     var unusable: Int
     /// Items Vulti does not store (passkeys, cards, ...): from an app
@@ -127,17 +128,20 @@ enum PasswordImport {
                              password: password, notes: cell(cols.notes), otp: cell(cols.otp))
         }
         let plan = plan(imports, existing: existing, now: now)
-        guard !plan.entries.isEmpty || plan.duplicates > 0 else { throw ImportError.empty }
+        guard !plan.entries.isEmpty || plan.duplicates + plan.repeated > 0 else { throw ImportError.empty }
         return plan
     }
 
-    /// What makes two logins the same for an import.
-    private static func key(_ host: String, _ user: String, _ pass: String) -> String {
-        "\(host)\u{0}\(user.lowercased())\u{0}\(pass)"
+    /// What makes two logins the same for an import: site, username and
+    /// password. Without a password (a note, or a code alone), the notes and
+    /// code too, so two different notes are both kept.
+    private static func key(_ e: Entry) -> String {
+        let base = "\(e.host)\u{0}\(e.username.lowercased())\u{0}\(e.password)"
+        return e.password.isEmpty ? "\(base)\u{0}\(e.notes)\u{0}\(e.totp?.secret ?? "")" : base
     }
 
     private static func keys(_ entries: [Entry]) -> Set<String> {
-        Set(entries.filter { $0.file == nil && !$0.deleted }.map { key($0.host, $0.username, $0.password) })
+        Set(entries.filter { $0.file == nil && !$0.deleted }.map(key))
     }
 
     /// An `otpauth://totp/` URI, or a bare base32 setup key (some exports
@@ -150,12 +154,13 @@ enum PasswordImport {
     /// `entries` without those already in `existing`.
     static func notIn(_ existing: [Entry], _ entries: [Entry]) -> [Entry] {
         let have = keys(existing)
-        return entries.filter { !have.contains(key($0.host, $0.username, $0.password)) }
+        return entries.filter { !have.contains(key($0)) }
     }
 
     /// Rows as new entries, minus duplicates of `existing` and of each other.
     static func plan(_ rows: [ImportRow], existing: [Entry], now: UInt64 = VaultOps.now()) -> ImportPlan {
-        var seen = keys(existing)
+        let inVault = keys(existing)
+        var inFile = Set<String>()
         var plan = ImportPlan(entries: [], duplicates: 0, unusable: 0)
 
         for row in rows {
@@ -183,10 +188,9 @@ enum PasswordImport {
             guard !site.isEmpty || !row.password.isEmpty || !notes.isEmpty || totp != nil else { plan.unusable += 1; continue }
             let entry = EntryList.new(site: site, username: row.username, password: row.password, notes: notes,
                                       quick: !site.isEmpty, totp: totp, loginPage: page, now: now)
-            guard seen.insert(key(entry.host, entry.username, entry.password)).inserted else {
-                plan.duplicates += 1
-                continue
-            }
+            let k = key(entry)
+            if inVault.contains(k) { plan.duplicates += 1; continue }
+            guard inFile.insert(k).inserted else { plan.repeated += 1; continue }
             plan.entries.append(entry)
         }
         return plan

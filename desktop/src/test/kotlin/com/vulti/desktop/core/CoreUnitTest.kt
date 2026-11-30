@@ -132,17 +132,18 @@ class PasswordImportTest {
             "Router admin,,,,,\n" +
             "Server notes,,,,keep this,\n"
         val p = PasswordImport.plan(csv.toByteArray(), existing)
-        // Like PasswordImport.swift, the key is site, username and password only: the second
-        // notes-only row ("Server notes") counts as already there.
-        assertEquals(3, p.duplicates)
+        // Like PasswordImport.swift: "Dup" is in the vault, the second "Bank" repeats the
+        // first, and the two notes-only rows differ, so both are kept.
+        assertEquals(1, p.duplicates)
+        assertEquals(1, p.repeated)
         assertEquals(0, p.unusable, "a title alone becomes a note")
         val bank = p.entries.first { it.host == "www.bank.com" && it.password == "  spaced  " }
         assertEquals("me", bank.username)
         assertEquals("JBSWY3DPEHPK3PXP", bank.totp?.secret)
         assertTrue(bank.quick)
-        val note = p.entries.single { it.host == "" }
-        assertFalse(note.quick)
-        assertEquals("Router admin", note.notes)
+        val notes = p.entries.filter { it.host == "" }
+        assertTrue(notes.none { it.quick })
+        assertEquals(listOf("Router admin", "Server notes\nkeep this"), notes.map { it.notes })
     }
 
     @Test fun refusals() {

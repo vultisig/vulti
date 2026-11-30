@@ -18,8 +18,8 @@ enum ImportTest {
               "CSV: quoted commas, quotes and line breaks")
         let existing = [EntryList.new(site: "hidden.example", username: "h", password: "hidden-pw")]
         let plan = try PasswordImport.plan(Data(csv.utf8), existing: existing, now: 1000)
-        check(plan.entries.map(\.host) == ["www.bank.example", "mail.example", ""] && plan.duplicates == 2 && plan.unusable == 1,
-              "Apple Passwords export: 3 new, 2 duplicates, 1 empty (\(plan.entries.map(\.host)), \(plan.duplicates), \(plan.unusable))")
+        check(plan.entries.map(\.host) == ["www.bank.example", "mail.example", ""] && plan.duplicates == 1 && plan.repeated == 1 && plan.unusable == 1,
+              "Apple Passwords export: 3 new, 1 already in Vulti, 1 repeated in the file, 1 empty (\(plan.entries.map(\.host)), \(plan.duplicates), \(plan.repeated), \(plan.unusable))")
         check(plan.entries[1].password == "  spaced  " && plan.entries[1].notes.isEmpty
               && plan.entries[1].totp?.secret == "GEZDGNBVGY3TQOJQ" && plan.entries[1].totp?.account == "bob"
               && plan.entries[2].notes == "Wi-Fi at home" && !plan.entries[2].quick && plan.entries[0].quick && plan.entries[0].totp == nil

@@ -7,6 +7,7 @@
 //   VultiHarness --probe    find running hosts over Bonjour
 //   VultiHarness --two-device   setup and the two-device tests only
 //   VultiHarness --long-list    the long-list tests only
+//   VultiHarness --import       setup and the password-import tests only
 //   VultiHarness --helper <path to vulti-native-host>   also test the
 //                           browser relay end to end through the real helper
 //
@@ -55,8 +56,10 @@ let locator = FixedHosts(hosts: [("decoy", ep(decoyPort)), ("loop", ep(port))])
 print("host listening on 127.0.0.1:\(port), decoy on \(decoyPort)")
 
 // --two-device: setup and the two-device tests alone.
-if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.contains("--long-list") {
+if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.contains("--long-list")
+    || CommandLine.arguments.contains("--import") {
     if CommandLine.arguments.contains("--long-list") { try await LongListTest.run() }
+    if CommandLine.arguments.contains("--import") { try await SetupTest.run(); try await ImportTest.run(VaultsTest.second()) }
     if CommandLine.arguments.contains("--two-device") { try await SetupTest.run(); try await TwoDeviceTest.run() }
     loop.stop(); decoy.stop()
     try? FileManager.default.removeItem(at: tmp)

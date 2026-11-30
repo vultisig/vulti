@@ -29,6 +29,7 @@ struct ImportSheet: View {
                     Section {
                         LabeledContent("New", value: Self.logins(plan.entries.count))
                         if plan.duplicates > 0 { LabeledContent("Already in Vulti", value: "\(plan.duplicates)") }
+                        if plan.repeated > 0 { LabeledContent("Repeated in the file", value: "\(plan.repeated)") }
                         if plan.unusable > 0 { LabeledContent("Empty rows skipped", value: "\(plan.unusable)") }
                         if plan.unsupported > 0 { LabeledContent("Passkeys and other items skipped", value: "\(plan.unsupported)") }
                     } header: {
