@@ -26,6 +26,8 @@ fun main(args: Array<String>) {
         listTests()
         // `auto`: only the automatic-sync checks (quicker while working on them).
         if (args.firstOrNull() == "auto") autoSyncTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `share`: only the sharing checks.
+        else if (args.firstOrNull() == "share") shareTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         else {
             healthTest()
             photoTests()

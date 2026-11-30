@@ -91,6 +91,8 @@ interface EngineListener {
      * if the approval is no longer valid when the package is opened.
      */
     fun onShareApproval() {}
+    /** Share guest: where it has got to (finding, the owner's answer, receiving), for the picture. */
+    fun onShareProgress(progress: ShareProgress) {}
     /** Setup and Add device: who has joined so far, for the three-dot picture. */
     fun onJoin(progress: JoinProgress) {}
 }
@@ -195,6 +197,8 @@ class EngineConfig(
     val deadMs: Long = 50_000,
     /** Share host: how long to wait for `share_done` after the package (the guest asks for its approval meanwhile). */
     val shareDoneTimeoutMs: Long = 120_000,
+    /** Share guest: how long to keep looking for the device showing the share code. */
+    val shareFindMs: Long = 30_000,
     /** Host: interface to listen on; null = all (the app). Tests use loopback. */
     val bindAddress: InetAddress? = null,
     /**
@@ -1860,6 +1864,64 @@ class Engine(
         // ----------------------------------------------------------- share: guest
 
         /**
+         * The device showing the share code. The owner's code stays on screen,
+         * so keep looking for up to [config.shareFindMs]: one look can miss it
+         * (Wi-Fi asleep, a slow answer, other Vulti devices answering first).
+         */
+        private fun openShareHost(qr: String, pinned: List<ByteArray>?): Channel {
+            val deadline = System.currentTimeMillis() + config.shareFindMs
+            while (true) {
+                try {
+                    return open(qr, SessionPurpose.SHARE, pinned)
+                } catch (e: VultiException) {
+                    throw e // the host owning this code failed verification
+                } catch (e: CancelledException) {
+                    throw e
+                } catch (e: Exception) {
+                    checkCancelled()
+                    // A device that answered for this code and refused: that is its answer.
+                    if (e is RemoteError && e.reason != "unknown session") throw e
+                    if (System.currentTimeMillis() >= deadline) throw e
+                    Thread.sleep(500)
+                    checkCancelled()
+                }
+            }
+        }
+
+        /**
+         * The member's quick store, under the approval the package was opened
+         * with. Each site needs the device key once, and the key works only
+         * for a short window after each approval: a big share can outlast it.
+         * What the key answered is kept ([QuickKeyMemo]), so each new approval
+         * carries on where the last stopped, and is asked for while it gets
+         * further; twice in a row with no progress ends it.
+         */
+        private fun buildShared(q: QuickTier, logins: List<Entry>): ByteArray {
+            val memo = QuickKeyMemo()
+            val total = q.sharedSites(logins)
+            fun progress() = listener.onShareProgress(ShareProgress(ShareProgress.Step.RECEIVING,
+                done = minOf(memo.count().toInt(), total), total = total, owner = hostName))
+            try {
+                progress()
+                var stuck = 0
+                while (true) {
+                    val before = memo.count()
+                    try {
+                        return q.buildShared(logins, memo) { progress() }
+                    } catch (e: NotApprovedException) {
+                        stuck = if (memo.count() > before) 0 else stuck + 1
+                        if (stuck >= 2) throw ProtocolException("not approved")
+                    }
+                    progress()
+                    if (!waitForApproval()) throw CancelledException()
+                }
+            } finally {
+                memo.clear()
+            }
+        }
+
+
+        /**
          * "Phones: the `share` session" as the other person's phone. The user
          * approves when the package arrives (not after the scan: the owner may
          * take a while to answer); opening the package and building the quick
@@ -1873,8 +1935,10 @@ class Engine(
             val m = vaults.membership()
             // Nothing names a host before it answers; a member knows its owner's name.
             listener.onFinding(m?.from?.takeIf { it.isNotBlank() } ?: "device")
+            listener.onShareProgress(ShareProgress(ShareProgress.Step.FINDING))
             // Pinning: a member only reaches its own owner's devices.
-            val ch = open(qr, SessionPurpose.SHARE, m?.pinned())
+            val ch = openShareHost(qr, m?.pinned())
+            listener.onShareProgress(ShareProgress(ShareProgress.Step.WAITING, owner = hostName))
 
             // 1. share_hello, with the inbox when a member.
             val sending = if (m != null) vaults.sharedSaves() else emptyList()
@@ -1912,8 +1976,7 @@ class Engine(
             // 4. Accept: its own member id, and newer than what it has; otherwise keep what it has.
             val accept = m == null || (pkg.member == m.member && m.older(pkg.version.toLong(), pkg.seq.toLong()))
             if (accept) {
-                // Under the same approval; asked again only if it has lapsed meanwhile.
-                val store = try { q.buildShared(pkg.logins) } catch (e: NotApprovedException) { approved { q.buildShared(pkg.logins) } }
+                val store = buildShared(q, pkg.logins)
                 vaults.acceptShare(pkg, sealed, store, own)
             }
             // The host may have given up waiting: what was accepted stays.

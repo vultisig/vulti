@@ -162,6 +162,7 @@ fun VultiApp(
                 is Screen.ShareCode -> ShareCodeScreen(s.qr, wifiHint, a)
                 is Screen.ShareAsk -> ShareAskScreen(s.name, a)
                 is Screen.Result -> ResultScreen(s, a, state.join)
+                is Screen.Sharing -> SharingScreen(s, a)
                 is Screen.Home -> LockedHome(s, state.hasMain, state.onWifi, a, state.sharedBy, state.openDialog == "leave",
                     state.hasOwnVault, state.sharedUpdatedMs, state.unsynced, state.noVault)
                 is Screen.Unsynced -> UnsyncedScreen(s.list, state.sharedBy, a)
@@ -558,6 +559,26 @@ private fun ResultScreen(s: Screen.Result, a: Actions, join: JoinProgress? = nul
     else if (s.ok) StatusIcon(Icons.CheckCircle, linkedGreen) else StatusIcon(Icons.Cancel, MaterialTheme.colorScheme.error)
     Guide(s.line, s.hint)
     Primary("Done", { a.home() })
+}
+
+/** Share guest: the picture of taking in shared logins, from the scan to its end (ShareGraph). */
+@Composable
+private fun SharingScreen(s: Screen.Sharing, a: Actions) = CenteredPage {
+    ShareGraph(s.progress, s.end)
+    val owner = s.progress.owner
+    Guide(s.line ?: when (s.progress.step) {
+        com.vulti.engine.ShareProgress.Step.FINDING -> "Finding ${owner ?: "their device"}"
+        com.vulti.engine.ShareProgress.Step.WAITING -> "Tap Share on ${owner ?: "their device"}"
+        com.vulti.engine.ShareProgress.Step.RECEIVING -> "Getting shared logins"
+    })
+    when (s.end) {
+        ShareEnd.RUNNING -> CancelButton { a.cancel() }
+        ShareEnd.DONE -> Primary("Done", { a.home() })
+        ShareEnd.FAILED -> {
+            Primary("Try again", { a.startScan() }, Icons.QrScan)
+            Quiet("Done", { a.home() })
+        }
+    }
 }
 
 // ------------------------------------------------------------- locked home

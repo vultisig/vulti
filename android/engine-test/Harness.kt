@@ -64,8 +64,11 @@ class WindowKey(private val windowMs: Long) : DeviceKeyProvider {
     @Volatile var authorizedUntil = 0L
     @Volatile var uses = 0
     fun authenticate() { authorizedUntil = System.currentTimeMillis() + windowMs }
+    /** How long each operation takes (a slow hardware key). */
+    @Volatile var slowMs = 0L
     override fun ecdh(peerPublicKey: ByteArray): ByteArray {
         if (System.currentTimeMillis() > authorizedUntil) throw VultiException.DeviceKey("user not authenticated")
+        if (slowMs > 0) Thread.sleep(slowMs)
         uses++
         return KeyAgreement.getInstance("ECDH").run {
             init(pair.private); doPhase(fromX963(peerPublicKey), true); generateSecret()
@@ -199,7 +202,10 @@ class LocalNet {
     /** name -> address to hand out instead (a proxy in front of the host). */
     val rewrite = ConcurrentHashMap<String, InetSocketAddress>()
     val fixed = mutableListOf<HubCandidate>()
+    /** Until then (ms) the finder sees nothing: the owner's device not visible yet. */
+    @Volatile var hiddenUntil = 0L
     val finder = HubFinder {
+        if (System.currentTimeMillis() < hiddenUntil) return@HubFinder emptyList()
         fixed + advertised.map { (n, a) -> HubCandidate(n, rewrite[n] ?: a) }
     }
     fun advertiser() = object : Advertiser {
@@ -288,6 +294,8 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000) {
     @Volatile var approvals = 0
     /** Share host: the names "Share with <name>?" asked about. */
     val asked = LinkedBlockingQueue<String>()
+    /** Share guest: the picture's steps, in order. */
+    val shareSteps = java.util.concurrent.CopyOnWriteArrayList<ShareProgress>()
     /** Share guest: how often "Get shared logins?" was asked. */
     @Volatile var shareAsks = 0
     /** Share guest: answer this many approvals as if they had lapsed (Yes, but the key's window is over). */
@@ -311,6 +319,7 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000) {
             override fun onMakingKey(hostName: String) { makingKeyFor = hostName }
             override fun onQr(qr: String) { this@Device.qr = qr; qrs.put(qr) }
             override fun onShareAsk(name: String) { asked.put(name) }
+            override fun onShareProgress(progress: ShareProgress) { shareSteps.add(progress) }
             // "Get shared logins?" when the package arrives; the first [staleApprovals] answers come with a lapsed approval.
             override fun onShareApproval() {
                 shareAsks++

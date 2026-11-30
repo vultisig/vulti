@@ -389,16 +389,29 @@ class QuickTier(
             .map { siteKey(it.host) ?: it.host.lowercase() }.toSortedSet().toList()
     }
 
+    /** The sites a package's logins put in the quick store: one key operation each. */
+    fun sharedSites(logins: List<Entry>): Int =
+        logins.filter { it.quick && !it.deleted && inQuick(it) }.mapNotNull { siteKey(it.host) }.toSet().size
+
     /**
      * The member's quick store from a package's logins (`QuickStore.rebuild`),
      * under the same approval as [openShare]: like any rebuild, only inside
-     * its window. Returns `QuickStore.toBytes()` for [Vaults.acceptShare].
+     * its window. [memo] keeps what the key answered, so a rebuild that ran
+     * out of window carries on from there under the next approval; [onKey]
+     * runs after each key operation (progress). Returns `QuickStore.toBytes()`
+     * for [Vaults.acceptShare].
      */
-    fun buildShared(logins: List<Entry>): ByteArray {
+    fun buildShared(logins: List<Entry>, memo: QuickKeyMemo = QuickKeyMemo(), onKey: () -> Unit = {}): ByteArray {
         synchronized(this) { if (approvedAt == 0L || clockMs() - approvedAt > authWindowMs) throw NotApprovedException() }
-        val sites = logins.filter { it.quick && !it.deleted && inQuick(it) }.mapNotNull { siteKey(it.host) }.toSet().size
+        val counting = object : DeviceKeyProvider {
+            override fun ecdh(peerPublicKey: ByteArray): ByteArray {
+                // Past the window the key would refuse (or prompt): stop and keep what is done.
+                synchronized(this@QuickTier) { if (clockMs() - approvedAt > authWindowMs) throw VultiException.DeviceKey("window passed") }
+                return key.ecdh(peerPublicKey).also { onKey() }
+            }
+        }
         return try {
-            QuickStore.rebuild(key, logins, decoysFor(sites).toUInt()).toBytes()
+            QuickStore.rebuildWith(counting, memo, logins, decoysFor(sharedSites(logins)).toUInt()).toBytes()
         } catch (e: VultiException.DeviceKey) {
             throw NotApprovedException()
         }
