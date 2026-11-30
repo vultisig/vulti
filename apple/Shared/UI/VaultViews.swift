@@ -12,6 +12,7 @@ final class ListCache {
         let sort: EntrySort
         let filter: EntryFilter
         let pill: ListPill
+        let mode: ListMode
         let used: [String: UInt64]
     }
     struct Rows {
@@ -55,6 +56,14 @@ struct VaultList: View {
     @State private var cache = ListCache()
     /// The letter tile that is open (docs/APP-UI.md "Long lists").
     @State private var openLetter: String?
+    /// Passwords (everything but files) or Files, the file explorer.
+    @State private var mode: ListMode = .passwords
+    /// The folder the explorer shows ("" for the top).
+    @State private var folder = ""
+    /// The New folder / Rename sheet that is open.
+    @State private var naming: FolderNaming?
+    /// The folder whose Delete is being confirmed.
+    @State private var deletingFolder: String?
 
     /// The filter is only offered while the vault holds a file, a code or an item.
     private var hasFiles: Bool { list.hasFiles }
@@ -66,7 +75,7 @@ struct VaultList: View {
         case .decoy: model.decoyIds
         case .withMe: []
         }
-        return model.contents.entries.filter { f.matches($0) && (ids?.contains($0.id) ?? true) }.count
+        return model.contents.entries.filter { $0.file == nil && f.matches($0) && (ids?.contains($0.id) ?? true) }.count
     }
     private var visible: [Entry] { list.visible }
 
@@ -74,9 +83,10 @@ struct VaultList: View {
     /// vault or of the search, sort, filter and pill: not at every redraw.
     private var list: ListCache.Rows {
         let key = ListCache.Key(version: model.contentsVersion, query: query, sort: sort, filter: filter, pill: pill,
-                                used: model.recentUsed)
+                                mode: mode, used: model.recentUsed)
         return cache.rows(key) {
-            let entries = model.contents.entries
+            // Files live in the explorer; this side holds everything else.
+            let entries = model.contents.entries.filter { $0.file == nil }
             let hasFiles = EntryFilter.offered(entries)
             let all = EntryList.visible(entries, query: query, sort: sort, filter: hasFiles ? filter : .all)
             let shown: [Entry] = switch pill {
@@ -96,6 +106,18 @@ struct VaultList: View {
     private var sharedSites: [String] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         return (model.sharedSites ?? []).filter { q.isEmpty || $0.contains(q) }
+    }
+
+    private var deleteTitle: String {
+        "Delete folder \u{201C}\(FileTree.name(deletingFolder ?? ""))\u{201D}?"
+    }
+    /// What happens to what the folder holds: nothing is deleted.
+    private var deleteMessage: String {
+        let p = deletingFolder ?? ""
+        let n = FileTree.count(in: p, model.contents.entries)
+        let up = FileTree.parent(p).isEmpty ? "Files" : FileTree.name(FileTree.parent(p))
+        if n == 0 { return "It is empty." }
+        return (n == 1 ? "Its 1 file moves" : "Its \(n) files move") + " to \(up). No file is deleted."
     }
 
     /// "with me": one row per site, nothing to open; who shared them and
@@ -120,6 +142,10 @@ struct VaultList: View {
     /// "+": Login, File, or one of the item kinds.
     private func addMenu<L: View>(@ViewBuilder label: () -> L) -> some View {
         Menu {
+            if mode == .files {
+                Button("New Folder", systemImage: "folder.badge.plus") { naming = .new(in: folder) }
+                Divider()
+            }
             Button("Login", systemImage: "person.badge.key") { adding = true }
             Button("File", systemImage: "doc") { pickTarget = .file; picking = true }
             #if os(iOS)
@@ -157,6 +183,37 @@ struct VaultList: View {
 
     /// What both platforms' lists hold: the pill, pending saves, the rows.
     @ViewBuilder private var rows: some View {
+        if mode == .files {
+            // One row: where in the files this is (and the way back up), then
+            // the side switch.
+            HStack(spacing: 8) {
+                if folder.isEmpty {
+                    Text("Files").font(.headline)
+                } else {
+                    let up = FileTree.parent(folder)
+                    Button { folder = up } label: {
+                        Image(systemName: "chevron.left").font(.body.weight(.semibold))
+                            .foregroundStyle(Palette.primary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Back to \(up.isEmpty ? "Files" : FileTree.name(up))")
+                    Text(FileTree.name(folder)).font(.headline).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer(minLength: 8)
+                ModeSwitch(mode: $mode)
+            }
+            .listRowSeparator(.hidden)
+            FileExplorer(model: model, folder: $folder, query: query, naming: $naming,
+                         deleting: $deletingFolder) { e in entryRow(e) }
+        } else {
+            passwordRows
+        }
+    }
+
+    /// The passwords side: the pill, banners, pending saves, the rows.
+    @ViewBuilder private var passwordRows: some View {
         // "<vault> | shared | decoy": the whole vault, what other people
         // get, or what a wrong name would show.
         HStack(spacing: 6) {
@@ -172,10 +229,12 @@ struct VaultList: View {
             let topic: HelpTopic = pill == .decoy ? .decoy : pill == .all ? .vault : .sharing
             HelpButton(topic: topic).id(topic)
             // Someone else's logins: apart from this vault's, at the right end.
+            Spacer(minLength: 8)
             if model.membership != nil {
-                Spacer(minLength: 8)
                 WithMePill(on: pill == .withMe) { pill = pill == .withMe ? .all : .withMe }
             }
+            // Passwords | Files, at the right end of the same row.
+            ModeSwitch(mode: $mode)
         }
         .listRowSeparator(.hidden)
         if pill == .withMe { sharedWithMe }
@@ -189,7 +248,6 @@ struct VaultList: View {
             }
             Section("Shared with") { SharedWithRows(model: model) }
         }
-        if model.openedWithEmergency { EmergencyBanner(model: model) }
         if model.keyUnsaved && !model.openedWithEmergency { KeyUnsavedBanner(model: model) }
         if !model.contents.pending.isEmpty {
             Section {
@@ -223,7 +281,11 @@ struct VaultList: View {
                 Section {
                     LetterTiles(sections: list.sections, open: $openLetter)
                 }
-                if let sec = list.sections.first(where: { $0.letter == openLetter }) { section(sec) }
+                if openLetter == LetterTiles.all {
+                    ForEach(list.sections) { sec in section(sec) }
+                } else if let sec = list.sections.first(where: { $0.letter == openLetter }) {
+                    section(sec)
+                }
             }
         } else {
             Section {
@@ -291,6 +353,17 @@ struct VaultList: View {
         .contextMenu {
             shareButton(e)
             decoyButton(e)
+            if e.file != nil { moveMenu(e) }
+        }
+    }
+
+    /// Move to: the top or any folder, for a file.
+    private func moveMenu(_ e: Entry) -> some View {
+        Menu("Move to", systemImage: "folder") {
+            ForEach(model.moveTargets, id: \.self) { p in
+                Button(p.isEmpty ? "Files" : p) { model.moveFile(e, to: p) }
+                    .disabled(p == e.file?.folder)
+            }
         }
     }
 
@@ -326,15 +399,23 @@ struct VaultList: View {
         NavigationStack(path: $path) {
             plainList
             .overlay {
-                if model.contents.entries.isEmpty && pill != .withMe {
-                    VStack(spacing: 16) {
-                        Text("Nothing here yet").foregroundStyle(.secondary)
-                        addMenu { Image(systemName: "plus").font(.title.weight(.semibold)).padding(8) }
-                            .buttonStyle(.borderedProminent)
-                            .fixedSize()
-                    }
+                if model.contents.entries.isEmpty && pill != .withMe && mode == .passwords {
+                    Text("Nothing here yet").foregroundStyle(.secondary)
                 }
             }
+            // Room under the last row, so the floating + never covers it.
+            .contentMargins(.bottom, 84, for: .scrollContent)
+            .overlay(alignment: .bottomTrailing) {
+                // The one +: always at the bottom right, over the list.
+                addMenu { FloatingPlus() }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .padding(20)
+            }
+            .onChange(of: mode) { _, m in model.fileFolder = m == .files ? folder : "" }
+            .onChange(of: folder) { _, f in model.fileFolder = mode == .files ? f : "" }
             .searchable(text: $query)
             .onChange(of: pill) { _, p in if p == .withMe && model.sharedSites == nil { model.loadSharedSites() } }
             .onChange(of: model.membership) { _, m in if m == nil && pill == .withMe { pill = .all } }
@@ -372,6 +453,7 @@ struct VaultList: View {
                     .vultiAction()
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
+                    if mode == .passwords {
                     Menu {
                         Picker("Sort", selection: $sort) {
                             ForEach(EntrySort.allCases) { Text($0.rawValue).tag($0) }
@@ -383,7 +465,7 @@ struct VaultList: View {
                     if hasFiles {
                         Menu {
                             Picker("Show", selection: $filter) {
-                                ForEach(EntryFilter.shown(model.contents.entries, current: filter)) {
+                                ForEach(EntryFilter.shown(model.contents.entries, current: filter).filter { $0 != .files }) {
                                     Text("\($0.label) (\(count($0)))").tag($0)
                                 }
                             }
@@ -392,14 +474,18 @@ struct VaultList: View {
                         .vultiMenu()
                         .accessibilityLabel("Show")
                     }
+                    }
                     Button { settings = true } label: { Image(systemName: "gearshape") }
                         .vultiAction()
                         .accessibilityLabel("Settings")
-                    addMenu { Image(systemName: "plus") }.vultiMenu()
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                LinkStatus(linkedTo: model.linkedTo, lastSync: model.lastSync)
+                VStack(spacing: 4) {
+                    // Opened with the key, there is no link: said here, by "Not linked".
+                    if model.openedWithEmergency { EmergencyStatus(model: model) }
+                    LinkStatus(linkedTo: model.linkedTo, lastSync: model.lastSync)
+                }
                     .padding(.vertical, 6)
                     .frame(maxWidth: .infinity)
                     .background(.bar)
@@ -415,6 +501,21 @@ struct VaultList: View {
             ItemForm(model: model, kind: k, editing: nil) { id in path = [id] }.vultiTheme()
         }
         .sheet(isPresented: $settings) { SettingsView(model: model).vultiTheme() }
+        .sheet(item: $naming) { FolderNameSheet(model: model, naming: $0).vultiTheme() }
+        .confirmationDialog(deleteTitle, isPresented: Binding(get: { deletingFolder != nil },
+                                                              set: { if !$0 { deletingFolder = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete Folder", role: .destructive) {
+                if let p = deletingFolder { model.deleteFolder(p) }
+                deletingFolder = nil
+            }
+        } message: {
+            Text(deleteMessage)
+        }
+        .onChange(of: model.contentsVersion) { _, _ in
+            // The open folder went away (renamed or deleted elsewhere): back to the top.
+            if !folder.isEmpty && !model.fileFolders.contains(folder) { folder = "" }
+        }
         .sheet(item: $help) { HelpSheet(topic: $0).vultiTheme() }
         .sheet(item: $model.codeDraft) { AddCodeSheet(model: model, draft: $0).vultiTheme() }
         // Filling in browsers: once, after the first unlock on this device.
@@ -469,6 +570,145 @@ struct WithMePill: View {
         .animation(.smooth(duration: 0.2), value: on)
     }
 }
+
+// MARK: files
+
+/// New folder (inside a folder) or Rename (of a folder).
+enum FolderNaming: Identifiable {
+    case new(in: String)
+    case rename(String)
+    var id: String {
+        switch self {
+        case .new(let p): "new:" + p
+        case .rename(let p): "rename:" + p
+        }
+    }
+}
+
+/// The file explorer (docs/APP-UI.md "Files"): the way back up, the
+/// folders inside this one, then its files. A search looks in every folder.
+struct FileExplorer<Row: View>: View {
+    @ObservedObject var model: AppModel
+    @Binding var folder: String
+    let query: String
+    @Binding var naming: FolderNaming?
+    @Binding var deleting: String?
+    @ViewBuilder let row: (Entry) -> Row
+
+    var body: some View {
+        let entries = model.contents.entries
+        if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+            let found = FileTree.search(entries, query)
+            Section {
+                if found.isEmpty { Text("None found").foregroundStyle(.secondary) }
+                ForEach(found, id: \.id) { e in row(e) }
+            }
+        } else {
+            let folders = FileTree.subfolders(of: folder, in: model.fileFolders)
+            let files = FileTree.files(in: folder, entries)
+            Section {
+                ForEach(folders, id: \.self) { p in folderRow(p, entries) }
+                ForEach(files, id: \.id) { e in row(e) }
+                if folders.isEmpty && files.isEmpty {
+                    Text(folder.isEmpty ? "No files yet" : "This folder is empty").foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    /// One folder: open it; Rename and Delete from its menu or a swipe.
+    private func folderRow(_ p: String, _ entries: [Entry]) -> some View {
+        let n = FileTree.count(in: p, entries)
+        return Button { folder = p } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "folder.fill").foregroundStyle(Palette.primary).frame(width: 22)
+                Text(FileTree.name(p)).foregroundStyle(Palette.onSurface)
+                Spacer(minLength: 8)
+                Text(n == 1 ? "1 file" : "\(n) files").font(.caption).foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("folder-" + p)
+        .swipeActions(edge: .trailing) {
+            Button("Delete") { deleting = p }.tint(Palette.error)
+            Button("Rename") { naming = .rename(p) }.tint(Palette.primary)
+        }
+        .contextMenu {
+            Button("Rename…", systemImage: "pencil") { naming = .rename(p) }
+            Button("Delete", systemImage: "trash", role: .destructive) { deleting = p }
+        }
+    }
+}
+
+/// New Folder / Rename Folder: one name. A name already in this folder is refused.
+struct FolderNameSheet: View {
+    @ObservedObject var model: AppModel
+    let naming: FolderNaming
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var taken = false
+
+    init(model: AppModel, naming: FolderNaming) {
+        self.model = model
+        self.naming = naming
+        if case .rename(let p) = naming { _name = State(initialValue: FileTree.name(p)) } else { _name = State(initialValue: "") }
+    }
+
+    private var isNew: Bool { if case .new = naming { true } else { false } }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Folder name", text: $name)
+                    .onSubmit(done)
+                    .onChange(of: name) { _, _ in taken = false }
+                if taken {
+                    Text("There is already a folder with that name here.").foregroundStyle(Palette.error)
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle(isNew ? "New Folder" : "Rename Folder")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isNew ? "Create" : "Rename", action: done)
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 360, minHeight: 180)
+        #endif
+    }
+
+    private func done() {
+        guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        let ok: String? = switch naming {
+        case .new(let parent): model.newFolder(name, in: parent)
+        case .rename(let p): model.renameFolder(p, to: name)
+        }
+        if ok == nil { taken = true } else { dismiss() }
+    }
+}
+
+/// The round + at the bottom right of the list.
+struct FloatingPlus: View {
+    var body: some View {
+        Image(systemName: "plus")
+            .font(.title2.weight(.semibold))
+            .foregroundStyle(Palette.onPrimary)
+            .frame(width: 56, height: 56)
+            .background(Circle().fill(Palette.primary))
+            .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
+            .contentShape(Circle())
+            .accessibilityLabel("Add")
+    }
+}
+
+/// The list's two sides: logins and items, or the file explorer.
+enum ListMode: Hashable { case passwords, files }
 
 enum ListPill: Hashable {
     /// `withMe`: the sites someone shared with this device (names only).
@@ -1414,30 +1654,51 @@ extension Date {
 struct LetterTiles: View {
     let sections: [ListSection]
     @Binding var open: String?
+    /// The first tile: every letter's section at once.
+    static let all = "All"
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 52, maximum: 80), spacing: 8)], spacing: 8) {
+            tile(Self.all, sections.reduce(0) { $0 + $1.rows.count }, spoken: "All")
             ForEach(sections) { sec in
-                let on = open == sec.letter
-                Button {
-                    withAnimation(.snappy(duration: 0.2)) { open = on ? nil : sec.letter }
-                } label: {
-                    VStack(spacing: 2) {
-                        Text(sec.letter).font(.title3.weight(.semibold))
-                        Text("\(sec.rows.count)").font(.caption2.monospacedDigit())
-                            .foregroundStyle(on ? Palette.onPrimary.opacity(0.8) : Palette.onSurfaceVariant)
-                    }
-                    .foregroundStyle(on ? Palette.onPrimary : Palette.primary)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(on ? Palette.primary : Palette.surfaceContainer, in: RoundedRectangle(cornerRadius: 10))
-                    .contentShape(RoundedRectangle(cornerRadius: 10))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(sec.letter == "#" ? "Other" : sec.letter), \(sec.rows.count)")
-                .accessibilityAddTraits(on ? .isSelected : [])
+                tile(sec.letter, sec.rows.count, spoken: sec.letter == "#" ? "Other" : sec.letter)
             }
         }
         .padding(.vertical, 6)
+    }
+
+    private func tile(_ letter: String, _ count: Int, spoken: String) -> some View {
+        let on = open == letter
+        return Button {
+            withAnimation(.snappy(duration: 0.2)) { open = on ? nil : letter }
+        } label: {
+            VStack(spacing: 2) {
+                Text(letter).font(letter == Self.all ? .headline : .title3.weight(.semibold))
+                Text("\(count)").font(.caption2.monospacedDigit())
+                    .foregroundStyle(on ? Palette.onPrimary.opacity(0.8) : Palette.onSurfaceVariant)
+            }
+            .foregroundStyle(on ? Palette.onPrimary : Palette.primary)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(on ? Palette.primary : Palette.surfaceContainer, in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(spoken), \(count)")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// Passwords | Files as two icons, at the right end of the list's top row.
+struct ModeSwitch: View {
+    @Binding var mode: ListMode
+    var body: some View {
+        Picker("Show", selection: $mode) {
+            Image(systemName: "key.fill").accessibilityLabel("Passwords").help("Passwords").tag(ListMode.passwords)
+            Image(systemName: "folder.fill").accessibilityLabel("Files").help("Files").tag(ListMode.files)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
     }
 }
 

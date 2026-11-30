@@ -394,9 +394,10 @@ actor VaultSession {
 
     /// Adds a file: the blob goes into the blob store, then its entry into
     /// the log. Returns the new entry.
-    @discardableResult func addFile(_ data: Data, name: String, mime: String, label: String, notes: String) throws -> Entry {
+    @discardableResult func addFile(_ data: Data, name: String, mime: String, label: String, notes: String,
+                                    folder: String = "") throws -> Entry {
         guard let blobs = store?.blobs else { throw StorageError(message: "No blob store") }
-        let entry = try VaultFiles.seal(data, name: name, mime: mime, label: label, notes: notes, into: blobs)
+        let entry = try VaultFiles.seal(data, name: name, mime: mime, label: label, notes: notes, folder: folder, into: blobs)
         try save(entry)
         return entry
     }

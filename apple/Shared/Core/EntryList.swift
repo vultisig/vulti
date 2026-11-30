@@ -240,3 +240,92 @@ struct ListSection: Identifiable {
     let rows: [ListRow]
     var id: String { "section:" + letter }
 }
+
+/// The file explorer's folders (docs/APP-UI.md "Files"). A folder is a
+/// path of names joined by "/" ("Taxes/2025"), "" for the top. It is held
+/// on each file (`FileRef.folder`); a folder with no files yet lives only
+/// on this device until a file goes in.
+enum FileTree {
+    /// The folder above `path` ("" for a top folder).
+    static func parent(_ path: String) -> String {
+        guard let i = path.lastIndex(of: "/") else { return "" }
+        return String(path[..<i])
+    }
+
+    /// The last name of `path`.
+    static func name(_ path: String) -> String {
+        path.split(separator: "/").last.map(String.init) ?? ""
+    }
+
+    /// `name` inside `folder`.
+    static func join(_ folder: String, _ name: String) -> String {
+        folderPath(folder: folder.isEmpty ? name : folder + "/" + name)
+    }
+
+    /// The live files.
+    static func files(_ entries: [Entry]) -> [Entry] {
+        entries.filter { $0.file != nil && !$0.deleted }
+    }
+
+    /// Every folder: those the files sit in, their parents, and `extra`.
+    static func folders(_ entries: [Entry], extra: Set<String> = []) -> Set<String> {
+        var all = Set<String>()
+        for p in files(entries).map({ $0.file!.folder }) + Array(extra) {
+            var p = p
+            while !p.isEmpty, all.insert(p).inserted { p = parent(p) }
+        }
+        return all
+    }
+
+    /// The folders right inside `folder`, by name.
+    static func subfolders(of folder: String, in folders: Set<String>) -> [String] {
+        folders.filter { !$0.isEmpty && parent($0) == folder }
+            .sorted { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
+    }
+
+    /// The files right inside `folder`, by label.
+    static func files(in folder: String, _ entries: [Entry]) -> [Entry] {
+        files(entries).filter { $0.file!.folder == folder }
+            .sorted { $0.file!.label.localizedStandardCompare($1.file!.label) == .orderedAscending }
+    }
+
+    /// True when `path` is `folder` or inside it.
+    static func within(_ path: String, _ folder: String) -> Bool {
+        folder.isEmpty || path == folder || path.hasPrefix(folder + "/")
+    }
+
+    /// How many files are in `folder`, at any depth.
+    static func count(in folder: String, _ entries: [Entry]) -> Int {
+        files(entries).filter { within($0.file!.folder, folder) }.count
+    }
+
+    /// `path` with the folder `from` (and what is in it) renamed to `to`.
+    static func moved(_ path: String, from: String, to: String) -> String {
+        guard within(path, from), !from.isEmpty else { return path }
+        return folderPath(folder: to + path.dropFirst(from.count))
+    }
+
+    /// The files to save so that folder `from` becomes `to`: rename it, or,
+    /// with `to` its parent, delete it and move what it held up one level.
+    static func movedFiles(_ entries: [Entry], from: String, to: String) -> [Entry] {
+        files(entries).compactMap { e in
+            let old = e.file!.folder
+            let new = moved(old, from: from, to: to)
+            guard new != old else { return nil }
+            var x = e
+            x.file!.folder = new
+            return x
+        }
+    }
+
+    /// Files whose label, name or folder matches `query`, by label.
+    static func search(_ entries: [Entry], _ query: String) -> [Entry] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return files(entries).filter {
+            let f = $0.file!
+            return q.isEmpty || f.label.lowercased().contains(q) || f.name.lowercased().contains(q)
+                || f.folder.lowercased().contains(q)
+        }
+        .sorted { $0.file!.label.localizedStandardCompare($1.file!.label) == .orderedAscending }
+    }
+}

@@ -1076,6 +1076,11 @@ uint32_t uniffi_vulti_ffi_fn_func_emergency_picture_size(RustCallStatus *_Nonnul
 RustBuffer uniffi_vulti_ffi_fn_func_file_blob_id(RustBuffer blob, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FOLDER_PATH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FOLDER_PATH
+RustBuffer uniffi_vulti_ffi_fn_func_folder_path(RustBuffer folder, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_GENERATE_PASSWORD
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_GENERATE_PASSWORD
 RustBuffer uniffi_vulti_ffi_fn_func_generate_password(RustBuffer style, RustCallStatus *_Nonnull out_status
@@ -1710,6 +1715,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_emergency_picture_size(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
 uint16_t uniffi_vulti_ffi_checksum_func_file_blob_id(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FOLDER_PATH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FOLDER_PATH
+uint16_t uniffi_vulti_ffi_checksum_func_folder_path(void
     
 );
 #endif

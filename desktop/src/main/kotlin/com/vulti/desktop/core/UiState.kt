@@ -349,7 +349,7 @@ data class UiState(
     val unlocked: Boolean = false,
     /** The unlocked vault's entries, all of them. */
     val entries: List<Entry> = emptyList(),
-    /** [entries] after search, sort, kind and the decoy pill: what the list shows. */
+    /** [entries] but the files, after search, sort, kind and the decoy pill: what the Passwords side shows. */
     val visible: List<Entry> = emptyList(),
     /** Pending saves to review ([pendingTitle] for the banner). */
     val pending: List<PendingSave> = emptyList(),
@@ -365,8 +365,14 @@ data class UiState(
     val kind: Kind = Kind.ALL,
     /** How many of the pill's entries each kind has, for the count beside each option. */
     val kindCounts: Map<Kind, Int> = emptyMap(),
-    /** The vault holds a file or a one-time code: the kind filter is shown. */
+    /** The vault holds a one-time code or an item: the kind filter is shown (files are on the Files side). */
     val hasFiles: Boolean = false,
+    /** "Passwords | Files": the Files side, the file explorer, is open. [visible] never holds files. */
+    val filesMode: Boolean = false,
+    /** The folder the explorer shows ("" for the top): a file added on the Files side goes in it. */
+    val fileFolder: String = "",
+    /** Every folder: those files sit in, their parents, and the empty ones made on this computer. */
+    val fileFolders: Set<String> = emptySet(),
     /** The filter pill's segment. Back to [Pill.ALL] at every unlock. */
     val pill: Pill = Pill.ALL,
     /** Ids of what members get now (the row's "shared" pill, the detail's switch, the `shared` segment). */
@@ -539,6 +545,18 @@ interface DesktopActions {
     fun setKind(k: Kind)
     /** The filter pill's segment. */
     fun setPill(p: Pill)
+    /** "Passwords | Files": the Files side (true), the file explorer. */
+    fun setFilesMode(on: Boolean)
+    /** The explorer opens folder [path] ("" for the top). */
+    fun openFolder(path: String)
+    /** New Folder: [path] (already checked with FileTree.named) as an empty folder. */
+    fun newFolder(path: String)
+    /** Rename: folder [from] becomes [to], with what is inside it. */
+    fun renameFolder(from: String, to: String)
+    /** Delete (after its confirmation): what folder [path] holds moves up one level; no file is deleted. */
+    fun deleteFolder(path: String)
+    /** Move to: file [id] into [folder] ("" for the top). */
+    fun moveFile(id: String, folder: String)
     /** Add to decoy / Remove from decoy, "Show in decoy". Never for a file. */
     fun setInDecoy(id: String, on: Boolean)
 

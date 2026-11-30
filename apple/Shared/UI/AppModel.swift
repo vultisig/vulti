@@ -782,6 +782,8 @@ final class AppModel: ObservableObject {
             Task.detached(priority: .utility) { store.saveRecent(s) }
         }
         recentUsed = [:]
+        emptyFolders = []
+        fileFolder = ""
         stopFlow()
         lockedForAutoSync()
         showQuickBuilding(false)
@@ -951,6 +953,68 @@ final class AppModel: ObservableObject {
 
     // MARK: files
 
+    /// The folder the file explorer shows: a file added now goes in it.
+    /// "" on the passwords side and at the top.
+    var fileFolder = ""
+
+    /// Folders made since unlock that hold no file yet (docs/APP-UI.md
+    /// "Files"). Kept in memory only and dropped at lock, so no folder name
+    /// is written outside the vault or seen from the decoy: a folder is kept
+    /// (and reaches the other devices) with its first file.
+    @Published var emptyFolders: Set<String> = []
+
+    /// Every folder the explorer shows; empty ones that now hold files are dropped.
+    var fileFolders: Set<String> { FileTree.folders(contents.entries, extra: emptyFolders) }
+
+    /// New folder `name` inside `parent`. Returns its path, or nil for a
+    /// name that is empty or already taken there.
+    @discardableResult func newFolder(_ name: String, in parent: String) -> String? {
+        let path = FileTree.join(parent, name.replacingOccurrences(of: "/", with: "-"))
+        guard !path.isEmpty, FileTree.parent(path) == parent, !fileFolders.contains(path) else { return nil }
+        emptyFolders.insert(path)
+        return path
+    }
+
+    /// Rename folder `path` to `name`, with what is inside it. Returns the
+    /// new path, or nil when the name is empty or taken.
+    @discardableResult func renameFolder(_ path: String, to name: String) -> String? {
+        let parent = FileTree.parent(path)
+        let new = FileTree.join(parent, name.replacingOccurrences(of: "/", with: "-"))
+        guard !new.isEmpty, FileTree.parent(new) == parent else { return nil }
+        if new == path { return path }
+        guard !fileFolders.contains(new) else { return nil }
+        moveFolder(path, to: new)
+        return new
+    }
+
+    /// Delete folder `path`: its files and folders move up one level.
+    func deleteFolder(_ path: String) {
+        moveFolder(path, to: FileTree.parent(path))
+    }
+
+    private func moveFolder(_ from: String, to: String) {
+        emptyFolders = Set(emptyFolders.map { FileTree.moved($0, from: from, to: to) }.filter { !$0.isEmpty })
+        let changed = FileTree.movedFiles(contents.entries, from: from, to: to)
+        guard let device, !changed.isEmpty else { return }
+        Task {
+            do { try await device.saveAll(changed) } catch { self.error = FailureText.describe(error) }
+        }
+    }
+
+    /// Move one file into `folder`.
+    func moveFile(_ e: Entry, to folder: String) {
+        guard var f = e.file, f.folder != folder else { return }
+        f.folder = folder
+        var x = e
+        x.file = f
+        save(x)
+    }
+
+    /// The folders a file may move to: the top, then every folder by path.
+    var moveTargets: [String] {
+        [""] + fileFolders.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
     /// The file picker's answer: read the file and show the add form, or
     /// say that it is too large.
     func pickedFile(_ result: Result<URL, Error>) {
@@ -1021,7 +1085,7 @@ final class AppModel: ObservableObject {
         guard let device else { return }
         if drafts.count == 1 { fileDraft = drafts[0]; return }
         for d in drafts {
-            do { _ = try await device.addFile(d.data, name: d.name, mime: d.mime, label: "", notes: "") }
+            do { _ = try await device.addFile(d.data, name: d.name, mime: d.mime, label: "", notes: "", folder: fileFolder) }
             catch { self.error = FailureText.describe(error) }
         }
     }
@@ -1147,7 +1211,7 @@ final class AppModel: ObservableObject {
     func addFile(_ d: FileDraft, label: String, notes: String) async -> String? {
         guard let device else { return nil }
         do {
-            return try await device.addFile(d.data, name: d.name, mime: d.mime, label: label, notes: notes).id
+            return try await device.addFile(d.data, name: d.name, mime: d.mime, label: label, notes: notes, folder: fileFolder).id
         } catch {
             self.error = FailureText.describe(error)
             return nil
@@ -1173,7 +1237,7 @@ final class AppModel: ObservableObject {
         var added = 0
         for (i, data) in good {
             do {
-                _ = try await device.addFile(data, name: Photos.name(at: when, index: i), mime: Photos.mime, label: "", notes: "")
+                _ = try await device.addFile(data, name: Photos.name(at: when, index: i), mime: Photos.mime, label: "", notes: "", folder: fileFolder)
                 added += 1
             } catch {
                 self.error = FailureText.describe(error)

@@ -32,6 +32,12 @@ data class UiState(
     val sort: Sort = Sort.NAME,
     /** All / Logins / Files; offered when the vault holds a file. */
     val kind: Kind = Kind.ALL,
+    /** The list's "Files" side (the file explorer) is open; else Passwords. */
+    val filesMode: Boolean = false,
+    /** The folder the explorer shows ("" for the top). */
+    val fileFolder: String = "",
+    /** Every folder: those files sit in, their parents, and the empty ones made on this phone. */
+    val fileFolders: Set<String> = emptySet(),
     /** Blob ids that are on this device: a file shows "On this device" and can be opened. */
     val held: Set<String> = emptySet(),
     /** What Open shows on the preview screen; in memory only. */
@@ -99,7 +105,7 @@ data class UiState(
     val exportBusy: Boolean = false,
     /** A CSV was just saved: ask whether to delete it. */
     val csvSaved: Boolean = false,
-    /** Opened with the emergency key: the list's line "Opened with your emergency key" with Add device. No link. */
+    /** Opened with the emergency key: the status bar's line "Opened with your emergency key" with Add device, by "Not linked". No link. */
     val openedWithKey: Boolean = false,
     /** Export emergency key: Export is enabled from this many characters. */
     val minPassphrase: Int = 8,
@@ -172,6 +178,18 @@ interface Actions {
     fun setQuery(q: String)
     fun setSort(s: Sort)
     fun setKind(k: Kind)
+    /** "Passwords | Files": the Files side (true), the file explorer. */
+    fun setFilesMode(on: Boolean) {}
+    /** The explorer opens folder [path] ("" for the top). */
+    fun openFolder(path: String) {}
+    /** New Folder: [path] (already checked with FileTree.named) as an empty folder. */
+    fun newFolder(path: String) {}
+    /** Rename: folder [from] becomes [to], with what is inside it. */
+    fun renameFolder(from: String, to: String) {}
+    /** Delete (after its confirmation): what folder [path] holds moves up one level. */
+    fun deleteFolder(path: String) {}
+    /** Move to: file [id] into [folder] ("" for the top). */
+    fun moveFile(id: String, folder: String) {}
     /** The filter pill: false = the vault (everything), true = decoy (only what is in the decoy). */
     fun setDecoyOnly(on: Boolean)
     /** "Show in decoy" on a login's detail; Add to decoy / Remove from decoy on its row. No confirmation. */

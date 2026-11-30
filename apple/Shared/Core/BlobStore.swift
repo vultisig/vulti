@@ -67,14 +67,15 @@ enum VaultFiles {
     /// Encrypts `data` into the blob store and returns the entry to save.
     /// The blob is written first, so a linked device that asks for it as
     /// soon as it sees the entry can have it.
-    static func seal(_ data: Data, name: String, mime: String, label: String, notes: String,
+    static func seal(_ data: Data, name: String, mime: String, label: String, notes: String, folder: String = "",
                      into blobs: BlobStore, now: UInt64 = VaultOps.now()) throws -> Entry {
         guard UInt64(data.count) <= maxFileSize() else { throw FileError.tooLarge }
         let sealed = try sealFile(plaintext: data)
         try blobs.write(sealed.blobId, sealed.blob)
         let trimmed = label.trimmingCharacters(in: .whitespaces)
         let file = FileRef(label: trimmed.isEmpty ? defaultLabel(name) : trimmed, name: name, mime: mime,
-                           size: UInt64(data.count), blob: sealed.blobId, key: sealed.key)
+                           size: UInt64(data.count), blob: sealed.blobId, key: sealed.key,
+                           folder: folderPath(folder: folder))
         return Entry(id: VaultOps.newId(), host: "", username: "", password: "", notes: notes, quick: false,
                      createdAt: now, updatedAt: now, deleted: false, file: file)
     }

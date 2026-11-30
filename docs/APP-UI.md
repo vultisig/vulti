@@ -315,6 +315,15 @@ vault clears it.
 
 ## Unlocked: the vault list (the same on every device)
 
+- **Passwords | Files**: a switch of two icons (a key, a folder) at the
+  right end of the list's one top row. **Passwords** holds everything but
+  files (logins, codes, items), with the pill (and "with me") on the left
+  of that row, the filter (no "Files" option) and the sections below.
+  **Files** is the file explorer (see "Files" below): the left of the row
+  says where it is; sort and filter are hidden there.
+- **+** is a round button floating at the bottom right of the list, always
+  there on both sides. On the Files side its menu starts with **New
+  Folder**.
 - Search field. Sort menu: **Name** (default), **Newest**, **Recently
   changed**.
 - **Sites without "www."** A new login (typed, imported, shared or saved
@@ -340,9 +349,9 @@ vault clears it.
     detail), sorted by username. Shared and decoy labels show on the logins
     in it, not on the site row.
   - **Letter tiles**: when the sections hold 40 rows or more, they are not
-    all listed. Under Recent, a grid of tiles holds the letters present
-    (# first), each with its letter and how many rows it holds. Tapping a
-    tile opens its letter: the tile is marked and that letter's section
+    all listed. Under Recent, a grid of tiles holds **All** and then the
+    letters present (# first), each with how many rows it holds. **All**
+    opens every section at once. Tapping a tile opens its letter: the tile is marked and that letter's section
     (its site rows and entries) shows under the grid. Tapping it again
     closes it; tapping another letter opens that one instead. One letter is
     open at a time, and it stays open while the user opens an entry and
@@ -363,7 +372,7 @@ vault clears it.
   there is nothing to edit or delete in it, and a deleted login takes its
   history with it. Never in the quick tier (Get, Fill), a member's
   package or the decoy vault.
-- **+** offers **Login**, **File**, **Take Photo** (phones with a camera),
+- **+** (the floating button) offers **Login**, **File**, **Take Photo** (phones with a camera),
   **Choose from Photos** (see "Photos" below), **Card**, **ID**, **Wi-Fi**,
   **Secure note**, **SSH key** and **Import Passwords…** (see "Files",
   "Cards, IDs, Wi-Fi, notes and SSH keys" and "Importing passwords" below).
@@ -410,7 +419,8 @@ vault clears it.
 - **Lock** button. Auto-lock after the idle time in Settings; phones also
   lock when the app goes to the background, and the Mac when its screen
   locks, it sleeps, or another account is switched to.
-- An empty vault shows "Nothing here yet" and a prominent **+**.
+- An empty vault shows "Nothing here yet" on the Passwords side, and the
+  floating **+**.
 - **Preparing Get and AutoFill for these logins…** with a small spinner,
   above the entries, while a quick-store rebuild has run for over a second
   (the first after a large import asks the device key twice per site).
@@ -464,6 +474,28 @@ never see it). The decoy vault shows the same on what it holds.
 A file is stored in the vault like a login and reaches the other devices
 the same way. Nothing about files is available while locked.
 
+- **Files side** (the list's **Files**): a file explorer.
+  - **Folders.** A file sits at the top or in a folder; folders hold
+    folders. The folder is part of the file's entry (`FileRef.folder`, a
+    path of names joined by "/"), so it syncs; an older app shows every
+    file at the top. A folder with no file yet is only on the device that
+    made it, in memory, until a file goes in; it is gone at lock (so no
+    folder name is written outside the vault or seen from the decoy).
+  - **Rows**: the top row says "Files", or inside a folder "‹" (up one
+    level) and the folder's name; then its folders by name (a folder icon, the
+    name, "N files" at any depth), then its files by label. Empty: "No
+    files yet" at the top, "This folder is empty" inside one.
+  - **Search** lists the files of every folder whose label, file name or
+    folder matches.
+  - **New Folder** (on **+**): one name; a name already used in that folder
+    is refused ("There is already a folder with that name here."). A "/" in
+    a name becomes "-".
+  - **A folder's menu** (a long press, a right click or a swipe): **Rename…**
+    and **Delete**. Delete asks first ("Its N files move to <parent>. No
+    file is deleted.") and moves what the folder held, files and folders,
+    up one level.
+  - **A file's menu**: **Move to** the top ("Files") or any folder.
+  - A file added while the Files side is open goes into the open folder.
 - **Add**: **+**, **File**, then the system file picker (one file). Then a
   form: **Label** (prefilled with the file's name without its extension),
   the file's name and size (not editable), Notes, "Save". Over 16 MB: the
@@ -745,8 +777,8 @@ be read through the camera: after four seconds with no code, Scan shows
 "Emergency key": **Passphrase** (QR only), **Vault name** (both typed like
 a vault name), the button **Open**, Cancel. Then
 biometrics / device passcode ("Open <vault>?"), then the vault list,
-unlocked, with no link and one line at the top: "Opened with your
-emergency key" and the button **Add device**.
+unlocked, with no link: the bar at the foot of the list says "Opened with
+your emergency key" and **Add device**, over "Not linked".
 
 - Wrong passphrase: a cross, "Wrong passphrase" (asked before biometrics).
 - A key that was replaced, or another vault's: a cross, "This key no longer

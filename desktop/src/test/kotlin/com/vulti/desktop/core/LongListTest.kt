@@ -4,6 +4,7 @@
 package com.vulti.desktop.core
 
 import com.vulti.desktop.platform.dev.SoftwareDeviceKey
+import com.vulti.engine.FileTree
 import com.vulti.engine.INDEX_FROM
 import com.vulti.engine.ListRow
 import com.vulti.engine.RECENT_KEPT
@@ -40,6 +41,53 @@ class LongListTest {
     private fun item(id: String, title: String) = Entry(id, "", "", "", "", false, 1u, 1u, false, item = Item("note", title, emptyMap()))
 
     private fun byName(vararg e: Entry) = visibleEntries(e.toList(), "", Sort.NAME)
+
+    private fun filed(id: String, label: String, folder: String) =
+        file(id, label).let { it.copy(file = it.file!!.copy(folder = folder)) }
+
+    @Test fun fileTreeFoldersMovesAndSearch() {
+        val all = listOf(
+            filed("t1", "Return 2025", "Taxes/2025"),
+            filed("t2", "receipt", "Taxes"),
+            filed("x2", "Other", "Taxes2"),
+            file("top", "Lease"),
+            login("l", "bank.com"),
+        )
+        // Folders: those files sit in, their parents, and the empty ones kept here.
+        val folders = FileTree.folders(all, extra = setOf("Photos/Trips"))
+        assertEquals(setOf("Taxes", "Taxes/2025", "Taxes2", "Photos", "Photos/Trips"), folders)
+        assertEquals(listOf("Photos", "Taxes", "Taxes2"), FileTree.subfolders("", folders))
+        assertEquals(listOf("top"), FileTree.filesIn("", all).map { it.id })
+        assertEquals(2, FileTree.count("Taxes", all))
+        assertEquals("Taxes", FileTree.parent("Taxes/2025"))
+        assertEquals("2025", FileTree.name("Taxes/2025"))
+        assertEquals("Taxes/2025", FileTree.join("Taxes", " 2025 "))
+
+        // Rename carries what is inside; "Taxes2" only starts with the same letters.
+        val renamed = FileTree.movedFiles(all, "Taxes", "Tax")
+        assertEquals(mapOf("t1" to "Tax/2025", "t2" to "Tax"), renamed.associate { it.id to it.file!!.folder })
+        // Delete moves what it held up one level: the subfolder keeps its name.
+        val deleted = FileTree.movedFiles(all, "Taxes", "")
+        assertEquals(mapOf("t1" to "2025", "t2" to ""), deleted.associate { it.id to it.file!!.folder })
+        assertEquals("Photos", FileTree.moved("Photos/Trips", "Photos/Trips", "Photos"))
+
+        // A name already in that folder is refused; "/" becomes "-"; a rename may keep its own name.
+        assertEquals(null, FileTree.named("", "Taxes2", folders))
+        assertEquals("Taxes/a-b", FileTree.named("Taxes", "a/b", folders))
+        assertEquals("Taxes", FileTree.named("", "Taxes", folders, same = "Taxes"))
+        assertEquals(null, FileTree.named("", "  ", folders))
+
+        // A search looks in every folder, by label, file name or folder.
+        assertEquals(listOf("t1"), FileTree.search(all, "2025").map { it.id })
+        assertEquals(listOf("t1"), FileTree.search(all, "taxes/").map { it.id })
+        assertEquals(setOf("t1", "t2", "x2"), FileTree.search(all, "taxes").map { it.id }.toSet())
+
+        assertEquals("Delete folder \u201CTaxes\u201D?", FileTree.deleteTitle("Taxes"))
+        assertEquals("Its 2 files move to Files. No file is deleted.", FileTree.deleteMessage("Taxes", all))
+        assertEquals("Its 1 file moves to Taxes. No file is deleted.", FileTree.deleteMessage("Taxes/2025", all))
+        assertEquals("It is empty.", FileTree.deleteMessage("Photos", all))
+        assertEquals(listOf("", "Photos", "Photos/Trips", "Taxes", "Taxes/2025", "Taxes2"), FileTree.moveTargets(folders))
+    }
 
     @Test fun aStoredWwwSiteIsNamedSortedAndGroupedWithoutIt() {
         val w = login("w", "www.bank.com", "amy")

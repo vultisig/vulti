@@ -38,6 +38,7 @@ import com.vulti.desktop.platform.Platform
 import com.vulti.engine.AutoSync
 import com.vulti.engine.AutoSyncListener
 import com.vulti.engine.Engine
+import com.vulti.engine.FileTree
 import com.vulti.engine.shownSite
 import com.vulti.engine.EngineListener
 import com.vulti.engine.GetThrottle
@@ -134,6 +135,16 @@ class DesktopModel(
     private var sort = Sort.NAME
     private var kind = Kind.ALL
     private var pill = Pill.ALL
+    /** The list shows its Files side, the file explorer (else Passwords). Back to Passwords at lock. */
+    private var filesMode = false
+    /** The folder the explorer shows ("" for the top). */
+    private var fileFolder = ""
+    /**
+     * Folders made here that hold no file yet: in memory only, gone at lock,
+     * so no folder name outlives the vault it was made in (the decoy never
+     * sees the real vault's). A folder reaches the others with its first file.
+     */
+    private var emptyFolders: Set<String> = emptySet()
     @Volatile private var held: Set<String> = emptySet()
     private var preview: FilePreview? = null
     private var help: Help? = null
@@ -339,7 +350,12 @@ class DesktopModel(
         val shared = v?.let { try { it.sharedState() } catch (e: Exception) { null } }
         val sharedIds = if (v != null && shared != null) uniffi.vulti_ffi.sharedLogins(shared, entries).map { it.id }.toSet() else emptySet()
         val only = when (pill) { Pill.ALL -> null; Pill.SHARED -> sharedIds; Pill.DECOY -> decoyIds }
-        val inPill = if (only == null) entries else entries.filter { it.id in only }
+        // Files live in the explorer (the Files side); the Passwords side holds everything else.
+        val logins = entries.filter { it.file == null }
+        val inPill = if (only == null) logins else logins.filter { it.id in only }
+        val folders = if (v != null) FileTree.folders(entries, emptyFolders) else emptySet()
+        // The open folder went away (renamed or deleted elsewhere): back to the top.
+        if (fileFolder.isNotEmpty() && fileFolder !in folders) fileFolder = ""
         val links = listOfNotNull(link) + autoLinks
         _state.value = UiState(
             screen = screen,
@@ -347,7 +363,7 @@ class DesktopModel(
             unsynced = unsynced,
             unlocked = v != null,
             entries = entries,
-            visible = visibleEntries(entries, query, sort, kind, only),
+            visible = visibleEntries(logins, query, sort, if (kind == Kind.FILES) Kind.ALL else kind, only),
             pending = contents.pending,
             ready = v?.ready ?: true,
             linkedTo = links.firstOrNull { it.linked }?.let { linkName(v, it) },
@@ -356,7 +372,10 @@ class DesktopModel(
             sort = sort,
             kind = kind,
             kindCounts = Kind.values().associateWith { k -> inPill.count(k::matches) },
-            hasFiles = hasFiles(entries),
+            hasFiles = hasFiles(logins),
+            filesMode = filesMode,
+            fileFolder = fileFolder,
+            fileFolders = folders,
             pill = pill,
             sharedIds = sharedIds,
             shareAll = shared?.all == true,
@@ -1411,6 +1430,7 @@ class DesktopModel(
     private fun deliverDrops(files: List<Path>) {
         if (files.size == 1) { filePicked(files[0]); return }
         val v = vault ?: return
+        val folder = addFolder
         io.execute {
             val max = maxFileSize().toLong()
             var failed = 0
@@ -1420,7 +1440,7 @@ class DesktopModel(
                     if (Files.size(file) > max) throw IllegalStateException("too large")
                     val bytes = Files.readAllBytes(file)
                     if (bytes.size > max) throw IllegalStateException("too large")
-                    v.addFile("", name, mimeOf(name, file), bytes, "")
+                    v.addFile("", name, mimeOf(name, file), bytes, "", folder)
                 } catch (e: Exception) { warn("drop", e); failed++ }
             }
             if (failed > 0) onMain {
@@ -1433,10 +1453,11 @@ class DesktopModel(
         val v = vault ?: return@onMain
         val p = picked
         if (id == null && p == null) { formError("Not saved"); return@onMain }
+        val folder = addFolder
         io.execute {
             try {
                 val saved = if (id != null) v.editFile(v.entry(id) ?: throw IllegalStateException("gone"), label, notes)
-                else v.addFile(label, p!!.name, p.mime, p.bytes, notes)
+                else v.addFile(label, p!!.name, p.mime, p.bytes, notes, folder)
                 // The list has it at once (onContents); its detail opens.
                 onMain { if (vault === v) { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id)) } }
             } catch (e: Exception) {
@@ -1549,6 +1570,9 @@ class DesktopModel(
         folderOwner = null
         shareAccounts = emptyList()
         pill = Pill.ALL
+        filesMode = false
+        fileFolder = ""
+        emptyFolders = emptySet()
         saveToMain = false
         held = emptySet()
         preview = null
@@ -1594,6 +1618,52 @@ class DesktopModel(
     override fun setSort(s: Sort) = onMain { sort = s; publish() }
     override fun setKind(k: Kind) = onMain { kind = k; publish() }
     override fun setPill(p: Pill) = onMain { pill = p; publish() }
+
+    // ------------------------------------------------------------- folders
+    // APP-UI.md "Files": the explorer's folders. Which files move is FileTree's.
+
+    /** Where a file added now goes: the open folder on the Files side, the top from Passwords. */
+    private val addFolder: String get() = if (filesMode) fileFolder else ""
+
+
+    override fun setFilesMode(on: Boolean) = onMain { filesMode = on; publish() }
+
+    override fun openFolder(path: String) = onMain { fileFolder = path; publish() }
+
+    override fun newFolder(path: String) = onMain {
+        if (path.isEmpty() || vault == null) return@onMain
+        emptyFolders = emptyFolders + path
+        publish()
+    }
+
+    override fun renameFolder(from: String, to: String) = onMain { if (from != to) moveFolder(from, to) }
+
+    override fun deleteFolder(path: String) = onMain { moveFolder(path, FileTree.parent(path)) }
+
+    /** Folder [from] becomes [to]: the empty ones are rewritten, and every file under it saved in one change. */
+    private fun moveFolder(from: String, to: String) {
+        val v = vault ?: return
+        emptyFolders = emptyFolders.map { FileTree.moved(it, from, to) }.filter { it.isNotEmpty() }.toSet()
+        val changed = FileTree.movedFiles(v.contents.entries, from, to)
+        publish()
+        if (changed.isEmpty()) return
+        io.execute {
+            try { v.moveFiles(changed) } catch (e: Exception) { warn("folder", e) }
+            onMain { publish() }
+        }
+    }
+
+    override fun moveFile(id: String, folder: String) {
+        val v = vault ?: return
+        io.execute {
+            try {
+                val e = v.entry(id) ?: return@execute
+                val f = e.file ?: return@execute
+                if (f.folder != folder) v.moveFiles(listOf(e.copy(file = f.copy(folder = folder))))
+            } catch (e: Exception) { warn("move file", e) }
+            onMain { publish() }
+        }
+    }
 
     override fun setInDecoy(id: String, on: Boolean) {
         val v = vault ?: return

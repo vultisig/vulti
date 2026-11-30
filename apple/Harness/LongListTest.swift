@@ -7,7 +7,37 @@ enum LongListTest {
         Entry(id: id, host: host, username: user, password: "x", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false)
     }
 
+    static func file(_ id: String, _ label: String, _ folder: String) -> Entry {
+        Entry(id: id, host: "", username: "", password: "", notes: "", quick: false, createdAt: 1, updatedAt: 1, deleted: false,
+              file: FileRef(label: label, name: label + ".pdf", mime: "application/pdf", size: 1, blob: "", key: "", folder: folder))
+    }
+
+    /// The file explorer's folders (docs/APP-UI.md "Files").
+    static func fileTree() {
+        print("-- file folders")
+        let fs = [file("1", "Lease", ""), file("2", "Return", "Taxes/2025"), file("3", "Receipt", "Taxes"),
+                  file("4", "Old", "Taxes/2024")]
+        let all = FileTree.folders(fs, extra: ["Photos"])
+        check(all == ["Taxes", "Taxes/2025", "Taxes/2024", "Photos"], "folders: those files sit in, their parents, empty ones (\(all.sorted()))")
+        check(FileTree.subfolders(of: "", in: all) == ["Photos", "Taxes"]
+              && FileTree.subfolders(of: "Taxes", in: all) == ["Taxes/2024", "Taxes/2025"], "subfolders by name, one level")
+        check(FileTree.files(in: "", fs).map(\.id) == ["1"] && FileTree.files(in: "Taxes", fs).map(\.id) == ["3"],
+              "files right inside a folder only")
+        check(FileTree.count(in: "Taxes", fs) == 3 && FileTree.count(in: "Photos", fs) == 0, "a folder counts files at any depth")
+        let renamed = FileTree.movedFiles(fs, from: "Taxes", to: "Tax")
+        check(Set(renamed.map { $0.file!.folder }) == ["Tax", "Tax/2025", "Tax/2024"] && renamed.count == 3,
+              "rename carries what is inside")
+        let up = FileTree.movedFiles(fs, from: "Taxes/2025", to: FileTree.parent("Taxes/2025"))
+        check(up.map(\.id) == ["2"] && up[0].file!.folder == "Taxes", "delete moves the files up one level")
+        let top = FileTree.movedFiles(fs, from: "Taxes", to: "")
+        check(Set(top.map { $0.file!.folder }) == ["", "2025", "2024"], "delete at the top keeps its subfolders")
+        check(FileTree.moved("Taxes2", from: "Taxes", to: "X") == "Taxes2", "a folder that only starts with the name is not moved")
+        check(FileTree.join("Taxes", " 2026 ") == "Taxes/2026" && FileTree.join("", "/") == "", "names come out clean")
+        check(FileTree.search(fs, "2025").map(\.id) == ["2"], "search looks at folders too")
+    }
+
     static func run() async throws {
+        fileTree()
         print("-- long lists")
         check(EntryList.letter("éclair.fr") == "E" && EntryList.letter("Zoo") == "Z" && EntryList.letter("1password.com") == "#"
               && EntryList.letter("  ") == "#" && EntryList.letter("ßtore") == "S" || EntryList.letter("ßtore") == "#",

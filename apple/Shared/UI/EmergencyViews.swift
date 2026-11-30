@@ -505,21 +505,19 @@ struct EmergencyOpenView: View {
     }
 }
 
-/// At the top of the list of a vault opened with the emergency key.
-struct EmergencyBanner: View {
+/// In the bar at the foot of the list, over "Not linked", while a vault
+/// opened with the emergency key is open: there is no link.
+struct EmergencyStatus: View {
     @ObservedObject var model: AppModel
     var body: some View {
-        Section {
-            HStack(spacing: 10) {
-                Label("Opened with your emergency key", systemImage: "key.fill")
-                    .foregroundStyle(Palette.review)
-                Spacer(minLength: 8)
-                Button("Add device") { model.addDevice() }
-                    #if os(iOS)
-                    .buttonStyle(.borderless)
-                    #endif
-            }
+        HStack(spacing: 8) {
+            Label("Opened with your emergency key", systemImage: "key.fill")
+                .foregroundStyle(Palette.review)
+            Button("Add device") { model.addDevice() }
+                .buttonStyle(.borderless)
+                .foregroundStyle(Palette.primary)
         }
+        .font(.caption)
     }
 }
 

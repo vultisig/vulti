@@ -101,7 +101,13 @@ import java.util.Date
 @Composable
 fun VaultList(state: UiState, a: DesktopActions) {
     val env = LocalEnv.current
-    val empty = state.ready && state.entries.isEmpty()
+    val files = state.filesMode
+    // The Passwords side: everything but the files (the model leaves them out of `visible`).
+    val empty = state.ready && state.entries.none { it.file == null }
+    // The New Folder / Rename dialog, and the folder whose Delete is being confirmed.
+    var naming by remember { mutableStateOf<FolderNaming?>(null) }
+    var deleting by remember { mutableStateOf<String?>(null) }
+    Box(Modifier.fillMaxSize()) {
     BarPage(
         title = "Vulti",
         leading = {
@@ -112,41 +118,70 @@ fun VaultList(state: UiState, a: DesktopActions) {
             }
         },
         actions = {
-            if (state.hasFiles) KindMenu(state.kind, state.kindCounts, a)
-            SortMenu(state.sort, a)
+            // Sort and the filter are the Passwords side's.
+            if (!files) {
+                if (state.hasFiles) KindMenu(state.kind, state.kindCounts, a)
+                SortMenu(state.sort, a)
+            }
             IconButton(onClick = { a.openSettings() }) { Icon(Icons.Settings, contentDescription = "Settings") }
-            if (state.ready && !empty) AddMenu(a, env) { open -> IconButton(onClick = open) { Icon(Icons.Add, contentDescription = "Add") } }
         },
         bottom = { LinkStatus(state.linkedTo, state.syncedAtMs) },
     ) {
         if (state.keyNotSaved) KeyNotSavedLine()
-        when {
-            !state.ready -> Waiting("Waiting for your other device")
-            empty -> EmptyVault(a, env)
-            else -> {
-                FilterPill(state.vaultName ?: "", state.pill, a)
-                SearchField(state.query, a)
-                // Long lists (docs/APP-UI.md): Recent, letter sections or tiles, site rows; otherwise one flat list.
-                val long = isLongList(state.sort, state.query, wholeVault = state.pill == Pill.ALL)
-                val secs = remember(state.visible, long) { if (long) sections(state.visible) else emptyList() }
-                val recent = remember(state.visible, state.recent, long) { if (long) recentOf(state.visible, state.recent) else emptyList() }
-                run {
-                  LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 24.dp)) {
-                    if (state.pending.isNotEmpty()) item(key = "pending") { PendingBanner(state.pending.size, a) }
-                    if (state.pill == Pill.SHARED) item(key = "sharing") { SharedHeader(state, a) }
-                    val row: @Composable (Entry) -> Unit = { e ->
-                        EntryRow(e, state, a)
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.fillMaxSize()) {
+                when {
+                    !state.ready -> Waiting("Waiting for your other device")
+                    files -> {
+                        FilesTopRow(state.fileFolder, a)
+                        SearchField(state.query, a)
+                        FileExplorer(state, a, onName = { naming = it }, onDelete = { deleting = it })
                     }
-                    if (long) longListItems(recent, secs, row) { site -> a.openSitePage(site.host) }
-                    else items(state.visible, key = { it.id }) { e -> row(e) }
-                    if (state.visible.isEmpty()) item(key = "none") {
-                        Text("None found", Modifier.fillMaxWidth().padding(top = 48.dp), textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    empty -> {
+                        // The top row stays: the switch to the Files side is on it.
+                        FilterPill(state.vaultName ?: "", state.pill, a)
+                        EmptyVault()
                     }
-                  }
+                    else -> PasswordRows(state, a)
                 }
             }
+            // The one +: always at the bottom right of the list.
+            if (state.ready) Box(Modifier.align(Alignment.BottomEnd).padding(20.dp)) {
+                AddMenu(a, env, if (files) ({ naming = FolderNaming(true, state.fileFolder) }) else null) { open ->
+                    FloatingActionButton(onClick = open, shape = CircleShape, containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(56.dp).testTag("add")) {
+                        Icon(Icons.Add, contentDescription = "Add")
+                    }
+                }
+            }
+        }
+    }
+    naming?.let { n -> FolderNameDialog(n, state.fileFolders, a) { naming = null } }
+    deleting?.let { p -> DeleteFolderDialog(p, state, a) { deleting = null } }
+    }
+}
+
+/** The Passwords side: the pill, the search, pending saves, the rows. */
+@Composable
+private fun PasswordRows(state: UiState, a: DesktopActions) {
+    FilterPill(state.vaultName ?: "", state.pill, a)
+    SearchField(state.query, a)
+    // Long lists (docs/APP-UI.md): Recent, letter sections or tiles, site rows; otherwise one flat list.
+    val long = isLongList(state.sort, state.query, wholeVault = state.pill == Pill.ALL)
+    val secs = remember(state.visible, long) { if (long) sections(state.visible) else emptyList() }
+    val recent = remember(state.visible, state.recent, long) { if (long) recentOf(state.visible, state.recent) else emptyList() }
+    LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 88.dp)) {
+        if (state.pending.isNotEmpty()) item(key = "pending") { PendingBanner(state.pending.size, a) }
+        if (state.pill == Pill.SHARED) item(key = "sharing") { SharedHeader(state, a) }
+        val row: @Composable (Entry) -> Unit = { e ->
+            EntryRow(e, state, a)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        }
+        if (long) longListItems(recent, secs, row) { site -> a.openSitePage(site.host) }
+        else items(state.visible, key = { it.id }) { e -> row(e) }
+        if (state.visible.isEmpty()) item(key = "none") {
+            Text("None found", Modifier.fillMaxWidth().padding(top = 48.dp), textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -154,14 +189,14 @@ fun VaultList(state: UiState, a: DesktopActions) {
 /**
  * The filter pill: `<vault name as typed>` shows everything, `shared` only
  * what other people get, `decoy` only what shows in the decoy. Search and
- * sort apply within each.
+ * sort apply within each. The list's one top row: the Passwords | Files
+ * switch is at its right end.
  */
 @Composable
 private fun FilterPill(vaultName: String, pill: Pill, a: DesktopActions) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.width(48.dp))
-        Surface(shape = CircleShape, color = colors.surfaceContainerHigh) {
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp).padding(horizontal = Gutter), verticalAlignment = Alignment.CenterVertically) {
+        Surface(shape = CircleShape, color = colors.surfaceContainerHigh, modifier = Modifier.weight(1f, fill = false)) {
             Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 for ((label, value) in listOf(vaultName to Pill.ALL, SHARED to Pill.SHARED, DECOY to Pill.DECOY)) {
                     val selected = pill == value
@@ -180,6 +215,9 @@ private fun FilterPill(vaultName: String, pill: Pill, a: DesktopActions) {
         }
         // The (?) follows the pill: Your vault, Sharing or The decoy vault.
         HelpButton(when (pill) { Pill.ALL -> Help.VAULT; Pill.SHARED -> Help.SHARING; Pill.DECOY -> Help.DECOY }, a)
+        Spacer(Modifier.weight(0.01f).widthIn(min = 8.dp))
+        // Passwords | Files, at the right end of the same row.
+        ModeSwitch(false, a)
     }
 }
 
@@ -218,13 +256,18 @@ private fun PillSearch(text: String, onChange: (String) -> Unit, modifier: Modif
     }
 }
 
-/** "+": Login, File, Import Passwords…, How to import. [button] opens it. */
+/** "+": Login, File, Import Passwords…, How to import; [newFolder] (the Files side) adds New Folder first. [button] opens it. */
 @Composable
-private fun AddMenu(a: DesktopActions, env: UiEnv, button: @Composable (open: () -> Unit) -> Unit) {
+private fun AddMenu(a: DesktopActions, env: UiEnv, newFolder: (() -> Unit)?, button: @Composable (open: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         button { open = true }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (newFolder != null) {
+                DropdownMenuItem(text = { Text("New Folder") }, leadingIcon = { Icon(Icons.NewFolder, contentDescription = null) },
+                    onClick = { open = false; newFolder() })
+                HorizontalDivider()
+            }
             DropdownMenuItem(text = { Text("Login") }, leadingIcon = { Icon(Icons.Key, contentDescription = null) },
                 onClick = { open = false; a.openEdit(null) })
             DropdownMenuItem(text = { Text("File") }, leadingIcon = { Icon(Icons.File, contentDescription = null) },
@@ -249,7 +292,8 @@ private fun KindMenu(kind: Kind, counts: Map<Kind, Int>, a: DesktopActions) {
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             // Item kinds (cards, IDs, ...) only while the vault holds one: this app does not add them yet.
-            Kind.entries.filter { it.item == null || it == kind || (counts[it] ?: 0) > 0 }.forEach { k ->
+            // Files are not here: they are on the Files side.
+            Kind.entries.filter { it != Kind.FILES && (it.item == null || it == kind || (counts[it] ?: 0) > 0) }.forEach { k ->
                 DropdownMenuItem(
                     text = { Text("${k.label} (${counts[k] ?: 0})") },
                     onClick = { a.setKind(k); open = false },
@@ -337,7 +381,7 @@ internal fun Monogram(host: String) {
 
 /** A file's icon: a document instead of the login's monogram. */
 @Composable
-private fun FileIcon() {
+internal fun FileIcon() {
     Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
         Icon(Icons.File, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
     }
@@ -355,10 +399,11 @@ fun RowLabel(text: String) {
  * One row: a login (site, username, its "shared" and "decoy" pills) or a
  * file (label, "PDF · 1.2 MB"). Right-click on a login: Add to decoy /
  * Remove from decoy, and Share / Stop sharing (disabled while Share all is
- * on). A file offers neither.
+ * on). A file in the explorer ([moveTargets]): Move to, the top or any
+ * folder but its own.
  */
 @Composable
-internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions) {
+internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions, moveTargets: List<String>? = null) {
     var menu by remember { mutableStateOf(false) }
     val f = e.file
     val inDecoy = e.id in state.decoyIds
@@ -366,8 +411,8 @@ internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions) {
     Box {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { a.openDetail(e.id) }
-                .pointerInput(f == null) {
-                    if (f != null) return@pointerInput
+                .pointerInput(f == null, moveTargets != null) {
+                    if (f != null && moveTargets == null) return@pointerInput
                     awaitPointerEventScope {
                         while (true) {
                             val ev = awaitPointerEvent()
@@ -397,15 +442,22 @@ internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions) {
             DropdownMenuItem(text = { Text(if (inDecoy) "Remove from decoy" else "Add to decoy") },
                 onClick = { menu = false; a.setInDecoy(e.id, !inDecoy) })
         }
+        if (f != null && moveTargets != null) DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Move to", style = MaterialTheme.typography.labelLarge) }, enabled = false, onClick = {},
+                leadingIcon = { Icon(Icons.Folder, contentDescription = null) })
+            moveTargets.forEach { p ->
+                DropdownMenuItem(text = { Text(p.ifEmpty { "Files" }) }, enabled = p != f.folder,
+                    onClick = { menu = false; a.moveFile(e.id, p) }, modifier = Modifier.testTag("move-$p"))
+            }
+        }
     }
 }
 
+/** Nothing on the Passwords side yet: the + at the bottom right adds. */
 @Composable
-private fun EmptyVault(a: DesktopActions, env: UiEnv) {
+private fun EmptyVault() {
     Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Text("Nothing here yet", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(24.dp))
-        AddMenu(a, env) { open -> FloatingActionButton(onClick = open) { Icon(Icons.Add, contentDescription = "Add", Modifier.size(30.dp)) } }
     }
 }
 

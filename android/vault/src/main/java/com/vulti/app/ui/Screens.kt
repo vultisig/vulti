@@ -1227,23 +1227,6 @@ private fun OpenKeyScreen(text: String, a: Actions) = CenteredPage {
     }
 }
 
-/** The top of the list after "Opening with the emergency key": no link, and Add device. */
-@Composable
-internal fun OpenedWithKeyLine(a: Actions) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
-    ) {
-        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(16.dp))
-            Text("Opened with your emergency key", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            TextButton(onClick = { a.addDevice() }) { Text("Add device") }
-        }
-    }
-}
-
 /** The top of the list while a two-device vault's emergency key was never checked: Export emergency key. */
 @Composable
 internal fun KeyNotSavedLine(a: Actions) {

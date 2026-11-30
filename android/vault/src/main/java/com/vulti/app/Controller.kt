@@ -44,6 +44,7 @@ import com.vulti.engine.GetThrottle
 import com.vulti.engine.Health
 import com.vulti.engine.tooManyTries
 import com.vulti.engine.Kind
+import com.vulti.engine.FileTree
 import com.vulti.engine.Preview
 import com.vulti.engine.EngineListener
 import com.vulti.engine.Link
@@ -1384,6 +1385,63 @@ class Controller private constructor(context: Context) {
     fun decoyIds(): Set<String> = vault?.decoyIds() ?: emptySet()
 
     /** "Show in decoy", Add to decoy, Remove from decoy. No confirmation. Never for a file. The same in either vault. */
+    // ------------------------------------------------------------- folders
+
+    /** The list shows its "Files" side, the file explorer (else Passwords). Back to Passwords at lock. */
+    var filesMode = false
+    /** The folder the explorer shows ("" for the top). Back to the top at lock. */
+    var fileFolder = ""
+
+    /** Where a file added now goes: the open folder on the Files side, the top from Passwords. */
+    private val addFolder: String get() = if (filesMode) fileFolder else ""
+
+    /**
+     * Folders made here that hold no file yet (APP-UI.md "Files"): in memory
+     * only, gone at lock, so no folder name outlives the vault it was made in
+     * (the decoy never sees the real vault's). A folder reaches the others with its first file.
+     */
+    private var emptyFolders: Set<String> = emptySet()
+
+    /** Every folder the explorer shows: those the files sit in, their parents and the empty ones. */
+    fun fileFolders(): Set<String> = FileTree.folders(entries(), emptyFolders)
+
+    /** New Folder: [path] (FileTree.named) as an empty folder. */
+    fun newFolder(path: String) {
+        if (path.isEmpty()) return
+        emptyFolders = emptyFolders + path
+        data()
+    }
+
+    /** Rename folder [from] to [to], with what is inside it. */
+    fun renameFolder(from: String, to: String) { if (from != to) moveFolder(from, to) }
+
+    /** Delete folder [path]: its files and folders move up one level; nothing is deleted. */
+    fun deleteFolder(path: String) = moveFolder(path, FileTree.parent(path))
+
+    private fun moveFolder(from: String, to: String) {
+        emptyFolders = emptyFolders.map { FileTree.moved(it, from, to) }.filter { it.isNotEmpty() }.toSet()
+        val v = vault ?: return data()
+        val changed = FileTree.movedFiles(v.contents.entries, from, to)
+        if (changed.isEmpty()) return data()
+        io.execute {
+            try { v.moveFiles(changed) } catch (e: Exception) { Log.w(TAG, "folder: ${e::class.java.simpleName}") }
+            data()
+        }
+    }
+
+    /** Move to: file [id] into [folder]. */
+    fun moveFile(id: String, folder: String) {
+        val v = vault ?: return
+        io.execute {
+            try {
+                val e = v.entry(id) ?: return@execute
+                val f = e.file ?: return@execute
+                if (f.folder != folder) v.moveFiles(listOf(e.copy(file = f.copy(folder = folder))))
+            } catch (e: Exception) { Log.w(TAG, "move file: ${e::class.java.simpleName}") }
+            data()
+        }
+    }
+
     fun setInDecoy(id: String, on: Boolean) {
         val v = vault ?: return
         io.execute {
@@ -1742,9 +1800,10 @@ class Controller private constructor(context: Context) {
             }
             files.size > 1 -> {
                 stack.clear(); show(Screen.VaultList)
+                val folder = addFolder
                 io.execute {
                     files.forEach { f ->
-                        try { v.addFile("", f.name, f.mime, f.bytes, "") }
+                        try { v.addFile("", f.name, f.mime, f.bytes, "", folder) }
                         catch (e: Exception) { Log.w(TAG, "add shared: ${e::class.java.simpleName}") }
                     }
                 }
@@ -1815,6 +1874,7 @@ class Controller private constructor(context: Context) {
      * saved at once as their own file entry. On the io thread.
      */
     private fun addPhotos(v: VaultSession, raw: List<Pair<ByteArray, Int>>, exif: Boolean) {
+        val folder = addFolder
         val now = System.currentTimeMillis()
         val clean = raw.mapNotNull { (bytes, rotation) ->
             try { PhotoPrep.clean(bytes, rotation, exif) } catch (e: Exception) { Log.w(TAG, "photo: ${e::class.java.simpleName}"); null }
@@ -1833,7 +1893,7 @@ class Controller private constructor(context: Context) {
             return
         }
         clean.forEachIndexed { i, jpeg ->
-            try { v.addFile("", PhotoClean.name(now, i), PhotoClean.MIME, jpeg, "") }
+            try { v.addFile("", PhotoClean.name(now, i), PhotoClean.MIME, jpeg, "", folder) }
             catch (e: Exception) { Log.w(TAG, "add photo: ${e::class.java.simpleName}") }
         }
         onMain { if (vault === v) home() }
@@ -1844,10 +1904,11 @@ class Controller private constructor(context: Context) {
         val v = vault ?: return
         val p = picked
         if (id == null && p == null) return error("Not saved")
+        val folder = addFolder
         io.execute {
             try {
                 val saved = if (id != null) v.editFile(v.entry(id) ?: throw IllegalStateException("gone"), label, notes)
-                else v.addFile(label, p!!.name, p.mime, p.bytes, notes)
+                else v.addFile(label, p!!.name, p.mime, p.bytes, notes, folder)
                 // The list has it at once (onContents); its detail opens.
                 onMain { if (vault === v) { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id)) } }
             } catch (e: Exception) {
@@ -2064,6 +2125,9 @@ class Controller private constructor(context: Context) {
         decoyOnly = false
         sharedOnly = false
         OpenLetter.letter = null
+        filesMode = false
+        fileFolder = ""
+        emptyFolders = emptySet()
         withMeOnly = false
         sharedSites = null
         saveToMain = false

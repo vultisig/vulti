@@ -49,7 +49,6 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFloatingActionButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -104,21 +103,27 @@ import uniffi.vulti_ffi.SaveResolution
 @Composable
 internal fun VaultList(state: UiState, a: Actions) {
     val all = state.entries
-    // The filter is there only while the vault holds a file; without one it is All.
-    val withFiles = remember(all) { hasFiles(all) }
-    val kind = if (withFiles) state.kind else Kind.ALL
+    // Files live in the explorer (the Files side); this side holds everything else.
+    val logins = remember(all) { all.filter { it.file == null } }
+    // The filter is there only while the vault holds a code or an item; without one it is All.
+    val withFiles = remember(logins) { hasFiles(logins) }
+    val kind = if (withFiles && state.kind != Kind.FILES) state.kind else Kind.ALL
     val only = when {
         state.decoyOnly -> state.decoyIds
         state.sharedOnly -> state.sharedIds
         else -> null
     }
-    val visible = remember(all, state.query, state.sort, kind, only) { visibleEntries(all, state.query, state.sort, kind, only) }
+    val visible = remember(logins, state.query, state.sort, kind, only) { visibleEntries(logins, state.query, state.sort, kind, only) }
     // Long lists (APP-UI.md): Recent, letter sections, site rows and the index; otherwise one flat list.
     val long = isLongList(state.sort, state.query, wholeVault = only == null)
     val secs = remember(visible, long) { if (long) sections(visible) else emptyList() }
     val recent = remember(visible, state.recent, long) { if (long) recentOf(visible, state.recent) else emptyList() }
-    val empty = state.ready && all.isEmpty()
+    val files = state.filesMode
+    val empty = state.ready && logins.isEmpty()
     val showHealth = !state.decoyOnly && !state.sharedOnly && (state.health?.checked ?: 0u) > 0u
+    // The New Folder / Rename dialog, and the folder whose Delete is being confirmed.
+    var naming by remember { mutableStateOf<FolderNaming?>(null) }
+    var deleting by remember { mutableStateOf<String?>(null) }
     // Filling in browsers: once, after the first unlock on this device.
     HelpOnce(HelpTopic.Autofill)
     Scaffold(
@@ -133,31 +138,47 @@ internal fun VaultList(state: UiState, a: Actions) {
                     }
                 },
                 actions = {
-                    if (withFiles) KindMenu(kind, shownKinds(all, kind).associateWith { k -> all.count { k.matches(it) && (only == null || it.id in only) } },
-                        state.openDialog == "filter", a)
-                    SortMenu(state.sort, state.openDialog == "sort", a)
+                    // Sort and the filter are the Passwords side's; files are never in the filter.
+                    if (!files) {
+                        if (withFiles) KindMenu(kind, shownKinds(logins, kind).filter { it != Kind.FILES }
+                            .associateWith { k -> logins.count { k.matches(it) && (only == null || it.id in only) } },
+                            state.openDialog == "filter", a)
+                        SortMenu(state.sort, state.openDialog == "sort", a)
+                    }
                     IconButton(onClick = { a.openSettings() }) { Icon(Icons.Settings, contentDescription = "Settings") }
                 },
             )
         },
         floatingActionButton = {
-            if (state.ready && !empty) {
-                AddMenu(state.openDialog == "add", a) { open -> FloatingActionButton(onClick = open) { Icon(Icons.Add, contentDescription = "Add") } }
+            // The one +: always at the bottom right of the list.
+            if (state.ready) {
+                AddMenu(state.openDialog == "add", files, { naming = FolderNaming(true, state.fileFolder) }, a) { open ->
+                    FloatingActionButton(onClick = open, shape = CircleShape, containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary) { Icon(Icons.Add, contentDescription = "Add") }
+                }
             }
         },
-        bottomBar = { LinkStatus(state.linkedTo, state.syncedAtMs) },
+        bottomBar = { LinkStatus(state.linkedTo, state.syncedAtMs, if (state.openedWithKey) ({ a.addDevice() }) else null) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
-            if (state.openedWithKey) OpenedWithKeyLine(a)
-            else if (state.keyNotSaved) KeyNotSavedLine(a)
+            if (state.keyNotSaved && !state.openedWithKey) KeyNotSavedLine(a)
             val withMe = state.sharedBy != null
-            if (state.ready && (!empty || withMe)) DecoyPill(state.vaultName ?: "", state.decoyOnly, state.sharedOnly,
+            if (files) {
+                if (state.ready) {
+                    FilesTopRow(state.fileFolder, a)
+                    SearchField(state.query, a)
+                    FileExplorer(state, a, onName = { naming = it }, onDelete = { deleting = it })
+                } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                return@Column
+            }
+            // One top row: the pill and its (?), then "with me" and the Passwords | Files switch at the right end.
+            if (state.ready) DecoyPill(state.vaultName ?: "", state.decoyOnly, state.sharedOnly,
                 if (withMe) state.withMeOnly else null, a)
             if (!empty || (withMe && state.withMeOnly)) SearchField(state.query, a)
             when {
                 !state.ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 withMe && state.withMeOnly -> SharedWithMe(state, a)
-                empty -> EmptyVault(state.openDialog == "add", a)
+                empty -> EmptyVault()
                 else -> {
                   LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                     if (state.pending.isNotEmpty()) item(key = "pending") { PendingBanner(state.pending.size, a) }
@@ -190,6 +211,8 @@ internal fun VaultList(state: UiState, a: Actions) {
             }
         }
     }
+    naming?.let { n -> FolderNameDialog(n, state.fileFolders, a) { naming = null } }
+    deleting?.let { p -> DeleteFolderDialog(p, all, a) { deleting = null } }
 }
 
 /** One entry's row in the vault list, with its decoy and shared labels and its long-press menu. */
@@ -206,16 +229,15 @@ private fun VaultRow(e: Entry, state: UiState, a: Actions, firstId: String?) {
 /**
  * The filter pill at the top of the list: `<vault name as typed>` shows
  * everything, `shared` only what other people get, `decoy` only what is
- * marked for the decoy. Search and sort apply within each.
+ * marked for the decoy. Search and sort apply within each. The list's one
+ * top row: "with me" (when shown) and the Passwords | Files switch at its right end.
  */
 @Composable
 private fun DecoyPill(vaultName: String, decoyOnly: Boolean, sharedOnly: Boolean, withMe: Boolean?, a: Actions) {
     val current = if (withMe == true) 3 else if (decoyOnly) 2 else if (sharedOnly) 1 else 0
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp).padding(horizontal = if (withMe != null) 12.dp else 0.dp),
-        horizontalArrangement = if (withMe != null) Arrangement.Start else Arrangement.Center,
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        if (withMe == null) Spacer(Modifier.width(48.dp))
         Surface(shape = CircleShape, color = colors.surfaceContainerHigh, modifier = Modifier.weight(1f, fill = false)) {
             Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 for ((label, value) in listOf(vaultName to 0, SHARED to 1, DECOY to 2)) {
@@ -233,8 +255,8 @@ private fun DecoyPill(vaultName: String, decoyOnly: Boolean, sharedOnly: Boolean
                                 }
                             },
                     ) {
-                        // With "with me" beside them the segments fit a narrow phone: the name gives way first.
-                        val narrow = withMe != null
+                        // With "with me" and the switch beside them the segments fit a narrow phone: the name gives way first.
+                        val narrow = true
                         Box(Modifier.heightIn(min = 40.dp).widthIn(min = if (narrow) 56.dp else 72.dp, max = if (narrow) 110.dp else 140.dp)
                             .padding(horizontal = if (narrow) 8.dp else 12.dp),
                             contentAlignment = Alignment.Center) {
@@ -249,9 +271,9 @@ private fun DecoyPill(vaultName: String, decoyOnly: Boolean, sharedOnly: Boolean
         // Each pill's own help: the vault, sharing, or the decoy.
         val topic = when (current) { 0 -> HelpTopic.Vault; 2 -> HelpTopic.Decoy; else -> HelpTopic.Sharing }
         key(topic) { HelpButton(topic) }
+        Spacer(Modifier.weight(0.01f).widthIn(min = 4.dp))
         // Someone else's logins: apart from this vault's, at the right end.
         if (withMe != null) {
-            Spacer(Modifier.weight(0.01f).widthIn(min = 4.dp))
             val on = current == 3
             Surface(
                 shape = CircleShape,
@@ -264,7 +286,10 @@ private fun DecoyPill(vaultName: String, decoyOnly: Boolean, sharedOnly: Boolean
                     Text(WITH_ME, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
             }
+            Spacer(Modifier.width(6.dp))
         }
+        // Passwords | Files, at the right end of the same row.
+        ModeSwitch(false, a)
     }
 }
 
@@ -325,13 +350,18 @@ private fun RowLabel(text: String, color: Color) {
     }
 }
 
-/** "+": Login, File, or an item kind. [button] opens the menu. */
+/** "+": Login, File, or an item kind; on the Files side ([files]) New Folder first. [button] opens the menu. */
 @Composable
-private fun AddMenu(openAtStart: Boolean, a: Actions, button: @Composable (open: () -> Unit) -> Unit) {
+private fun AddMenu(openAtStart: Boolean, files: Boolean, newFolder: () -> Unit, a: Actions, button: @Composable (open: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(openAtStart) }
     Box {
         button { open = true }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (files) {
+                DropdownMenuItem(text = { Text("New Folder") }, leadingIcon = { Icon(Icons.NewFolder, contentDescription = null) },
+                    onClick = { open = false; newFolder() })
+                HorizontalDivider()
+            }
             DropdownMenuItem(text = { Text("Login") }, leadingIcon = { Icon(Icons.Key, contentDescription = null) },
                 onClick = { open = false; a.openEdit(null) })
             DropdownMenuItem(text = { Text("File") }, leadingIcon = { Icon(Icons.File, contentDescription = null) },
@@ -538,24 +568,24 @@ internal fun loginLine(e: Entry): String? = when {
     else -> e.username
 }
 
+/** Nothing on the Passwords side yet: the + at the bottom right adds. */
 @Composable
-private fun EmptyVault(menuOpen: Boolean, a: Actions) {
+private fun EmptyVault() {
     Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Text("Nothing here yet", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(24.dp))
-        AddMenu(menuOpen, a) { open ->
-            LargeFloatingActionButton(onClick = open) { Icon(Icons.Add, contentDescription = "Add", Modifier.size(36.dp)) }
-        }
     }
 }
 
 /** Green dot "Linked to <name>" or grey dot "Not linked", and "Synced <time>": small, always there. */
 @Composable
-private fun LinkStatus(linkedTo: String?, syncedAtMs: Long) {
+private fun LinkStatus(linkedTo: String?, syncedAtMs: Long, addDevice: (() -> Unit)? = null) {
     val context = LocalContext.current
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // Opened with the emergency key there is no link: said here, by "Not linked".
+            if (addDevice != null) EmergencyStatus(addDevice)
         Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 8.dp).semantics(mergeDescendants = true) {},
+            Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -568,6 +598,19 @@ private fun LinkStatus(linkedTo: String?, syncedAtMs: Long) {
                 Text("Synced $time", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        }
+    }
+}
+
+/** In the status bar after "Opening with the emergency key": the key, the words in amber, and Add device. */
+@Composable
+private fun EmergencyStatus(addDevice: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Key, contentDescription = null, tint = reviewAmber, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Opened with your emergency key", style = MaterialTheme.typography.labelMedium, color = reviewAmber)
+        TextButton(onClick = addDevice, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            modifier = Modifier.heightIn(min = 32.dp)) { Text("Add device", style = MaterialTheme.typography.labelMedium) }
     }
 }
 

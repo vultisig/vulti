@@ -5448,6 +5448,11 @@ public struct FileRef: Equatable, Hashable {
      * The blob's key. Never store or send it outside a sealed entry.
      */
     public var key: String
+    /**
+     * The folder the file sits in: names joined by "/", empty for the top
+     * level. Clean a typed one with `folder_path`.
+     */
+    public var folder: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5470,13 +5475,18 @@ public struct FileRef: Equatable, Hashable {
          */blob: String, 
         /**
          * The blob's key. Never store or send it outside a sealed entry.
-         */key: String) {
+         */key: String, 
+        /**
+         * The folder the file sits in: names joined by "/", empty for the top
+         * level. Clean a typed one with `folder_path`.
+         */folder: String = "") {
         self.label = label
         self.name = name
         self.mime = mime
         self.size = size
         self.blob = blob
         self.key = key
+        self.folder = folder
     }
 
     
@@ -5500,7 +5510,8 @@ public struct FfiConverterTypeFileRef: FfiConverterRustBuffer {
                 mime: FfiConverterString.read(from: &buf), 
                 size: FfiConverterUInt64.read(from: &buf), 
                 blob: FfiConverterString.read(from: &buf), 
-                key: FfiConverterString.read(from: &buf)
+                key: FfiConverterString.read(from: &buf), 
+                folder: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -5511,6 +5522,7 @@ public struct FfiConverterTypeFileRef: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.size, into: &buf)
         FfiConverterString.write(value.blob, into: &buf)
         FfiConverterString.write(value.key, into: &buf)
+        FfiConverterString.write(value.folder, into: &buf)
     }
 }
 
@@ -9533,6 +9545,18 @@ public func fileBlobId(blob: Data) -> String  {
 })
 }
 /**
+ * A typed folder path made clean: names trimmed, empty ones and "." /
+ * ".." dropped, joined by "/".
+ */
+public func folderPath(folder: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_folder_path(
+        FfiConverterString.lower(folder),uniffiCallStatus
+    )
+})
+}
+/**
  * A new random password. `words` must be 2 to 5.
  */
 public func generatePassword(style: PasswordStyle)throws  -> String  {
@@ -10243,6 +10267,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_file_blob_id() != 50096) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_folder_path() != 29870) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_generate_password() != 1495) {

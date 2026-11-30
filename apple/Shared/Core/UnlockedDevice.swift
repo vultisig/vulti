@@ -173,8 +173,9 @@ final class UnlockedDevice: @unchecked Sendable {
     // MARK: files
 
     @discardableResult
-    func addFile(_ data: Data, name: String, mime: String, label: String, notes: String) async throws -> Entry {
-        try await session.addFile(data, name: name, mime: mime, label: label, notes: notes)
+    func addFile(_ data: Data, name: String, mime: String, label: String, notes: String,
+                 folder: String = "") async throws -> Entry {
+        try await session.addFile(data, name: name, mime: mime, label: label, notes: notes, folder: folder)
     }
 
     /// The decrypted file; throws `FileError.notHere` while its blob is missing.

@@ -60,6 +60,8 @@ import uniffi.vulti_ffi.Entry
 /** The open letter tile (docs/APP-UI.md "Long lists"): kept while an entry opens and closes, cleared at lock. */
 object OpenLetter {
     var letter by mutableStateOf<String?>(null)
+    /** The first tile: every letter's section at once. */
+    const val ALL = "All"
 }
 
 /** Recent (when there is any), then the letter sections, each under a sticky header, or for a long list the letter tiles. [row] draws one entry's row. */
@@ -75,7 +77,8 @@ internal fun LazyListScope.longListItems(recent: List<Entry>, sections: List<Lis
     }
     // Long: the letters as tiles, and the open one's section under them.
     item(key = "letter-tiles") { LetterTiles(sections) }
-    sections.firstOrNull { it.letter == OpenLetter.letter }?.let { section(it, row, openSite) }
+    if (OpenLetter.letter == OpenLetter.ALL) for (s in sections) section(s, row, openSite)
+    else sections.firstOrNull { it.letter == OpenLetter.letter }?.let { section(it, row, openSite) }
 }
 
 /** One letter's section: its sticky header, then its site rows and entries. */
@@ -109,7 +112,10 @@ private fun SiteRow(host: String, n: Int, onClick: () -> Unit) {
     )
 }
 
-/** A long list's letters as tiles, each with how many rows it holds: tap one to open its section under them, again to close it. */
+/**
+ * A long list's letters as tiles, each with how many rows it holds: tap one
+ * to open its section under them, again to close it. "All" first opens every section.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LetterTiles(sections: List<ListSection>) {
@@ -119,18 +125,19 @@ private fun LetterTiles(sections: List<ListSection>) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        sections.forEach { s ->
-            val on = OpenLetter.letter == s.letter
+        val tiles = listOf(OpenLetter.ALL to rowCount(sections)) + sections.map { it.letter to it.rows.size }
+        tiles.forEach { (letter, count) ->
+            val on = OpenLetter.letter == letter
             Column(
                 Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(if (on) c.primary else c.surfaceContainer)
-                    .clickable { OpenLetter.letter = if (on) null else s.letter }
-                    .semantics(mergeDescendants = true) { selected = on }.testTag("tile-" + s.letter),
+                    .clickable { OpenLetter.letter = if (on) null else letter }
+                    .semantics(mergeDescendants = true) { selected = on }.testTag("tile-$letter"),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text(s.letter, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                    color = if (on) c.onPrimary else c.primary)
-                Text("${s.rows.size}", style = MaterialTheme.typography.labelSmall,
+                Text(letter, style = if (letter == OpenLetter.ALL) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold, color = if (on) c.onPrimary else c.primary)
+                Text("$count", style = MaterialTheme.typography.labelSmall,
                     color = if (on) c.onPrimary.copy(alpha = 0.8f) else c.onSurfaceVariant)
             }
         }

@@ -239,6 +239,9 @@ class MainActivity : FragmentActivity(), Ui {
             query = controller.query,
             sort = controller.sort,
             kind = controller.kind,
+            filesMode = controller.filesMode,
+            fileFolder = controller.fileFolder,
+            fileFolders = if (v != null) controller.fileFolders() else emptySet(),
             held = controller.held,
             preview = controller.preview,
             autoLockMinutes = controller.autoLockMinutes,
@@ -408,6 +411,12 @@ class MainActivity : FragmentActivity(), Ui {
         override fun setQuery(q: String) { c.query = q; render() }
         override fun setSort(s: Sort) { c.sort = s; render() }
         override fun setKind(k: Kind) { c.kind = k; render() }
+        override fun setFilesMode(on: Boolean) { c.filesMode = on; render() }
+        override fun openFolder(path: String) { c.fileFolder = path; render() }
+        override fun newFolder(path: String) = c.newFolder(path)
+        override fun renameFolder(from: String, to: String) = c.renameFolder(from, to)
+        override fun deleteFolder(path: String) = c.deleteFolder(path)
+        override fun moveFile(id: String, folder: String) = c.moveFile(id, folder)
         override fun setDecoyOnly(on: Boolean) { c.decoyOnly = on; if (on) { c.sharedOnly = false; c.withMeOnly = false }; render() }
         override fun setSharedOnly(on: Boolean) { c.sharedOnly = on; if (on) { c.decoyOnly = false; c.withMeOnly = false }; render() }
         override fun setWithMeOnly(on: Boolean) {

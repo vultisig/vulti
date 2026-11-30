@@ -642,6 +642,7 @@ fn file_entry(id: &str, label: &str, data: &[u8], at: u64) -> (Vec<u8>, Entry) {
         size: data.len() as u64,
         blob: blob_id,
         key,
+        folder: String::new(),
     };
     (
         blob,

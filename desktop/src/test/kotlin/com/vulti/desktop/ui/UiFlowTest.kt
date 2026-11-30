@@ -292,7 +292,8 @@ class UiFlowTest {
         val base = Fixtures.unlocked()
         val extra = (0 until 45).map { uniffi.vulti_ffi.Entry("b$it", "zz$it.example", "u$it", "fake-password-b$it", "", true, 1u, 1u, false) }
         val entries = base.entries + extra
-        return base.copy(entries = entries, visible = com.vulti.engine.visibleEntries(entries, "", com.vulti.engine.Sort.NAME))
+        // As the model publishes it: the files are on the Files side.
+        return base.copy(entries = entries, visible = com.vulti.engine.visibleEntries(entries.filter { it.file == null }, "", com.vulti.engine.Sort.NAME))
     }
 
     @Test
@@ -315,6 +316,29 @@ class UiFlowTest {
     }
 
     @Test
+    fun allTileOpensEverySection() = uiTest(longerList(), height = 1600) { _ ->
+        OpenLetter.letter = null
+        mainClock.advanceTimeBy(100)
+        // "All" first, with every row in the sections (51 logins; the 2 files are on the Files side).
+        onNodeWithTag("tile-All").assertIsNotSelected()
+        onNodeWithText("51").assertExists()
+        onNodeWithTag("section-B").assertDoesNotExist()
+        onNodeWithTag("tile-All").performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("tile-All").assertIsSelected()
+        // Rows from two letters at once.
+        onNodeWithTag("section-B").assertExists()
+        onNodeWithTag("section-C").assertExists()
+        onNodeWithTag("row-a1").assertExists()
+        onNodeWithTag("row-a6").assertExists()
+        onNodeWithTag("tile-All").performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("tile-All").assertIsNotSelected()
+        onNodeWithTag("section-B").assertDoesNotExist()
+        OpenLetter.letter = null
+    }
+
+    @Test
     fun noSectionsOnTheDecoyPill() = uiTest(longList(), height = 1600) { fake ->
         onNodeWithTag("section-B").assertExists()
         fake.setPill(Pill.DECOY)
@@ -332,5 +356,39 @@ class UiFlowTest {
         onNodeWithTag("login-a2").assertExists()
         onNodeWithTag("login-a7").performClick()
         assertTrue("openDetail:a7" in fake.calls, fake.calls.toString())
+    }
+
+    @Test
+    fun filesSideOpensAFolderAndGoesBack() = uiTest(Fixtures.unlocked()) { fake ->
+        // Files are not on the Passwords side.
+        onNodeWithTag("row-f1").assertDoesNotExist()
+        // One top row: the switch is at its right end, found by what it says.
+        onNodeWithContentDescription("Passwords").assertIsSelected()
+        onNodeWithContentDescription("Files").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("setFilesMode:true" in fake.calls, fake.calls.toString())
+        onNodeWithContentDescription("Files").assertIsSelected()
+        onNodeWithText("Files").assertExists() // where it is: the top
+        // The top: the folder, then the file right in it; the lease is inside "Home".
+        onNodeWithTag("folder-Home").assertExists()
+        onNodeWithText("1 file").assertExists()
+        onNodeWithTag("row-f1").assertExists()
+        onNodeWithTag("row-f2").assertDoesNotExist()
+        onNodeWithTag("folder-Home").performClick()
+        mainClock.advanceTimeBy(300)
+        assertEquals("Home", fake.state.fileFolder)
+        // The top row now says where it is: "‹" back and the folder's name.
+        onNodeWithText("Home").assertExists()
+        onNodeWithText("Files").assertDoesNotExist()
+        onNodeWithTag("row-f2").assertExists()
+        onNodeWithTag("row-f1").assertDoesNotExist()
+        onNodeWithContentDescription("Back to Files").performClick()
+        mainClock.advanceTimeBy(300)
+        assertEquals("", fake.state.fileFolder)
+        onNodeWithTag("row-f1").assertExists()
+        // The + offers New Folder on this side.
+        onNodeWithTag("add").performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithText("New Folder").assertExists()
     }
 }

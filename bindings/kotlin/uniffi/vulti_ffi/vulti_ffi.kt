@@ -825,6 +825,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_file_blob_id(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_folder_path(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_generate_password(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_is_emergency_key(
@@ -1456,6 +1458,8 @@ internal object UniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_fn_func_file_blob_id(`blob`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_folder_path(`folder`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_generate_password(`style`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_is_emergency_key(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1734,6 +1738,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_file_blob_id() and 0xFFFF) != 50096) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_folder_path() and 0xFFFF) != 29870) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_generate_password() and 0xFFFF) != 1495) {
@@ -9832,6 +9839,12 @@ data class FileRef (
      * The blob's key. Never store or send it outside a sealed entry.
      */
     var `key`: kotlin.String
+    , 
+    /**
+     * The folder the file sits in: names joined by "/", empty for the top
+     * level. Clean a typed one with `folder_path`.
+     */
+    var `folder`: kotlin.String = "" 
     
 ){
     
@@ -9854,6 +9867,7 @@ public object FfiConverterTypeFileRef: FfiConverterRustBuffer<FileRef> {
             FfiConverterULong.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
@@ -9863,7 +9877,8 @@ public object FfiConverterTypeFileRef: FfiConverterRustBuffer<FileRef> {
             FfiConverterString.allocationSize(value.`mime`) +
             FfiConverterULong.allocationSize(value.`size`) +
             FfiConverterString.allocationSize(value.`blob`) +
-            FfiConverterString.allocationSize(value.`key`)
+            FfiConverterString.allocationSize(value.`key`) +
+            FfiConverterString.allocationSize(value.`folder`)
     )
 
     override fun write(value: FileRef, buf: ByteBuffer) {
@@ -9873,6 +9888,7 @@ public object FfiConverterTypeFileRef: FfiConverterRustBuffer<FileRef> {
             FfiConverterULong.write(value.`size`, buf)
             FfiConverterString.write(value.`blob`, buf)
             FfiConverterString.write(value.`key`, buf)
+            FfiConverterString.write(value.`folder`, buf)
     }
 }
 
@@ -13426,6 +13442,21 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
         
         FfiConverterByteArray.lower(`blob`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A typed folder path made clean: names trimmed, empty ones and "." /
+         * ".." dropped, joined by "/".
+         */ fun `folderPath`(`folder`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_folder_path(
+    
+        
+        FfiConverterString.lower(`folder`),_status)
 }
     )
     }

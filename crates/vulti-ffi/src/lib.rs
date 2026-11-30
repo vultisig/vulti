@@ -752,6 +752,10 @@ pub struct FileRef {
     pub blob: String,
     /// The blob's key. Never store or send it outside a sealed entry.
     pub key: String,
+    /// The folder the file sits in: names joined by "/", empty for the top
+    /// level. Clean a typed one with `folder_path`.
+    #[uniffi(default = "")]
+    pub folder: String,
 }
 
 impl From<FileRef> for vulti_core::blob::FileRef {
@@ -763,6 +767,7 @@ impl From<FileRef> for vulti_core::blob::FileRef {
             size: f.size,
             blob: f.blob,
             key: f.key,
+            folder: f.folder,
         }
     }
 }
@@ -776,8 +781,16 @@ impl From<vulti_core::blob::FileRef> for FileRef {
             size: f.size,
             blob: f.blob,
             key: f.key,
+            folder: f.folder,
         }
     }
+}
+
+/// A typed folder path made clean: names trimmed, empty ones and "." /
+/// ".." dropped, joined by "/".
+#[uniffi::export]
+pub fn folder_path(folder: String) -> String {
+    vulti_core::blob::folder_path(&folder)
 }
 
 /// Result of `seal_file`.

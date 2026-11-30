@@ -5,6 +5,7 @@ package com.vulti.engine
 
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.FileRef
+import uniffi.vulti_ffi.folderPath
 import uniffi.vulti_ffi.itemSearchText
 import java.util.Locale
 
@@ -230,4 +231,100 @@ fun previewOf(f: FileRef): Preview {
         ext in textTypes || (ext.isEmpty() && mime.startsWith("text/")) -> Preview.TEXT
         else -> Preview.NONE
     }
+}
+
+// ---------------------------------------------------------------- folders
+// APP-UI.md "Files": the file explorer. A file's folder is a path of names
+// joined by "/" ("" for the top); a folder exists while a file sits in it
+// (or under it), or as an empty one kept on this device only.
+
+object FileTree {
+    private val byLabel = compareBy<Entry, String>(String.CASE_INSENSITIVE_ORDER) { it.file!!.label }.thenBy { it.id }
+
+    /** The folder above [path] ("" for a top folder). */
+    fun parent(path: String): String = path.substringBeforeLast('/', "")
+
+    /** The last name of [path]. */
+    fun name(path: String): String = path.split('/').lastOrNull { it.isNotEmpty() }.orEmpty()
+
+    /** [name] inside [folder]. */
+    fun join(folder: String, name: String): String = folderPath(if (folder.isEmpty()) name else "$folder/$name")
+
+    /** The live files. */
+    fun files(entries: List<Entry>): List<Entry> = entries.filter { it.file != null && !it.deleted }
+
+    /** Every folder: those the files sit in, their parents, and [extra]. */
+    fun folders(entries: List<Entry>, extra: Set<String> = emptySet()): Set<String> {
+        val all = HashSet<String>()
+        for (start in files(entries).map { it.file!!.folder } + extra) {
+            var p = start
+            while (p.isNotEmpty() && all.add(p)) p = parent(p)
+        }
+        return all
+    }
+
+    /** The folders right inside [folder], by name. */
+    fun subfolders(folder: String, folders: Set<String>): List<String> =
+        folders.filter { it.isNotEmpty() && parent(it) == folder }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, ::name))
+
+    /** The files right inside [folder], by label. */
+    fun filesIn(folder: String, entries: List<Entry>): List<Entry> =
+        files(entries).filter { it.file!!.folder == folder }.sortedWith(byLabel)
+
+    /** True when [path] is [folder] or inside it. */
+    fun within(path: String, folder: String): Boolean = folder.isEmpty() || path == folder || path.startsWith("$folder/")
+
+    /** How many files are in [folder], at any depth. */
+    fun count(folder: String, entries: List<Entry>): Int = files(entries).count { within(it.file!!.folder, folder) }
+
+    /** [path] with the folder [from] (and what is in it) renamed to [to]. */
+    fun moved(path: String, from: String, to: String): String =
+        if (from.isEmpty() || !within(path, from)) path else folderPath(to + path.substring(from.length))
+
+    /**
+     * The files to save so that folder [from] becomes [to]: rename it, or,
+     * with [to] its parent, delete it and move what it held up one level.
+     */
+    fun movedFiles(entries: List<Entry>, from: String, to: String): List<Entry> = files(entries).mapNotNull { e ->
+        val f = e.file!!
+        val new = moved(f.folder, from, to)
+        if (new == f.folder) null else e.copy(file = f.copy(folder = new))
+    }
+
+    /** Files whose label, name or folder matches [query], by label. */
+    fun search(entries: List<Entry>, query: String): List<Entry> {
+        val q = query.trim().lowercase()
+        return files(entries).filter {
+            val f = it.file!!
+            q.isEmpty() || f.label.lowercase().contains(q) || f.name.lowercase().contains(q) || f.folder.lowercase().contains(q)
+        }.sortedWith(byLabel)
+    }
+
+    /**
+     * New folder (or a rename) [name] inside [parent]: its path, or null for a
+     * name that is empty or already a folder among [folders] ([same]: the
+     * folder being renamed, which may keep its name). A "/" becomes "-".
+     */
+    fun named(parent: String, name: String, folders: Set<String>, same: String? = null): String? {
+        val path = join(parent, name.replace('/', '-'))
+        if (path.isEmpty() || parent(path) != parent) return null
+        return if (path == same || path !in folders) path else null
+    }
+
+    /** The folders a file may move to: the top, then every folder by path. */
+    fun moveTargets(folders: Set<String>): List<String> = listOf("") + folders.sortedWith(String.CASE_INSENSITIVE_ORDER)
+
+    /** Delete's title. */
+    fun deleteTitle(path: String): String = "Delete folder “${name(path)}”?"
+
+    /** Delete's message: what happens to what the folder holds; nothing is deleted. */
+    fun deleteMessage(path: String, entries: List<Entry>): String {
+        val n = count(path, entries)
+        if (n == 0) return "It is empty."
+        val up = parent(path).let { if (it.isEmpty()) "Files" else name(it) }
+        return (if (n == 1) "Its 1 file moves" else "Its $n files move") + " to $up. No file is deleted."
+    }
+
+    /** A folder row's second line. */
+    fun countLine(n: Int): String = if (n == 1) "1 file" else "$n files"
 }

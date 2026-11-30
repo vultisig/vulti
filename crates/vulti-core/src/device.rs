@@ -61,6 +61,7 @@ pub fn quick_view(entries: &[Entry]) -> Vec<Entry> {
             let file = e.file.as_ref().map(|f| FileRef {
                 label: f.label.clone(),
                 name: f.name.clone(),
+                folder: f.folder.clone(),
                 ..FileRef::default()
             });
             if login {

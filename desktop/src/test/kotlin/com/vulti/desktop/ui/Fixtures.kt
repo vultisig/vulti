@@ -63,7 +63,7 @@ object Fixtures {
         Entry("f1", "", "", "", "Scanned copy, example only.", false, (NOW / 1000).toULong() - 3u * day, (NOW / 1000).toULong() - 3u * day, false,
             FileRef("Example passport scan", "passport-example.pdf", "application/pdf", 1_250_000u, "blob1", "key1"), null),
         Entry("f2", "", "", "", "", false, (NOW / 1000).toULong() - 1u * day, (NOW / 1000).toULong() - day, false,
-            FileRef("Example lease", "lease.docx", "", 48_000u, "blob2", "key2"), null),
+            FileRef("Example lease", "lease.docx", "", 48_000u, "blob2", "key2", folder = "Home"), null),
     )
 
     val pending = listOf(
@@ -84,10 +84,12 @@ object Fixtures {
         val shared = setOf("a1", "a2")
         val decoy = setOf("a2", "a4")
         val only = when (pill) { Pill.ALL -> null; Pill.SHARED -> shared; Pill.DECOY -> decoy }
-        val inPill = if (only == null) entries else entries.filter { it.id in only }
+        // Files are on the Files side: the Passwords side's rows, counts and filter leave them out.
+        val logins = entries.filter { it.file == null }
+        val inPill = if (only == null) logins else logins.filter { it.id in only }
         return UiState(
             screen = screen, hasMain = true, unlocked = true, entries = entries,
-            visible = visibleEntries(entries, query, Sort.NAME, kind, only), pending = pending,
+            visible = visibleEntries(logins, query, Sort.NAME, kind, only), pending = pending, fileFolders = setOf("Home"),
             linkedTo = "Example-Phone", syncedAtMs = NOW - 120_000, query = query, kind = kind, kindCounts = counts(inPill),
             hasFiles = true, pill = pill, sharedIds = shared, decoyIds = decoy, members = members,
             shareAccounts = listOf(AccountRow(1002, "Jordan Example")), accountSharing = true, accountLabel = "Windows account",
@@ -215,7 +217,8 @@ class FakeActions(initial: UiState) : DesktopActions {
     private fun note(s: String) { calls += s }
     private fun relist(query: String = state.query, pill: Pill = state.pill, kind: Kind = state.kind) {
         val only = when (pill) { Pill.ALL -> null; Pill.SHARED -> state.sharedIds; Pill.DECOY -> state.decoyIds }
-        state = state.copy(query = query, pill = pill, kind = kind, visible = visibleEntries(state.entries, query, state.sort, kind, only))
+        state = state.copy(query = query, pill = pill, kind = kind,
+            visible = visibleEntries(state.entries.filter { it.file == null }, query, state.sort, kind, only))
     }
 
     override fun back() = note("back")
@@ -257,6 +260,12 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun setKind(k: Kind) { note("setKind:$k"); relist(kind = k) }
     override fun setPill(p: Pill) { note("setPill:$p"); relist(pill = p) }
     override fun setInDecoy(id: String, on: Boolean) = note("setInDecoy:$id:$on")
+    override fun setFilesMode(on: Boolean) { note("setFilesMode:$on"); state = state.copy(filesMode = on) }
+    override fun openFolder(path: String) { note("openFolder:$path"); state = state.copy(fileFolder = path) }
+    override fun newFolder(path: String) = note("newFolder:$path")
+    override fun renameFolder(from: String, to: String) = note("renameFolder:$from:$to")
+    override fun deleteFolder(path: String) = note("deleteFolder:$path")
+    override fun moveFile(id: String, folder: String) = note("moveFile:$id:$folder")
     override fun setShared(id: String, on: Boolean) = note("setShared:$id:$on")
     override fun setShareAll(on: Boolean) = note("setShareAll:$on")
     override fun setShareCodes(on: Boolean) = note("setShareCodes:$on")

@@ -46,6 +46,23 @@ pub struct FileRef {
     pub blob: String,
     /// The blob's key, 32 bytes as hex.
     pub key: String,
+    /// The folder the file sits in, as a path of names joined by "/"
+    /// ("Taxes/2025"); empty for the top level. Only arranges the file
+    /// explorer: see [`folder_path`]. Absent on older records, which sit at
+    /// the top level; a version without the field shows every file there.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub folder: String,
+}
+
+/// `folder` made into a clean path: each name trimmed, empty names and
+/// "." / ".." dropped, joined by "/". So "  Taxes / /2025/" is "Taxes/2025".
+pub fn folder_path(folder: &str) -> String {
+    folder
+        .split('/')
+        .map(str::trim)
+        .filter(|n| !n.is_empty() && *n != "." && *n != "..")
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// The id a blob is stored and asked for under.
