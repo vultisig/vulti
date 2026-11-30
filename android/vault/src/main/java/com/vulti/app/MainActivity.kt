@@ -268,7 +268,7 @@ class MainActivity : FragmentActivity(), Ui {
             keyStorage = keyStorageLabel,
             health = if (v != null) controller.healthReport else null,
             breachCheck = controller.breachCheck,
-            backupFiles = if (controller.screen == Screen.SettingsPage) controller.backupFiles() else (0 to 0L),
+            backupFiles = if (controller.screen == Screen.BackupPage) controller.backupFiles() else (0 to 0L),
             exportNote = controller.exportNote,
             exportBusy = controller.exportBusy,
             csvSaved = controller.savedCsv != null,
@@ -293,7 +293,7 @@ class MainActivity : FragmentActivity(), Ui {
         // (the lists of logins, in the vault and in Settings, are).
         val secret = s is Screen.Home || s is Screen.AddLocked || s is Screen.Detail || s is Screen.Site || s is Screen.Edit ||
             s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview || s == Screen.Camera ||
-            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.Health || s == Screen.ActivityPage || (s is Screen.Busy && s.hint != null) ||
+            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.Health || s == Screen.ActivityPage || s == Screen.BackupPage || (s is Screen.Busy && s.hint != null) ||
             s == Screen.ExportKey || s is Screen.EmergencyKeyCode || s is Screen.OpenKey || s is Screen.KeyPicture || s is Screen.OpenPicture ||
             s == Screen.AddVault || s == Screen.SaveKey || s is Screen.CheckKey || s is Screen.CheckPassphrase
         if (secret && !BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -387,6 +387,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun openPending() = c.openPending()
         override fun openSettings() = c.openSettings()
         override fun openActivity() = c.openActivity()
+        override fun openBackup() = c.openBackup()
         override fun openUnsynced() = c.openUnsynced()
         override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
                                loginPage: String, error: (String) -> Unit) =

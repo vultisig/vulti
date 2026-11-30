@@ -122,8 +122,11 @@ final class AppModel: ObservableObject {
         // Once per change, not per list row: with a big vault each is a pass over every entry.
         didSet {
             idSets = (shared: Set(ShareOps.logins(contents).map(\.id)), decoy: Set(contents.decoy?.ids ?? []))
+            contentsVersion &+= 1
         }
     }
+    /// Counts changes of `contents`: what the list keys its sorted rows by.
+    private(set) var contentsVersion = 0
     /// The shared and the decoy entry ids of `contents` (`sharedIds`, `decoyIds`).
     private(set) var idSets: (shared: Set<String>, decoy: Set<String>) = ([], [])
     /// Blob ids of files that have not reached this device yet.
@@ -736,7 +739,8 @@ final class AppModel: ObservableObject {
 
     private func refresh() {
         guard let s = device?.state else { return }
-        contents = s.contents
+        // Most states change the link, not the entries: an unchanged list is not drawn again.
+        if s.contents != contents { contents = s.contents }
         missingBlobs = s.missingBlobs
         linkedTo = s.linkedTo
         lastSync = s.lastSync

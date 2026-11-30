@@ -324,11 +324,17 @@ vault clears it.
     titled with the site listing those logins (username, then their own
     detail), sorted by username. Shared and decoy labels show on the logins
     in it, not on the site row.
-  - The **letter index**: when the sections hold 40 rows or more, the
-    letters present run down the list's trailing edge; tapping one, or
-    dragging along them, scrolls to its section.
+  - **Letter tiles**: when the sections hold 40 rows or more, they are not
+    all listed. Under Recent, a grid of tiles holds the letters present
+    (# first), each with its letter and how many rows it holds. Tapping a
+    tile opens its letter: the tile is marked and that letter's section
+    (its site rows and entries) shows under the grid. Tapping it again
+    closes it; tapping another letter opens that one instead. One letter is
+    open at a time, and it stays open while the user opens an entry and
+    comes back, until the vault locks. Fewer than 40 rows: every section
+    shows, with no tiles.
   - Any other sort, a search or another pill: one flat list of entries, as
-    before (no Recent, sections, site rows or index).
+    before (no Recent, sections, site rows or tiles).
 - Row: site, username. Tap/click: detail with username, password (masked,
   reveal), Copy buttons, notes, "Added <date>", **Edit**, **Delete**
   (confirm).
@@ -629,7 +635,10 @@ never show them, and they are never in the quick store.
   to <name>?", shows "Adding this device", then "Device added
   / Unlock with one of your devices to bring your passwords over". In the
   decoy vault the same screens end with "Could not add the device".
-- **Backup and export** (Mac, iPhone, Android; `docs/SPEC.md` 6.17), on the vault
+- **Backup and export** (Mac, iPhone, Android; `docs/SPEC.md` 6.17): one row
+  in Settings, "Encrypted backup, CSV, emergency key", opening a page of
+  that name with the rows below and then **Export emergency key** (its own
+  footer, below). On the vault
   that is open (the decoy vault: on what it holds, with the same screens).
   Footer: "A backup is encrypted. It opens only in this vault, unlocked with
   two of your devices. Restoring adds what is missing and never undoes a
@@ -682,6 +691,9 @@ never show them, and they are never in the quick store.
     Print), **Save to Files** (the system "save as" dialog with a PNG,
     Emergency key.png on Apple and emergency-key.png on Android, to a
     folder the user picks) and **Done**.
+  - On Mac and iPad the key's QR or picture can also be **dragged** out of
+    the app (to the desktop, a folder or another app): it drops as the same
+    PNG Save to Files writes, with the same name.
   - **The emergency key picture screen** (Picture): "Your emergency key",
     the picture, the warning of the form, **Another** (a button on the
     picture) (the same key drawn again in another style

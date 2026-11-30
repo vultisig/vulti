@@ -26,6 +26,14 @@ enum LongListTest {
         check(secs[2].rows.count == 2 && secs[2].rows.allSatisfy { if case .entry = $0 { true } else { false } },
               "a file titled like a site is not grouped with it")
         check(secs[3].rows.map(\.id) == ["e"], "é is under E")
+        let ties = [login("t2", "Same.com", "bob"), login("t1", "same.com", "bob"), login("t3", "same.com", "Amy")]
+        check(EntryList.visible(ties, query: "", sort: .name).map(\.id) == ["t3", "t1", "t2"],
+              "name order: title, then user name, then id, all without case")
+        let big = (0..<3000).map { login("b\($0)", "site\($0 % 1200).com", "user\($0)") }
+        let t0 = Date()
+        _ = EntryList.sections(EntryList.visible(big, query: "", sort: .name))
+        let ms = Date().timeIntervalSince(t0) * 1000
+        check(ms < 150, "3000 logins sort and section in \(Int(ms)) ms")
 
         var used: [String: UInt64] = [:]
         for (i, id) in ["a1", "b", "n", "e", "f", "a2"].enumerated() { used = EntryList.noting(used, id, at: UInt64(10 + i)) }

@@ -157,10 +157,8 @@ internal fun VaultList(state: UiState, a: Actions) {
                 !state.ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 withMe && state.withMeOnly -> SharedWithMe(state, a)
                 empty -> EmptyVault(state.openDialog == "add", a)
-                else -> LongListBox(secs,
-                    lead = (if (state.pending.isNotEmpty()) 1 else 0) + (if (state.sharedOnly) 1 else 0) + (if (state.quickBuilding) 1 else 0) + (if (showHealth) 1 else 0),
-                    recentRows = recent.size) { listState ->
-                  LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 88.dp)) {
+                else -> {
+                  LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                     if (state.pending.isNotEmpty()) item(key = "pending") { PendingBanner(state.pending.size, a) }
                     // The shared filter is where sharing is run from: the share code and who gets what, above its list.
                     if (state.sharedOnly) item(key = "sharing") {

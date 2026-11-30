@@ -1,34 +1,36 @@
 // The vault list's long-list parts (docs/APP-UI.md "Long lists"): Recent,
-// letter sections under sticky headers, site rows, the letter index down the
-// trailing edge, and the site page. Which rows go where is in the engine's
+// letter sections under sticky headers, site rows, the letter tiles of a
+// long list, and the site page. Which rows go where is in the engine's
 // ListModel.kt (shared with the desktop app).
 @file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 
 package com.vulti.app.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -38,68 +40,50 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.min
-import androidx.compose.ui.unit.sp
 import com.vulti.engine.INDEX_FROM
 import com.vulti.engine.ListRow
 import com.vulti.engine.ListSection
 import com.vulti.engine.accountsLine
 import com.vulti.engine.rowCount
 import com.vulti.engine.siteLogins
-import kotlinx.coroutines.launch
 import uniffi.vulti_ffi.Entry
 
-/**
- * The list with the letter index over its trailing edge, when [sections]
- * hold [INDEX_FROM] rows or more. [lead]: the list's items above Recent
- * (banners); [recentRows]: Recent's rows (its header is one more item).
- */
-@Composable
-internal fun LongListBox(sections: List<ListSection>, lead: Int, recentRows: Int, list: @Composable (LazyListState) -> Unit) {
-    val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    val letters = if (rowCount(sections) >= INDEX_FROM) sections.map { it.letter } else emptyList()
-    val at = remember(sections, lead, recentRows) { headerIndexes(sections, lead, recentRows) }
-    Box(Modifier.fillMaxSize()) {
-        list(listState)
-        if (letters.isNotEmpty()) {
-            LetterIndex(letters, Modifier.align(Alignment.CenterEnd)) { l ->
-                at[l]?.let { i -> scope.launch { listState.scrollToItem(i) } }
-            }
-        }
-    }
+/** The open letter tile (docs/APP-UI.md "Long lists"): kept while an entry opens and closes, cleared at lock. */
+object OpenLetter {
+    var letter by mutableStateOf<String?>(null)
 }
 
-/** Each section header's item index in the list [longListItems] fills. */
-private fun headerIndexes(sections: List<ListSection>, lead: Int, recentRows: Int): Map<String, Int> {
-    var i = lead + if (recentRows > 0) recentRows + 1 else 0
-    return sections.associate { s -> (s.letter to i).also { i += 1 + s.rows.size } }
-}
-
-/** Recent (when there is any), then the letter sections, each under a sticky header. [row] draws one entry's row. */
+/** Recent (when there is any), then the letter sections, each under a sticky header, or for a long list the letter tiles. [row] draws one entry's row. */
 internal fun LazyListScope.longListItems(recent: List<Entry>, sections: List<ListSection>, row: @Composable (Entry) -> Unit,
                                          openSite: (ListRow.Site) -> Unit) {
     if (recent.isNotEmpty()) {
         stickyHeader(key = "header:recent") { ListHeader("Recent") }
         items(recent, key = { "recent:" + it.id }) { e -> row(e) }
     }
-    for (s in sections) {
-        stickyHeader(key = "section:" + s.letter) { ListHeader(s.letter) }
-        items(s.rows, key = { it.key }) { r ->
-            when (r) {
-                is ListRow.One -> row(r.entry)
-                is ListRow.Site -> SiteRow(r.host, r.logins.size) { openSite(r) }
-            }
+    if (rowCount(sections) < INDEX_FROM) {
+        for (s in sections) section(s, row, openSite)
+        return
+    }
+    // Long: the letters as tiles, and the open one's section under them.
+    item(key = "letter-tiles") { LetterTiles(sections) }
+    sections.firstOrNull { it.letter == OpenLetter.letter }?.let { section(it, row, openSite) }
+}
+
+/** One letter's section: its sticky header, then its site rows and entries. */
+private fun LazyListScope.section(s: ListSection, row: @Composable (Entry) -> Unit, openSite: (ListRow.Site) -> Unit) {
+    stickyHeader(key = "section:" + s.letter) { ListHeader(s.letter) }
+    items(s.rows, key = { it.key }) { r ->
+        when (r) {
+            is ListRow.One -> row(r.entry)
+            is ListRow.Site -> SiteRow(r.host, r.logins.size) { openSite(r) }
         }
     }
 }
@@ -124,40 +108,29 @@ private fun SiteRow(host: String, n: Int, onClick: () -> Unit) {
     )
 }
 
-/** The letters present, down the trailing edge: tap one, or drag along them, to jump to its section. */
+/** A long list's letters as tiles, each with how many rows it holds: tap one to open its section under them, again to close it. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LetterIndex(letters: List<String>, modifier: Modifier = Modifier, jump: (String) -> Unit) {
-    BoxWithConstraints(modifier.fillMaxHeight().width(24.dp), contentAlignment = Alignment.Center) {
-        val rowHeight = min(16.dp, maxHeight / letters.size)
-        Column(
-            Modifier.height(rowHeight * letters.size).fillMaxWidth()
-                .semantics { contentDescription = "Letter index" }
-                .pointerInput(letters) {
-                    var last: String? = null
-                    fun pick(y: Float) {
-                        val i = (y / size.height * letters.size).toInt().coerceIn(0, letters.size - 1)
-                        if (letters[i] != last) { last = letters[i]; jump(letters[i]) }
-                    }
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        down.consume()
-                        pick(down.position.y)
-                        while (true) {
-                            val ev = awaitPointerEvent()
-                            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!c.pressed) break
-                            c.consume()
-                            pick(c.position.y)
-                        }
-                        last = null
-                    }
-                },
-            verticalArrangement = Arrangement.Center,
-        ) {
-            letters.forEach { l ->
-                Box(Modifier.height(rowHeight).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text(l, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                }
+private fun LetterTiles(sections: List<ListSection>) {
+    val c = MaterialTheme.colorScheme
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("letter-tiles"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        sections.forEach { s ->
+            val on = OpenLetter.letter == s.letter
+            Column(
+                Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(if (on) c.primary else c.surfaceContainer)
+                    .clickable { OpenLetter.letter = if (on) null else s.letter }
+                    .semantics(mergeDescendants = true) { selected = on }.testTag("tile-" + s.letter),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(s.letter, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    color = if (on) c.onPrimary else c.primary)
+                Text("${s.rows.size}", style = MaterialTheme.typography.labelSmall,
+                    color = if (on) c.onPrimary.copy(alpha = 0.8f) else c.onSurfaceVariant)
             }
         }
     }

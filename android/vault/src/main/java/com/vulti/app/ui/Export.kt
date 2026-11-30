@@ -28,7 +28,6 @@ fun ExportSection(state: UiState, a: Actions) {
     var withFiles by remember { mutableStateOf(true) }
     var warning by remember { mutableStateOf(state.openDialog == "export-csv") }
     val (count, bytes) = state.backupFiles
-    SectionHeader("Backup and export")
     if (count > 0) {
         ListItem(
             headlineContent = { Text("Include files") },

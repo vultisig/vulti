@@ -85,19 +85,20 @@ enum EntryList {
                 || ($0.file.map { $0.label.lowercased().contains(q) || $0.name.lowercased().contains(q) } ?? false)
                 || ($0.item.map { itemSearchText(item: $0).contains(q) } ?? false)
         }
-        let byName: (Entry, Entry) -> Bool = { a, b in
-            let x = title(a).lowercased(), y = title(b).lowercased()
-            if x != y { return x < y }
-            let u = a.username.lowercased(), v = b.username.lowercased()
-            if u != v { return u < v }
-            return a.id < b.id
+        // Each entry's lowercased title and user name once, not at every comparison.
+        typealias Keyed = (e: Entry, t: String, u: String)
+        let keyed: [Keyed] = matching.map { ($0, title($0).lowercased(), $0.username.lowercased()) }
+        let byName: (Keyed, Keyed) -> Bool = { a, b in
+            if a.t != b.t { return a.t < b.t }
+            if a.u != b.u { return a.u < b.u }
+            return a.e.id < b.e.id
         }
         switch sort {
-        case .name: return matching.sorted(by: byName)
+        case .name: return keyed.sorted(by: byName).map(\.e)
         case .newest:
-            return matching.sorted { $0.createdAt != $1.createdAt ? $0.createdAt > $1.createdAt : byName($0, $1) }
+            return keyed.sorted { $0.e.createdAt != $1.e.createdAt ? $0.e.createdAt > $1.e.createdAt : byName($0, $1) }.map(\.e)
         case .changed:
-            return matching.sorted { $0.updatedAt != $1.updatedAt ? $0.updatedAt > $1.updatedAt : byName($0, $1) }
+            return keyed.sorted { $0.e.updatedAt != $1.e.updatedAt ? $0.e.updatedAt > $1.e.updatedAt : byName($0, $1) }.map(\.e)
         }
     }
 
@@ -107,7 +108,7 @@ enum EntryList {
     static let recentShown = 5
     /// Opened entries kept per vault on this device.
     static let recentKept = 20
-    /// The letter index shows from this many rows in the sections.
+    /// The letter tiles show from this many rows in the sections.
     static let indexFrom = 40
 
     /// The section of a row titled `title`: its first letter, folded, A-Z;

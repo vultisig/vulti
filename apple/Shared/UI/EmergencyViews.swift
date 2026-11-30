@@ -120,9 +120,27 @@ struct Warning: View {
 /// Files, Print): the bytes as made, no metadata.
 struct PicturePNG: Transferable {
     let data: Data
+    var name = "Picture.png"
     static var transferRepresentation: some TransferRepresentation {
         DataRepresentation(exportedContentType: .png) { $0.data }
-            .suggestedFileName("Picture.png")
+            .suggestedFileName { $0.name }
+    }
+}
+
+extension View {
+    /// `keyDraggable` when the PNG was made.
+    @ViewBuilder func keyDraggableIf(_ png: Data?, image: CGImage?, name: String) -> some View {
+        if let png, let image { keyDraggable(png, name: name, preview: Image(decorative: image, scale: 1)) } else { self }
+    }
+
+    /// The key's QR or picture can be dragged out (Mac, iPad): it drops as
+    /// the PNG Save to Files writes, named `name` (docs/APP-UI.md).
+    func keyDraggable(_ png: Data, name: String, preview: Image) -> some View {
+        draggable(PicturePNG(data: png, name: name)) {
+            preview.resizable().interpolation(.high).aspectRatio(1, contentMode: .fit)
+                .frame(width: 120, height: 120)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+        }
     }
 }
 
@@ -179,6 +197,7 @@ struct EmergencyPictureScreen: View {
                         .aspectRatio(1, contentMode: .fit)
                         .frame(width: KeyArt.side, height: KeyArt.side)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .keyDraggable(picture.png, name: "Picture.png", preview: Image(decorative: picture.image, scale: 1))
                         .overlay(alignment: .bottomTrailing) {
                             // Another: the same key drawn anew.
                             Button { model.redrawKeyPicture() } label: {
@@ -305,18 +324,21 @@ struct EmergencyKeyScreen: View {
         ScrollView {
             VStack(spacing: 16) {
                 Guide(title: "Your emergency key")
+                let image = EmergencyImage.render(qr)
+                let png = image.flatMap(EmergencyImage.png)
                 QRImage(text: qr)
                     .frame(width: KeyArt.side, height: KeyArt.side)
+                    .keyDraggableIf(png, image: image, name: "Emergency key.png")
                 Warning(EmergencyCopy.qrWarning)
                     .frame(maxWidth: 400)
-                if let image = EmergencyImage.render(qr) {
+                if let image {
                     let picture = Image(decorative: image, scale: 1)
                     HStack(spacing: 4) {
                         ShareLink(item: picture, preview: SharePreview("Vulti emergency key", image: picture)) {
                             Label("Save image", systemImage: "square.and.arrow.down")
                         }
                         .buttonStyle(KeyActionStyle())
-                        if let png = EmergencyImage.png(image) {
+                        if let png {
                             SaveKeyFileButton(png: png, name: "Emergency key.png")
                         }
                     }

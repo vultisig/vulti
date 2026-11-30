@@ -125,13 +125,12 @@ fun VaultList(state: UiState, a: DesktopActions) {
             else -> {
                 FilterPill(state.vaultName ?: "", state.pill, a)
                 SearchField(state.query, a)
-                // Long lists (docs/APP-UI.md): Recent, letter sections, site rows and the index; otherwise one flat list.
+                // Long lists (docs/APP-UI.md): Recent, letter sections or tiles, site rows; otherwise one flat list.
                 val long = isLongList(state.sort, state.query, wholeVault = state.pill == Pill.ALL)
                 val secs = remember(state.visible, long) { if (long) sections(state.visible) else emptyList() }
                 val recent = remember(state.visible, state.recent, long) { if (long) recentOf(state.visible, state.recent) else emptyList() }
-                LongListBox(secs, lead = (if (state.pending.isNotEmpty()) 1 else 0) + (if (state.pill == Pill.SHARED) 1 else 0),
-                    recentRows = recent.size) { listState ->
-                  LazyColumn(Modifier.fillMaxSize().testTag("list"), state = listState, contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 24.dp)) {
+                run {
+                  LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 24.dp)) {
                     if (state.pending.isNotEmpty()) item(key = "pending") { PendingBanner(state.pending.size, a) }
                     if (state.pill == Pill.SHARED) item(key = "sharing") { SharedHeader(state, a) }
                     val row: @Composable (Entry) -> Unit = { e ->

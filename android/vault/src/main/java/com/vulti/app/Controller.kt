@@ -29,6 +29,7 @@ import android.util.Log
 import com.vulti.app.ui.ActivityRow
 import com.vulti.app.ui.DeviceRow
 import com.vulti.app.ui.FilePreview
+import com.vulti.app.ui.OpenLetter
 import com.vulti.app.ui.NO_PREVIEW
 import com.vulti.engine.AutoSync
 import com.vulti.engine.AutoSyncListener
@@ -160,6 +161,7 @@ sealed class Screen {
     class OpenKey(val text: String) : Screen() { override fun toString() = "OpenKey" }
     /** Settings, Activity (APP-UI.md "Activity"). */
     object ActivityPage : Screen()
+    object BackupPage : Screen()
     /**
      * The emergency key just made, as a picture: Another, Save image, Done.
      * [image] is one drawing of [picture]; Another draws it anew.
@@ -1288,6 +1290,7 @@ class Controller private constructor(context: Context) {
         }
     }
     fun openActivity() = push(Screen.ActivityPage)
+    fun openBackup() = push(Screen.BackupPage)
 
     /** Save from the entry form ("+" or Edit). [loginPage]: the Login page field; only what `normalizeLoginUrl` keeps is stored. */
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quickAccess: Boolean, totp: Totp?,
@@ -2038,6 +2041,7 @@ class Controller private constructor(context: Context) {
         emergency = null
         decoyOnly = false
         sharedOnly = false
+        OpenLetter.letter = null
         withMeOnly = false
         sharedSites = null
         saveToMain = false

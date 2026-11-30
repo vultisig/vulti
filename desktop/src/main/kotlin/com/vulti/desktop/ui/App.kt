@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -124,6 +125,8 @@ private fun screenKey(s: Screen): Any = when (s) {
 
 @Composable
 private fun Screens(state: UiState, a: DesktopActions) {
+    // The open letter tile lasts until the vault locks (docs/APP-UI.md "Long lists").
+    LaunchedEffect(state.unlocked) { if (!state.unlocked) OpenLetter.letter = null }
     AnimatedContent(
         targetState = state.screen,
         contentKey = ::screenKey,

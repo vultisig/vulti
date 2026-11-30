@@ -90,8 +90,6 @@ struct ExportSection: View {
             Button("Restore from backup…") { restoring = true }.disabled(busy)
             Button("Export passwords as CSV…") { confirmCSV = true }.disabled(busy)
             if let message { Text(message).font(.callout).foregroundStyle(.secondary) }
-        } header: {
-            Text("Backup and export")
         } footer: {
             Text("A backup is encrypted. It opens only in this vault, unlocked with two of your devices. Restoring adds what is missing and never undoes a newer change.")
         }

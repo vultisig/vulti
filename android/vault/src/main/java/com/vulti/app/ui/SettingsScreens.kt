@@ -158,12 +158,10 @@ internal fun SettingsScreen(state: UiState, a: Actions) {
                 trailingContent = { HelpButton(HelpTopic.NewDevice) },
                 modifier = Modifier.clickable(role = Role.Button) { a.addDevice() }.padding(horizontal = 8.dp),
             )
-            ExportSection(state, a)
             ListItem(
-                headlineContent = { Text("Export emergency key", color = MaterialTheme.colorScheme.primary) },
-                supportingContent = { Text(if (state.twoDevices) "For when one of your devices is lost. Needs both devices, on this Wi-Fi."
-                    else "For when two of your devices are lost. Needs all three devices, on this Wi-Fi.") },
-                modifier = Modifier.clickable(role = Role.Button) { a.openExportKey() }.padding(horizontal = 8.dp),
+                headlineContent = { Text("Backup and export") },
+                supportingContent = { Text("Encrypted backup, CSV, emergency key") },
+                modifier = Modifier.clickable { a.openBackup() }.padding(horizontal = 8.dp),
             )
             Spacer(Modifier.height(32.dp))
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -177,6 +175,22 @@ internal fun SettingsScreen(state: UiState, a: Actions) {
         }
     }
     if (deleting) DeleteVaultDialog(state.twoDevices, onDismiss = { deleting = false }, onDelete = { deleting = false; a.deleteVault() })
+}
+
+/** Settings, Backup and export (APP-UI.md "Settings"): the encrypted backup, restore, the CSV, and the emergency key. */
+@Composable
+internal fun BackupScreen(state: UiState, a: Actions) {
+    Scaffold(topBar = { TopAppBar(title = { Text("Backup and export") }, navigationIcon = { BackArrow(a) }) }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            ExportSection(state, a)
+            ListItem(
+                headlineContent = { Text("Export emergency key", color = MaterialTheme.colorScheme.primary) },
+                supportingContent = { Text(if (state.twoDevices) "For when one of your devices is lost. Needs both devices, on this Wi-Fi."
+                    else "For when two of your devices are lost. Needs all three devices, on this Wi-Fi.") },
+                modifier = Modifier.clickable(role = Role.Button) { a.openExportKey() }.padding(horizontal = 8.dp),
+            )
+        }
+    }
 }
 
 /** Settings, Activity (APP-UI.md "Activity"): what happened with the vault on each device, newest first. */

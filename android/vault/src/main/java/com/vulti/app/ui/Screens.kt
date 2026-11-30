@@ -201,6 +201,7 @@ fun VultiApp(
                 is Screen.EmergencyKeyCode -> EmergencyKeyScreen(s.qr, state.checkingKey, a)
                 is Screen.OpenKey -> OpenKeyScreen(s.text, a)
                 Screen.ActivityPage -> ActivityScreen(state, a)
+                Screen.BackupPage -> BackupScreen(state, a)
                 is Screen.KeyPicture -> KeyPictureScreen(s.image, state.checkingKey, a)
                 is Screen.OpenPicture -> OpenPictureScreen(a)
             }

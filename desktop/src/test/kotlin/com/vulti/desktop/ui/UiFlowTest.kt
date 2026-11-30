@@ -255,6 +255,33 @@ class UiFlowTest {
         onNodeWithTag("row-a7").assertExists()
     }
 
+    /** The fixtures' vault with 45 more logins, b0 to b44: long enough for the letter tiles. */
+    private fun longerList(): com.vulti.desktop.core.UiState {
+        val base = Fixtures.unlocked()
+        val extra = (0 until 45).map { uniffi.vulti_ffi.Entry("b$it", "zz$it.example", "u$it", "fake-password-b$it", "", true, 1u, 1u, false) }
+        val entries = base.entries + extra
+        return base.copy(entries = entries, visible = com.vulti.engine.visibleEntries(entries, "", com.vulti.engine.Sort.NAME))
+    }
+
+    @Test
+    fun longListShowsLetterTilesAndOpensOne() = uiTest(longerList(), height = 1600) { _ ->
+        OpenLetter.letter = null
+        mainClock.advanceTimeBy(100)
+        onNodeWithTag("letter-tiles").assertExists()
+        onNodeWithTag("section-Z").assertDoesNotExist()
+        onNodeWithTag("row-b1").assertDoesNotExist()
+        onNodeWithTag("tile-Z").assertIsNotSelected().performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("tile-Z").assertIsSelected()
+        onNodeWithTag("section-Z").assertExists()
+        onNodeWithTag("section-B").assertDoesNotExist()
+        onNodeWithTag("row-b1").assertExists()
+        onNodeWithTag("tile-Z").performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("section-Z").assertDoesNotExist()
+        OpenLetter.letter = null
+    }
+
     @Test
     fun noSectionsOnTheDecoyPill() = uiTest(longList(), height = 1600) { fake ->
         onNodeWithTag("section-B").assertExists()

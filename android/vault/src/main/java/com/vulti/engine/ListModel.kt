@@ -87,13 +87,13 @@ fun updateTarget(matches: List<String>): String? = matches.firstOrNull()
 
 // ------------------------------------------------------------- long lists
 // APP-UI.md "Long lists": Recent, letter sections, one row per site and the
-// letter index, with sort Name, no search and the pill on the whole vault.
+// letter tiles, with sort Name, no search and the pill on the whole vault.
 
 /** Recent shows at most this many. */
 const val RECENT_SHOWN = 5
 /** Opened entries kept per vault on this device. */
 const val RECENT_KEPT = 20
-/** The letter index shows from this many rows in the sections. */
+/** The letter tiles show from this many rows in the sections. */
 const val INDEX_FROM = 40
 
 /** Recent, sections, site rows and the index: sort Name, no search, the pill on the whole vault. */
@@ -147,7 +147,7 @@ fun sections(byName: List<Entry>): List<ListSection> {
     return rows.keys.sortedWith(compareBy<String>({ it != "#" }, { it })).map { ListSection(it, rows.getValue(it)) }
 }
 
-/** How many rows [sections] hold: the letter index shows from [INDEX_FROM]. */
+/** How many rows [sections] hold: the letter tiles show from [INDEX_FROM]. */
 fun rowCount(sections: List<ListSection>): Int = sections.sumOf { it.rows.size }
 
 /** A site page: the logins of [host] among [entries], by username. */

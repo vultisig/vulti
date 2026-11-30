@@ -4,6 +4,35 @@ import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// VaultList's sorted rows and what goes with them, for one key.
+final class ListCache {
+    struct Key: Equatable {
+        let version: Int
+        let query: String
+        let sort: EntrySort
+        let filter: EntryFilter
+        let pill: ListPill
+        let used: [String: UInt64]
+    }
+    struct Rows {
+        let visible: [Entry]
+        let recent: [Entry]
+        let sections: [ListSection]
+        let letters: [String]
+        let hasFiles: Bool
+    }
+    private var key: Key?
+    private var last: Rows?
+
+    func rows(_ key: Key, _ make: () -> Rows) -> Rows {
+        if key == self.key, let last { return last }
+        let r = make()
+        self.key = key
+        last = r
+        return r
+    }
+}
+
 struct VaultList: View {
     @ObservedObject var model: AppModel
     @State private var query = ""
@@ -23,9 +52,12 @@ struct VaultList: View {
     @State private var takingPhoto = false
     @State private var settings = false
     @State private var help: HelpTopic?
+    @State private var cache = ListCache()
+    /// The letter tile that is open (docs/APP-UI.md "Long lists").
+    @State private var openLetter: String?
 
     /// The filter is only offered while the vault holds a file, a code or an item.
-    private var hasFiles: Bool { EntryFilter.offered(model.contents.entries) }
+    private var hasFiles: Bool { list.hasFiles }
     /// What each filter option would show (the pill applies; the search does not).
     private func count(_ f: EntryFilter) -> Int {
         let ids: Set<String>? = switch pill {
@@ -36,17 +68,27 @@ struct VaultList: View {
         }
         return model.contents.entries.filter { f.matches($0) && (ids?.contains($0.id) ?? true) }.count
     }
-    private var visible: [Entry] {
-        let all = EntryList.visible(model.contents.entries, query: query, sort: sort, filter: hasFiles ? filter : .all)
-        switch pill {
-        case .all: return all
-        case .shared:
-            let ids = model.sharedIds
-            return all.filter { ids.contains($0.id) }
-        case .decoy:
-            let ids = model.decoyIds
-            return all.filter { ids.contains($0.id) }
-        case .withMe: return []
+    private var visible: [Entry] { list.visible }
+
+    /// What the list shows, sorted and sectioned once per change of the
+    /// vault or of the search, sort, filter and pill: not at every redraw.
+    private var list: ListCache.Rows {
+        let key = ListCache.Key(version: model.contentsVersion, query: query, sort: sort, filter: filter, pill: pill,
+                                used: model.recentUsed)
+        return cache.rows(key) {
+            let entries = model.contents.entries
+            let hasFiles = EntryFilter.offered(entries)
+            let all = EntryList.visible(entries, query: query, sort: sort, filter: hasFiles ? filter : .all)
+            let shown: [Entry] = switch pill {
+            case .all: all
+            case .shared: all.filter { model.sharedIds.contains($0.id) }
+            case .decoy: all.filter { model.decoyIds.contains($0.id) }
+            case .withMe: []
+            }
+            let sections = sectioned ? EntryList.sections(shown) : []
+            let letters = sections.reduce(0) { $0 + $1.rows.count } >= EntryList.indexFrom ? sections.map(\.letter) : []
+            return ListCache.Rows(visible: shown, recent: sectioned ? EntryList.recent(shown, used: model.recentUsed) : [],
+                                  sections: sections, letters: letters, hasFiles: hasFiles)
         }
     }
 
@@ -168,29 +210,39 @@ struct VaultList: View {
         }
         if pill == .all { HealthListRow(health: model.health) }
         if sectioned {
-            let shown = visible
-            let recent = EntryList.recent(shown, used: model.recentUsed)
+            let recent = list.recent
             if !recent.isEmpty {
                 Section("Recent") {
                     ForEach(recent, id: \.id) { e in entryRow(e).id("recent:" + e.id) }
                 }
             }
-            ForEach(EntryList.sections(shown)) { sec in
+            if list.letters.isEmpty {
+                ForEach(list.sections) { sec in section(sec) }
+            } else {
+                // Long: the letters as tiles, and the open one's section under them.
                 Section {
-                    ForEach(sec.rows) { r in
-                        switch r {
-                        case .entry(let e): entryRow(e)
-                        case .site(let host, let logins): siteRow(host, logins)
-                        }
-                    }
-                } header: {
-                    Text(sec.letter).id(sec.id)
+                    LetterTiles(sections: list.sections, open: $openLetter)
                 }
+                if let sec = list.sections.first(where: { $0.letter == openLetter }) { section(sec) }
             }
         } else {
             Section {
                 ForEach(visible, id: \.id) { e in entryRow(e) }
             }
+        }
+    }
+
+    /// One letter's section: its site rows and entries, under its letter.
+    private func section(_ sec: ListSection) -> some View {
+        Section {
+            ForEach(sec.rows) { r in
+                switch r {
+                case .entry(let e): entryRow(e)
+                case .site(let host, let logins): siteRow(host, logins)
+                }
+            }
+        } header: {
+            Text(sec.letter).id(sec.id)
         }
     }
 
@@ -270,27 +322,9 @@ struct VaultList: View {
         #endif
     }
 
-    /// The letters of the index, when it shows.
-    private var indexLetters: [String] {
-        guard sectioned else { return [] }
-        let secs = EntryList.sections(visible)
-        return secs.reduce(0) { $0 + $1.rows.count } >= EntryList.indexFrom ? secs.map(\.letter) : []
-    }
-
-    @ViewBuilder private var entryList: some View {
-        let letters = indexLetters
-        ScrollViewReader { proxy in
-            plainList.overlay(alignment: .trailing) {
-                if !letters.isEmpty {
-                    LetterIndex(letters: letters) { proxy.scrollTo("section:" + $0, anchor: .top) }
-                }
-            }
-        }
-    }
-
     var body: some View {
         NavigationStack(path: $path) {
-            entryList
+            plainList
             .overlay {
                 if model.contents.entries.isEmpty && pill != .withMe {
                     VStack(spacing: 16) {
@@ -1010,7 +1044,6 @@ struct SettingsView: View {
         model.twoDeviceVault ? "Your other device keeps the vault." : "Your other two devices keep the vault."
     }
     @State private var renaming = false
-    @State private var exporting = false
 
     var body: some View {
         NavigationStack {
@@ -1094,8 +1127,19 @@ struct SettingsView: View {
                          ? "Adds a third device. Needs your other device and the new one, on this Wi-Fi. Your emergency key stops working."
                          : "Replaces a lost device. Needs your other device and the new one, on this Wi-Fi. The lost device can no longer unlock the vault.")
                 }
-                ExportSection(model: model)
-                EmergencySettingsSection(twoDevices: model.twoDeviceVault) { exporting = true }
+                Section {
+                    NavigationLink {
+                        BackupPage(model: model) { form in
+                            dismiss()
+                            model.exportEmergencyKey(form)
+                        }
+                        .vultiTheme()
+                    } label: {
+                        Label {
+                            SettingText(title: "Backup and export", detail: "Encrypted backup, CSV, emergency key")
+                        } icon: { Image(systemName: "externaldrive") }
+                    }
+                }
                 Section {
                     Button("Delete vault", role: .destructive) { typed = ""; deleting = true }.vultiDestructive()
                 } footer: {
@@ -1120,14 +1164,6 @@ struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.vultiAction() }
             }
-            .navigationDestination(isPresented: $exporting) {
-                ExportEmergencyView(model: model, cancel: { exporting = false }) { form in
-                    dismiss()
-                    model.exportEmergencyKey(form)
-                }
-                .navigationBarBackButtonHidden()
-                .vultiTheme()
-            }
             .navigationDestination(isPresented: $renaming) {
                 RenameVaultView(model: model, cancel: { renaming = false }) { name in
                     dismiss()
@@ -1140,6 +1176,29 @@ struct SettingsView: View {
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 480)
         #endif
+    }
+}
+
+/// Settings, Backup and export (docs/APP-UI.md "Settings"): the encrypted
+/// backup, restore, the CSV, and the emergency key, on a page of their own.
+struct BackupPage: View {
+    @ObservedObject var model: AppModel
+    /// Export on the emergency key form: Settings closes and the export runs.
+    let exportKey: (EmergencyForm) -> Void
+    @State private var exporting = false
+
+    var body: some View {
+        Form { Group {
+            ExportSection(model: model)
+            EmergencySettingsSection(twoDevices: model.twoDeviceVault) { exporting = true }
+        }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
+        .formStyle(.grouped)
+        .navigationTitle("Backup and export")
+        .navigationDestination(isPresented: $exporting) {
+            ExportEmergencyView(model: model, cancel: { exporting = false }, export: exportKey)
+                .navigationBarBackButtonHidden()
+                .vultiTheme()
+        }
     }
 }
 
@@ -1347,37 +1406,36 @@ extension Date {
     var ago: String { min(self, Date()).formatted(.relative(presentation: .named)) }
 }
 
-/// The letter index down the long list's trailing edge (docs/APP-UI.md
-/// "Long lists"): tap a letter, or drag along them, to jump to it.
-struct LetterIndex: View {
-    let letters: [String]
-    let jump: (String) -> Void
-    @State private var last: String?
+/// A long list's letters as tiles (docs/APP-UI.md "Long lists"): each
+/// with its letter and how many rows it holds; tap one to open its
+/// section under them, again to close it.
+struct LetterTiles: View {
+    let sections: [ListSection]
+    @Binding var open: String?
 
     var body: some View {
-        GeometryReader { geo in
-            let rowHeight = min(16, geo.size.height / CGFloat(max(letters.count, 1)))
-            let total = rowHeight * CGFloat(letters.count)
-            VStack(spacing: 0) {
-                ForEach(letters, id: \.self) { l in
-                    Text(l).font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.primary)
-                        .frame(width: 20, height: rowHeight)
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 52, maximum: 80), spacing: 8)], spacing: 8) {
+            ForEach(sections) { sec in
+                let on = open == sec.letter
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) { open = on ? nil : sec.letter }
+                } label: {
+                    VStack(spacing: 2) {
+                        Text(sec.letter).font(.title3.weight(.semibold))
+                        Text("\(sec.rows.count)").font(.caption2.monospacedDigit())
+                            .foregroundStyle(on ? Palette.onPrimary.opacity(0.8) : Palette.onSurfaceVariant)
+                    }
+                    .foregroundStyle(on ? Palette.onPrimary : Palette.primary)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(on ? Palette.primary : Palette.surfaceContainer, in: RoundedRectangle(cornerRadius: 10))
+                    .contentShape(RoundedRectangle(cornerRadius: 10))
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(sec.letter == "#" ? "Other" : sec.letter), \(sec.rows.count)")
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
-            .frame(width: 20, height: total)
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { g in
-                let i = Int(g.location.y / rowHeight)
-                guard letters.indices.contains(i), letters[i] != last else { return }
-                last = letters[i]
-                jump(letters[i])
-            }.onEnded { _ in last = nil })
-            .frame(maxHeight: .infinity)
-            .position(x: geo.size.width - 12, y: geo.size.height / 2)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Letter index")
         }
-        .frame(width: 28)
+        .padding(.vertical, 6)
     }
 }
 

@@ -143,6 +143,8 @@ interface Actions {
     fun openSettings()
     /** Settings, Activity. */
     fun openActivity() {}
+    /** Settings, Backup and export. */
+    fun openBackup() {}
     /** [loginPage]: the form's Login page field, as typed ("" for none). */
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
                   loginPage: String, error: (String) -> Unit)
