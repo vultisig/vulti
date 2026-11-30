@@ -360,6 +360,7 @@ class DesktopModel(
             pill = pill,
             sharedIds = sharedIds,
             shareAll = shared?.all == true,
+            shareCodes = shared?.codes != false,
             members = shared?.let { rows(it, entries) } ?: emptyList(),
             shareAccounts = shareAccounts,
             accountSharing = folder != null,
@@ -1632,6 +1633,14 @@ class DesktopModel(
         val v = vault ?: return
         io.execute {
             try { v.setShareAll(on) } catch (e: Exception) { warn("share all", e) }
+            onMain { publish() }
+        }
+    }
+
+    override fun setShareCodes(on: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try { v.setShareCodes(on) } catch (e: Exception) { warn("share codes", e) }
             onMain { publish() }
         }
     }

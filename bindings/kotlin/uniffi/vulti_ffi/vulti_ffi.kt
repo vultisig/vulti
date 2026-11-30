@@ -1853,7 +1853,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_shared_entry() and 0xFFFF) != 37330) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_shared_logins() and 0xFFFF) != 4995) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_shared_logins() and 0xFFFF) != 31980) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_split_qr() and 0xFFFF) != 64726) {
@@ -11435,10 +11435,17 @@ data class SharedState (
     /**
      * The record this state was read from. Not for the app to read or
      * change: copy the state from `VaultContents.shared`, change `all`,
-     * `ids` or `members`, and give it to `shared_entry`, which works out
+     * `codes`, `ids` or `members`, and give it to `shared_entry`, which works out
      * from this what changed. Empty for a vault that never shared.
      */
     var `base`: kotlin.String = "" 
+    , 
+    /**
+     * Share 2FA codes: shared logins carry their one-time code. Off, members
+     * get passwords only, and a login with a code and no password is not
+     * shared at all. Last, so positional constructors keep working.
+     */
+    var `codes`: kotlin.Boolean = true 
     
 ){
     
@@ -11461,6 +11468,7 @@ public object FfiConverterTypeSharedState: FfiConverterRustBuffer<SharedState> {
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -11470,7 +11478,8 @@ public object FfiConverterTypeSharedState: FfiConverterRustBuffer<SharedState> {
             FfiConverterSequenceTypeSharedMember.allocationSize(value.`members`) +
             FfiConverterULong.allocationSize(value.`createdAt`) +
             FfiConverterULong.allocationSize(value.`updatedAt`) +
-            FfiConverterString.allocationSize(value.`base`)
+            FfiConverterString.allocationSize(value.`base`) +
+            FfiConverterBoolean.allocationSize(value.`codes`)
     )
 
     override fun write(value: SharedState, buf: ByteBuffer) {
@@ -11480,6 +11489,7 @@ public object FfiConverterTypeSharedState: FfiConverterRustBuffer<SharedState> {
             FfiConverterULong.write(value.`createdAt`, buf)
             FfiConverterULong.write(value.`updatedAt`, buf)
             FfiConverterString.write(value.`base`, buf)
+            FfiConverterBoolean.write(value.`codes`, buf)
     }
 }
 
@@ -14068,8 +14078,9 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         /**
          * The logins that go to members: every login when `state.all`, otherwise
          * those in `state.ids`. Never a file or an item (card, ID, ...), and never
-         * an entry with neither a password nor a one-time code. Sorted by id.
-         * Every platform must use this.
+         * an entry with neither a password nor a one-time code. Without
+         * `state.codes`, no one-time code, so a code-only login is not sent.
+         * Sorted by id. Every platform must use this.
          */ fun `sharedLogins`(`state`: SharedState, `entries`: List<Entry>): List<Entry> {
             return FfiConverterSequenceTypeEntry.lift(
     uniffiRustCall() { _status ->

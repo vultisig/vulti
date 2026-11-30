@@ -1263,7 +1263,8 @@ struct ExtensionBrowser: Identifiable {
     }
 }
 
-/// Settings, Sharing (docs/APP-UI.md "Sharing"): Share all logins, who it
+/// Settings, Sharing (docs/APP-UI.md "Sharing"): Share all logins, Share
+/// 2FA codes, who it
 /// is shared with (Remove), Show share code, and on a Mac the other
 /// accounts. The same in the decoy vault, on what it holds.
 struct SharingSection: View {
@@ -1275,6 +1276,7 @@ struct SharingSection: View {
         // One section: what is shared, who gets it, and how to add someone.
         Section {
             Toggle("Share all logins", isOn: Binding(get: { model.sharedState.all }, set: { model.setShareAll($0) }))
+            Toggle("Share 2FA codes", isOn: Binding(get: { model.sharedState.codes }, set: { model.setShareCodes($0) }))
             SharedWithRows(model: model) { removing = $0 }
             #if os(macOS)
             // Other accounts on this Mac that have opened Vulti and do not get it yet.

@@ -26,6 +26,7 @@ impl Pair {
         let got = self.unlocked.reconcile(&self.vault, log, now).unwrap();
         got.shared.unwrap_or(SharedState {
             all: false,
+            codes: true,
             ids: vec![],
             members: vec![],
             created_at: now,
@@ -63,7 +64,10 @@ impl Pair {
     /// Both devices hold the same state, which is returned.
     fn settled(&self, now: u64) -> SharedState {
         let (a, b) = (self.read(&self.a, now), self.read(&self.b, now));
-        assert_eq!((a.all, &a.ids, &a.members), (b.all, &b.ids, &b.members));
+        assert_eq!(
+            (a.all, a.codes, &a.ids, &a.members),
+            (b.all, b.codes, &b.ids, &b.members)
+        );
         assert_eq!(self.a.summary().unwrap(), self.b.summary().unwrap());
         a
     }
@@ -209,4 +213,90 @@ fn a_record_from_before_the_parts_were_timed_still_reads_and_merges() {
     p.change(&p.b, 200, |s| s.ids.retain(|id| id != "x"));
     p.sync(201);
     assert_eq!(p.settled(202).ids, ["y"]);
+}
+
+#[test]
+fn share_2fa_codes_is_on_for_an_old_record_and_the_later_switch_wins() {
+    let p = Pair::new();
+    let old = serde_json::json!({ "all": false, "ids": ["x"], "members": [] }).to_string();
+    let entry = Entry {
+        id: SHARED_ENTRY_ID.into(),
+        notes: old,
+        created_at: 50,
+        updated_at: 100,
+        ..Entry::default()
+    };
+    p.a.add(p.unlocked.seal_entry(&p.vault, entry).unwrap());
+    assert!(
+        p.read(&p.a, 100).codes,
+        "a record from before the switch shares codes"
+    );
+    p.sync(101);
+
+    // A switches it off; B, later and without seeing that, shares y.
+    p.change(&p.a, 200, |s| s.codes = false);
+    p.change(&p.b, 300, |s| s.ids.push("y".into()));
+    p.sync(301);
+    let s = p.settled(302);
+    assert!(!s.codes, "B's later record did not switch codes back on");
+    assert_eq!(s.ids, ["x", "y"]);
+
+    // On again, from B.
+    p.change(&p.b, 400, |s| s.codes = true);
+    p.sync(401);
+    assert!(p.settled(402).codes);
+}
+
+#[test]
+fn without_share_2fa_codes_members_get_no_codes() {
+    let code = Totp {
+        secret: "JBSWY3DPEHPK3PXP".into(),
+        issuer: String::new(),
+        account: String::new(),
+        digits: 6,
+        period: 30,
+        algorithm: TotpAlgorithm::Sha1,
+    };
+    let entries = vec![
+        Entry {
+            id: "both".into(),
+            host: "bank.com".into(),
+            password: "pw".into(),
+            totp: Some(code.clone()),
+            ..Entry::default()
+        },
+        Entry {
+            id: "code-only".into(),
+            host: "mail.com".into(),
+            totp: Some(code),
+            ..Entry::default()
+        },
+    ];
+    let mut state = SharedState {
+        all: true,
+        codes: true,
+        ids: vec![],
+        members: vec![],
+        created_at: 0,
+        updated_at: 0,
+        base: String::new(),
+    };
+    let with = shared_logins(state.clone(), entries.clone());
+    assert_eq!(with.len(), 2);
+    assert!(with.iter().all(|e| e.totp.is_some()));
+    let digest_with = shared_digest(state.clone(), entries.clone());
+
+    state.codes = false;
+    let without = shared_logins(state.clone(), entries.clone());
+    assert_eq!(without.len(), 1, "a login with only a code is not shared");
+    assert_eq!(without[0].id, "both");
+    assert_eq!(
+        (without[0].password.as_str(), &without[0].totp),
+        ("pw", &None)
+    );
+    assert_ne!(
+        shared_digest(state, entries),
+        digest_with,
+        "members show Update waiting until they get the change"
+    );
 }
