@@ -231,6 +231,11 @@ private fun SharingSection(state: UiState, a: Actions) {
         trailingContent = { Switch(checked = state.shareAll, onCheckedChange = null) },
         modifier = Modifier.selectable(selected = state.shareAll, role = Role.Switch) { a.setShareAll(!state.shareAll) }.padding(horizontal = 8.dp),
     )
+    ListItem(
+        headlineContent = { Text("Share 2FA codes") },
+        trailingContent = { Switch(checked = state.shareCodes, onCheckedChange = null) },
+        modifier = Modifier.selectable(selected = state.shareCodes, role = Role.Switch) { a.setShareCodes(!state.shareCodes) }.padding(horizontal = 8.dp),
+    )
     // One list: what is shared, who gets it, and how to add someone.
     MemberRows(state.members, state.sharedDigest) { m -> removing = m }
     ShowShareCode(a)

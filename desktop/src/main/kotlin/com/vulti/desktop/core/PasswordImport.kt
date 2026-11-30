@@ -8,6 +8,8 @@ package com.vulti.desktop.core
 
 import com.vulti.engine.ProtocolException
 import com.vulti.engine.newEntryId
+import com.vulti.engine.shownSite
+import com.vulti.engine.listSiteKey
 import com.vulti.engine.nowSeconds
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.Totp
@@ -139,11 +141,11 @@ object PasswordImport {
 
     /** What makes two logins the same for an import. */
     /**
-     * What makes two logins the same for an import: site, username and password. Without a
+     * What makes two logins the same for an import: site (without "www."), username and password. Without a
      * password (a note, or a code alone), the notes and code too, so two different notes are both kept.
      */
     private fun key(e: Entry): String {
-        val base = "${e.host}\u0000${e.username.lowercase()}\u0000${e.password}"
+        val base = "${listSiteKey(e.host)}\u0000${e.username.lowercase()}\u0000${e.password}"
         return if (e.password.isEmpty()) "$base\u0000${e.notes}\u0000${e.totp?.secret ?: ""}" else base
     }
 
@@ -202,5 +204,5 @@ object PasswordImport {
     /** A new entry as the + form makes it: new id, added now, the site cleaned, the username trimmed. */
     fun newEntry(site: String, username: String, password: String, notes: String = "", quick: Boolean = true,
                  totp: Totp? = null, now: Long = nowSeconds()): Entry =
-        Entry(newEntryId(), Sites.clean(site), username.trim(), password, notes, quick, now.toULong(), now.toULong(), false, totp = totp)
+        Entry(newEntryId(), shownSite(Sites.clean(site)), username.trim(), password, notes, quick, now.toULong(), now.toULong(), false, totp = totp)
 }

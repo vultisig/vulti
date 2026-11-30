@@ -258,6 +258,7 @@ class MainActivity : FragmentActivity(), Ui {
             hasOwnVault = controller.hasOwnVault(),
             noVault = controller.hasNoVault(),
             shareAll = controller.shareAll(),
+            shareCodes = controller.shareCodes(),
             members = controller.members(),
             sharedDigest = controller.sharedDigest(),
             sharedBy = controller.sharedBy(),
@@ -416,6 +417,7 @@ class MainActivity : FragmentActivity(), Ui {
         }
         override fun setShared(id: String, on: Boolean) = c.setShared(id, on)
         override fun setShareAll(on: Boolean) = c.setShareAll(on)
+        override fun setShareCodes(on: Boolean) = c.setShareCodes(on)
         override fun removeMember(id: String) = c.removeMember(id)
         override fun startShare() = c.startShareHost()
         override fun answerShare(share: Boolean) = c.answerShare(share)

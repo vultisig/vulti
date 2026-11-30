@@ -1809,6 +1809,7 @@ impl UnlockedVault {
             }
             Some(SharedState {
                 all: note.all,
+                codes: !note.codes_off,
                 ids: note.ids,
                 members,
                 created_at: e.created_at,
@@ -2260,7 +2261,7 @@ const MAX_SHARE_PACKAGE: usize = 384 * 1024;
 
 /// The sharing record's notes. Several of the owner's devices write this
 /// record, sometimes at once, so every part of it carries the time it was
-/// last changed (`all_at`, `marks`, `gone`, a member's `at`) and two
+/// last changed (`all_at`, `codes_at`, `marks`, `gone`, a member's `at`) and two
 /// versions merge part by part (`SharedNote::join`): a login shared on one
 /// device and a member added on another both survive. `all`, `ids` and
 /// `members` are what the parts add up to. A member's status is not kept
@@ -2276,6 +2277,13 @@ struct SharedNote {
     /// When `all` was last switched.
     #[serde(default)]
     all_at: u64,
+    /// Share 2FA codes is off. Stored this way round so that a record from
+    /// before the switch reads as on, as it was.
+    #[serde(default)]
+    codes_off: bool,
+    /// When Share 2FA codes was last switched.
+    #[serde(default)]
+    codes_at: u64,
     /// Every entry id ever marked: shared or not, and since when.
     #[serde(default)]
     marks: BTreeMap<String, Mark>,
@@ -2332,7 +2340,10 @@ impl SharedNote {
         let marks = self.marks.values().map(|m| m.at);
         let gone = self.gone.values().copied();
         let members = self.members.iter().map(|m| m.at);
-        marks.chain(gone).chain(members).fold(self.all_at, u64::max)
+        marks
+            .chain(gone)
+            .chain(members)
+            .fold(self.all_at.max(self.codes_at), u64::max)
     }
 
     /// `self` with what `state` changed, each change timed `at`.
@@ -2340,6 +2351,10 @@ impl SharedNote {
         if state.all != self.all {
             self.all = state.all;
             self.all_at = at;
+        }
+        if state.codes == self.codes_off {
+            self.codes_off = !state.codes;
+            self.codes_at = at;
         }
         for (id, mark) in self.marks.iter_mut() {
             if mark.on && !state.ids.contains(id) {
@@ -2376,6 +2391,10 @@ impl SharedNote {
         if (other.all_at, !other.all) > (self.all_at, !self.all) {
             self.all = other.all;
             self.all_at = other.all_at;
+        }
+        if (other.codes_at, other.codes_off) > (self.codes_at, self.codes_off) {
+            self.codes_off = other.codes_off;
+            self.codes_at = other.codes_at;
         }
         for (id, theirs) in &other.marks {
             let ours = self.marks.entry(id.clone()).or_insert(*theirs);
@@ -2578,10 +2597,15 @@ pub struct SharedState {
     pub updated_at: u64,
     /// The record this state was read from. Not for the app to read or
     /// change: copy the state from `VaultContents.shared`, change `all`,
-    /// `ids` or `members`, and give it to `shared_entry`, which works out
+    /// `codes`, `ids` or `members`, and give it to `shared_entry`, which works out
     /// from this what changed. Empty for a vault that never shared.
     #[uniffi(default = "")]
     pub base: String,
+    /// Share 2FA codes: shared logins carry their one-time code. Off, members
+    /// get passwords only, and a login with a code and no password is not
+    /// shared at all. Last, so positional constructors keep working.
+    #[uniffi(default = true)]
+    pub codes: bool,
 }
 
 /// The record that stores `state` in the vault. Take the state from
@@ -2613,8 +2637,9 @@ pub fn shared_entry(state: SharedState) -> Result<Entry> {
 
 /// The logins that go to members: every login when `state.all`, otherwise
 /// those in `state.ids`. Never a file or an item (card, ID, ...), and never
-/// an entry with neither a password nor a one-time code. Sorted by id.
-/// Every platform must use this.
+/// an entry with neither a password nor a one-time code. Without
+/// `state.codes`, no one-time code, so a code-only login is not sent.
+/// Sorted by id. Every platform must use this.
 #[uniffi::export]
 pub fn shared_logins(state: SharedState, entries: Vec<Entry>) -> Vec<Entry> {
     let ids: std::collections::BTreeSet<&str> = state.ids.iter().map(String::as_str).collect();
@@ -2627,10 +2652,12 @@ pub fn shared_logins(state: SharedState, entries: Vec<Entry>) -> Vec<Entry> {
                 && (!e.password.is_empty() || e.totp.is_some())
         })
         .filter(|e| state.all || ids.contains(e.id.as_str()))
+        .filter(|e| state.codes || !e.password.is_empty())
         // Members get the current password only, and no login page.
         .map(|e| Entry {
             password_history: Vec::new(),
             login_url: None,
+            totp: if state.codes { e.totp } else { None },
             ..e
         })
         .collect();

@@ -172,6 +172,13 @@ enum ShareTest {
         _ = try await scan(owner, identity: mac.identity, m1)
         let offBank = try await found(m1, "bank"), offA = try await found(m1, "share-a.example")
         check(offBank.isEmpty && offA.count == 1, "Share all off: only the marked logins again")
+        check(ShareOps.state(await owner.session.contents).codes, "Share 2FA codes is on until switched off")
+        try await owner.setShareCodes(false)
+        let noCodes = await owner.session.contents
+        check(!ShareOps.state(noCodes).codes && ShareOps.logins(noCodes).allSatisfy { $0.totp == nil },
+              "Share 2FA codes off: members get no one-time codes")
+        try await owner.setShareCodes(true)
+        check(ShareOps.state(await owner.session.contents).codes, "and back on")
 
         // A member's saves.
         print("-- sharing: a member's saves")

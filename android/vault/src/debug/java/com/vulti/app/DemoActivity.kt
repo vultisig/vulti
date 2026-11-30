@@ -191,6 +191,9 @@ class DemoActivity : ComponentActivity(), Detached {
         override fun setShared(id: String, on: Boolean) {
             state = state.copy(sharedIds = if (on) state.sharedIds + id else state.sharedIds - id, openDialog = null)
         }
+        override fun setShareCodes(on: Boolean) {
+            state = state.copy(shareCodes = on)
+        }
         override fun setShareAll(on: Boolean) {
             state = state.copy(shareAll = on, sharedIds = if (on) state.entries.filter { it.file == null }.map { it.id }.toSet() else DEMO_SHARED)
         }

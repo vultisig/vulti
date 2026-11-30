@@ -38,6 +38,7 @@ import com.vulti.desktop.platform.Platform
 import com.vulti.engine.AutoSync
 import com.vulti.engine.AutoSyncListener
 import com.vulti.engine.Engine
+import com.vulti.engine.shownSite
 import com.vulti.engine.EngineListener
 import com.vulti.engine.GetThrottle
 import com.vulti.engine.GetThrottledException
@@ -359,6 +360,7 @@ class DesktopModel(
             pill = pill,
             sharedIds = sharedIds,
             shareAll = shared?.all == true,
+            shareCodes = shared?.codes != false,
             members = shared?.let { rows(it, entries) } ?: emptyList(),
             shareAccounts = shareAccounts,
             accountSharing = folder != null,
@@ -1328,7 +1330,8 @@ class DesktopModel(
 
     override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?) = onMain {
         val v = vault ?: return@onMain
-        val host = siteToHost(site) ?: run { formError("Not a site"); return@onMain }
+        // A new login is kept without a leading "www."; an edit keeps its site as typed.
+        val host = siteToHost(site)?.let { if (id == null) shownSite(it) else it } ?: run { formError("Not a site"); return@onMain }
         val form = screen as? Screen.Edit
         val fromBrowser = form?.fromBrowser == true && form.id == null
         val alsoForMain = id == null && saveToMain
@@ -1630,6 +1633,14 @@ class DesktopModel(
         val v = vault ?: return
         io.execute {
             try { v.setShareAll(on) } catch (e: Exception) { warn("share all", e) }
+            onMain { publish() }
+        }
+    }
+
+    override fun setShareCodes(on: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try { v.setShareCodes(on) } catch (e: Exception) { warn("share codes", e) }
             onMain { publish() }
         }
     }

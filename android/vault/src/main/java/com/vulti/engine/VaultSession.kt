@@ -488,6 +488,9 @@ class VaultSession(
     /** Share all logins. */
     fun setShareAll(on: Boolean): Boolean = mutate { saveShared { s -> if (s.all == on) null else s.copy(all = on) } }
 
+    /** Share 2FA codes. */
+    fun setShareCodes(on: Boolean): Boolean = mutate { saveShared { s -> if (s.codes == on) null else s.copy(codes = on) } }
+
     /** A new phone after Share: a member with the same identity is replaced. Members of every kind stay otherwise. */
     fun addMember(m: SharedMember): Boolean = mutate {
         saveShared { s -> s.copy(members = s.members.filter { m.identity.isEmpty() || !it.identity.contentEquals(m.identity) } + m) }

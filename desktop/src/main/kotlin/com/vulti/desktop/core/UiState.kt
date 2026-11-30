@@ -193,7 +193,8 @@ sealed class Screen {
      * DELETE) with [deleteLine].
      *
      * Sharing: a switch **Share all logins** (`shareAll`,
-     * [DesktopActions.setShareAll]); **Show share code**; the **Shared with**
+     * [DesktopActions.setShareAll]); a switch **Share 2FA codes**
+     * (`shareCodes`, [DesktopActions.setShareCodes]); **Show share code**; the **Shared with**
      * rows as on the list, each with **Remove** (confirm [removeMemberLine],
      * then [DesktopActions.removeMember]); **Share with a <OS> account**
      * (`accountLabel`): the state's `shareAccounts`, each with **Share**
@@ -371,6 +372,8 @@ data class UiState(
     val sharedIds: Set<String> = emptySet(),
     /** Share all logins is on: every login is shared and the per-item controls are disabled. */
     val shareAll: Boolean = false,
+    /** Share 2FA codes is on: shared logins carry their one-time codes. */
+    val shareCodes: Boolean = true,
     /** "Shared with": the unlocked vault's members. */
     val members: List<SharedRow> = emptyList(),
     /** Other accounts here to share with (Settings, Sharing). */
@@ -543,6 +546,7 @@ interface DesktopActions {
     /** Share / Stop sharing, the "Shared" switch. No confirmation. Never for a file, nor while Share all is on. */
     fun setShared(id: String, on: Boolean)
     fun setShareAll(on: Boolean)
+    fun setShareCodes(on: Boolean)
     /** Remove (confirmed) a member: a phone, or an account here (its package goes and it is told). */
     fun removeMember(id: String)
     /** Share with an account here: it becomes a member and gets its package. */

@@ -44,7 +44,18 @@ fun shownKinds(entries: List<Entry>, current: Kind): List<Kind> =
     Kind.entries.filter { k -> k.item == null || k == current || entries.any(k::matches) }
 
 /** What a row is called: a file's label, an item's title, a login's site. */
-fun titleOf(e: Entry): String = e.file?.label ?: e.item?.let(Items::title) ?: e.host
+fun titleOf(e: Entry): String = e.file?.label ?: e.item?.let(Items::title) ?: shownSite(e.host)
+
+/**
+ * A stored site as the list names, sorts and groups it: without a leading
+ * "www.", so logins saved with one (older imports) file under their own
+ * name. "www.com" stays as it is.
+ */
+fun shownSite(host: String): String =
+    if (host.startsWith("www.", ignoreCase = true) && host.substring(4).contains('.')) host.substring(4) else host
+
+/** The key site rows group logins by: one site with or without "www.". */
+fun listSiteKey(host: String): String = shownSite(host).lowercase()
 
 /** What Name order goes by: a file's label, an item's title, a login's site. */
 private fun nameOf(e: Entry): String = titleOf(e).lowercase()
@@ -123,7 +134,7 @@ sealed class ListRow {
 }
 
 /** A site row's key (and the site page's), apart from entry ids. */
-fun siteRowKey(host: String): String = "site:" + host.lowercase()
+fun siteRowKey(host: String): String = "site:" + listSiteKey(host)
 
 /** A letter section of the long list. */
 class ListSection(val letter: String, val rows: List<ListRow>) {
@@ -132,15 +143,15 @@ class ListSection(val letter: String, val rows: List<ListRow>) {
 
 /** [byName] (in Name order) as letter sections, "#" first, with the logins of one site (two or more) as one site row. */
 fun sections(byName: List<Entry>): List<ListSection> {
-    val bySite = byName.filter(::groupable).groupBy { it.host.lowercase() }
+    val bySite = byName.filter(::groupable).groupBy { listSiteKey(it.host) }
     val rows = LinkedHashMap<String, MutableList<ListRow>>()
     val placed = HashSet<String>()
     for (e in byName) {
         val letter = letterOf(titleOf(e))
-        val same = if (groupable(e)) bySite[e.host.lowercase()] else null
+        val same = if (groupable(e)) bySite[listSiteKey(e.host)] else null
         val row = if (same != null && same.size > 1) {
-            if (!placed.add(e.host.lowercase())) continue
-            ListRow.Site(e.host, same.sortedWith(byUsername))
+            if (!placed.add(listSiteKey(e.host))) continue
+            ListRow.Site(shownSite(e.host), same.sortedWith(byUsername))
         } else ListRow.One(e)
         rows.getOrPut(letter) { mutableListOf() } += row
     }
@@ -152,7 +163,7 @@ fun rowCount(sections: List<ListSection>): Int = sections.sumOf { it.rows.size }
 
 /** A site page: the logins of [host] among [entries], by username. */
 fun siteLogins(entries: List<Entry>, host: String): List<Entry> =
-    entries.filter { groupable(it) && it.host.equals(host, ignoreCase = true) }.sortedWith(byUsername)
+    entries.filter { groupable(it) && listSiteKey(it.host) == listSiteKey(host) }.sortedWith(byUsername)
 
 /** A site row's second line. */
 fun accountsLine(n: Int): String = if (n == 1) "1 account" else "$n accounts"

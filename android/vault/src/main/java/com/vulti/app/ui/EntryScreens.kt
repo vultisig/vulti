@@ -92,6 +92,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.vulti.app.Screen
+import com.vulti.engine.shownSite
 import com.vulti.engine.Items
 import com.vulti.engine.defaultLabel
 import com.vulti.engine.fileSize
@@ -423,7 +424,7 @@ internal fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: 
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)) {
                 Monogram(e.host)
                 Spacer(Modifier.width(16.dp))
-                Text(e.host.ifEmpty { dash }, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+                Text(shownSite(e.host).ifEmpty { dash }, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             }
             if (passkey != null) {
                 RowCard {
@@ -504,7 +505,7 @@ internal fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: 
     if (confirm && e != null) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("Delete ${e.host}?") },
+            title = { Text("Delete ${shownSite(e.host)}?") },
             confirmButton = {
                 TextButton(onClick = { confirm = false; a.delete(e.id) },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") }
@@ -1088,7 +1089,7 @@ internal fun AddCodeScreen(totp: Totp, entries: List<Entry>, a: Actions) {
 @Composable
 private fun CodeTargetRow(e: Entry, onClick: () -> Unit) {
     ListItem(
-        headlineContent = { Text(e.host.ifEmpty { dash }) },
+        headlineContent = { Text(shownSite(e.host).ifEmpty { dash }) },
         supportingContent = if (e.username.isEmpty()) null else { { Text(e.username) } },
         trailingContent = if (e.totp == null) null else {
             { Text("Replaces its code", style = MaterialTheme.typography.labelMedium, color = reviewAmber) }

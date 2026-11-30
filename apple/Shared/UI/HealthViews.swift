@@ -164,7 +164,7 @@ struct HealthPage: View {
             Button { path.append(e.id) } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(e.host.isEmpty ? "—" : e.host).foregroundStyle(Palette.onSurface)
+                        Text(e.host.isEmpty ? "—" : Sites.shown(e.host)).foregroundStyle(Palette.onSurface)
                         Text(subtitle(e, h, issue)).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()

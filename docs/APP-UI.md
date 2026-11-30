@@ -127,6 +127,11 @@ SSH keys) are never shared.
   - a switch **Share all logins**. When it is on, every login is shared,
     the `shared` filter shows them all and the per-item controls are
     disabled.
+  - a switch **Share 2FA codes**, on by default. When it is off, members
+    get the shared logins' passwords but not their one-time codes, and a
+    login that has a code and no password is not shared. Switching it
+    makes members **Update waiting** until they get the change; a member
+    keeps any code it already saw.
   - **Remove** on each row (confirm: "Stop sharing with <name>? They
     keep what they already have. Change those passwords if it matters.").
   - **Other accounts on this computer** (Mac, Windows, Linux; Windows and
@@ -307,6 +312,11 @@ vault clears it.
 
 - Search field. Sort menu: **Name** (default), **Newest**, **Recently
   changed**.
+- **Sites without "www."** A new login (typed, imported, shared or saved
+  from a browser) is kept without a leading "www.": an import of
+  `https://www.bank.com/login` is the site `bank.com`, with that address as
+  its login page. A login already stored with one is named, sorted (under
+  B, not W) and grouped as if it had none. An edit keeps the site as typed.
 - **Long lists.** With sort **Name**, no search and the pill on **All**:
   - **Recent** comes first: up to 5 entries of the current filter opened
     on this device in this vault, newest first, hidden while there are

@@ -484,6 +484,19 @@ enum Sites {
         return s
     }
 
+    /// What a login's site is stored and shown as: `clean`, without a
+    /// leading "www." ("https://www.bank.com/login" -> "bank.com").
+    static func site(_ input: String) -> String { shown(clean(input)) }
+
+    /// A stored site as the list names, sorts and groups it: without a
+    /// leading "www.", so logins saved with one (older imports) file under
+    /// their own name. "www.com" stays as it is.
+    static func shown(_ host: String) -> String {
+        let h = host.lowercased()
+        guard h.hasPrefix("www."), h.dropFirst(4).contains(".") else { return host }
+        return String(host.dropFirst(4))
+    }
+
     /// True for a bare site name ("github"), false for a host or address.
     static func isBareName(_ asked: String) -> Bool {
         let c = clean(asked)

@@ -34,6 +34,7 @@ import com.vulti.app.ui.NO_PREVIEW
 import com.vulti.engine.AutoSync
 import com.vulti.engine.AutoSyncListener
 import com.vulti.engine.Emergency
+import com.vulti.engine.shownSite
 import com.vulti.engine.NoKeyInPictureException
 import com.vulti.engine.Engine
 import com.vulti.engine.UnsyncedList
@@ -1296,7 +1297,8 @@ class Controller private constructor(context: Context) {
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quickAccess: Boolean, totp: Totp?,
                   loginPage: String, error: (String) -> Unit) {
         val v = vault ?: return
-        val host = siteToHost(site) ?: return error("Not a site")
+        // A new login is kept without a leading "www."; an edit keeps its site as typed.
+        val host = siteToHost(site)?.let { if (id == null) shownSite(it) else it } ?: return error("Not a site")
         val page = normalizeLoginUrl(loginPage, host)
         val alsoForMain = id == null && saveToMain
         io.execute {
@@ -1428,6 +1430,9 @@ class Controller private constructor(context: Context) {
     /** "Share all logins" is on. */
     fun shareAll(): Boolean = vault?.sharedState()?.all == true
 
+    /** "Share 2FA codes" is on (it is unless switched off). */
+    fun shareCodes(): Boolean = vault?.sharedState()?.codes != false
+
     /** "Shared with": phones and Mac accounts. */
     fun members(): List<SharedMember> = vault?.sharedState()?.members ?: emptyList()
 
@@ -1452,6 +1457,14 @@ class Controller private constructor(context: Context) {
         val v = vault ?: return
         io.execute {
             try { v.setShareAll(on) } catch (e: Exception) { Log.w(TAG, "share all: ${e::class.java.simpleName}") }
+            data()
+        }
+    }
+
+    fun setShareCodes(on: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try { v.setShareCodes(on) } catch (e: Exception) { Log.w(TAG, "share codes: ${e::class.java.simpleName}") }
             data()
         }
     }
