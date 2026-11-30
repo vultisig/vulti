@@ -133,7 +133,7 @@ enum PasswordImport {
 
     /// What makes two logins the same for an import.
     private static func key(_ host: String, _ user: String, _ pass: String) -> String {
-        "\(host)\u{0}\(user.lowercased())\u{0}\(pass)"
+        "\(EntryList.siteKey(host))\u{0}\(user.lowercased())\u{0}\(pass)"
     }
 
     private static func keys(_ entries: [Entry]) -> Set<String> {

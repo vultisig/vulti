@@ -81,6 +81,7 @@ import com.vulti.desktop.core.SharedRow
 import com.vulti.desktop.core.UiState
 import com.vulti.desktop.core.pendingChanges
 import com.vulti.desktop.core.pendingTitle
+import com.vulti.engine.shownSite
 import com.vulti.engine.Kind
 import com.vulti.engine.Sort
 import com.vulti.engine.fileLine
@@ -331,7 +332,7 @@ fun MemberRows(members: List<SharedRow>, remove: ((SharedRow) -> Unit)?, env: Ui
 @Composable
 internal fun Monogram(host: String) {
     Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-        Text(host.firstOrNull()?.uppercase() ?: DASH, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        Text(shownSite(host).firstOrNull()?.uppercase() ?: DASH, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
     }
 }
 
@@ -381,7 +382,7 @@ internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions) {
             if (f != null) FileIcon() else Monogram(e.host)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(f?.label?.ifEmpty { DASH } ?: e.host.ifEmpty { DASH }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(f?.label?.ifEmpty { DASH } ?: shownSite(e.host).ifEmpty { DASH }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val second = if (f != null) fileLine(f) else e.username
                 if (second.isNotEmpty()) Text(second, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -463,7 +464,7 @@ fun SwitchRow(title: String, on: Boolean, enabled: Boolean = true, detail: Strin
 fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
     var confirm by remember { mutableStateOf(false) }
     BarPage(
-        title = e?.host?.ifEmpty { DASH } ?: "",
+        title = e?.host?.let(::shownSite)?.ifEmpty { DASH } ?: "",
         leading = { BackArrow(a) },
         actions = { if (e != null) Small("Edit", { a.openEdit(e.id) }) },
     ) {
@@ -472,7 +473,7 @@ fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)) {
                 Monogram(e.host)
                 Spacer(Modifier.width(16.dp))
-                Text(e.host.ifEmpty { DASH }, style = MaterialTheme.typography.headlineSmall)
+                Text(shownSite(e.host).ifEmpty { DASH }, style = MaterialTheme.typography.headlineSmall)
             }
             if (!(e.username.isEmpty() && e.password.isEmpty())) VCard {
                 ValueRow("Username", e.username, secret = false, a)
@@ -499,7 +500,7 @@ fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
             }
         }
     }
-    if (confirm && e != null) Confirm("Delete ${e.host}?", confirm = "Delete", onConfirm = { confirm = false; a.delete(e.id) }, onDismiss = { confirm = false })
+    if (confirm && e != null) Confirm("Delete ${shownSite(e.host)}?", confirm = "Delete", onConfirm = { confirm = false; a.delete(e.id) }, onDismiss = { confirm = false })
 }
 
 /**
@@ -586,7 +587,7 @@ fun PendingList(state: UiState, a: DesktopActions) {
             items(state.pending, key = { it.record }) { p ->
                 VCard {
                     Column(Modifier.padding(16.dp)) {
-                        Text(p.host.ifEmpty { DASH }, style = MaterialTheme.typography.titleMedium)
+                        Text(shownSite(p.host).ifEmpty { DASH }, style = MaterialTheme.typography.titleMedium)
                         pendingChanges(p, state.entries).filter { it.isNotEmpty() }.forEach { line ->
                             Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
                         }
@@ -655,7 +656,7 @@ private fun CodeTargetRow(e: Entry, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(e.host.ifEmpty { DASH }, style = MaterialTheme.typography.bodyLarge)
+            Text(shownSite(e.host).ifEmpty { DASH }, style = MaterialTheme.typography.bodyLarge)
             if (e.username.isNotEmpty()) Text(e.username, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (e.totp != null) Text("Replaces its code", style = MaterialTheme.typography.labelMedium, color = reviewAmber)

@@ -61,7 +61,7 @@ struct AddCodeSheet: View {
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(e.host.isEmpty ? "—" : e.host).foregroundStyle(Palette.onSurface)
+                    Text(e.host.isEmpty ? "—" : Sites.shown(e.host)).foregroundStyle(Palette.onSurface)
                     Text(e.username).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)

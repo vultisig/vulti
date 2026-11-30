@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import com.vulti.desktop.core.DesktopActions
 import com.vulti.desktop.core.UiState
+import com.vulti.engine.shownSite
 import com.vulti.engine.INDEX_FROM
 import com.vulti.engine.ListRow
 import com.vulti.engine.ListSection
@@ -179,7 +180,7 @@ private fun LetterIndex(letters: List<String>, modifier: Modifier = Modifier, ju
 @Composable
 fun SitePage(host: String, state: UiState, a: DesktopActions) {
     val logins = remember(state.entries, host) { siteLogins(state.entries, host) }
-    BarPage(title = logins.firstOrNull()?.host ?: host, leading = { BackArrow(a) }) {
+    BarPage(title = logins.firstOrNull()?.host?.let(::shownSite) ?: host, leading = { BackArrow(a) }) {
         if (logins.isEmpty()) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Hint("Deleted") }; return@BarPage }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 24.dp)) {
             items(logins, key = { it.id }) { e ->

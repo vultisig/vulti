@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import com.vulti.engine.shownSite
 import com.vulti.engine.INDEX_FROM
 import com.vulti.engine.ListRow
 import com.vulti.engine.ListSection
@@ -167,7 +168,7 @@ private fun LetterIndex(letters: List<String>, modifier: Modifier = Modifier, ju
 @Composable
 internal fun SitePage(host: String, state: UiState, a: Actions) {
     val logins = remember(state.entries, host) { siteLogins(state.entries, host) }
-    Scaffold(topBar = { TopAppBar(title = { Text(logins.firstOrNull()?.host ?: host) }, navigationIcon = { BackArrow(a) }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text(logins.firstOrNull()?.host?.let(::shownSite) ?: host) }, navigationIcon = { BackArrow(a) }) }) { padding ->
         if (logins.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 Text("Deleted", textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge,

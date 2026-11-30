@@ -19,7 +19,9 @@ import com.vulti.engine.noting
 import com.vulti.engine.recentOf
 import com.vulti.engine.rowCount
 import com.vulti.engine.sections
+import com.vulti.engine.shownSite
 import com.vulti.engine.siteLogins
+import com.vulti.engine.titleOf
 import com.vulti.engine.visibleEntries
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.FileRef
@@ -38,6 +40,19 @@ class LongListTest {
     private fun item(id: String, title: String) = Entry(id, "", "", "", "", false, 1u, 1u, false, item = Item("note", title, emptyMap()))
 
     private fun byName(vararg e: Entry) = visibleEntries(e.toList(), "", Sort.NAME)
+
+    @Test fun aStoredWwwSiteIsNamedSortedAndGroupedWithoutIt() {
+        val w = login("w", "www.bank.com", "amy")
+        val b = login("b", "bank.com", "bob")
+        val secs = sections(byName(w, b, login("z", "zoo.com")))
+        assertEquals("bank.com", titleOf(w))
+        assertEquals(listOf("B", "Z"), secs.map { it.letter })
+        val site = secs[0].rows.single() as ListRow.Site
+        assertEquals("bank.com", site.host)
+        assertEquals(listOf("w", "b"), siteLogins(listOf(w, b), "bank.com").map { it.id })
+        assertEquals("www.com", shownSite("www.com"))
+        assertEquals("bank.com", PasswordImport.newEntry("https://WWW.Bank.com/login", "u", "p").host)
+    }
 
     @Test fun lettersFoldAccentsCaseAndWidth() {
         assertEquals("E", letterOf("école.example"))

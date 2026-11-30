@@ -20,6 +20,17 @@ enum ListTest {
         check(n.quick && n.createdAt == 99, "new entries are quick and dated now")
         check(Sites.clean("HTTPS://user@Login.Bank.com:8443/a?b") == "login.bank.com" && Sites.lookupHost("www.bank.co.uk") == "bank.co.uk",
               "site cleaning and lookup host")
+        // An imported "https://www.bank.com/login" is kept as bank.com, and
+        // one already stored as www.bank.com files under B with it.
+        check(EntryList.new(site: "https://WWW.Bank.com/login", username: "u", password: "p").host == "bank.com"
+              && Sites.site("www.com") == "www.com" && Sites.site("wwwbank.com") == "wwwbank.com",
+              "a new login is kept without a leading www.")
+        let w1 = Entry(id: "w1", host: "www.bank.com", username: "amy", password: "x", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false)
+        let w2 = Entry(id: "w2", host: "bank.com", username: "bob", password: "x", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false)
+        let wSecs = EntryList.sections(EntryList.visible([w1, w2, e1], query: "", sort: .name))
+        check(EntryList.title(w1) == "bank.com" && wSecs.map(\.letter) == ["B"]
+              && wSecs[0].rows.contains { if case .site(let h, let l) = $0 { return h == "bank.com" && l.count == 2 } else { return false } },
+              "a stored www. site is named, sorted and grouped without it")
         check(EntryList.pendingTitle(2) == "2 saved logins to review", "pending banner text")
         let f1 = Entry(id: "4", host: "", username: "", password: "", notes: "scan", quick: false, createdAt: 40, updatedAt: 60, deleted: false,
                        file: FileRef(label: "Birth certificate", name: "cert-2019.PDF", mime: "application/pdf", size: 1_200_000, blob: "", key: ""))

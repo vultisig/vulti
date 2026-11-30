@@ -54,8 +54,14 @@ let decoyPort = try await decoy.start()
 let locator = FixedHosts(hosts: [("decoy", ep(decoyPort)), ("loop", ep(port))])
 print("host listening on 127.0.0.1:\(port), decoy on \(decoyPort)")
 
-// --two-device: setup and the two-device tests alone.
-if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.contains("--long-list") {
+// --two-device, --long-list, --list, --import: those sections alone.
+if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.contains("--long-list")
+    || CommandLine.arguments.contains("--list") || CommandLine.arguments.contains("--import") {
+    if CommandLine.arguments.contains("--list") { try await ListTest.run() }
+    if CommandLine.arguments.contains("--import") {
+        try await SetupTest.run()
+        try await ImportTest.run(try await VaultsTest.second())
+    }
     if CommandLine.arguments.contains("--long-list") { try await LongListTest.run() }
     if CommandLine.arguments.contains("--two-device") { try await SetupTest.run(); try await TwoDeviceTest.run() }
     loop.stop(); decoy.stop()

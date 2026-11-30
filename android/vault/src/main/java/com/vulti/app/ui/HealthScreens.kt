@@ -48,6 +48,7 @@ import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.LoginHealth
 import uniffi.vulti_ffi.PasswordHealth
 import uniffi.vulti_ffi.openSiteUrl
+import com.vulti.engine.shownSite
 
 object HealthWords {
     const val TITLE = "Password health"
@@ -181,7 +182,7 @@ private fun HealthRow(e: Entry, h: LoginHealth, issue: HealthIssue, a: Actions) 
     Column(Modifier.fillMaxWidth().clickable { a.openDetail(e.id) }.padding(start = Gutter, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(e.host.ifEmpty { "—" }, style = MaterialTheme.typography.bodyLarge)
+                Text(shownSite(e.host).ifEmpty { "—" }, style = MaterialTheme.typography.bodyLarge)
                 if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)

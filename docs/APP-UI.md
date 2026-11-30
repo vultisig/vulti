@@ -307,6 +307,11 @@ vault clears it.
 
 - Search field. Sort menu: **Name** (default), **Newest**, **Recently
   changed**.
+- **Sites without "www."** A new login (typed, imported, shared or saved
+  from a browser) is kept without a leading "www.": an import of
+  `https://www.bank.com/login` is the site `bank.com`, with that address as
+  its login page. A login already stored with one is named, sorted (under
+  B, not W) and grouped as if it had none. An edit keeps the site as typed.
 - **Long lists.** With sort **Name**, no search and the pill on **All**:
   - **Recent** comes first: up to 5 entries of the current filter opened
     on this device in this vault, newest first, hidden while there are

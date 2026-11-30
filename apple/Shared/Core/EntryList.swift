@@ -54,7 +54,10 @@ enum EntryFilter: String, CaseIterable, Identifiable, Sendable {
 
 enum EntryList {
     /// What a row is called: a file's label, an item's title, a login's site.
-    static func title(_ e: Entry) -> String { e.file?.label ?? e.item.map(Items.title) ?? e.host }
+    static func title(_ e: Entry) -> String { e.file?.label ?? e.item.map(Items.title) ?? Sites.shown(e.host) }
+
+    /// The key site rows group logins by: one site with or without "www.".
+    static func siteKey(_ host: String) -> String { Sites.shown(host).lowercased() }
 
     /// "PDF · 1.2 MB": the file name's extension in capitals ("FILE" if it
     /// has none) and the size.
@@ -126,19 +129,19 @@ enum EntryList {
     /// of one site (two or more) as one site row, its logins by username.
     static func sections(_ byName: [Entry]) -> [ListSection] {
         var bySite: [String: [Entry]] = [:]
-        for e in byName where groupable(e) { bySite[e.host.lowercased(), default: []].append(e) }
+        for e in byName where groupable(e) { bySite[siteKey(e.host), default: []].append(e) }
         var rows: [String: [ListRow]] = [:]
         var placed = Set<String>()
         for e in byName {
             let key = letter(title(e))
-            if groupable(e), let same = bySite[e.host.lowercased()], same.count > 1 {
-                let site = e.host.lowercased()
+            if groupable(e), let same = bySite[siteKey(e.host)], same.count > 1 {
+                let site = siteKey(e.host)
                 guard placed.insert(site).inserted else { continue }
                 let logins = same.sorted { a, b in
                     let u = a.username.lowercased(), v = b.username.lowercased()
                     return u != v ? u < v : a.id < b.id
                 }
-                rows[key, default: []].append(.site(e.host, logins))
+                rows[key, default: []].append(.site(Sites.shown(e.host), logins))
             } else {
                 rows[key, default: []].append(.entry(e))
             }
@@ -176,7 +179,7 @@ enum EntryList {
     /// URL); kept only as far as `loginPage(_:site:)` keeps it.
     static func new(site: String, username: String, password: String, notes: String = "",
                     quick: Bool = true, totp: Totp? = nil, loginPage: String = "", now: UInt64 = VaultOps.now()) -> Entry {
-        let host = Sites.clean(site)
+        let host = Sites.site(site)
         return Entry(id: VaultOps.newId(), host: host, username: username.trimmingCharacters(in: .whitespaces),
                      password: password, notes: notes, quick: quick, createdAt: now, updatedAt: now, deleted: false, totp: totp,
                      loginUrl: Self.loginPage(loginPage, site: host))
@@ -227,7 +230,7 @@ enum ListRow: Identifiable {
         }
     }
     /// The site page's route in the list's navigation.
-    static func siteRoute(_ host: String) -> String { "site:" + host.lowercased() }
+    static func siteRoute(_ host: String) -> String { "site:" + EntryList.siteKey(host) }
 }
 
 /// A letter section of the long list.

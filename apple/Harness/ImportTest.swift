@@ -18,7 +18,7 @@ enum ImportTest {
               "CSV: quoted commas, quotes and line breaks")
         let existing = [EntryList.new(site: "hidden.example", username: "h", password: "hidden-pw")]
         let plan = try PasswordImport.plan(Data(csv.utf8), existing: existing, now: 1000)
-        check(plan.entries.map(\.host) == ["www.bank.example", "mail.example", ""] && plan.duplicates == 2 && plan.unusable == 1,
+        check(plan.entries.map(\.host) == ["bank.example", "mail.example", ""] && plan.duplicates == 2 && plan.unusable == 1,
               "Apple Passwords export: 3 new, 2 duplicates, 1 empty (\(plan.entries.map(\.host)), \(plan.duplicates), \(plan.unusable))")
         check(plan.entries[1].password == "  spaced  " && plan.entries[1].notes.isEmpty
               && plan.entries[1].totp?.secret == "GEZDGNBVGY3TQOJQ" && plan.entries[1].totp?.account == "bob"
@@ -39,7 +39,7 @@ enum ImportTest {
         let summary = try await s.summary()
         try await s.saveAll(plan.entries)
         let hosts = await s.contents.entries.map(\.host)
-        check(hosts.count == before + 3 && hosts.contains("www.bank.example") && hosts.contains("mail.example"),
+        check(hosts.count == before + 3 && hosts.contains("bank.example") && hosts.contains("mail.example"),
               "an import saves every entry in one batch")
         check(try await s.summary() != summary, "the batch changes the log")
 
@@ -50,7 +50,7 @@ enum ImportTest {
               && EntryList.loginPage("ftp://example.com/x", site: "example.com") == nil
               && EntryList.loginPage("javascript:alert(1)", site: "example.com") == nil,
               "login page: scheme, host and path only; https or http only; the site alone is nothing")
-        var bank = await s.contents.entries.first { $0.host == "www.bank.example" }!
+        var bank = await s.contents.entries.first { $0.host == "bank.example" }!
         check(bank.loginUrl == "https://www.bank.example/login", "the login page round trips through the vault")
         try await s.save(EntryList.edited(bank, site: bank.host, username: bank.username, password: "changed", notes: bank.notes,
                                           quick: bank.quick))
@@ -62,7 +62,7 @@ enum ImportTest {
               && openSiteUrl(host: "mail.example", loginUrl: "javascript:alert(1)") == "https://mail.example/",
               "Open site opens the login page, or https://<site>/ without one")
         let exported = PasswordImport.parseCSV(loginsCsv(entries: await s.contents.entries))
-        check(exported.first { $0[0] == "www.bank.example" }?[1] == "https://www.bank.example/login"
+        check(exported.first { $0[0] == "bank.example" }?[1] == "https://www.bank.example/login"
               && exported.first { $0[0] == "mail.example" }?[1] == "https://mail.example",
               "CSV export: the URL column is the login page when there is one")
         let pageStore = try QuickStore.rebuild(key: mac.key.provider(AuthGrant(context: nil)), entries: [bank], decoys: 0)
@@ -102,7 +102,7 @@ enum ImportTest {
                 formatVersion: .v1, exporterRelyingPartyIdentifier: "com.apple.Passwords", exporterDisplayName: "Passwords",
                 timestamp: Date())
             let plan = CredentialExchange.plan(data, existing: [EntryList.new(site: "hidden.example", username: "h", password: "hidden-pw")])
-            check(plan.entries.map(\.host) == ["www.bank.example", ""] && plan.duplicates == 1 && plan.unsupported == 1,
+            check(plan.entries.map(\.host) == ["bank.example", ""] && plan.duplicates == 1 && plan.unsupported == 1,
                   "exchange: a login, a note, one already in Vulti, one passkey-only item skipped (\(plan.entries.map(\.host)))")
             let bank = plan.entries[0]
             check(bank.username == "alice" && bank.password == "s3cret" && bank.notes == "pin is elsewhere"

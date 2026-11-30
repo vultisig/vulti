@@ -136,7 +136,7 @@ class PasswordImportTest {
         // notes-only row ("Server notes") counts as already there.
         assertEquals(3, p.duplicates)
         assertEquals(0, p.unusable, "a title alone becomes a note")
-        val bank = p.entries.first { it.host == "www.bank.com" && it.password == "  spaced  " }
+        val bank = p.entries.first { it.host == "bank.com" && it.password == "  spaced  " }
         assertEquals("me", bank.username)
         assertEquals("JBSWY3DPEHPK3PXP", bank.totp?.secret)
         assertTrue(bank.quick)

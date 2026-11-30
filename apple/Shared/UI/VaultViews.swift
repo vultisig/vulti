@@ -219,7 +219,7 @@ struct VaultList: View {
             } else {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(e.host.isEmpty ? "—" : e.host)
+                        Text(e.host.isEmpty ? "—" : Sites.shown(e.host))
                         Text(e.username).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
@@ -506,7 +506,7 @@ struct EntryDetail: View {
             }
         }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
         .formStyle(.grouped)
-        .navigationTitle(entry.host.isEmpty ? "—" : entry.host)
+        .navigationTitle(entry.host.isEmpty ? "—" : Sites.shown(entry.host))
         .toolbar {
             // A passkey's site and account are the site's, not for editing.
             if entry.passkey == nil {
@@ -1388,7 +1388,7 @@ struct SitePage: View {
     let site: String
 
     private var logins: [Entry] {
-        model.contents.entries.filter { EntryList.groupable($0) && $0.host.lowercased() == site }
+        model.contents.entries.filter { EntryList.groupable($0) && EntryList.siteKey($0.host) == site }
             .sorted { a, b in
                 let u = a.username.lowercased(), v = b.username.lowercased()
                 return u != v ? u < v : a.id < b.id
@@ -1410,7 +1410,7 @@ struct SitePage: View {
             }
         }
         .vultiList()
-        .navigationTitle(logins.first?.host ?? site)
+        .navigationTitle(logins.first.map { Sites.shown($0.host) } ?? site)
         .overlay { if logins.isEmpty { Text("Deleted").foregroundStyle(.secondary) } }
     }
 }

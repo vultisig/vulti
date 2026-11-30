@@ -33,6 +33,7 @@ import com.vulti.app.ui.NO_PREVIEW
 import com.vulti.engine.AutoSync
 import com.vulti.engine.AutoSyncListener
 import com.vulti.engine.Emergency
+import com.vulti.engine.shownSite
 import com.vulti.engine.NoKeyInPictureException
 import com.vulti.engine.Engine
 import com.vulti.engine.UnsyncedList
@@ -1293,7 +1294,8 @@ class Controller private constructor(context: Context) {
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quickAccess: Boolean, totp: Totp?,
                   loginPage: String, error: (String) -> Unit) {
         val v = vault ?: return
-        val host = siteToHost(site) ?: return error("Not a site")
+        // A new login is kept without a leading "www."; an edit keeps its site as typed.
+        val host = siteToHost(site)?.let { if (id == null) shownSite(it) else it } ?: return error("Not a site")
         val page = normalizeLoginUrl(loginPage, host)
         val alsoForMain = id == null && saveToMain
         io.execute {

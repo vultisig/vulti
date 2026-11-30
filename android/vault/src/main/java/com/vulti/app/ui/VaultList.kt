@@ -80,6 +80,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.vulti.engine.shownSite
 import com.vulti.engine.Items
 import com.vulti.engine.Kind
 import com.vulti.engine.Sort
@@ -438,7 +439,7 @@ private fun PendingBanner(count: Int, a: Actions) {
 @Composable
 internal fun Monogram(host: String) {
     Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-        Text(host.firstOrNull()?.uppercase() ?: dash, style = MaterialTheme.typography.titleMedium,
+        Text(shownSite(host).firstOrNull()?.uppercase() ?: dash, style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onPrimaryContainer)
     }
 }
@@ -498,7 +499,7 @@ private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (
     }
     if (inDecoy == null) {
         ListItem(
-            headlineContent = { Text(e.host.ifEmpty { dash }) },
+            headlineContent = { Text(shownSite(e.host).ifEmpty { dash }) },
             supportingContent = line?.let { { Text(it) } },
             leadingContent = { Monogram(e.host) },
             modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 4.dp),
@@ -509,7 +510,7 @@ private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (
     val action = if (inDecoy) "Remove from decoy" else "Add to decoy"
     Box {
         ListItem(
-            headlineContent = { Text(e.host.ifEmpty { dash }) },
+            headlineContent = { Text(shownSite(e.host).ifEmpty { dash }) },
             supportingContent = line?.let { { Text(it) } },
             leadingContent = { Monogram(e.host) },
             trailingContent = if (inDecoy || shared == true) ({
@@ -592,7 +593,7 @@ internal fun PendingList(pending: List<PendingSave>, entries: List<Entry>, a: Ac
                 // Resolved rows slide away; the rest close the gap.
                 Card(Modifier.fillMaxWidth().animateItem(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                     Column(Modifier.padding(16.dp)) {
-                        Text(p.host.ifEmpty { dash }, style = MaterialTheme.typography.titleMedium)
+                        Text(shownSite(p.host).ifEmpty { dash }, style = MaterialTheme.typography.titleMedium)
                         pendingChanges(p, entries.firstOrNull { it.id == updateTarget(p.matches) }).forEach { line ->
                             Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
                         }
