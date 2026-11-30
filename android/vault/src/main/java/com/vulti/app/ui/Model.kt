@@ -105,7 +105,7 @@ data class UiState(
     val exportBusy: Boolean = false,
     /** A CSV was just saved: ask whether to delete it. */
     val csvSaved: Boolean = false,
-    /** Opened with the emergency key: the status bar's line "Opened with your emergency key" with Add device, by "Not linked". No link. */
+    /** Opened with the emergency key: the status bar's line "Opened with your emergency key" with Add device, in place of "Not linked". No link. */
     val openedWithKey: Boolean = false,
     /** Export emergency key: Export is enabled from this many characters. */
     val minPassphrase: Int = 8,

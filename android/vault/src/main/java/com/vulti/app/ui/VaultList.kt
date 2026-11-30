@@ -576,28 +576,33 @@ private fun EmptyVault() {
     }
 }
 
-/** Green dot "Linked to <name>" or grey dot "Not linked", and "Synced <time>": small, always there. */
+/**
+ * Green dot "Linked to <name>" or grey dot "Not linked", and "Synced <time>": small, always there.
+ * Opened with the emergency key there is no link to speak of: the bar says that instead, with Add device.
+ */
 @Composable
 private fun LinkStatus(linkedTo: String?, syncedAtMs: Long, addDevice: (() -> Unit)? = null) {
     val context = LocalContext.current
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            // Opened with the emergency key there is no link: said here, by "Not linked".
-            if (addDevice != null) EmergencyStatus(addDevice)
-        Column(
-            Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(if (linkedTo != null) linkedGreen else MaterialTheme.colorScheme.outline))
-                Spacer(Modifier.width(6.dp))
-                Text(linkedTo?.let { "Linked to $it" } ?: "Not linked", style = MaterialTheme.typography.labelLarge)
+            if (addDevice != null) {
+                EmergencyStatus(addDevice)
+            } else {
+                Column(
+                    Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(if (linkedTo != null) linkedGreen else MaterialTheme.colorScheme.outline))
+                        Spacer(Modifier.width(6.dp))
+                        Text(linkedTo?.let { "Linked to $it" } ?: "Not linked", style = MaterialTheme.typography.labelLarge)
+                    }
+                    if (syncedAtMs > 0) {
+                        val time = android.text.format.DateFormat.getTimeFormat(context).format(Date(syncedAtMs))
+                        Text("Synced $time", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
-            if (syncedAtMs > 0) {
-                val time = android.text.format.DateFormat.getTimeFormat(context).format(Date(syncedAtMs))
-                Text("Synced $time", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
         }
     }
 }

@@ -505,8 +505,8 @@ struct EmergencyOpenView: View {
     }
 }
 
-/// In the bar at the foot of the list, over "Not linked", while a vault
-/// opened with the emergency key is open: there is no link.
+/// The bar at the foot of the list, in place of "Not linked", while a
+/// vault opened with the emergency key is open: there is no link.
 struct EmergencyStatus: View {
     @ObservedObject var model: AppModel
     var body: some View {

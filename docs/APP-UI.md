@@ -778,7 +778,7 @@ be read through the camera: after four seconds with no code, Scan shows
 a vault name), the button **Open**, Cancel. Then
 biometrics / device passcode ("Open <vault>?"), then the vault list,
 unlocked, with no link: the bar at the foot of the list says "Opened with
-your emergency key" and **Add device**, over "Not linked".
+your emergency key" and **Add device**, in place of "Not linked".
 
 - Wrong passphrase: a cross, "Wrong passphrase" (asked before biometrics).
 - A key that was replaced, or another vault's: a cross, "This key no longer

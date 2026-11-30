@@ -481,10 +481,13 @@ struct VaultList: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 4) {
-                    // Opened with the key, there is no link: said here, by "Not linked".
-                    if model.openedWithEmergency { EmergencyStatus(model: model) }
-                    LinkStatus(linkedTo: model.linkedTo, lastSync: model.lastSync)
+                Group {
+                    // Opened with the key there is no link to speak of: the bar says that instead.
+                    if model.openedWithEmergency {
+                        EmergencyStatus(model: model)
+                    } else {
+                        LinkStatus(linkedTo: model.linkedTo, lastSync: model.lastSync)
+                    }
                 }
                     .padding(.vertical, 6)
                     .frame(maxWidth: .infinity)
