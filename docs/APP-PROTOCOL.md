@@ -854,7 +854,9 @@ not shared.
 ### State
 
 `VaultContents.shared` is the vault's `SharedState`: `all` (share every
-login), `ids` (the entries marked as shared) and `members`. It is stored
+login), `ids` (the entries marked as shared), `members` and `codes`
+(Share 2FA codes; on unless switched off, and on for a record from before
+the switch). It is stored
 in the vault's log by saving `sharedEntry(state)` like an edited entry
 (`updatedAt = max(now, old + 1)`), so it syncs between the owner's devices.
 `reconcile` never returns it among `entries`. A vault that has never shared
@@ -863,7 +865,7 @@ create it (`createdAt = now`) on the first change.
 
 Two of the owner's devices may change the state before they have synced.
 Neither change is lost: the record keeps, for each part, the time it last
-changed (`all`; each id ever marked, shared or not; each member added or
+changed (`all`; `codes`; each id ever marked, shared or not; each member added or
 removed), and `reconcile` merges the versions it finds, part by part, the
 later change winning. A tie goes to not shared. For this to work:
 
@@ -882,7 +884,8 @@ later change winning. A tie goes to not shared. For this to work:
 
 - **What is shared** is always `sharedLogins(state, contents.entries)`: no
   files, no items (cards, IDs, ...), and nothing without a password or a
-  one-time code.
+  one-time code. With `codes` off it carries no one-time codes, and a
+  login with a code and no password is not shared.
 - **Marking** an entry adds its id to `ids`; unmarking removes it. `ids`
   may name entries that do not exist; never prune it.
 - A **member** is `SharedMember(id, name, kind, key, identity, uid,

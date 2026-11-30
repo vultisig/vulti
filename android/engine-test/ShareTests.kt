@@ -109,6 +109,10 @@ fun shareTest(net: LocalNet) {
     check(m.quick.lookup("mail.example").map { it.password } == listOf("m41l") && run { m.biometrics(); m.quick.find("bank").size == 1 },
         "share: after the scan the member gets every login")
     check(a.vault!!.setShareAll(false) && eventually { b.vault!!.sharedIds() == setOf(bank.id) }, "share: Share all off: back to what is marked")
+    check(a.vault!!.sharedState().codes && a.vault!!.setShareCodes(false) && !a.vault!!.setShareCodes(false) &&
+        eventually { !b.vault!!.sharedState().codes } && sharedLogins(a.vault!!.sharedState(), a.entries()).none { it.totp != null },
+        "share: Share 2FA codes is on until switched off; off reaches the other phone and members get no codes")
+    check(b.vault!!.setShareCodes(true) && eventually { a.vault!!.sharedState().codes }, "share: and back on from the other phone")
 
     // ---- a member's Add reaches the owner on the next scan ----
     m.biometrics()

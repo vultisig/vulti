@@ -101,6 +101,12 @@ class UiFlowTest {
     }
 
     @Test
+    fun share2faCodesSwitchesOff() = uiTest(Fixtures.unlocked(screen = Screen.Settings)) { fake ->
+        onNodeWithTag("shareCodes").performClick()
+        assertTrue("setShareCodes:false" in fake.calls, fake.calls.toString())
+    }
+
+    @Test
     fun generatorShowsStrength() = uiTest(Fixtures.unlocked(screen = Screen.Edit(null))) { _ ->
         onNodeWithTag("strength").assertDoesNotExist()
         onNodeWithTag("generate").performClick()

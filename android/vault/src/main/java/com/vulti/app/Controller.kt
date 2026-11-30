@@ -1425,6 +1425,9 @@ class Controller private constructor(context: Context) {
     /** "Share all logins" is on. */
     fun shareAll(): Boolean = vault?.sharedState()?.all == true
 
+    /** "Share 2FA codes" is on (it is unless switched off). */
+    fun shareCodes(): Boolean = vault?.sharedState()?.codes != false
+
     /** "Shared with": phones and Mac accounts. */
     fun members(): List<SharedMember> = vault?.sharedState()?.members ?: emptyList()
 
@@ -1449,6 +1452,14 @@ class Controller private constructor(context: Context) {
         val v = vault ?: return
         io.execute {
             try { v.setShareAll(on) } catch (e: Exception) { Log.w(TAG, "share all: ${e::class.java.simpleName}") }
+            data()
+        }
+    }
+
+    fun setShareCodes(on: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try { v.setShareCodes(on) } catch (e: Exception) { Log.w(TAG, "share codes: ${e::class.java.simpleName}") }
             data()
         }
     }

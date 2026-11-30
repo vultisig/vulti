@@ -97,6 +97,7 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
             SectionHeader("Sharing")
             VCard {
                 SwitchRow("Share all logins", state.shareAll, tag = "shareAll") { a.setShareAll(it) }
+                SwitchRow("Share 2FA codes", state.shareCodes, tag = "shareCodes") { a.setShareCodes(it) }
                 CardDivider()
                 SettingRow("Show share code", titleColor = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { a.showShareCode() }) {
                     Icon(Icons.QrScan, contentDescription = null, tint = MaterialTheme.colorScheme.primary)

@@ -127,6 +127,11 @@ SSH keys) are never shared.
   - a switch **Share all logins**. When it is on, every login is shared,
     the `shared` filter shows them all and the per-item controls are
     disabled.
+  - a switch **Share 2FA codes**, on by default. When it is off, members
+    get the shared logins' passwords but not their one-time codes, and a
+    login that has a code and no password is not shared. Switching it
+    makes members **Update waiting** until they get the change; a member
+    keeps any code it already saw.
   - **Remove** on each row (confirm: "Stop sharing with <name>? They
     keep what they already have. Change those passwords if it matters.").
   - **Other accounts on this computer** (Mac, Windows, Linux; Windows and

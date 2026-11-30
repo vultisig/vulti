@@ -232,6 +232,13 @@ extension AppModel {
         }
     }
 
+    func setShareCodes(_ on: Bool) {
+        guard let device else { return }
+        Task {
+            do { try await device.setShareCodes(on) } catch { self.error = FailureText.describe(error) }
+        }
+    }
+
     func removeMember(_ m: SharedMember) {
         guard let device else { return }
         Task {

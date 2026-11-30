@@ -7569,10 +7569,16 @@ public struct SharedState: Equatable, Hashable {
     /**
      * The record this state was read from. Not for the app to read or
      * change: copy the state from `VaultContents.shared`, change `all`,
-     * `ids` or `members`, and give it to `shared_entry`, which works out
+     * `codes`, `ids` or `members`, and give it to `shared_entry`, which works out
      * from this what changed. Empty for a vault that never shared.
      */
     public var base: String
+    /**
+     * Share 2FA codes: shared logins carry their one-time code. Off, members
+     * get passwords only, and a login with a code and no password is not
+     * shared at all. Last, so positional constructors keep working.
+     */
+    public var codes: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -7587,15 +7593,21 @@ public struct SharedState: Equatable, Hashable {
         /**
          * The record this state was read from. Not for the app to read or
          * change: copy the state from `VaultContents.shared`, change `all`,
-         * `ids` or `members`, and give it to `shared_entry`, which works out
+         * `codes`, `ids` or `members`, and give it to `shared_entry`, which works out
          * from this what changed. Empty for a vault that never shared.
-         */base: String = "") {
+         */base: String = "", 
+        /**
+         * Share 2FA codes: shared logins carry their one-time code. Off, members
+         * get passwords only, and a login with a code and no password is not
+         * shared at all. Last, so positional constructors keep working.
+         */codes: Bool = true) {
         self.all = all
         self.ids = ids
         self.members = members
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.base = base
+        self.codes = codes
     }
 
     
@@ -7619,7 +7631,8 @@ public struct FfiConverterTypeSharedState: FfiConverterRustBuffer {
                 members: FfiConverterSequenceTypeSharedMember.read(from: &buf), 
                 createdAt: FfiConverterUInt64.read(from: &buf), 
                 updatedAt: FfiConverterUInt64.read(from: &buf), 
-                base: FfiConverterString.read(from: &buf)
+                base: FfiConverterString.read(from: &buf), 
+                codes: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -7630,6 +7643,7 @@ public struct FfiConverterTypeSharedState: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.createdAt, into: &buf)
         FfiConverterUInt64.write(value.updatedAt, into: &buf)
         FfiConverterString.write(value.base, into: &buf)
+        FfiConverterBool.write(value.codes, into: &buf)
     }
 }
 
@@ -10026,8 +10040,9 @@ public func sharedEntry(state: SharedState)throws  -> Entry  {
 /**
  * The logins that go to members: every login when `state.all`, otherwise
  * those in `state.ids`. Never a file or an item (card, ID, ...), and never
- * an entry with neither a password nor a one-time code. Sorted by id.
- * Every platform must use this.
+ * an entry with neither a password nor a one-time code. Without
+ * `state.codes`, no one-time code, so a code-only login is not sent.
+ * Sorted by id. Every platform must use this.
  */
 public func sharedLogins(state: SharedState, entries: [Entry]) -> [Entry]  {
     return try!  FfiConverterSequenceTypeEntry.lift(try! rustCall() {
@@ -10347,7 +10362,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_shared_entry() != 37330) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_shared_logins() != 4995) {
+    if (uniffi_vulti_ffi_checksum_func_shared_logins() != 31980) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_split_qr() != 64726) {

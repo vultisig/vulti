@@ -962,7 +962,8 @@ device key (the quick-tier kind) and nothing else of the vault's.
 
 **What the owner keeps.** One record in the vault log, stored and synced
 like the decoy record and never shown as an entry: whether everything is
-shared, the ids of the entries marked as shared, and the members (name,
+shared, whether 2FA codes are shared, the ids of the entries marked as
+shared, and the members (name,
 kind, device key public half; for a phone its identity key; for a Mac
 account its user id). Only an unlocked session can write it, so only two of
 the owner's devices together can change what is shared or with whom.
@@ -970,7 +971,8 @@ the owner's devices together can change what is shared or with whom.
 **What a member gets.** A package: the vault's public material, the
 identity keys of the owner's devices, the owner's name, a sequence number,
 and the shared logins (site, username, password, one-time code; no notes,
-no files). It is sealed to the member's device key with the same ECIES
+no files). With Share 2FA codes off there are no one-time codes, and a
+login with only a code is left out. It is sealed to the member's device key with the same ECIES
 construction as everything else (AAD `vulti/share/v1`). A hardware
 key-agreement key returns only the x-coordinate of the shared point, so
 opening tries both points with that x; the wrong one fails authentication.
