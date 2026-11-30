@@ -196,8 +196,8 @@ fun RenameScreen(formError: String?, twoDevices: Boolean, a: DesktopActions) = C
 private fun logins(n: Int) = if (n == 1) "1 login" else "$n logins"
 
 /**
- * The import sheet: how many are New, Already in Vulti, Empty rows
- * skipped, then the new logins; nothing is saved before Import. After it,
+ * The import sheet: how many are New, Already in Vulti, Repeated in the
+ * file, Empty rows skipped, then the new logins; nothing is saved before Import. After it,
  * Move CSV to Trash, since the file holds every password in plain text.
  */
 @Composable
@@ -230,6 +230,7 @@ fun ImportSheetView(sheet: ImportSheet, a: DesktopActions) = Overlay({ a.closeIm
             VCard {
                 SettingRow("New") { TrailingValue(logins(plan.entries.size)) }
                 if (plan.duplicates > 0) { CardDivider(); SettingRow("Already in Vulti") { TrailingValue("${plan.duplicates}") } }
+                if (plan.repeated > 0) { CardDivider(); SettingRow("Repeated in the file") { TrailingValue("${plan.repeated}") } }
                 if (plan.unusable > 0) { CardDivider(); SettingRow("Empty rows skipped") { TrailingValue("${plan.unusable}") } }
             }
             if (plan.entries.isNotEmpty()) {

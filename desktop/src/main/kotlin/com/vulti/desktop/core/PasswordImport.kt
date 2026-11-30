@@ -30,10 +30,12 @@ class ImportException(message: String) : ProtocolException(message) {
 data class ImportPlan(
     /** New entries, ready to save. */
     val entries: List<Entry>,
-    /** Rows already in the vault (same site, username and password), or repeated in the file. */
+    /** Rows already in the vault (same site, username and password). */
     val duplicates: Int,
     /** Rows with no site, password, notes or code ("Empty rows skipped"). */
     val unusable: Int,
+    /** Rows repeating an earlier row of the same file, imported once. */
+    val repeated: Int = 0,
 )
 
 /** One login to import, from a CSV row. */
@@ -133,15 +135,22 @@ object PasswordImport {
             ImportRow(cell(cols.title), cell(cols.url), cell(cols.username), password, cell(cols.notes), cell(cols.otp))
         }
         val plan = plan(imports, existing, now)
-        if (plan.entries.isEmpty() && plan.duplicates == 0) throw ImportException.empty
+        if (plan.entries.isEmpty() && plan.duplicates + plan.repeated == 0) throw ImportException.empty
         return plan
     }
 
     /** What makes two logins the same for an import. */
-    private fun key(host: String, user: String, pass: String) = "${listSiteKey(host)}\u0000${user.lowercase()}\u0000$pass"
+    /**
+     * What makes two logins the same for an import: site (without "www."), username and password. Without a
+     * password (a note, or a code alone), the notes and code too, so two different notes are both kept.
+     */
+    private fun key(e: Entry): String {
+        val base = "${listSiteKey(e.host)}\u0000${e.username.lowercase()}\u0000${e.password}"
+        return if (e.password.isEmpty()) "$base\u0000${e.notes}\u0000${e.totp?.secret ?: ""}" else base
+    }
 
-    private fun keys(entries: List<Entry>): MutableSet<String> =
-        entries.filter { it.file == null && !it.deleted }.mapTo(HashSet()) { key(it.host, it.username, it.password) }
+    private fun keys(entries: List<Entry>): Set<String> =
+        entries.filter { it.file == null && !it.deleted }.mapTo(HashSet()) { key(it) }
 
     /** An `otpauth://totp/` URI, or a bare base32 setup key (some exports carry only the secret); null for anything else. */
     fun oneTimeCode(s: String, title: String, username: String): Totp? = try {
@@ -153,14 +162,16 @@ object PasswordImport {
     /** [entries] without those already in [existing] (logins that reached the vault since the sheet opened). */
     fun notIn(existing: List<Entry>, entries: List<Entry>): List<Entry> {
         val have = keys(existing)
-        return entries.filter { key(it.host, it.username, it.password) !in have }
+        return entries.filter { key(it) !in have }
     }
 
     /** Rows as new entries, minus duplicates of [existing] and of each other. */
     private fun plan(rows: List<ImportRow>, existing: List<Entry>, now: Long = nowSeconds()): ImportPlan {
-        val seen = keys(existing)
+        val inVault = keys(existing)
+        val inFile = HashSet<String>()
         val entries = ArrayList<Entry>()
         var duplicates = 0
+        var repeated = 0
         var unusable = 0
         for (row in rows) {
             val title = row.title.trim()
@@ -182,10 +193,12 @@ object PasswordImport {
 
             if (site.isEmpty() && row.password.isEmpty() && notes.isEmpty() && totp == null) { unusable++; continue }
             val entry = newEntry(site, row.username, row.password, notes, quick = site.isNotEmpty(), totp = totp, now = now)
-            if (!seen.add(key(entry.host, entry.username, entry.password))) { duplicates++; continue }
+            val k = key(entry)
+            if (k in inVault) { duplicates++; continue }
+            if (!inFile.add(k)) { repeated++; continue }
             entries.add(entry)
         }
-        return ImportPlan(entries, duplicates, unusable)
+        return ImportPlan(entries, duplicates, unusable, repeated)
     }
 
     /** A new entry as the + form makes it: new id, added now, the site cleaned, the username trimmed. */

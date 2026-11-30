@@ -555,8 +555,10 @@ never show them, and they are never in the quick store.
   Safari, Chrome, or any CSV with URL / Username / Password columns
   (matched by name, case-insensitive; also Title, Notes, OTPAuth).
 - A sheet shows how many logins are **New**, **Already in Vulti** (same
-  site, username and password, or repeated in the file) and **Empty rows
-  skipped**, then lists the new ones. Nothing is saved before **Import**.
+  site, username and password as a login in the vault), **Repeated in the
+  file** (the same as an earlier row, imported once) and **Empty rows
+  skipped**, then lists the new ones. A row without a password is the same
+  only if its notes and code match too, so different notes are all kept. Nothing is saved before **Import**.
 - Each row becomes a login: Site from the URL (or the title if it is a
   bare host), the password unchanged (spaces kept), Notes from Notes plus
   the OTPAuth URI, and the title when there is no site. A row without a site

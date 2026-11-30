@@ -7,6 +7,7 @@
 //   VultiHarness --probe    find running hosts over Bonjour
 //   VultiHarness --two-device   setup and the two-device tests only
 //   VultiHarness --long-list    the long-list tests only
+//   VultiHarness --import       setup and the password-import tests only
 //   VultiHarness --helper <path to vulti-native-host>   also test the
 //                           browser relay end to end through the real helper
 //
