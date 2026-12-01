@@ -297,6 +297,7 @@
 		E309E654A619BD070F9FC42D /* HostServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 575152957985BF796763DC9F /* HostServer.swift */; };
 		E32EFE1773E05221B9F23944 /* VaultSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 875DC79F6B345FA98B43ACB5 /* VaultSession.swift */; };
 		E3485DE37FD02F82CF4703E6 /* HostServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 575152957985BF796763DC9F /* HostServer.swift */; };
+		E58683ED8D5B1ADBFC8E8743 /* InteropTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94C37FCFF9301B253ABDD7AC /* InteropTest.swift */; };
 		E65EA92C188BD153A0BB2AAC /* Backup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9056132F634BC4F09FFF1868 /* Backup.swift */; };
 		E75537A1B3E834C987BC09D3 /* Tailnet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84759164776D0237C52DD62C /* Tailnet.swift */; };
 		E9590A6B671BD9EE985EF92F /* Wire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B0E18F89EC0C5AF39365030 /* Wire.swift */; };
@@ -467,6 +468,7 @@
 		9056132F634BC4F09FFF1868 /* Backup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Backup.swift; sourceTree = "<group>"; };
 		90C2F7374DAEF1D370BA27DC /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		93D5F8138294861BD211201E /* AuthenticationServices.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AuthenticationServices.framework; path = System/Library/Frameworks/AuthenticationServices.framework; sourceTree = SDKROOT; };
+		94C37FCFF9301B253ABDD7AC /* InteropTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteropTest.swift; sourceTree = "<group>"; };
 		964FDE33D4B27DAC9610FC16 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		9867185A9127074425CF75D8 /* VultiPhone.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = VultiPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		99DFD6B99E41269AF5AA88C6 /* AutoSyncTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoSyncTest.swift; sourceTree = "<group>"; };
@@ -507,7 +509,7 @@
 		FAA7E8350A9CF236BF2B2093 /* HealthTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthTest.swift; sourceTree = "<group>"; };
 		FB97C666B272F95947D5CC07 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		FBA89FA5210A77DD21C990E2 /* EmergencyModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyModel.swift; sourceTree = "<group>"; };
-		"TEMP_96C10FAC-D125-4511-8492-376673779281" /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+		"TEMP_61B82030-B535-4C2B-9B07-CC62B08D675F" /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -669,6 +671,7 @@
 				FAA7E8350A9CF236BF2B2093 /* HealthTest.swift */,
 				E082339914E4EAB7806533C5 /* HistoryPhotoTest.swift */,
 				EAB16F958FBDA9F9A9A1D353 /* ImportTest.swift */,
+				94C37FCFF9301B253ABDD7AC /* InteropTest.swift */,
 				1AECAA4A9A05589794C20531 /* ItemsTest.swift */,
 				1E0C52ACB998F691AA44DD7B /* ListTest.swift */,
 				13A7FF9086529E26A10D639A /* LongListTest.swift */,
@@ -788,10 +791,10 @@
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
-		"TEMP_AF43A535-8FB4-4DD0-8F00-AD12CC275B74" /* apple */ = {
+		"TEMP_231D8D96-4EAF-4CA6-A144-ED73C63BE08F" /* apple */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_96C10FAC-D125-4511-8492-376673779281" /* Signing.xcconfig */,
+				"TEMP_61B82030-B535-4C2B-9B07-CC62B08D675F" /* Signing.xcconfig */,
 			);
 			path = apple;
 			sourceTree = "<group>";
@@ -1061,6 +1064,7 @@
 				405104AA5E5295D4923886B7 /* HostLocator.swift in Sources */,
 				281468D61CF2DE2ED1FF23F4 /* HostServer.swift in Sources */,
 				BAAA3E079D1F5E3E1BEF0EC6 /* ImportTest.swift in Sources */,
+				E58683ED8D5B1ADBFC8E8743 /* InteropTest.swift in Sources */,
 				DBC686F0CCC3046BB49C8538 /* Items.swift in Sources */,
 				7AC2962A7E5285C3F922E350 /* ItemsTest.swift in Sources */,
 				42DC144B2053F9D4DF9F67C8 /* JoinProgress.swift in Sources */,
@@ -1501,7 +1505,7 @@
 		};
 		3A16D7EBB2A71D89182318EA /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_96C10FAC-D125-4511-8492-376673779281" /* Signing.xcconfig */;
+			baseConfigurationReference = "TEMP_61B82030-B535-4C2B-9B07-CC62B08D675F" /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -1636,7 +1640,7 @@
 		};
 		81C5E8B40BA23C221F5F35AC /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_96C10FAC-D125-4511-8492-376673779281" /* Signing.xcconfig */;
+			baseConfigurationReference = "TEMP_61B82030-B535-4C2B-9B07-CC62B08D675F" /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;

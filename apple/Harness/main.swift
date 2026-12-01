@@ -8,6 +8,7 @@
 //   VultiHarness --two-device   setup and the two-device tests only
 //   VultiHarness --long-list    the long-list tests only
 //   VultiHarness --import       setup and the password-import tests only
+//   VultiHarness --interop <dir>  the inbox with the Kotlin engine (scripts/interop-inbox.sh)
 //   VultiHarness --helper <path to vulti-native-host>   also test the
 //                           browser relay end to end through the real helper
 //
@@ -54,6 +55,16 @@ let decoy = try HostServer(bonjourName: nil, loopbackOnly: true)
 let decoyPort = try await decoy.start()
 let locator = FixedHosts(hosts: [("decoy", ep(decoyPort)), ("loop", ep(port))])
 print("host listening on 127.0.0.1:\(port), decoy on \(decoyPort)")
+
+// `--interop <dir>`: the inbox across the Swift and Kotlin implementations,
+// with the Kotlin engine in another process (scripts/interop-inbox.sh).
+if let i = CommandLine.arguments.firstIndex(of: "--interop"), i + 1 < CommandLine.arguments.count {
+    try await InteropTest.run(URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+    loop.stop(); decoy.stop()
+    try? FileManager.default.removeItem(at: tmp)
+    print("all checks passed")
+    exit(0)
+}
 
 // --two-device, --long-list, --list, --import, --share: those sections alone.
 if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.contains("--long-list")

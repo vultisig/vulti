@@ -73,6 +73,7 @@ its extension instead of `build/…/Vulti.app`, re-register ours:
 build/Build/Products/Debug/VultiHarness                       # every engine over loopback; -v for a frame log
 build/Build/Products/Debug/VultiHarness --helper "$PWD/build/Build/Products/Debug/Vulti.app/Contents/MacOS/vulti-native-host"
 build/Build/Products/Debug/VultiHarness --probe               # list hosts advertising on this network
+../scripts/interop-inbox.sh                                   # the inbox with the Kotlin engine in another process (--interop <dir>)
 ```
 
 Run it with the Mac's screen unlocked: a locked screen makes the quick
