@@ -381,7 +381,11 @@ Unlock: Add vault takes its place (Apple devices and Android).
     comes back, until the vault locks. Fewer than 40 rows: every section
     shows, with no tiles.
   - Any other sort, a search or another pill: one flat list of entries, as
-    before (no Recent, sections, site rows or tiles).
+    before (no Recent, sections, site rows or tiles). It shows the first 50;
+    under them a row "Show 100 more of <n>" (or "Show <n> more" for the
+    last ones) adds 100 at a time. A new search, sort, filter or pill
+    starts again from 50 (Mac and iPhone: the Mac's list draws every row at
+    once, so a short search in a big vault would draw thousands per key).
 - Row: site, username. Tap/click: detail with username, password (masked,
   reveal), Copy buttons, notes, "Added <date>", **Edit**, **Delete**
   (confirm).

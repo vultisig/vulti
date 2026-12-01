@@ -64,6 +64,12 @@ enum LongListTest {
         _ = EntryList.sections(EntryList.visible(big, query: "", sort: .name))
         let ms = Date().timeIntervalSince(t0) * 1000
         check(ms < 150, "3000 logins sort and section in \(Int(ms)) ms")
+        let t1 = Date()
+        let found = EntryList.visible(big, query: "site", sort: .name)
+        let searchMs = Date().timeIntervalSince(t1) * 1000
+        check(found.count == 3000 && searchMs < 150, "a search matching all 3000 logins in \(Int(searchMs)) ms")
+        check(EntryList.flatFirst == 50 && EntryList.moreTitle(2950) == "Show 100 more of 2950" && EntryList.moreTitle(30) == "Show 30 more",
+              "a flat list draws 50 rows, then Show more adds 100 at a time")
 
         var used: [String: UInt64] = [:]
         for (i, id) in ["a1", "b", "n", "e", "f", "a2"].enumerated() { used = EntryList.noting(used, id, at: UInt64(10 + i)) }
