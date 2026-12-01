@@ -240,8 +240,11 @@ private fun VaultRow(e: Entry, state: UiState, a: Actions, firstId: String?) {
 private fun DecoyPill(vaultName: String, decoyOnly: Boolean, sharedOnly: Boolean, withMe: Boolean?, a: Actions) {
     val current = if (withMe == true) 3 else if (decoyOnly) 2 else if (sharedOnly) 1 else 0
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp).padding(horizontal = 12.dp),
+    // The same height and the same switch place as the Files side's top row, so Passwords | Files doesn't jump.
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp).padding(horizontal = 12.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically) {
+      // The pill and its (?) take what is left, so the switch is always at the right end.
+      Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
         Surface(shape = CircleShape, color = colors.surfaceContainerHigh, modifier = Modifier.weight(1f, fill = false)) {
             Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 for ((label, value) in listOf(vaultName to 0, SHARED to 1, DECOY to 2)) {
@@ -275,7 +278,8 @@ private fun DecoyPill(vaultName: String, decoyOnly: Boolean, sharedOnly: Boolean
         // Each pill's own help: the vault, sharing, or the decoy.
         val topic = when (current) { 0 -> HelpTopic.Vault; 2 -> HelpTopic.Decoy; else -> HelpTopic.Sharing }
         key(topic) { HelpButton(topic) }
-        Spacer(Modifier.weight(0.01f).widthIn(min = 4.dp))
+      }
+        Spacer(Modifier.width(8.dp))
         // Someone else's logins: apart from this vault's, at the right end.
         if (withMe != null) {
             val on = current == 3
