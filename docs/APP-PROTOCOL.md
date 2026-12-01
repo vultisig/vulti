@@ -25,8 +25,7 @@ write `passwordHistory` any other way. A delete marker carries none.
 **Kinds of device.** Any device can take any role below: host or guest of
 setup, of an unlock and of Add device. What differs by app is in
 docs/APP-UI.md "Where each feature exists" (for example, only the
-computers host a rename, and Windows and Linux do not host an emergency-key
-export). A Windows or Linux computer running the desktop app takes the
+computers host a rename). A Windows or Linux computer running the desktop app takes the
 Mac's place wherever this document names the Mac for something that is
 not Apple-specific: "Mac accounts" are the other accounts on that
 computer, and the shared folder is `C:\Users\Public\Vulti` on Windows and

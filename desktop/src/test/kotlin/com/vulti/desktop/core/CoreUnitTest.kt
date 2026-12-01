@@ -86,6 +86,25 @@ class DesktopStoreTest {
         assertEquals(6, s.slotFiles().size)
     }
 
+    @Test fun activityBoxIsKeptAndLevelled() {
+        val s = DesktopStore(dir)
+        assertTrue(s.keepsActivity)
+        assertNull(s.loadActivity())
+        val tags = (0 until 6).map { "%032x".format(it) }
+        s.createSlots(tags.associateWith { byteArrayOf(1) })
+        s.saveActivity(byteArrayOf(7, 7))
+        assertTrue(s.loadActivity()!!.contentEquals(byteArrayOf(7, 7)))
+        val file = dir.resolve("activity.bin")
+        if (Fs.posix) assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(file)))
+        Fs.setTimes(file, FileTime.fromMillis(1_000_000))
+        Thread.sleep(20)
+        s.writeSlot(tags[1], byteArrayOf(2))
+        // A slot write levels the activity box with the slots: its time does not tell which vault was unlocked.
+        assertEquals(Files.getLastModifiedTime(s.slotFiles().first()), Files.getLastModifiedTime(file))
+        s.saveActivity(null)
+        assertFalse(Files.exists(file))
+    }
+
     @Test fun automaticSyncFilesBesideTheMainVault() {
         val s = DesktopStore(dir)
         s.saveMainRoster(byteArrayOf(1)); s.saveDevicePackage(byteArrayOf(2)); s.saveWaitingShare(byteArrayOf(3))

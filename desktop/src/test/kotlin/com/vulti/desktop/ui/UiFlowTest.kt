@@ -269,9 +269,243 @@ class UiFlowTest {
     }
 
     @Test
-    fun listSaysTheKeyIsNotSaved() = uiTest(Fixtures.unlocked().copy(keyNotSaved = true)) { _ ->
+    fun listSaysTheKeyIsNotSavedAndExportsIt() = uiTest(Fixtures.unlocked().copy(keyNotSaved = true, devices = Fixtures.unlocked().devices.take(2))) { fake ->
         onNodeWithTag("keyNotSaved").assertExists()
-        onNodeWithText("${com.vulti.desktop.core.KEY_NOT_SAVED} ${com.vulti.desktop.core.KEY_EXPORT_ELSEWHERE}").assertExists()
+        onNodeWithText(com.vulti.desktop.core.KEY_NOT_SAVED).assertExists()
+        onNodeWithTag("exportKey").performClick()
+        mainClock.advanceTimeBy(400)
+        assertTrue("openExportKey" in fake.calls, "${fake.calls}")
+        // Export emergency key: the same form as setup's, with Export and Cancel.
+        onNodeWithText("Export emergency key").assertExists()
+        onNodeWithText(com.vulti.desktop.core.exportKeyHint(true)).assertExists()
+        onNodeWithText("Saved on my other device").assertDoesNotExist()
+        onNodeWithTag("makeKey").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("makeEmergencyKey:true" in fake.calls, "${fake.calls}")
+        onNodeWithText("Cancel").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("back" in fake.calls, "${fake.calls}")
+    }
+
+    @Test
+    fun openedWithTheKeySaysSoAndAddsADevice() = uiTest(Fixtures.unlocked().copy(openedWithKey = true, keyNotSaved = true, linkedTo = null)) { fake ->
+        onNodeWithTag("openedWithKey").assertExists()
+        onNodeWithText(com.vulti.desktop.core.OPENED_WITH_KEY).assertExists()
+        onNodeWithText("Not linked").assertDoesNotExist()
+        // No "not saved" line while the key itself is what opened the vault.
+        onNodeWithTag("keyNotSaved").assertDoesNotExist()
+        onNodeWithText("Add device").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("addDevice" in fake.calls, "${fake.calls}")
+    }
+
+    @Test
+    fun openWithTheKeyAsksPassphraseAndName() = uiTest(Fixtures.locked.copy(screen = Screen.OpenKey(passphrase = true))) { fake ->
+        onNodeWithText("Its passphrase, and your vault name").assertExists()
+        onNodeWithTag("openWithKey").assertIsNotEnabled()
+        onNodeWithTag("openPassphrase").performTextInput("example passphrase")
+        onNodeWithTag("openName").performTextInput("example")
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("openName").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+        onNodeWithTag("openWithKey").assertIsEnabled().performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("openWithKey:example passphrase:example" in fake.calls, "${fake.calls}")
+    }
+
+    @Test
+    fun scanSaysAPictureKeyIsChosenNotScanned() = uiTest(UiState(screen = Screen.Scan(camera = true))) { _ ->
+        onNodeWithTag("pictureKeyHint").assertDoesNotExist()
+        mainClock.advanceTimeBy(4_200)
+        onNodeWithText(com.vulti.desktop.core.PICTURE_KEY_HINT).assertExists()
+    }
+
+    @Test
+    fun openWithAKeyPictureAsksOnlyTheName() = uiTest(Fixtures.locked.copy(screen = Screen.OpenKey(passphrase = false))) { fake ->
+        onNodeWithText("Your vault name").assertExists()
+        onNodeWithTag("openPassphrase").assertDoesNotExist()
+        onNodeWithTag("openName").performTextInput("example")
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("openWithKey").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("openWithKey::example" in fake.calls, "${fake.calls}")
+    }
+
+    @Test
+    fun healthRowOpensTheHealthPage() = uiTest(Fixtures.unlocked().copy(health = Fixtures.health)) { fake ->
+        onNodeWithTag("health").assertExists().performClick()
+        mainClock.advanceTimeBy(400)
+        assertTrue("openHealth" in fake.calls, "${fake.calls}")
+        onNodeWithText("2 of 5 logins need a new password.").assertExists()
+        onNodeWithText(HealthWords.TURN_ON).assertExists()
+        onNodeWithText("Breached (1)").assertExists()
+        onNodeWithText("Reused (2)").assertExists()
+        onNodeWithText("Weak (1)").assertExists()
+        onAllNodesWithText(HealthWords.CHANGE)[0].performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue(fake.calls.any { it.startsWith("openSite:https://mail.example") }, "${fake.calls}")
+    }
+
+    @Test
+    fun healthRowIsOnTheWholeVaultOnly() = uiTest(Fixtures.unlocked(Pill.DECOY).copy(health = Fixtures.health)) { _ ->
+        onNodeWithTag("health").assertDoesNotExist()
+    }
+
+    @Test
+    fun loginDetailShowsHealthAndOpensTheLoginPage() = uiTest(Fixtures.unlocked(screen = Screen.Detail("a2")).copy(health = Fixtures.health,
+        entries = Fixtures.entries.map { if (it.id == "a2") it.copy(loginUrl = "https://mail.example/signin") else it }), height = 1400) { fake ->
+        onNodeWithText("Seen 3 times in leaked password lists").assertExists()
+        onNodeWithText("Also used on 1 other login").assertExists()
+        onNodeWithText(HealthWords.AFTER_CHANGE).assertExists()
+        onNodeWithText("Login page").assertExists()
+        onNodeWithText("https://mail.example/signin").assertExists()
+        onNodeWithTag("openSite").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("openSite:https://mail.example/signin" in fake.calls, "${fake.calls}")
+    }
+
+    @Test
+    fun breachCheckIsASetting() = uiTest(Fixtures.unlocked(screen = Screen.Settings), height = 2400) { fake ->
+        onNodeWithText(HealthWords.BREACH_FOOTER).assertExists()
+        onNodeWithTag("breachCheck").assertIsNotSelected().performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("setBreachCheck:true" in fake.calls, "${fake.calls}")
+        onNodeWithTag("breachCheck").assertIsSelected()
+    }
+
+    @Test
+    fun activityListsWhatHappened() = uiTest(Fixtures.unlocked(screen = Screen.Settings), height = 2400) { fake ->
+        onNodeWithText(com.vulti.desktop.core.ACTIVITY_LINE).assertExists()
+        onNodeWithTag("activity").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("openActivity" in fake.calls, "${fake.calls}")
+        onNodeWithText("Nothing yet").assertExists()
+        fake.state = fake.state.copy(activity = Fixtures.activity)
+        mainClock.advanceTimeBy(300)
+        onNodeWithText("Got bank.example").assertExists()
+        onNodeWithText("Nothing yet").assertDoesNotExist()
+    }
+
+    /** The system's dialogs, answered with made-up names. */
+    private object PickEnv : UiEnv {
+        override fun now() = Fixtures.NOW
+        override fun saveFile(title: String, name: String): java.nio.file.Path? = java.nio.file.Path.of(name)
+        override fun openFile(title: String, csv: Boolean, picture: Boolean): java.nio.file.Path? = java.nio.file.Path.of("example.vultibackup")
+    }
+
+    @Test
+    fun backupSavesAndRestores() = uiTest(Fixtures.unlocked(screen = Screen.Backup).copy(backupFiles = 2 to 1_298_000L), PickEnv) { fake ->
+        onNodeWithText(com.vulti.desktop.core.BACKUP_FOOTER).assertExists()
+        onNodeWithTag("saveBackup").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue(fake.calls.any { it.startsWith("saveBackup:Vulti backup ") && it.endsWith(".vultibackup:true") }, "${fake.calls}")
+        onNodeWithTag("includeFiles").performClick()
+        onNodeWithTag("saveBackup").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue(fake.calls.last().endsWith(":false"), "${fake.calls}")
+        onNodeWithTag("restoreBackup").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("restoreBackup:example.vultibackup" in fake.calls, "${fake.calls}")
+        fake.state = fake.state.copy(exportBusy = true)
+        mainClock.advanceTimeBy(300)
+        onNodeWithText("Working…").assertExists()
+    }
+
+    @Test
+    fun csvExportIsBehindAWarning() = uiTest(Fixtures.unlocked(screen = Screen.Backup), PickEnv) { fake ->
+        onNodeWithTag("exportCsv").performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithText(com.vulti.desktop.core.CSV_CONFIRM_TITLE).assertExists()
+        assertTrue(fake.calls.none { it.startsWith("exportCsv") }, "${fake.calls}")
+        onNodeWithText("Export CSV").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue(fake.calls.any { it.startsWith("exportCsv:Vulti passwords ") }, "${fake.calls}")
+        // Saved: the file's name, and Move CSV to Trash or Keep.
+        onNodeWithText("CSV saved").assertExists()
+        onNodeWithText("Move CSV to Trash").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("doneWithCsv:true" in fake.calls, "${fake.calls}")
+        onNodeWithText("CSV saved").assertDoesNotExist()
+    }
+
+    @Test
+    fun backupPageExportsTheEmergencyKey() = uiTest(Fixtures.unlocked(screen = Screen.Backup)) { fake ->
+        onNodeWithText(com.vulti.desktop.core.exportKeyLine(false)).assertExists()
+        onNodeWithTag("exportKey").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("openExportKey" in fake.calls, "${fake.calls}")
+    }
+
+    @Test
+    fun loginPageIsSavedWithTheLogin() = uiTest(Fixtures.unlocked(screen = Screen.Edit(null))) { fake ->
+        onNodeWithTag("site").performTextInput("example.com")
+        onNodeWithTag("loginPage").performTextInput("https://accounts.example.com/signin")
+        mainClock.advanceTimeBy(300)
+        onNodeWithText(com.vulti.desktop.core.NOT_KEPT_LOGIN_PAGE).assertDoesNotExist()
+        onNodeWithTag("save").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("saveEntry:example.com:https://accounts.example.com/signin" in fake.calls, "${fake.calls}")
+    }
+
+    @Test
+    fun loginPageThatIsNotKeptSaysSo() = uiTest(Fixtures.unlocked(screen = Screen.Edit(null))) { _ ->
+        onNodeWithTag("site").performTextInput("example.com")
+        // Just the site itself: nothing to keep.
+        onNodeWithTag("loginPage").performTextInput("https://example.com/")
+        mainClock.advanceTimeBy(300)
+        onNodeWithText(com.vulti.desktop.core.NOT_KEPT_LOGIN_PAGE).assertExists()
+    }
+
+    @Test
+    fun lockedEditHasNoLoginPage() = uiTest(Fixtures.locked.copy(screen = Screen.AddLocked("bank.example", "alex", "fake", edit = true))) { _ ->
+        onNodeWithTag("loginPage").assertDoesNotExist()
+    }
+
+    @Test
+    fun plusAddsItemKinds() = uiTest(Fixtures.unlocked()) { fake ->
+        onNodeWithTag("add").performClick()
+        mainClock.advanceTimeBy(300)
+        for (name in listOf("Card", "ID", "Wi-Fi", "Secure note", "SSH key")) onNodeWithText(name).assertExists()
+        onNodeWithTag("add-card").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("openAddItem:card" in fake.calls, "${fake.calls}")
+    }
+
+    @Test
+    fun newCardIsSaved() = uiTest(Fixtures.withItems(Screen.Edit(null, kind = "card")), height = 1200) { fake ->
+        onNodeWithText("Card").assertExists()
+        onNodeWithTag("save").assertIsNotEnabled()
+        onNodeWithTag("title").performTextInput("Example card")
+        onNodeWithTag("field-number").performTextInput("4111")
+        mainClock.advanceTimeBy(300)
+        // The number is a secret: dots until revealed.
+        onNodeWithTag("field-number").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+        onNodeWithTag("save").assertIsEnabled().performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("saveItem:null:card:Example card:{number=4111}" in fake.calls, "${fake.calls}")
+    }
+
+    @Test
+    fun editedWifiKeepsItsChoice() = uiTest(Fixtures.withItems(Screen.Edit("i2")), height = 1200) { fake ->
+        onNodeWithText("Edit").assertExists()
+        onNodeWithText("WPA").assertExists()
+        onNodeWithTag("save").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue(fake.calls.any { it.startsWith("saveItem:i2:wifi:Home:") && "security=WPA" in it && "ssid=Example-Home-5G" in it }, "${fake.calls}")
+    }
+
+    @Test
+    fun itemsShowInTheListAndTheirDetail() = uiTest(Fixtures.withItems(), height = 1600) { fake ->
+        onNodeWithTag("row-i1").assertExists()
+        onNodeWithText("Example Visa").assertExists()
+        fake.state = Fixtures.withItems(Screen.Detail("i2"))
+        mainClock.advanceTimeBy(400)
+        onNodeWithText("Network name").assertExists()
+        onNodeWithText("Example-Home-5G").assertExists()
+        onNodeWithText("fake-wifi-password").assertDoesNotExist()
+        onNodeWithText("Shared").assertDoesNotExist()
+        onNodeWithText("Show QR").performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithText("Scan with the camera to join").assertExists()
     }
 
     /** The fixtures' vault with a second login of mail.example, and shop.example opened before. */

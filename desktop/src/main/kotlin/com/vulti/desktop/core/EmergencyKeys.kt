@@ -1,9 +1,9 @@
 // The emergency key of a two-device vault on this computer (docs/SPEC.md
 // 6.21; APP-PROTOCOL.md "Setup with two devices"): the "key not checked"
 // flag, reading a saved key back from an image file, and the PNG the key
-// picture is saved as. The desktop shows a key only right after a
-// two-device setup (it cannot host an export), from the key's share that
-// setup left in memory.
+// picture is saved as. The desktop shows a key after a two-device setup
+// (from the key's share that setup left in memory), after Export emergency
+// key, which it hosts or joins, and reads one back to open the vault with it.
 package com.vulti.desktop.core
 
 import com.vulti.engine.Emergency

@@ -40,6 +40,10 @@ class ModelConfig(
     val syncBrowser: () -> SyncBrowser = { JmdnsSyncBrowser() },
     /** How often the daily reminder is looked at (it fires at 10:00, so a minute is close enough, and survives sleep and clock changes). */
     val reminderCheckMs: Long = 60_000,
+    /** The breach check's one fetch per prefix (Have I Been Pwned's range API; docs/SPEC.md 6.14). */
+    val breachFetch: (String) -> String = com.vulti.engine.BreachCheck::hibp,
+    /** Open site, Change password on site: the address in the default browser. Null: `Platform.open`. */
+    val openUrl: ((String) -> Unit)? = null,
 )
 
 /** The system's trash where it has one (Desktop.moveToTrash), otherwise deleted. */

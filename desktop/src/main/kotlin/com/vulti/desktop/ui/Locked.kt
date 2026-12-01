@@ -31,7 +31,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import com.vulti.desktop.core.PICTURE_KEY_HINT
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -442,6 +444,12 @@ fun ScanScreen(s: Screen.Scan, formError: String?, a: DesktopActions) = Centered
         Word("Paste", { a.scanClipboard() }, icon = Icons.Paste)
     }
     formError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+    // A picture key cannot be read through the camera: after four seconds with no code, say so.
+    if (s.camera && !s.forKey) {
+        var slow by remember(s) { mutableStateOf(false) }
+        LaunchedEffect(s) { kotlinx.coroutines.delay(4_000); slow = true }
+        if (slow && formError == null) Hint(PICTURE_KEY_HINT, Modifier.testTag("pictureKeyHint"))
+    }
     // On the key check, back to the check.
     Secondary("Cancel", { if (s.forKey) a.back() else a.done() })
 }

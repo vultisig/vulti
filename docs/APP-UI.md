@@ -22,9 +22,6 @@ Everything below is on every platform except:
 | Feature | Not on |
 |---|---|
 | Rename vault (host) | iPhone, Android (they take part as the other devices) |
-| Export emergency key, opening with the emergency key | Windows, Linux (they take part in an export as one of the other devices, and show and check the key after a two-device setup they host) |
-| Adding cards, IDs, Wi-Fi, notes, SSH keys | Windows, Linux (they list existing items and keep their fields) |
-| Password health, Activity, Login page field, CSV export, encrypted backup | Windows, Linux |
 | Importing passwords (CSV) | Android |
 | Credential exchange import ("Export to app") | everything but iOS / macOS 26+ |
 | Passkeys | Windows, Linux; Android before 14 |
@@ -238,9 +235,7 @@ SSH keys) are never shared.
   Leaving before the check (locking, or the app closing): the vault is kept, and after each unlock until
   the key is exported and checked, the list's top line says "Your
   emergency key is not saved. With two devices it is the only way back if
-  one is lost." with **Export emergency key** (Windows and Linux, which do
-  not export keys, end the line with "Export it from your other device:
-  Settings, Export emergency key." instead).
+  one is lost." with **Export emergency key**.
 - **Every other device** (guest): Scan the host's QR (the name is in it),
   biometrics / device passcode ("Add vault <name>?"), "Finding other
   device", then (first phone) a tick with "Paired / Now scan with your
@@ -411,7 +406,7 @@ Unlock: Add vault takes its place (Apple devices and Android).
   Password, Notes. New entries have
   `quick = true` and `createdAt = now`. Edit keeps `id` and `createdAt`.
   The form has a "Quick access" switch (default on) for `quick`.
-- **Login page** (Mac, iPhone, Android): an optional field under Site, in
+- **Login page**: an optional field under Site, in
   Add (locked or unlocked) and in Edit, for the sign-in address when it is
   not simply the site. What is kept is the address through
   `normalizeLoginUrl` (scheme, host and path; SPEC 6.20); when that is
@@ -719,7 +714,7 @@ never show them, and they are never in the quick store.
   to <name>?", shows "Adding this device", then "Device added
   / Unlock with one of your devices to bring your passwords over". In the
   decoy vault the same screens end with "Could not add the device".
-- **Backup and export** (Mac, iPhone, Android; `docs/SPEC.md` 6.17): one row
+- **Backup and export** (`docs/SPEC.md` 6.17): one row
   in Settings, "Encrypted backup, CSV, emergency key", opening a page of
   that name with the rows below and then **Export emergency key** (its own
   footer, below). On the vault
@@ -747,9 +742,9 @@ never show them, and they are never in the quick store.
     ("Vulti passwords <yyyy-mm-dd>.csv": Title, URL, Username, Password,
     Notes, OTPAuth; logins only, no notes alone, no files); then "CSV
     saved" / "It holds every password in plain text. Delete it as soon as
-    the other app has imported it." with **Move CSV to Trash** (Mac),
+    the other app has imported it." with **Move CSV to Trash** (Mac, Windows, Linux),
     **Delete CSV** (iPhone, Android) or Keep, as after a CSV import.
-- **Export emergency key** (Mac, iPhone, Android; `docs/SPEC.md` 6.18),
+- **Export emergency key** (`docs/SPEC.md` 6.18),
   with the line "For when two of your devices are lost. Needs all three
   devices, on this Wi-Fi." (two-device vault: "For when one of your
   devices is lost. Needs both devices, on this Wi-Fi.").
@@ -787,8 +782,9 @@ never show them, and they are never in the quick store.
   - Done returns to the locked home. In a two-device vault Done is
     **Check key** instead on the host, and the host's run ends with the
     check of "Adding a vault"; the other device keeps Done. On Windows and
-    Linux (another device's export only) the key screen has **Save to
-    Files**, **Another** for a picture, and Done.
+    Linux the key screen has **Save to Files**, **Another** for a picture,
+    and Done (Check key on a two-device vault's host): there is no share
+    sheet or printing there.
   - Nothing in Settings says whether a key exists, and the decoy vault
     shows the same item and the same screens, ending with a key of the same
     look (a QR, or a picture in a random style).
@@ -803,7 +799,7 @@ never show them, and they are never in the quick store.
 ## Opening with the emergency key
 
 When two devices of a three-device vault are lost, or one of a two-device
-vault (not on Windows and Linux). On the locked home of the one that is left,
+vault. On the locked home of the one that is left,
 **Scan** the emergency key's QR (a printout, or the picture shown on another
 screen), or Scan's **Choose image** (the gallery icon left of Cancel on a
 phone; a button on the Mac) for the picture (Apple: a menu, Photos or

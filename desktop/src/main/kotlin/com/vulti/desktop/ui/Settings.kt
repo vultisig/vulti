@@ -1,6 +1,7 @@
-// Settings (auto-lock, browsers, sharing, this vault and its devices, Add
-// device, Delete vault), Rename vault, and the import sheet
-// (docs/APP-UI.md "Settings", "Sharing", "Importing passwords").
+// Settings (auto-lock, browsers, the breach check, sharing, this vault and
+// its devices, Activity, Add device, Backup and export, Delete vault), Rename
+// vault, Activity, Backup and export, and the import sheet (docs/APP-UI.md
+// "Settings", "Activity", "Sharing", "Importing passwords").
 package com.vulti.desktop.ui
 
 import androidx.compose.foundation.background
@@ -51,6 +52,22 @@ import com.vulti.desktop.core.SHARING_LINE
 import com.vulti.desktop.core.SharedRow
 import com.vulti.desktop.core.UiState
 import com.vulti.desktop.core.removeMemberLine
+import com.vulti.desktop.core.ACTIVITY_LINE
+import com.vulti.desktop.core.BACKUP_FOOTER
+import com.vulti.desktop.core.CSV_CONFIRM_TEXT
+import com.vulti.desktop.core.CSV_CONFIRM_TITLE
+import com.vulti.desktop.core.activityFooter
+import com.vulti.desktop.core.csvSavedLine
+import com.vulti.desktop.core.exportKeyLine
+import com.vulti.engine.fileSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.platform.testTag
+import uniffi.vulti_ffi.activityMaxShown
+import java.text.DateFormat
+import java.util.Date
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -93,6 +110,12 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
                     }
                 }
             }
+
+            SectionHeader(HealthWords.TITLE)
+            VCard {
+                SwitchRow(HealthWords.BREACH_SWITCH, state.breachCheck, tag = "breachCheck") { a.setBreachCheck(it) }
+            }
+            Hint(HealthWords.BREACH_FOOTER, Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
 
             SectionHeader("Sharing")
             VCard {
@@ -138,10 +161,18 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
                 SettingRow("Rename vault", titleColor = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { a.openRename() }) {
                     Icon(Icons.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 }
+                CardDivider()
+                SettingRow("Activity", ACTIVITY_LINE, Modifier.clickable { a.openActivity() }.testTag("activity")) {
+                    Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             VCard {
                 SettingRow("Add device", addDeviceLine(state.twoDevices), Modifier.clickable { a.addDevice() }, titleColor = MaterialTheme.colorScheme.primary) {
                     HelpButton(Help.REPLACING, a)
+                }
+                CardDivider()
+                SettingRow("Backup and export", "Encrypted backup, CSV, emergency key", Modifier.clickable { a.openBackup() }.testTag("backup")) {
+                    Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -253,5 +284,80 @@ fun ImportSheetView(sheet: ImportSheet, a: DesktopActions) = Overlay({ a.closeIm
             Small("Cancel", { a.closeImport() })
             Small("Import", { a.confirmImport() }, enabled = plan.entries.isNotEmpty())
         }
+    }
+}
+
+/** Settings, Activity (docs/APP-UI.md "Activity"): what happened with the vault on each device, newest first. */
+@Composable
+fun ActivityScreen(state: UiState, a: DesktopActions) {
+    BarPage(title = "Activity", leading = { BackArrow(a) }) {
+        LazyColumn(Modifier.fillMaxSize().testTag("activityList"), contentPadding = PaddingValues(horizontal = Gutter, vertical = 8.dp)) {
+            item(key = "rows") {
+                VCard {
+                    if (state.activity.isEmpty()) Hint("Nothing yet", Modifier.fillMaxWidth().padding(Gutter), align = TextAlign.Start)
+                    state.activity.forEachIndexed { i, row ->
+                        if (i > 0) CardDivider()
+                        val time = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(row.atMs))
+                        SettingRow(row.text, "${row.device} · $time")
+                    }
+                }
+            }
+            item(key = "footer") {
+                Hint(activityFooter(activityMaxShown().toInt()), Modifier.padding(horizontal = 4.dp, vertical = 8.dp), align = TextAlign.Start)
+            }
+        }
+    }
+}
+
+/**
+ * Settings, Backup and export (docs/APP-UI.md "Settings"): save an encrypted
+ * backup of the open vault, restore one into it, export its logins as a plain
+ * CSV behind a warning, and Export emergency key.
+ */
+@Composable
+fun BackupScreen(state: UiState, a: DesktopActions) {
+    val env = LocalEnv.current
+    var withFiles by remember { mutableStateOf(true) }
+    var warning by remember { mutableStateOf(false) }
+    val (count, bytes) = state.backupFiles
+    val enabled = !state.exportBusy
+    BarPage(title = "Backup and export", leading = { BackArrow(a) }) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(top = 8.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            VCard {
+                if (count > 0) {
+                    SwitchRow("Include files", withFiles, detail = "${if (count == 1) "1 file" else "$count files"}, ${fileSize(bytes)}",
+                        tag = "includeFiles") { withFiles = it }
+                    CardDivider()
+                }
+                SettingRow("Save encrypted backup…", titleColor = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable(enabled = enabled) {
+                        env.saveFile("Save encrypted backup", com.vulti.engine.BackupText.fileName(env.now()))
+                            ?.let { a.saveBackup(it, withFiles && count > 0) }
+                    }.testTag("saveBackup"))
+                CardDivider()
+                SettingRow("Restore from backup…", titleColor = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable(enabled = enabled) { env.openFile("Restore from backup")?.let(a::restoreBackup) }
+                        .testTag("restoreBackup"))
+                CardDivider()
+                SettingRow("Export passwords as CSV…", titleColor = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable(enabled = enabled) { warning = true }.testTag("exportCsv"))
+            }
+            val note = if (state.exportBusy) "Working…" else state.exportNote
+            if (note != null) Text(note, Modifier.padding(horizontal = 4.dp).testTag("exportNote"), style = MaterialTheme.typography.bodyMedium)
+            Hint(BACKUP_FOOTER, Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
+            VCard(Modifier.padding(top = 16.dp)) {
+                SettingRow("Export emergency key", exportKeyLine(state.twoDevices), Modifier.clickable { a.openExportKey() }.testTag("exportKey"),
+                    titleColor = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+    if (warning) Confirm(CSV_CONFIRM_TITLE, CSV_CONFIRM_TEXT, "Export CSV", onDismiss = { warning = false }, onConfirm = {
+        warning = false
+        env.saveFile("Export passwords", com.vulti.engine.BackupText.csvName(env.now()))?.let(a::exportCsv)
+    })
+    state.csvSaved?.let { file ->
+        Confirm("CSV saved", csvSavedLine(file.fileName.toString()), "Move CSV to Trash",
+            onConfirm = { a.doneWithCsv(true) }, onDismiss = { a.doneWithCsv(false) }, dismissLabel = "Keep")
     }
 }

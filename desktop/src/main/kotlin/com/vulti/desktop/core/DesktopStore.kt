@@ -15,6 +15,8 @@
 //   device.bin    a device package from automatic sync, sealed to this
 //                 device, until the next Get
 //   blobs/<id>    encrypted files of every vault, by blob id
+//   activity.bin  the main vault's activity box: what happened while locked,
+//                 sealed to the vault (fixed size; docs/SPEC.md 6.19)
 //
 // No file lists the vaults, and no name or tag is written anywhere else. What
 // the bytes mean is decided in the engine (Store.kt, Vaults); this only moves
@@ -50,6 +52,7 @@ class DesktopStore(val dir: Path) : DeviceStore {
     private val waitingShareFile = memberDir.resolve("waiting.bin")
     private val mainRosterFile = dir.resolve("main.roster")
     private val devicePackageFile = dir.resolve("device.bin")
+    private val activityFile = dir.resolve("activity.bin")
 
     init {
         Fs.ensureDir(dir)
@@ -79,9 +82,10 @@ class DesktopStore(val dir: Path) : DeviceStore {
         val now = FileTime.fromMillis(System.currentTimeMillis())
         all.forEach { Fs.setTimes(it, now) }
         if (slots.isDirectory()) Fs.setTimes(slots, now)
-        if (quickFile.isRegularFile()) {
-            try { Fs.writeAtomic(quickFile, Files.readAllBytes(quickFile)) } catch (e: IOException) {}
-            Fs.setTimes(quickFile, now)
+        // A real unlock may write the activity box (the decoy's key and logins), a decoy unlock never: so it is levelled too.
+        for (f in listOf(quickFile, activityFile)) if (f.isRegularFile()) {
+            try { Fs.writeAtomic(f, Files.readAllBytes(f)) } catch (e: IOException) {}
+            Fs.setTimes(f, now)
         }
     }
 
@@ -168,6 +172,11 @@ class DesktopStore(val dir: Path) : DeviceStore {
     @Synchronized override fun saveMainRoster(bytes: ByteArray?) = put(mainRosterFile, bytes)
     @Synchronized override fun loadDevicePackage(): ByteArray? = read(devicePackageFile)
     @Synchronized override fun saveDevicePackage(bytes: ByteArray?) = put(devicePackageFile, bytes)
+
+    // The main vault's activity box (docs/SPEC.md 6.19): Gets, refused Gets and locked Adds while locked.
+    override val keepsActivity: Boolean get() = true
+    @Synchronized override fun loadActivity(): ByteArray? = read(activityFile)
+    @Synchronized override fun saveActivity(bytes: ByteArray?) = put(activityFile, bytes)
 
     /** The daily reminder: [unsyncedSaves] of this store. */
     @Synchronized fun unsyncedSaves(): List<Long> = unsyncedSaves(dir)

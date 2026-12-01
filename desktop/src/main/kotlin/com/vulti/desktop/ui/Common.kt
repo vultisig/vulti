@@ -482,7 +482,8 @@ fun Overlay(onDismiss: () -> Unit, width: Dp = 420.dp, content: @Composable Colu
 /** A question with two answers, on top of the window (Delete, Remove, Leave). */
 @Composable
 fun Confirm(title: String, text: String? = null, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit,
-            destructive: Boolean = true, body: (@Composable ColumnScope.() -> Unit)? = null, confirmEnabled: Boolean = true) =
+            destructive: Boolean = true, body: (@Composable ColumnScope.() -> Unit)? = null, confirmEnabled: Boolean = true,
+            dismissLabel: String = "Cancel") =
     Overlay(onDismiss) {
         Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge)
@@ -490,7 +491,7 @@ fun Confirm(title: String, text: String? = null, confirm: String, onConfirm: () 
             body?.invoke(this)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
-            Small("Cancel", onDismiss)
+            Small(dismissLabel, onDismiss)
             Small(confirm, onConfirm, enabled = confirmEnabled, color = if (destructive) MaterialTheme.colorScheme.error else null)
         }
     }

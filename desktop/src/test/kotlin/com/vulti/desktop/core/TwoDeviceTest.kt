@@ -356,6 +356,140 @@ class TwoDeviceTest : LoopbackHarness() {
         lockBoth(d, p)
     }
 
+    /** Export emergency key from the list's line: the desktop hosts, the phone scans, and the desktop's key screens end with the check. */
+    @Test fun theDesktopExportsTheKeyAndChecksIt() {
+        val d = desk(); val p = phone("Pixel")
+        setupTwo(d, p, "home")
+        d.lock()
+        unlockHosted(d, p)
+        assertTrue(d.state.keyNotSaved)
+
+        d.model.openExportKey()
+        d.screen<Screen.ExportKey>("export form")
+        // The same passphrase rules as Make key.
+        d.model.makeEmergencyKey(false, "short", "short")
+        formError(d, "At least ${uniffi.vulti_ffi.minPassphraseLength()} characters")
+        d.model.makeEmergencyKey(true)
+        val code = d.screen<Screen.ShowCode>("export code") { it.title == "Scan with your other device" }
+        // The vault locked for the export: the phone's link ended.
+        assertTrue(eventually { p.link?.linked != true }, "the link ended")
+        p.lock()
+        val guest = p.scan(code.qr).next()
+        assertFalse(guest is Outcome.Failed, "the phone took part: $guest")
+        val shown = d.screen<Screen.KeyShown>("the new key") { it.picture != null }
+        assertTrue(shown.check, "a two-device vault's key is checked")
+        val file = dir.resolve("exported.png")
+        d.model.saveKeyImage(file)
+        assertTrue(eventually { Files.isRegularFile(file) && Files.size(file) > 0 })
+        // No way out but the check.
+        d.model.back()
+        Thread.sleep(200)
+        assertTrue(d.state.screen is Screen.KeyShown, "back stays on the key")
+        d.model.checkEmergencyKey()
+        d.screen<Screen.CheckKey>("check")
+        d.model.keyImage(file)
+        assertEquals("Emergency key checked", d.screen<Screen.Result>("checked") { it.ok }.title)
+        d.model.done()
+
+        // The new key opens with either device's share, and the line is gone.
+        unlockHosted(d, p)
+        assertFalse(d.state.keyNotSaved)
+        lockBoth(d, p)
+        val key = EmergencyImages.read(file) as KeyRead.Picture
+        p.approve()
+        val at = p.vaults.locate("home")
+        KeyShare.fromBytes(at.slot.state!!.share).use { own -> key.key.shareFor(own).destroy() }
+        at.close(); key.key.destroy()
+        (guest as? Outcome.EmergencyPictureMade)?.check?.close()
+    }
+
+    /** A scanned emergency key's QR, its passphrase and the vault name: the vault opens here alone; then Add device replaces the phone. */
+    @Test fun openWithTheKeyThenAddADevice() {
+        val d = desk(); val p = phone("Pixel")
+        setupTwo(d, p, "home")
+        val shown = makeAndSave(d, picture = false, passphrase = "a long example passphrase", file = dir.resolve("key.png"))
+        val qr = shown.qr!!
+        d.model.checkEmergencyKey()
+        d.screen<Screen.CheckKey>("check")
+        d.model.scanForCheck()
+        d.screen<Screen.Scan>("scan for check")
+        d.model.scanned(qr)
+        d.screen<Screen.CheckKey>("passphrase") { it.askPassphrase }
+        d.model.keyPassphrase("a long example passphrase")
+        d.screen<Screen.Result>("checked") { it.ok }
+        d.model.done()
+        d.add("before.example", "alex", "fake-password-before")
+        d.lock()
+
+        // The phone is lost. Scan reads the key: Emergency key, passphrase and name.
+        d.model.startScan(); d.screen<Screen.Scan>("scan")
+        d.model.scanned(qr)
+        assertTrue(d.screen<Screen.OpenKey>("emergency key").passphrase)
+        d.model.openWithKey("wrong passphrase", "home")
+        assertEquals("Wrong passphrase", d.screen<Screen.Result>("wrong") { !it.ok }.title)
+        d.model.done()
+        d.model.startScan(); d.screen<Screen.Scan>("scan again")
+        d.model.scanned(qr)
+        d.screen<Screen.OpenKey>("emergency key again")
+        d.model.openWithKey("a long example passphrase", "home")
+        val s = d.await("opened") { it.unlocked && it.screen == Screen.VaultList && it.ready }
+        assertTrue(s.openedWithKey, "says it was opened with the key")
+        assertNull(s.linkedTo)
+        assertFalse(s.keyNotSaved)
+        assertEquals("fake-password-before", login(s.entries, "before.example")?.password, "the vault reads")
+        d.add("opened.example", "alex", "fake-password-opened")
+
+        // Add device: no other device scans, the new phone takes the lost one's place.
+        val c = phone("Pixel C")
+        d.model.addDevice()
+        val code = d.screen<Screen.ShowCode>("new device code") { it.title == "Scan with the new device" }
+        val qc = c.scan(code.qr)
+        assertTrue(qc.next() is Outcome.AddedHere, "the new phone joined")
+        val done = d.screen<Screen.Result>("added") { it.ok }
+        assertEquals("Now export a new emergency key with both devices", done.hint)
+        d.model.done()
+        d.await("locked after Add device") { !it.unlocked }
+        assertFalse(d.state.openedWithKey)
+
+        // The desktop and the new phone unlock together; the old phone no longer can.
+        unlockHosted(d, c)
+        assertEquals(listOf(1, 2), d.state.devices.map { it.id })
+        assertNotNull(login(d.state.entries, "opened.example"))
+        lockBoth(d, c)
+    }
+
+    /** A picture key read from its image on the Scan screen asks only the vault's name. */
+    @Test fun aKeyPictureOpensTheVault() {
+        val d = desk(); val p = phone("Pixel")
+        setupTwo(d, p, "home")
+        val file = dir.resolve("picture.png")
+        makeAndSave(d, picture = true, passphrase = "", file = file)
+        d.model.checkEmergencyKey()
+        d.screen<Screen.CheckKey>("check")
+        d.model.keyImage(file)
+        d.screen<Screen.Result>("checked") { it.ok }
+        d.model.done()
+        d.lock()
+
+        d.model.startScan(); d.screen<Screen.Scan>("scan")
+        d.model.scanImage(file)
+        assertFalse(d.screen<Screen.OpenKey>("emergency key").passphrase)
+        // Cancel: back home, the key dropped.
+        d.model.done()
+        d.screen<Screen.Home>("home")
+        d.model.openWithKey("", "home")
+        Thread.sleep(200)
+        assertFalse(d.state.unlocked, "nothing to open after Cancel")
+
+        d.model.startScan(); d.screen<Screen.Scan>("scan again")
+        d.model.scanImage(file)
+        d.screen<Screen.OpenKey>("emergency key again")
+        d.model.openWithKey("", "home")
+        assertTrue(d.await("opened") { it.unlocked && it.ready }.openedWithKey)
+        d.lock()
+        assertFalse(d.state.openedWithKey)
+    }
+
     @Test fun aThirdDeviceJoinsATwoDeviceVault() {
         val d = desk(); val p = phone("Pixel")
         setupTwo(d, p, "home")

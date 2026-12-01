@@ -169,6 +169,12 @@ sealed class Screen {
     data class Edit(
         val id: String?, val site: String = "", val username: String = "", val password: String = "",
         val totp: Totp? = null, val fromBrowser: Boolean = false,
+        /**
+         * "+", Card / ID / Wi-Fi / Secure note / SSH key: a new item of this
+         * kind (`Items.kinds`), with the item form. An Edit of an item has
+         * [id] and takes the kind from the entry.
+         */
+        val kind: String? = null,
     ) : Screen()
 
     /** "+", File, after the picker: Label (prefilled), name and size, Notes, "Save"; or with [tooLarge] only [TOO_LARGE]. */
@@ -245,7 +251,51 @@ sealed class Screen {
      * "Emergency key checked" / "Keep it away from your devices." and Done.
      */
     data class CheckKey(val askPassphrase: Boolean = false, val picture: Boolean = true) : Screen()
+
+    // ---- password health, activity, backup and export (unlocked)
+
+    /**
+     * Password health (docs/APP-UI.md "Password health"): the state's
+     * `health`; one line ([healthSummary]), "Turn on the breach check in
+     * Settings." while it is off, then one section per issue.
+     */
+    object Health : Screen()
+
+    /** Settings, Activity: the state's `activity`, newest first; "Nothing yet"; the footer. */
+    object Activity : Screen()
+
+    /**
+     * Settings, Backup and export: Include files (the state's `backupFiles`),
+     * Save encrypted backup…, Restore from backup…, Export passwords as CSV…
+     * (behind its warning, then "CSV saved" while `csvSaved`), the state's
+     * `exportNote`, the footer, and Export emergency key.
+     */
+    object Backup : Screen()
+
+    /**
+     * Export emergency key (docs/APP-UI.md "Settings"): the choice and
+     * warnings of [KeyForm] under "Export emergency key" and its hint, with
+     * **Export** ([DesktopActions.makeEmergencyKey]) and Cancel. Then the
+     * user check, the vault locks, and the other devices scan.
+     */
+    object ExportKey : Screen()
+
+    /**
+     * "Emergency key" (docs/APP-UI.md "Opening with the emergency key"), on
+     * the locked home after Scan read a key: **Passphrase** ([passphrase]: a
+     * QR; a picture has none), **Vault name**, **Open**
+     * ([DesktopActions.openWithKey]), Cancel. The key itself stays in the
+     * model. Not a data class, so nothing about it is ever logged.
+     */
+    class OpenKey(val passphrase: Boolean) : Screen() {
+        override fun equals(other: Any?) = other is OpenKey && other.passphrase == passphrase
+        override fun hashCode() = passphrase.hashCode()
+        override fun toString() = "OpenKey"
+    }
 }
+
+/** One row of Settings, Activity: what happened ([text]), on which device, and when. */
+data class ActivityRow(val id: String, val text: String, val device: String, val atMs: Long)
 
 /** Get's answer: what was asked for, and each login with its own site. */
 data class Found(val site: String, val logins: List<FoundLogin>)
@@ -410,7 +460,7 @@ data class UiState(
     /**
      * The unlocked vault's emergency key was never checked (a two-device
      * setup left before its check): the list's top line [KEY_NOT_SAVED]
-     * with [KEY_EXPORT_ELSEWHERE]. Never for the decoy vault.
+     * with **Export emergency key**. Never for the decoy vault.
      */
     val keyNotSaved: Boolean = false,
     /** Generate password's options. */
@@ -449,6 +499,25 @@ data class UiState(
      * the window shows it, since the system dialog may not (polkit). Null: none.
      */
     val asking: String? = null,
+    /** Password health of the unlocked vault; null while locked. Memory only. */
+    val health: uniffi.vulti_ffi.PasswordHealth? = null,
+    /** Settings, "Check for breached passwords" (this computer only, off by default). */
+    val breachCheck: Boolean = false,
+    /** Settings, Activity: what happened, newest first. Only while unlocked. */
+    val activity: List<ActivityRow> = emptyList(),
+    /** Backup and export, Include files: how many files a backup would hold, and their bytes. */
+    val backupFiles: Pair<Int, Long> = 0 to 0L,
+    /** Backup and export: a backup or restore is running ("Working…"). */
+    val exportBusy: Boolean = false,
+    /** Backup and export: one line about the last backup, restore or CSV. */
+    val exportNote: String? = null,
+    /** The CSV just saved: "CSV saved" with Move CSV to Trash and Keep. */
+    val csvSaved: Path? = null,
+    /**
+     * The vault was opened with the emergency key: no link. The bar says
+     * "Opened with your emergency key" with **Add device** in place of "Not linked".
+     */
+    val openedWithKey: Boolean = false,
 ) {
     /** The unlocked vault has two devices (and an emergency key): the lines that count devices say so. */
     val twoDevices: Boolean get() = devices.size == 2
@@ -496,7 +565,7 @@ interface DesktopActions {
      * before. Into the shared logins (Add's [toShared] "Save to", an Edit
      * of a shared login, or no vault of its own) it goes to their owner.
      */
-    fun saveLocked(site: String, username: String, password: String, notes: String = "", toShared: Boolean? = null)
+    fun saveLocked(site: String, username: String, password: String, notes: String = "", toShared: Boolean? = null, loginPage: String = "")
 
     // ---- sharing, on the other person's computer
 
@@ -522,8 +591,45 @@ interface DesktopActions {
     fun openPending()
     fun openSettings()
     fun openRename()
-    /** Save on [Screen.Edit]. */
-    fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?)
+    /**
+     * Save on [Screen.Edit]. [loginPage]: the Login page field; only what
+     * `normalizeLoginUrl` keeps is stored (blank removes it).
+     */
+    fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
+                  loginPage: String = "")
+    /** "+", Card / ID / Wi-Fi / Secure note / SSH key: the item form for [kind]. */
+    fun openAddItem(kind: String)
+    /** Save on an item's form: [id] null adds an item of [kind]; otherwise Edit (unknown fields are kept). */
+    fun saveItem(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String)
+    /** Open site, Change password on site: [url] (`openSiteUrl`) in the default browser. */
+    fun openSite(url: String)
+
+    // ---- password health, activity, backup and export
+
+    /** The list's "Password health" row. */
+    fun openHealth()
+    /** Settings, "Check for breached passwords". */
+    fun setBreachCheck(on: Boolean)
+    /** Settings, Activity. */
+    fun openActivity()
+    /** Settings, Backup and export. */
+    fun openBackup()
+    /** Save encrypted backup…: the backup streamed into [target], which the "save as" dialog chose. */
+    fun saveBackup(target: Path, withFiles: Boolean)
+    /** Restore from backup…: the file the picker chose. */
+    fun restoreBackup(file: Path)
+    /** Export passwords as CSV… (after its warning): the CSV to [target]. */
+    fun exportCsv(target: Path)
+    /** "CSV saved": Move CSV to Trash ([delete]) or Keep. */
+    fun doneWithCsv(delete: Boolean)
+    /** Backup and export, Export emergency key: its form. */
+    fun openExportKey()
+    /**
+     * Open on [Screen.OpenKey]: the key's [passphrase] (a QR) is checked
+     * first ("Wrong passphrase"), then "Open <vault>?", then the vault opens
+     * here alone, with no link.
+     */
+    fun openWithKey(passphrase: String, vaultName: String)
     /** "+", File: the file the picker chose. Then the form, or "Too large. 16 MB at most". */
     fun filePicked(file: Path)
     /** Files dropped on the window. One: as [filePicked]. Several: each saved as its own file. Locked: kept until the next unlock. */
@@ -599,7 +705,11 @@ interface DesktopActions {
 
     // ---- setup with two devices: the emergency key
 
-    /** Make key on [Screen.KeyForm]: a [picture], or a QR under [passphrase] typed twice ([again]). */
+    /**
+     * Make key on [Screen.KeyForm]: a [picture], or a QR under [passphrase]
+     * typed twice ([again]). Export on [Screen.ExportKey]: the same choice,
+     * then the user check and the export run this computer hosts.
+     */
     fun makeEmergencyKey(picture: Boolean, passphrase: String = "", again: String = "")
     /** Saved on my other device on [Screen.KeyForm]: clears this computer's "key not checked" flag, then the resting screen. */
     fun keySavedElsewhere()
@@ -649,8 +759,6 @@ const val CHECK_QR_LINE = "Scan the QR you saved, or choose its image"
 const val NAMES_DIFFER = "Names don't match"
 const val NEW_NAME_WARNING = "This name can't be recovered"
 const val KEY_NOT_SAVED = "Your emergency key is not saved. With two devices it is the only way back if one is lost."
-/** This computer cannot host an export: the line goes on with where to make one. */
-const val KEY_EXPORT_ELSEWHERE = "Export it from your other device: Settings, Export emergency key."
 const val NAME_WARNING = "Don't forget this name. It can't be recovered."
 const val ADD_DEVICE_LINE = "Replaces a lost device. Needs your other device and the new one, on this Wi-Fi. The lost device can no longer unlock the vault."
 const val ADD_DEVICE_LINE_TWO = "Adds a third device. Needs your other device and the new one, on this Wi-Fi. Your emergency key stops working."
@@ -666,6 +774,28 @@ fun deleteLine(twoDevices: Boolean) = if (twoDevices) DELETE_LINE_TWO else DELET
 /** Rename vault's hint: who has to scan. */
 fun renameHint(twoDevices: Boolean) = if (twoDevices) "Needs your other device, on this Wi-Fi" else "Needs both other devices, on this Wi-Fi"
 const val CSV_WARNING = "The CSV holds every password in plain text."
+
+/** Backup and export, Export emergency key: the line under it. */
+fun exportKeyLine(twoDevices: Boolean) = if (twoDevices) "For when one of your devices is lost. Needs both devices, on this Wi-Fi."
+    else "For when two of your devices are lost. Needs all three devices, on this Wi-Fi."
+/** The Export emergency key form's hint. */
+fun exportKeyHint(twoDevices: Boolean) = if (twoDevices) "Replaces the current key. Needs both devices, on this Wi-Fi"
+    else "Replaces the current key. Needs all three devices, on this Wi-Fi"
+const val BACKUP_FOOTER = "A backup is encrypted. It opens only in this vault, unlocked with two of your devices. " +
+    "Restoring adds what is missing and never undoes a newer change."
+const val CSV_CONFIRM_TITLE = "Export every password in plain text?"
+const val CSV_CONFIRM_TEXT = "The CSV is not encrypted: anyone who gets the file can read every password in it. " +
+    "Delete it as soon as the other app has imported it."
+/** "CSV saved": what it says about [name]. */
+fun csvSavedLine(name: String) = "$name holds every password in plain text. Delete it as soon as the other app has imported it."
+const val ACTIVITY_LINE = "Unlocks, Gets and changes, on each device"
+/** The Activity page's footer. */
+fun activityFooter(max: Int) = "The last $max events. Something you did not do here may mean someone else has one of your devices."
+const val OPENED_WITH_KEY = "Opened with your emergency key"
+const val STALE_KEY = "This key no longer opens the vault"
+/** Scan with a camera, after four seconds with no code (a picture key cannot be read through the camera). */
+const val PICTURE_KEY_HINT = "An emergency key picture can't be scanned. Choose the image instead."
+const val NOT_KEPT_LOGIN_PAGE = "Not kept: it needs an address with a page, such as https://accounts.example.com/signin."
 const val TOO_LARGE = "Too large. 16 MB at most"
 const val NO_PREVIEW = "No preview. Use Export"
 
