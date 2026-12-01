@@ -955,7 +955,11 @@ Vulti takes a file of any type from outside the app and keeps it in the
 vault: the share sheet and Open with on Android, the share sheet and Files
 on the iPhone, Open With and a drop on the Dock icon on the Mac, and a drop
 on the window on the Mac, Windows and Linux. Vulti is never the default app
-for a type. Each file is read into memory; a copy the system made inside
+for a type. On the Mac it is listed under Open With for common files
+(images, video and audio, text, PDFs, archives, documents, spreadsheets,
+presentations, fonts, disk images, contacts, events), and every other file
+through Open With > Other…, because macOS leaves an app that claims only
+"any file" out of the list. Each file is read into memory; a copy the system made inside
 Vulti's own folders (the iPhone's Inbox) is deleted at once.
 
 - Unlocked: one file opens the file form, as "+", File does; several (at

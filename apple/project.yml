@@ -58,9 +58,17 @@ targets:
         NSHumanReadableCopyright: ""
         # Passwords > Export to app launches the app with this activity.
         NSUserActivityTypes: [ASCredentialExchangeActivity]
-        # Any file: "Open With" and a drop on the Dock icon (Mac), the share
-        # sheet and Files (iPhone). Alternate: Vulti is never the default.
+        # Any file: "Open With" and a drop on the Dock icon. Launch Services
+        # leaves an app that claims only public.item / public.data out of
+        # Open With, so the common families are claimed by name; the
+        # catch-all keeps the rest for "Other…" and Dock drops. Alternate:
+        # Vulti is never the default. Opening a file with Vulti adds it to
+        # the vault (AppDelegate, AppModel.receiveFiles).
         CFBundleDocumentTypes:
+          - CFBundleTypeName: File
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.image, public.audiovisual-content, public.text, public.archive, com.adobe.pdf, public.composite-content, public.spreadsheet, public.presentation, public.font, public.executable, public.disk-image, public.database, public.calendar-event, public.contact]
           - CFBundleTypeName: Any file
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
