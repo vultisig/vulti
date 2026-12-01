@@ -146,7 +146,7 @@ These words are used with one meaning throughout.
 | Look up logins by bare site name | No | Yes, one name per approval, typed on the device only | Yes |
 | Add an entry | Yes (seal to `E`) | n/a | Yes |
 | Read, list or open a file | No | No | Yes |
-| Add a file | The core allows it as a proposal; no app offers it (6.10) | n/a | Yes |
+| Add a file | Yes, as a proposal; its blob stays on the device (6.10) | n/a | Yes |
 | Read or add a card, ID, Wi-Fi network, note or SSH key | No; a proposal carrying one is dropped (6.16) | No | Yes |
 | Sync records with another device | Yes | n/a | Yes |
 | Remove a record from the log (sign a retirement) | No | No | Yes |
@@ -506,6 +506,8 @@ refused. The apps and the dev host (section 8.4) also `upsert` the login into
 the device's own quick store in the same step, under one approval, so Get
 finds it there at once. On the iPhone a save made in the AutoFill extension
 is queued in the shared container and added to the log by the app later.
+A file that comes from another app while locked is added the same way,
+its blob kept on the device and nothing put in the quick store (6.10).
 
 **When sync runs.** In the apps, over the link that follows an unlock (once
 when the link opens, then after every change while it is open), and
@@ -684,8 +686,9 @@ and does not guarantee.
 key, so a locked device cannot read back what it has queued, and the quick
 store keeps no readable list of sites. To show the person what has not
 joined the vault yet, the device keeps a small note beside each queued
-save: `{site, username, kind, at}` (`UnsyncedNote`, `kind` is `add`, `edit`
-or `passkey`; never a password), sealed to its own quick key with
+save: `{site, username, kind, at}` (`UnsyncedNote`, `kind` is `add`, `edit`,
+`passkey` or `file`, for which `site` is the file's name and `username` is
+empty; never a password or a file's contents), sealed to its own quick key with
 `share::seal_to_device`. Writing a note needs the public half only, so the
 AutoFill and share extensions write it too with no extra approval; opening
 one is a device-key operation, so the list is shown only after a user check
@@ -894,9 +897,30 @@ links with another, the file is lost (issue 23).
 is a proposal. It has no site, so it never matches an existing entry, and
 the next reconcile accepts it as a new entry with a derived id, like a
 login for a new site. A locked device still cannot write an entry with
-neither a password nor a file. No app offers adding a file while locked,
-and the quick tier never holds files: `QuickStore::rebuild` skips entries
-without a password.
+neither a password nor a file. The apps use this for a file that comes
+from another app while locked, when the device has a main vault
+(`docs/APP-UI.md` "Files from other apps"): after one user check for the
+batch (the locked Add's), `seal_file` (which needs no vault key) writes
+the blob into the device's blob store, and the file entry (label: the
+name without its extension; folder: the top) goes into the main vault's
+inbox exactly as a locked Add's login does, with an unsynced note of kind
+`file` (6.7) and no quick-store change. Apple: `QuickTier.lockedAddFiles`;
+Android and the desktop: the engine's `QuickTier.saveFilesLocked`. The
+entry travels like any inbox item: imported at this device's next unlock,
+or handed to an unlocked device by automatic sync (6.5). The blob stays on
+this device, and nothing removes it before the entry is reconciled: a
+device removes blobs only for `gone_blobs` (deleted file entries), when a
+vault is deleted (the blobs of its last reconciled entries) and when
+everything is deleted from the decoy vault; nothing collects blobs that no
+entry names. Another device shows the file as not on this device yet until
+it links with this one after an unlock. If the main vault is deleted
+before the item is imported, its blob is left behind unnamed. Without a
+main vault the file waits in memory for an unlock, as before. The quick
+tier never holds files: `QuickStore::rebuild` skips entries without a
+password. Tested: `tests/share.rs` (a `file` note round trip, and notes
+as earlier versions sealed them), the Apple harness (`--locked-files`),
+the Android engine test (`locked-files`) and the desktop's
+`filesDroppedWhileLocked`.
 
 **In the apps.** Files are in the unlocked list with logins
 (`docs/APP-UI.md` "Files"). Apple: `apple/Shared/Core/BlobStore.swift`,
@@ -2220,7 +2244,7 @@ independently audited.
 - On Windows and Linux: a run on a real machine (8.6).
 - Fill and save for native Android apps (8.5).
 - Showing the pairing code or the roster fingerprint (issue 19).
-- Files in the quick tier, and adding a file while locked (6.10).
+- Files in the quick tier (6.10).
 - Items in the quick tier or added while locked; card AutoFill on iOS or
   Android; sharing items (6.16). CSV and credential-exchange import skip
   cards and IDs.

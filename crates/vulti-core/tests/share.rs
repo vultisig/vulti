@@ -103,6 +103,55 @@ fn an_unsynced_note_opens_only_on_its_device_and_is_nothing_else() {
 }
 
 #[test]
+fn a_file_note_round_trips_and_notes_of_any_kind_still_open() {
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let public = device.public_key().unwrap();
+    // A file saved while locked: its name as the site, no username.
+    let file = UnsyncedNote {
+        site: "passport scan.pdf".into(),
+        username: String::new(),
+        kind: "file".into(),
+        at: 1_700_000_000,
+    };
+    let sealed = file.seal(&public, &mut OsRng).unwrap();
+    assert!(!sealed.windows(8).any(|w| w == b"passport"), "ciphertext");
+    assert_eq!(UnsyncedNote::open(&device, &public, &sealed).unwrap(), file);
+    // Still a version-1 note, as long as a login's: an earlier version
+    // reads it (and lists its unknown kind as a saved change).
+    let login = UnsyncedNote {
+        site: "bank.example".into(),
+        username: "alice".into(),
+        kind: "add".into(),
+        at: 1,
+    };
+    assert_eq!(login.seal(&public, &mut OsRng).unwrap().len(), sealed.len());
+
+    // A note as an earlier version sealed it opens unchanged, and so does
+    // one of a kind this version does not know.
+    for (plain, kind) in [
+        (
+            r#"{"t":"vulti/unsynced","v":1,"site":"bank.example","username":"alice","kind":"add","at":7}"#,
+            "add",
+        ),
+        (
+            r#"{"t":"vulti/unsynced","v":1,"site":"bank.example","username":"alice","kind":"passkey","at":7}"#,
+            "passkey",
+        ),
+        (
+            r#"{"t":"vulti/unsynced","v":1,"site":"bank.example","username":"alice","kind":"later","at":7}"#,
+            "later",
+        ),
+    ] {
+        let sealed = seal_to_device(&public, plain.as_bytes(), &mut OsRng).unwrap();
+        let n = UnsyncedNote::open(&device, &public, &sealed).unwrap();
+        assert_eq!(
+            (n.site.as_str(), n.username.as_str(), n.kind.as_str(), n.at),
+            ("bank.example", "alice", kind, 7)
+        );
+    }
+}
+
+#[test]
 fn a_share_offer_keeps_its_purpose() {
     let id = SoftwareIdentity::generate(&mut OsRng);
     let offer = Initiator::new(Purpose::Share, &id, &mut OsRng)

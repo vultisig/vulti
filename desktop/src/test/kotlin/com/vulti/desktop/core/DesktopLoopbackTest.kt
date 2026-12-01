@@ -750,6 +750,53 @@ class DesktopLoopbackTest : LoopbackHarness() {
         assertFalse(Files.exists(pkg), "the package was used and deleted")
     }
 
+    /**
+     * Files dropped on the window while locked (docs/APP-UI.md "Files from
+     * other apps"): one user check for all, each a locked save listed as
+     * "File added"; at the next unlock a file entry naming the blob kept
+     * here, which the phone asks for. A no saves nothing.
+     */
+    @Test fun filesDroppedWhileLocked() {
+        val (d, a, _) = newVault()
+        d.lock()
+        val tmp = Files.createTempDirectory("vd-drop")
+        val scan = tmp.resolve("locked-scan.pdf").also { Files.writeString(it, "%PDF locked drop contents") }
+        val other = tmp.resolve("other.txt").also { Files.writeString(it, "other contents") }
+        val blobs = d.dir.resolve("store/blobs")
+        fun blobCount() = if (Files.isDirectory(blobs)) Files.list(blobs).use { it.count() } else 0L
+        val held = blobCount()
+
+        d.platform.userCheck.answer = { false }
+        d.model.filesDropped(listOf(scan))
+        d.screen<Screen.Home>("not saved") { it.note == "File not saved." }
+        assertEquals(0, d.state.unsynced)
+        assertEquals(held, blobCount(), "no blob written after a no")
+        d.platform.userCheck.answer = { true }
+
+        val asked = d.platform.userCheck.asked.size
+        d.model.filesDropped(listOf(scan, other))
+        d.screen<Screen.Home>("saved") { it.note == "Saved 2 files. They join the vault at next unlock." }
+        assertEquals(listOf("Add 2 files"), d.platform.userCheck.asked.drop(asked), "one user check for both")
+        assertTrue(eventually { d.model.state.value.unsynced == 2 }, "two unsynced changes")
+        assertEquals(held + 2, blobCount(), "both blobs are kept here")
+        d.model.openUnsynced()
+        val listed = d.screen<Screen.Unsynced>("unsynced").list
+        assertEquals(setOf("locked-scan.pdf||File added", "other.txt||File added"),
+            listed.changes.map { "${it.site}|${it.username}|${it.what}" }.toSet())
+        d.model.back()
+        d.screen<Screen.Home>("home again")
+
+        unlockHosted(d, a)
+        val file = d.await("the files joined the vault") { s -> s.entries.count { it.file != null && !it.deleted } == 2 }
+            .entries.first { it.file?.name == "locked-scan.pdf" }
+        assertEquals("locked-scan", file.file!!.label)
+        assertEquals("", file.file!!.folder)
+        assertTrue(file.file!!.blob in d.state.held, "its blob is the one kept here")
+        assertTrue(DesktopStore.unsyncedSaves(d.dir.resolve("store")).isEmpty(), "the inbox was taken in")
+        assertTrue(eventually { a.store.blobs.containsKey(file.file!!.blob) }, "the phone asks for the blob and gets it")
+        lockBoth(d, a)
+    }
+
     /** The daily reminder: a locked save older than 12 hours at 10:00 shows it once that day; the inbox emptying removes it. */
     @Test fun dailyReminder() {
         val (d, a, b) = newVault()

@@ -126,8 +126,13 @@ struct SharedContainer: Sendable {
     /// The note of an inbox item: the same name, another extension.
     static func noteURL(_ item: URL) -> URL { item.deletingPathExtension().appendingPathExtension(noteExtension) }
 
-    /// What the note says about a save: never its password.
+    /// What the note says about a save: never its password. A file: its
+    /// file name, never what it holds.
     static func note(_ entry: Entry) -> UnsyncedNote {
+        if let file = entry.file {
+            return UnsyncedNote(site: file.name, username: "", kind: "file",
+                                at: UInt64(max(0, Date().timeIntervalSince1970)))
+        }
         let site = entry.passkey?.rpId ?? entry.host
         return UnsyncedNote(site: Sites.lookupHost(site) ?? site, username: entry.passkey?.userName ?? entry.username,
                             kind: entry.passkey != nil ? "passkey" : entry.editOf != nil ? "edit" : "add",
@@ -221,7 +226,7 @@ struct UnsyncedChange: Identifiable, Equatable, Sendable {
     /// nil: saved without a note.
     let site: String?
     let username: String
-    /// "add", "edit" or "passkey".
+    /// "add", "edit", "passkey" or "file" (`site` is the file's name).
     let kind: String
     let at: Date
     /// Saved to the logins someone shared with this device: their owner gets it.
@@ -232,6 +237,7 @@ struct UnsyncedChange: Identifiable, Equatable, Sendable {
         case "add": "Added"
         case "edit": "Edited"
         case "passkey": "Passkey added"
+        case "file": "File added"
         default: "Saved change"
         }
     }

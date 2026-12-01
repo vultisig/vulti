@@ -63,6 +63,9 @@ fun fullSite(asked: String): String = if (isBareName(asked)) "$asked.com" else a
 /** Registrable domain, or null for an invalid host. */
 fun siteKey(host: String): String? = try { normalizeHost(host) } catch (e: VultiException) { null }
 
+/** A file from another app, read into memory, for [QuickTier.saveFilesLocked]. */
+class LockedFile(val name: String, val mime: String, val bytes: ByteArray)
+
 /** A key that allows at most [uses] operations. */
 private class Limited(private val inner: DeviceKeyProvider, private var uses: Int) : DeviceKeyProvider {
     override fun ecdh(peerPublicKey: ByteArray): ByteArray {
@@ -251,6 +254,45 @@ class QuickTier(
             vaults.recordActivity(if (editOf == null) "add" else "edit", host, now = t.toLong())
         }
         return entry
+    }
+
+    /**
+     * Files from another app while locked (APP-UI.md "Files from other
+     * apps"): under one approval for all of them, each is sealed into the
+     * blob store and its entry queued in the main vault's inbox as a
+     * proposal, the locked Add's way, with a note naming the file (never
+     * its contents). Nothing goes into the quick store (files are never
+     * there) and no key operation runs. The blob stays on this device until
+     * a link after an unlock asks for it. Own vault only. Returns how many
+     * were saved; throws only when none was.
+     */
+    fun saveFilesLocked(files: List<LockedFile>): Int {
+        if (files.isEmpty()) return 0
+        val main = vaults.mainVault() ?: throw ProtocolException("no vault")
+        synchronized(this) { takeApproval() }
+        val vault = Vault.fromBytes(main)
+        var saved = 0
+        var failure: Exception? = null
+        for (f in files) {
+            try {
+                val sealed = sealFile(f.bytes)
+                if (!vaults.blobs.write(sealed.blobId, sealed.blob)) throw ProtocolException("blob not stored")
+                val t = clockS().toULong()
+                val file = FileRef(defaultLabel(f.name), f.name, f.mime, f.bytes.size.toULong(), sealed.blobId, sealed.key, folderPath(""))
+                val entry = Entry(newEntryId(), "", "", "", "", false, t, t, false, file)
+                try {
+                    vaults.addToInbox(main, vault.sealEntry(entry), unsyncedNote(f.name, "", "file", t))
+                } catch (e: Exception) {
+                    vaults.blobs.delete(sealed.blobId) // no entry names it: nothing would ever remove it
+                    throw e
+                }
+                saved++
+            } catch (e: Exception) {
+                if (failure == null) failure = e
+            }
+        }
+        if (saved == 0 && failure != null) throw failure
+        return saved
     }
 
     /**

@@ -30,7 +30,10 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "share") shareTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `link`: only showing the unlock code again from an open vault.
         else if (args.firstOrNull() == "link") linkAgainTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `locked-files`: only files from other apps saved while locked.
+        else if (args.firstOrNull() == "locked-files") lockedFilesTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         else {
+            lockedFilesTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
             healthTest()
             photoTests()
             for (r in 1..rounds) {

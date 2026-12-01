@@ -251,6 +251,41 @@ actor QuickTier {
         }
     }
 
+    /// Files that came from another app while locked (docs/APP-UI.md
+    /// "Files from other apps"): one user check for all of them, then each
+    /// is sealed into the blob store and its entry queued in the main
+    /// vault's inbox as a proposal, the locked Add's way. Nothing goes into
+    /// the quick store: files are never there. The blob stays on this device
+    /// until a link after an unlock asks for it. Returns how many were
+    /// saved; throws only when none was.
+    @discardableResult
+    func lockedAddFiles(_ files: [(name: String, mime: String, data: Data)], main: SharedContainer,
+                        blobs: BlobStore) async throws -> Int {
+        guard !files.isEmpty else { return 0 }
+        guard main.vault() != nil else { throw StorageError(message: "No vault") }
+        let noteKey = self.noteKey
+        let grant = try await auth.authenticate(reason: files.count == 1 ? "Add \(files[0].name)" : "Add \(files.count) files")
+        grant.invalidate() // sealing needs the vault's public bytes only, not the key
+        var saved = 0
+        var failure: Error?
+        for f in files {
+            do {
+                let entry = try VaultFiles.seal(f.data, name: f.name, mime: f.mime, label: "", notes: "", into: blobs)
+                do { try main.addProposal(entry, noteKey: noteKey) } catch {
+                    // No entry will name it: nothing would ever remove it.
+                    if let id = entry.file?.blob { blobs.delete(id) }
+                    throw error
+                }
+                saved += 1
+            } catch {
+                failure = failure ?? error
+            }
+        }
+        if saved == 0, let failure { throw failure }
+        UnsyncedReminder.saved(main)
+        return saved
+    }
+
     func lockedAdd(_ entry: Entry, shared: Bool = false, propose: @Sendable (Entry) throws -> Void) async throws {
         guard let host = Sites.lookupHost(entry.host) else { throw SiteError() }
         guard !entry.password.isEmpty else { throw SiteError() }

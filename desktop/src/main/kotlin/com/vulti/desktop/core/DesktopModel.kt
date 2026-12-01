@@ -574,13 +574,14 @@ class DesktopModel(
      * thread, inside the window (derive slots there, or do the one lookup).
      * On no: back to the resting screen if the flow is still current.
      */
-    private fun approve(reason: String, id: Int?, onNo: () -> Unit = {}, then: () -> Unit) {
+    private fun approve(reason: String, id: Int?, onNo: () -> Unit = {}, noNote: String? = null, then: () -> Unit) {
         auth.execute {
             if (id != null && id != flow) { onNo(); return@execute }
             val problem = keyProblem
             if (problem != null) { onNo(); onMain { if (id == null || id == flow) { stack.clear(); show(Screen.Result(false, problem)) } }; return@execute }
             val ok = verify(reason)
-            if (!ok) { onNo(); onMain { if (id == null || id == flow) home() }; return@execute }
+            // [noNote]: what the home screen says after a no.
+            if (!ok) { onNo(); onMain { if (id == null || id == flow) { if (noNote != null) { stack.clear(); show(Screen.Home(note = noNote)) } else home() } }; return@execute }
             try {
                 openKeyWindow()
                 then()
@@ -1596,6 +1597,7 @@ class DesktopModel(
 
     override fun filesDropped(files: List<Path>) = onMain {
         if (files.isEmpty()) return@onMain
+        if (vault == null && ownVault) { saveDropsLocked(files.take(MAX_DROP)); return@onMain }
         if (vault == null) {
             pendingDrops = files.take(MAX_DROP)
             stack.clear()
@@ -1603,6 +1605,45 @@ class DesktopModel(
             return@onMain
         }
         deliverDrops(files)
+    }
+
+    /**
+     * Dropped while locked, with a vault of this computer's own: the files
+     * are read, then one user check for all of them, and each becomes a
+     * locked save that joins the vault at its next unlock (an unsynced
+     * change). Not approved: nothing is saved and nothing waits.
+     */
+    private fun saveDropsLocked(files: List<Path>) {
+        val id = begin()
+        stack.clear(); show(Screen.Home())
+        io.execute {
+            val max = maxFileSize().toLong()
+            var tooLarge = false
+            val read = files.mapNotNull { file ->
+                val name = fileName(file)
+                try {
+                    if (Files.size(file) > max) { tooLarge = true; return@mapNotNull null }
+                    val bytes = Files.readAllBytes(file)
+                    if (bytes.size > max) { tooLarge = true; null } else com.vulti.engine.LockedFile(name, mimeOf(name, file), bytes)
+                } catch (e: Exception) { warn("drop", e); null }
+            }
+            onMain {
+                if (id != flow || vault != null) return@onMain
+                if (read.isEmpty()) {
+                    error = if (tooLarge) "Too large. 16 MB at most" else "That file could not be read"
+                    publish(); return@onMain
+                }
+                val many = read.size > 1
+                val notSaved = if (many) "Files not saved." else "File not saved."
+                approve(if (many) "Add ${read.size} files" else "Add ${read[0].name}", id, noNote = notSaved) {
+                    val note = try {
+                        com.vulti.engine.lockedFilesNote(quick.saveFilesLocked(read), read.size)
+                    } catch (e: Exception) { warn("locked files", e); notSaved }
+                    io.execute { checkReminder() }
+                    onMain { if (id == flow) { stack.clear(); show(Screen.Home(note = note)) } }
+                }
+            }
+        }
     }
 
     private fun deliverDrops(files: List<Path>) {

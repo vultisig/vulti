@@ -49,6 +49,8 @@ import com.vulti.engine.Preview
 import com.vulti.engine.EngineListener
 import com.vulti.engine.Link
 import com.vulti.engine.Located
+import com.vulti.engine.LockedFile
+import com.vulti.engine.lockedFilesNote
 import com.vulti.engine.LinkListener
 import com.vulti.engine.NotApprovedException
 import com.vulti.engine.Outcome
@@ -1842,6 +1844,7 @@ class Controller private constructor(context: Context) {
                 }
             }
             onMain {
+                if (vault == null && hasOwnVault() && ui != null) { saveSharedLocked(read, tooLarge); return@onMain }
                 sharedFiles = read
                 sharedTooLarge = tooLarge
                 if (vault != null) offerShared()
@@ -1849,6 +1852,41 @@ class Controller private constructor(context: Context) {
                     stack.clear()
                     show(Screen.Home(note = if (read.size > 1) "Unlock to add the files." else "Unlock to add the file."))
                 }
+            }
+        }
+    }
+
+    /**
+     * Shared while locked, with a vault of this phone's own: one approval
+     * for all of them, then each is a locked save that joins the vault at
+     * its next unlock (an unsynced change). Not approved: nothing is saved
+     * and nothing waits.
+     */
+    private fun saveSharedLocked(files: List<Picked>, tooLarge: String?) {
+        stack.clear()
+        if (files.isEmpty()) {
+            show(Screen.Home(note = if (tooLarge != null) "Too large. 16 MB at most" else null))
+            return
+        }
+        show(Screen.Home())
+        val u = ui ?: return
+        val many = files.size > 1
+        u.authenticate(if (many) "Add ${files.size} files" else "Add ${files[0].name}") { ok ->
+            if (!ok) {
+                onMain { stack.clear(); show(Screen.Home(note = if (many) "Files not saved." else "File not saved.")) }
+                return@authenticate
+            }
+            quick.approved()
+            io.execute {
+                val note = try {
+                    val n = quick.saveFilesLocked(files.map { LockedFile(it.name, it.mime, it.bytes) })
+                    updateReminder()
+                    lockedFilesNote(n, files.size)
+                } catch (e: Exception) {
+                    Log.w(TAG, "locked files: ${e::class.java.simpleName}")
+                    if (many) "Files not saved." else "File not saved."
+                }
+                onMain { if (vault == null) { stack.clear(); show(Screen.Home(note = note)) } }
             }
         }
     }

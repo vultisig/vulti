@@ -1100,7 +1100,9 @@ final class AppModel: ObservableObject {
     /// the window or the Dock icon. Each is read into memory; a copy the
     /// system made inside Vulti's own folders (the iPhone's Inbox) is
     /// deleted at once. Unlocked: one opens the file form, several are each
-    /// saved as their own file. Locked: held until the next unlock.
+    /// saved as their own file. Locked with a main vault here: saved at
+    /// once as locked saves, under one user check. Locked without one:
+    /// held in memory until the next unlock.
     func receiveFiles(_ urls: [URL]) {
         let urls = urls.filter(\.isFileURL)
         guard !urls.isEmpty else { return }
@@ -1130,11 +1132,32 @@ final class AppModel: ObservableObject {
             }
             if self.device != nil {
                 await self.offerFiles(drafts)
+            } else if self.hasMain, self.quick != nil {
+                await self.lockedAddFiles(drafts)
             } else {
                 self.pendingFiles = drafts
                 self.notice = drafts.count == 1 ? "Unlock to add the file." : "Unlock to add the files."
             }
         }
+    }
+
+    /// Locked, with a main vault here: one user check, then each file is a
+    /// locked save (an unsynced change) that joins the vault at its next
+    /// unlock. Cancelled: nothing is saved and nothing waits.
+    private func lockedAddFiles(_ drafts: [FileDraft]) async {
+        guard let quick else { return }
+        do {
+            let n = try await quick.lockedAddFiles(drafts.map { ($0.name, $0.mime, $0.data) },
+                                                   main: store.main, blobs: store.blobs)
+            notice = n == 1 && drafts.count == 1 ? "Saved. Joins the vault at next unlock."
+                : n == drafts.count ? "Saved \(n) files. They join the vault at next unlock."
+                : "Saved \(n) of \(drafts.count) files. \(n == 1 ? "It joins" : "They join") the vault at next unlock."
+        } catch is AuthCancelled {
+            notice = drafts.count == 1 ? "File not saved." : "Files not saved."
+        } catch {
+            self.error = FailureText.describe(error)
+        }
+        refreshUnsynced()
     }
 
     private func offerFiles(_ drafts: [FileDraft]) async {
