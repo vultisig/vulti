@@ -1771,6 +1771,36 @@ struct LetterTiles: View {
 struct ModeSwitch: View {
     @Binding var mode: ListMode
     var body: some View {
+        #if os(macOS)
+        picker
+        #else
+        // iOS 26's segmented Picker slides a glass lens between segments; two
+        // plain icons in a pill switch instantly instead.
+        HStack(spacing: 2) {
+            segment(.passwords, "key.fill", "Passwords")
+            segment(.files, "folder.fill", "Files")
+        }
+        .padding(2)
+        .background(Palette.surfaceContainer, in: Capsule())
+        #endif
+    }
+
+    private func segment(_ m: ListMode, _ icon: String, _ name: String) -> some View {
+        let on = mode == m
+        return Button { mode = m } label: {
+            Image(systemName: icon)
+                .font(.subheadline)
+                .foregroundStyle(on ? Palette.onPrimary : Palette.onSurfaceVariant)
+                .frame(width: 44, height: 30)
+                .background(on ? Palette.primary : Color.clear, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private var picker: some View {
         Picker("Show", selection: $mode) {
             Image(systemName: "key.fill").accessibilityLabel("Passwords").help("Passwords").tag(ListMode.passwords)
             Image(systemName: "folder.fill").accessibilityLabel("Files").help("Files").tag(ListMode.files)
