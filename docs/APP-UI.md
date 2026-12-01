@@ -274,7 +274,10 @@ devices and Android (Windows and Linux create a vault through Unlock:
 "No vault on this device", below).
 A device known to hold no vault (it never had one, or its main vault was
 deleted here) shows only **Scan** and **Add vault**: there is nothing to
-unlock. The hint is then "Scan a Vulti code, or add a vault". It knows
+unlock. The hint is then "Scan a Vulti code, or add a vault". With shared
+logins taken (and no vault of its own) it shows **Get** and **Add** as
+usual, then **Scan** and **Add vault** as words, still no Unlock (Apple
+devices and Android). It knows
 this from a plain marker beside the slots, not from the slots, which still
 cannot be told apart (APP-PROTOCOL.md "Vaults on a device"). Saving any
 vault clears it.

@@ -582,7 +582,7 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Act
         if (gridAlpha > 0f) Lattice(Modifier.fillMaxSize().graphicsLayer { alpha = gridAlpha })
         // Shared logins are not named here: Get just finds them. A phone whose
         // only logins are shared ones has Leave at the foot of How Vulti works.
-        LockedHomeContent(s, hasMain, onWifi, a, if (hasOwnVault) null else sharedBy, leaveOpen, updatedMs, unsynced, noVault) { usingGet = it }
+        LockedHomeContent(s, hasMain, onWifi, a, if (hasOwnVault) null else sharedBy, leaveOpen, updatedMs, unsynced, noVault, hasOwnVault) { usingGet = it }
     }
 }
 
@@ -631,7 +631,7 @@ fun VultiMark(modifier: Modifier = Modifier, paper: Color = MaterialTheme.colorS
 @Composable
 private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions,
                               sharedBy: String?, leaveOpen: Boolean, updatedMs: Long = 0, unsynced: Int = 0,
-                              noVault: Boolean = false, onUsingGet: (Boolean) -> Unit = {}) {
+                              noVault: Boolean = false, hasOwnVault: Boolean = true, onUsingGet: (Boolean) -> Unit = {}) {
     if (!hasMain) {
         LaunchedEffect(Unit) { onUsingGet(false) }
         CenteredPage { Brand(); UnlockButtons(null, onWifi, a, addVault = true, unlock = !noVault) }
@@ -801,7 +801,8 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
             enter = fadeIn(tween(250)) + slideInVertically(tween(250)) { it / 4 },
             exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 4 }) {
             Box(Modifier.fillMaxWidth().padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
-                UnlockButtons(s.note, onWifi, a)
+                // Only shared logins here: Get leads, then Scan and Add vault (Unlock only if a vault may be here).
+                UnlockButtons(s.note, onWifi, a, addVault = !hasOwnVault, unlock = hasOwnVault || !noVault, getAbove = true)
             }
         }
     }
@@ -871,18 +872,21 @@ private fun FileCard(label: String, fileName: String, unlock: () -> Unit) {
 
 /** Scan another device's code (primary), or Unlock to show one for another phone. */
 @Composable
-private fun UnlockButtons(note: String?, onWifi: Boolean, a: Actions, addVault: Boolean = false, unlock: Boolean = true) {
+private fun UnlockButtons(note: String?, onWifi: Boolean, a: Actions, addVault: Boolean = false, unlock: Boolean = true,
+                          getAbove: Boolean = false) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         note?.let { Hint(it, Modifier.padding(bottom = 24.dp)) }
         // No vault: Add vault is the one filled button, Scan (to join one) under it.
-        if (addVault && !unlock) Primary("Add vault", { a.openAddVault() }, Icons.Add)
+        // With Get above (shared logins), Get leads and Add vault is a word after Scan.
+        val primary = addVault && !unlock && !getAbove
+        if (primary) Primary("Add vault", { a.openAddVault() }, Icons.Add)
         // Get above is the lead; unlocking is the way to the full list.
         // Plain gold words, no outline: they sit quietly under the search field.
-        Word("Scan", { a.startScan() }, if (addVault && !unlock) Modifier.padding(top = 4.dp) else Modifier, icon = Icons.QrScan)
+        Word("Scan", { a.startScan() }, if (primary) Modifier.padding(top = 4.dp) else Modifier, icon = Icons.QrScan)
         // No vault here (unlock false): nothing to unlock.
         if (unlock) Word("Unlock", { a.startUnlock() }, Modifier.padding(top = 4.dp), icon = Icons.Lock)
         // A device with no vault can host a new one (any device can host setup).
-        if (addVault && unlock) Word("Add vault", { a.openAddVault() }, Modifier.padding(top = 4.dp), icon = Icons.Add)
+        if (addVault && !primary) Word("Add vault", { a.openAddVault() }, Modifier.padding(top = 4.dp), icon = Icons.Add)
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // No vault: the buttons say it all.
             // The explainer goes with the (?): once its Got it is pressed, both are gone for good. No Wi-Fi is a warning and stays.

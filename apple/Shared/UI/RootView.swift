@@ -584,7 +584,8 @@ struct LockedHome: View {
             ShareLines(model: model)
             VStack(spacing: 12) {
                 // No vault: Add vault is the one filled button, Scan (to join one) under it.
-                if model.noVault { addVaultPrimary }
+                // With shared logins Get leads instead, and Add vault is a word after Scan.
+                if model.noVault && !model.canGet { addVaultPrimary }
                 if model.isMac {
                     HStack(spacing: 12) {
                         // No vault here: nothing to unlock.
@@ -594,7 +595,7 @@ struct LockedHome: View {
                         }
                         Button { model.scan() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
                             .buttonStyle(WordStyle())
-                        if !model.hasMain && !model.noVault { addVault }
+                        if addVaultWord { addVault }
                     }
                     HStack(spacing: 4) {
                         // No vault: the buttons say it all.
@@ -608,7 +609,7 @@ struct LockedHome: View {
                         Button { model.askUnlock() } label: { Label("Unlock", systemImage: "lock.fill") }
                             .buttonStyle(WordStyle())
                     }
-                    if !model.hasMain && !model.noVault { addVault }
+                    if addVaultWord { addVault }
                     HStack(spacing: 4) {
                         if !model.onWifi { Hint("No Wi-Fi. Join the other device's network") }
                         else if !model.noVault && !unlockHelpDone { Hint("Scan a Vulti code, or Unlock to show one") }
@@ -663,6 +664,10 @@ struct LockedHome: View {
     private var hideButtons: Bool { result != nil || (searching && !model.isMac) }
 
     /// A device with no vault can host a new one (any device can host setup).
+    /// Add vault as a word: no vault of its own here, and either it may hold
+    /// one (Unlock shows) or Get leads for shared logins (docs/APP-UI.md).
+    private var addVaultWord: Bool { !model.hasMain && (!model.noVault || model.canGet) }
+
     private var addVaultPrimary: some View {
         Button { model.askCreate() } label: { Label("Add vault", systemImage: "plus") }
             .buttonStyle(PrimaryStyle())
