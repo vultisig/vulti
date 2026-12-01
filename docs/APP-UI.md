@@ -293,7 +293,8 @@ Unlock: Add vault takes its place (Apple devices and Android).
   shape of Get, so the grid doesn't show through it) that opens Add,
   hidden while searching (text typed, a result showing, or on a
   phone the field focused). On
-  submit: biometrics / device passcode, then one quick-store lookup. A bare
+  submit: biometrics / device passcode, then one quick-store lookup; a
+  spinner takes the place of the word Get until the answer shows. A bare
   name ("bank") returns every login whose site has that name (bank.com,
   bank.co.uk); a full host ("bank.com") returns that site only.
   - Found: for each login, username and password (password masked, with
@@ -317,9 +318,8 @@ Unlock: Add vault takes its place (Apple devices and Android).
   reminder counts the same saves (on an owner device). A tap asks for
   one user check ("Show unsynced changes", the same check as Get) and then lists them, newest
   first: the site, the username if any, "Added" / "Edited" / "Passkey
-  added", and when; a file saved while locked is its file name and "File
-  added". Never a password or a file's contents. A kind of change this
-  version does not know reads "Saved change". A save without a note (from a
+  added", and when; a dropped file shows its label, its file name and "File
+  added". Never a password. A save without a note (from a
   version before notes) is the row "Saved change". At most 50 are listed,
   then "and N more". Under the device's own, three lines, automatic sync
   first: "Saved on this phone while locked." ("Mac", "computer"), "Open
@@ -515,9 +515,8 @@ never see it). The decoy vault shows the same on what it holds.
 ## Files (unlocked only)
 
 A file is stored in the vault like a login and reaches the other devices
-the same way. Nothing about files is available while locked, except that
-a file from another app can be saved into the vault ("Files from other
-apps").
+the same way. Nothing about files is available while locked, except
+dropping one onto the locked app (below, "Files from other apps").
 
 - **Files side** (the list's **Files**): a file explorer.
   - **Folders.** A file sits at the top or in a folder; folders hold
@@ -966,23 +965,33 @@ through Open With > Other…, because macOS leaves an app that claims only
 "any file" out of the list. Each file is read into memory; a copy the system made inside
 Vulti's own folders (the iPhone's Inbox) is deleted at once.
 
-- Unlocked: one file opens the file form, as "+", File does; several (at
-  most 20) are each saved as their own file.
-- Locked, with a main vault on this device: one user check for all of
-  them, the locked Add's own (biometrics or the device passcode; Android's
-  15-second key window; the desktop's system check), named "Add
-  passport.pdf" or "Add 3 files". Each file (at most 20) is then a locked
-  save: sealed into this device's blob store, its entry put in the main
-  vault's inbox as a proposal, never into the quick store. The home screen
-  says "Saved. Joins the vault at next unlock." ("Saved 3 files. They join
-  the vault at next unlock.") and the unsynced label counts each one; its
-  row there is the file's name and "File added", never its contents. The
-  next unlock takes it into the vault as a new file at the top; the blob
-  stays on this device until a link after an unlock passes it on (until
-  then other devices show the file as not on this device yet). If the
-  check is cancelled nothing is saved and nothing waits: "File not saved."
-  ("Files not saved.").
-- Locked, with no main vault (a member only, or no vault): the files wait,
+- **A folder** brings the files in it and in its subfolders (hidden files,
+  and packages such as an .app, left out), each in a vault folder of the
+  same path under the folder's name: Taxes/2025/return.pdf goes to the
+  folder Taxes/2025. At most 200 files from one drop; past that, "<n> more
+  left out: 200 at most at a time". Each file is read when it is saved, so
+  a big folder is never all in memory.
+- Unlocked: one file on its own opens the file form, as "+", File does;
+  several, or a folder, are each saved as their own file, a folder's under
+  the folder the explorer shows. "12 files added."
+- Locked, on a device with a vault of its own (Mac, iPhone, Windows,
+  Linux; Android's share sheet and Open with, below): while files hover over the locked home the window shows a drop
+  target, "Drop to save in your vault" / "Joins the vault at next unlock".
+  One file on its own opens the file form (Label, prefilled from the file
+  name, and Notes, with "Joins the vault at next unlock" under them); Save
+  asks the user check ("Add Tax return.pdf"), Cancel saves nothing. Several
+  files, or a folder, are saved straight away under one user check for all
+  of it ("Add 12 files"). Either way each file is encrypted at once into this device's files
+  and queued as a locked save: an unsynced change (the label above Get
+  counts it), "File added" in its list. It joins the vault at the next
+  unlock or automatic sync, and reaches the other devices like any file.
+  "Saved. Joins the vault at next unlock." (or "12 files saved. They join
+  the vault at next unlock."). Cancelled: nothing is saved.
+- Android's share sheet and Open with, locked, with a vault of its own:
+  no drop target and no form; the files (at most 20) are saved straight
+  away under one user check ("Add 3 files"), each a locked save as above.
+  Cancelled: nothing is saved and nothing waits.
+- Locked, with no vault of its own (shared logins only): the files wait,
   in memory only, and the home screen says "Unlock to add the file." (or
   "the files."). The next unlock goes on as above.
 - Over 16 MB: "Too large. 16 MB at most", as for a picked file.

@@ -158,6 +158,8 @@ class DesktopModel(
     private var keyProblem: String? = null
     /** The reason of the user check now open (polkit cannot show it, so the window does). */
     private var asking: String? = null
+    /** A locked Get is looking up (UiState.getting). */
+    private var getting = false
     /** Read by generatePassword from the UI's thread. */
     @Volatile private var genStyle = GenStyle()
     /** A vault of this computer's own (beside any shared logins); kept by [anyVault]. */
@@ -435,6 +437,7 @@ class DesktopModel(
             formError = formError,
             raise = raise,
             asking = asking,
+            getting = getting,
             health = if (v != null) healthReport else null,
             breachCheck = prefs.bool(BREACH_CHECK, false),
             // Only while their page shows: the activity's device names, and a look at every file's blob.
@@ -574,14 +577,13 @@ class DesktopModel(
      * thread, inside the window (derive slots there, or do the one lookup).
      * On no: back to the resting screen if the flow is still current.
      */
-    private fun approve(reason: String, id: Int?, onNo: () -> Unit = {}, noNote: String? = null, then: () -> Unit) {
+    private fun approve(reason: String, id: Int?, onNo: () -> Unit = {}, then: () -> Unit) {
         auth.execute {
             if (id != null && id != flow) { onNo(); return@execute }
             val problem = keyProblem
             if (problem != null) { onNo(); onMain { if (id == null || id == flow) { stack.clear(); show(Screen.Result(false, problem)) } }; return@execute }
             val ok = verify(reason)
-            // [noNote]: what the home screen says after a no.
-            if (!ok) { onNo(); onMain { if (id == null || id == flow) { if (noNote != null) { stack.clear(); show(Screen.Home(note = noNote)) } else home() } }; return@execute }
+            if (!ok) { onNo(); onMain { if (id == null || id == flow) home() }; return@execute }
             try {
                 openKeyWindow()
                 then()
@@ -1592,85 +1594,141 @@ class DesktopModel(
     private fun mimeOf(name: String, file: Path): String =
         java.net.URLConnection.guessContentTypeFromName(name) ?: try { Files.probeContentType(file) } catch (e: Exception) { null } ?: ""
 
-    /** Files dropped while locked. Paths only; they are read once the vault is open. */
-    private var pendingDrops: List<Path> = emptyList()
+    /** Files dropped while locked on a device with no vault of its own. Paths only; read once a vault is open. */
+    private var pendingDrops: List<DroppedFiles.Item> = emptyList()
 
+    /**
+     * Files (and folders: the files in them) dropped on the window.
+     * Unlocked: one file on its own opens the file form; more are each
+     * saved, a folder's under the folder the list shows. Locked with a
+     * vault: one user check for the whole drop, then each is a locked save
+     * in the inbox (an unsynced change). Locked with none: kept until unlock.
+     */
     override fun filesDropped(files: List<Path>) = onMain {
         if (files.isEmpty()) return@onMain
-        if (vault == null && ownVault) { saveDropsLocked(files.take(MAX_DROP)); return@onMain }
-        if (vault == null) {
-            pendingDrops = files.take(MAX_DROP)
-            stack.clear()
-            show(Screen.Home(note = if (files.size > 1) "Unlock to add the files" else "Unlock to add the file"))
-            return@onMain
+        io.execute {
+            val (items, skipped) = DroppedFiles.expand(files)
+            onMain {
+                when {
+                    items.isEmpty() -> { error = "Nothing to add: the folder is empty"; publish() }
+                    vault != null -> deliverDrops(items, skipped)
+                    hasMain && items.size == 1 && items[0].folder.isEmpty() -> lockedForm(items[0].path)
+                    hasMain -> lockedDrops(items, skipped)
+                    else -> {
+                        pendingDrops = items.take(MAX_DROP)
+                        stack.clear()
+                        show(Screen.Home(note = if (items.size > 1) "Unlock to add the files" else "Unlock to add the file"))
+                    }
+                }
+            }
         }
-        deliverDrops(files)
+    }
+
+    /** One dropped file's bytes, or null when it is over the size limit. */
+    private fun readDropped(file: Path): ByteArray? {
+        val max = maxFileSize().toLong()
+        if (Files.size(file) > max) return null
+        return Files.readAllBytes(file).takeIf { it.size <= max }
+    }
+
+    private fun dropNote(saved: Int, skipped: Int, locked: Boolean): String {
+        var line = if (locked) { if (saved == 1) "Saved. Joins the vault at next unlock" else "$saved files saved. They join the vault at next unlock" }
+            else { if (saved == 1) "1 file added" else "$saved files added" }
+        if (skipped > 0) line += ". $skipped more left out: ${DroppedFiles.LIMIT} at most at a time"
+        return line
     }
 
     /**
-     * Dropped while locked, with a vault of this computer's own: the files
-     * are read, then one user check for all of them, and each becomes a
-     * locked save that joins the vault at its next unlock (an unsynced
-     * change). Not approved: nothing is saved and nothing waits.
+     * One plain file dropped on the locked app: the Add form (Label, Notes),
+     * as when unlocked. Save asks for the user check, then the inbox.
      */
-    private fun saveDropsLocked(files: List<Path>) {
-        val id = begin()
-        stack.clear(); show(Screen.Home())
+    private fun lockedForm(file: Path) {
+        val name = fileName(file)
         io.execute {
-            val max = maxFileSize().toLong()
-            var tooLarge = false
-            val read = files.mapNotNull { file ->
-                val name = fileName(file)
-                try {
-                    if (Files.size(file) > max) { tooLarge = true; return@mapNotNull null }
-                    val bytes = Files.readAllBytes(file)
-                    if (bytes.size > max) { tooLarge = true; null } else com.vulti.engine.LockedFile(name, mimeOf(name, file), bytes)
-                } catch (e: Exception) { warn("drop", e); null }
-            }
+            val size = try { Files.size(file) } catch (e: Exception) { warn("drop", e); null }
+            val bytes = if (size == null) null else try { readDropped(file) } catch (e: Exception) { warn("drop", e); null }
+            val mime = mimeOf(name, file)
             onMain {
-                if (id != flow || vault != null) return@onMain
-                if (read.isEmpty()) {
-                    error = if (tooLarge) "Too large. 16 MB at most" else "That file could not be read"
-                    publish(); return@onMain
-                }
-                val many = read.size > 1
-                val notSaved = if (many) "Files not saved." else "File not saved."
-                approve(if (many) "Add ${read.size} files" else "Add ${read[0].name}", id, noNote = notSaved) {
-                    val note = try {
-                        com.vulti.engine.lockedFilesNote(quick.saveFilesLocked(read), read.size)
-                    } catch (e: Exception) { warn("locked files", e); notSaved }
-                    io.execute { checkReminder() }
-                    onMain { if (id == flow) { stack.clear(); show(Screen.Home(note = note)) } }
+                if (vault != null) return@onMain
+                when {
+                    size == null -> { error = "That file could not be read"; publish() }
+                    bytes == null -> push(Screen.AddFile(name, size, tooLarge = true, locked = true))
+                    else -> { push(Screen.AddFile(name, bytes.size.toLong(), locked = true)); picked = Picked(name, mime, bytes) }
                 }
             }
         }
     }
 
-    private fun deliverDrops(files: List<Path>) {
-        if (files.size == 1) { filePicked(files[0]); return }
+    /** Save on the locked Add form: the user check, then the file into the inbox. */
+    private fun saveLockedForm(p: Picked, label: String, notes: String) {
+        auth.execute {
+            if (!verify("Add ${p.name}")) return@execute
+            io.execute {
+                try {
+                    quick.saveLockedFile(p.name, p.mime, p.bytes, "", label, notes)
+                    refreshUnsynced()
+                    onMain { if (vault == null) { stack.clear(); show(Screen.Home(note = dropNote(1, 0, locked = true))) } }
+                } catch (e: Exception) {
+                    warn("locked file", e)
+                    formError("Not saved")
+                }
+            }
+        }
+    }
+
+    /** Locked, with a vault: the one user check, then each file into the inbox, read and saved in turn. */
+    private fun lockedDrops(items: List<DroppedFiles.Item>, skipped: Int) {
+        val reason = if (items.size == 1) "Add ${fileName(items[0].path)}" else "Add ${items.size} files"
+        auth.execute {
+            if (!verify(reason)) return@execute
+            io.execute {
+                var saved = 0
+                var failed = 0
+                for (i in items) {
+                    try {
+                        val bytes = readDropped(i.path) ?: throw IllegalStateException("too large")
+                        val name = fileName(i.path)
+                        quick.saveLockedFile(name, mimeOf(name, i.path), bytes, i.folder)
+                        saved++
+                    } catch (e: Exception) { warn("locked drop", e); failed++ }
+                }
+                refreshUnsynced()
+                onMain {
+                    if (saved > 0 && vault == null) { stack.clear(); show(Screen.Home(note = dropNote(saved, skipped, locked = true))) }
+                    if (failed > 0) { error = if (failed == 1) "1 file was not added" else "$failed files were not added"; publish() }
+                }
+            }
+        }
+    }
+
+    private fun deliverDrops(items: List<DroppedFiles.Item>, skipped: Int = 0) {
+        if (items.size == 1 && items[0].folder.isEmpty()) { filePicked(items[0].path); return }
         val v = vault ?: return
         val folder = addFolder
         io.execute {
-            val max = maxFileSize().toLong()
+            var saved = 0
             var failed = 0
-            files.take(MAX_DROP).forEach { file ->
-                val name = fileName(file)
+            items.forEach { i ->
+                val name = fileName(i.path)
                 try {
-                    if (Files.size(file) > max) throw IllegalStateException("too large")
-                    val bytes = Files.readAllBytes(file)
-                    if (bytes.size > max) throw IllegalStateException("too large")
-                    v.addFile("", name, mimeOf(name, file), bytes, "", folder)
+                    val bytes = readDropped(i.path) ?: throw IllegalStateException("too large")
+                    v.addFile("", name, mimeOf(name, i.path), bytes, "", DroppedFiles.join(folder, i.folder))
+                    saved++
                 } catch (e: Exception) { warn("drop", e); failed++ }
             }
-            if (failed > 0) onMain {
-                if (vault === v) { error = if (failed == 1) "1 file was not added" else "$failed files were not added"; publish() }
+            onMain {
+                if (vault !== v) return@onMain
+                if (failed > 0) error = if (failed == 1) "1 file was not added" else "$failed files were not added"
+                else if (skipped > 0) error = "${dropNote(saved, skipped, locked = false)}"
+                publish()
             }
         }
     }
 
     override fun saveFile(id: String?, label: String, notes: String) = onMain {
-        val v = vault ?: return@onMain
+        val v = vault
         val p = picked
+        if (v == null) { if (id == null && p != null && hasMain) saveLockedForm(p, label, notes); return@onMain }
         if (id == null && p == null) { formError("Not saved"); return@onMain }
         val folder = addFolder
         io.execute {
@@ -2525,6 +2583,7 @@ class DesktopModel(
         val id = begin()
         val fm = folderMember
         approve("Get $host", id) {
+            onMain { getting = true; publish() }
             val result = try {
                 // A member account: a changed package first, under this Get's check; then the lookup, in the same window.
                 if (fm != null && membership?.owner != null) try {
@@ -2535,6 +2594,7 @@ class DesktopModel(
                 }
                 quick.find(host)
             } catch (e: GetThrottledException) {
+                onMain { getting = false }
                 show(Screen.Home(note = tooManyTries(e.seconds)), id); return@approve
             } catch (e: NotApprovedException) {
                 null
@@ -2542,6 +2602,7 @@ class DesktopModel(
                 warn("get", e)
                 null
             }
+            onMain { getting = false }
             show(when {
                 result == null -> Screen.Result(false, "Not approved")
                 result.isEmpty() -> Screen.Home(notFound = host)

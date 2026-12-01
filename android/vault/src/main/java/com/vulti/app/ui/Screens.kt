@@ -62,6 +62,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FilledIconButton
@@ -164,7 +165,7 @@ fun VultiApp(
                 is Screen.Result -> ResultScreen(s, a, state.join)
                 is Screen.Sharing -> SharingScreen(s, a)
                 is Screen.Home -> LockedHome(s, state.hasMain, state.onWifi, a, state.sharedBy, state.openDialog == "leave",
-                    state.hasOwnVault, state.sharedUpdatedMs, state.unsynced, state.noVault)
+                    state.hasOwnVault, state.sharedUpdatedMs, state.unsynced, state.noVault, state.getting)
                 is Screen.Unsynced -> UnsyncedScreen(s.list, state.sharedBy, a)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp,
                     // Add on a device with its own vault and shared logins: where to save it.
@@ -571,7 +572,7 @@ private fun SharingScreen(s: Screen.Sharing, a: Actions) = CenteredPage {
 @Composable
 private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions,
                        sharedBy: String? = null, leaveOpen: Boolean = false, hasOwnVault: Boolean = true, updatedMs: Long = 0,
-                       unsynced: Int = 0, noVault: Boolean = false) {
+                       unsynced: Int = 0, noVault: Boolean = false, getting: Boolean = false) {
     // How Vulti works: opens by itself the first time, then from the (?).
     HelpOnce(HelpTopic.HowItWorks)
     // Get in use (something typed, a result showing, or the field focused): the grid fades out.
@@ -582,7 +583,7 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Act
         if (gridAlpha > 0f) Lattice(Modifier.fillMaxSize().graphicsLayer { alpha = gridAlpha })
         // Shared logins are not named here: Get just finds them. A phone whose
         // only logins are shared ones has Leave at the foot of How Vulti works.
-        LockedHomeContent(s, hasMain, onWifi, a, if (hasOwnVault) null else sharedBy, leaveOpen, updatedMs, unsynced, noVault, hasOwnVault) { usingGet = it }
+        LockedHomeContent(s, hasMain, onWifi, a, if (hasOwnVault) null else sharedBy, leaveOpen, updatedMs, unsynced, noVault, hasOwnVault, getting) { usingGet = it }
     }
 }
 
@@ -631,7 +632,8 @@ fun VultiMark(modifier: Modifier = Modifier, paper: Color = MaterialTheme.colorS
 @Composable
 private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions,
                               sharedBy: String?, leaveOpen: Boolean, updatedMs: Long = 0, unsynced: Int = 0,
-                              noVault: Boolean = false, hasOwnVault: Boolean = true, onUsingGet: (Boolean) -> Unit = {}) {
+                              noVault: Boolean = false, hasOwnVault: Boolean = true, getting: Boolean = false,
+                              onUsingGet: (Boolean) -> Unit = {}) {
     if (!hasMain) {
         LaunchedEffect(Unit) { onUsingGet(false) }
         CenteredPage { Brand(); UnlockButtons(null, onWifi, a, addVault = true, unlock = !noVault) }
@@ -641,7 +643,7 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
     var site by rememberSaveable(s) { mutableStateOf(asked) }
     val focus = LocalFocusManager.current
     val get = {
-        if (site.isNotBlank()) { focus.clearFocus(); a.get(site) }
+        if (site.isNotBlank() && !getting) { focus.clearFocus(); a.get(site) }
     }
     // A result belongs to the site it was asked for.
     val current = site.trim().equals(asked, ignoreCase = true)
@@ -716,10 +718,16 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                     Column(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         // Greyed while this site's result is showing: it has already been got.
-                        Button(onClick = get, enabled = site.isNotBlank() && !showingResult,
+                        Button(onClick = get, enabled = site.isNotBlank() && !showingResult && !getting,
                             modifier = Modifier.height(64.dp).widthIn(min = 96.dp).fillMaxWidth(),
                             contentPadding = PaddingValues(horizontal = 26.dp)) {
-                            Text("Get", style = MaterialTheme.typography.titleMedium)
+                            // A spinner in place of the word while the Get runs.
+                            Box(contentAlignment = Alignment.Center) {
+                                Text("Get", style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.graphicsLayer { alpha = if (getting) 0f else 1f })
+                                if (getting) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp,
+                                    color = LocalContentColor.current)
+                            }
                         }
                         // Add while locked; gone while searching (focused, text typed or a result showing).
                         AnimatedVisibility(!usingGet, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) {

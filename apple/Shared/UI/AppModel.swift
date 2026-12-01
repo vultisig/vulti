@@ -57,6 +57,8 @@ struct FileDraft: Identifiable {
     let name: String
     let mime: String
     let data: Data
+    /// From a dropped folder: where it sat under it ("Taxes/2025"); "" otherwise.
+    var folder: String = ""
 }
 
 enum GetOutcome: Equatable {
@@ -1097,74 +1099,106 @@ final class AppModel: ObservableObject {
     }
 
     /// Files from outside the app: Open With, the share sheet, a drop on
-    /// the window or the Dock icon. Each is read into memory; a copy the
-    /// system made inside Vulti's own folders (the iPhone's Inbox) is
-    /// deleted at once. Unlocked: one opens the file form, several are each
-    /// saved as their own file. Locked with a main vault here: saved at
-    /// once as locked saves, under one user check. Locked without one:
-    /// held in memory until the next unlock.
+    /// the window or the Dock icon. A folder brings the files in it (at most
+    /// `DroppedFiles.limit`), each in a vault folder of the same path. Each
+    /// file is read when it is saved; a copy the system made inside Vulti's
+    /// own folders (the iPhone's Inbox) is deleted at once.
+    /// - Unlocked: one file on its own opens the file form; anything more is
+    ///   saved file by file, into the folder the explorer shows.
+    /// - Locked with a vault: one user check for the whole drop, then each
+    ///   file is a locked save in the inbox (an unsynced change).
+    /// - Locked with no vault of its own: held in memory until the next unlock.
     func receiveFiles(_ urls: [URL]) {
         let urls = urls.filter(\.isFileURL)
         guard !urls.isEmpty else { return }
         Task {
-            let read: [Result<FileDraft, Error>] = await Task.detached {
-                urls.prefix(20).map { url in
-                    Result {
-                        let scoped = url.startAccessingSecurityScopedResource()
-                        defer {
-                            if scoped { url.stopAccessingSecurityScopedResource() }
-                            AppModel.dropOwnCopy(url)
-                        }
-                        if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, UInt64(size) > maxFileSize() {
-                            throw FileError.tooLarge
-                        }
-                        let data = try Data(contentsOf: url)
-                        guard UInt64(data.count) <= maxFileSize() else { throw FileError.tooLarge }
-                        let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? ""
-                        return FileDraft(name: url.lastPathComponent, mime: mime, data: data)
-                    }
+            let (items, skipped) = await Task.detached { DroppedFiles.expand(urls) }.value
+            guard let first = items.first else { self.notice = "Nothing to add: the folder is empty."; return }
+            let fromFolder = items.contains { !$0.folder.isEmpty }
+            // One file on its own: the file form, locked (into the inbox) or not.
+            if self.device != nil || self.hasMain, items.count == 1, !fromFolder {
+                switch await Task.detached(operation: { Result { try AppModel.readDropped(first) } }).value {
+                case .success(let d): self.fileDraft = d
+                case .failure(let e): self.error = FailureText.describe(e)
                 }
-            }.value
-            let drafts = read.compactMap { try? $0.get() }
-            if drafts.isEmpty {
-                if case .failure(let e)? = read.first { self.error = FailureText.describe(e) }
-                return
-            }
-            if self.device != nil {
-                await self.offerFiles(drafts)
-            } else if self.hasMain, self.quick != nil {
-                await self.lockedAddFiles(drafts)
+            } else if self.device != nil || (self.hasMain && self.quick != nil) {
+                await self.saveDropped(items, skipped: skipped)
             } else {
+                // No vault of its own to queue into: held until the next unlock.
+                let read = await Task.detached { items.prefix(20).map { i in Result { try AppModel.readDropped(i) } } }.value
+                let drafts = read.compactMap { try? $0.get() }
+                if drafts.isEmpty {
+                    if case .failure(let e)? = read.first { self.error = FailureText.describe(e) }
+                    return
+                }
                 self.pendingFiles = drafts
                 self.notice = drafts.count == 1 ? "Unlock to add the file." : "Unlock to add the files."
             }
         }
     }
 
-    /// Locked, with a main vault here: one user check, then each file is a
-    /// locked save (an unsynced change) that joins the vault at its next
-    /// unlock. Cancelled: nothing is saved and nothing waits.
-    private func lockedAddFiles(_ drafts: [FileDraft]) async {
-        guard let quick else { return }
-        do {
-            let n = try await quick.lockedAddFiles(drafts.map { ($0.name, $0.mime, $0.data) },
-                                                   main: store.main, blobs: store.blobs)
-            notice = n == 1 && drafts.count == 1 ? "Saved. Joins the vault at next unlock."
-                : n == drafts.count ? "Saved \(n) files. They join the vault at next unlock."
-                : "Saved \(n) of \(drafts.count) files. \(n == 1 ? "It joins" : "They join") the vault at next unlock."
-        } catch is AuthCancelled {
-            notice = drafts.count == 1 ? "File not saved." : "Files not saved."
-        } catch {
-            self.error = FailureText.describe(error)
+    /// One dropped file, read into memory (at most the file size limit).
+    nonisolated static func readDropped(_ item: DroppedFiles.Item) throws -> FileDraft {
+        let scoped = item.root.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { item.root.stopAccessingSecurityScopedResource() }
+            if item.folder.isEmpty { AppModel.dropOwnCopy(item.url) }
         }
-        refreshUnsynced()
+        if let size = try item.url.resourceValues(forKeys: [.fileSizeKey]).fileSize, UInt64(size) > maxFileSize() {
+            throw FileError.tooLarge
+        }
+        let data = try Data(contentsOf: item.url)
+        guard UInt64(data.count) <= maxFileSize() else { throw FileError.tooLarge }
+        let mime = UTType(filenameExtension: item.url.pathExtension)?.preferredMIMEType ?? ""
+        return FileDraft(name: item.url.lastPathComponent, mime: mime, data: data, folder: item.folder)
+    }
+
+    /// Several files, or a folder: each read and saved in turn, so a big
+    /// folder is never all in memory. Locked: one user check first, and
+    /// each is a locked save.
+    private func saveDropped(_ items: [DroppedFiles.Item], skipped: Int) async {
+        let device = self.device
+        let quick = self.quick, main = store.main, blobs = store.blobs, here = fileFolder
+        if device == nil {
+            guard let quick else { return }
+            do { try await quick.fileDropCheck(count: items.count, first: items[0].url.lastPathComponent) }
+            catch is AuthCancelled { return }
+            catch { self.error = FailureText.describe(error); return }
+        }
+        var saved = 0, failed = 0
+        var lastError: Error?
+        for item in items {
+            do {
+                let d = try await Task.detached { try AppModel.readDropped(item) }.value
+                if let device {
+                    _ = try await device.addFile(d.data, name: d.name, mime: d.mime, label: "", notes: "",
+                                                 folder: DroppedFiles.join(here, d.folder))
+                } else if let quick {
+                    try await quick.lockedAddFile(d.data, name: d.name, mime: d.mime, folder: d.folder, main: main, blobs: blobs)
+                }
+                saved += 1
+            } catch {
+                failed += 1
+                lastError = error
+            }
+        }
+        if device == nil { refreshUnsynced() }
+        var line = device != nil
+            ? (saved == 1 ? "1 file added." : "\(saved) files added.")
+            : (saved == 1 ? "Saved. Joins the vault at next unlock." : "\(saved) files saved. They join the vault at next unlock.")
+        if skipped > 0 { line += " \(skipped) more left out: \(DroppedFiles.limit) at most at a time." }
+        if saved > 0 { notice = line }
+        if let lastError {
+            self.error = (failed == 1 ? "1 file was not added: " : "\(failed) files were not added: ") + FailureText.describe(lastError)
+        }
     }
 
     private func offerFiles(_ drafts: [FileDraft]) async {
         guard let device else { return }
-        if drafts.count == 1 { fileDraft = drafts[0]; return }
+        if drafts.count == 1 && drafts[0].folder.isEmpty { fileDraft = drafts[0]; return }
         for d in drafts {
-            do { _ = try await device.addFile(d.data, name: d.name, mime: d.mime, label: "", notes: "", folder: fileFolder) }
+            do { _ = try await device.addFile(d.data, name: d.name, mime: d.mime, label: "", notes: "",
+                                              folder: DroppedFiles.join(fileFolder, d.folder)) }
             catch { self.error = FailureText.describe(error) }
         }
     }
@@ -1288,9 +1322,29 @@ final class AppModel: ObservableObject {
 
     /// Save on the file form. Returns the new entry's id.
     func addFile(_ d: FileDraft, label: String, notes: String) async -> String? {
-        guard let device else { return nil }
+        guard let device else { return await addFileLocked(d, label: label, notes: notes) }
         do {
             return try await device.addFile(d.data, name: d.name, mime: d.mime, label: label, notes: notes, folder: fileFolder).id
+        } catch {
+            self.error = FailureText.describe(error)
+            return nil
+        }
+    }
+
+    /// The file form's Save while locked (a file dropped on the locked app):
+    /// the user check, then a locked save in the inbox. Returns the new
+    /// entry's id, or nil when it was not saved.
+    private func addFileLocked(_ d: FileDraft, label: String, notes: String) async -> String? {
+        guard hasMain, let quick else { return nil }
+        do {
+            try await quick.fileDropCheck(count: 1, first: d.name)
+            try await quick.lockedAddFile(d.data, name: d.name, mime: d.mime, label: label, notes: notes,
+                                          main: store.main, blobs: store.blobs)
+            notice = "Saved. Joins the vault at next unlock."
+            refreshUnsynced()
+            return d.id.uuidString
+        } catch is AuthCancelled {
+            return nil
         } catch {
             self.error = FailureText.describe(error)
             return nil

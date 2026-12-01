@@ -49,8 +49,6 @@ import com.vulti.engine.Preview
 import com.vulti.engine.EngineListener
 import com.vulti.engine.Link
 import com.vulti.engine.Located
-import com.vulti.engine.LockedFile
-import com.vulti.engine.lockedFilesNote
 import com.vulti.engine.LinkListener
 import com.vulti.engine.NotApprovedException
 import com.vulti.engine.Outcome
@@ -1267,6 +1265,8 @@ class Controller private constructor(context: Context) {
 
     /** The list's "Preparing Get and AutoFill" spinner: a quick-store rebuild has run for over a second. */
     @Volatile var quickBuilding = false
+    /** A locked Get is running: its button shows a spinner. */
+    @Volatile var getting = false
         private set
 
     fun openDetail(id: String) = push(Screen.Detail(id))
@@ -1857,10 +1857,11 @@ class Controller private constructor(context: Context) {
     }
 
     /**
-     * Shared while locked, with a vault of this phone's own: one approval
-     * for all of them, then each is a locked save that joins the vault at
-     * its next unlock (an unsynced change). Not approved: nothing is saved
-     * and nothing waits.
+     * Shared while locked, with a vault of this phone's own (as a drop on
+     * the locked Mac or desktop): one approval for all of them, then each
+     * is a locked save in the inbox ([QuickTier.saveLockedFile]) that joins
+     * the vault at its next unlock (an unsynced change). Not approved:
+     * nothing is saved and nothing waits.
      */
     private fun saveSharedLocked(files: List<Picked>, tooLarge: String?) {
         stack.clear()
@@ -1870,22 +1871,21 @@ class Controller private constructor(context: Context) {
         }
         show(Screen.Home())
         val u = ui ?: return
-        val many = files.size > 1
-        u.authenticate(if (many) "Add ${files.size} files" else "Add ${files[0].name}") { ok ->
-            if (!ok) {
-                onMain { stack.clear(); show(Screen.Home(note = if (many) "Files not saved." else "File not saved.")) }
-                return@authenticate
-            }
-            quick.approved()
+        u.authenticate(if (files.size > 1) "Add ${files.size} files" else "Add ${files[0].name}") { ok ->
+            if (!ok) return@authenticate
             io.execute {
-                val note = try {
-                    val n = quick.saveFilesLocked(files.map { LockedFile(it.name, it.mime, it.bytes) })
-                    updateReminder()
-                    lockedFilesNote(n, files.size)
-                } catch (e: Exception) {
-                    Log.w(TAG, "locked files: ${e::class.java.simpleName}")
-                    if (many) "Files not saved." else "File not saved."
+                var saved = 0
+                for (f in files) {
+                    try { quick.saveLockedFile(f.name, f.mime, f.bytes); saved++ }
+                    catch (e: Exception) { Log.w(TAG, "locked file: ${e::class.java.simpleName}") }
                 }
+                updateReminder()
+                val failed = files.size - saved
+                val note = when {
+                    saved == 0 -> if (failed == 1) "Not saved" else "$failed files were not saved"
+                    saved == 1 -> "Saved. Joins the vault at next unlock."
+                    else -> "$saved files saved. They join the vault at next unlock."
+                } + if (saved > 0 && failed > 0) " $failed not saved." else ""
                 onMain { if (vault == null) { stack.clear(); show(Screen.Home(note = note)) } }
             }
         }
@@ -2323,6 +2323,8 @@ class Controller private constructor(context: Context) {
         u.authenticate("Get $host") { ok ->
             if (!ok) return@authenticate
             quick.approved()
+            getting = true
+            data()
             io.execute {
                 val result = try {
                     quick.find(host)
@@ -2333,6 +2335,7 @@ class Controller private constructor(context: Context) {
                     null
                 }
                 onMain {
+                    getting = false
                     if (result == null) show(Screen.Result(false, "Not approved"))
                     else if (result.isEmpty()) show(Screen.Home(notFound = host))
                     else show(Screen.Home(found = Found(host, result)))

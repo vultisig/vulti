@@ -4,7 +4,8 @@ import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Add: Label (prefilled), the file's name and size, Notes, Save.
+/// Add: Label (prefilled), the file's name and size, Notes, Save. Also
+/// for one file dropped on the locked app, saved into the inbox.
 /// Edit: Label and Notes only.
 struct FileForm: View {
     @ObservedObject var model: AppModel
@@ -12,6 +13,8 @@ struct FileForm: View {
     let editing: Entry?
     /// Called with the new entry's id after an add.
     var saved: (String) -> Void = { _ in }
+    /// The app is locked: Save is a locked save into the inbox.
+    var locked = false
     @Environment(\.dismiss) private var dismiss
     @State private var label = ""
     @State private var notes = ""
@@ -28,7 +31,12 @@ struct FileForm: View {
                     LabeledContent("File", value: name)
                     LabeledContent("Size", value: EntryList.fileSize(size))
                 }
-                TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...6)
+                Section {
+                    TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...6)
+                } footer: {
+                    // Dropped on the locked app: it waits in the inbox.
+                    if locked { Text("Joins the vault at next unlock") }
+                }
             }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
             .formStyle(.grouped)
             .toolbar {

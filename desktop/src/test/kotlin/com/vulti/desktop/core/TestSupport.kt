@@ -196,8 +196,8 @@ class Phone(val name: String, net: LocalNet) {
     fun hostShare() = async { it.hostShare(vault!!) }
     /** A scanned share code (no approval before: the engine asks when the package arrives). */
     fun joinShare(qr: String) = async { it.joinShare(qr) }
-    /** Get on the locked home: one approval, one lookup. */
-    fun get(site: String) = run { approve(); quick.find(site) }
+    /** Get on the locked home: one approval, one lookup; then the rebuild of what arrived, which follows the answer. */
+    fun get(site: String) = run { approve(); quick.find(site).also { quick.settled() } }
     /** Add on the locked home. */
     fun addLocked(site: String, username: String, password: String) = run { approve(); quick.saveLocked(site, username, password) }
 

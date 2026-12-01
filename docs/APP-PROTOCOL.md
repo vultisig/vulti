@@ -348,9 +348,11 @@ name. Nothing on the device lists the vaults or their names.
   first reconcile) and removed. Beside an inbox item the device may keep an
   **unsynced note** for the locked home's list (APP-UI.md "Locked home"):
   `sealUnsyncedNote(<the quick device key's public half>, {site, username,
-  kind, at})`, `kind` one of `add`, `edit`, `passkey` or `file` (a file
-  saved while locked: `site` is its file name), never a password. An app
-  lists a kind it does not know as "Saved change".
+  kind, at})`, `kind` one of `add`, `edit`, `passkey`, `file` (a file
+  dropped on the locked app: `site` its label, `username` its file name),
+  never a password. A locked file save writes its blob to the blob store
+  first, then the item; the blob reaches other devices over a link once
+  the entry is in the vault, as for any file.
   It is named after its item (Apple: `inbox/<uuid>.note` beside
   `<uuid>.bin`; Android: `inbox/<id>.note`), is written right after it, and
   is removed wherever the item is: at import, when automatic sync hands
@@ -1100,7 +1102,8 @@ from the file. Use: one approval, open the package, accept it, and store
 the file's owner as `owner` in the membership. From then on only
 `shares/<own uid>/<mark>.bin` owned by `owner` counts. When that file
 changes, the next Get opens it and rebuilds the quick store under the
-Get's own approval, before the lookup. Every time the account accepts a
+Get's own approval (the home Get answers first, as for a device package,
+"Automatic sync" step 4). Every time the account accepts a
 package it writes its `.seen` file. A `.removed` file owned by `owner`
 makes the account leave and show "No longer shared". A missing package
 changes nothing. Every Add also writes the save to `inbox/<mark>/`.
@@ -1199,8 +1202,13 @@ device's next unlock, as before.
 4. The guest stores the sealed package beside its main vault, replacing
    the one it had, and answers `{"t":"device_done"}` (after `device_same` too). The **next Get** (or
    Fill, or locked save) opens it and rebuilds the quick store with
-   `QuickStore.rebuild` under that Get's own approval, before the lookup,
-   then deletes it. A package whose `mark` is not the main vault's, or
+   `QuickStore.rebuild` under that Get's own approval, then deletes it.
+   Fill and a locked save rebuild before the lookup. The home screen's Get
+   answers first, from the opened entries (`quick_find_in_entries`, the
+   same answer as the rebuilt store, with no key operation), and rebuilds
+   after, under the same approval: a rebuild is about two key operations
+   per site, seconds in a big vault. Anything else that reads or writes
+   the store meanwhile waits for that rebuild. A package whose `mark` is not the main vault's, or
    whose `seq` is not above the last one used, is deleted without a
    rebuild. An unlock of the main vault deletes any waiting package.
 5. H records `noteSynced(device, name, now)` (Settings shows it as the

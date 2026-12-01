@@ -473,6 +473,23 @@ fun autoSyncTest(net: LocalNet) {
     c.biometrics()
     check(c.quick.lookup("locked.example").map { it.password } == listOf("l0cked") && run { c.biometrics(); c.quick.lookup("kept.example").size == 1 },
         "auto: and finds everything the vault holds, its own locked save included")
+    // The home Get answers from what arrived (one key operation, to open it) and rebuilds the store after.
+    val added3 = a.vault!!.edit(a.entry(added.id)!!, "added.example", "n", "n3west", "", true)
+    check(eventually { c.store.devicePackage != null }, "auto: another change sends another package")
+    settled { c.store.devicePackage }
+    c.key.slowMs = 150 // a slow hardware key: the rebuild is many operations
+    c.biometrics()
+    val t0 = System.currentTimeMillis()
+    val home = c.quick.find("added")
+    val tookMs = System.currentTimeMillis() - t0
+    val rebuildingThen = c.store.devicePackage != null
+    c.quick.settled()
+    c.key.slowMs = 0
+    check(home.map { it.password } == listOf(added3.password) && tookMs < 150 * 3 && rebuildingThen && c.store.devicePackage == null,
+        "auto: a home Get answers from the package before the store is rebuilt, which follows (${home.map { it.password }}, ${tookMs} ms, waiting then $rebuildingThen, now ${c.store.devicePackage != null})")
+    c.biometrics()
+    check(c.quick.lookup("added.example").map { it.password } == listOf(added3.password) && run { c.biometrics(); c.quick.lookup("kept.example").size == 1 },
+        "auto: the rebuilt store then answers the same")
     // An older package (seq not above the last used) is deleted unopened.
     // C stops syncing meanwhile, so a real new package cannot replace the planted one.
     c.auto.stop()
@@ -528,7 +545,7 @@ fun autoSyncTest(net: LocalNet) {
         "auto: nor does one of the same version and seq")
     m.biometrics()
     val gotM = m.quick.lookup("added.example").map { it.password }
-    check(gotM == listOf(added2.password) && m.store.waitingShare == null,
+    check(gotM == listOf(added3.password) && m.store.waitingShare == null,
         "auto: M's next Get opens the waiting package first and finds the newly shared login ($gotM, waiting ${m.store.waitingShare != null})")
     val memberId = m.vaults.membership()!!.member
     check(eventually { a.vault!!.sharedState().members.first { it.id == memberId }.let { it.lastSeen > 0u && it.synced == a.vault!!.currentSharedDigest() } },

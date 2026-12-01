@@ -1037,7 +1037,8 @@ const val MAX_UNSYNCED_LISTED = 50
 /**
  * One save made while locked that has not joined its vault yet, as the
  * locked home lists it. Never a password. [site] null: saved without a note.
- * [kind]: "add", "edit", "passkey" or "file" ([site] is the file's name). [shared]: saved to the logins someone
+ * [kind]: "add", "edit", "passkey" or "file" (a file dropped while locked:
+ * [site] its label, [username] its file name). [shared]: saved to the logins someone
  * shared with this device, so their owner gets it.
  */
 data class UnsyncedChange(val site: String?, val username: String, val kind: String, val atMs: Long, val shared: Boolean) {
@@ -1055,10 +1056,3 @@ data class UnsyncedList(val changes: List<UnsyncedChange>, val more: Int)
 
 /** "1 unsynced change", "3 unsynced changes". */
 fun unsyncedLabel(count: Int): String = if (count == 1) "1 unsynced change" else "$count unsynced changes"
-
-/** After [saved] of [of] files from other apps were saved while locked: the locked Add's line. */
-fun lockedFilesNote(saved: Int, of: Int): String = when {
-    saved == 1 && of == 1 -> "Saved. Joins the vault at next unlock."
-    saved == of -> "Saved $saved files. They join the vault at next unlock."
-    else -> "Saved $saved of $of files. ${if (saved == 1) "It joins" else "They join"} the vault at next unlock."
-}

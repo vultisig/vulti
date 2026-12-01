@@ -67,7 +67,7 @@ pub struct UnsyncedNote {
     pub site: String,
     pub username: String,
     /// "add", "edit", "passkey" or "file" (a file saved while locked:
-    /// `site` is its file name, `username` is empty). Any other kind still
+    /// `site` is its label, `username` its file name). Any other kind still
     /// opens, so a later kind reads on an earlier version, which lists it
     /// as a generic saved change.
     pub kind: String,

@@ -106,15 +106,15 @@ fn an_unsynced_note_opens_only_on_its_device_and_is_nothing_else() {
 fn a_file_note_round_trips_and_notes_of_any_kind_still_open() {
     let device = SoftwareDeviceKey::generate(&mut OsRng);
     let public = device.public_key().unwrap();
-    // A file saved while locked: its name as the site, no username.
+    // A file saved while locked: its label as the site, its file name as the username.
     let file = UnsyncedNote {
-        site: "passport scan.pdf".into(),
-        username: String::new(),
+        site: "Passport scan".into(),
+        username: "passport scan.pdf".into(),
         kind: "file".into(),
         at: 1_700_000_000,
     };
     let sealed = file.seal(&public, &mut OsRng).unwrap();
-    assert!(!sealed.windows(8).any(|w| w == b"passport"), "ciphertext");
+    assert!(!sealed.windows(8).any(|w| w == b"assport "), "ciphertext");
     assert_eq!(UnsyncedNote::open(&device, &public, &sealed).unwrap(), file);
     // Still a version-1 note, as long as a login's: an earlier version
     // reads it (and lists its unknown kind as a saved change).

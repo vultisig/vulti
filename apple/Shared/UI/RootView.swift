@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 
 struct RootView: View {
     @ObservedObject var model: AppModel
+    /// Files are being dragged over the window.
+    @State private var dropping = false
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -15,6 +17,10 @@ struct RootView: View {
                 .id(model.screen.kind)
                 .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.97)),
                                         removal: .opacity))
+            // Locked: a drop is saved now, into the inbox; the window says so while files hover.
+            if dropping && model.screen == .locked && model.hasMain && !model.checkingKey {
+                LockedDropTarget().transition(.opacity)
+            }
             if model.keyStorage == .software {
                 Text("software key")
                     .font(.caption2)
@@ -29,6 +35,11 @@ struct RootView: View {
             // Locked: Site, Username, Password, Notes, Save.
             EntryForm(model: model, editing: nil, draft: d, locked: true).vultiTheme()
         }
+        // One file dropped on the locked app: Label and Notes, then into the inbox.
+        .sheet(item: Binding(get: { model.screen == .unlocked ? nil : model.fileDraft },
+                             set: { if $0 == nil { model.fileDraft = nil } })) { d in
+            FileForm(model: model, draft: d, editing: nil, locked: true).vultiTheme()
+        }
         // Passwords > Export to app (and other apps' credential exchange).
         .onContinueUserActivity("ASCredentialExchangeActivity") { a in
             if let t = CredentialExchange.token(a) { model.receiveExchange(t) }
@@ -42,7 +53,8 @@ struct RootView: View {
         #endif
         // Files dragged onto the window: kept in the vault. On Scan, an
         // image: a code or an emergency key picture to read.
-        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+        .animation(.smooth(duration: 0.15), value: dropping)
+        .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
             let scanning = model.screen == .scanning || model.checkingKey
             Task {
                 var urls: [URL] = []
@@ -523,8 +535,20 @@ struct LockedHome: View {
                         #endif
                         .onSubmit(get)
                     VStack(spacing: 10) {
-                        Button("Get", action: get)
+                        Button(action: get) {
+                            // A spinner in place of the word while the Get runs.
+                            ZStack {
+                                Text("Get").opacity(busy ? 0 : 1)
+                                if busy {
+                                    ProgressView().progressViewStyle(.circular).tint(Palette.onPrimary)
+                                        #if os(macOS)
+                                        .controlSize(.small)
+                                        #endif
+                                }
+                            }
+                        }
                             .buttonStyle(GetStyle())
+                            .accessibilityLabel(busy ? "Getting" : "Get")
                             // Greyed while this site's result is showing: it has already been got.
                             .disabled(site.trimmingCharacters(in: .whitespaces).isEmpty || busy || result != nil)
                         // Add while locked; gone while searching.
@@ -970,5 +994,32 @@ struct LeaveSharing: View {
                             titleVisibility: .visible) {
             Button("Leave", role: .destructive) { model.leaveSharing() }
         }
+    }
+}
+
+
+/// Over the locked home while files are dragged onto the window: where they
+/// go (the vault's inbox, as a locked save) and when they join the vault.
+private struct LockedDropTarget: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 20)
+            .fill(Palette.primaryContainer.opacity(0.92))
+            .overlay(
+                RoundedRectangle(cornerRadius: 20)
+                    .strokeBorder(Palette.primary, style: StrokeStyle(lineWidth: 3, dash: [10, 8]))
+            )
+            .overlay(
+                VStack(spacing: 12) {
+                    Image(systemName: "tray.and.arrow.down.fill")
+                        .font(.system(size: 52, weight: .semibold))
+                        .foregroundStyle(Palette.primary)
+                    Text("Drop to save in your vault").font(.title2.weight(.semibold))
+                    Text("Joins the vault at next unlock").foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.center)
+            )
+            .padding(16)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .combine)
     }
 }

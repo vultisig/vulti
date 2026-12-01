@@ -687,8 +687,8 @@ key, so a locked device cannot read back what it has queued, and the quick
 store keeps no readable list of sites. To show the person what has not
 joined the vault yet, the device keeps a small note beside each queued
 save: `{site, username, kind, at}` (`UnsyncedNote`, `kind` is `add`, `edit`,
-`passkey` or `file`, for which `site` is the file's name and `username` is
-empty; never a password or a file's contents), sealed to its own quick key with
+`passkey` or `file`, for which `site` is the file's label and `username`
+its file name; never a password or a file's contents), sealed to its own quick key with
 `share::seal_to_device`. Writing a note needs the public half only, so the
 AutoFill and share extensions write it too with no extra approval; opening
 one is a device-key operation, so the list is shown only after a user check
@@ -901,11 +901,13 @@ neither a password nor a file. The apps use this for a file that comes
 from another app while locked, when the device has a main vault
 (`docs/APP-UI.md` "Files from other apps"): after one user check for the
 batch (the locked Add's), `seal_file` (which needs no vault key) writes
-the blob into the device's blob store, and the file entry (label: the
-name without its extension; folder: the top) goes into the main vault's
-inbox exactly as a locked Add's login does, with an unsynced note of kind
-`file` (6.7) and no quick-store change. Apple: `QuickTier.lockedAddFiles`;
-Android and the desktop: the engine's `QuickTier.saveFilesLocked`. The
+the blob into the device's blob store, and the file entry (label: from the
+locked file form, else the name without its extension; folder: the
+dropped folder's path, else the top) goes into the main vault's inbox
+exactly as a locked Add's login does, with an unsynced note of kind `file`
+(6.7) and no quick-store change. Apple: `QuickTier.fileDropCheck` and
+`lockedAddFile`; Android and the desktop: the engine's
+`QuickTier.saveLockedFile`, after the app's user check. The
 entry travels like any inbox item: imported at this device's next unlock,
 or handed to an unlocked device by automatic sync (6.5). The blob stays on
 this device, and nothing removes it before the entry is reconciled: a
@@ -918,9 +920,10 @@ before the item is imported, its blob is left behind unnamed. Without a
 main vault the file waits in memory for an unlock, as before. The quick
 tier never holds files: `QuickStore::rebuild` skips entries without a
 password. Tested: `tests/share.rs` (a `file` note round trip, and notes
-as earlier versions sealed them), the Apple harness (`--locked-files`),
-the Android engine test (`locked-files`) and the desktop's
-`filesDroppedWhileLocked`.
+as earlier versions sealed them), the Apple harness (`--locked-drop`),
+the Android engine test (`drop`) and the desktop's `DroppedFilesTest` and
+`DesktopLoopbackTest.filesDroppedWhileLocked`. The Android share sheet's
+locked save and every screen are unverified on a device.
 
 **In the apps.** Files are in the unlocked list with logins
 (`docs/APP-UI.md` "Files"). Apple: `apple/Shared/Core/BlobStore.swift`,

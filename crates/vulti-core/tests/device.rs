@@ -151,6 +151,42 @@ fn quick_view_keeps_exactly_what_rebuild_reads() {
 }
 
 #[test]
+fn find_in_entries_answers_as_the_rebuilt_store_does() {
+    let all = vault_entries();
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let store = QuickStore::rebuild(&device, &all, 0, &mut OsRng).unwrap();
+    for q in [
+        "github",
+        "GitHub",
+        " github ",
+        "bank",
+        "example",
+        "tax return",
+        "Tax   Return",
+        "Old file",
+        "github.com",
+        "GITHUB.COM.",
+        "www.github.com",
+        "bank.co.uk",
+        "login.example.com",
+        "private.example",
+        "gone.example",
+        "empty.example",
+        "nothing",
+        "",
+    ] {
+        assert_eq!(
+            QuickStore::find_in_entries(&all, q).unwrap(),
+            store.find_with_files(&device, q).unwrap(),
+            "{q}"
+        );
+    }
+    assert!(!QuickStore::find_in_entries(&all, "github")
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
 fn only_the_device_opens_its_package() {
     // Many keys, so both signs of the shared point's y are met.
     for i in 0..24u8 {

@@ -26,14 +26,14 @@ fun main(args: Array<String>) {
         listTests()
         // `auto`: only the automatic-sync checks (quicker while working on them).
         if (args.firstOrNull() == "auto") autoSyncTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `interop <dir>`: the inbox with the Apple harness in another process (scripts/interop-inbox.sh).
+        else if (args.firstOrNull() == "interop") interopTest(java.io.File(args[1]))
         // `share`: only the sharing checks.
+        else if (args.firstOrNull() == "drop") lockedDropTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         else if (args.firstOrNull() == "share") shareTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `link`: only showing the unlock code again from an open vault.
         else if (args.firstOrNull() == "link") linkAgainTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
-        // `locked-files`: only files from other apps saved while locked.
-        else if (args.firstOrNull() == "locked-files") lockedFilesTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         else {
-            lockedFilesTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
             healthTest()
             photoTests()
             for (r in 1..rounds) {
@@ -412,6 +412,7 @@ fun runAll() {
     addDeviceTest(net)
     vaultsTest(net, a, b)
     shareTest(net)
+    lockedDropTest(net)
     autoSyncTest(net)
     linkAgainTest(net)
     backupTest(net)

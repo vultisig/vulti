@@ -883,6 +883,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_qr_with_vault(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_quick_find_in_entries(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_read_offer(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_reshare_finalize(
@@ -1516,6 +1518,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_qr_with_vault(`qr`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_quick_find_in_entries(`entries`: RustBuffer.ByValue,`query`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_read_offer(`qr`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_reshare_finalize(`deviceId`: Byte,`oldPublicShares`: RustBuffer.ByValue,`participants`: RustBuffer.ByValue,`dealings`: RustBuffer.ByValue,`sharesForMe`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1825,6 +1829,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_qr_with_vault() and 0xFFFF) != 32355) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_quick_find_in_entries() and 0xFFFF) != 36922) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_read_offer() and 0xFFFF) != 50014) {
@@ -13902,6 +13909,25 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterString.lower(`qr`),
         FfiConverterString.lower(`vaultName`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The locked home screen's Get on `entries` (what a device or share
+         * package just opened to) without building their store: the same answer
+         * `QuickStore::rebuild(...).find_with_files(query)` gives, with no key
+         * operation. Lets a Get answer first and rebuild afterwards.
+         */
+    @Throws(VultiException::class) fun `quickFindInEntries`(`entries`: List<Entry>, `query`: kotlin.String): List<FoundLogin> {
+            return FfiConverterSequenceTypeFoundLogin.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_quick_find_in_entries(
+    
+        
+        FfiConverterSequenceTypeEntry.lower(`entries`),
+        FfiConverterString.lower(`query`),_status)
 }
     )
     }

@@ -178,7 +178,8 @@ sealed class Screen {
     ) : Screen()
 
     /** "+", File, after the picker: Label (prefilled), name and size, Notes, "Save"; or with [tooLarge] only [TOO_LARGE]. */
-    data class AddFile(val name: String, val size: Long, val tooLarge: Boolean = false) : Screen()
+    /** [locked]: dropped on the locked app; Save puts it in the inbox (an unsynced change). */
+    data class AddFile(val name: String, val size: Long, val tooLarge: Boolean = false, val locked: Boolean = false) : Screen()
 
     /** Open: the file shown inside Vulti, from `UiState.preview`. Closing it drops the decrypted bytes. */
     data class Preview(val id: String) : Screen()
@@ -499,6 +500,8 @@ data class UiState(
      * the window shows it, since the system dialog may not (polkit). Null: none.
      */
     val asking: String? = null,
+    /** A locked Get is looking up, after its user check: Get shows a spinner. */
+    val getting: Boolean = false,
     /** Password health of the unlocked vault; null while locked. Memory only. */
     val health: uniffi.vulti_ffi.PasswordHealth? = null,
     /** Settings, "Check for breached passwords" (this computer only, off by default). */

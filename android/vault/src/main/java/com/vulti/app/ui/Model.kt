@@ -49,6 +49,8 @@ data class UiState(
     val unsynced: Int = 0,
     /** A quick-store rebuild has run for over a second: the list shows a spinner. */
     val quickBuilding: Boolean = false,
+    /** A locked Get is looking up (after the fingerprint): Get shows a spinner. */
+    val getting: Boolean = false,
     /** A vault of this phone's own (not only shared logins). */
     val hasOwnVault: Boolean = false,
     /** Known to hold no vault: the locked home shows only Scan and Add vault (nothing to unlock). */

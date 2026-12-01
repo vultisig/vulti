@@ -9906,6 +9906,21 @@ public func qrWithVault(qr: String, vaultName: String)throws  -> String  {
 })
 }
 /**
+ * The locked home screen's Get on `entries` (what a device or share
+ * package just opened to) without building their store: the same answer
+ * `QuickStore::rebuild(...).find_with_files(query)` gives, with no key
+ * operation. Lets a Get answer first and rebuild afterwards.
+ */
+public func quickFindInEntries(entries: [Entry], query: String)throws  -> [FoundLogin]  {
+    return try  FfiConverterSequenceTypeFoundLogin.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_quick_find_in_entries(
+        FfiConverterSequenceTypeEntry.lower(entries),
+        FfiConverterString.lower(query),uniffiCallStatus
+    )
+})
+}
+/**
  * Inspect a scanned QR before deciding to answer it.
  */
 public func readOffer(qr: String)throws  -> OfferInfo  {
@@ -10354,6 +10369,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_qr_with_vault() != 32355) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_quick_find_in_entries() != 36922) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_read_offer() != 50014) {

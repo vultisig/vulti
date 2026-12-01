@@ -747,14 +747,14 @@ class DesktopLoopbackTest : LoopbackHarness() {
         d.model.get("phone-new.example")
         assertEquals(listOf("ph0ne"), d.screen<Screen.Home>("found the phone's login") { it.found != null }.found!!.logins.map { it.password })
         assertEquals(asked + 1, d.platform.userCheck.asked.size, "one check: the Get's own")
-        assertFalse(Files.exists(pkg), "the package was used and deleted")
+        assertTrue(eventually { !Files.exists(pkg) }, "the package was used and deleted (after the answer)")
     }
 
     /**
      * Files dropped on the window while locked (docs/APP-UI.md "Files from
-     * other apps"): one user check for all, each a locked save listed as
-     * "File added"; at the next unlock a file entry naming the blob kept
-     * here, which the phone asks for. A no saves nothing.
+     * other apps"), through the model: one user check for all, each a
+     * locked save listed as "File added"; at the next unlock a file entry
+     * naming the blob kept here, which the phone asks for. A no saves nothing.
      */
     @Test fun filesDroppedWhileLocked() {
         val (d, a, _) = newVault()
@@ -766,22 +766,25 @@ class DesktopLoopbackTest : LoopbackHarness() {
         fun blobCount() = if (Files.isDirectory(blobs)) Files.list(blobs).use { it.count() } else 0L
         val held = blobCount()
 
+        // Two files (one on its own opens the locked Add form instead).
+        val refused = d.platform.userCheck.asked.size
         d.platform.userCheck.answer = { false }
-        d.model.filesDropped(listOf(scan))
-        d.screen<Screen.Home>("not saved") { it.note == "File not saved." }
+        d.model.filesDropped(listOf(scan, other))
+        assertTrue(eventually { d.platform.userCheck.asked.size == refused + 1 }, "the drop asks its user check")
+        Thread.sleep(300)
         assertEquals(0, d.state.unsynced)
         assertEquals(held, blobCount(), "no blob written after a no")
         d.platform.userCheck.answer = { true }
 
         val asked = d.platform.userCheck.asked.size
         d.model.filesDropped(listOf(scan, other))
-        d.screen<Screen.Home>("saved") { it.note == "Saved 2 files. They join the vault at next unlock." }
+        d.screen<Screen.Home>("saved") { it.note == "2 files saved. They join the vault at next unlock" }
         assertEquals(listOf("Add 2 files"), d.platform.userCheck.asked.drop(asked), "one user check for both")
         assertTrue(eventually { d.model.state.value.unsynced == 2 }, "two unsynced changes")
         assertEquals(held + 2, blobCount(), "both blobs are kept here")
         d.model.openUnsynced()
         val listed = d.screen<Screen.Unsynced>("unsynced").list
-        assertEquals(setOf("locked-scan.pdf||File added", "other.txt||File added"),
+        assertEquals(setOf("locked-scan|locked-scan.pdf|File added", "other|other.txt|File added"),
             listed.changes.map { "${it.site}|${it.username}|${it.what}" }.toSet())
         d.model.back()
         d.screen<Screen.Home>("home again")
