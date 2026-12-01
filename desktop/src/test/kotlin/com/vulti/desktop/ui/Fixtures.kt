@@ -212,6 +212,7 @@ object Fixtures {
  * tests drive, and note every call.
  */
 class FakeActions(initial: UiState) : DesktopActions {
+    init { HelpDone.useMemory() }
     var state by mutableStateOf(initial)
     val calls = mutableListOf<String>()
     private fun note(s: String) { calls += s }

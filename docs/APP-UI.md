@@ -518,6 +518,12 @@ the same way. Nothing about files is available while locked.
     file is deleted.") and moves what the folder held, files and folders,
     up one level.
   - **A file's menu**: **Move to** the top ("Files") or any folder.
+  - **Drag and drop**: a file's row can be dragged (on a phone, a long
+    press, then drag) onto a folder's row, or onto "‹" to go up one level;
+    the folder under it lights up, and dropping moves the file there, the
+    same as Move to. Dropped anywhere else, nothing moves. The drag carries
+    only the file's id, never its name or contents, so dropping it
+    outside Vulti gives away nothing of the file.
   - A file added while the Files side is open goes into the open folder.
 - **Add**: **+**, **File**, then the system file picker (one file). Then a
   form: **Label** (prefilled with the file's name without its extension),
@@ -842,9 +848,10 @@ biometrics. An unlock does not reset it (`docs/SPEC.md` 6.7).
 ## Help sheets (?)
 
 A (?) opens a sheet of two or three simple pictures, one line each, then
-"Got it". Got it hides that (?) for good on this device; a swipe down (Mac:
-Esc) only closes the sheet and keeps it. The How Vulti works (?) stays on a
-device with no vault of its own, since Leave is there. Pictures are drawn
+"Got it". Got it hides that (?) for good on this device; a swipe down (Mac, Windows
+and Linux: Esc or a click outside) only closes the sheet and keeps it. The How Vulti works (?) stays on a
+device with no vault of its own, since Leave is there. Every sheet stays in the
+Help menu on Windows and Linux. Pictures are drawn
 in code in the app's gold, with the same words on every platform.
 
 | Sheet | Where the (?) is |

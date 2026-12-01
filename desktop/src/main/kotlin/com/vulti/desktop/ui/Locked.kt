@@ -163,7 +163,8 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                         Word("Unlock", { a.startUnlock() })
                         Word("Scan", { a.startScan() }, icon = Icons.QrScan)
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Got it on the unlocking help: its (?) is gone, and so is the line beside it.
+                    if (!HelpDone.isDone(Help.UNLOCKING)) Row(verticalAlignment = Alignment.CenterVertically) {
                         Hint("Needs one of your other devices")
                         HelpButton(Help.UNLOCKING, a)
                     }

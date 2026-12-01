@@ -50,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -93,7 +94,7 @@ internal fun ModeSwitch(files: Boolean, a: Actions) {
  * top; inside a folder "‹" up one level and the folder's name), the switch on the right.
  */
 @Composable
-internal fun FilesTopRow(folder: String, a: Actions) {
+internal fun FilesTopRow(folder: String, a: Actions, drag: FileDrag) {
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(top = 4.dp).padding(horizontal = 12.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -102,7 +103,8 @@ internal fun FilesTopRow(folder: String, a: Actions) {
         } else {
             val up = FileTree.parent(folder)
             val upName = if (up.isEmpty()) "Files" else FileTree.name(up)
-            IconButton(onClick = { a.openFolder(up) }) { Icon(Icons.ChevronLeft, contentDescription = "Back to $upName", tint = colors.primary) }
+            // A file dropped on it goes up one level.
+            IconButton(onClick = { a.openFolder(up) }, modifier = Modifier.clip(CircleShape).dropTarget(up, drag)) { Icon(Icons.ChevronLeft, contentDescription = "Back to $upName", tint = colors.primary) }
             Text(FileTree.name(folder), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -117,7 +119,7 @@ internal fun FilesTopRow(folder: String, a: Actions) {
  * folder: Rename… and Delete; on a file: Move to.
  */
 @Composable
-internal fun FileExplorer(state: UiState, a: Actions, onName: (FolderNaming) -> Unit, onDelete: (String) -> Unit) {
+internal fun FileExplorer(state: UiState, a: Actions, drag: FileDrag, onName: (FolderNaming) -> Unit, onDelete: (String) -> Unit) {
     val entries = state.entries
     val folder = state.fileFolder
     // The open folder went away (renamed or deleted elsewhere): back to the top.
@@ -128,14 +130,14 @@ internal fun FileExplorer(state: UiState, a: Actions, onName: (FolderNaming) -> 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
         if (state.query.isNotBlank()) {
             val found = FileTree.search(entries, state.query)
-            items(found, key = { it.id }) { e -> ExplorerFileRow(e, targets, a) }
+            items(found, key = { it.id }) { e -> ExplorerFileRow(e, targets, a, drag) }
             if (found.isEmpty()) item(key = "none") { Empty("None found") }
             return@LazyColumn
         }
         val folders = FileTree.subfolders(folder, state.fileFolders)
         val files = FileTree.filesIn(folder, entries)
-        items(folders, key = { "folder:$it" }) { p -> FolderRow(p, FileTree.count(p, entries), a, onName, onDelete) }
-        items(files, key = { it.id }) { e -> ExplorerFileRow(e, targets, a) }
+        items(folders, key = { "folder:$it" }) { p -> FolderRow(p, FileTree.count(p, entries), a, drag, onName, onDelete) }
+        items(files, key = { it.id }) { e -> ExplorerFileRow(e, targets, a, drag) }
         if (folders.isEmpty() && files.isEmpty()) item(key = "none") {
             Empty(if (folder.isEmpty()) "No files yet" else "This folder is empty")
         }
@@ -150,7 +152,7 @@ private fun Empty(text: String) {
 
 /** One folder: tap opens it; a long press for Rename… and Delete. */
 @Composable
-private fun FolderRow(p: String, n: Int, a: Actions, onName: (FolderNaming) -> Unit, onDelete: (String) -> Unit) {
+private fun FolderRow(p: String, n: Int, a: Actions, drag: FileDrag, onName: (FolderNaming) -> Unit, onDelete: (String) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     Box {
@@ -168,6 +170,7 @@ private fun FolderRow(p: String, n: Int, a: Actions, onName: (FolderNaming) -> U
                 }
             },
             modifier = Modifier
+                .dropTarget(p, drag)
                 .combinedClickable(onClick = { a.openFolder(p) }, onLongClick = { menu = true }, onLongClickLabel = "Folder actions")
                 .padding(horizontal = 4.dp),
         )
@@ -179,9 +182,13 @@ private fun FolderRow(p: String, n: Int, a: Actions, onName: (FolderNaming) -> U
     }
 }
 
-/** A file in the explorer: tap opens it; a long press for Move to (the top, then every folder; not its own). */
+/**
+ * A file in the explorer: tap opens it; a long press and a drag onto a folder
+ * (or "‹") moves it there; a long press let go in place opens Move to (the
+ * top, then every folder; not its own).
+ */
 @Composable
-private fun ExplorerFileRow(e: Entry, targets: List<String>, a: Actions) {
+private fun ExplorerFileRow(e: Entry, targets: List<String>, a: Actions, drag: FileDrag) {
     val f = e.file ?: return
     var menu by remember { mutableStateOf(false) }
     Box {
@@ -190,7 +197,10 @@ private fun ExplorerFileRow(e: Entry, targets: List<String>, a: Actions) {
             supportingContent = { Text(fileLine(f)) },
             leadingContent = { FileIcon() },
             modifier = Modifier
-                .combinedClickable(onClick = { a.openDetail(e.id) }, onLongClick = { menu = true }, onLongClickLabel = "Move to")
+                .clickable { a.openDetail(e.id) }
+                // Inside the click: the drag sees the touch first, so a long press never also opens the file.
+                .fileDrag(e, drag, longPress = true, onDrop = { to -> a.moveFile(e.id, to) }, onHold = { menu = true })
+                .semantics { onLongClick("Move to") { menu = true; true } }
                 .padding(horizontal = 4.dp),
         )
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
