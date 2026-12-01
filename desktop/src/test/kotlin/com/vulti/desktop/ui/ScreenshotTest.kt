@@ -50,6 +50,19 @@ class ScreenshotTest {
         onNodeWithTag("generate").performClick()
     }
 
+    /** One site's accounts: two of them share a username, told apart by their dates. */
+    @Test
+    fun sitePage() {
+        val base = Fixtures.unlocked()
+        val more = listOf(
+            uniffi.vulti_ffi.Entry("s1", "mail.example", "work@example.com", "fake-1", "", true, 1_700_000_000u, 1_760_000_000u, false),
+            uniffi.vulti_ffi.Entry("s2", "mail.example", "work@example.com", "fake-2", "", true, 1_720_000_000u, 1_720_000_000u, false),
+            uniffi.vulti_ffi.Entry("s3", "login.mail.example", "me", "fake-3", "", true, 1_710_000_000u, 1_710_000_000u, false),
+        )
+        val entries = base.entries + more
+        shoot("site-page", base.copy(entries = entries, screen = Screen.Site("mail.example"), sharedIds = setOf("s2")))
+    }
+
     /** Scan with a camera frame in the preview. */
     @Test
     fun scanWithAFrame() =

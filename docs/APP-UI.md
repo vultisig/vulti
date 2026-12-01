@@ -372,9 +372,13 @@ Unlock: Add vault takes its place (Apple devices and Android).
     letter.
   - **One row per site:** logins (not files or items) with the same site,
     two or more, are one row: the site and "N accounts". It opens a page
-    titled with the site listing those logins (username, then their own
-    detail), sorted by username. Shared and decoy labels show on the logins
-    in it, not on the site row.
+    titled with the site: a header (the site's letter on a gold tile, the
+    site, "N accounts"), then the logins on one inset rounded card, sorted
+    by username. Each row: the username's letter in a circle, the username
+    ("No username" when empty), and under it what tells two of the same
+    name apart: another host if it differs, "Added <date>", and "changed
+    <date>" once edited. A passkey icon, and the shared and decoy labels,
+    show on the logins in it, not on the site row. Each opens its own detail.
   - **Letter tiles**: when the sections hold 40 rows or more, they are not
     all listed. Under Recent, a grid of tiles holds **All** and then the
     letters present (# first), each with how many rows it holds. **All**

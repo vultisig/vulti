@@ -6,6 +6,10 @@
 
 package com.vulti.app.ui
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -156,21 +160,65 @@ internal fun SitePage(host: String, state: UiState, a: Actions) {
             }
             return@Scaffold
         }
-        LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(logins, key = { it.id }) { e ->
+        val title = logins.firstOrNull()?.host?.let(::shownSite) ?: host
+        val c = MaterialTheme.colorScheme
+        LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
+            // The site, big, and how many accounts it has.
+            item(key = "header") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(c.primary), contentAlignment = Alignment.Center) {
+                        Text(title.take(1).uppercase(), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), color = c.onPrimary)
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = c.onSurface)
+                        Text("${logins.size} accounts", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                    }
+                }
+            }
+            // The accounts on one rounded card, inset like the main list.
+            items(logins.size, key = { logins[it].id }) { i ->
+                val e = logins[i]
                 val shared = e.passkey == null && e.id in state.sharedIds
                 val inDecoy = e.id in state.decoyIds
-                ListItem(
-                    headlineContent = { Text(loginLine(e) ?: dash) },
-                    trailingContent = if (shared || inDecoy) ({
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val top = if (i == 0) 16.dp else 0.dp
+                val bottom = if (i == logins.lastIndex) 16.dp else 0.dp
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom)).background(c.surfaceContainerHigh)) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { a.openDetail(e.id) }.padding(horizontal = 14.dp, vertical = 12.dp).testTag("login-${e.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(34.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.primary.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                            Text(e.username.ifEmpty { "?" }.take(1).uppercase(), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = c.primary)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(e.username.ifEmpty { "No username" }, style = MaterialTheme.typography.bodyLarge,
+                                color = if (e.username.isEmpty()) c.onSurfaceVariant else c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(siteAccountDetail(e, title), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (e.passkey != null) Icon(Icons.Key, contentDescription = "Passkey", tint = c.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp).size(18.dp))
+                        if (shared || inDecoy) Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (shared) SharedLabel()
                             if (inDecoy) DecoyLabel()
                         }
-                    }) else null,
-                    modifier = Modifier.clickable { a.openDetail(e.id) }.padding(horizontal = 4.dp),
-                )
+                    }
+                    if (i != logins.lastIndex) HorizontalDivider(Modifier.padding(start = 60.dp), color = c.outlineVariant.copy(alpha = 0.5f))
+                }
             }
         }
     }
+}
+
+/** What tells two accounts of the same name apart: another host, when it was added and last changed. */
+internal fun siteAccountDetail(e: Entry, title: String): String {
+    val fmt = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+    fun day(s: ULong) = fmt.format(java.util.Date(s.toLong() * 1000))
+    val parts = mutableListOf<String>()
+    val shown = shownSite(e.host)
+    if (shown != title) parts += shown
+    if (e.createdAt > 0u) parts += "Added ${day(e.createdAt)}"
+    if (e.updatedAt > e.createdAt + 60u) parts += "changed ${day(e.updatedAt)}"
+    return parts.joinToString(" · ")
 }

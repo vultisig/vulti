@@ -1769,22 +1769,93 @@ struct SitePage: View {
             }
     }
 
+    private var title: String { logins.first.map { Sites.shown($0.host) } ?? site }
+
     var body: some View {
-        List {
-            ForEach(logins, id: \.id) { e in
-                NavigationLink(value: e.id) {
-                    HStack {
-                        Text(e.username.isEmpty ? "—" : e.username)
-                        Spacer(minLength: 8)
-                        if model.sharedIds.contains(e.id) { DecoyLabel(text: "shared", spoken: "Shared", color: Palette.shared) }
-                        if model.decoyIds.contains(e.id) { DecoyLabel() }
-                    }
-                }
-                .listRowBackground(Palette.surfaceContainerHigh)
+        page
+            .navigationTitle(title)
+            .overlay { if logins.isEmpty { Text("Deleted").foregroundStyle(.secondary) } }
+    }
+
+    /// Inset and rounded, like the main list: a Mac grouped form, an iPhone grouped list.
+    @ViewBuilder private var page: some View {
+        #if os(macOS)
+        Form { content }.formStyle(.grouped).vultiList()
+        #else
+        List { content }.listStyle(.insetGrouped).vultiList()
+        #endif
+    }
+
+    @ViewBuilder private var content: some View {
+        if !logins.isEmpty {
+            Section {
+                ForEach(logins, id: \.id) { e in row(e) }
+                    .listRowBackground(Palette.surfaceContainerHigh)
+            } header: {
+                header
             }
         }
-        .vultiList()
-        .navigationTitle(logins.first.map { Sites.shown($0.host) } ?? site)
-        .overlay { if logins.isEmpty { Text("Deleted").foregroundStyle(.secondary) } }
+    }
+
+    /// The site, big, and how many accounts it has.
+    private var header: some View {
+        HStack(spacing: 14) {
+            Text(String(title.prefix(1)).uppercased())
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(Palette.onPrimary)
+                .frame(width: 48, height: 48)
+                .background(Palette.primary, in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.title3.weight(.semibold)).foregroundStyle(Palette.onSurface)
+                Text("\(logins.count) accounts").font(.subheadline).foregroundStyle(Palette.onSurfaceVariant)
+            }
+            Spacer(minLength: 0)
+        }
+        .textCase(nil)
+        .padding(.bottom, 8)
+    }
+
+    /// One account: its name's letter, the name, and what tells two of the
+    /// same name apart (another host, when it was added and last changed).
+    private func row(_ e: Entry) -> some View {
+        NavigationLink(value: e.id) {
+            HStack(spacing: 12) {
+                Text(String((e.username.isEmpty ? "?" : e.username).prefix(1)).uppercased())
+                    .font(.headline)
+                    .foregroundStyle(Palette.primary)
+                    .frame(width: 34, height: 34)
+                    .background(Palette.primary.opacity(0.14), in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(e.username.isEmpty ? "No username" : e.username)
+                        .foregroundStyle(e.username.isEmpty ? Palette.onSurfaceVariant : Palette.onSurface)
+                        .lineLimit(1).truncationMode(.middle)
+                    Text(detail(e)).font(.caption).foregroundStyle(Palette.onSurfaceVariant).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if e.passkey != nil {
+                    Image(systemName: "person.badge.key.fill").foregroundStyle(.secondary).accessibilityLabel("Passkey")
+                }
+                if e.totp != nil {
+                    Image(systemName: "clock.badge.checkmark").foregroundStyle(.secondary).accessibilityLabel("2FA code")
+                }
+                if model.sharedIds.contains(e.id) { DecoyLabel(text: "shared", spoken: "Shared", color: Palette.shared) }
+                if model.decoyIds.contains(e.id) { DecoyLabel() }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private func detail(_ e: Entry) -> String {
+        var parts: [String] = []
+        let shown = Sites.shown(e.host)
+        if shown != title { parts.append(shown) }
+        parts.append("Added " + Date(timeIntervalSince1970: TimeInterval(e.createdAt)).formatted(date: .abbreviated, time: .omitted))
+        if e.updatedAt > e.createdAt + 60 {
+            parts.append("changed " + Date(timeIntervalSince1970: TimeInterval(e.updatedAt)).formatted(date: .abbreviated, time: .omitted))
+        }
+        return parts.joined(separator: " · ")
     }
 }
+
