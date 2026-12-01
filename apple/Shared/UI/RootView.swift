@@ -502,8 +502,8 @@ struct LockedHome: View {
 
     var body: some View {
         VStack(spacing: 20) {
-            // What Vulti is, near the top while nothing else is showing.
-            if result == nil {
+            // What Vulti is, near the top while Get isn't in use.
+            if !usingGet {
                 Brand(leave: model.hasMain ? nil : model.membership.map { m in
                     AnyView(LeaveSharing(model: model, from: m.from))
                 }).padding(.top, 28)
@@ -513,7 +513,7 @@ struct LockedHome: View {
             if model.canGet {
             VStack(spacing: 12) {
                 // Saves made while locked that have not joined the vault yet; a tap lists them.
-                if result == nil { UnsyncedLabel(model: model) }
+                if !usingGet { UnsyncedLabel(model: model) }
                 // Get is what the home screen is for: the biggest field and the filled button.
                 HStack(alignment: .top, spacing: 10) {
                     CapsuleField(icon: "magnifyingglass", prompt: "Site, App or File", text: $site, focused: $searching)
@@ -535,7 +535,11 @@ struct LockedHome: View {
                                 .transition(.opacity)
                         }
                     }
+                    // Kept in place (so the field doesn't widen), faded while Get is in use.
                     HelpButton(topic: .whileLocked).frame(height: 60)
+                        .opacity(usingGet ? 0 : 1)
+                        .allowsHitTesting(!usingGet)
+                        .accessibilityHidden(usingGet)
                 }
                 .frame(maxWidth: 480)
                 if let result {
@@ -628,6 +632,8 @@ struct LockedHome: View {
         }
         // Get and dismiss: the logo and buttons step aside, the result rises in.
         .animation(.smooth(duration: 0.32), value: result != nil)
+        // Searching: everything but the field and Get steps aside.
+        .animation(.smooth(duration: 0.3), value: usingGet)
         .animation(.smooth(duration: 0.25), value: hideButtons)
         .animation(.smooth(duration: 0.25), value: model.unsyncedCount)
         .animation(.smooth(duration: 0.2), value: hidePlus)
@@ -663,9 +669,8 @@ struct LockedHome: View {
     /// field focused; a Mac field can hold focus from launch.
     private var usingGet: Bool { !site.isEmpty || result != nil || (searching && !model.isMac) }
 
-    /// While a result shows, or (phones only) while searching: a Mac field
-    /// can hold focus from launch, which would hide Unlock.
-    private var hideButtons: Bool { result != nil || (searching && !model.isMac) }
+    /// Whenever Get is in use: only the field, Get and what it found stay.
+    private var hideButtons: Bool { usingGet }
 
     /// A device with no vault can host a new one (any device can host setup).
     /// Add vault as a word: no vault of its own here, and either it may hold
@@ -704,7 +709,7 @@ struct LockedHome: View {
 
     /// (+) steps aside while searching: text typed, a result showing, or
     /// (phones only) the field focused.
-    private var hidePlus: Bool { result != nil || !site.isEmpty || (searching && !model.isMac) }
+    private var hidePlus: Bool { usingGet }
 
     private func openAdd(site: String) {
         Task { _ = await model.requestAdd(AddDraft(site: site)) }

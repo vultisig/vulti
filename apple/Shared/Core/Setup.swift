@@ -173,6 +173,8 @@ enum SetupHost {
             // well (in memory only there, as here).
             var doneMsg: JSON = ["t": "done"]
             if let emergency { doneMsg["key"] = Wire.b64(try emergency.toBytes()) }
+            // Three devices: this device's partial unlock instead, so each guest opens the vault too.
+            else { doneMsg["partial"] = Wire.b64(try share.partialUnlock(challenge: try vault.unlockChallenge())) }
             for (_, ch) in guests { try ch.send(doneMsg) }
             try store.saveSetup(stored, decoy: decoy)
             guests.forEach { $0.1.closeSoon() }
@@ -258,6 +260,9 @@ enum SetupGuest {
         /// memory only, for the key screens. Never saved. Nil from a host
         /// that sends none.
         let emergency: KeyShare?
+        /// Three devices: the host's partial unlock for the vault, which with
+        /// this device's opens it here. Nil from an older host.
+        var hostPartial: Data? = nil
     }
 
     static func run(qr: String, name: String, slot: VaultSlot, decoySlot: VaultSlot? = nil, deviceName: String? = nil,
@@ -378,13 +383,19 @@ enum SetupGuest {
                 }
                 emergency = key
             }
+            // Three devices: the host's partial unlock, which with this device's opens the vault here.
+            var hostPartial: Data?
+            if done["partial"] != nil {
+                guard !two else { throw ProtocolError.malformed("partial") }
+                hostPartial = try done.bytes("partial")
+            }
             let stored = StoredVault(name: try normalizeVaultName(name: name), slot: slot, deviceId: me, roster: roster,
                                      vault: vault, share: share, log: VaultLog(),
                                      names: NameBook(join.heard(except: me)), decoySlot: decoySlot,
                                      keyCheck: KeyCheckFlag(emergency != nil ? share.epoch() : nil))
             ch.close()
             hooks.progress(join.completed())
-            return Result(stored: stored, decoy: decoy, emergency: emergency)
+            return Result(stored: stored, decoy: decoy, emergency: emergency, hostPartial: hostPartial)
         } catch {
             ch.fail(error.reason)
             throw error

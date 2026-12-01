@@ -8,7 +8,15 @@ enum SetupTest {
         print("-- setup (Mac hosts)")
         check(mac.slotFiles.isEmpty && !mac.store.hasMain, "a new device has no slots and no main vault")
         check(try mac.find("main").vault == nil, "a device with no vault opens nothing, whatever the name")
-        let macSetup = try await setUp(" Main ").host
+        let (macSetup, guestSetups) = try await setUp(" Main ")
+        // Three devices: the host's partial in `done` opens the vault on each guest too.
+        check(try guestSetups.allSatisfy { g in
+            guard let hp = g.hostPartial, g.emergency == nil else { return false }
+            let c = try g.stored.vault.unlockChallenge()
+            _ = try g.stored.vault.unlock(publicShares: try g.stored.share.publicShares(),
+                                          partials: [try g.stored.share.partialUnlock(challenge: c), hp])
+            return true
+        }, "both phones get the Mac's partial with done, and it opens the vault there")
         try mac.reload(); try phone.reload(); try android.reload()
         check(phone.stored.deviceId == 2 && android.stored.deviceId == 3, "phones got ids 2 and 3 in scan order")
         do {

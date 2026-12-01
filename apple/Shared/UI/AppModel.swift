@@ -572,6 +572,19 @@ final class AppModel: ObservableObject {
             screen = .emergencyForm(setup: true)
             return
         }
+        // Three devices: the host's partial and this device's open the vault
+        // here too (no link), so it goes to its list as the host does. One
+        // that doesn't open it, or none (an older host): left locked.
+        if let hostPartial = r.hostPartial, id == flow,
+           let unlocked = try? { () throws -> UnlockedVault in
+               let challenge = try r.stored.vault.unlockChallenge()
+               return try r.stored.vault.unlock(publicShares: try r.stored.share.publicShares(),
+                                                partials: [try r.stored.share.partialUnlock(challenge: challenge), hostPartial])
+           }() {
+            try await enterUnlocked(r.stored, unlocked, outcome: nil, grant: grant, id)
+            if id == flow { task = nil }
+            return
+        }
         grant.invalidate()
         if id == flow { task = nil }
         show(.finished(title: "Vault created",

@@ -1243,6 +1243,11 @@ class DesktopModel(
                             emergencyShare = key
                             keyCheck = check
                             show(Screen.KeyForm)
+                        } else if (key == null && opened != null && !outcome.twoDevices) {
+                            // Three devices: the host's partial and this computer's opened the vault
+                            // here, as on the host (no link): straight to the list.
+                            check?.close()
+                            enterUnlocked(opened, null, id)
                         } else {
                             key?.destroy(); check?.close(); opened?.lock()
                             // An older host keeps the key to itself.

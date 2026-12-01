@@ -643,7 +643,21 @@ class Engine(
             if (decoyBytes != null) decoySlot.save(VaultState(keyShare.toBytes(), roster, decoyBytes, VaultLog().toBytes()))
             vaults.setMainIfNone(vaultBytes, roster)
             conn?.close()
-            if (emergency == null) return Outcome.SetupDone(me, twoDevices = two)
+            if (emergency == null) {
+                // Three devices: the host's partial and this device's open the vault here, with no
+                // link, so it goes to its list as the host does. None (an older host), or one that
+                // doesn't open it: left locked, as before.
+                val hostPartial = s.donePartial ?: return Outcome.SetupDone(me, twoDevices = two)
+                val session = try {
+                    val vault = Vault.fromBytes(vaultBytes)
+                    val challenge = vault.unlockChallenge()
+                    val unlocked = vault.unlock(keyShare.publicShares(), listOf(keyShare.partialUnlock(challenge), hostPartial))
+                    VaultSession(vault, VaultLog.fromBytes(slot.state!!.log), unlocked, slot, vaults.blobs, decoySlot, activity = vaults)
+                        .also { it.ensureReady() }
+                } catch (e: Exception) { return Outcome.SetupDone(me, twoDevices = two) }
+                keepSlots = true
+                return Outcome.SetupDone(me, twoDevices = two, vault = session)
+            }
             // Two devices: this device's share and the key's (in memory) open the vault here,
             // as the host's does, with no link; the session keeps the slots open.
             val session = try {
@@ -729,6 +743,8 @@ class Engine(
             var done = false
             /** Setup with two devices: the emergency key's share (`KeyShare.toBytes`) in `done`; null from an older host. */
             var doneKey: ByteArray? = null
+            /** Three devices: the host's partial unlock for the new vault, sent with `done`. */
+            var donePartial: ByteArray? = null
             var peer: SecureSession? = null
             /** Relayed link-handshake messages (`m` objects) not yet consumed. */
             val peerInbox = ArrayDeque<JsonObject>()
@@ -825,6 +841,11 @@ class Engine(
                         if (role == Role.SETUP && m.containsKey("key")) {
                             if (devices != 2) throw ProtocolException("malformed done")
                             doneKey = try { m.bytes("key") } catch (e: Exception) { throw ProtocolException("malformed done") }
+                        }
+                        // Setup with three devices: the host's partial unlock, so this device opens the vault too.
+                        if (role == Role.SETUP && m.containsKey("partial")) {
+                            if (devices == 2) throw ProtocolException("malformed done")
+                            donePartial = try { m.bytes("partial") } catch (e: Exception) { throw ProtocolException("malformed done") }
                         }
                         done = true
                     }
@@ -1636,7 +1657,9 @@ class Engine(
 
                 // 12. `done` (with two devices carrying the key's share, so the guest can show the key too),
                 // then save: the vault (with two devices the "key not checked" flag), and the decoy vault.
-                val done = if (keyShare != null) mapOf("t" to "done", "key" to B64.encode(keyShare.toBytes())) else mapOf("t" to "done")
+                // With three, the host's partial unlock instead, so each guest opens the vault too.
+                val done = if (keyShare != null) mapOf("t" to "done", "key" to B64.encode(keyShare.toBytes()))
+                    else mapOf("t" to "done", "partial" to B64.encode(share.partialUnlock(vault.unlockChallenge())))
                 joined.forEach { it.send(done) }
                 slot.save(VaultState(share.toBytes(), roster, vaultBytes, log.toBytes(), join.heard(1),
                     keyUnchecked = if (two) share.epoch() else null))

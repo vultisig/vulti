@@ -169,11 +169,16 @@ interpreting it.
     on the unlocked result, and adds `decoyEntry` (no ids) to the new
     vault's log. H→both
     `{"t":"vault","vault":"<b64 Vault.toBytes()>","decoy":"<b64 decoy Vault.toBytes()>"}`.
-12. H→both `{"t":"done"}`; every device saves its state (the vault into the
-    slot for its name, the decoy vault with an empty log into the decoy
-    slot) when it has sent or received `done`; connections close. The host
-    goes straight to its vault list, unlocked. The guests show their
-    locked home screen.
+12. H→both `{"t":"done","partial":"<b64 host's partialUnlock(vault.unlockChallenge())>"}`;
+    every device saves its state (the vault into the slot for its name, the
+    decoy vault with an empty log into the decoy slot) when it has sent or
+    received `done`; connections close. The host goes straight to its vault
+    list, unlocked. Each guest calls `Vault.unlock(publicShares, [own
+    partial, host's partial])` and goes to its vault list too, unlocked,
+    with no link (as after an unlock whose link has ended). A `done` with no
+    `partial` (an older host), or one that does not open the vault: the
+    guest is left locked ("Vault created", then its locked home). `partial`
+    in a two-device setup is malformed.
 
 Any failure: send `{"t":"error","reason":"..."}`, close, and discard all
 setup state on that device.

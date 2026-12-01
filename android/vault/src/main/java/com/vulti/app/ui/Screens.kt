@@ -64,6 +64,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -74,7 +75,6 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -680,14 +680,14 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // What Vulti is, while nothing else is showing.
-                AnimatedVisibility(!showingResult,
+                // What Vulti is, while Get isn't in use: searching, only the field and Get stay.
+                AnimatedVisibility(!usingGet,
                     enter = fadeIn(tween(320)) + expandVertically(tween(320)),
                     exit = fadeOut(tween(200)) + shrinkVertically(tween(320))) {
                     Brand(Modifier.padding(bottom = 56.dp), leave = sharedBy?.let { from -> { SharedByLine(from, leaveOpen, a, updatedMs) } })
                 }
                 // Saves made while locked that have not joined the vault yet; a tap lists them.
-                if (unsynced > 0 && !showingResult) UnsyncedLabel(unsynced, a)
+                AnimatedVisibility(unsynced > 0 && !usingGet, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) { UnsyncedLabel(unsynced, a) }
                 Row(verticalAlignment = Alignment.Top) {
                     OutlinedTextField(
                         value = site,
@@ -722,14 +722,21 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                             Text("Get", style = MaterialTheme.typography.titleMedium)
                         }
                         // Add while locked; gone while searching (focused, text typed or a result showing).
-                        if (!showingResult && !searching && site.isEmpty()) {
-                            TextButton(onClick = { focus.clearFocus(); a.openAddLocked("") },
-                                modifier = Modifier.height(44.dp).fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
+                        AnimatedVisibility(!usingGet, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) {
+                            // Filled, Get's size and shape, so the grid doesn't show through it.
+                            Button(onClick = { focus.clearFocus(); a.openAddLocked("") },
+                                modifier = Modifier.height(64.dp).fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
                                 Icon(Icons.Add, contentDescription = "Add", Modifier.size(28.dp))
                             }
                         }
                     }
-                    Box(Modifier.height(64.dp), contentAlignment = Alignment.Center) { HelpButton(HelpTopic.WhileLocked) }
+                    // Kept in place (so the field doesn't widen), faded while Get is in use.
+                    val helpAlpha by animateFloatAsState(if (usingGet) 0f else 1f, tween(250), label = "help")
+                    val helpGone = HelpDone.isDone(androidx.compose.ui.platform.LocalContext.current, HelpTopic.WhileLocked)
+                    Box(Modifier.height(64.dp).then(if (helpGone) Modifier else Modifier.width(48.dp)).graphicsLayer { alpha = helpAlpha },
+                        contentAlignment = Alignment.Center) {
+                        if (helpAlpha > 0f) HelpButton(HelpTopic.WhileLocked)
+                    }
                 }
                 AnimatedVisibility(shownFound != null,
                     modifier = if (scrollingFound) Modifier.weight(1f, fill = false) else Modifier,
@@ -801,7 +808,7 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                 }
             }
         }
-        AnimatedVisibility(!searching && !showingResult && !WindowInsets.isImeVisible,
+        AnimatedVisibility(!usingGet && !WindowInsets.isImeVisible,
             enter = fadeIn(tween(250)) + slideInVertically(tween(250)) { it / 4 },
             exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 4 }) {
             Box(Modifier.fillMaxWidth().padding(bottom = 24.dp), contentAlignment = Alignment.Center) {

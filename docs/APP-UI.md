@@ -239,8 +239,10 @@ SSH keys) are never shared.
 - **Every other device** (guest): Scan the host's QR (the name is in it),
   biometrics / device passcode ("Add vault <name>?"), "Finding other
   device", then (first phone) a tick with "Paired / Now scan with your
-  third device", then "Creating vault", then "Vault created" with **Done**
-  (to the locked home). In a two-device setup it goes on instead to **Make
+  third device", then "Creating vault", then straight to the **unlocked,
+  empty vault list**, as on the host: the host's part of the unlock comes
+  with setup's end, so no other scan is needed (from an older host: "Vault
+  created" with **Done**, to the locked home). In a two-device setup it goes on instead to **Make
   an emergency key**, as the host does (above): its own share and the key
   it was sent open the vault here, so it too is unlocked, with no link. From a host that sends no key, "Vault created" says "Finish on
   your other device: save the emergency key".
@@ -267,7 +269,11 @@ none shows as "Other device".
 One screen, over a faint gold grid: even lines, a square every 40 points,
 edge to edge (under the bars too). It does not move and is not read aloud.
 It fades away while Get is in use (text typed, a result showing, or on a
-phone the field focused) and comes back after. Found logins scroll under
+phone the field focused) and comes back after. So does everything else
+but the field and Get, animated: the logo and line, the (+) and the (?)
+beside Get (its place kept, so the field doesn't widen), the unsynced
+label, and Unlock, Scan and the lines under them. What Get found shows
+under the field. Found logins scroll under
 the field, however many there are. Get and Add are shown only when this device has a main vault;
 without one the screen is the Unlock part, plus **Add vault** on Apple
 devices and Android (Windows and Linux create a vault through Unlock:
@@ -283,7 +289,8 @@ and **Add** as usual, then **Scan** and **Add vault** as words, and no
 Unlock: Add vault takes its place (Apple devices and Android).
 
 - **Get**: a site field ("Site, App or File") and a "Get" button, with a
-  (+) under Get (a plain gold sign, Get's width) that opens Add,
+  (+) under Get (a white sign on a filled gold button the size and
+  shape of Get, so the grid doesn't show through it) that opens Add,
   hidden while searching (text typed, a result showing, or on a
   phone the field focused). On
   submit: biometrics / device passcode, then one quick-store lookup. A bare

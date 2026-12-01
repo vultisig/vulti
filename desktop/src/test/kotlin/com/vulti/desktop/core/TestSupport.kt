@@ -40,6 +40,7 @@ import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -322,8 +323,14 @@ abstract class LoopbackHarness {
         val qa = a.scan(read!!)
         val second = d.screen<Screen.ShowCode>("phone 2 code") { it.title == "Scan with your third device" }
         val qb = b.scan(second.qr)
-        assertTrue(qa.next() is Outcome.SetupDone, "phone 1 set up")
-        assertTrue(qb.next() is Outcome.SetupDone, "phone 2 set up")
+        // Three devices: each phone opens the vault too, with the desktop's partial from `done`.
+        for ((q, n) in listOf(qa to 1, qb to 2)) {
+            val done = q.next()
+            assertTrue(done is Outcome.SetupDone, "phone $n set up")
+            assertNotNull(done.vault, "phone $n opened the vault at the end of setup")
+            assertNull(done.emergency)
+            done.vault!!.lock()
+        }
         val s = d.await("unlocked after setup") { it.screen == Screen.VaultList && it.ready }
         assertTrue(s.unlocked)
         assertTrue(s.hasMain)

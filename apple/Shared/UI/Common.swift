@@ -405,13 +405,14 @@ struct PrimaryStyle: ButtonStyle {
 struct GetStyle: ButtonStyle {
     /// Get and the (+) under it share this width.
     static let width: CGFloat = 96
+    static let height: CGFloat = 60
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.title3.weight(.semibold))
             .padding(.horizontal, 26)
             .frame(minWidth: Self.width)
-            .frame(height: 60)
+            .frame(height: Self.height)
             .foregroundStyle(Palette.onPrimary)
             .background(Palette.primary.opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.4), in: Capsule())
             .contentShape(Capsule())
@@ -444,9 +445,11 @@ struct PlusStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.title2.weight(.semibold))
-            .frame(width: GetStyle.width, height: 44)
-            .foregroundStyle(Palette.primary)
-            .opacity(enabled ? (configuration.isPressed ? 0.5 : 1) : 0.4)
+            .foregroundStyle(Palette.onPrimary)
+            // Filled like Get, so the grid doesn't show through it.
+            // Get's size and shape.
+            .frame(width: GetStyle.width, height: GetStyle.height)
+            .background(Palette.primary.opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.4), in: Capsule())
             .contentShape(Capsule())
     }
 }

@@ -99,6 +99,9 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
     val current = site.trim().equals(asked, ignoreCase = true)
     val showingResult = current && (s.found != null || s.notFound != null)
     val get = { if (site.isNotBlank() && !showingResult) { focus.clearFocus(); a.get(site) } }
+    // Get in use (something typed or a result showing; not focus, which the field can hold from
+    // launch): everything but the field and Get steps aside.
+    val usingGet = site.isNotEmpty() || showingResult
     Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null) {
         focus.clearFocus()
         if (showingResult) site = ""
@@ -106,7 +109,7 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
         // A faint gold grid behind everything (as on Apple), edge to edge. It
         // fades out while Get is in use: something typed or a result showing
         // (not focus: the field can hold it from launch).
-        val gridAlpha by animateFloatAsState(if (site.isNotEmpty() || showingResult) 0f else 1f, tween(250))
+        val gridAlpha by animateFloatAsState(if (usingGet) 0f else 1f, tween(250))
         if (gridAlpha > 0f) Lattice(Modifier.fillMaxSize().graphicsLayer { alpha = gridAlpha }.testTag("lattice"))
         // Found cards scroll on their own under the field, so the page itself does not scroll then.
         val scrollingFound = showingResult && s.found != null && state.keyProblem == null && state.hasMain
@@ -117,16 +120,19 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                if (!showingResult) Brand(a)
-                Spacer(Modifier.height(if (showingResult) 0.dp else 28.dp))
+                androidx.compose.animation.AnimatedVisibility(!usingGet,
+                    enter = androidx.compose.animation.fadeIn(tween(300)) + androidx.compose.animation.expandVertically(tween(300)),
+                    exit = androidx.compose.animation.fadeOut(tween(200)) + androidx.compose.animation.shrinkVertically(tween(300))) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) { Brand(a); Spacer(Modifier.height(28.dp)) }
+                }
                 val problem = state.keyProblem
                 when {
                     // This computer cannot keep a device key: say why, in place of Get.
                     problem != null -> Box(Modifier.widthIn(max = 480.dp)) { Warning(problem) }
                     state.hasMain -> {
                         // Saves made while locked that have not joined the vault yet; a click lists them.
-                        if (state.unsynced > 0 && !showingResult) UnsyncedLabel(state.unsynced, a)
-                        GetRow(site, { site = it }, get, showingResult, a)
+                        if (state.unsynced > 0 && !usingGet) UnsyncedLabel(state.unsynced, a)
+                        GetRow(site, { site = it }, get, showingResult, usingGet, a)
                     }
                 }
                 if (problem == null && state.hasMain) {
@@ -156,7 +162,9 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                     }
                 }
             }
-            if (!showingResult) {
+            androidx.compose.animation.AnimatedVisibility(!usingGet,
+                enter = androidx.compose.animation.fadeIn(tween(250)) + androidx.compose.animation.slideInVertically(tween(250)) { it / 4 },
+                exit = androidx.compose.animation.fadeOut(tween(200)) + androidx.compose.animation.slideOutVertically(tween(200)) { it / 4 }) {
                 Column(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     s.note?.let { Hint(it) }
@@ -252,7 +260,7 @@ private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>) {
 
 /** Get: the biggest field and the filled button, since it is what the home is for. */
 @Composable
-private fun GetRow(site: String, onSite: (String) -> Unit, get: () -> Unit, showingResult: Boolean, a: DesktopActions) {
+private fun GetRow(site: String, onSite: (String) -> Unit, get: () -> Unit, showingResult: Boolean, usingGet: Boolean, a: DesktopActions) {
     Row(Modifier.widthIn(max = 520.dp), verticalAlignment = Alignment.CenterVertically) {
         CapsuleField(site, onSite, "Site, e.g. bank", Icons.Search, Modifier.weight(1f), tag = "get", onSubmit = get,
             trailing = if (site.isEmpty()) null else ({ IconButton(onClick = { onSite("") }) { Icon(Icons.Close, contentDescription = "Clear") } }))
@@ -261,7 +269,11 @@ private fun GetRow(site: String, onSite: (String) -> Unit, get: () -> Unit, show
         Button(onClick = get, enabled = site.isNotBlank() && !showingResult, modifier = Modifier.height(56.dp)) {
             Text("Get", style = MaterialTheme.typography.titleMedium)
         }
-        HelpButton(Help.LOCKED, a)
+        // Kept in place (so the field doesn't widen), faded while Get is in use.
+        val helpAlpha by animateFloatAsState(if (usingGet) 0f else 1f, tween(250))
+        Box(Modifier.then(if (HelpDone.isDone(Help.LOCKED)) Modifier else Modifier.width(48.dp)).graphicsLayer { alpha = helpAlpha }) {
+            if (helpAlpha > 0f) HelpButton(Help.LOCKED, a)
+        }
     }
 }
 
