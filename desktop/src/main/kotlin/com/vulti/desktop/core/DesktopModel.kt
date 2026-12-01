@@ -1221,6 +1221,16 @@ class DesktopModel(
                     // The computer has no vault now: the line once, on the home.
                     Outcome.NoLongerShared -> show(Screen.Home(note = "No longer shared"))
                     is Outcome.Unlocked -> enterUnlocked(outcome.vault, outcome.link, id)
+                    // Show code from the open vault: a new link beside any other, the list again.
+                    is Outcome.Linked -> {
+                        val v = vault
+                        if (v == null) outcome.link.bye() else {
+                            if (link?.linked == true) autoLinks.add(outcome.link) else link = outcome.link
+                            watchLink(v, outcome.link)
+                            outcome.link.start()
+                        }
+                        show(resting())
+                    }
                     is Outcome.SetupDone -> {
                         val key = outcome.emergency
                         val check = outcome.check
@@ -1939,6 +1949,18 @@ class DesktopModel(
         val id = begin()
         push(Screen.Busy())
         runEngine(id, null, shareHost = true) { e -> e.hostShare(v) }
+    }
+
+    /**
+     * A click on the link status (APP-UI.md "Link status"): the open vault
+     * shows its unlock code again; another device of the vault scans it,
+     * opens, and links with this computer, which stays unlocked.
+     */
+    override fun showLinkCode() = onMain {
+        val v = vault ?: return@onMain
+        val id = begin()
+        push(Screen.Busy())
+        runEngine(id, null) { e -> e.hostLink(v) }
     }
 
     private fun shareHostListener(id: Int) = object : EngineListener {

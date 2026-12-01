@@ -678,6 +678,8 @@ interface DesktopActions {
     fun shareWithAccount(uid: Long)
     /** Show share code: the share QR; a new phone is asked about ([Screen.ShareAsk]), a member updates without a question. */
     fun showShareCode()
+    /** A click on the link status: the open vault shows its unlock code again, for another device to open too. */
+    fun showLinkCode()
     /** Share (true) or Don't (false) on [Screen.ShareAsk]. */
     fun answerShare(share: Boolean)
 

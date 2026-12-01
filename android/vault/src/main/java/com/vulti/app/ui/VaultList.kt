@@ -160,7 +160,7 @@ internal fun VaultList(state: UiState, a: Actions) {
                 }
             }
         },
-        bottomBar = { LinkStatus(state.linkedTo, state.syncedAtMs, if (state.openedWithKey) ({ a.addDevice() }) else null) },
+        bottomBar = { LinkStatus(state.linkedTo, state.syncedAtMs, if (state.openedWithKey) ({ a.addDevice() }) else null, showCode = { a.showLinkCode() }) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             if (state.keyNotSaved && !state.openedWithKey) KeyNotSavedLine(a)
@@ -585,15 +585,17 @@ private fun EmptyVault() {
  * Opened with the emergency key there is no link to speak of: the bar says that instead, with Add device.
  */
 @Composable
-private fun LinkStatus(linkedTo: String?, syncedAtMs: Long, addDevice: (() -> Unit)? = null) {
+private fun LinkStatus(linkedTo: String?, syncedAtMs: Long, addDevice: (() -> Unit)? = null, showCode: () -> Unit = {}) {
     val context = LocalContext.current
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (addDevice != null) {
                 EmergencyStatus(addDevice)
             } else {
+                // A tap shows the unlock code again, for another device to open too.
                 Column(
-                    Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                    Modifier.fillMaxWidth().clickable(onClickLabel = "Show the code your other device scans", onClick = showCode)
+                        .semantics(mergeDescendants = true) {},
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

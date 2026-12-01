@@ -250,6 +250,9 @@ final class AppModel: ObservableObject {
     /// The unlock host keeps listening (and advertising) while its link is
     /// open, so a second scanner gets "unknown session".
     private var linkServer: HostServer?
+    /// Listeners of links made later from the open vault (Show code): kept
+    /// for the life of those links, like `linkServer`.
+    private var moreLinkServers: [HostServer] = []
     private var lastActivity = Date()
     private var idleTimer: Timer?
     private var draftAnswer: OneShot<Bool>?
@@ -820,6 +823,46 @@ final class AppModel: ObservableObject {
     private func stopLinkServer() {
         linkServer?.stop()
         linkServer = nil
+        moreLinkServers.forEach { $0.stop() }
+        moreLinkServers = []
+    }
+
+    /// The open vault shows its unlock code again (a tap on the link status):
+    /// another device of the vault scans it and opens too, linked to this
+    /// one (docs/APP-UI.md "Link status"). This device stays unlocked.
+    func showLinkCode() {
+        guard let identity, let device, let stored else { return }
+        let id = begin()
+        let deviceName = platform.deviceName
+        screen = .working(title: "", hint: nil, done: false)
+        task = Task {
+            do {
+                let server = try HostServer(bonjourName: deviceName)
+                self.server = server
+                _ = try await server.start()
+                let outcome = try await UnlockHost.run(
+                    server: server, identity: identity, stored: stored, name: deviceName,
+                    showQR: { qr in Task { @MainActor in self.show(.hosting(qr: qr), id) } },
+                    accepted: {
+                        Task { @MainActor in
+                            self.show(.working(title: "Approve on your other device", hint: nil, done: false), id)
+                        }
+                    })
+                guard id == self.flow, self.device === device else {
+                    outcome.channel.close()
+                    return
+                }
+                device.attachLink(channel: outcome.channel, peerId: outcome.peerId, peerName: outcome.peerName)
+                // The listener lives as long as the link.
+                self.moreLinkServers.append(server)
+                self.server = nil
+                self.task = nil
+                self.screen = self.resting
+                self.refresh()
+            } catch {
+                self.fail(error, id)
+            }
+        }
     }
 
     var isUnlocked: Bool { device != nil }

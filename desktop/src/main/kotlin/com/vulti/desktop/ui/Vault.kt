@@ -527,7 +527,9 @@ private fun LinkStatus(linkedTo: String?, syncedAtMs: Long, withKey: Boolean, a:
                 Text(OPENED_WITH_KEY, style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.width(8.dp))
                 Small("Add device", { a.addDevice() })
-            } else Row(verticalAlignment = Alignment.CenterVertically) {
+            } else Row(verticalAlignment = Alignment.CenterVertically,
+                // A click shows the unlock code again, for another device to open too.
+                modifier = Modifier.clickable(onClickLabel = "Show the code your other device scans") { a.showLinkCode() }.testTag("linkStatus")) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(if (linkedTo != null) linkedGreen else MaterialTheme.colorScheme.outline))
                 Spacer(Modifier.width(6.dp))
                 Text(linkedTo?.let { "Linked to $it" } ?: "Not linked", style = MaterialTheme.typography.labelLarge)

@@ -232,7 +232,10 @@ above:
 
 The host's user chose Unlock, typed the vault's name and passed biometrics /
 device passcode (every host, the Mac too: finding the vault needs the device
-key). The device unlocks the vault found for that name: the real one, or
+key). An unlocked device can host it too (a tap on its link status): it
+shows the code for the vault it has open, sends the same `unlock_request`
+and partial, and, already unlocked, keeps its session; the link is added to
+it beside any other. The device unlocks the vault found for that name: the real one, or
 the decoy for any other name (see "The decoy vault"). The guest scans, approves (see "After a scan") and opens a session
 with the pinned peers of that vault. Then:
 

@@ -335,6 +335,7 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun removeMember(id: String) = note("removeMember:$id")
     override fun shareWithAccount(uid: Long) = note("shareWithAccount")
     override fun showShareCode() = note("showShareCode")
+    override fun showLinkCode() = note("showLinkCode")
     override fun answerShare(share: Boolean) = note("answerShare:$share")
     override fun generatePassword() = "Example-Fake-Password-42!"
     override fun setGenStyle(style: GenStyle) { note("setGenStyle:${style.words}"); state = state.copy(genStyle = style) }

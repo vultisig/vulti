@@ -504,7 +504,13 @@ struct VaultList: View {
                     if model.openedWithEmergency {
                         EmergencyStatus(model: model)
                     } else {
-                        LinkStatus(linkedTo: model.linkedTo, lastSync: model.lastSync)
+                        // A tap shows the unlock code again, for another device to open too.
+                        Button { model.showLinkCode() } label: {
+                            LinkStatus(linkedTo: model.linkedTo, lastSync: model.lastSync)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Shows the code your other device scans to open")
                     }
                 }
                     .padding(.vertical, 6)

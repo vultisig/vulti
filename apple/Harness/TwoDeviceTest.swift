@@ -153,6 +153,32 @@ enum TwoDeviceTest {
               && s2.guests[0].stored.names[1] == hp.name, "a phone hosts as device 1; the guest has its name")
         let u2 = try await unlock(host: gm, guest: hp, vault: "phone first")
         check(await settled(u2), "and the two unlock together")
+        // The phone locks; the Mac, still open, shows its unlock code again
+        // (a tap on its link status) and the phone scans it to open too.
+        u2.guest.lock()
+        check(await eventually { u2.host.state.linkedTo == nil }, "the phone locked: the open Mac is not linked")
+        let again = try HostServer(bonjourName: nil, loopbackOnly: true)
+        let againPort = try await again.start()
+        let shown = OneShot<String>()
+        let macStored = try gm.find("phone first").vault!
+        let h = Task {
+            try await UnlockHost.run(server: again, identity: gm.identity, stored: macStored, name: gm.name,
+                                     showQR: { shown.resolve($0) })
+        }
+        let scanned = try splitQr(text: try await shown.wait())
+        let phoneStored = try hp.find(scanned.vaultName).vault!
+        let go = try await UnlockGuest.run(qr: scanned.qr, identity: hp.identity, stored: phoneStored, name: hp.name,
+                                           locator: FixedHosts(hosts: [(gm.name, ep(againPort))]), approve: { _ in true })
+        let ho = try await h.value
+        u2.host.attachLink(channel: ho.channel, peerId: ho.peerId, peerName: ho.peerName)
+        let reopened = try await UnlockedDevice.start(stored: phoneStored, unlocked: go.unlocked, store: hp.store, outcome: go,
+                                                      quick: nil, grant: AuthGrant(context: nil), onState: { _ in })
+        let linkedBoth = await eventually { u2.host.state.linkedTo == hp.name && reopened.state.linkedTo == gm.name }
+        check(linkedBoth && u2.host.isLinked(to: ho.peerId),
+              "the open Mac shows its code again; the phone scans it, opens, and the two are linked")
+        let rp = Pair(host: u2.host, guest: reopened, hostState: Box(), guestState: Box(), askedName: "", server: again, port: againPort)
+        check(await settled(rp), "and in sync")
+        reopened.lock(); again.stop()
         u2.lock()
         // ...and a three-device setup.
         let h3 = Device("Host Android"), g1 = Device("Guest Phone"), g2 = Device("Guest Mac 2")

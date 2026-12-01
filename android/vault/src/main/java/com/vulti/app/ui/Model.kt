@@ -206,6 +206,8 @@ interface Actions {
     fun removeMember(id: String) {}
     /** "Share with a phone": the share QR. */
     fun startShare() {}
+    /** A tap on the link status: the open vault shows its unlock code again, for another device to open too. */
+    fun showLinkCode() {}
     /** "Share with <name>?": Share (true) or Don't. */
     fun answerShare(share: Boolean) {}
     /** A member's Leave, after its confirmation. */

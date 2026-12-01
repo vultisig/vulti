@@ -429,6 +429,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun setShareCodes(on: Boolean) = c.setShareCodes(on)
         override fun removeMember(id: String) = c.removeMember(id)
         override fun startShare() = c.startShareHost()
+        override fun showLinkCode() = c.startLinkHost()
         override fun answerShare(share: Boolean) = c.answerShare(share)
         override fun leave() = c.leave()
         override fun setInDecoy(id: String, on: Boolean) = c.setInDecoy(id, on)

@@ -440,8 +440,12 @@ Unlock: Add vault takes its place (Apple devices and Android).
   while the vault holds one), **All** (default). A code saved alone is
   under 2FA only; Passwords never shows a file or an item.
 - **Link status**, always visible, small: a green dot and "Linked to
-  <device name>", or a grey dot and "Not linked". Under it or on tap:
-  "Synced <time>".
+  <device name>", or a grey dot and "Not linked". Under it:
+  "Synced <time>". A tap (Mac, Windows/Linux: a click) shows this
+  device's unlock code again ("Scan with your other device", Cancel):
+  another device of the vault scans it from its locked home and opens
+  too, as at any unlock, and the two are linked. This device stays
+  unlocked throughout; Cancel goes back to the list.
 - **Pending saves**: if `reconcile` returns pending saves, show a banner
   "N saved logins to review"; each shows site, username and offers
   **Update**, **Keep both**, **Discard** (`SaveResolution.update` /

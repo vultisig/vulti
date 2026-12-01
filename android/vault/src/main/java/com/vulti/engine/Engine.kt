@@ -129,6 +129,14 @@ sealed class Outcome {
         override fun toString() = "Unlocked(linked to ${link.peerName}, ${vault.contents.entries.size} entries)"
     }
     /**
+     * The open vault showed its unlock code again ([Engine.hostLink]): the
+     * other device opened and this one, still unlocked, has a new link with
+     * it. Not started: add listeners, then call link.start().
+     */
+    class Linked(val link: Link) : Outcome() {
+        override fun toString() = "Linked(to ${link.peerName})"
+    }
+    /**
      * The Mac renamed the vault and this phone followed ("Renamed", "Unlock
      * with <new name> from now on"). The phone stays locked. Not a data class:
      * its text, which is logged, must not hold the name.
@@ -357,6 +365,13 @@ class Engine(
      */
     fun hostShare(session: VaultSession): Outcome = exec(null) { it.hostShare(session) }
 
+    /**
+     * A tap on the link status: the open vault [session] shows its unlock
+     * code again (onQr); another device of the vault scans it and opens, and
+     * links with this one. Outcome.Linked, its link not started.
+     */
+    fun hostLink(session: VaultSession): Outcome = exec(null) { it.hostLink(session) }
+
     /** The owner's answer to "Share with <name>?". */
     fun answerShare(share: Boolean) { run?.events?.put(ShareAnswer(share)) }
 
@@ -381,7 +396,7 @@ class Engine(
         var keepSlots = false
         return try {
             // A setup host's new vault is unlocked here: its slots stay with it, its connections close.
-            body(r).also { keepOpen = it is Outcome.Unlocked; keepSlots = it is Outcome.SetupHosted }
+            body(r).also { keepOpen = it is Outcome.Unlocked || it is Outcome.Linked; keepSlots = it is Outcome.SetupHosted }
         } catch (e: CancelledException) {
             r.fail("cancelled")
             Outcome.Cancelled
@@ -1663,6 +1678,39 @@ class Engine(
             val unlocked = vault.unlock(share.publicShares(), listOf(mine, answer.bytes("partial")))
             send(mapOf("t" to "partial", "partial" to B64.encode(mine)))
             return finishUnlock(at, peerId, vault, unlocked, ch, peerName, Tailnet.parse(answer["addrs"])) { stopHosting() }
+        }
+
+        /**
+         * The open vault shows its unlock code again (APP-UI.md "Link
+         * status", a tap on it): another device of the vault scans it and
+         * opens as at any unlock (the same `unlock` session), and links with
+         * this one, which stays unlocked in [session].
+         */
+        fun hostLink(session: VaultSession): Outcome {
+            if (session.isLocked) throw ProtocolException("locked")
+            val slot = session.slot
+            val state = slot.state ?: throw ProtocolException("no vault")
+            val initiator = SessionInitiator(SessionPurpose.UNLOCK, identity)
+            val ch = listen(initiator, state.others(), qrWithVault(initiator.qr(), slot.name))
+            val peerId = state.idOf(ch.session.peerIdentity())
+            if (peerId == null || peerId == state.deviceId) throw ProtocolException("unknown device")
+            listener.onGuestConnected()
+
+            val vault = Vault.fromBytes(state.vault)
+            val challenge = vault.unlockChallenge()
+            send(mapOf("t" to "unlock_request", "challenge" to B64.encode(challenge), "name" to myName) + addrsField())
+            var answer: JsonObject
+            do { answer = next() } while (answer.type != "partial" && answer.type != "denied")
+            if (answer.type == "denied") throw DeniedException()
+            val peerName = (answer["name"] as? String)?.takeIf { it.isNotBlank() } ?: roleName(peerId)
+            val share = KeyShare.fromBytes(state.share)
+            val mine = share.partialUnlock(challenge)
+            // Verifies the guest's partial before ours leaves this device.
+            vault.unlock(share.publicShares(), listOf(mine, answer.bytes("partial")))
+            send(mapOf("t" to "partial", "partial" to B64.encode(mine)))
+            slot.remember(peerId, peerName, Tailnet.parse(answer["addrs"]))
+            session.note("unlock", peerName)
+            return Outcome.Linked(Link(ch, events, peerName, session, config.pingMs, config.deadMs, { stopHosting() }, peerId = peerId))
         }
 
         /**

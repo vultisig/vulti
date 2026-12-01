@@ -1149,6 +1149,7 @@ class Controller private constructor(context: Context) {
                     is Outcome.Denied -> show(Screen.Result(false, "Denied"))
                     is Outcome.Cancelled -> home()
                     is Outcome.Failed -> show(Screen.Result(false, failureLine(outcome.reason, setup)))
+                    is Outcome.Linked -> outcome.link.bye() // only from startLinkHost
                     // Only from the share runs below.
                     is Outcome.SharedWith, is Outcome.SharedBy, Outcome.NotShared, Outcome.NoLongerShared -> home()
                 }
@@ -1592,6 +1593,54 @@ class Controller private constructor(context: Context) {
                     // Cancel, or Don't: back to Settings.
                     else -> { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.SettingsPage) }
                 }
+            }
+        }
+    }
+
+    /**
+     * A tap on the link status (APP-UI.md "Link status"): the open vault shows
+     * its unlock code again; another device of the vault scans it, opens, and
+     * links with this phone, which stays unlocked.
+     */
+    fun startLinkHost() {
+        val v = vault ?: return
+        if (running) return
+        running = true
+        runningSetup = false
+        cancelRequested = false
+        push(Screen.Busy())
+        qrRunning(true)
+        val l = object : EngineListener {
+            override fun onQr(qr: String) = onMain { if (vault === v) show(Screen.ShowCode(qr)) }
+            override fun onGuestConnected() = onMain { if (vault === v) show(Screen.Busy("Approve on your other device")) }
+        }
+        worker.execute {
+            val outcome = try {
+                val e = newEngine(l)
+                engine = e
+                if (cancelRequested) Outcome.Cancelled else e.hostLink(v)
+            } catch (t: Throwable) {
+                Log.e(TAG, "link host: ${t::class.java.simpleName}")
+                Outcome.Failed("failed")
+            } finally {
+                engine = null
+                running = false
+                qrRunning(false)
+            }
+            Log.i(TAG, "outcome: $outcome")
+            onMain {
+                if (vault !== v) { (outcome as? Outcome.Linked)?.link?.bye(); return@onMain }
+                when (outcome) {
+                    is Outcome.Linked -> {
+                        // The QR link's place when it is free; beside it otherwise, like an automatic link.
+                        if (link?.linked == true) autoLinks.add(outcome.link) else link = outcome.link
+                        startLink(v, outcome.link)
+                    }
+                    is Outcome.Failed -> { show(Screen.Result(false, failureLine(outcome.reason, false))); return@onMain }
+                    else -> {}
+                }
+                stack.clear()
+                show(Screen.VaultList)
             }
         }
     }
