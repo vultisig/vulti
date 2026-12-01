@@ -158,6 +158,8 @@ class DesktopModel(
     private var keyProblem: String? = null
     /** The reason of the user check now open (polkit cannot show it, so the window does). */
     private var asking: String? = null
+    /** A locked Get is looking up (UiState.getting). */
+    private var getting = false
     /** Read by generatePassword from the UI's thread. */
     @Volatile private var genStyle = GenStyle()
     /** A vault of this computer's own (beside any shared logins); kept by [anyVault]. */
@@ -435,6 +437,7 @@ class DesktopModel(
             formError = formError,
             raise = raise,
             asking = asking,
+            getting = getting,
             health = if (v != null) healthReport else null,
             breachCheck = prefs.bool(BREACH_CHECK, false),
             // Only while their page shows: the activity's device names, and a look at every file's blob.
@@ -2484,6 +2487,7 @@ class DesktopModel(
         val id = begin()
         val fm = folderMember
         approve("Get $host", id) {
+            onMain { getting = true; publish() }
             val result = try {
                 // A member account: a changed package first, under this Get's check; then the lookup, in the same window.
                 if (fm != null && membership?.owner != null) try {
@@ -2494,6 +2498,7 @@ class DesktopModel(
                 }
                 quick.find(host)
             } catch (e: GetThrottledException) {
+                onMain { getting = false }
                 show(Screen.Home(note = tooManyTries(e.seconds)), id); return@approve
             } catch (e: NotApprovedException) {
                 null
@@ -2501,6 +2506,7 @@ class DesktopModel(
                 warn("get", e)
                 null
             }
+            onMain { getting = false }
             show(when {
                 result == null -> Screen.Result(false, "Not approved")
                 result.isEmpty() -> Screen.Home(notFound = host)

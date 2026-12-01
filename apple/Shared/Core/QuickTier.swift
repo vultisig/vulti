@@ -34,16 +34,91 @@ actor QuickTier {
 
     /// Before a lookup, under its check: what arrived replaces the store
     /// it is for. A failure leaves the store as it was; the lookup runs.
-    private func applyPending(_ grant: AuthGrant, extra: [QuickRefresh] = []) {
+    /// Waits first for a rebuild a home Get left running.
+    private func applyPending(_ grant: AuthGrant, extra: [QuickRefresh] = []) async {
+        await settled()
         let waiting = pending.map { $0.isWaiting ? $0.refresh(key: key.provider(grant)) : [] } ?? []
         for r in waiting + extra {
             do {
-                try rebuild(r.entries, grant, to: r.shared ? (sharedURL ?? url) : url)
+                try rebuild(r.entries, grant, to: target(r))
                 try r.commit()
             } catch {
                 Log.net("quick refresh: \(error)")
             }
         }
+    }
+
+    private func target(_ r: QuickRefresh) -> URL { r.shared ? (sharedURL ?? url) : url }
+
+    // MARK: Answer first, rebuild after
+
+    /// What a home Get opened and is still writing into the stores, oldest
+    /// first. A rebuild costs about two key operations per site (thousands
+    /// in a big vault), so the Get answers from these entries and the
+    /// stores are written afterwards, off this actor.
+    private var inFlight: [QuickRefresh] = []
+    private var rebuilding: Task<Void, Never>?
+    private var rebuildRun = 0
+
+    /// Returns once no rebuild is running: anything that reads with a key
+    /// other than the home Get's, or writes a store, waits for it.
+    func settled() async {
+        while let t = rebuilding { await t.value }
+    }
+
+    /// The home Get's lookup. Opens what arrived (and `extra`) under
+    /// `grant`; a store something replaces answers from the new entries
+    /// (`QuickStore`'s own matching, no key operation), the others from
+    /// their files. Returns whether `grant` went to the rebuild, which
+    /// then lets it go.
+    private func lookupFirst(_ grant: AuthGrant, extra: [QuickRefresh], query: String,
+                             _ find: (QuickStore) throws -> [FoundLogin]) throws -> (found: [FoundLogin], keptGrant: Bool) {
+        let opened = (inFlight.isEmpty ? pending.map { $0.isWaiting ? $0.refresh(key: key.provider(grant)) : [] } ?? [] : []) + extra
+        // The newest entries for each store.
+        var newest: [URL: QuickRefresh] = [:]
+        for r in inFlight + opened { newest[target(r)] = r }
+        var found: [FoundLogin] = []
+        for (store, shared) in loadTagged() where newest[shared ? (sharedURL ?? url) : url] == nil {
+            found += try find(store).map { var f = $0; f.shared = shared; return f }
+        }
+        for (at, r) in newest.sorted(by: { ($0.key == url ? 0 : 1) < ($1.key == url ? 0 : 1) }) {
+            let shared = sharedURL != nil && at == sharedURL
+            found += try quickFindInEntries(entries: r.entries, query: query).map { var f = $0; f.shared = shared; return f }
+        }
+        guard !opened.isEmpty else { return (found, false) }
+        startRebuild(opened, grant)
+        return (found, true)
+    }
+
+    /// Writes `opened` into their stores off this actor, after any rebuild
+    /// already running, then lets `grant` go.
+    private func startRebuild(_ opened: [QuickRefresh], _ grant: AuthGrant) {
+        inFlight += opened
+        rebuildRun += 1
+        let run = rebuildRun
+        let jobs = opened.map { ($0, target($0)) }
+        let before = rebuilding
+        let key = self.key
+        rebuilding = Task.detached(priority: .utility) {
+            await before?.value
+            let start = Date()
+            for (r, at) in jobs {
+                do {
+                    try Self.write(r.entries, key.provider(grant), to: at)
+                    try r.commit()
+                } catch {
+                    Log.net("quick refresh: \(error)")
+                }
+            }
+            grant.invalidate()
+            Log.net("quick refresh after get: \(Int(Date().timeIntervalSince(start) * 1000)) ms")
+            await self.rebuilt(jobs.count, run: run)
+        }
+    }
+
+    private func rebuilt(_ count: Int, run: Int) {
+        inFlight.removeFirst(min(count, inFlight.count))
+        if run == rebuildRun { rebuilding = nil }
     }
 
     /// The rate limit, before the user check. A refusal is recorded too.
@@ -81,8 +156,9 @@ actor QuickTier {
         try loadTagged().flatMap { s in try find(s.store).map { var f = $0; f.shared = s.shared; return f } }
     }
 
-    private func save(_ s: QuickStore, to at: URL? = nil) throws {
-        let to = at ?? url
+    private func save(_ s: QuickStore, to at: URL? = nil) throws { try Self.save(s, to: at ?? url) }
+
+    private static func save(_ s: QuickStore, to: URL) throws {
         try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
         try s.toBytes().write(to: to, options: [.atomic, .completeFileProtectionUnlessOpen])
     }
@@ -128,7 +204,7 @@ actor QuickTier {
         try allowed()
         let grant = try await auth.authenticate(reason: "Get \(host)")
         defer { grant.invalidate() }
-        if let entries = rebuildFirst { try rebuild(entries, grant) } else { applyPending(grant) }
+        if let entries = rebuildFirst { await settled(); try rebuild(entries, grant) } else { await applyPending(grant) }
         let k = key.provider(grant)
         let found = try loadAll().flatMap { try $0.get(key: k, host: host) }
         throttle?.record(found: !found.isEmpty)
@@ -143,10 +219,13 @@ actor QuickTier {
         guard let host = Sites.lookupHost(site) else { return nil }
         try allowed()
         let grant = try await auth.authenticate(reason: "Get \(host)")
-        defer { grant.invalidate() }
-        applyPending(grant)
+        var kept = false
+        defer { if !kept { grant.invalidate() } }
         let k = key.provider(grant)
-        let found = try tagged { try $0.find(key: k, query: host) }
+        let r = try lookupFirst(grant, extra: [], query: host) { try $0.find(key: k, query: host) }
+        kept = r.keptGrant
+        // `find` leaves files out; the in-memory answer is `findWithFiles`'.
+        let found = r.found.filter { $0.file == nil }
         throttle?.record(found: !found.isEmpty)
         note("get", host, found)
         return found
@@ -165,7 +244,8 @@ actor QuickTier {
         guard let query, !query.isEmpty else { return nil }
         try allowed()
         let grant = try await auth.authenticate(reason: "Get \(query)")
-        defer { grant.invalidate() }
+        var kept = false
+        defer { if !kept { grant.invalidate() } }
         var extra: [QuickRefresh] = []
         if let refresh {
             do {
@@ -175,9 +255,10 @@ actor QuickTier {
                 Log.net("quick refresh: \(error)")
             }
         }
-        applyPending(grant, extra: extra)
         let k = key.provider(grant)
-        let found = try tagged { try $0.findWithFiles(key: k, query: query) }
+        let r = try lookupFirst(grant, extra: extra, query: query) { try $0.findWithFiles(key: k, query: query) }
+        kept = r.keptGrant
+        let found = r.found
         throttle?.record(found: !found.isEmpty)
         note("get", query, found)
         return found
@@ -185,7 +266,10 @@ actor QuickTier {
 
     /// Replaces the shared store with `entries` under a check the caller
     /// already holds (a member accepting a share package).
-    func rebuildShared(entries: [Entry], grant: AuthGrant) throws { try rebuild(entries, grant, to: sharedURL ?? url) }
+    func rebuildShared(entries: [Entry], grant: AuthGrant) async throws {
+        await settled()
+        try rebuild(entries, grant, to: sharedURL ?? url)
+    }
 
     /// AutoFill's lookup for the site the system names, under one user
     /// check. `exact`: logins saved for this site (any host with the same
@@ -199,7 +283,7 @@ actor QuickTier {
         try allowed()
         let grant = try await auth.authenticate(reason: "Get \(host)")
         defer { grant.invalidate() }
-        applyPending(grant)
+        await applyPending(grant)
         let stores = loadAll()
         let k = key.provider(grant)
         // A bare host ("intranet") is already a name lookup: nothing is exact.
@@ -257,7 +341,7 @@ actor QuickTier {
         let grant = try await auth.authenticate(reason: "Add \(host)")
         defer { grant.invalidate() }
         // A package waiting would otherwise replace the store without this save.
-        applyPending(grant)
+        await applyPending(grant)
         try propose(entry)
         let at = shared ? sharedURL ?? url : url
         let s = load(at)
@@ -281,7 +365,7 @@ actor QuickTier {
         try allowed()
         let grant = try await auth.authenticate(reason: "Sign in to \(rpId)")
         defer { grant.invalidate() }
-        applyPending(grant)
+        await applyPending(grant)
         let found = try load().passkeys(key: key.provider(grant), rpId: rpId, allow: allow)
         throttle?.record(found: !found.isEmpty)
         return found
@@ -299,7 +383,7 @@ actor QuickTier {
         guard let host = Sites.lookupHost(pk.rpId) else { throw SiteError() }
         let grant = try await auth.authenticate(reason: "Save a passkey for \(pk.rpId)")
         defer { grant.invalidate() }
-        applyPending(grant)
+        await applyPending(grant)
         let s = load()
         let k = key.provider(grant)
         if !excluded.isEmpty, !(try s.passkeys(key: k, rpId: pk.rpId, allow: excluded)).isEmpty {
@@ -333,6 +417,7 @@ actor QuickTier {
         } else {
             grant = try await session.grant(auth, reason: "Update quick access")
         }
+        await settled()
         try rebuild(entries, grant, memo: memo)
         if let memo, let unlocked { saveMemo(memo, unlocked) }
     }
@@ -340,9 +425,13 @@ actor QuickTier {
     /// `memo`: the session's remembered key answers, so only new sites
     /// cost a key operation (with a big vault a full rebuild is thousands).
     private func rebuild(_ entries: [Entry], _ grant: AuthGrant, to at: URL? = nil, memo: QuickKeyMemo? = nil) throws {
-        let decoys = UInt32(16 - Self.quickSites(entries) % 16)
-        let s = try memo.map { try QuickStore.rebuildWith(key: key.provider(grant), memo: $0, entries: entries, decoys: decoys) }
-            ?? QuickStore.rebuild(key: key.provider(grant), entries: entries, decoys: decoys)
+        try Self.write(entries, key.provider(grant), memo: memo, to: at ?? url)
+    }
+
+    private static func write(_ entries: [Entry], _ k: DeviceKeyProvider, memo: QuickKeyMemo? = nil, to at: URL) throws {
+        let decoys = UInt32(16 - quickSites(entries) % 16)
+        let s = try memo.map { try QuickStore.rebuildWith(key: k, memo: $0, entries: entries, decoys: decoys) }
+            ?? QuickStore.rebuild(key: k, entries: entries, decoys: decoys)
         try save(s, to: at)
     }
 

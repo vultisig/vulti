@@ -293,7 +293,8 @@ Unlock: Add vault takes its place (Apple devices and Android).
   shape of Get, so the grid doesn't show through it) that opens Add,
   hidden while searching (text typed, a result showing, or on a
   phone the field focused). On
-  submit: biometrics / device passcode, then one quick-store lookup. A bare
+  submit: biometrics / device passcode, then one quick-store lookup; a
+  spinner takes the place of the word Get until the answer shows. A bare
   name ("bank") returns every login whose site has that name (bank.com,
   bank.co.uk); a full host ("bank.com") returns that site only.
   - Found: for each login, username and password (password masked, with

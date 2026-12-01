@@ -1265,6 +1265,8 @@ class Controller private constructor(context: Context) {
 
     /** The list's "Preparing Get and AutoFill" spinner: a quick-store rebuild has run for over a second. */
     @Volatile var quickBuilding = false
+    /** A locked Get is running: its button shows a spinner. */
+    @Volatile var getting = false
         private set
 
     fun openDetail(id: String) = push(Screen.Detail(id))
@@ -2285,6 +2287,8 @@ class Controller private constructor(context: Context) {
         u.authenticate("Get $host") { ok ->
             if (!ok) return@authenticate
             quick.approved()
+            getting = true
+            data()
             io.execute {
                 val result = try {
                     quick.find(host)
@@ -2295,6 +2299,7 @@ class Controller private constructor(context: Context) {
                     null
                 }
                 onMain {
+                    getting = false
                     if (result == null) show(Screen.Result(false, "Not approved"))
                     else if (result.isEmpty()) show(Screen.Home(notFound = host))
                     else show(Screen.Home(found = Found(host, result)))

@@ -66,8 +66,11 @@ enum ShareTest {
         return Scan(host: hr, guest: gr, asked: asked.value)
     }
 
+    /// A home Get, then its rebuild of what arrived (it answers first).
     static func found(_ d: Device, _ site: String) async throws -> [FoundLogin] {
-        try await d.quick.find(site: site) ?? []
+        let r = try await d.quick.find(site: site) ?? []
+        await d.quick.settled()
+        return r
     }
 
     static func mode(_ url: URL) -> UInt16 {
@@ -361,7 +364,9 @@ enum ShareTest {
         try await od.cameToFront()
         check(await od.session.contents.shared == sharedBefore, "reading an unchanged .seen writes nothing")
         func get(_ site: String) async throws -> [FoundLogin] {
-            try await acct.quick.findWithFiles(site: site, refresh: { try mm.refresh(key: $0) }) ?? []
+            let r = try await acct.quick.findWithFiles(site: site, refresh: { try mm.refresh(key: $0) }) ?? []
+            await acct.quick.settled()
+            return r
         }
         let gotA = try await get("share-a.example"), gotD = try await get("share-d.example")
         check(gotA.map(\.password) == ["a-pw"] && gotD.isEmpty, "the account's Get finds the shared login and nothing else")

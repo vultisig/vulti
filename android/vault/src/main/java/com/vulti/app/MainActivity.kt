@@ -248,6 +248,7 @@ class MainActivity : FragmentActivity(), Ui {
             hasMain = controller.hasMain(),
             unsynced = controller.unsyncedCount,
             quickBuilding = controller.quickBuilding,
+            getting = controller.getting,
             vaultName = controller.vaultName,
             decoyIds = controller.decoyIds(),
             recent = controller.recentUsed(),

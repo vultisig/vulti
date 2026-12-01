@@ -523,8 +523,20 @@ struct LockedHome: View {
                         #endif
                         .onSubmit(get)
                     VStack(spacing: 10) {
-                        Button("Get", action: get)
+                        Button(action: get) {
+                            // A spinner in place of the word while the Get runs.
+                            ZStack {
+                                Text("Get").opacity(busy ? 0 : 1)
+                                if busy {
+                                    ProgressView().progressViewStyle(.circular).tint(Palette.onPrimary)
+                                        #if os(macOS)
+                                        .controlSize(.small)
+                                        #endif
+                                }
+                            }
+                        }
                             .buttonStyle(GetStyle())
+                            .accessibilityLabel(busy ? "Getting" : "Get")
                             // Greyed while this site's result is showing: it has already been got.
                             .disabled(site.trimmingCharacters(in: .whitespaces).isEmpty || busy || result != nil)
                         // Add while locked; gone while searching.

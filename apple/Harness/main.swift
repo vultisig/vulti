@@ -55,10 +55,10 @@ let decoyPort = try await decoy.start()
 let locator = FixedHosts(hosts: [("decoy", ep(decoyPort)), ("loop", ep(port))])
 print("host listening on 127.0.0.1:\(port), decoy on \(decoyPort)")
 
-// --two-device, --long-list, --list, --import, --share: those sections alone.
+// --two-device, --long-list, --list, --import, --share, --auto: those sections alone.
 if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.contains("--long-list")
     || CommandLine.arguments.contains("--list") || CommandLine.arguments.contains("--import")
-    || CommandLine.arguments.contains("--share") {
+    || CommandLine.arguments.contains("--share") || CommandLine.arguments.contains("--auto") {
     if CommandLine.arguments.contains("--list") { try await ListTest.run() }
     if CommandLine.arguments.contains("--import") {
         try await SetupTest.run()
@@ -67,6 +67,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     if CommandLine.arguments.contains("--long-list") { try await LongListTest.run() }
     if CommandLine.arguments.contains("--two-device") { try await SetupTest.run(); try await TwoDeviceTest.run() }
     if CommandLine.arguments.contains("--share") { try await SetupTest.run(); try await ShareTest.run() }
+    if CommandLine.arguments.contains("--auto") { try await SetupTest.run(); try await ShareTest.run(); try await AutoSyncTest.run() }
     loop.stop(); decoy.stop()
     try? FileManager.default.removeItem(at: tmp)
     print("all checks passed")

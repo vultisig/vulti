@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -132,7 +133,7 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                     state.hasMain -> {
                         // Saves made while locked that have not joined the vault yet; a click lists them.
                         if (state.unsynced > 0 && !usingGet) UnsyncedLabel(state.unsynced, a)
-                        GetRow(site, { site = it }, get, showingResult, usingGet, a)
+                        GetRow(site, { site = it }, get, showingResult, usingGet, a, state.getting)
                     }
                 }
                 if (problem == null && state.hasMain) {
@@ -260,14 +261,19 @@ private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>) {
 
 /** Get: the biggest field and the filled button, since it is what the home is for. */
 @Composable
-private fun GetRow(site: String, onSite: (String) -> Unit, get: () -> Unit, showingResult: Boolean, usingGet: Boolean, a: DesktopActions) {
+private fun GetRow(site: String, onSite: (String) -> Unit, get: () -> Unit, showingResult: Boolean, usingGet: Boolean, a: DesktopActions,
+                   getting: Boolean = false) {
     Row(Modifier.widthIn(max = 520.dp), verticalAlignment = Alignment.CenterVertically) {
         CapsuleField(site, onSite, "Site, e.g. bank", Icons.Search, Modifier.weight(1f), tag = "get", onSubmit = get,
             trailing = if (site.isEmpty()) null else ({ IconButton(onClick = { onSite("") }) { Icon(Icons.Close, contentDescription = "Clear") } }))
         Spacer(Modifier.width(8.dp))
         // Greyed while this site's result is showing: it has already been got.
-        Button(onClick = get, enabled = site.isNotBlank() && !showingResult, modifier = Modifier.height(56.dp)) {
-            Text("Get", style = MaterialTheme.typography.titleMedium)
+        Button(onClick = get, enabled = site.isNotBlank() && !showingResult && !getting, modifier = Modifier.height(56.dp).testTag("getButton")) {
+            // A spinner in place of the word while the Get runs.
+            Box(contentAlignment = Alignment.Center) {
+                Text("Get", style = MaterialTheme.typography.titleMedium, modifier = Modifier.graphicsLayer { alpha = if (getting) 0f else 1f })
+                if (getting) CircularProgressIndicator(Modifier.size(20.dp).testTag("getting"), strokeWidth = 2.5.dp, color = LocalContentColor.current)
+            }
         }
         // Kept in place (so the field doesn't widen), faded while Get is in use.
         val helpAlpha by animateFloatAsState(if (usingGet) 0f else 1f, tween(250))

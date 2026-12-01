@@ -508,6 +508,17 @@ pub struct FoundLogin {
     pub shared: bool,
 }
 
+/// The locked home screen's Get on `entries` (what a device or share
+/// package just opened to) without building their store: the same answer
+/// `QuickStore::rebuild(...).find_with_files(query)` gives, with no key
+/// operation. Lets a Get answer first and rebuild afterwards.
+#[uniffi::export]
+pub fn quick_find_in_entries(entries: Vec<Entry>, query: String) -> Result<Vec<FoundLogin>> {
+    let entries: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
+    let found = vulti_core::quick::QuickStore::find_in_entries(&entries, &query)?;
+    Ok(found.into_iter().map(found_out).collect())
+}
+
 fn found_out(c: vulti_core::quick::Found) -> FoundLogin {
     FoundLogin {
         site: c.site,

@@ -203,11 +203,21 @@ class QuickTier(
         if (!canGet()) return emptyList()
         allowed()
         synchronized(this) { takeApproval() }
-        useWaiting()
+        // What arrived answers first, from its entries (no key operation);
+        // the stores are rebuilt after, off this thread (a rebuild is about
+        // two key operations per site: thousands in a big vault).
+        val (opened, sources) = synchronized(this) {
+            val o = if (inFlight.isEmpty()) openWaiting() else emptyList()
+            o to (inFlight + o)
+        }
+        val ownNew = sources.lastOrNull { !it.shared }
+        val sharedNew = sources.lastOrNull { it.shared }
         // Files come back too, as names only ("Unlock to open").
         // Each result says whether it is from the shared logins: a locked Edit of one goes to the owner.
-        val own = loadStore().findWithFiles(Limited(key, 1), query)
-        val shared = loadShared()?.findWithFiles(Limited(key, 1), query)?.map { it.copy(shared = true) }.orEmpty()
+        val own = ownNew?.let { quickFindInEntries(it.entries, query) } ?: loadStore().findWithFiles(Limited(key, 1), query)
+        val shared = (sharedNew?.let { quickFindInEntries(it.entries, query) }
+            ?: loadShared()?.findWithFiles(Limited(key, 1), query))?.map { it.copy(shared = true) }.orEmpty()
+        if (opened.isNotEmpty()) rebuildAfter(opened)
         return (own + shared).also {
             throttle?.record(it.isNotEmpty())
             note("get", query, it)
@@ -263,6 +273,7 @@ class QuickTier(
         if (siteKey(rp) == null || !vaults.hasMain()) return emptyList()
         allowed()
         synchronized(this) { takeApproval() }
+        settled()
         return loadStore().passkeys(Limited(key, 1), rp, allow).also { throttle?.record(it.isNotEmpty()) }
     }
 
@@ -281,6 +292,7 @@ class QuickTier(
         val pk = passkeyCreate(rpId, userHandle, userName, "", clockS().toULong())
         val host = siteToHost(pk.rpId) ?: throw ProtocolException("not a site")
         synchronized(this) { takeApproval() }
+        settled()
         val quick = loadStore()
         // At most two operations: the exclude check and the site's slot.
         val k = Limited(key, 2)
@@ -323,24 +335,67 @@ class QuickTier(
      * never stands in the way of the Get. True if a store was rebuilt.
      */
     fun useWaiting(): Boolean {
-        var rebuilt = false
+        settled()
+        return synchronized(this) { openWaiting() }.count { build(it) } > 0
+    }
+
+    /** A package opened (one key operation) and checked: what its store is rebuilt from, then how it is kept or dropped. */
+    private class Opened(val entries: List<Entry>, val shared: Boolean, val use: (ByteArray) -> Unit, val discard: () -> Unit)
+
+    /** What a Get opened and is still writing into the stores, oldest first: lookups meanwhile answer from it. */
+    private var inFlight: List<Opened> = emptyList()
+    private var rebuilder: Thread? = null
+
+    /** Rebuilds [opened]'s stores on a thread of its own, after any rebuild already running. */
+    private fun rebuildAfter(opened: List<Opened>) = synchronized(this) {
+        inFlight = inFlight + opened
+        val before = rebuilder
+        rebuilder = Thread({
+            before?.join()
+            opened.forEach { build(it) }
+            synchronized(this) { inFlight = inFlight.drop(opened.size) }
+        }, "quick-rebuild").apply { isDaemon = true; start() }
+    }
+
+    /** Returns once no rebuild a Get left is running. Anything else that reads or writes a store waits for it. */
+    fun settled() {
+        while (true) {
+            val t = synchronized(this) { rebuilder } ?: return
+            t.join()
+            synchronized(this) { if (rebuilder === t) rebuilder = null }
+        }
+    }
+
+    private fun build(o: Opened): Boolean = try {
+        val sites = o.entries.filter { it.quick && !it.deleted && inQuick(it) }.mapNotNull { siteKey(it.host) }.toSet().size
+        o.use(QuickStore.rebuild(key, o.entries, decoysFor(sites).toUInt()).toBytes())
+        true
+    } catch (e: VultiException.DeviceKey) {
+        false // no approval in its window: kept for the next Get
+    } catch (e: Exception) {
+        o.discard()
+        false
+    }
+
+    /** Opens what waits (one key operation each); drops packages that do not count. */
+    private fun openWaiting(): List<Opened> {
+        val out = mutableListOf<Opened>()
         val dp = vaults.devicePackage()
         val own = publicKey?.invoke()
         val main = vaults.mainVault()
         if (dp != null && own != null && main != null) {
-            var used = 0L
             try {
                 val p = openDevicePackage(key, own, dp)
                 if (p.mark == vaultMark(main) && p.seq.toLong() > vaults.deviceSeq()) {
-                    val sites = p.entries.filter { it.quick && !it.deleted && inQuick(it) }.mapNotNull { siteKey(it.host) }.toSet().size
-                    vaults.saveQuick(QuickStore.rebuild(key, p.entries, decoysFor(sites).toUInt()).toBytes())
-                    used = p.seq.toLong()
-                    rebuilt = true
-                }
+                    val seq = p.seq.toLong()
+                    out += Opened(p.entries, false, { vaults.saveQuick(it); vaults.dropDevicePackage(dp, seq) },
+                        { vaults.dropDevicePackage(dp, 0L) })
+                } else vaults.dropDevicePackage(dp, 0L)
             } catch (e: VultiException.DeviceKey) {
-                return rebuilt // no approval in its window: kept for the next Get
-            } catch (e: Exception) {}
-            vaults.dropDevicePackage(dp, used)
+                return out // no approval in its window: kept for the next Get
+            } catch (e: Exception) {
+                vaults.dropDevicePackage(dp, 0L)
+            }
         }
         val ws = vaults.waitingShare()
         val m = vaults.membership()
@@ -352,17 +407,16 @@ class QuickTier(
                 if (vaultMark(pkg.vault) == m.mark && pkg.member == m.member && m.older(pkg.version.toLong(), pkg.seq.toLong()) &&
                     roster.keys.size >= 2 && roster.keys.all { it in 1..3 } && roster.values.all { it.size == 65 && it[0] == 4.toByte() } &&
                     main?.contentEquals(pkg.vault) != true) {
-                    val sites = pkg.logins.filter { it.quick && !it.deleted && inQuick(it) }.mapNotNull { siteKey(it.host) }.toSet().size
-                    val store = QuickStore.rebuild(key, pkg.logins, decoysFor(sites).toUInt()).toBytes()
-                    vaults.acceptShare(pkg, ws, store, m.key)
-                    rebuilt = true
-                }
+                    out += Opened(pkg.logins, true, { vaults.acceptShare(pkg, ws, it, m.key); vaults.dropWaitingShare(ws) },
+                        { vaults.dropWaitingShare(ws) })
+                } else vaults.dropWaitingShare(ws)
             } catch (e: VultiException.DeviceKey) {
-                return rebuilt
-            } catch (e: Exception) {}
-            vaults.dropWaitingShare(ws)
+                return out
+            } catch (e: Exception) {
+                vaults.dropWaitingShare(ws)
+            }
         }
-        return rebuilt
+        return out
     }
 
     /**
@@ -451,6 +505,7 @@ class QuickTier(
 
     /** Rebuild now if the store is dirty and an approval is recent enough. True if rebuilt. */
     fun rebuildIfApproved(): Boolean {
+        settled()
         val entries = synchronized(this) {
             val w = wanted ?: return false
             // A store with nothing to seal (a new, empty vault) needs no key: it is built at any time.

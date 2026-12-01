@@ -499,6 +499,8 @@ data class UiState(
      * the window shows it, since the system dialog may not (polkit). Null: none.
      */
     val asking: String? = null,
+    /** A locked Get is looking up, after its user check: Get shows a spinner. */
+    val getting: Boolean = false,
     /** Password health of the unlocked vault; null while locked. Memory only. */
     val health: uniffi.vulti_ffi.PasswordHealth? = null,
     /** Settings, "Check for breached passwords" (this computer only, off by default). */

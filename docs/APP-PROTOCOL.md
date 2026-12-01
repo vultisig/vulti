@@ -1098,7 +1098,8 @@ from the file. Use: one approval, open the package, accept it, and store
 the file's owner as `owner` in the membership. From then on only
 `shares/<own uid>/<mark>.bin` owned by `owner` counts. When that file
 changes, the next Get opens it and rebuilds the quick store under the
-Get's own approval, before the lookup. Every time the account accepts a
+Get's own approval (the home Get answers first, as for a device package,
+"Automatic sync" step 4). Every time the account accepts a
 package it writes its `.seen` file. A `.removed` file owned by `owner`
 makes the account leave and show "No longer shared". A missing package
 changes nothing. Every Add also writes the save to `inbox/<mark>/`.
@@ -1197,8 +1198,13 @@ device's next unlock, as before.
 4. The guest stores the sealed package beside its main vault, replacing
    the one it had, and answers `{"t":"device_done"}` (after `device_same` too). The **next Get** (or
    Fill, or locked save) opens it and rebuilds the quick store with
-   `QuickStore.rebuild` under that Get's own approval, before the lookup,
-   then deletes it. A package whose `mark` is not the main vault's, or
+   `QuickStore.rebuild` under that Get's own approval, then deletes it.
+   Fill and a locked save rebuild before the lookup. The home screen's Get
+   answers first, from the opened entries (`quick_find_in_entries`, the
+   same answer as the rebuilt store, with no key operation), and rebuilds
+   after, under the same approval: a rebuild is about two key operations
+   per site, seconds in a big vault. Anything else that reads or writes
+   the store meanwhile waits for that rebuild. A package whose `mark` is not the main vault's, or
    whose `seq` is not above the last one used, is deleted without a
    rebuild. An unlock of the main vault deletes any waiting package.
 5. H records `noteSynced(device, name, now)` (Settings shows it as the

@@ -128,6 +128,67 @@ pub fn normalize_host(host: &str) -> Result<String> {
     Ok(psl::domain_str(&h).map(str::to_owned).unwrap_or(h))
 }
 
+/// What a rebuild writes, before any key operation: logins by site, and
+/// name slots (logins by site name, files by label).
+#[allow(clippy::type_complexity)]
+fn group(
+    entries: &[Entry],
+) -> (
+    BTreeMap<String, Vec<Credential>>,
+    BTreeMap<String, Vec<NamedCred>>,
+) {
+    let mut by_host: BTreeMap<String, Vec<Credential>> = BTreeMap::new();
+    // A standalone code or passkey has an empty password, so keep
+    // entries that have either even without one.
+    for e in entries
+        .iter()
+        .filter(|e| e.quick && !e.deleted && in_quick(e))
+    {
+        // A passkey's slot is its rpId's site, whatever the entry's host.
+        let site = e
+            .passkey
+            .as_ref()
+            .map_or(e.host.as_str(), |p| p.rp_id.as_str());
+        if let Ok(host) = normalize_host(site) {
+            by_host.entry(host).or_default().push(Credential {
+                username: e.username.clone(),
+                password: e.password.clone(),
+                totp: e.totp.clone(),
+                notes: e.notes.clone(),
+                passkey: e.passkey.clone(),
+            });
+        }
+    }
+    let mut by_name: BTreeMap<String, Vec<NamedCred>> = BTreeMap::new();
+    for (host, creds) in &by_host {
+        if let Some(name) = site_name(host) {
+            by_name.entry(name).or_default().extend(
+                creds
+                    .iter()
+                    .filter(|c| in_name_slot(c))
+                    .map(|c| NamedCred::login(host.clone(), c)),
+            );
+        }
+    }
+    // Files by label, names only, so Get can say "Unlock to open".
+    for e in entries.iter().filter(|e| !e.deleted) {
+        let Some(f) = &e.file else { continue };
+        let key = name_key(&f.label);
+        if key.is_empty() || key.contains('.') {
+            continue;
+        }
+        by_name.entry(key).or_default().push(NamedCred {
+            host: f.label.trim().to_owned(),
+            username: String::new(),
+            password: String::new(),
+            totp: None,
+            file: Some(f.name.clone()),
+            notes: String::new(),
+        });
+    }
+    (by_host, by_name)
+}
+
 struct Slot {
     tag: String,
     key: [u8; 32],
@@ -383,6 +444,48 @@ impl QuickStore {
         self.read_name(device, &name_key(q))
     }
 
+    /// [`QuickStore::find_with_files`] on the store `rebuild` would make
+    /// from `entries`, without building it: no key operation. For a Get
+    /// that has just opened what sync delivered, so it can answer before
+    /// the slower rebuild.
+    pub fn find_in_entries(entries: &[Entry], query: &str) -> Result<Vec<Found>> {
+        let q = query.trim().trim_end_matches('.');
+        if q.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (by_host, by_name) = group(entries);
+        if q.contains('.') || q.contains(':') {
+            let site = normalize_host(&q.to_ascii_lowercase())?;
+            return Ok(by_host
+                .get(&site)
+                .into_iter()
+                .flatten()
+                .filter(|c| in_name_slot(c))
+                .map(|c| Found {
+                    site: site.clone(),
+                    username: c.username.clone(),
+                    password: c.password.clone(),
+                    totp: c.totp.clone(),
+                    file: None,
+                    notes: c.notes.clone(),
+                })
+                .collect());
+        }
+        Ok(by_name
+            .get(&name_key(q))
+            .into_iter()
+            .flatten()
+            .map(|c| Found {
+                site: c.host.clone(),
+                username: c.username.clone(),
+                password: c.password.clone(),
+                totp: c.totp.clone(),
+                file: c.file.clone(),
+                notes: c.notes.clone(),
+            })
+            .collect())
+    }
+
     fn read_name(&self, device: &dyn DeviceKey, name: &str) -> Result<Vec<Found>> {
         let found: Vec<NamedCred> = self.read(&derive_name(device, name)?)?.unwrap_or_default();
         Ok(found
@@ -533,56 +636,10 @@ impl QuickStore {
         decoys: usize,
         rng: &mut impl CryptoRngCore,
     ) -> Result<Self> {
-        let mut by_host: BTreeMap<String, Vec<Credential>> = BTreeMap::new();
-        // A standalone code or passkey has an empty password, so keep
-        // entries that have either even without one.
-        for e in entries
-            .iter()
-            .filter(|e| e.quick && !e.deleted && in_quick(e))
-        {
-            // A passkey's slot is its rpId's site, whatever the entry's host.
-            let site = e
-                .passkey
-                .as_ref()
-                .map_or(e.host.as_str(), |p| p.rp_id.as_str());
-            if let Ok(host) = normalize_host(site) {
-                by_host.entry(host).or_default().push(Credential {
-                    username: e.username.clone(),
-                    password: e.password.clone(),
-                    totp: e.totp.clone(),
-                    notes: e.notes.clone(),
-                    passkey: e.passkey.clone(),
-                });
-            }
-        }
+        let (by_host, by_name) = group(entries);
         let mut store = Self::default();
-        let mut by_name: BTreeMap<String, Vec<NamedCred>> = BTreeMap::new();
         for (host, creds) in &by_host {
             store.put(device, host, creds, rng)?;
-            if let Some(name) = site_name(host) {
-                by_name.entry(name).or_default().extend(
-                    creds
-                        .iter()
-                        .filter(|c| in_name_slot(c))
-                        .map(|c| NamedCred::login(host.clone(), c)),
-                );
-            }
-        }
-        // Files by label, names only, so Get can say "Unlock to open".
-        for e in entries.iter().filter(|e| !e.deleted) {
-            let Some(f) = &e.file else { continue };
-            let key = name_key(&f.label);
-            if key.is_empty() || key.contains('.') {
-                continue;
-            }
-            by_name.entry(key).or_default().push(NamedCred {
-                host: f.label.trim().to_owned(),
-                username: String::new(),
-                password: String::new(),
-                totp: None,
-                file: Some(f.name.clone()),
-                notes: String::new(),
-            });
         }
         for (name, creds) in &by_name {
             store.write(&derive_name(device, name)?, creds, rng)?;

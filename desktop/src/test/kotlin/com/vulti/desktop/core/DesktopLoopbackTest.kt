@@ -747,7 +747,7 @@ class DesktopLoopbackTest : LoopbackHarness() {
         d.model.get("phone-new.example")
         assertEquals(listOf("ph0ne"), d.screen<Screen.Home>("found the phone's login") { it.found != null }.found!!.logins.map { it.password })
         assertEquals(asked + 1, d.platform.userCheck.asked.size, "one check: the Get's own")
-        assertFalse(Files.exists(pkg), "the package was used and deleted")
+        assertTrue(eventually { !Files.exists(pkg) }, "the package was used and deleted (after the answer)")
     }
 
     /** The daily reminder: a locked save older than 12 hours at 10:00 shows it once that day; the inbox emptying removes it. */
