@@ -780,6 +780,8 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                             }
                         }
                     }
+                    // Only shared logins here: who shared them, and Leave, under what Get found.
+                    sharedBy?.let { from -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { SharedByLine(from, false, a, updatedMs) } }
                   }
                 }
                 AnimatedVisibility(shownNone != null,
@@ -793,6 +795,8 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                             Hint("Try the full site, e.g. ${fullSite(none)}", Modifier.padding(top = 4.dp))
                         }
                         Word("Add", { a.openAddLocked(fullSite(none)) }, Modifier.padding(top = 12.dp), icon = Icons.Add)
+                        // Only shared logins here: who shared them, and Leave.
+                        sharedBy?.let { from -> Box(Modifier.padding(top = 20.dp)) { SharedByLine(from, false, a, updatedMs) } }
                     }
                 }
             }
@@ -801,8 +805,8 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
             enter = fadeIn(tween(250)) + slideInVertically(tween(250)) { it / 4 },
             exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 4 }) {
             Box(Modifier.fillMaxWidth().padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
-                // Only shared logins here: Get leads, then Scan and Add vault (Unlock only if a vault may be here).
-                UnlockButtons(s.note, onWifi, a, addVault = !hasOwnVault, unlock = hasOwnVault || !noVault, getAbove = true)
+                // Only shared logins here: Get leads, then Scan and Add vault in place of Unlock.
+                UnlockButtons(s.note, onWifi, a, addVault = !hasOwnVault, unlock = hasOwnVault, getAbove = true)
             }
         }
     }

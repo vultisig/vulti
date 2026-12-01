@@ -180,7 +180,8 @@ SSH keys) are never shared.
 - **`with me`** (unlocked): one row per shared site, names only, nothing to
   open. Under them "Shared by <name>" and a red **Leave** (confirm: "Remove
   the shared logins from this device?"). A device with no vault of its own
-  has the same line at the foot of How Vulti works. Before the first update
+  has the same line at the foot of How Vulti works, and under every Get
+  result (what was found, or "None found") on the locked home. Before the first update
   from an earlier version: "Scan <name>'s code again to see them".
 - Removed by the owner: the line "No longer shared" once, and the device
   is back to having no vault.
@@ -269,13 +270,13 @@ devices and Android (Windows and Linux create a vault through Unlock:
 "No vault on this device", below).
 A device known to hold no vault (it never had one, or its main vault was
 deleted here) shows only **Scan** and **Add vault**: there is nothing to
-unlock. The hint is then "Scan a Vulti code, or add a vault". With shared
-logins taken (and no vault of its own) it shows **Get** and **Add** as
-usual, then **Scan** and **Add vault** as words, still no Unlock (Apple
-devices and Android). It knows
+unlock. The hint is then "Scan a Vulti code, or add a vault". It knows
 this from a plain marker beside the slots, not from the slots, which still
 cannot be told apart (APP-PROTOCOL.md "Vaults on a device"). Saving any
 vault clears it.
+A device with shared logins taken and no vault of its own shows **Get**
+and **Add** as usual, then **Scan** and **Add vault** as words, and no
+Unlock: Add vault takes its place (Apple devices and Android).
 
 - **Get**: a site field ("Site, App or File") and a "Get" button, with a
   (+) under Get (a plain gold sign, Get's width) that opens Add,
@@ -512,6 +513,12 @@ the same way. Nothing about files is available while locked.
     file is deleted.") and moves what the folder held, files and folders,
     up one level.
   - **A file's menu**: **Move to** the top ("Files") or any folder.
+  - **Drag and drop**: a file's row can be dragged (on a phone, a long
+    press, then drag) onto a folder's row, or onto "‹" to go up one level;
+    the folder under it lights up, and dropping moves the file there, the
+    same as Move to. Dropped anywhere else, nothing moves. The drag carries
+    only the file's id, never its name or contents, so dropping it
+    outside Vulti gives away nothing of the file.
   - A file added while the Files side is open goes into the open folder.
 - **Add**: **+**, **File**, then the system file picker (one file). Then a
   form: **Label** (prefilled with the file's name without its extension),
@@ -837,9 +844,10 @@ biometrics. An unlock does not reset it (`docs/SPEC.md` 6.7).
 ## Help sheets (?)
 
 A (?) opens a sheet of two or three simple pictures, one line each, then
-"Got it". Got it hides that (?) for good on this device; a swipe down (Mac:
-Esc) only closes the sheet and keeps it. The How Vulti works (?) stays on a
-device with no vault of its own, since Leave is there. Pictures are drawn
+"Got it". Got it hides that (?) for good on this device; a swipe down (Mac, Windows
+and Linux: Esc or a click outside) only closes the sheet and keeps it. The How Vulti works (?) stays on a
+device with no vault of its own, since Leave is there. Every sheet stays in the
+Help menu on Windows and Linux. Pictures are drawn
 in code in the app's gold, with the same words on every platform.
 
 | Sheet | Where the (?) is |

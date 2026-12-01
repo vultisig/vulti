@@ -98,7 +98,7 @@ internal fun ModeSwitch(files: Boolean, a: DesktopActions) {
  * top; inside a folder "‹" up one level and the folder's name), the switch on the right.
  */
 @Composable
-internal fun FilesTopRow(folder: String, a: DesktopActions) {
+internal fun FilesTopRow(folder: String, a: DesktopActions, drag: FileDrag) {
     Row(Modifier.fillMaxWidth().padding(top = 4.dp).padding(horizontal = Gutter).heightIn(min = 42.dp),
         verticalAlignment = Alignment.CenterVertically) {
         val title = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
@@ -107,7 +107,8 @@ internal fun FilesTopRow(folder: String, a: DesktopActions) {
         } else {
             val up = FileTree.parent(folder)
             val upName = if (up.isEmpty()) "Files" else FileTree.name(up)
-            IconButton(onClick = { a.openFolder(up) }, modifier = Modifier.testTag("folder-back")) {
+            // A file dropped on it goes up one level.
+            IconButton(onClick = { a.openFolder(up) }, modifier = Modifier.clip(CircleShape).dropTarget(up, drag).testTag("folder-back")) {
                 Icon(Icons.ChevronLeft, contentDescription = "Back to $upName", tint = MaterialTheme.colorScheme.primary)
             }
             Text(FileTree.name(folder), Modifier.weight(1f), style = title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -120,25 +121,31 @@ internal fun FilesTopRow(folder: String, a: DesktopActions) {
 /**
  * The Files side: with a search, every matching file in any folder; else the
  * open folder's folders, then its files. Right-click on a
- * folder: Rename… and Delete; on a file: Move to.
+ * folder: Rename… and Delete; on a file: Move to. A file dragged onto a
+ * folder moves into it ([drag]).
  */
 @Composable
-internal fun FileExplorer(state: UiState, a: DesktopActions, onName: (FolderNaming) -> Unit, onDelete: (String) -> Unit) {
+internal fun FileExplorer(state: UiState, a: DesktopActions, drag: FileDrag, onName: (FolderNaming) -> Unit, onDelete: (String) -> Unit) {
     val entries = state.entries
     val folder = state.fileFolder
     val targets = remember(state.fileFolders) { FileTree.moveTargets(state.fileFolders) }
     LazyColumn(Modifier.fillMaxSize().testTag("files"), contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 88.dp)) {
         val divider = @Composable { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)) }
+        val fileRow = @Composable { e: uniffi.vulti_ffi.Entry ->
+            Box(Modifier.fileDrag(e, drag, longPress = false, onDrop = { to -> a.moveFile(e.id, to) })) {
+                EntryRow(e, state, a, moveTargets = targets)
+            }
+        }
         if (state.query.isNotBlank()) {
             val found = FileTree.search(entries, state.query)
-            items(found, key = { it.id }) { e -> EntryRow(e, state, a, moveTargets = targets); divider() }
+            items(found, key = { it.id }) { e -> fileRow(e); divider() }
             if (found.isEmpty()) item(key = "none") { Empty("None found") }
             return@LazyColumn
         }
         val folders = FileTree.subfolders(folder, state.fileFolders)
         val files = FileTree.filesIn(folder, entries)
-        items(folders, key = { "folder:$it" }) { p -> FolderRow(p, FileTree.count(p, entries), a, onName, onDelete); divider() }
-        items(files, key = { it.id }) { e -> EntryRow(e, state, a, moveTargets = targets); divider() }
+        items(folders, key = { "folder:$it" }) { p -> FolderRow(p, FileTree.count(p, entries), a, drag, onName, onDelete); divider() }
+        items(files, key = { it.id }) { e -> fileRow(e); divider() }
         if (folders.isEmpty() && files.isEmpty()) item(key = "none") {
             Empty(if (folder.isEmpty()) "No files yet" else "This folder is empty")
         }
@@ -151,14 +158,14 @@ private fun Empty(text: String) {
         style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** One folder: a click opens it; right-click for Rename… and Delete. */
+/** One folder: a click opens it; right-click for Rename… and Delete; a file dropped on it moves in. */
 @Composable
-private fun FolderRow(p: String, n: Int, a: DesktopActions, onName: (FolderNaming) -> Unit, onDelete: (String) -> Unit) {
+private fun FolderRow(p: String, n: Int, a: DesktopActions, drag: FileDrag, onName: (FolderNaming) -> Unit, onDelete: (String) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     Box {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { a.openFolder(p) }
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).dropTarget(p, drag).clickable { a.openFolder(p) }
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (true) {

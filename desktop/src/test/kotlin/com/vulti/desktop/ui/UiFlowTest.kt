@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextInput
 import com.vulti.desktop.core.Help
 import com.vulti.desktop.core.Pill
@@ -84,6 +85,16 @@ class UiFlowTest {
         mainClock.advanceTimeBy(300)
         assertTrue("closeHelp" in fake.calls)
         onNodeWithText("How Vulti works").assertDoesNotExist()
+    }
+
+    @Test
+    fun gotItHidesTheQuestionMark() = uiTest(Fixtures.locked) { fake ->
+        onNodeWithContentDescription("Help: How Vulti works").performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithText("Got it").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("closeHelp" in fake.calls)
+        onNodeWithContentDescription("Help: How Vulti works").assertDoesNotExist()
     }
 
     @Test
@@ -658,5 +669,37 @@ class UiFlowTest {
         fake.state = fake.state.copy(screen = Screen.Home())
         mainClock.advanceTimeBy(400)
         onNodeWithTag("lattice", useUnmergedTree = true).assertExists()
+    }
+
+    /** Drags the node tagged [from] onto the middle of the node tagged [to], in a few steps. */
+    private fun androidx.compose.ui.test.DesktopComposeUiTest.dragOnto(from: String, to: String) {
+        val a = onNodeWithTag(from, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+        val b = onNodeWithTag(to, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+        onNodeWithTag(from, useUnmergedTree = true).performTouchInput {
+            down(center)
+            for (k in 1..5) moveTo(center + (b - a) * (k / 5f))
+            up()
+        }
+    }
+
+    @Test
+    fun dragAFileOntoAFolder() = uiTest(Fixtures.unlocked().copy(filesMode = true)) { fake ->
+        // Gestures wait for idle: let the clock run.
+        mainClock.autoAdvance = true
+        // A click still opens the file.
+        onNodeWithTag("row-f1").performClick()
+        assertTrue("openDetail:f1" in fake.calls, fake.calls.toString())
+        // Dragged onto the folder: it moves in, as Move to would.
+        dragOnto("row-f1", "folder-Home")
+        assertTrue("moveFile:f1:Home" in fake.calls, fake.calls.toString())
+        assertTrue(fake.calls.count { it == "openDetail:f1" } == 1, fake.calls.toString())
+        // Inside the folder, onto "‹": up one level.
+        fake.openFolder("Home")
+        dragOnto("row-f2", "folder-back")
+        assertTrue("moveFile:f2:" in fake.calls, fake.calls.toString())
+        // Let go anywhere else: nothing moves.
+        val before = fake.calls.count { it.startsWith("moveFile") }
+        onNodeWithTag("row-f2", useUnmergedTree = true).performTouchInput { down(center); moveBy(androidx.compose.ui.geometry.Offset(0f, 200f)); up() }
+        assertEquals(before, fake.calls.count { it.startsWith("moveFile") }, fake.calls.toString())
     }
 }

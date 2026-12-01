@@ -199,6 +199,8 @@ struct VaultList: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Back to \(up.isEmpty ? "Files" : FileTree.name(up))")
+                    // A file dropped here goes up a folder.
+                    .fileDropTarget(up, model: model)
                     Text(FileTree.name(folder)).font(.headline).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 8)
@@ -355,6 +357,7 @@ struct VaultList: View {
             decoyButton(e)
             if e.file != nil { moveMenu(e) }
         }
+        .fileDraggable(e)
     }
 
     /// Move to: the top or any folder, for a file.
@@ -633,6 +636,7 @@ struct FileExplorer<Row: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .fileDropTarget(p, model: model)
         .accessibilityIdentifier("folder-" + p)
         .swipeActions(edge: .trailing) {
             Button("Delete") { deleting = p }.tint(Palette.error)
@@ -642,6 +646,52 @@ struct FileExplorer<Row: View>: View {
             Button("Rename…", systemImage: "pencil") { naming = .rename(p) }
             Button("Delete", systemImage: "trash", role: .destructive) { deleting = p }
         }
+    }
+}
+
+/// Dragging a file onto a folder (docs/APP-UI.md "Files"): the drag
+/// carries only the file's id, so nothing of the file leaves the vault.
+enum FileDrag {
+    static let prefix = "vulti-file:"
+    static func payload(_ e: Entry) -> String { prefix + e.id }
+    static func id(_ s: String) -> String? { s.hasPrefix(prefix) ? String(s.dropFirst(prefix.count)) : nil }
+}
+
+extension View {
+    /// A file's row can be dragged onto a folder; other rows can't.
+    @ViewBuilder func fileDraggable(_ e: Entry) -> some View {
+        if let f = e.file {
+            draggable(FileDrag.payload(e)) {
+                Label(f.label, systemImage: "doc")
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+            }
+        } else {
+            self
+        }
+    }
+
+    /// A folder (or the way up) a dragged file can be dropped on: it moves there.
+    func fileDropTarget(_ folder: String, model: AppModel) -> some View {
+        modifier(FileDropTarget(folder: folder, model: model))
+    }
+}
+
+private struct FileDropTarget: ViewModifier {
+    let folder: String
+    @ObservedObject var model: AppModel
+    @State private var over = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(RoundedRectangle(cornerRadius: 8).fill(Palette.primary.opacity(over ? 0.14 : 0)).padding(-4))
+            .dropDestination(for: String.self) { items, _ in
+                let ids = Set(items.compactMap(FileDrag.id))
+                let files = model.contents.entries.filter { ids.contains($0.id) && $0.file != nil && $0.file?.folder != folder }
+                for e in files { model.moveFile(e, to: folder) }
+                return !files.isEmpty
+            } isTargeted: { over = $0 }
+            .animation(.smooth(duration: 0.15), value: over)
     }
 }
 

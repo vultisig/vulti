@@ -124,6 +124,8 @@ internal fun VaultList(state: UiState, a: Actions) {
     // The New Folder / Rename dialog, and the folder whose Delete is being confirmed.
     var naming by remember { mutableStateOf<FolderNaming?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
+    // A file being dragged onto a folder in the explorer.
+    val drag = remember { FileDrag() }
     // Filling in browsers: once, after the first unlock on this device.
     HelpOnce(HelpTopic.Autofill)
     Scaffold(
@@ -164,10 +166,12 @@ internal fun VaultList(state: UiState, a: Actions) {
             if (state.keyNotSaved && !state.openedWithKey) KeyNotSavedLine(a)
             val withMe = state.sharedBy != null
             if (files) {
-                if (state.ready) {
-                    FilesTopRow(state.fileFolder, a)
-                    SearchField(state.query, a)
-                    FileExplorer(state, a, onName = { naming = it }, onDelete = { deleting = it })
+                if (state.ready) FileDragHost(drag, Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxSize()) {
+                        FilesTopRow(state.fileFolder, a, drag)
+                        SearchField(state.query, a)
+                        FileExplorer(state, a, drag, onName = { naming = it }, onDelete = { deleting = it })
+                    }
                 } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 return@Column
             }

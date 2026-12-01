@@ -112,6 +112,8 @@ fun VaultList(state: UiState, a: DesktopActions) {
     // The New Folder / Rename dialog, and the folder whose Delete is being confirmed.
     var naming by remember { mutableStateOf<FolderNaming?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
+    // A file being dragged onto a folder in the explorer.
+    val drag = remember { FileDrag() }
     Box(Modifier.fillMaxSize()) {
     BarPage(
         title = "Vulti",
@@ -137,10 +139,12 @@ fun VaultList(state: UiState, a: DesktopActions) {
             Column(Modifier.fillMaxSize()) {
                 when {
                     !state.ready -> Waiting("Waiting for your other device")
-                    files -> {
-                        FilesTopRow(state.fileFolder, a)
-                        SearchField(state.query, a)
-                        FileExplorer(state, a, onName = { naming = it }, onDelete = { deleting = it })
+                    files -> FileDragHost(drag, Modifier.fillMaxSize()) {
+                        Column(Modifier.fillMaxSize()) {
+                            FilesTopRow(state.fileFolder, a, drag)
+                            SearchField(state.query, a)
+                            FileExplorer(state, a, drag, onName = { naming = it }, onDelete = { deleting = it })
+                        }
                     }
                     empty -> {
                         // The top row stays: the switch to the Files side is on it.

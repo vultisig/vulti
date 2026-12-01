@@ -121,9 +121,29 @@ private val Help.panels: List<HelpPanel>
         )
     }
 
-/** The (?) that opens a help sheet. */
+/**
+ * Got it on a help sheet hides that topic's (?) for good; Esc or a click
+ * outside only closes the sheet. Every topic stays in the Help menu.
+ */
+object HelpDone {
+    private val node by lazy { java.util.prefs.Preferences.userRoot().node("com/vulti/desktop/help") }
+    /** Tests keep it in memory, so they never write the user's preferences. */
+    var memory: MutableMap<String, Boolean>? = null
+    private val done = androidx.compose.runtime.mutableStateMapOf<Help, Boolean>()
+
+    fun isDone(t: Help): Boolean = done[t] ?: (memory?.get(t.name) ?: runCatching { node.getBoolean(t.name, false) }.getOrDefault(false))
+    fun set(t: Help) {
+        done[t] = true
+        memory?.let { it[t.name] = true } ?: runCatching { node.putBoolean(t.name, true); node.flush() }
+    }
+    /** Tests: start from nothing done. */
+    fun useMemory() { memory = mutableMapOf(); done.clear() }
+}
+
+/** The (?) that opens a help sheet. Gone once its sheet's Got it is pressed. */
 @Composable
 fun HelpButton(topic: Help, a: DesktopActions, modifier: Modifier = Modifier) {
+    if (HelpDone.isDone(topic)) return
     IconButton(onClick = { a.showHelp(topic) }, modifier = modifier) {
         Icon(Icons.Help, contentDescription = "Help: ${topic.title}", tint = MaterialTheme.colorScheme.primary)
     }
@@ -132,6 +152,7 @@ fun HelpButton(topic: Help, a: DesktopActions, modifier: Modifier = Modifier) {
 /** The sheet: title, the pictures with their lines, Got it. On top of the window (Overlay). */
 @Composable
 fun HelpSheet(topic: Help, onDismiss: () -> Unit) = Overlay(onDismiss, width = 440.dp) {
+    val gotIt = { HelpDone.set(topic); onDismiss() }
     Column(
         Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -146,7 +167,7 @@ fun HelpSheet(topic: Help, onDismiss: () -> Unit) = Overlay(onDismiss, width = 4
             }
         }
     }
-    Primary("Got it", onDismiss, Modifier.padding(bottom = 20.dp).align(Alignment.CenterHorizontally))
+    Primary("Got it", gotIt, Modifier.padding(bottom = 20.dp).align(Alignment.CenterHorizontally))
 }
 
 /** One picture: drawn on a 320 x 150 grid, scaled to the sheet's width. */

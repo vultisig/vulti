@@ -140,6 +140,8 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                                 val file = c.file
                                 if (file != null) FileCard(c.site, file) { a.startUnlock() } else LoginCard(c, a)
                             }
+                            // Only shared logins here: who shared them, and Leave, under what Get found.
+                            if (!state.hasOwnVault) SharedByLeave(state, a, Modifier.align(Alignment.CenterHorizontally))
                         }
                     }
                     if (showingResult && s.notFound != null) {
@@ -148,6 +150,8 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                             Text("None found", style = MaterialTheme.typography.titleMedium)
                             if (isBareName(s.notFound)) Hint("Try the full site, e.g. ${fullSite(s.notFound)}", Modifier.padding(top = 4.dp))
                             Word("Add", { a.openAddLocked(s.notFound) }, Modifier.padding(top = 10.dp), icon = Icons.Add)
+                            // Only shared logins here: who shared them, and Leave.
+                            if (!state.hasOwnVault) SharedByLeave(state, a, Modifier.padding(top = 16.dp))
                         }
                     }
                 }
@@ -161,7 +165,8 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                         Word("Unlock", { a.startUnlock() })
                         Word("Scan", { a.startScan() }, icon = Icons.QrScan)
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Got it on the unlocking help: its (?) is gone, and so is the line beside it.
+                    if (!HelpDone.isDone(Help.UNLOCKING)) Row(verticalAlignment = Alignment.CenterVertically) {
                         Hint("Needs one of your other devices")
                         HelpButton(Help.UNLOCKING, a)
                     }
@@ -316,17 +321,23 @@ private fun FileCard(label: String, fileName: String, unlock: () -> Unit) {
  */
 @Composable
 private fun ShareLines(state: UiState, a: DesktopActions) {
+    SharedByLeave(state, a)
+    state.offers.forEach { offer -> OfferCard(offer, a) }
+}
+
+/** A member's "Shared by <name> · Updated <time>" and Leave (confirmed); nothing when not a member. */
+@Composable
+private fun SharedByLeave(state: UiState, a: DesktopActions, modifier: Modifier = Modifier) {
     var leaving by remember { mutableStateOf(false) }
     val env = LocalEnv.current
     state.sharedBy?.let { from ->
         // One line, whether or not anything changed: when the owner's logins last came (a scan or automatic sync).
         val updated = if (state.sharedUpdatedMs > 0) " · Updated ${sameDayTime(state.sharedUpdatedMs, env.now())}" else ""
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
             Hint("Shared by $from$updated", Modifier.testTag("sharedBy"))
             Small("Leave", { leaving = true })
         }
     }
-    state.offers.forEach { offer -> OfferCard(offer, a) }
     if (leaving) Confirm(LEAVE_CONFIRM, confirm = "Leave", onConfirm = { leaving = false; a.leaveSharing() }, onDismiss = { leaving = false })
 }
 
