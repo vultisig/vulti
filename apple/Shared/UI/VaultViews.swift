@@ -56,6 +56,8 @@ struct VaultList: View {
     @State private var cache = ListCache()
     /// The letter tile that is open (docs/APP-UI.md "Long lists").
     @State private var openLetter: String?
+    /// A flat list (a search, another sort or pill) draws this many rows; Show more adds to it.
+    @State private var flatShown = EntryList.flatFirst
     /// Passwords (everything but files) or Files, the file explorer.
     @State private var mode: ListMode = .passwords
     /// The folder the explorer shows ("" for the top).
@@ -290,8 +292,21 @@ struct VaultList: View {
                 }
             }
         } else {
+            // The Mac's grouped form draws every row at once: a short search in a big
+            // vault would draw thousands at each keystroke. The first ones, then Show more.
+            let all = visible
             Section {
-                ForEach(visible, id: \.id) { e in entryRow(e) }
+                ForEach(all.prefix(flatShown), id: \.id) { e in entryRow(e) }
+                if all.count > flatShown {
+                    Button {
+                        flatShown += EntryList.flatMore
+                    } label: {
+                        Label(EntryList.moreTitle(all.count - flatShown), systemImage: "chevron.down")
+                    }
+                    #if os(iOS)
+                    .buttonStyle(.borderless)
+                    #endif
+                }
             }
         }
     }
@@ -518,6 +533,11 @@ struct VaultList: View {
         } message: {
             Text(deleteMessage)
         }
+        // A new search, sort, filter or pill starts again from the first rows.
+        .onChange(of: query) { _, _ in flatShown = EntryList.flatFirst }
+        .onChange(of: sort) { _, _ in flatShown = EntryList.flatFirst }
+        .onChange(of: filter) { _, _ in flatShown = EntryList.flatFirst }
+        .onChange(of: pill) { _, _ in flatShown = EntryList.flatFirst }
         .onChange(of: model.contentsVersion) { _, _ in
             // The open folder went away (renamed or deleted elsewhere): back to the top.
             if !folder.isEmpty && !model.fileFolders.contains(folder) { folder = "" }

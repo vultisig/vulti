@@ -113,6 +113,15 @@ enum EntryList {
     static let recentKept = 20
     /// The letter tiles show from this many rows in the sections.
     static let indexFrom = 40
+    /// A flat list (a search, another sort or pill) shows this many rows first.
+    static let flatFirst = 50
+    /// Each Show more adds this many.
+    static let flatMore = 100
+
+    /// The row under a flat list that holds more: "Show 120 more", at most `flatMore` at a time.
+    static func moreTitle(_ left: Int) -> String {
+        left > flatMore ? "Show \(flatMore) more of \(left)" : "Show \(left) more"
+    }
 
     /// The section of a row titled `title`: its first letter, folded, A-Z;
     /// "#" for anything else.
