@@ -162,6 +162,10 @@ SSH keys) are never shared.
     **Done**; a failed search also shows "Same Wi-Fi" and "Code on
     screen". The vault's own devices, or the owner chose Don't: "Not
     shared".
+  - A phone that holds logins shared from another vault (the owner's
+    decoy vault, or another vault on that device) is asked about like a
+    new phone; on Share it moves to the vault that is open: "Shared by
+    <name>".
 - **Another account on the owner's computer**: the locked home shows "<name> shared logins with you",
   **Use** and **Not now**. Use: biometrics / device passcode, then the home
   below.

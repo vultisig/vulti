@@ -37,17 +37,15 @@ enum ShareHost {
                 throw ShareError.ownVault
             }
             // A member of another vault (this device's decoy vault or its
-            // real one) is denied, and nothing is taken in: a host in its
-            // decoy vault never removes a real member.
+            // real one, or another vault here) is asked about like a new
+            // phone: on Share it moves here. Nothing of it is taken in, and a
+            // host never removes a member of another vault.
             let ownMark = ShareOps.mark(try device.session.stored.vault.toBytes())
-            if !memberId.isEmpty, hello["mark"] as? String != ownMark {
-                try? ch.send(["t": "share_denied"])
-                ch.closeSoon()
-                throw ShareError.otherVault
-            }
+            let elsewhere = !memberId.isEmpty && hello["mark"] as? String != ownMark
             let state = ShareOps.state(await device.session.contents)
             let member: SharedMember
-            if memberId.isEmpty {
+            var joined = false
+            if memberId.isEmpty || elsewhere {
                 guard ShareOps.isDeviceKey(key) else { throw ProtocolError.malformed("bad key in share_hello") }
                 let ok = try await withThrowingTaskGroup(of: Bool.self) { g in
                     g.addTask { try await ask(name) }
@@ -64,6 +62,7 @@ enum ShareHost {
                 // Any saves of a phone that is not a member are ignored.
                 member = try await device.addMember(ShareOps.newMember(name: name, kind: "phone", key: key,
                                                                        identity: peer, uid: 0))
+                joined = true
             } else if let m = state.members.first(where: { $0.id == memberId }), !m.identity.isEmpty,
                       m.identity == peer, m.key == key {
                 let saves = ((hello["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves)
@@ -76,7 +75,7 @@ enum ShareHost {
                 throw ShareError.removed
             }
             // The seq it holds, no further ahead than an hour.
-            let held = memberId.isEmpty ? 0 : min((hello["seq"] as? NSNumber)?.uint64Value ?? 0, VaultOps.now() + 3600)
+            let held = joined ? 0 : min((hello["seq"] as? NSNumber)?.uint64Value ?? 0, VaultOps.now() + 3600)
             let sealed = try await device.session.sealShare(for: member, from: from, after: held)
             try ch.send(["t": "share_package", "package": Wire.b64(sealed.bytes)])
             // A guest may ask its user only now (Android).
@@ -90,7 +89,7 @@ enum ShareHost {
             } catch {
                 Log.net("share: track: \(error)")
             }
-            return Shared(name: member.name, joined: memberId.isEmpty)
+            return Shared(name: member.name, joined: joined)
         } catch {
             if let e = error as? ShareError, e == .denied || e == .removed || e == .otherVault { throw error }
             ch.fail(error.reason)
@@ -166,14 +165,22 @@ enum ShareGuest {
                 ch.closeSoon()
                 throw ShareError.ownVault
             }
-            if let a = try MemberOps.check(package, sealed: sealed, current: membership, ownKey: ownKey, owner: nil) {
+            // A package for another vault: the owner chose Share with that
+            // vault open, and this device moves to it (its saves for the old
+            // one go, as at Leave).
+            let moving = membership.map { ShareOps.mark(package.vault) != $0.mark } ?? false
+            if let a = try MemberOps.check(package, sealed: sealed, current: moving ? nil : membership, ownKey: ownKey, owner: nil) {
+                if moving {
+                    member.leave()
+                    await quick.eraseShared()
+                }
                 try await MemberOps.accept(a, member: member, quick: quick, grant: useGrant)
             }
-            // The host took them in before it sent the package.
-            member.removeItems(queued.map(\.url))
+            // The host took them in before it sent the package (not when moving: it ignored them).
+            if !moving { member.removeItems(queued.map(\.url)) }
             try ch.send(["t": "share_done"])
             ch.closeSoon()
-            return membership == nil ? .shared(from: package.from) : .updated(from: package.from)
+            return membership == nil || moving ? .shared(from: package.from) : .updated(from: package.from)
         } catch {
             if let e = error as? ShareError, e == .denied || e == .removed || e == .ownVault { throw error }
             ch.fail(error.reason)

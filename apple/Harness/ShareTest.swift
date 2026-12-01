@@ -485,9 +485,9 @@ enum ShareTest {
         let host = dq.host
         check(await host.session.contents.shared == nil, "the decoy vault has its own sharing state, none yet")
         // The real member scans a host that is in its decoy vault.
-        let wrong = try await scan(host, identity: mac.identity, m4)
-        check(shareError(wrong.guest) == .denied && shareError(wrong.host) == .otherVault && wrong.asked == nil,
-              "a real member scanning a host in its decoy vault gets share_denied (\"Not shared\")")
+        let wrong = try await scan(host, identity: mac.identity, m4, answer: false)
+        check(shareError(wrong.guest) == .denied && shareError(wrong.host) == .denied && wrong.asked == m4.name,
+              "a real member scanning a host in its decoy vault is asked about like a new phone; Don't is \"Not shared\"")
         let m4Kept = try Data(contentsOf: m4.store.member.quickURL)
         check(m4.store.member.membership() == m4Ship && m4Kept == m4Quick && m4.store.member.queuedSaves().count == 1,
               "and keeps its membership, quick store and inbox")
@@ -573,10 +573,20 @@ enum ShareTest {
         let realAgain = await real.host.session.contents.shared
         check(realAgain == realAfterJoin,
               "the real vault's sharing state is untouched by the decoy's")
-        // The decoy's member is a member of the other vault: denied, kept.
-        let refused = try await scan(real.host, identity: mac.identity, m3)
-        check(shareError(refused.guest) == .denied && m3.store.member.membership() != nil,
-              "the decoy's member scanning the real vault's QR is denied and keeps its membership")
+        // The decoy's member is a member of the other vault: asked about like
+        // a new phone. Don't keeps what it has; Share moves it here.
+        let refused = try await scan(real.host, identity: mac.identity, m3, answer: false)
+        let decoyMark = m3.store.member.membership()?.mark
+        check(shareError(refused.guest) == .denied && refused.asked == m3.name && m3.store.member.membership()?.mark == decoyMark,
+              "the decoy's member scanning the real vault's QR is asked; Don't keeps its membership")
+        let moved = try await scan(real.host, identity: mac.identity, m3)
+        if case .success(.shared) = moved.guest {} else { check(false, "the decoy's member moves on Share (\(moved.guest))") }
+        let realMark = ShareOps.mark(try real.host.session.stored.vault.toBytes())
+        let realMembers = ShareOps.state(await real.host.session.contents).members
+        check(m3.store.member.membership()?.mark == realMark && realMembers.contains { $0.name == m3.name },
+              "on Share it moves to the real vault, which lists it")
+        let m3Decoy = try await found(m3, "decoy-share.example"), m3Real = try await found(m3, "share-a.example")
+        check(m3Decoy.isEmpty && !m3Real.isEmpty, "and Gets the real vault's shared logins, not the decoy's")
         // The real member updates normally from the real vault.
         let ok = try await scan(real.host, identity: mac.identity, m4)
         if case .success(.updated) = ok.guest {} else { check(false, "the real member updates (\(ok.guest))") }

@@ -338,9 +338,9 @@ fun shareTest(net: LocalNet) {
     r.store.addInbox(Vaults.inboxMark(rMain) + memberSave(rMain, "rsave.example", "r", "pr"))
     val rQuick = r.store.sharedQuick!!.copyOf()
     val rAsks = r.shareAsks
-    val (hx, gx, askedX) = shareWith(a, r, answer = null)
-    check(hx == Outcome.Failed("not a member") && gx == Outcome.NotShared && askedX == null && r.shareAsks == rAsks,
-        "share: a real member scanning the owner in its decoy vault is denied, with no question on either side ($hx / $gx)")
+    val (hx, gx, askedX) = shareWith(a, r, answer = false)
+    check(hx == Outcome.Denied && gx == Outcome.NotShared && askedX == r.name && r.shareAsks == rAsks,
+        "share: a real member scanning the owner in its decoy vault is asked about like a new phone; Don't is Not shared ($hx / $gx)")
     check(r.vaults.membership()!!.let { it.member == rMember.member && it.seq == rMember.seq && it.mark == rMember.mark } &&
         r.store.shared!!.contentEquals(rMain) && r.store.sharedQuick!!.contentEquals(rQuick) && r.store.inboxCount == 1 &&
         a.vault!!.sharedState().members.map { it.name } == listOf("Pixel N") && a.entries().none { it.host == "rsave.example" },
@@ -351,9 +351,11 @@ fun shareTest(net: LocalNet) {
     check(hU2 is Outcome.SharedWith && gU2 is Outcome.SharedBy && gU2.updated && askedU2 == null && r.store.inboxCount == 0 &&
         r.vaults.membership()!!.seq > rMember.seq && eventually { a.entries().any { it.host == "rsave.example" } },
         "share: the same member then updates normally from the real vault; its save is taken in ($hU2 / $gU2)")
-    val (hn2, gn2, askedN2) = shareWith(a, n, answer = null)
-    check(hn2 == Outcome.Failed("not a member") && gn2 == Outcome.NotShared && askedN2 == null && n.vaults.isMember() && n.vaults.sharedVault()!!.contentEquals(decoyOf2),
-        "share: a member of the decoy's sharing is denied by the real vault and keeps its membership ($hn2 / $gn2)")
+    val (hn2, gn2, askedN2) = shareWith(a, n, answer = true)
+    check(hn2 is Outcome.SharedWith && gn2 is Outcome.SharedBy && !gn2.updated && askedN2 == n.name && n.vaults.isMember() &&
+        n.vaults.sharedVault()!!.contentEquals(a.vault!!.vaultBytes) && n.vaults.membership()!!.mark == vaultMark(a.vault!!.vaultBytes),
+        "share: a member of the decoy's sharing scanning the real vault is asked, and on Share moves to it ($hn2 / $gn2)")
+    check(a.vault!!.sharedState().members.any { it.name == n.name }, "share: the real vault now lists the moved phone")
 
     // ---- shared logins beside a vault of the phone's own ----
     val o = Device("Pixel O", net)

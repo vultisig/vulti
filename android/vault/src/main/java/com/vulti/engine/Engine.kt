@@ -1756,17 +1756,15 @@ class Engine(
             val memberId = hello["member"] as? String ?: ""
             val mark = hello["mark"] as? String ?: ""
 
-            // 2. Checked first: a member of another vault (or of the real vault while
-            // this is the decoy, or the other way round) is denied and keeps everything.
-            if (memberId.isNotEmpty() && mark != vaultMark(session.vaultBytes)) {
-                send(mapOf("t" to "share_denied"))
-                conn?.close()
-                return Outcome.Failed("not a member")
-            }
+            // 2. A member of another vault (or of the real vault while this is the
+            // decoy, or the other way round) is asked about like a new phone: on
+            // Share it moves here. Nothing of it is taken in, and no member of
+            // either vault is removed by this host.
+            val elsewhere = memberId.isNotEmpty() && mark != vaultMark(session.vaultBytes)
             // Who it is.
-            val known = if (memberId.isEmpty()) null else session.sharedState().members.firstOrNull { it.id == memberId }
+            val known = if (memberId.isEmpty() || elsewhere) null else session.sharedState().members.firstOrNull { it.id == memberId }
             val member = when {
-                memberId.isEmpty() -> {
+                memberId.isEmpty() || elsewhere -> {
                     listener.onShareAsk(name)
                     if (!waitForAnswer()) {
                         send(mapOf("t" to "share_denied"))
@@ -1788,7 +1786,7 @@ class Engine(
             }
 
             // 3. The package; 4. share_done.
-            val sealed = session.sealShare(member, myName, after = if (memberId.isEmpty()) 0L else heldSeq(hello))
+            val sealed = session.sealShare(member, myName, after = if (known == null) 0L else heldSeq(hello))
             send(mapOf("t" to "share_package", "package" to B64.encode(sealed.bytes)))
             var done: JsonObject
             do { done = nextWithin(config.shareDoneTimeoutMs) } while (done.type != "share_done")
@@ -1954,8 +1952,6 @@ class Engine(
                 "share_removed" -> { conn?.close(); vaults.leave(); return Outcome.NoLongerShared }
             }
 
-            // 3. The owner took the saves in before it sent the package.
-            vaults.removeInbox(sending.map { it.first })
             val sealed = reply.bytes("package")
             val pkg = try {
                 approved { q.openShare(own, sealed) }
@@ -1973,16 +1969,22 @@ class Engine(
                 conn?.close()
                 return Outcome.Failed("own vault")
             }
+            // A package for another vault: the owner chose Share with that vault
+            // open, and this device moves to it (its saves for the old one go, as at Leave).
+            val moving = m != null && vaultMark(pkg.vault) != m.mark
+            // 3. The owner took the saves in before it sent the package (not when moving: it ignored them).
+            if (!moving) vaults.removeInbox(sending.map { it.first })
             // 4. Accept: its own member id, and newer than what it has; otherwise keep what it has.
-            val accept = m == null || (pkg.member == m.member && m.older(pkg.version.toLong(), pkg.seq.toLong()))
+            val accept = m == null || moving || (pkg.member == m.member && m.older(pkg.version.toLong(), pkg.seq.toLong()))
             if (accept) {
                 val store = buildShared(q, pkg.logins)
+                if (moving) vaults.leave()
                 vaults.acceptShare(pkg, sealed, store, own)
             }
             // The host may have given up waiting: what was accepted stays.
             try { send(mapOf("t" to "share_done")) } catch (_: Exception) {}
             conn?.close()
-            return Outcome.SharedBy(if (accept) pkg.from else m.from, updated = m != null)
+            return Outcome.SharedBy(if (accept) pkg.from else m.from, updated = m != null && !moving)
         }
 
         private fun finishUnlock(

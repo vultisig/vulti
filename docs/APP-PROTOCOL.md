@@ -1010,11 +1010,13 @@ this flow. Transport, `hello` and `finish` are as for every session.
 1. G→H `{"t":"share_hello","name":"<guest device name>","key":"<b64 X9.63 of the guest's device key>","member":"<member id, or empty>","mark":"<vault mark of the guest's membership, or empty>","seq":<stored seq, or 0>,"saves":["<b64 save>",...]}`.
    `saves` is the guest's inbox, at most 256 items; a non-member sends none.
 2. If `member` is not empty and `mark` is not the vault mark of the vault
-   the host has unlocked (for example the host is in its decoy vault, or
-   the guest is a member of the other one): H→G `{"t":"share_denied"}`,
-   close. The guest keeps its membership and everything it holds, and
-   shows "Not shared". Nothing is taken in. Otherwise the host looks for a
-   member whose `id` is `member`:
+   the host has unlocked (for example the host is in its decoy vault, the
+   guest is a member of the other one, or of another vault on the same
+   device), the guest is treated as **`member` empty** below: the owner is
+   asked "Share with <name>?". Its `saves` are ignored and no member of
+   either vault is removed. Don't: the guest keeps its membership and
+   everything it holds, and shows "Not shared". Share: the guest **moves**
+   (step 4). Otherwise the host looks for a member whose `id` is `member`:
    - **Found**, with `identity` equal to `SecureSession.peerIdentity()` and
      `key` equal to the message's `key`: take in the saves (above), then go
      to step 3. No question is asked.
@@ -1028,7 +1030,10 @@ this flow. Transport, `hello` and `finish` are as for every session.
      (see "Leaving") and shows "No longer shared".
 3. H→G `{"t":"share_package","package":"<b64 sealSharePackage(...)>"}`.
 4. The guest opens and accepts the package (above), deletes the inbox items
-   it sent, and answers `{"t":"share_done"}`. Both close. On `share_done`
+   it sent, and answers `{"t":"share_done"}`. A member whose package is for
+   another vault than its membership's (its mark differs) **moves**: it
+   leaves (see "Leaving"; its saves for the old vault go with it), then
+   accepts the package as a new member and shows "Shared by <name>". Both close. On `share_done`
    the host sets the member's `lastSeen = now`, `synced` to the
    `sharedDigest` the package was built from and `syncedVersion` to its
    `version`, in its own status record, and shows
