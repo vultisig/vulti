@@ -30,7 +30,8 @@ enum AutoSync {
 /// What automatic sync keeps beside the main vault (iPhone and Mac: in the
 /// App Group container, so the AutoFill extensions' Get applies it too):
 ///
-///   roster.json   {"v":1,"device":N,"roster":{"1":"<b64>",...}}  public keys
+///   roster.json   {"v":1,"device":N,"roster":{"1":"<b64>",...},"tcs":{"1":"<tailcat address>",...}}
+///                 public keys, and the other devices' tailcat addresses
 ///   device.bin    the last device package, still sealed
 ///   device.json   {"v":1,"mark":"<main mark when device.bin came>","used":<seq>,"usedMark":"<mark>"}
 ///   member/pending.bin   the newest share package, still sealed, after "VWS1", its version and seq
@@ -44,20 +45,38 @@ extension SharedContainer {
     /// Member folder: when the shared logins were last brought up to date.
     var updatedURL: URL { dir.appendingPathComponent("updated.json") }
 
-    func saveRoster(device: UInt8, roster: [UInt8: Data]) throws {
-        let j: JSON = ["v": 1, "device": Int(device), "roster": Wire.idMap(roster)]
+    func saveRoster(device: UInt8, roster: [UInt8: Data], tcs: [UInt8: String] = [:]) throws {
+        // Addresses learned while locked (`rememberTailcat`) that the vault
+        // has not heard of stay, while the device keeps its key.
+        var kept: [UInt8: String] = [:]
+        if let old = mainRoster(), old.device == device {
+            kept = old.tcs.filter { old.roster[$0.key] == roster[$0.key] }
+        }
+        let all = kept.merging(tcs.filter { $0.key != device && roster[$0.key] != nil }) { _, new in new }
+        var j: JSON = ["v": 1, "device": Int(device), "roster": Wire.idMap(roster)]
+        if !all.isEmpty { j["tcs"] = Tailcat.wire(all) }
         let data = try Wire.json(j)
         if (try? Data(contentsOf: rosterURL)) == data { return }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try data.write(to: rosterURL, options: .atomic)
     }
 
-    /// The main vault's device id and roster, as last saved.
-    func mainRoster() -> (device: UInt8, roster: [UInt8: Data])? {
+    /// The main vault's device id, roster and the other devices' tailcat
+    /// addresses, as last saved.
+    func mainRoster() -> (device: UInt8, roster: [UInt8: Data], tcs: [UInt8: String])? {
         guard let d = try? Data(contentsOf: rosterURL), let j = try? Wire.parse(d),
               (j["v"] as? NSNumber)?.intValue == 1, let device = try? j.deviceId("device"),
               let roster = try? Wire.parseIdMap(j["roster"], field: "roster"), roster[device] != nil else { return nil }
-        return (device, roster)
+        return (device, roster, Tailcat.addresses(j["tcs"]).filter { $0.key != device && roster[$0.key] != nil })
+    }
+
+    /// A locked device learned device `id`'s tailcat address (automatic
+    /// sync): kept beside the roster, for the next dial and the next unlock.
+    func rememberTailcat(_ tc: String?, for id: UInt8) {
+        guard let tc = Tailcat.address(tc), let r = mainRoster(), id != r.device, r.roster[id] != nil, r.tcs[id] != tc else { return }
+        var all = r.tcs
+        all[id] = tc
+        do { try saveRoster(device: r.device, roster: r.roster, tcs: all) } catch { Log.net("auto: tcs: \(error)") }
     }
 
     /// The main vault's mark, or nil without a main vault.
@@ -372,6 +391,11 @@ final class AutoSyncHost: @unchecked Sendable {
     private let lock = NSLock()
     private var stopped = false
     private var sessions: [UUID: KeptSession] = [:]
+    /// The latest device session by device id (`hasSession`).
+    private var deviceSessions: [UInt8: KeptSession] = [:]
+    /// This device's tailcat node: while hosting, connections on the
+    /// tunnel's sync port come here too.
+    let tailcat: TailcatNode?
     /// Per device id: the device package last sent and what it held, for
     /// `device_same`.
     private var lastSent: [UInt8: (seq: UInt64, entries: [Entry])] = [:]
@@ -389,8 +413,10 @@ final class AutoSyncHost: @unchecked Sendable {
 
     /// `advertise` false: no Bonjour (the harness, on loopback).
     init(device: UnlockedDevice, identity: IdentityKeyProvider, from: String, advertise: Bool = true,
-         loopbackOnly: Bool = false, timing: Link.Timing = Link.Timing()) throws {
+         loopbackOnly: Bool = false, timing: Link.Timing = Link.Timing(),
+         tailcat: TailcatNode? = TailcatNode.shared) throws {
         self.device = device
+        self.tailcat = tailcat
         self.identity = identity
         self.from = from
         self.timing = timing
@@ -418,18 +444,20 @@ final class AutoSyncHost: @unchecked Sendable {
             default: break
             }
         }
-        listener.newConnectionHandler = { [weak self] c in self?.handle(c) }
+        listener.newConnectionHandler = { [weak self] c in self?.accept(FramedConnection(c)) }
         listener.start(queue: queue)
+        tailcat?.host(sync: self)
         return try await withTimeout(10) { try await ready.wait() }
     }
 
     /// Lock: stop advertising; every device and member session gets `bye`.
     /// (Links are the device's and close with it.)
     func stop() {
+        tailcat?.stopHosting(sync: self)
         listener.cancel()
         let all: [KeptSession] = lock.withLock {
             stopped = true
-            defer { sessions = [:] }
+            defer { sessions = [:]; deviceSessions = [:] }
             return Array(sessions.values)
         }
         all.forEach { $0.close() }
@@ -445,8 +473,13 @@ final class AutoSyncHost: @unchecked Sendable {
         return stored.peers(except: stored.deviceId) + members
     }
 
-    private func handle(_ nw: NWConnection) {
-        let conn = FramedConnection(nw)
+    /// A session with device `id` is open here (a link or a device session).
+    func hasSession(with id: UInt8) -> Bool {
+        device.isLinked(to: id) || lock.withLock { deviceSessions[id]?.isOpen == true }
+    }
+
+    /// One incoming connection, local or over tailcat.
+    func accept(_ conn: FramedConnection) {
         Task.detached { [weak self] in
             do {
                 try await conn.start()
@@ -492,12 +525,16 @@ final class AutoSyncHost: @unchecked Sendable {
             let peer = ch.session.peerIdentity()
             if let id = stored.roster.id(of: peer), id != stored.deviceId {
                 guard (try? hello.int("device")) == Int(id) else { ch.close(); return }
+                // Its tailcat address; ours goes in the first message we send after.
+                device.rememberTailcat(hello["tc"] as? String, for: id)
+                var mine: JSON = [:]
+                if let tc = tailcat?.address { mine["tc"] = tc }
                 if hello["unlocked"] as? Bool == true {
                     // Already linked (an unlock, or the other side connected first).
                     guard !device.isLinked(to: id) else { ch.closeSoon(); return }
-                    device.attachLink(channel: ch, peerId: id, peerName: device.name(of: id), timing: timing)
+                    device.attachLink(channel: ch, peerId: id, peerName: device.name(of: id), timing: timing, first: mine)
                 } else {
-                    try await serveDevice(ch, id)
+                    try await serveDevice(ch, id, first: mine)
                 }
             } else if ShareOps.state(device.state.contents).members.contains(where: { $0.kind == "phone" && $0.identity == peer }) {
                 try await serveMember(ch, peer)
@@ -532,7 +569,7 @@ final class AutoSyncHost: @unchecked Sendable {
 
     // MARK: a locked device of the vault
 
-    private func serveDevice(_ ch: SecureChannel, _ id: UInt8) async throws {
+    private func serveDevice(_ ch: SecureChannel, _ id: UInt8, first extra: JSON = [:]) async throws {
         let dh = try await withTimeout(15) { try await ch.next("device_hello") }
         let key = try dh.bytes("key")
         guard ShareOps.isDeviceKey(key) else { throw ProtocolError.malformed("bad key in device_hello") }
@@ -542,9 +579,21 @@ final class AutoSyncHost: @unchecked Sendable {
             .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
         try await device.takeInInbox(items)
         let session = KeptSession(channel: ch, timing: timing)
+        // One session per pair is the guest's to keep (it refuses a second
+        // by the other way); a host never refuses, so a guest that comes
+        // back before its `bye` has arrived is not turned away.
+        lock.withLock { deviceSessions[id] = session }
         guard let token = keep(session) else { ch.close(); return }
         let device = self.device
         let sent = Box<[Entry]?>()
+        let extraFirst = Box<JSON>()
+        extraFirst.value = extra
+        /// The first message carries `extra` (this host's `tc`).
+        let send: @Sendable (JSON) -> Void = { m in
+            var m = m
+            if let e = extraFirst.value { m.merge(e) { a, _ in a }; extraFirst.value = nil }
+            session.send(m)
+        }
         /// 3. A package, or `device_same` when it would hold what the
         /// device has.
         let push: @Sendable (_ first: Bool) -> Void = { [weak self] first in
@@ -554,7 +603,7 @@ final class AutoSyncHost: @unchecked Sendable {
             let last = self.lock.withLock { self.lastSent[id] }
             if first, let last, last.seq == held, last.entries == entries {
                 sent.value = entries
-                session.send(["t": "device_same"])
+                send(["t": "device_same"])
                 return
             }
             do {
@@ -563,7 +612,7 @@ final class AutoSyncHost: @unchecked Sendable {
                     mark: ShareOps.mark(try device.session.stored.vault.toBytes()), seq: seq, entries: entries))
                 sent.value = entries
                 self.lock.withLock { self.lastSent[id] = (seq, entries) }
-                session.send(["t": "device_package", "package": Wire.b64(sealed)])
+                send(["t": "device_package", "package": Wire.b64(sealed)])
             } catch {
                 Log.net("auto: device package: \(error)")
                 session.close()
@@ -581,6 +630,7 @@ final class AutoSyncHost: @unchecked Sendable {
         }, end: { [weak self] in
             device.unwatch(watch)
             self?.drop(token)
+            self?.lock.withLock { if self?.deviceSessions[id] === session { self?.deviceSessions[id] = nil } }
         })
         push(true)
     }
@@ -679,6 +729,8 @@ struct AutoSyncContext: @unchecked Sendable {
     let ownKey: Data
     /// The main vault is unlocked here (not the decoy): its device, to link.
     let unlocked: UnlockedDevice?
+    /// This device's tailcat address, sent in `sync_hello`.
+    var tailcat: String? = nil
 }
 
 /// The guest side: connects to automatic-sync hosts and keeps the sessions
@@ -705,6 +757,8 @@ final class AutoSyncGuest: @unchecked Sendable {
     private let events: @Sendable (Event) -> Void
     private let lock = NSLock()
     private var sessions: [UUID: KeptSession] = [:]
+    /// The host identity of each open session: one per pair of devices.
+    private var hostOf: [UUID: Data] = [:]
     private var closed = false
 
     init(timing: Link.Timing = Link.Timing(), yield: TimeInterval = 3,
@@ -719,11 +773,16 @@ final class AutoSyncGuest: @unchecked Sendable {
     /// Ends every session (`bye`): the app went to the background, or the
     /// device locked or unlocked (it connects again in its new role).
     func closeAll() {
-        let all: [KeptSession] = lock.withLock { defer { sessions = [:] }; return Array(sessions.values) }
+        let all: [KeptSession] = lock.withLock { defer { sessions = [:]; hostOf = [:] }; return Array(sessions.values) }
         all.forEach { $0.close() }
     }
 
     var openSessions: Int { lock.withLock { sessions.count } }
+
+    /// A session with the host whose identity key is `identity` is open.
+    func isConnected(to identity: Data) -> Bool {
+        lock.withLock { hostOf.contains { $0.value == identity && sessions[$0.key]?.isOpen == true } }
+    }
 
     /// Seconds before a guest tries a host again (see `connect`).
     static let retryShort: UInt64 = 5
@@ -737,8 +796,21 @@ final class AutoSyncGuest: @unchecked Sendable {
     /// not yet learned of this membership, until a sync brings it).
     @discardableResult
     func connect(_ endpoint: NWEndpoint) async -> UInt64? {
-        guard let ctx = context() else { return Self.retryShort }
-        let conn = FramedConnection(endpoint: endpoint)
+        guard context() != nil else { return Self.retryShort }
+        return await run(FramedConnection(endpoint: endpoint))
+    }
+
+    /// The same over tailcat: dials the sync port at `address`
+    /// (docs/APP-PROTOCOL.md "Over tailcat", "Automatic sync").
+    @discardableResult
+    func connect(tailcat address: String, node: TailcatNode) async -> UInt64? {
+        guard context() != nil else { return Self.retryShort }
+        guard let conn = try? await node.dial(address, port: Tailcat.syncPort) else { return Self.retryShort }
+        return await run(conn)
+    }
+
+    private func run(_ conn: FramedConnection) async -> UInt64? {
+        guard let ctx = context() else { conn.close(); return Self.retryShort }
         do {
             try await conn.start()
             let offer: JSON
@@ -777,6 +849,8 @@ final class AutoSyncGuest: @unchecked Sendable {
             let ch = SecureChannel(conn: conn, session: try responder.complete(finishMessage: try reply.bytes("finish")),
                                    peerName: "auto")
             let host = ch.session.peerIdentity()
+            // Already in a session with that device by the other way: one per pair.
+            if isConnected(to: host) { ch.close(); return nil }
             if let own, ownPeers.contains(host), let hostId = own.roster.id(of: host) {
                 try await asOwner(ch, ctx, device: own.device, host: hostId)
             } else if let membership, memberPeers.contains(host) {
@@ -791,13 +865,18 @@ final class AutoSyncGuest: @unchecked Sendable {
         return nil
     }
 
-    private func keep(_ s: KeptSession) -> UUID {
+    /// Nil: a session with `host` is open already (the other way got there first).
+    private func keep(_ s: KeptSession, host: Data) -> UUID? {
         let id = UUID()
-        lock.withLock { sessions[id] = s }
-        return id
+        return lock.withLock {
+            if hostOf.contains(where: { $0.value == host && sessions[$0.key]?.isOpen == true }) { return nil }
+            sessions[id] = s
+            hostOf[id] = host
+            return id
+        }
     }
 
-    private func drop(_ id: UUID) { _ = lock.withLock { sessions.removeValue(forKey: id) } }
+    private func drop(_ id: UUID) { lock.withLock { sessions[id] = nil; hostOf[id] = nil } }
 
     private func asOwner(_ ch: SecureChannel, _ ctx: AutoSyncContext, device me: UInt8, host: UInt8) async throws {
         guard let mark = ctx.main.mainMark else { ch.close(); return }
@@ -809,9 +888,12 @@ final class AutoSyncGuest: @unchecked Sendable {
                 try? await Task.sleep(nanoseconds: UInt64(yield * 1_000_000_000))
                 guard !unlocked.isLinked(to: host) else { ch.close(); return }
             }
-            try ch.send(["t": "sync_hello", "mark": mark, "device": Int(me), "unlocked": true, "member": ""])
+            var hello: JSON = ["t": "sync_hello", "mark": mark, "device": Int(me), "unlocked": true, "member": ""]
+            if let tc = ctx.tailcat { hello["tc"] = tc }
+            try ch.send(hello)
             let first = try await withTimeout(15) { try await ch.next { _ in true } }
             if first.t == "sync_none" { ch.closeSoon(); events(.synced); return }
+            unlocked.rememberTailcat(first["tc"] as? String, for: host)
             ch.mailbox.putBack(first)
             unlocked.attachLink(channel: ch, peerId: host, peerName: unlocked.name(of: host), timing: timing)
             events(.linked)
@@ -819,11 +901,18 @@ final class AutoSyncGuest: @unchecked Sendable {
         }
         let main = ctx.main
         let items = main.inboxItems()
-        try ch.send(["t": "sync_hello", "mark": mark, "device": Int(me), "unlocked": false, "member": ""])
-        try ch.send(["t": "device_hello", "key": Wire.b64(ctx.ownKey), "seq": main.usedDeviceSeq,
-                     "saves": items.map { Wire.b64($0.item) }])
         let session = KeptSession(channel: ch, timing: timing)
-        let token = keep(session)
+        guard let token = keep(session, host: ch.session.peerIdentity()) else { ch.close(); return }
+        var hello: JSON = ["t": "sync_hello", "mark": mark, "device": Int(me), "unlocked": false, "member": ""]
+        if let tc = ctx.tailcat { hello["tc"] = tc }
+        do {
+            try ch.send(hello)
+            try ch.send(["t": "device_hello", "key": Wire.b64(ctx.ownKey), "seq": main.usedDeviceSeq,
+                         "saves": items.map { Wire.b64($0.item) }])
+        } catch {
+            drop(token)
+            throw error
+        }
         let delivered = Box<Bool>()
         let events = self.events
         session.start(handle: { m in
@@ -832,6 +921,8 @@ final class AutoSyncGuest: @unchecked Sendable {
                 events(.synced)
                 return false
             case "device_package", "device_same":
+                // The host's tailcat address comes with its first answer.
+                main.rememberTailcat(m["tc"] as? String, for: host)
                 // H took the saves before it answered.
                 if delivered.value != true {
                     delivered.value = true
@@ -857,7 +948,7 @@ final class AutoSyncGuest: @unchecked Sendable {
         try ch.send(["t": "share_hello", "name": ctx.name, "key": Wire.b64(m.key), "member": m.member, "mark": m.mark,
                      "seq": m.seq, "saves": queued.map { Wire.b64($0.save) }])
         let session = KeptSession(channel: ch, timing: timing)
-        let token = keep(session)
+        guard let token = keep(session, host: ch.session.peerIdentity()) else { ch.close(); return }
         let delivered = Box<Bool>()
         let events = self.events
         session.start(handle: { msg in
@@ -929,4 +1020,61 @@ final class AutoSyncBrowser: @unchecked Sendable {
 
     /// Whether [endpoint] is still in the current results (a retry stops once it is gone).
     func isVisible(_ endpoint: NWEndpoint) -> Bool { lock.withLock { seen.contains("\(endpoint)") } }
+}
+
+/// Automatic sync over tailcat (docs/APP-PROTOCOL.md "Over tailcat",
+/// "Automatic sync"): besides browsing, a guest dials the sync port at each
+/// tailcat address kept for its main vault's other devices: when started
+/// (the app came to the foreground, the vault unlocked or locked), then
+/// every 60 s for a device it has no link or session with. A device already
+/// in a session by either way is left alone: one link per pair of devices.
+final class AutoSyncDialer: @unchecked Sendable {
+    let node: TailcatNode
+    let guest: AutoSyncGuest
+    let main: SharedContainer
+    let interval: TimeInterval
+    /// This device already has a link or session with device `id` (as a host, or linked).
+    private let connected: @Sendable (_ id: UInt8) -> Bool
+    private let lock = NSLock()
+    private var loop: Task<Void, Never>?
+    private var dialing: Set<UInt8> = []
+
+    init(node: TailcatNode, guest: AutoSyncGuest, main: SharedContainer, interval: TimeInterval = Tailcat.syncInterval,
+         connected: @escaping @Sendable (_ id: UInt8) -> Bool = { _ in false }) {
+        self.node = node
+        self.guest = guest
+        self.main = main
+        self.interval = interval
+        self.connected = connected
+    }
+
+    func start() {
+        stop()
+        let t = Task.detached { [weak self] in
+            while let self, !Task.isCancelled {
+                self.round()
+                try? await Task.sleep(nanoseconds: UInt64(self.interval * 1_000_000_000))
+            }
+        }
+        lock.withLock { loop = t }
+    }
+
+    func stop() {
+        lock.withLock { loop?.cancel(); loop = nil }
+    }
+
+    /// One round: a dial for each device with an address and no session.
+    func round() {
+        guard let r = main.mainRoster(), !node.disabled else { return }
+        for (id, tc) in r.tcs.sorted(by: { $0.key < $1.key }) {
+            guard let identity = r.roster[id], id != r.device, !connected(id), !guest.isConnected(to: identity) else { continue }
+            let claimed: Bool = lock.withLock { dialing.insert(id).inserted }
+            guard claimed else { continue }
+            Task.detached { [weak self] in
+                guard let self else { return }
+                await self.guest.connect(tailcat: tc, node: self.node)
+                _ = self.lock.withLock { self.dialing.remove(id) }
+            }
+        }
+    }
 }

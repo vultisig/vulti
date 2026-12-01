@@ -86,6 +86,17 @@ jobs:
           cp "target/release/${{ matrix.lib }}" "desktop/native/${{ matrix.jna }}/"
           cp "target/release/${{ matrix.relay }}" "desktop/appResources/${{ matrix.res }}/"
 
+      # libtailcat for this OS (docs/APP-PROTOCOL.md "Over tailcat"): target/tailcat/lib,
+      # which the desktop build bundles beside libvulti_ffi. cgo: MinGW gcc on Windows.
+      # Go's toolchain directive fetches the version tailcat's go.mod asks for.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: libtailcat
+        run: sh scripts/build-tailcat.sh host
+
       - name: Bindings match the core
         # A UniFFI checksum mismatch would only show at run time.
         if: runner.os == 'Linux' && matrix.jna == 'linux-x86-64'

@@ -139,7 +139,9 @@ class LocalNet {
     }
 }
 
-val fast = EngineConfig(helloTimeoutMs = 5_000, pingMs = 300, deadMs = 1_200, bindAddress = InetAddress.getLoopbackAddress(), autoYieldMs = 300)
+// Local network only: the tests never reach the internet (no tailcat, APP-PROTOCOL.md "Over tailcat").
+val fast = EngineConfig(helloTimeoutMs = 5_000, pingMs = 300, deadMs = 1_200, bindAddress = InetAddress.getLoopbackAddress(), autoYieldMs = 300,
+    tailcat = false)
 
 /** A phone with the real engine, used as its app uses it: one approval per scan or Unlock. */
 class Phone(val name: String, net: LocalNet) {

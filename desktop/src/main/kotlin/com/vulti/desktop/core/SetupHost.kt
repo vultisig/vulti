@@ -14,6 +14,7 @@ import com.vulti.engine.B64
 import com.vulti.engine.JoinProgress
 import com.vulti.engine.Located
 import com.vulti.engine.ProtocolException
+import com.vulti.engine.Tailcat
 import com.vulti.engine.UPDATE_OTHER_DEVICE
 import com.vulti.engine.VaultSession
 import com.vulti.engine.VaultState
@@ -75,6 +76,8 @@ class SetupHost(
             // 1-3. The phones, in turn: two, or one with two devices.
             val phoneIds = if (twoDevices) listOf(2) else listOf(2, 3)
             val phones = mutableListOf<GuestHost.Guest>()
+            // The guests' tailcat addresses (APP-PROTOCOL.md "Over tailcat"), sent on in `assigned` and `roster` and kept.
+            val tcs = mutableMapOf<Int, String>()
             for (id in phoneIds) {
                 listener.onSetupQr(id - 1, host.offer(SessionPurpose.PAIR, null, slot.name))
                 val g = host.accept()
@@ -85,8 +88,9 @@ class SetupHost(
                 }
                 g.id = id
                 join = join.with(id, confirmed["name"] as? String)
+                Tailcat.parse(confirmed["tc"])?.let { tcs[id] = it }
                 g.send(mapOf("t" to "assigned", "device_id" to id, "setup_id" to B64.encode(setupId),
-                    "names" to JoinProgress.wire(join.joined)) + (if (twoDevices) mapOf("devices" to 2) else emptyMap()))
+                    "names" to JoinProgress.wire(join.joined)) + (if (twoDevices) mapOf("devices" to 2) else emptyMap()) + host.tcsField(tcs, 1))
                 phones += g
             }
             // Advertised only while a code is shown.
@@ -102,7 +106,7 @@ class SetupHost(
             }
             val members = if (twoDevices) listOf(1, 2, EMERGENCY) else listOf(1, 2, 3)
             val rosterMsg = mapOf("t" to "roster", "devices" to idJson(roster), "names" to JoinProgress.wire(join.joined)) +
-                (if (twoDevices) mapOf("members" to members) else emptyMap())
+                (if (twoDevices) mapOf("members" to members) else emptyMap()) + host.tcsField(tcs, 1)
             phones.forEach { it.send(rosterMsg) }
 
             // 8. Dealings. A phone too old for two devices fails at the roster (it wants ids 1, 2 and 3).
@@ -175,7 +179,8 @@ class SetupHost(
             val done = if (emergency != null) mapOf("t" to "done", "key" to B64.encode(emergency.toBytes()))
                 else mapOf("t" to "done", "partial" to B64.encode(share.partialUnlock(vault.unlockChallenge())))
             phones.forEach { it.send(done) }
-            slot.save(VaultState(share.toBytes(), roster, vaultBytes, log.toBytes(), join.heard(1), keyUnchecked = emergency?.let { share.epoch() }))
+            slot.save(VaultState(share.toBytes(), roster, vaultBytes, log.toBytes(), join.heard(1), keyUnchecked = emergency?.let { share.epoch() },
+                tcs = tcs.toMap()))
             decoySlot.save(VaultState(share.toBytes(), roster, decoy.toBytes(), VaultLog().toBytes()))
             vaults.setMain(vaultBytes)
             // Let `done` leave before the connections close.

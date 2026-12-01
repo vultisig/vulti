@@ -144,6 +144,9 @@ class MemoryStore : DeviceStore {
     override fun saveDevicePackage(bytes: ByteArray?) { devicePackage = bytes }
     override fun loadWaitingShare() = waitingShare
     override fun saveWaitingShare(bytes: ByteArray?) { waitingShare = bytes }
+    @Volatile var tailcat: ByteArray? = null
+    override fun loadTailcat() = tailcat
+    override fun saveTailcat(bytes: ByteArray?) { tailcat = bytes }
     @Volatile var activity: ByteArray? = null
     override val keepsActivity get() = true
     override fun loadActivity() = activity
@@ -244,10 +247,12 @@ class LocalNet {
     }
 }
 
-val fast = EngineConfig(helloTimeoutMs = 5_000, pingMs = 300, deadMs = 1_200, bindAddress = InetAddress.getLoopbackAddress(), autoYieldMs = 300, autoRetryMs = 500)
+// Local network only: the tailcat checks (TailcatTests.kt) turn it on for their own devices.
+val fast = EngineConfig(helloTimeoutMs = 5_000, pingMs = 300, deadMs = 1_200, bindAddress = InetAddress.getLoopbackAddress(), autoYieldMs = 300, autoRetryMs = 500,
+    tailcat = false)
 
 /** One phone: identity, store, engine, a scripted user, quick tier. */
-class Device(val name: String, net: LocalNet, windowMs: Long = 2_000) {
+class Device(val name: String, net: LocalNet, windowMs: Long = 2_000, val config: EngineConfig = fast) {
     val identity = SoftwareIdentity()
     val store = MemoryStore()
     /** The host's name from "Unlocking with <name>". */
@@ -286,7 +291,7 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000) {
         override fun onDeviceSynced(atMs: Long) { deviceSynced++ }
         override fun onMemberUpdated(atMs: Long) { memberUpdated++ }
         override fun onNoLongerShared() { noLongerShared++ }
-    }, fast, { key.publicKey })
+    }, config, { key.publicKey })
     init { if (System.getenv("AUTO_LOG") != null) auto.log = { println("      [$name] $it") } }
     /** The auto links that are up now. */
     fun liveAutoLinks() = autoLinks.filter { it.linked }
@@ -326,7 +331,7 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000) {
                 if (staleApprovals > 0) { staleApprovals--; approvals++ } else biometrics()
                 engine.approveShare(true)
             }
-        }, fast, quick, { key.publicKey })
+        }, config, quick, { key.publicKey })
     }
 
     /** What the app does with a scanned code: one approval, what the name in the QR finds here, then answer. */

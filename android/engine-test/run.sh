@@ -1,7 +1,8 @@
 #!/bin/sh
 # Desktop JVM loopback test of the companion protocol engine against a test
 # hub. Needs the macOS build of the core (cargo build -p vulti-ffi) to match
-# bindings/kotlin/uniffi/vulti_ffi/vulti_ffi.kt.
+# bindings/kotlin/uniffi/vulti_ffi/vulti_ffi.kt, and for `tailcat` (the
+# tailcat checks only; they need the internet) scripts/build-tailcat.sh host.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
@@ -12,4 +13,4 @@ kotlinc bindings/kotlin/uniffi/vulti_ffi/vulti_ffi.kt \
   android/vault/src/main/java/com/vulti/engine/*.kt \
   android/engine-test/*.kt \
   -cp "$jna" -include-runtime -d "$out/test.jar" 2>&1 | grep -v '^warning:' || true
-java -Djna.library.path=target/debug -cp "$out/test.jar:$jna" LoopbackTestKt "$@"
+java -Djna.library.path=target/debug:target/tailcat/lib -cp "$out/test.jar:$jna" LoopbackTestKt "$@"

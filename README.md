@@ -53,6 +53,10 @@ through generated bindings and does its own transport, storage, keys and UI.
 - Desktop: JDK 17 (Gradle comes from the wrapper); to cross-build Windows and Linux from a Mac,
   `cargo-zigbuild` and zig.
 - Bindings smoke tests and the Android engine test: `kotlinc`.
+- tailcat, the transport devices try first (`scripts/build-tailcat.sh`): Go
+  (`brew install go`). Run it once before building the apps. The Apple
+  apps do not link without it; the Android and desktop apps build and
+  work without it, over the local network only.
 
 `. scripts/env.sh` (from the repo root) puts Rust, JDK 17 and the Android
 SDK/NDK on `PATH`, defaulting to a Homebrew install on Apple silicon; set

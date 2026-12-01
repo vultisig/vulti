@@ -13,6 +13,7 @@
 //   device.bin    a device package from automatic sync, sealed to this device, until the next Get
 //   member/waiting.bin  a member's share package from automatic sync, sealed, until the next Get
 //   blobs/<id>    encrypted files of every vault, by blob id (APP-PROTOCOL.md "Files")
+//   tailcat.json  this phone's tailcat identity (secret keys) and last address (APP-PROTOCOL.md "Over tailcat")
 //
 // No file lists the vaults and no name or tag is written anywhere else. What
 // the bytes mean is decided in engine/Store.kt (Vaults); this only moves them.
@@ -52,6 +53,7 @@ class FileStore(context: Context) : DeviceStore {
     private val mainRosterFile = File(dir, "main.roster")
     private val devicePackageFile = File(dir, "device.bin")
     private val waitingShareFile = File(memberDir, "waiting.bin")
+    private val tailcatFile = File(dir, "tailcat.json")
 
     // The single vault of earlier versions; state.json was its commit marker.
     private val oldState = File(dir, "state.json")
@@ -212,6 +214,12 @@ class FileStore(context: Context) : DeviceStore {
 
     @Synchronized
     override fun saveMainRoster(bytes: ByteArray?) = put(mainRosterFile, bytes)
+
+    @Synchronized
+    override fun loadTailcat(): ByteArray? = tailcatFile.takeIf { it.isFile }?.readBytes()
+
+    @Synchronized
+    override fun saveTailcat(bytes: ByteArray?) = put(tailcatFile, bytes)
 
     @Synchronized
     override fun loadDevicePackage(): ByteArray? = devicePackageFile.takeIf { it.isFile }?.readBytes()

@@ -20,6 +20,8 @@ final class AutoSyncState: @unchecked Sendable {
     private var _host: AutoSyncHost?
     var guest: AutoSyncGuest?
     var browser: AutoSyncBrowser?
+    /// Dials the other devices' tailcat addresses (before, and as well as, browsing).
+    var dialer: AutoSyncDialer?
 
     /// A QR session is hosted here: automatic connections wait.
     var qrShowing: Bool {
@@ -47,9 +49,11 @@ extension AppModel {
         let state = autoSync
         let main = store.main
         let name = platform.deviceName
+        let node = TailcatNode.shared
         let guest = AutoSyncGuest(context: {
             guard !state.qrShowing else { return nil }
-            return AutoSyncContext(identity: identity, name: name, main: main, ownKey: ownKey, unlocked: state.unlocked)
+            return AutoSyncContext(identity: identity, name: name, main: main, ownKey: ownKey, unlocked: state.unlocked,
+                                   tailcat: node?.address)
         }, events: { [weak self] e in
             Task { @MainActor in self?.autoSynced(e) }
         })
@@ -67,12 +71,28 @@ extension AppModel {
         browserRef = browser
         state.guest = guest
         state.browser = browser
+        // Over tailcat first: a dial to each kept address now, then every 60 s.
+        if let node {
+            let dialer = AutoSyncDialer(node: node, guest: guest, main: main, connected: { id in
+                state.unlocked?.isLinked(to: id) == true || state.host?.hasSession(with: id) == true
+            })
+            state.dialer = dialer
+            Task.detached {
+                // The address goes in `sync_hello`: wait for the server's start
+                // (at once when running; nothing is held up without it).
+                await node.start()
+                guard state.dialer === dialer else { return }
+                dialer.start()
+            }
+        }
         browser.start()
     }
 
     /// The app went to the background: no browsing, every guest session
     /// ends with `bye`.
     func stopAutoSync() {
+        autoSync.dialer?.stop()
+        autoSync.dialer = nil
         autoSync.browser?.stop()
         autoSync.browser = nil
         autoSync.guest?.closeAll()

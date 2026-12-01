@@ -12,6 +12,8 @@ struct UnlockOutcome: @unchecked Sendable {
     let peerName: String
     /// The peer's Tailscale addresses (docs/APP-PROTOCOL.md "Over Tailscale").
     var peerAddrs: [String] = []
+    /// The peer's tailcat address (docs/APP-PROTOCOL.md "Over tailcat").
+    var peerTailcat: String? = nil
 }
 
 enum UnlockHost {
@@ -23,7 +25,7 @@ enum UnlockHost {
                     showQR: (String) -> Void, accepted: () -> Void = {}) async throws -> UnlockOutcome {
         let offer = try server.offer(.unlock, identity: identity, allowedPeers: stored.peers(except: stored.deviceId))
         // The QR names the vault, so the scanning device can find its copy.
-        showQR(try qrWithVault(qr: offer.qr, vaultName: stored.name))
+        showQR(try server.qrText(offer, vaultName: stored.name))
         let ch: SecureChannel
         do { ch = try await offer.accept() } catch { server.withdraw(offer); throw error }
         accepted()
@@ -35,6 +37,7 @@ enum UnlockHost {
             var request: JSON = ["t": "unlock_request", "challenge": Wire.b64(challenge), "name": name]
             let mine0 = Tailnet.addresses()
             if !mine0.isEmpty { request["addrs"] = mine0 }
+            if let tc = server.tailcat?.address { request["tc"] = tc }
             try ch.send(request)
             // 3. The guest's answer.
             let answer = try await ch.next { $0.t == "partial" || $0.t == "denied" }
@@ -52,7 +55,7 @@ enum UnlockHost {
             // `unlock_request`), so the guest unlocks too.
             try ch.send(["t": "partial", "partial": Wire.b64(mine)])
             return UnlockOutcome(unlocked: unlocked, channel: ch, peerId: peerId, peerName: peerName,
-                                 peerAddrs: Tailnet.parse(answer["addrs"]))
+                                 peerAddrs: Tailnet.parse(answer["addrs"]), peerTailcat: Tailcat.address(answer["tc"]))
         } catch {
             if case ProtocolError.denied = error { throw error }
             ch.fail(error.reason)
@@ -167,12 +170,14 @@ enum UnlockGuest {
             var partial: JSON = ["t": "partial", "partial": Wire.b64(mine), "name": name]
             let addrs = Tailnet.addresses()
             if !addrs.isEmpty { partial["addrs"] = addrs }
+            if let tc = locator.tailcat?.node.address { partial["tc"] = tc }
             try ch.send(partial)
             // 4-5. The host's partial; unlock here too.
             let theirs = try await ch.next("partial").bytes("partial")
             let unlocked = try stored.vault.unlock(publicShares: try stored.share.publicShares(), partials: [mine, theirs])
             return .unlocked(UnlockOutcome(unlocked: unlocked, channel: ch, peerId: hostId, peerName: hostName,
-                                           peerAddrs: Tailnet.parse(request["addrs"])))
+                                           peerAddrs: Tailnet.parse(request["addrs"]),
+                                           peerTailcat: Tailcat.address(request["tc"])))
         } catch {
             if case ProtocolError.denied = error { throw error }
             ch.fail(error.reason)
@@ -199,7 +204,7 @@ enum RenameHost {
             let others = max(1, stored.roster.count - 1)
             for phone in 1 ... UInt8(others) {
                 let offer = try server.offer(.unlock, identity: identity, allowedPeers: stored.peers(except: stored.deviceId))
-                showQR(phone, try qrWithVault(qr: offer.qr, vaultName: stored.name))
+                showQR(phone, try server.qrText(offer, vaultName: stored.name))
                 let ch: SecureChannel
                 do {
                     ch = try await withThrowingTaskGroup(of: SecureChannel.self) { g in

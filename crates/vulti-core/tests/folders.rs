@@ -17,7 +17,10 @@ fn a_file_without_a_folder_reads_and_writes_as_before() {
     assert_eq!(f.folder, "");
     assert_eq!(serde_json::to_string(&f).unwrap(), old);
 
-    let filed = FileRef { folder: "Taxes/2025".into(), ..f };
+    let filed = FileRef {
+        folder: "Taxes/2025".into(),
+        ..f
+    };
     let back: FileRef = serde_json::from_str(&serde_json::to_string(&filed).unwrap()).unwrap();
     assert_eq!(back.folder, "Taxes/2025");
 }

@@ -12,6 +12,7 @@ final class HostServer: @unchecked Sendable {
     final class Offer: @unchecked Sendable {
         let initiator: SessionInitiator
         let qr: String
+        let purpose: SessionPurpose
         let sidHex: String
         let allowedPeers: [Data]?
         fileprivate let result = OneShot<SecureChannel>()
@@ -19,6 +20,7 @@ final class HostServer: @unchecked Sendable {
         init(purpose: SessionPurpose, identity: IdentityKeyProvider, allowedPeers: [Data]?) throws {
             initiator = try SessionInitiator(purpose: purpose, identity: identity)
             qr = initiator.qr()
+            self.purpose = purpose
             sidHex = Wire.hex(try readOffer(qr: qr).sessionId)
             self.allowedPeers = allowedPeers
         }
@@ -40,9 +42,16 @@ final class HostServer: @unchecked Sendable {
     private static let fixedLock = NSLock()
     nonisolated(unsafe) private static var fixedInUse = false
 
+    /// This device's tailcat node: while this host runs, connections on
+    /// the tunnel's QR port come here too (docs/APP-PROTOCOL.md "Over tailcat").
+    let tailcat: TailcatNode?
+
     /// `bonjourName` nil = no Bonjour (loopback tests); "" = system device name.
-    init(bonjourName: String?, port: NWEndpoint.Port = .any, loopbackOnly: Bool = false) throws {
+    /// `tailcat`: the app's node by default (none in the harness unless given).
+    init(bonjourName: String?, port: NWEndpoint.Port = .any, loopbackOnly: Bool = false,
+         tailcat: TailcatNode? = TailcatNode.shared) throws {
         self.bonjourName = bonjourName
+        self.tailcat = tailcat
         wantsFixed = !loopbackOnly && port == .any && bonjourName != nil
         if loopbackOnly {
             let params = NWParameters.tcp
@@ -66,6 +75,7 @@ final class HostServer: @unchecked Sendable {
 
     /// Starts listening; returns the bound port.
     func start() async throws -> UInt16 {
+        tailcat?.host(qr: self)
         if wantsFixed, Self.fixedLock.withLock({ Self.fixedInUse ? false : { Self.fixedInUse = true; return true }() }) {
             do {
                 let fixed = try Self.listener(on: NWEndpoint.Port(rawValue: Tailnet.port)!, bonjourName: bonjourName)
@@ -103,6 +113,7 @@ final class HostServer: @unchecked Sendable {
     }
 
     func stop() {
+        tailcat?.stopHosting(qr: self)
         listener.cancel()
         if holdsFixed {
             holdsFixed = false
@@ -119,6 +130,16 @@ final class HostServer: @unchecked Sendable {
         return o
     }
 
+    /// What to show as the QR for `o`: it carries this device's tailcat
+    /// address when it has one, so the scanner can reach it from anywhere,
+    /// whether or not it has met this device before.
+    func qrText(_ o: Offer, vaultName: String) throws -> String {
+        if let tc = tailcat?.address {
+            return try qrWithTailcat(qr: o.qr, vaultName: vaultName, tailcat: tc)
+        }
+        return try qrWithVault(qr: o.qr, vaultName: vaultName)
+    }
+
     func withdraw(_ o: Offer) {
         lock.lock(); offers[o.sidHex] = nil; lock.unlock()
         o.cancel()
@@ -130,21 +151,28 @@ final class HostServer: @unchecked Sendable {
     }
 
     private func handle(_ nw: NWConnection) {
-        let conn = FramedConnection(nw)
         let name: String
         switch nw.endpoint {
         case .hostPort(let h, _): name = "\(h)"
         default: name = "\(nw.endpoint)"
         }
-        Task.detached { [weak self] in
+        Self.serve(FramedConnection(nw), name: name, among: { [weak self] in self.map { [$0] } ?? [] })
+    }
+
+    /// One incoming connection, local or over tailcat: its `hello` goes to
+    /// whichever of `servers` owns the session it names.
+    static func serve(_ conn: FramedConnection, name: String, among servers: @escaping @Sendable () -> [HostServer]) {
+        Task.detached {
             do {
                 try await conn.start()
                 let hello = try await withTimeout(15) { try await conn.receive() }
                 guard hello.t == "hello" else { throw ProtocolError.unexpected("expected hello, got \(hello.t)") }
                 let sid = try hello.string("sid").lowercased()
                 let response = try hello.bytes("response")
-                guard let self else { throw ProtocolError.closed }
-                guard let offer = self.take(sid) else {
+                // `take` consumes the offer: asked of each server at most once.
+                var found: Offer?
+                for server in servers() where found == nil { found = server.take(sid) }
+                guard let offer = found else {
                     Log.net("hello for unknown session \(sid.prefix(8))")
                     conn.sendAndClose(["t": "error", "reason": "unknown session"])
                     return

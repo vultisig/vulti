@@ -2633,3 +2633,16 @@ author's judgement.
     tried with one of the owner's devices; it says "This key no longer
     opens the vault", as a revoked key does. A forced export from the decoy
     leaves the real key, if any, working.
+33. **tailcat is a third party's transport and relay.** (`docs/APP-PROTOCOL.md`
+    "Over tailcat".) Devices try tailcat before the local network. When no
+    direct path exists, traffic goes through relays run by Tailscale: they
+    see the two devices' tailcat keys, their network addresses and how much
+    they send, never a frame. The shared relays are rate-limited, come with
+    no promise of service and can be withdrawn; tailcat itself promises no
+    stable API or wire format, so the release is pinned
+    (`scripts/build-tailcat.sh`) and every device must run a compatible
+    one. A device's tailcat address lets anyone who has it reach the
+    device's Vulti listener, where the pinned session still refuses them;
+    the address is kept in the clear beside the roster of a locked device.
+    Not run between two real networks, on an Android device, or on
+    Windows and Linux. **[unverified]**

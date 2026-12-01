@@ -3,7 +3,9 @@
 // connections open (docs/APP-PROTOCOL.md). Unlock and Add device are hosted
 // by the engine (Engine.host, Engine.addDevice); this is the same machinery
 // (listen, advertise, check `hello` against the code shown now, a pump
-// thread per guest that relays the peer link) for the other two.
+// thread per guest that relays the peer link) for the other two. Over tailcat
+// too (APP-PROTOCOL.md "Over tailcat"): it also listens inside the tunnel on
+// Tailcat.QR_PORT, and a pair code carries this computer's address.
 //
 // Threading: one run per GuestHost, on one worker thread; cancel() and
 // close() may be called from any thread.
@@ -16,6 +18,8 @@ import com.vulti.engine.FrameConnection
 import com.vulti.engine.JsonObject
 import com.vulti.engine.ProtocolException
 import com.vulti.engine.RemoteError
+import com.vulti.engine.Tailcat
+import com.vulti.engine.TailcatNode
 import com.vulti.engine.bytes
 import com.vulti.engine.hex
 import com.vulti.engine.int
@@ -26,6 +30,7 @@ import uniffi.vulti_ffi.SecureSession
 import uniffi.vulti_ffi.SessionInitiator
 import uniffi.vulti_ffi.SessionPurpose
 import uniffi.vulti_ffi.VultiException
+import uniffi.vulti_ffi.qrWithTailcat
 import uniffi.vulti_ffi.qrWithVault
 import uniffi.vulti_ffi.readOffer
 import java.io.EOFException
@@ -46,6 +51,8 @@ class GuestHost(
     private val myName: String,
     private val bindAddress: InetAddress? = null,
     private val helloTimeoutMs: Int = 15_000,
+    /** This computer on tailcat, or null (off, or no library). */
+    private val tailcat: TailcatNode? = null,
 ) : AutoCloseable {
     private object Cancel
     private class Accepted(val conn: FrameConnection, val session: SecureSession)
@@ -60,6 +67,7 @@ class GuestHost(
     private val held = ArrayDeque<GuestMsg>()
     val guests = CopyOnWriteArrayList<Guest>()
     @Volatile private var server: ServerSocket? = null
+    @Volatile private var tunnel: AutoCloseable? = null
     @Volatile private var advertising = false
     @Volatile private var offered: Offered? = null
     @Volatile var cancelled = false
@@ -111,6 +119,14 @@ class GuestHost(
                 thread(name = "vulti-hello", isDaemon = true) { hello(FrameConnection(socket)) }
             }
         }
+        // A connection over tailcat is handled the same way.
+        tunnel = try { tailcat?.serve(Tailcat.QR_PORT, ::hello) } catch (_: Exception) { null }
+    }
+
+    /** The tailcat addresses this host knows (its own as [me] included), as a `tcs` field, or nothing. */
+    fun tcsField(known: Map<Int, String>, me: Int): Map<String, Any?> {
+        val all = known + (tailcat?.address()?.let { mapOf(me to it) } ?: emptyMap())
+        return if (all.isEmpty()) emptyMap() else mapOf("tcs" to Tailcat.wire(all))
     }
 
     private fun hello(c: FrameConnection) {
@@ -139,10 +155,16 @@ class GuestHost(
         }
     }
 
-    /** A new code for [purpose] (the one a guest may answer now); returns the QR, which carries [vaultName]. */
+    /**
+     * A new code for [purpose] (the one a guest may answer now); returns the
+     * QR, which carries [vaultName] and this computer's tailcat address
+     * when it has one.
+     */
     fun offer(purpose: SessionPurpose, allowed: List<ByteArray>?, vaultName: String): String {
         val initiator = SessionInitiator(purpose, identity)
         offered = Offered(initiator, hex(readOffer(initiator.qr()).sessionId), allowed)
+        val address = tailcat?.address(waitMs = 5_000)
+        if (address != null) try { return qrWithTailcat(initiator.qr(), vaultName, address) } catch (_: VultiException) {}
         return qrWithVault(initiator.qr(), vaultName)
     }
 
@@ -150,6 +172,8 @@ class GuestHost(
     fun stopListening() {
         offered = null
         try { server?.close() } catch (_: Exception) {}
+        try { tunnel?.close() } catch (_: Exception) {}
+        tunnel = null
         if (advertising) { advertising = false; try { advertiser.stop() } catch (_: Exception) {} }
     }
 

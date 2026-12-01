@@ -41,8 +41,9 @@ that a file is trusted only by who owns it.
 - **Guest**: the device that scans the QR. It browses for `_vulti._tcp` and
   connects. If several hosts are visible it tries each: a host answers
   `error` for a session id it does not own.
-- The devices are on the same Wi-Fi network, or reach each other over
-  Tailscale (below).
+- The devices reach each other over tailcat from anywhere (below: tried
+  first), or are on the same Wi-Fi network, or reach each other over
+  Tailscale.
 - **Setup** can be hosted by any device, which becomes device id `1`. The
   guests become ids `2` and `3` in the order they scan (two-device vault:
   only `2`).
@@ -88,6 +89,99 @@ without it works as before.
   the same pinned, encrypted one either way.
 - Setup and Add device stay on the local network: a new device knows no
   addresses yet.
+
+### Over tailcat (first choice)
+
+tailcat (github.com/tailscale/tailcat, built by `scripts/build-tailcat.sh`
+from a pinned release) gives two devices an encrypted connection from
+anywhere: direct between them when their networks allow, through a relay
+otherwise, with no account. A device tries it **first** and the local
+network **second**, for every connection in this document: setup (`pair`),
+Add device (`reshare`), unlock, and automatic sync. tailcat only carries
+the bytes. The frames, the pinned session and everything above it are
+exactly as on a local connection, and nothing is trusted because it came
+over tailcat. An app without the library (`libtailcat` does not load)
+behaves as if no device had an address; everything works as before.
+
+- **Identity.** A device makes one tailcat identity (`tc_key_generate`:
+  private key and pre-shared key) the first time it needs one and keeps it
+  with the app's own files on that device, never in a vault and never
+  synced. Its **address** (`tc_info` of the started server, a string
+  starting `tc`, about 250 characters) stays the same from run to run:
+  the address names the relay region the server chose, so the device
+  keeps that region (or the address) with the identity and starts with
+  it again. Should that relay stop working, the device chooses again and
+  its address changes; the others learn the new one at their next
+  session with it, by any path. Treat the address as a secret from other
+  people: do not log it or show it. It is the same for the device's real
+  vault and its decoy.
+- **Listening.** While the app hosts anything (a QR on screen, a link
+  open, or automatic sync's host), and for as long as it likes besides
+  (the Apple apps keep the server up while they run, so a QR has the
+  address at once; the Kotlin engine starts it when needed and stops it
+  after 30 s with nothing open), its tailcat server listens inside the
+  tunnel on TCP **47823** for QR sessions (the guest speaks first:
+  `hello`) and on TCP **47824** for automatic sync (the host speaks first:
+  `offer`). An accepted connection is handled exactly like one accepted on
+  the local port of the same kind; a connection to a port whose kind is
+  not being hosted is closed. The server uses tailcat's default relay map
+  (one constant per engine, so a relay of our own can replace it) and no
+  client allowlist: the Vulti session does the pinning.
+- **In a QR.** Every QR that carries a vault name (`pair`, `reshare`,
+  `unlock`, and the unlock sessions of Add device, rename and the
+  emergency key) is `qrWithTailcat(offer, name, address)` when the host
+  has an address, else `qrWithVault`. `splitQr` returns it as `tailcat`
+  (empty when absent). So a device can be reached from anywhere by
+  whoever scans its code, whether or not they have met before. A `share`
+  QR carries none. A device running a build from before this cannot read
+  a QR with an address in it.
+- **Learned in a session.** Every message that carries a device `name`
+  also carries that device's address as `"tc":"<address>"` when it has
+  one: `confirmed`, `unlock_request`, the guest's `partial`,
+  `add_request` (whose name field is `host`). Every message that carries
+  `names` carries `"tcs":{"<id>":"<address>",...}` the same way
+  (`assigned` in setup, `roster`), with the addresses the sender knows,
+  its own among them; Add device's `roster` never carries the lost
+  device's. `rename_request` and the emergency-key requests carry none.
+  An owner device's `sync_hello` carries its `"tc"` (a member's may; it
+  is ignored), and the host answers an owner device's `sync_hello` with
+  its own as a `"tc"` field on the first message it sends after it (the
+  link's first `summary`, or `device_package` / `device_same`). A
+  receiver takes a `tc` from any message of a session whose peer it has
+  pinned, and ignores one that is not a string of 1 to 600 characters
+  starting `tc`.
+- **Kept.** Each device keeps the others' addresses in the vault's slot
+  as `"tcs":{"<id>":"<address>"}` beside `names` and `addrs`, and a copy
+  beside the roster a locked device keeps for automatic sync. A newer
+  address for a device replaces the old one; none sent keeps the old one;
+  Add device drops the replaced device's with its name. The decoy vault's
+  slot keeps the same ones (the Kotlin engine does not write them there
+  during an Add device made inside the decoy). An address a locked device
+  learns goes into the copy beside the roster, and from there into the
+  slot at its next unlock.
+- **Guest, after a scan.** The guest takes the host's address from the QR
+  (`tailcat`); when the QR has none, for `unlock` it uses what it keeps
+  for the device whose identity key is in the offer. With an address, it dials port 47823 over
+  tailcat at once and starts the local search (Bonjour, then Tailscale
+  addresses, as above) **3 seconds later**, or at once when the dial fails
+  or there is no address. Whichever connection first gets the host's
+  `finish` is the session; the other is closed. A tailcat dial is given up
+  after 10 seconds.
+- **Automatic sync.** A device that would browse for automatic hosts also
+  dials port 47824 at each address it keeps for its vault's other devices:
+  when the app comes to the foreground, after an unlock, and then every 60
+  seconds for a device it has no link or session with. It does this
+  before, and as well as, browsing the local network; "the lower id
+  connects at once, the higher after 3 s" holds over tailcat too. A device
+  already linked to a peer does not open a second link to it by the other
+  path: one link per pair of devices, the first to open. It is the guest
+  that holds back; a host does not refuse a device that connects again
+  (its earlier connection may be closing). Members do not use tailcat.
+- **What the relay sees.** Through a relay, its operator (Tailscale, for
+  the default map) sees the two devices' tailcat keys and network
+  addresses and how much they send, never a frame: tailcat encrypts end to
+  end, and the Vulti session is inside that. The shared relays are
+  rate-limited and come with no promise of service.
 
 ## Opening a session (every connection)
 

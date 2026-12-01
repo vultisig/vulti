@@ -1443,8 +1443,8 @@ struct SettingsView: View {
                     }
                 } footer: {
                     Text(model.twoDeviceVault
-                         ? "Adds a third device. Needs your other device and the new one, on this Wi-Fi. Your emergency key stops working."
-                         : "Replaces a lost device. Needs your other device and the new one, on this Wi-Fi. The lost device can no longer unlock the vault.")
+                         ? "Adds a third device. Needs your other device and the new one. Your emergency key stops working."
+                         : "Replaces a lost device. Needs your other device and the new one. The lost device can no longer unlock the vault.")
                 }
                 Section {
                     NavigationLink {
@@ -1559,8 +1559,8 @@ struct RenameVaultView: View {
         VStack(spacing: 28) {
             VStack(spacing: 14) {
                 Badge(systemImage: "pencil")
-                Guide(title: "Rename vault", hint: model.twoDeviceVault ? "Needs your other device, on this Wi-Fi"
-                                                                    : "Needs both other devices, on this Wi-Fi")
+                Guide(title: "Rename vault", hint: model.twoDeviceVault ? "Needs your other device"
+                                                                    : "Needs both other devices")
             }
             VStack(spacing: 14) {
                 CapsuleField(icon: "key", prompt: "New name", text: $name, focused: $focused, secure: true)

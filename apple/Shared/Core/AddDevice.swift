@@ -51,7 +51,7 @@ enum AddDeviceHost {
             // 1. The other device that still has the vault: an unlock session.
             let o1 = try server.offer(.unlock, identity: identity, allowedPeers: stored.peers(except: stored.deviceId))
             offer = o1
-            showQR(1, try qrWithVault(qr: o1.qr, vaultName: stored.name))
+            showQR(1, try server.qrText(o1, vaultName: stored.name))
             let chS = try await o1.accept()
             offer = nil
             channels.append(chS)
@@ -62,14 +62,17 @@ enum AddDeviceHost {
             join = join.with(s, stored.names[s])
             join.newcomer = lost
             progress(join)
-            try chS.send(["t": "add_request", "challenge": Wire.b64(try stored.vault.unlockChallenge()), "host": name])
+            var addRequest: JSON = ["t": "add_request", "challenge": Wire.b64(try stored.vault.unlockChallenge()), "host": name]
+            let myTC = server.tailcat?.address
+            if let myTC { addRequest["tc"] = myTC }
+            try chS.send(addRequest)
             _ = try await chS.next("add_ready")
 
             // 2. The new device: unpinned, like setup.
             let o2 = try server.offer(.reshare, identity: identity, allowedPeers: nil)
             offer = o2
             abort.offer = o2
-            showQR(2, try qrWithVault(qr: o2.qr, vaultName: stored.name))
+            showQR(2, try server.qrText(o2, vaultName: stored.name))
             let chN = try await o2.accept()
             offer = nil
             abort.offer = nil
@@ -81,14 +84,21 @@ enum AddDeviceHost {
             try chN.send(["t": "assigned", "device_id": Int(lost)])
             working("Adding the new device")
             join = join.with(lost, confirmed["name"] as? String)
+            let newTC = Tailcat.address(confirmed["tc"])
             progress(join)
 
             // 3. The new roster, and the key shares as they are now.
             var roster = stored.roster
             roster[lost] = newKey
             let oldPublic = try stored.share.publicShares()
-            let rosterMsg: JSON = ["t": "roster", "devices": Wire.idMap(roster), "public_shares": Wire.b64(oldPublic),
+            var rosterMsg: JSON = ["t": "roster", "devices": Wire.idMap(roster), "public_shares": Wire.b64(oldPublic),
                                    "names": JoinProgress.wire(join.joined)]
+            // The addresses this device knows: its own, the survivor's and
+            // the new device's; never the lost device's.
+            var tcs = stored.tcs.all.filter { $0.key == s }
+            if let myTC { tcs[h] = myTC }
+            if let newTC { tcs[lost] = newTC }
+            if !tcs.isEmpty { rosterMsg["tcs"] = Tailcat.wire(tcs) }
             try chS.send(rosterMsg)
             try chN.send(rosterMsg)
 
@@ -139,6 +149,10 @@ enum AddDeviceHost {
             // new device can unlock together whatever happens next.
             try store.reshared(stored, share: share, roster: roster)
             if let n = join.heard(except: h)[lost] { store.saveName(n, for: lost, in: (try? store.load(stored.slot, name: stored.name)) ?? stored) }
+            if let newTC, var v = try? store.load(stored.slot, name: stored.name) {
+                v.decoySlot = stored.decoySlot
+                store.remember(tcs: [lost: newTC], in: v)
+            }
             progress(join.completed())
             store.main.recordActivity("device_added")
             try chS.send(["t": "add_commit"])
@@ -188,6 +202,8 @@ enum AddDeviceGuest {
         // two-device vault `lost` is not in it yet, and is added.
         let rosterMsg = try await ch.next("roster")
         let roster = try Wire.parseIdMap(rosterMsg["devices"], field: "devices")
+        var tcs = Tailcat.addresses(rosterMsg["tcs"])
+        if let tc = Tailcat.address(request["tc"]) { tcs[h] = tc }
         guard Set(roster.keys) == [1, 2, 3], Set(stored.roster.keys).isSubset(of: [1, 2, 3]),
               roster[h] == stored.roster[h], roster[me] == stored.roster[me],
               Set(roster.values).count == 3 else { throw ProtocolError.mismatch("roster") }
@@ -227,6 +243,10 @@ enum AddDeviceGuest {
             if let n = join.heard(except: me)[lost], let v = try? s.store.load(stored.slot, name: stored.name) {
                 s.store.saveName(n, for: lost, in: v)
             }
+            if var v = try? s.store.load(stored.slot, name: stored.name) {
+                v.decoySlot = stored.decoySlot
+                s.store.remember(tcs: tcs, in: v)
+            }
         }
         s.progress(join.completed())
         try ch.send(["t": "saved"])
@@ -258,6 +278,7 @@ enum AddDeviceGuest {
             guard ch.session.peerIdentity() == info.identity else { throw ProtocolError.mismatch("host identity") }
             var confirmed: JSON = ["t": "confirmed"]
             if let n = DeviceNames.clean(deviceName) { confirmed["name"] = n }
+            if let tc = locator.tailcat?.node.address { confirmed["tc"] = tc }
             try ch.send(confirmed)
 
             // 2. The lost device's id.
@@ -324,7 +345,9 @@ enum AddDeviceGuest {
             let decoy = vaultMsg["decoy"] == nil ? nil : try Vault.fromBytes(bytes: try vaultMsg.bytes("decoy"))
             let stored = StoredVault(name: try normalizeVaultName(name: name), slot: slot, deviceId: me, roster: roster,
                                      vault: vault, share: share, log: VaultLog(),
-                                     names: NameBook(join.heard(except: me)), decoySlot: decoySlot)
+                                     names: NameBook(join.heard(except: me)),
+                                     tcs: TailcatBook(Tailcat.addresses(rosterMsg["tcs"]).filter { $0.key != me && roster[$0.key] != nil }),
+                                     decoySlot: decoySlot)
             try store.saveSetup(stored, decoy: decoy)
             hooks.progress(join.completed())
             try ch.send(["t": "saved"])

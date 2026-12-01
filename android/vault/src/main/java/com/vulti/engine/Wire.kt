@@ -29,10 +29,41 @@ object B64 {
 
 fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
+/**
+ * A byte stream to another device: a TCP socket on the local network, or a
+ * connection inside a tailcat tunnel (Tailcat.kt). Frames and sessions are
+ * the same over either.
+ */
+interface Transport : AutoCloseable {
+    val input: java.io.InputStream
+    val output: java.io.OutputStream
+    /** 0 = wait forever. A read that waits longer throws java.net.SocketTimeoutException. */
+    fun setReadTimeout(ms: Int)
+    /** Nothing more will be sent; what was sent still arrives. */
+    fun shutdownOutput()
+    override fun close()
+    /** The connection goes over tailcat, not the local network. */
+    val viaTailcat: Boolean get() = false
+}
+
+/** A [Transport] over a TCP socket. */
+class SocketTransport(private val socket: Socket) : Transport {
+    override val input: java.io.InputStream = socket.getInputStream()
+    override val output: java.io.OutputStream = socket.getOutputStream()
+    override fun setReadTimeout(ms: Int) { socket.soTimeout = ms }
+    override fun shutdownOutput() { socket.shutdownOutput() }
+    override fun close() { socket.close() }
+}
+
 /** One length-prefixed JSON frame connection. Reads and writes are blocking. */
-class FrameConnection(private val socket: Socket) : AutoCloseable {
-    private val input = DataInputStream(socket.getInputStream().buffered())
-    private val output = DataOutputStream(socket.getOutputStream().buffered())
+class FrameConnection(private val transport: Transport) : AutoCloseable {
+    constructor(socket: Socket) : this(SocketTransport(socket))
+
+    /** The connection goes over tailcat, not the local network. */
+    val viaTailcat: Boolean get() = transport.viaTailcat
+
+    private val input = DataInputStream(transport.input.buffered())
+    private val output = DataOutputStream(transport.output.buffered())
     private val writeLock = Any()
 
     fun send(frame: JsonObject) {
@@ -59,13 +90,13 @@ class FrameConnection(private val socket: Socket) : AutoCloseable {
     }
 
     /** 0 = wait forever. */
-    fun setReadTimeout(ms: Int) { socket.soTimeout = ms }
+    fun setReadTimeout(ms: Int) { transport.setReadTimeout(ms) }
 
     /** Nothing more will be sent; what was sent still arrives (a last answer before closing). */
-    fun shutdownOutput() { try { socket.shutdownOutput() } catch (_: Exception) {} }
+    fun shutdownOutput() { try { transport.shutdownOutput() } catch (_: Exception) {} }
 
     override fun close() {
-        try { socket.close() } catch (_: Exception) {}
+        try { transport.close() } catch (_: Exception) {}
     }
 
     companion object {
@@ -152,10 +183,17 @@ class Channel(
         }
     }
 
+    /** Fields added to the next inner message sent, whatever it is (automatic sync: the host's `tc`). */
+    private var extraOnNext: JsonObject? = null
+
+    fun addToNext(fields: JsonObject) { synchronized(sendLock) { extraOnNext = fields } }
+
     /** Seal and send one inner message. Sealing order = sending order. */
     fun send(inner: JsonObject) {
         synchronized(sendLock) {
-            val sealed = session.seal(Json.write(inner).toByteArray(Charsets.UTF_8))
+            val m = extraOnNext?.let { inner + it } ?: inner
+            extraOnNext = null
+            val sealed = session.seal(Json.write(m).toByteArray(Charsets.UTF_8))
             conn.send(mapOf("t" to "s", "c" to B64.encode(sealed)))
             lastSent = System.currentTimeMillis()
         }

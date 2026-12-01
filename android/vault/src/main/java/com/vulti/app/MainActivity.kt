@@ -156,16 +156,28 @@ class MainActivity : FragmentActivity(), Ui {
         override fun onAvailable(network: Network) = runOnUiThread { render() }
         override fun onLost(network: Network) = runOnUiThread { render() }
     }
+    /** Any network that reaches the internet (mobile data too): enough over tailcat. */
+    private val internetWatcher = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = runOnUiThread { render() }
+        override fun onLost(network: Network) = runOnUiThread { render() }
+    }
 
     private fun connectivity() = getSystemService(ConnectivityManager::class.java)
 
-    /** Other devices are found over the local network, so mobile data is no use. */
+    /**
+     * Other devices are found on the local network (Wi-Fi), over Tailscale,
+     * or from anywhere over tailcat once this phone has a tailcat address
+     * (APP-PROTOCOL.md "Over tailcat"): then any network that reaches the
+     * internet will do, mobile data included.
+     */
     @Suppress("DEPRECATION")
     private fun onWifi(): Boolean {
         val cm = connectivity()
+        val caps = cm.allNetworks.mapNotNull { cm.getNetworkCapabilities(it) }
         // Tailscale reaches the vault's other devices without Wi-Fi too.
-        return cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true } ||
-            com.vulti.engine.Tailnet.addresses().isNotEmpty()
+        return caps.any { it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } ||
+            com.vulti.engine.Tailnet.addresses().isNotEmpty() ||
+            (controller.hasTailcat() && caps.any { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) })
     }
 
     override fun onStart() {
@@ -175,6 +187,8 @@ class MainActivity : FragmentActivity(), Ui {
         controller.refreshUnsynced()
         connectivity().registerNetworkCallback(
             NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), wifiWatcher)
+        connectivity().registerNetworkCallback(
+            NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), internetWatcher)
         render()
     }
 
@@ -182,6 +196,7 @@ class MainActivity : FragmentActivity(), Ui {
         if (controller.ui === this) controller.ui = null
         controller.onChange = null
         connectivity().unregisterNetworkCallback(wifiWatcher)
+        connectivity().unregisterNetworkCallback(internetWatcher)
         stopScanner()
         super.onStop()
     }

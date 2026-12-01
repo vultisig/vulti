@@ -260,6 +260,10 @@ final class AppModel: ObservableObject {
     private var draftAnswer: OneShot<Bool>?
     #if os(iOS)
     private let pathMonitor = NWPathMonitor(requiredInterfaceType: .wifi)
+    /// Any network at all (mobile data too): enough over tailcat.
+    private let anyPathMonitor = NWPathMonitor()
+    private var wifiUp = true
+    private var internetUp = true
     #endif
 
     init(platform: PlatformInfo) {
@@ -267,12 +271,19 @@ final class AppModel: ObservableObject {
         let saved = UserDefaults.standard.integer(forKey: "autoLockMinutes")
         autoLockMinutes = [1, 5, 15].contains(saved) ? saved : 5
         #if os(iOS)
-        // Other devices are found over the local network or Tailscale; mobile data alone is no use.
+        // Other devices are found over the local network or Tailscale, or
+        // over tailcat from anywhere: mobile data alone is enough once this
+        // device's tailcat server is up (docs/APP-PROTOCOL.md "Over tailcat").
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let ok = path.status == .satisfied || !Tailnet.addresses().isEmpty
-            Task { @MainActor in self?.onWifi = ok }
+            Task { @MainActor in self?.wifiUp = ok; self?.updateReachable() }
         }
         pathMonitor.start(queue: .global(qos: .utility))
+        anyPathMonitor.pathUpdateHandler = { [weak self] path in
+            let ok = path.status == .satisfied
+            Task { @MainActor in self?.internetUp = ok; self?.updateReachable() }
+        }
+        anyPathMonitor.start(queue: .global(qos: .utility))
         #endif
         // Nothing decrypted outlives the run that made it.
         Self.clearPreviews()
@@ -282,10 +293,31 @@ final class AppModel: ObservableObject {
         Task { await load() }
     }
 
+    /// The "No Wi-Fi" hint: off on Wi-Fi or Tailscale, and off on any
+    /// network (mobile data) while this device's tailcat server is up.
+    func updateReachable() {
+        #if os(iOS)
+        onWifi = wifiUp || (internetUp && TailcatNode.shared?.address != nil)
+        #endif
+    }
+
+    /// This device's tailcat server: started at launch and again whenever
+    /// automatic sync starts (a failed start is tried again then). Nothing
+    /// waits for it; without it everything goes over the local network.
+    func startTailcat() {
+        guard let node = TailcatNode.shared else { return }
+        Task.detached { [weak self] in
+            await node.start()
+            await MainActor.run { self?.updateReachable() }
+        }
+    }
+
     // MARK: loading
 
     private func load() async {
         let store = self.store
+        if Tailcat.isLinked, TailcatNode.shared == nil { TailcatNode.shared = TailcatNode(secrets: store.secrets) }
+        startTailcat()
         let (identity, idKind, quickKey, hasMain) = await Task.detached {
             let (id, kind) = IdentityLoader.loadOrCreate(store.secrets)
             let qk = QuickKeyLoader.load(store.quickSecrets, create: true)
@@ -523,15 +555,15 @@ final class AppModel: ObservableObject {
                 if joining {
                     guard found.vault == nil else { throw VaultNameError.alreadySetUp }
                     g.invalidate()
-                    try await self.joinAsNewPhone(parts.qr, name, found, identity, id)
+                    try await self.joinAsNewPhone(parts.qr, name, parts.tailcat, found, identity, id)
                 } else if adding {
                     guard found.vault == nil else { throw VaultNameError.alreadySetUp }
                     // Kept for a two-device setup, which opens the vault here
                     // at the end; join() lets it go otherwise.
-                    try await self.join(parts.qr, name, found, identity, g, id)
+                    try await self.join(parts.qr, name, parts.tailcat, found, identity, g, id)
                 } else {
                     guard let stored = found.vault else { throw VaultNameError.missing }
-                    try await self.unlockAsGuest(parts.qr, identity, stored, g, id)
+                    try await self.unlockAsGuest(parts.qr, parts.tailcat, identity, stored, g, id)
                 }
             } catch {
                 grant?.invalidate()
@@ -540,7 +572,14 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func join(_ qr: String, _ name: String, _ found: VaultStore.Found, _ identity: IdentityKeyProvider,
+    /// Where a guest dials over tailcat: `address` (from the QR, or kept
+    /// for the device that showed it) through this device's node. With no
+    /// address the node is still given, for this device's own `tc`.
+    nonisolated func tailcatTarget(_ address: String?) -> TailcatTarget? {
+        TailcatNode.shared.map { TailcatTarget(node: $0, address: address ?? "") }
+    }
+
+    private func join(_ qr: String, _ name: String, _ tailcat: String, _ found: VaultStore.Found, _ identity: IdentityKeyProvider,
                       _ grant: AuthGrant, _ id: Int) async throws {
         let store = self.store
         show(.working(title: "Finding other device", hint: nil, done: false), id)
@@ -556,7 +595,7 @@ final class AppModel: ObservableObject {
         hooks.progress = joinHook(id)
         let r = try await SetupGuest.run(qr: qr, name: name, slot: found.slot, decoySlot: found.decoySlot,
                                          deviceName: platform.deviceName,
-                                         identity: identity, locator: BonjourHosts(), hooks: hooks)
+                                         identity: identity, locator: BonjourHosts(tailcat: tailcatTarget(tailcat)), hooks: hooks)
         try await Task.detached { try store.saveSetup(r.stored, decoy: r.decoy) }.value
         adoptFirstVault(r.stored)
         // Two devices: this device's share and the key's (in memory) open the
@@ -594,7 +633,7 @@ final class AppModel: ObservableObject {
     }
 
     /// The new device in Add device: the host's second QR.
-    private func joinAsNewPhone(_ qr: String, _ name: String, _ found: VaultStore.Found,
+    private func joinAsNewPhone(_ qr: String, _ name: String, _ tailcat: String, _ found: VaultStore.Found,
                                 _ identity: IdentityKeyProvider, _ id: Int) async throws {
         let store = self.store
         show(.working(title: "Finding your device", hint: nil, done: false), id)
@@ -604,7 +643,8 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self.show(.working(title: "Adding this device", hint: nil, done: false), id) }
         }
         let stored = try await AddDeviceGuest.join(qr: qr, name: name, slot: found.slot, decoySlot: found.decoySlot,
-                                                   store: store, identity: identity, locator: BonjourHosts(),
+                                                   store: store, identity: identity,
+                                                   locator: BonjourHosts(tailcat: tailcatTarget(tailcat)),
                                                    deviceName: platform.deviceName, hooks: hooks)
         adoptFirstVault(stored)
         if id == flow { task = nil }
@@ -653,7 +693,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func unlockAsGuest(_ qr: String, _ identity: IdentityKeyProvider, _ stored: StoredVault,
+    private func unlockAsGuest(_ qr: String, _ tailcat: String, _ identity: IdentityKeyProvider, _ stored: StoredVault,
                                _ grant: AuthGrant, _ id: Int) async throws {
         let hostId = try UnlockGuest.host(of: qr, stored: stored)
         let hostName = stored.names[hostId] ?? DeviceNames.fallback
@@ -669,7 +709,9 @@ final class AppModel: ObservableObject {
             })
         // The user approved this unlock right after the scan; no second question.
         let answer = try await UnlockGuest.answer(qr: qr, identity: identity, stored: stored, name: platform.deviceName,
-                                                  locator: BonjourHosts(also: Tailnet.hosts(stored.addrs[hostId], name: hostName)),
+                                                  locator: BonjourHosts(also: Tailnet.hosts(stored.addrs[hostId], name: hostName),
+                                                                        // The address in the code is the host's current one; the kept one is for a code without.
+                                                                        tailcat: tailcatTarget(tailcat.isEmpty ? stored.tcs[hostId] : tailcat)),
                                                   approve: { host in
             await MainActor.run { self.show(.approve(name: host), id) }
             try Task.checkCancellation()
@@ -769,7 +811,7 @@ final class AppModel: ObservableObject {
         // Most states change the link, not the entries: an unchanged list is not drawn again.
         if s.contents != contents { contents = s.contents }
         missingBlobs = s.missingBlobs
-        linkedTo = s.linkedTo
+        linkedTo = s.linkedLine
         lastSync = s.lastSync
         if s.linkedTo == nil { stopLinkServer() }
         showQuickBuilding(s.quickBuilding)

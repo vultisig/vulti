@@ -207,8 +207,8 @@ class UiFlowTest {
             onNodeWithText(com.vulti.desktop.core.ADD_DEVICE_LINE_TWO).assertExists()
             onNodeWithText(com.vulti.desktop.core.DELETE_LINE_TWO).assertExists()
         }
-        uiTest(two.copy(screen = Screen.Rename)) { _ -> onNodeWithText("Needs your other device, on this Wi-Fi").assertExists() }
-        uiTest(Fixtures.unlocked(screen = Screen.Rename)) { _ -> onNodeWithText("Needs both other devices, on this Wi-Fi").assertExists() }
+        uiTest(two.copy(screen = Screen.Rename)) { _ -> onNodeWithText("Needs your other device").assertExists() }
+        uiTest(Fixtures.unlocked(screen = Screen.Rename)) { _ -> onNodeWithText("Needs both other devices").assertExists() }
     }
 
     @Test

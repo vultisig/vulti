@@ -215,6 +215,8 @@ struct StoredVault: @unchecked Sendable {
     var names = NameBook()
     /// The other devices' Tailscale addresses, from unlocks.
     var addrs = AddressBook()
+    /// The other devices' tailcat addresses (docs/APP-PROTOCOL.md "Over tailcat").
+    var tcs = TailcatBook()
     /// For the real vault: the slot of its decoy vault on this device.
     var decoySlot: VaultSlot?
     /// This is the decoy vault: what opened because the typed name is not
@@ -371,6 +373,7 @@ final class VaultStore: @unchecked Sendable {
             log: try VaultLog.fromBytes(bytes: try j.bytes("log")),
             names: NameBook(Dictionary(uniqueKeysWithValues: names.compactMap { k, v in UInt8(k).map { ($0, v) } })),
             addrs: AddressBook.parse(j["addrs"]),
+            tcs: TailcatBook.parse(j["tcs"]),
             keyCheck: KeyCheckFlag((j["key_unchecked"] as? NSNumber).map { $0.uint32Value }))
     }
 
@@ -412,7 +415,7 @@ final class VaultStore: @unchecked Sendable {
     func newDecoy(of real: StoredVault, vault: Vault) -> StoredVault? {
         guard let slot = real.decoySlot else { return nil }
         return StoredVault(name: real.name, slot: slot, deviceId: real.deviceId, roster: real.roster, vault: vault,
-                           share: real.share, log: VaultLog(), names: real.names, addrs: real.addrs, isDecoy: true)
+                           share: real.share, log: VaultLog(), names: real.names, addrs: real.addrs, tcs: real.tcs, isDecoy: true)
     }
 
     /// After setup: the vault, and its decoy vault with an empty log.
@@ -432,6 +435,7 @@ final class VaultStore: @unchecked Sendable {
             "roster": Wire.idMap(v.roster),
             "names": Dictionary(uniqueKeysWithValues: v.names.all.map { (String($0.key), $0.value) }),
             "addrs": v.addrs.json(),
+            "tcs": v.tcs.json(),
         ]
         // Only at the share's own epoch: a later export or reshare clears it.
         if !v.isDecoy, let e = v.keyCheck.epoch, e == v.share.epoch() { j["key_unchecked"] = Int(e) }
@@ -484,7 +488,7 @@ final class VaultStore: @unchecked Sendable {
     /// written whenever the main vault is saved or becomes the main vault.
     func noteMain(_ v: StoredVault) {
         guard !v.isDecoy, isMain(v.vault) else { return }
-        do { try main.saveRoster(device: v.deviceId, roster: v.roster) } catch { Log.net("storage: roster: \(error)") }
+        do { try main.saveRoster(device: v.deviceId, roster: v.roster, tcs: v.tcs.all) } catch { Log.net("storage: roster: \(error)") }
     }
 
     /// The log changed. The slot is one blob, so this writes all of it.
@@ -495,10 +499,35 @@ final class VaultStore: @unchecked Sendable {
     }
 
     /// After an unlock: the name and Tailscale addresses device `id` sent.
-    func remember(name: String, addrs: [String], for id: UInt8, in v: StoredVault) {
+    func remember(name: String, addrs: [String], tc: String? = nil, for id: UInt8, in v: StoredVault) {
         let a = v.names.set(name, for: id)
         let b = v.addrs.set(addrs, for: id)
-        if a || b { try? save(v) }
+        let c = v.tcs.set(tc, for: id)
+        if a || b || c { try? save(v) }
+        if c { rememberInDecoy(v) }
+    }
+
+    /// Tailcat addresses device(s) sent (`tc`, `tcs`): kept in the vault's
+    /// slot, and in its decoy vault's slot, which keeps the same ones.
+    func remember(tcs: [UInt8: String], in v: StoredVault) {
+        let mine = v.deviceId
+        guard v.tcs.merge(tcs.filter { $0.key != mine && v.roster[$0.key] != nil }) else { return }
+        try? save(v)
+        rememberInDecoy(v)
+    }
+
+    /// At an unlock of the main vault: addresses learned while locked
+    /// (kept beside the roster) are newer than the slot's.
+    func takeLockedTailcats(_ v: StoredVault) {
+        guard !v.isDecoy, isMain(v.vault), let r = main.mainRoster(), r.device == v.deviceId,
+              r.roster == v.roster, !r.tcs.isEmpty else { return }
+        remember(tcs: r.tcs, in: v)
+    }
+
+    private func rememberInDecoy(_ v: StoredVault) {
+        guard !v.isDecoy, let slot = v.decoySlot, let decoy = try? load(slot, name: v.name),
+              decoy.tcs.merge(v.tcs.all) else { return }
+        try? save(decoy)
     }
 
     /// Delete vault: removes this vault from this device (and the main
@@ -530,11 +559,13 @@ final class VaultStore: @unchecked Sendable {
         // The replaced device's name goes with its key.
         let names = NameBook(v.names.all.filter { roster[$0.key] == v.roster[$0.key] })
         let addrs = AddressBook(v.addrs.all.filter { roster[$0.key] == v.roster[$0.key] })
+        let tcs = TailcatBook(v.tcs.all.filter { roster[$0.key] == v.roster[$0.key] })
         var real = v
         real.share = share
         real.roster = roster
         real.names = names
         real.addrs = addrs
+        real.tcs = tcs
         real.keyCheck = KeyCheckFlag(keyUnchecked ? share.epoch() : nil)
         try save(real)
         if let slot = v.decoySlot, var decoy = try? load(slot, name: v.name) {
@@ -542,6 +573,7 @@ final class VaultStore: @unchecked Sendable {
             decoy.roster = roster
             decoy.names = names
             decoy.addrs = addrs
+            decoy.tcs = tcs
             try save(decoy)
         }
     }

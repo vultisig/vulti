@@ -3,7 +3,9 @@ mod common;
 use common::{cred, Counting};
 use rand_core::OsRng;
 use vulti_core::quick::{QuickStore, SoftwareDeviceKey};
-use vulti_core::vaults::{decoy, normalize_vault_name, qr_with_vault, split_qr, VaultSlot};
+use vulti_core::vaults::{
+    decoy, normalize_vault_name, qr_with_route, qr_with_vault, split_qr, split_qr_route, VaultSlot,
+};
 use vulti_core::Error;
 
 #[test]
@@ -139,5 +141,39 @@ fn the_decoy_slot_is_not_reachable_by_any_name() {
     assert_eq!(
         VaultSlot::derive(&device, "\u{0}decoy").err(),
         Some(Error::BadVaultName)
+    );
+}
+
+#[test]
+fn a_route_rides_in_the_qr_after_the_name() {
+    let offer = "VULTI1:01020A0B";
+    let route = "tcpGFw-abc_DEF-0123456789";
+    let qr = qr_with_route(offer, "main", route).unwrap();
+    assert!(qr.starts_with(&qr_with_vault(offer, "main").unwrap()));
+    assert!(qr
+        .chars()
+        .all(|c| c.is_ascii_digit() || c.is_ascii_uppercase() || ":.".contains(c)));
+    assert_eq!(
+        split_qr_route(&qr).unwrap(),
+        (offer.to_owned(), "main".to_owned(), Some(route.to_owned()))
+    );
+    // A reader that only wants the name still gets it; a QR without a
+    // route has none.
+    assert_eq!(
+        split_qr(&qr).unwrap(),
+        (offer.to_owned(), "main".to_owned())
+    );
+    let plain = qr_with_vault(offer, "main").unwrap();
+    assert_eq!(split_qr_route(&plain).unwrap().2, None);
+
+    assert_eq!(qr_with_route(offer, "main", ""), Err(Error::Malformed));
+    assert_eq!(
+        qr_with_route(offer, "main", &"a".repeat(601)),
+        Err(Error::Malformed)
+    );
+    assert_eq!(split_qr_route(&format!("{plain}.")), Err(Error::Malformed));
+    assert_eq!(
+        split_qr_route(&format!("{plain}.!!")),
+        Err(Error::Malformed)
     );
 }

@@ -57,11 +57,14 @@ enum SetupHost {
             let name = try normalizeVaultName(name: name)
             var join = JoinProgress(devices: two ? 2 : 3).with(1, deviceName)
             hooks.progress(join)
+            // Tailcat addresses by id: this device's, then each guest's.
+            var tcs: [UInt8: String] = [:]
+            if let tc = server.tailcat?.address { tcs[1] = tc }
             for slot in guestIds {
                 let o = try server.offer(.pair, identity: identity, allowedPeers: nil)
                 offer = o
                 abort.offer = o
-                hooks.showQR(slot, try qrWithVault(qr: o.qr, vaultName: name))
+                hooks.showQR(slot, try server.qrText(o, vaultName: name))
                 let ch = try await o.accept()
                 offer = nil
                 abort.offer = nil
@@ -75,9 +78,11 @@ enum SetupHost {
                     throw ProtocolError.mismatch("device already paired")
                 }
                 join = join.with(slot, confirmed["name"] as? String)
+                if let tc = Tailcat.address(confirmed["tc"]) { tcs[slot] = tc }
                 var assigned: JSON = ["t": "assigned", "device_id": Int(slot), "setup_id": Wire.b64(setupId),
                                       "names": JoinProgress.wire(join.joined)]
                 if two { assigned["devices"] = 2 }
+                if !tcs.isEmpty { assigned["tcs"] = Tailcat.wire(tcs) }
                 try ch.send(assigned)
                 hooks.paired(slot)
                 hooks.progress(join)
@@ -89,6 +94,7 @@ enum SetupHost {
             for (id, ch) in guests { roster[id] = ch.session.peerIdentity() }
             var rosterMsg: JSON = ["t": "roster", "devices": Wire.idMap(roster), "names": JoinProgress.wire(join.joined)]
             if two { rosterMsg["members"] = [1, 2, Int(k)] }
+            if !tcs.isEmpty { rosterMsg["tcs"] = Tailcat.wire(tcs) }
             for (_, ch) in guests { try ch.send(rosterMsg) }
 
             // Peer link and peer shares: relay 2 <-> 3 without interpreting `m`.
@@ -166,7 +172,8 @@ enum SetupHost {
             // Step 12: done; save when sent. Two devices: the key is not
             // checked yet (epoch 0).
             let stored = StoredVault(name: name, slot: slot, deviceId: 1, roster: roster, vault: vault, share: share,
-                                     log: log, names: NameBook(join.heard(except: 1)), decoySlot: decoySlot,
+                                     log: log, names: NameBook(join.heard(except: 1)),
+                                     tcs: TailcatBook(tcs.filter { $0.key != 1 }), decoySlot: decoySlot,
                                      keyCheck: KeyCheckFlag(two ? share.epoch() : nil))
             relays.forEach { $0.cancel() }
             // Two devices: the key goes to the guest too, which shows it as
@@ -281,6 +288,7 @@ enum SetupGuest {
             // Step 1: nothing to confirm; this device's name for the picture.
             var confirmed: JSON = ["t": "confirmed"]
             if let n = DeviceNames.clean(deviceName) { confirmed["name"] = n }
+            if let tc = locator.tailcat?.node.address { confirmed["tc"] = tc }
             try ch.send(confirmed)
 
             // Step 2: id and setup id.
@@ -297,6 +305,7 @@ enum SetupGuest {
             }
             guard !two || me == 2 else { throw ProtocolError.malformed("device id \(me)") }
             hooks.assigned(me, two ? 2 : 3)
+            var tcs = Tailcat.addresses(assigned["tcs"])
             var join = JoinProgress(devices: two ? 2 : 3).with(1, nil).merging(JoinProgress.parse(assigned["names"])).with(me, deviceName)
             hooks.progress(join)
             // The other guest, or the emergency key (in the host's memory).
@@ -316,6 +325,7 @@ enum SetupGuest {
             guard roster[me] == myIdentity else { throw ProtocolError.mismatch("roster own key") }
             guard Set(roster.values).count == devices.count else { throw ProtocolError.mismatch("duplicate keys in roster") }
             join = join.merging(JoinProgress.parse(rosterMsg["names"]))
+            tcs.merge(Tailcat.addresses(rosterMsg["tcs"])) { _, new in new }
             if !two { join = join.with(other, nil) }
             hooks.creating()
             hooks.progress(join)
@@ -391,7 +401,8 @@ enum SetupGuest {
             }
             let stored = StoredVault(name: try normalizeVaultName(name: name), slot: slot, deviceId: me, roster: roster,
                                      vault: vault, share: share, log: VaultLog(),
-                                     names: NameBook(join.heard(except: me)), decoySlot: decoySlot,
+                                     names: NameBook(join.heard(except: me)),
+                                     tcs: TailcatBook(tcs.filter { $0.key != me && roster[$0.key] != nil }), decoySlot: decoySlot,
                                      keyCheck: KeyCheckFlag(emergency != nil ? share.epoch() : nil))
             ch.close()
             hooks.progress(join.completed())

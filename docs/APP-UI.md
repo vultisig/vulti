@@ -247,7 +247,9 @@ SSH keys) are never shared.
   it was sent open the vault here, so it too is unlocked, with no link. From a host that sends no key, "Vault created" says "Finish on
   your other device: save the emergency key".
 - Not on Wi-Fi: the hint line says "No Wi-Fi. Join the other device's network",
-  unless Tailscale is up on the device.
+  unless Tailscale is up on the device, or the device has a tailcat address
+  and any network (mobile data is then enough; docs/APP-PROTOCOL.md "Over
+  tailcat").
 
 ## Joining (setup and Add device)
 
@@ -323,8 +325,8 @@ Unlock: Add vault takes its place (Apple devices and Android).
   version before notes) is the row "Saved change". At most 50 are listed,
   then "and N more". Under the device's own, three lines, automatic sync
   first: "Saved on this phone while locked." ("Mac", "computer"), "Open
-  Vulti near your other devices to sync them: when one is unlocked on the
-  same Wi-Fi, they sync by themselves." and "Or unlock here with another of
+  Vulti near your other devices to sync them: when one is unlocked, they
+  sync by themselves." and "Or unlock here with another of
   your devices.", with Unlock and Scan (the home screen's own). Under the
   saves for shared logins: "Saved for <name>.", "Open Vulti near <name>'s
   device to send them: when it is unlocked on the same Wi-Fi, they go by
@@ -449,7 +451,12 @@ Unlock: Add vault takes its place (Apple devices and Android).
   while the vault holds one), **All** (default). A code saved alone is
   under 2FA only; Passwords never shows a file or an item.
 - **Link status**, always visible, small: a green dot and "Linked to
-  <device name>", or a grey dot and "Not linked". Under it:
+  <device name> by Wi-Fi" or "Linked to <device name> by tailcat" (how
+  the link goes: "Wi-Fi" is any connection on the local network or over
+  Tailscale), or a grey dot and "Not linked". With links to two devices
+  the Apple apps name both ("Linked to A, B by Wi-Fi", or "Linked to A by
+  tailcat, B by Wi-Fi" when they differ); Android and the desktop app
+  name the first. Under it:
   "Synced <time>". A tap (Mac, Windows/Linux: a click) shows this
   device's unlock code again ("Scan with your other device", Cancel):
   another device of the vault scans it from its locked home and opens
@@ -706,8 +713,8 @@ never show them, and they are never in the quick store.
 - **Rename vault** (hosted on a Mac, Windows or Linux computer; phones
   take part as the other devices): a "New name" field, typed twice, the
   warning "Don't forget this name. It can't be recovered.", and the button
-  "Rename", with the hint "Needs your other device, on this Wi-Fi"
-  (two-device vault) or "Needs both other devices, on this Wi-Fi". Then biometrics / device passcode, then the QR with "Scan with
+  "Rename", with the hint "Needs your other device"
+  (two-device vault) or "Needs both other devices". Then biometrics / device passcode, then the QR with "Scan with
   another device", then (three-device vault) "Now scan with the third
   device", then a tick: "Renamed / Unlock with <new name> from now on", and
   the computer locks. Each other device, after its scan and approval:
@@ -717,9 +724,9 @@ never show them, and they are never in the quick store.
   anywhere.
 - **Add device** (every device), with a (?) for "Replacing a device" and
   the line "Replaces a lost device. Needs your other device and the new
-  one, on this Wi-Fi. The lost device can no longer unlock the vault." (in
+  one. The lost device can no longer unlock the vault." (in
   a two-device vault: "Adds a third device. Needs your other device and the
-  new one, on this Wi-Fi. Your emergency key stops working."). Then
+  new one. Your emergency key stops working."). Then
   biometrics / device passcode, the QR with "Scan with your other device",
   then "Now scan with the new device", then "Adding the new device" and a
   tick: "Device added / Your lost device can no longer unlock the vault",
@@ -764,10 +771,10 @@ never show them, and they are never in the quick store.
     **Delete CSV** (iPhone, Android) or Keep, as after a CSV import.
 - **Export emergency key** (`docs/SPEC.md` 6.18),
   with the line "For when two of your devices are lost. Needs all three
-  devices, on this Wi-Fi." (two-device vault: "For when one of your
-  devices is lost. Needs both devices, on this Wi-Fi.").
+  devices." (two-device vault: "For when one of your
+  devices is lost. Needs both devices.").
   - **The form**: "Export emergency key" / "Replaces the current key.
-    Needs both devices, on this Wi-Fi" (three devices: "… all three
+    Needs both devices" (three devices: "… all three
     devices …"; Android: "… every device …"), then the choice and warnings
     of "Adding a vault": Picture, with **Export** always enabled; QR code,
     with **Export** (enabled at 8

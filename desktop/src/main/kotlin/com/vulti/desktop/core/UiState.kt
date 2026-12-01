@@ -408,6 +408,8 @@ data class UiState(
     val ready: Boolean = true,
     /** The linked device's name ("Linked to <name>", green dot), or null ("Not linked", grey dot). */
     val linkedTo: String? = null,
+    /** How that link goes: "Wi-Fi" or "tailcat" ("Linked to <name> by tailcat"). */
+    val linkedBy: String? = null,
     /** When the last delta came over the link ("Synced <time>"), 0 = never. */
     val syncedAtMs: Long = 0,
     val query: String = "",
@@ -765,8 +767,8 @@ const val NAMES_DIFFER = "Names don't match"
 const val NEW_NAME_WARNING = "This name can't be recovered"
 const val KEY_NOT_SAVED = "Your emergency key is not saved. With two devices it is the only way back if one is lost."
 const val NAME_WARNING = "Don't forget this name. It can't be recovered."
-const val ADD_DEVICE_LINE = "Replaces a lost device. Needs your other device and the new one, on this Wi-Fi. The lost device can no longer unlock the vault."
-const val ADD_DEVICE_LINE_TWO = "Adds a third device. Needs your other device and the new one, on this Wi-Fi. Your emergency key stops working."
+const val ADD_DEVICE_LINE = "Replaces a lost device. Needs your other device and the new one. The lost device can no longer unlock the vault."
+const val ADD_DEVICE_LINE_TWO = "Adds a third device. Needs your other device and the new one. Your emergency key stops working."
 const val DELETE_LINE = "Your other two devices keep the vault."
 const val DELETE_LINE_TWO = "Your other device keeps the vault."
 /** Delete on a file or an item (confirm). */
@@ -777,15 +779,15 @@ fun addDeviceLine(twoDevices: Boolean) = if (twoDevices) ADD_DEVICE_LINE_TWO els
 /** Delete vault: [DELETE_LINE], or in a two-device vault [DELETE_LINE_TWO]. */
 fun deleteLine(twoDevices: Boolean) = if (twoDevices) DELETE_LINE_TWO else DELETE_LINE
 /** Rename vault's hint: who has to scan. */
-fun renameHint(twoDevices: Boolean) = if (twoDevices) "Needs your other device, on this Wi-Fi" else "Needs both other devices, on this Wi-Fi"
+fun renameHint(twoDevices: Boolean) = if (twoDevices) "Needs your other device" else "Needs both other devices"
 const val CSV_WARNING = "The CSV holds every password in plain text."
 
 /** Backup and export, Export emergency key: the line under it. */
-fun exportKeyLine(twoDevices: Boolean) = if (twoDevices) "For when one of your devices is lost. Needs both devices, on this Wi-Fi."
-    else "For when two of your devices are lost. Needs all three devices, on this Wi-Fi."
+fun exportKeyLine(twoDevices: Boolean) = if (twoDevices) "For when one of your devices is lost. Needs both devices."
+    else "For when two of your devices are lost. Needs all three devices."
 /** The Export emergency key form's hint. */
-fun exportKeyHint(twoDevices: Boolean) = if (twoDevices) "Replaces the current key. Needs both devices, on this Wi-Fi"
-    else "Replaces the current key. Needs all three devices, on this Wi-Fi"
+fun exportKeyHint(twoDevices: Boolean) = if (twoDevices) "Replaces the current key. Needs both devices"
+    else "Replaces the current key. Needs all three devices"
 const val BACKUP_FOOTER = "A backup is encrypted. It opens only in this vault, unlocked with two of your devices. " +
     "Restoring adds what is missing and never undoes a newer change."
 const val CSV_CONFIRM_TITLE = "Export every password in plain text?"

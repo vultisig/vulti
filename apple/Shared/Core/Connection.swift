@@ -1,24 +1,32 @@
 import Foundation
 import Network
 
-/// One TCP connection carrying length-prefixed JSON frames.
-final class FramedConnection: @unchecked Sendable {
+/// The bytes under a `FramedConnection`: a local TCP connection
+/// (`NWStream`) or one over tailcat (`TailcatStream`). Everything above it
+/// (frames, the session) is the same either way.
+protocol ByteStream: AnyObject, Sendable {
+    /// Waits until the connection is ready to use.
+    func start(timeout: Double) async throws
+    /// Queues `data`; writes go out in call order. `final`: the last
+    /// bytes; the connection closes shortly after they have left.
+    func write(_ data: Data, final: Bool, completion: @escaping @Sendable (Error?) -> Void)
+    /// Exactly `count` bytes. One reader at a time.
+    func read(_ count: Int) async throws -> Data
+    /// Closes; pending reads fail.
+    func cancel()
+    /// The connection goes over tailcat, not the local network.
+    var viaTailcat: Bool { get }
+}
+
+/// A local TCP connection (Network framework).
+final class NWStream: ByteStream, @unchecked Sendable {
+    let viaTailcat = false
     let connection: NWConnection
-    private let queue: DispatchQueue
-    private let lock = NSLock()
-    private var isClosed = false
+    private let queue = DispatchQueue(label: "vulti.conn")
 
-    init(_ connection: NWConnection) {
-        self.connection = connection
-        self.queue = DispatchQueue(label: "vulti.conn")
-    }
+    init(_ connection: NWConnection) { self.connection = connection }
 
-    convenience init(endpoint: NWEndpoint) {
-        self.init(NWConnection(to: endpoint, using: .tcp))
-    }
-
-    /// Starts the connection and waits until it is ready.
-    func start(timeout: Double = 10) async throws {
+    func start(timeout: Double) async throws {
         let ready = OneShot<Void>()
         connection.stateUpdateHandler = { state in
             switch state {
@@ -30,52 +38,22 @@ final class FramedConnection: @unchecked Sendable {
             }
         }
         connection.start(queue: queue)
-        do {
-            try await withTimeout(timeout) { try await ready.wait() }
-        } catch {
-            close()
-            throw error
+        try await withTimeout(timeout) { try await ready.wait() }
+    }
+
+    func write(_ data: Data, final: Bool, completion: @escaping @Sendable (Error?) -> Void) {
+        if final {
+            connection.send(content: data, contentContext: .finalMessage, isComplete: true,
+                            completion: .contentProcessed { [weak self] e in
+                completion(e)
+                self?.queue.asyncAfter(deadline: .now() + 0.5) { self?.cancel() }
+            })
+        } else {
+            connection.send(content: data, completion: .contentProcessed { completion($0) })
         }
     }
 
-    /// Queues a frame. Frames go out in the order of `send` calls.
-    func send(_ object: JSON) throws {
-        let frame = try Wire.frame(object)
-        connection.send(content: frame, completion: .contentProcessed { [weak self] error in
-            if let error { Log.net("send failed: \(error)"); self?.close() }
-        })
-    }
-
-    /// Queues a frame like `send`; the result resolves once the frame has
-    /// been handed to the network (so a long run of frames can be paced
-    /// and does not pile up in memory).
-    func sendTracked(_ object: JSON) throws -> OneShot<Void> {
-        let frame = try Wire.frame(object)
-        let done = OneShot<Void>()
-        connection.send(content: frame, completion: .contentProcessed { [weak self] error in
-            if let error { Log.net("send failed: \(error)"); self?.close(); done.fail(error) } else { done.resolve(()) }
-        })
-        return done
-    }
-
-    /// Sends, then closes once the bytes have been handed to the network.
-    func sendAndClose(_ object: JSON) {
-        guard let frame = try? Wire.frame(object) else { close(); return }
-        connection.send(content: frame, contentContext: .finalMessage, isComplete: true,
-                        completion: .contentProcessed { [weak self] _ in
-            self?.queue.asyncAfter(deadline: .now() + 0.5) { self?.close() }
-        })
-    }
-
-    /// Reads one frame. Only one reader at a time.
-    func receive() async throws -> JSON {
-        let header = try await read(4)
-        let n = try Wire.bodyLength(header)
-        let body = n == 0 ? Data() : try await read(n)
-        return try Wire.parse(body)
-    }
-
-    private func read(_ count: Int) async throws -> Data {
+    func read(_ count: Int) async throws -> Data {
         let done = OneShot<Data>()
         connection.receive(minimumIncompleteLength: count, maximumLength: count) { data, _, isComplete, error in
             if let error { done.fail(error); return }
@@ -86,12 +64,74 @@ final class FramedConnection: @unchecked Sendable {
         return try await done.wait()
     }
 
+    func cancel() { connection.cancel() }
+}
+
+/// One connection carrying length-prefixed JSON frames, over a local TCP
+/// connection or tailcat.
+final class FramedConnection: @unchecked Sendable {
+    let stream: ByteStream
+    private let lock = NSLock()
+    private var isClosed = false
+
+    init(stream: ByteStream) { self.stream = stream }
+
+    convenience init(_ connection: NWConnection) { self.init(stream: NWStream(connection)) }
+
+    convenience init(endpoint: NWEndpoint) {
+        self.init(NWConnection(to: endpoint, using: .tcp))
+    }
+
+    /// Starts the connection and waits until it is ready.
+    func start(timeout: Double = 10) async throws {
+        do {
+            try await stream.start(timeout: timeout)
+        } catch {
+            close()
+            throw error
+        }
+    }
+
+    /// Queues a frame. Frames go out in the order of `send` calls.
+    func send(_ object: JSON) throws {
+        let frame = try Wire.frame(object)
+        stream.write(frame, final: false) { [weak self] error in
+            if let error { Log.net("send failed: \(error)"); self?.close() }
+        }
+    }
+
+    /// Queues a frame like `send`; the result resolves once the frame has
+    /// been handed to the network (so a long run of frames can be paced
+    /// and does not pile up in memory).
+    func sendTracked(_ object: JSON) throws -> OneShot<Void> {
+        let frame = try Wire.frame(object)
+        let done = OneShot<Void>()
+        stream.write(frame, final: false) { [weak self] error in
+            if let error { Log.net("send failed: \(error)"); self?.close(); done.fail(error) } else { done.resolve(()) }
+        }
+        return done
+    }
+
+    /// Sends, then closes once the bytes have been handed to the network.
+    func sendAndClose(_ object: JSON) {
+        guard let frame = try? Wire.frame(object) else { close(); return }
+        stream.write(frame, final: true) { _ in }
+    }
+
+    /// Reads one frame. Only one reader at a time.
+    func receive() async throws -> JSON {
+        let header = try await stream.read(4)
+        let n = try Wire.bodyLength(header)
+        let body = n == 0 ? Data() : try await stream.read(n)
+        return try Wire.parse(body)
+    }
+
     func close() {
         lock.lock()
         let was = isClosed
         isClosed = true
         lock.unlock()
-        if !was { connection.cancel() }
+        if !was { stream.cancel() }
     }
 }
 

@@ -40,6 +40,8 @@ const MAX_NAME: usize = 64;
 /// The name offered when the first vault is created.
 pub const DEFAULT_NAME: &str = "main";
 const QR_SEPARATOR: char = '.';
+/// Longest route a QR carries, in bytes.
+const MAX_QR_ROUTE: usize = 600;
 const DECOY_INPUT: &[u8] = b"\x00decoy";
 
 /// Reduce a typed vault name to the string that is hashed. A blind lookup
@@ -180,16 +182,50 @@ pub fn qr_with_vault(offer_qr: &str, name: &str) -> Result<String> {
     ))
 }
 
+/// [`qr_with_vault`], followed by a dot and `route`: where the device
+/// showing the code can be reached other than on the local network (its
+/// tailcat address), as unpadded upper-case base32 of its UTF-8, so the QR
+/// stays in alphanumeric mode. For a QR scanned by a device that does not
+/// know the host yet.
+pub fn qr_with_route(offer_qr: &str, name: &str, route: &str) -> Result<String> {
+    let qr = qr_with_vault(offer_qr, name)?;
+    if route.is_empty() || route.len() > MAX_QR_ROUTE {
+        return Err(Error::Malformed);
+    }
+    let route = base32::encode(
+        base32::Alphabet::Rfc4648 { padding: false },
+        route.as_bytes(),
+    );
+    Ok(format!("{qr}{QR_SEPARATOR}{route}"))
+}
+
 /// Split scanned QR text into the offer QR and the vault name it carries.
 pub fn split_qr(text: &str) -> Result<(String, String)> {
-    let (offer, name) = text
+    split_qr_route(text).map(|(offer, name, _)| (offer, name))
+}
+
+/// [`split_qr`], and the route if the QR carries one ([`qr_with_route`]).
+pub fn split_qr_route(text: &str) -> Result<(String, String, Option<String>)> {
+    let (offer, rest) = text
         .trim()
         .split_once(QR_SEPARATOR)
         .ok_or(Error::Malformed)?;
+    let (name, route) = match rest.split_once(QR_SEPARATOR) {
+        Some((name, route)) => (name, Some(route)),
+        None => (rest, None),
+    };
     let name = String::from_utf8(hex::decode(name).map_err(|_| Error::Malformed)?)
         .map_err(|_| Error::Malformed)?;
     if normalize_vault_name(&name).ok().as_deref() != Some(name.as_str()) {
         return Err(Error::BadVaultName);
     }
-    Ok((offer.to_owned(), name))
+    let route = route
+        .map(|r| {
+            base32::decode(base32::Alphabet::Rfc4648 { padding: false }, r)
+                .filter(|b| !b.is_empty() && b.len() <= MAX_QR_ROUTE)
+                .and_then(|b| String::from_utf8(b).ok())
+                .ok_or(Error::Malformed)
+        })
+        .transpose()?;
+    Ok((offer.to_owned(), name, route))
 }

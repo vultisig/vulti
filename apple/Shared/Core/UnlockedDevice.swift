@@ -11,6 +11,10 @@ final class UnlockedDevice: @unchecked Sendable {
         var missingBlobs: Set<String> = []
         /// Name of the linked device, nil when not linked.
         var linkedTo: String?
+        /// `linkedTo` with how each link goes, for the status line:
+        /// "Pixel by tailcat", "Pixel, iPhone by Wi-Fi", "Pixel by tailcat,
+        /// iPhone by Wi-Fi". Nil when not linked.
+        var linkedLine: String?
         var lastSync: Date?
         var linkEnd: Link.End?
         /// Completed quick-store rebuilds (tests).
@@ -66,6 +70,8 @@ final class UnlockedDevice: @unchecked Sendable {
                       ownName: String? = nil,
                       linkTiming: Link.Timing = Link.Timing(), sharing: ShareContext? = nil,
                       onState: @escaping @Sendable (State) -> Void) async throws -> UnlockedDevice {
+        // Tailcat addresses learned while locked join the slot first.
+        store?.takeLockedTailcats(stored)
         let session = try VaultSession.open(stored: stored, unlocked: unlocked, store: store,
                                             reconcileNow: outcome == nil)
         let device = UnlockedDevice(session: session, contents: await session.contents,
@@ -83,7 +89,8 @@ final class UnlockedDevice: @unchecked Sendable {
         }
         await session.setOnContents { [weak device] c, missing in device?.contentsChanged(c, missing) }
         if let outcome {
-            store?.remember(name: outcome.peerName, addrs: outcome.peerAddrs, for: outcome.peerId, in: stored)
+            store?.remember(name: outcome.peerName, addrs: outcome.peerAddrs, tc: outcome.peerTailcat,
+                            for: outcome.peerId, in: stored)
             device.attachLink(channel: outcome.channel, peerId: outcome.peerId, peerName: outcome.peerName,
                               timing: linkTiming, emit: false)
         }
@@ -118,14 +125,18 @@ final class UnlockedDevice: @unchecked Sendable {
     /// Opens a link on `channel` (an unlock, or an automatic sync with an
     /// unlocked device of the same vault): summary, delta, `changed`,
     /// blobs, pings, `bye`.
+    /// `first`: fields added to this side's first message (its `summary`),
+    /// such as an automatic-sync host's `tc`.
     func attachLink(channel: SecureChannel, peerId: UInt8, peerName: String, timing: Link.Timing = Link.Timing(),
-                    emit doEmit: Bool = true) {
+                    emit doEmit: Bool = true, first: JSON = [:]) {
         let link = Link(channel: channel, session: session, peerId: peerId, peerName: peerName, timing: timing)
+        link.firstExtra = first
         let old: Link? = lock.withLock {
             if locked { return nil }
             let old = links[peerId]
             links[peerId] = link
             _state.linkedTo = Self.linkNames(links)
+            _state.linkedLine = Self.linkLine(links)
             return old
         }
         guard !lock.withLock({ locked }) else { channel.close(); return }
@@ -139,12 +150,25 @@ final class UnlockedDevice: @unchecked Sendable {
             self.lock.withLock {
                 if let link, self.links[peerId] === link { self.links[peerId] = nil }
                 self._state.linkedTo = Self.linkNames(self.links)
+                self._state.linkedLine = Self.linkLine(self.links)
                 self._state.linkEnd = why
             }
             self.emit()
             Task.detached { try? await session.reconcileIfNeeded() }
         })
         if doEmit { emit() }
+    }
+
+    /// The names with how each link goes ("by Wi-Fi" for anything on the
+    /// local network, "by tailcat"); said once when all go the same way.
+    private static func linkLine(_ links: [UInt8: Link]) -> String? {
+        let all = links.sorted { $0.key < $1.key }
+            .map { (name: $0.value.peerName, way: $0.value.channel.conn.stream.viaTailcat ? "tailcat" : "Wi-Fi") }
+        guard let first = all.first else { return nil }
+        if all.allSatisfy({ $0.way == first.way }) {
+            return all.map(\.name).joined(separator: ", ") + " by " + first.way
+        }
+        return all.map { "\($0.name) by \($0.way)" }.joined(separator: ", ")
     }
 
     private static func linkNames(_ links: [UInt8: Link]) -> String? {
@@ -255,6 +279,12 @@ final class UnlockedDevice: @unchecked Sendable {
     func takeIn(_ saves: [Data], from member: String = "") async throws { try await session.takeIn(saves, from: member) }
     /// A locked device's inbox (automatic sync).
     @discardableResult func takeInInbox(_ items: [Data]) async throws -> Int { try await session.takeInInbox(items) }
+    /// Device `id` sent its tailcat address (automatic sync).
+    func rememberTailcat(_ tc: String?, for id: UInt8) {
+        guard let store, Tailcat.address(tc) != nil, session.stored.tcs[id] != tc else { return }
+        store.remember(tcs: [id: tc!], in: session.stored)
+    }
+
     /// A device's name as this vault knows it.
     func name(of id: UInt8) -> String {
         lock.withLock { _state.contents.devices.first { $0.id == id }?.name }

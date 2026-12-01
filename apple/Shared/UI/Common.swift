@@ -208,7 +208,8 @@ struct Lattice: View {
     }
 }
 
-/// Green dot "Linked to <name>" or grey dot "Not linked", and "Synced <time>".
+/// Green dot "Linked to <name> by Wi-Fi" (or "by tailcat") or grey dot
+/// "Not linked", and "Synced <time>".
 struct LinkStatus: View {
     let linkedTo: String?
     let lastSync: Date?

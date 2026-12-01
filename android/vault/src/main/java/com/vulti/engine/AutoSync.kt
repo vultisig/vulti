@@ -20,6 +20,13 @@
 // locked device stores the device package beside its main vault and a member
 // the sealed share package; the next Get opens either (QuickTier.useWaiting).
 //
+// Over tailcat (APP-PROTOCOL.md "Over tailcat"): the host also listens inside
+// the tunnel on Tailcat.SYNC_PORT, and the guest also dials that port at each
+// tailcat address it keeps for the vault's other devices: when the app comes
+// to the foreground, after an unlock, and every EngineConfig.autoDialMs for a
+// device it has no link or session with. Either way the connection is handled
+// by the same code; one link (or locked-device session) per pair of devices.
+//
 // A QR session comes first: while [AutoSync.paused] is set the host refuses
 // new connections and the guest waits before connecting.
 //
@@ -79,6 +86,14 @@ class AutoSync(
     private val linked = ConcurrentHashMap<Int, Any>()
     /** Every link this made, to say `bye` at lock or in the background. */
     private val links = CopyOnWriteArrayList<Link>()
+    /** Locked-device sessions this device has open as a guest, by the host's id: at most one each, whichever path. */
+    private val sessions = ConcurrentHashMap<Int, Any>()
+    /** Tailcat dials under way, by the device's id. */
+    private val dialingIds = ConcurrentHashMap.newKeySet<Int>()
+    /** Bumped whenever a new round of tailcat dialing starts: an older loop ends. */
+    @Volatile private var dialRound = 0
+    /** This device on tailcat, or null (off in [config], or no library). */
+    private val tc: TailcatNode? get() = if (config.tailcat) vaults.tailcat() else null
     /** Host: per device key (hex), the `seq` and entries of the device package last sent to it. */
     private val sent = ConcurrentHashMap<String, Pair<Long, List<Entry>>>()
 
@@ -150,8 +165,11 @@ class AutoSync(
             }
             if (wantBrowse && !browsing) {
                 browsing = true
+                // Over tailcat first: the kept addresses now (foreground, an unlock), then every autoDialMs.
+                startDialing()
                 try { browser.start(::found, ::lost) } catch (_: Exception) { browsing = false }
             }
+            if (!wantBrowse) dialRound++
             if (!running) { links.forEach { it.bye() }; links.clear() }
         }
     }
@@ -165,11 +183,47 @@ class AutoSync(
             gen = generation
         }
         thread(name = "vulti-auto-guest", isDaemon = true) {
-            try { guest(inst, gen) } catch (t: Throwable) { note("guest: ${t::class.java.simpleName}") }
+            try {
+                guest(gen, retry = { delay -> retryLater(inst, gen, delay) }) {
+                    try { FrameConnection.connect(inst.address) } catch (_: Exception) { null }
+                }
+            } catch (t: Throwable) { note("guest: ${t::class.java.simpleName}") }
         }
     }
 
     private fun lost(name: String) { synchronized(lock) { seen.remove(name) } }
+
+    /** The tailcat addresses kept for the vault's other devices (unlocked: the slot's; locked: the copy beside the roster). */
+    private fun keptAddresses(): Map<Int, String> {
+        val unlocked = session?.takeIf { !it.isLocked }
+        val (roster, tcs) = if (unlocked != null) unlocked.slot.state?.let { it.roster to it.tcs } ?: return emptyMap()
+            else vaults.mainRoster()?.let { it.roster to it.tcs } ?: return emptyMap()
+        val me = identity.publicKey()
+        val myId = roster.entries.firstOrNull { it.value.contentEquals(me) }?.key ?: return emptyMap()
+        return tcs.filterKeys { it != myId && it in roster.keys }
+    }
+
+    /** One round of tailcat dialing per call, until the state changes; each kept device with no link or session is dialed. */
+    private fun startDialing() {
+        val node = tc ?: return
+        val round = ++dialRound
+        val gen = generation
+        thread(name = "vulti-auto-dial", isDaemon = true) {
+            while (running && round == dialRound && gen == generation) {
+                for ((id, address) in try { keptAddresses() } catch (_: Exception) { emptyMap() }) {
+                    if (linked.containsKey(id) || sessions.containsKey(id) || !dialingIds.add(id)) continue
+                    thread(name = "vulti-auto-tailcat", isDaemon = true) {
+                        try {
+                            guest(gen, retry = null) { node.dial(address, Tailcat.SYNC_PORT) }
+                        } catch (t: Throwable) { note("tailcat guest: ${t::class.java.simpleName}") }
+                        finally { dialingIds.remove(id) }
+                    }
+                }
+                val until = System.currentTimeMillis() + config.autoDialMs
+                while (System.currentTimeMillis() < until && running && round == dialRound && gen == generation) Thread.sleep(200)
+            }
+        }
+    }
 
     /** Sees [inst] again after [delayMs], unless it went away or the role changed meanwhile. */
     private fun retryLater(inst: SyncInstance, gen: Int, delayMs: Long = config.autoRetryMs) {
@@ -200,6 +254,8 @@ class AutoSync(
         private val name = hex(ByteArray(8).also { SecureRandom().nextBytes(it) })
         private val conns = CopyOnWriteArrayList<Conn>()
         @Volatile private var stopped = false
+        /** Inside the tunnel, on [Tailcat.SYNC_PORT]. */
+        @Volatile private var tunnel: AutoCloseable? = null
 
         fun start() {
             instance = name
@@ -208,17 +264,21 @@ class AutoSync(
                 while (!server.isClosed) {
                     val socket = try { server.accept() } catch (_: Exception) { break }
                     socket.tcpNoDelay = true
-                    thread(name = "vulti-auto-host", isDaemon = true) {
-                        val c = FrameConnection(socket)
-                        try { serve(c) } catch (t: Throwable) { note("host: ${t::class.java.simpleName}"); c.close() }
-                    }
+                    thread(name = "vulti-auto-host", isDaemon = true) { handle(FrameConnection(socket)) }
                 }
             }
+            // The same handling for a connection that came over tailcat.
+            tunnel = try { tc?.serve(Tailcat.SYNC_PORT, ::handle) } catch (_: Exception) { null }
+        }
+
+        private fun handle(c: FrameConnection) {
+            try { serve(c) } catch (t: Throwable) { note("host: ${t::class.java.simpleName}"); c.close() }
         }
 
         fun stop() {
             stopped = true
             try { server.close() } catch (_: Exception) {}
+            try { tunnel?.close() } catch (_: Exception) {}
             try { advertiser.stop() } catch (_: Exception) {}
             if (instance == name) instance = null
             conns.forEach { it.end() }
@@ -259,6 +319,9 @@ class AutoSync(
             val peer = result.session.peerIdentity()
             val gid = state.idOf(peer)
             if (gid != null && gid != state.deviceId) {
+                // An owner device: keep its tailcat address, and send ours with the first message after its sync_hello.
+                try { session.slot.setTc(gid, Tailcat.parse(sh["tc"])) } catch (_: Exception) {}
+                tc?.address()?.let { ch.addToNext(mapOf("tc" to it)) }
                 if (sh["unlocked"] == true) {
                     val token = Any()
                     if (!claim(gid, token)) { c.close(); return }
@@ -509,7 +572,13 @@ class AutoSync(
 
     // ---------------------------------------------------------------- guest
 
-    private fun guest(inst: SyncInstance, gen: Int) {
+    /**
+     * One automatic connection as the guest, on [connect] (a local instance,
+     * or a tailcat address). [retry]: try this host again after a delay
+     * (local instances only; tailcat addresses are dialed again by
+     * [startDialing]).
+     */
+    private fun guest(gen: Int, retry: ((Long) -> Unit)?, connect: () -> FrameConnection?) {
         // A QR session comes first: wait for it to end.
         while (paused && running && gen == generation) Thread.sleep(200)
         if (!running || gen != generation) return
@@ -531,12 +600,14 @@ class AutoSync(
         val pinned = ownPeers + (m?.pinned() ?: emptyList()).filter { k -> ownPeers.none { it.contentEquals(k) } }
         if (pinned.isEmpty()) return
 
-        val c = try { FrameConnection.connect(inst.address) } catch (_: Exception) { return }
+        val c = connect() ?: return
         val closeIt: () -> Unit = { c.close() }
         guestEnds.add(closeIt)
         var token: Any? = null
         var hostId = 0
         var handedOver = false
+        /** This connection's claim in [sessions]. */
+        var sessionClaim: Any? = null
         try {
             if (gen != generation) return
             c.setReadTimeout(config.helloTimeoutMs)
@@ -547,7 +618,7 @@ class AutoSync(
                 // Closed before any offer: the host is busy with a QR session
                 // (it refuses automatic guests meanwhile). Try again shortly,
                 // while the instance is still there.
-                retryLater(inst, gen)
+                retry?.invoke(config.autoRetryMs)
                 return
             }
             val qr = offer["qr"] as? String ?: return
@@ -577,7 +648,7 @@ class AutoSync(
                 // (or of this device) refuses; a sync from another device
                 // brings it, so try again, less often.
                 note("guest: refused by the host")
-                retryLater(inst, gen, config.autoRetryMs * 6)
+                retry?.invoke(config.autoRetryMs * 6)
                 return
             }
             val secure = try { responder.complete(reply.bytes("finish")) } catch (_: VultiException) { return }
@@ -589,9 +660,10 @@ class AutoSync(
             if (gen != generation) return
 
             if (asOwner && unlocked != null) {
-                ch.send(mapOf("t" to "sync_hello", "mark" to vaultMark(ownVault!!), "device" to myId, "unlocked" to true, "member" to ""))
+                ch.send(mapOf("t" to "sync_hello", "mark" to vaultMark(ownVault!!), "device" to myId, "unlocked" to true, "member" to "") + tcField())
                 val first = firstInner(ch, q) ?: return
                 if (first.type == "sync_none") return
+                try { unlocked.slot.setTc(hostId, Tailcat.parse(first["tc"])) } catch (_: Exception) {}
                 val t = token!!
                 val hid = hostId
                 lateinit var l: Link
@@ -605,8 +677,14 @@ class AutoSync(
                 if (gen != generation || session !== unlocked) l.bye()
                 return
             }
+            // One locked-device session per host, whichever way it came.
+            if (asOwner && deviceKey != null) {
+                val t = Any()
+                if (sessions.putIfAbsent(hostId, t) != null) return
+                sessionClaim = t
+            }
             val conn: Conn = when {
-                asOwner && deviceKey != null -> DeviceGuest(ch, q, ownVault!!, myId!!)
+                asOwner && deviceKey != null -> DeviceGuest(ch, q, ownVault!!, myId!!, hostId)
                 !asOwner && m != null && m.roster.values.any { it.contentEquals(info.identity) } -> MemberGuest(ch, q, m, unlocked != null)
                 else -> return
             }
@@ -621,19 +699,23 @@ class AutoSync(
             note("guest: ${e::class.java.simpleName}")
         } finally {
             token?.let { linked.remove(hostId, it) }
+            sessionClaim?.let { sessions.remove(hostId, it) }
             guestEnds.remove(closeIt)
             if (!handedOver) c.close()
         }
     }
 
-    /** Guest: a locked device of the vault. */
-    private inner class DeviceGuest(ch: Channel, q: LinkedBlockingQueue<Any>, val main: ByteArray, val myId: Int) : Conn(ch, q) {
+    /** This device's tailcat address as a `tc` field (sync_hello), or nothing. */
+    private fun tcField(): Map<String, Any?> = tc?.address()?.let { mapOf("tc" to it) } ?: emptyMap()
+
+    /** Guest: a locked device of the vault, with [hostId]. */
+    private inner class DeviceGuest(ch: Channel, q: LinkedBlockingQueue<Any>, val main: ByteArray, val myId: Int, val hostId: Int) : Conn(ch, q) {
         private var sentIds: List<String>? = null
 
         override fun begin() {
             val saves = vaults.mainSaves()
             sentIds = saves.map { it.first }
-            send(mapOf("t" to "sync_hello", "mark" to vaultMark(main), "device" to myId, "unlocked" to false, "member" to ""))
+            send(mapOf("t" to "sync_hello", "mark" to vaultMark(main), "device" to myId, "unlocked" to false, "member" to "") + tcField())
             send(mapOf("t" to "device_hello", "key" to B64.encode(deviceKey!!()), "seq" to vaults.deviceSeq(),
                 "saves" to saves.map { B64.encode(it.second) }))
         }
@@ -642,6 +724,8 @@ class AutoSync(
         private fun took() { sentIds?.let { vaults.removeInbox(it) }; sentIds = null }
 
         override fun handle(m: JsonObject) {
+            // The host's tailcat address comes on its first message: kept beside the main vault's roster.
+            Tailcat.parse(m["tc"])?.let { try { vaults.rememberMainTc(hostId, it) } catch (_: Exception) {} }
             when (m.type) {
                 "sync_none" -> finish()
                 "device_package" -> {
@@ -667,7 +751,7 @@ class AutoSync(
         override fun begin() {
             val saves = vaults.sharedSaves()
             sentIds = saves.map { it.first }
-            send(mapOf("t" to "sync_hello", "mark" to m.mark, "device" to 0, "unlocked" to unlocked, "member" to m.member))
+            send(mapOf("t" to "sync_hello", "mark" to m.mark, "device" to 0, "unlocked" to unlocked, "member" to m.member) + tcField())
             send(mapOf("t" to "share_hello", "name" to myName, "key" to B64.encode(m.key), "member" to m.member,
                 "mark" to m.mark, "seq" to m.seq, "saves" to saves.map { B64.encode(it.second) }))
         }

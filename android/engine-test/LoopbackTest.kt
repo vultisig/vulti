@@ -33,6 +33,8 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "share") shareTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `link`: only showing the unlock code again from an open vault.
         else if (args.firstOrNull() == "link") linkAgainTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `tailcat`: only the tailcat checks (needs libtailcat and the internet; not in the full run).
+        else if (args.firstOrNull() == "tailcat") tailcatTest()
         else {
             healthTest()
             photoTests()

@@ -185,7 +185,7 @@ enum EmergencyHost {
                 let o = try server.offer(.unlock, identity: identity, allowedPeers: stored.peers(except: h))
                 offer = o
                 abort.offer = o
-                showQR(step, try qrWithVault(qr: o.qr, vaultName: stored.name))
+                showQR(step, try server.qrText(o, vaultName: stored.name))
                 let ch = try await o.accept()
                 offer = nil
                 abort.offer = nil
@@ -355,7 +355,7 @@ extension AddDeviceHost {
             let lost = [UInt8(1), 2, 3].filter { $0 != h }.min()!
             let o = try server.offer(.reshare, identity: identity, allowedPeers: nil)
             offer = o
-            showQR(try qrWithVault(qr: o.qr, vaultName: stored.name))
+            showQR(try server.qrText(o, vaultName: stored.name))
             let chN = try await o.accept()
             offer = nil
             channel = chN

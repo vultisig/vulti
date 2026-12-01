@@ -103,6 +103,9 @@ class Link internal constructor(
     /** Lock / app closed: send `bye` and close. The other side stays unlocked. */
     fun bye() { if (linked) events.put(Bye) }
 
+    /** How the link goes, for the status line: "tailcat", or "Wi-Fi" for anything on the local network. */
+    val way: String get() = if (channel.conn.viaTailcat) "tailcat" else "Wi-Fi"
+
     private fun notifyState() = listeners.forEach { it.onLinkState(linked, peerName, syncedAtMs) }
 
     private fun send(m: JsonObject) = channel.send(m)

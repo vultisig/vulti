@@ -23,11 +23,20 @@ together whenever the core changes (`sh ../scripts/build-ios.sh` after
 `../scripts/build-bindings.sh`); a mismatch crashes at startup with a
 UniFFI checksum error.
 
+tailcat (docs/APP-PROTOCOL.md "Over tailcat") is linked into `Vulti`,
+`VultiPhone` and `VultiHarness` from `../bindings/ios/CTailcat.xcframework`
+(`sh ../scripts/build-tailcat.sh apple`), by library and include paths per
+SDK in `project.yml` rather than as a framework dependency: both
+xcframeworks ship a `module.modulemap`, and Xcode would copy the two to the
+same place. The extensions build without it (`canImport(CTailcat)`), as an
+app without the library: no address, everything over the local network.
+
 ## Layout
 
 - `Shared/Core/`: the engines, with no UI (also built into the harness and
   the extensions): framing and the secure channel, Bonjour hosting and
-  browsing, Tailscale addresses; setup, unlock and the live link (with file
+  browsing, Tailscale addresses, tailcat (`Tailcat.swift`: the C API's
+  wrapper, the device's node, dials); setup, unlock and the live link (with file
   blobs), rename, Add device and the emergency key in every role;
   automatic sync and the daily reminder; the blind vault slots, the main
   vault's files and the blob store; the quick tier and the Get rate limit;
@@ -73,8 +82,13 @@ its extension instead of `build/…/Vulti.app`, re-register ours:
 build/Build/Products/Debug/VultiHarness                       # every engine over loopback; -v for a frame log
 build/Build/Products/Debug/VultiHarness --helper "$PWD/build/Build/Products/Debug/Vulti.app/Contents/MacOS/vulti-native-host"
 build/Build/Products/Debug/VultiHarness --probe               # list hosts advertising on this network
+build/Build/Products/Debug/VultiHarness --tailcat             # tailcat alone: two devices over the real relay (needs the internet)
 ../scripts/interop-inbox.sh                                   # the inbox with the Kotlin engine in another process (--interop <dir>)
 ```
+
+`--two-device`, `--long-list`, `--list`, `--import`, `--share`, `--auto`,
+`--locked-drop`, `--files` and `--tailcat` run those sections alone. The full run ends
+with the tailcat tests, so it needs the internet.
 
 Run it with the Mac's screen unlocked: a locked screen makes the quick
 store unreadable and the first Get fails. The harness drives the real
@@ -84,8 +98,9 @@ several vaults on a device, the quick tier and AutoFill hand-off, sharing
 (phones over loopback, Mac accounts through a temporary shared folder with
 simulated owners), automatic sync, the emergency key, items, password
 health and history, photo metadata stripping, backup, import and the CSV,
-activity, and (with `--helper`) the browser relay against the built
-helper.
+activity, tailcat (setup, unlock and automatic sync with no local host at
+all, the address in the QR and the addresses kept), and (with `--helper`)
+the browser relay against the built helper.
 
 ## Platform notes
 
@@ -122,11 +137,12 @@ Export to app then lists Vulti (docs/APP-UI.md "Importing passwords").
 
 | What | Where |
 |---|---|
+| tailcat identity | Keychain item `tailcat.identity` (this device only, never in a vault): private key, pre-shared key and the relay region its address names, so the address is the same every run. |
 | Identity key | Secure Enclave P-256 signing key, handle in the Keychain; software fallback (Settings shows "Software"). |
 | Quick device key | Secure Enclave P-256 key-agreement key, access control `privateKeyUsage + userPresence`; handle in the Keychain (iPhone: the shared group). Software fallback. |
-| Vaults | `slots/` under `~/Library/Application Support/Vulti/` (iOS: the app container): one encrypted file per vault, named by a tag that only the quick device key and the vault's name give, among filler files. Each holds the key share, roster, vault, log and device names. No list of vaults or names exists. |
+| Vaults | `slots/` under `~/Library/Application Support/Vulti/` (iOS: the app container): one encrypted file per vault, named by a tag that only the quick device key and the vault's name give, among filler files. Each holds the key share, roster, vault, log and device names. No list of vaults or names exists. The other devices' Tailscale (`addrs`) and tailcat (`tcs`) addresses are in it too. |
 | File blobs | `blobs/` next to `slots/` (iOS: the app container, never the App Group): one file per blob id, shared by all vaults on the device. Decrypted copies for Quick Look only under the app's temporary directory, removed on preview close, lock and app start. |
-| Main vault (the one Get and Add use) | `vault.bin`, `quick.bin`, `inbox/`, `activity.bin` next to `slots/` (iPhone: in the App Group container, for the extensions). |
+| Main vault (the one Get and Add use) | `vault.bin`, `quick.bin`, `inbox/`, `activity.bin` next to `slots/` (iPhone: in the App Group container, for the extensions); `roster.json` beside them: its roster (public keys) and the other devices' tailcat addresses, for automatic sync while locked. |
 | Membership (a device others share with) | `member/` beside the main vault's files. |
 | Sharing with other Mac accounts | `/Users/Shared/Vulti/` (`people/`, `shares/`, `inbox/`): public or sealed only, folders 0777, files 0644. |
 

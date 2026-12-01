@@ -3969,12 +3969,32 @@ pub fn qr_with_vault(qr: String, vault_name: String) -> Result<String> {
 pub struct ScannedQr {
     pub qr: String,
     pub vault_name: String,
+    /// The host's tailcat address when the QR carries one
+    /// (`qr_with_tailcat`), else empty.
+    #[uniffi(default = "")]
+    pub tailcat: String,
 }
 
 #[uniffi::export]
 pub fn split_qr(text: String) -> Result<ScannedQr> {
-    let (qr, vault_name) = vulti_core::vaults::split_qr(&text)?;
-    Ok(ScannedQr { qr, vault_name })
+    let (qr, vault_name, route) = vulti_core::vaults::split_qr_route(&text)?;
+    Ok(ScannedQr {
+        qr,
+        vault_name,
+        tailcat: route.unwrap_or_default(),
+    })
+}
+
+/// `qr_with_vault`, with the host's tailcat address added: for a QR that a
+/// device which does not know the host yet scans (setup, Add vault, Add
+/// device). `tailcat` is at most 600 bytes and not empty.
+#[uniffi::export]
+pub fn qr_with_tailcat(qr: String, vault_name: String, tailcat: String) -> Result<String> {
+    Ok(vulti_core::vaults::qr_with_route(
+        &qr,
+        &vault_name,
+        &tailcat,
+    )?)
 }
 
 // ---------------------------------------------------------------------------

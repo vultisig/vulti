@@ -1,0 +1,509 @@
+// Reaching the vault's other devices from anywhere over tailcat
+// (APP-PROTOCOL.md "Over tailcat (first choice)"): a JNA binding to
+// libtailcat's C API (tailcat.h, ABI 1), the device's one tailcat identity,
+// a server that listens inside the tunnel while the app hosts something, and
+// dialing a port at another device's address. tailcat only carries bytes:
+// a connection here is a [Transport] under the same [FrameConnection] and
+// the same pinned Vulti session as a local one.
+//
+// When the library does not load, [Tailcat.available] is false, nothing has
+// an address, nothing is dialed and nothing is shown: everything works as on
+// the local network alone.
+//
+// Plain Kotlin and JNA (no Android classes): the Android app, the desktop app
+// and the JVM engine test use it unchanged.
+package com.vulti.engine
+
+import com.sun.jna.IntegerType
+import com.sun.jna.Library
+import com.sun.jna.Memory
+import com.sun.jna.Native
+import com.sun.jna.Pointer
+import com.sun.jna.ptr.LongByReference
+import com.sun.jna.ptr.PointerByReference
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
+
+/** size_t. */
+class SizeT @JvmOverloads constructor(value: Long = 0) : IntegerType(Native.SIZE_T_SIZE, value, true) {
+    override fun toByte(): Byte = toLong().toByte()
+    override fun toShort(): Short = toLong().toShort()
+}
+
+/** libtailcat's C API, as tailcat.h declares it. Handles are uint64; ports uint16 (passed as their bits). */
+@Suppress("FunctionName")
+internal interface TcLib : Library {
+    fun tc_abi_version(): Int
+    fun tc_token_new(timeoutNs: Long, out: LongByReference, error: PointerByReference?): Int
+    fun tc_token_cancel(token: Long, error: PointerByReference?): Int
+    fun tc_close(resource: Long, error: PointerByReference?): Int
+    fun tc_free(allocation: Pointer?)
+    fun tc_client_new(configJson: String, out: LongByReference, error: PointerByReference?): Int
+    fun tc_server_new(configJson: String, out: LongByReference, error: PointerByReference?): Int
+    fun tc_client_dial(client: Long, token: Long, port: Short, network: Int, out: LongByReference, error: PointerByReference?): Int
+    fun tc_server_start(server: Long, token: Long, error: PointerByReference?): Int
+    fun tc_server_listen(server: Long, token: Long, port: Short, network: Int, out: LongByReference, error: PointerByReference?): Int
+    fun tc_listener_accept(listener: Long, token: Long, out: LongByReference, error: PointerByReference?): Int
+    fun tc_conn_read(conn: Long, token: Long, buffer: Pointer, capacity: SizeT, count: Pointer, error: PointerByReference?): Int
+    fun tc_conn_write(conn: Long, token: Long, buffer: Pointer, length: SizeT, count: Pointer, error: PointerByReference?): Int
+    fun tc_conn_close_write(conn: Long, token: Long, error: PointerByReference?): Int
+    fun tc_info(resource: Long, token: Long, out: PointerByReference, error: PointerByReference?): Int
+    fun tc_key_generate(out: PointerByReference, error: PointerByReference?): Int
+}
+
+/** A tailcat call that failed: [status] is the TC_* code. The text never holds a secret (libtailcat's rule). */
+class TailcatException(val status: Int, message: String) : SocketException("tailcat: $message")
+
+object Tailcat {
+    /** Inside the tunnel: QR sessions (`pair`, `unlock`, `reshare`; the guest speaks first). */
+    const val QR_PORT = 47823
+    /** Inside the tunnel: automatic sync (the host speaks first). */
+    const val SYNC_PORT = 47824
+    /** A dial is given up after this long. */
+    const val DIAL_TIMEOUT_MS = 10_000L
+    /**
+     * The relay map: empty is tailcat's default (Tailscale's public relays).
+     * One constant, so a relay of our own can replace it.
+     */
+    const val DERP_MAP_URL = ""
+
+    internal const val OK = 0
+    internal const val TIMEOUT = 3
+    internal const val CANCELLED = 4
+    internal const val EOF = 6
+    internal const val TCP = 1
+    internal const val NO_CANCEL = 0L
+
+    /** Tests: as if the library were absent. */
+    @Volatile var disabled = false
+
+    private val loaded: TcLib? by lazy {
+        try {
+            Native.load("tailcat", TcLib::class.java).takeIf { it.tc_abi_version() == 1 }
+        } catch (t: Throwable) { null }
+    }
+
+    /** The library loaded (and is ABI 1). */
+    val available: Boolean get() = !disabled && loaded != null
+
+    internal val lib: TcLib get() = loaded ?: throw TailcatException(5, "not loaded")
+
+    /** A received address: a string of 1 to 600 characters starting `tc`, else null. */
+    fun parse(any: Any?): String? = (any as? String)?.takeIf { it.length in 1..600 && it.startsWith("tc") }
+
+    /** Received addresses by device id (1 to 3), the valid ones only. */
+    fun parseAll(any: Any?): Map<Int, String> = (any as? Map<*, *>).orEmpty().mapNotNull { (k, v) ->
+        (k as? String)?.toIntOrNull()?.takeIf { it in 1..3 }?.let { id -> parse(v)?.let { id to it } }
+    }.toMap()
+
+    /** As a `tcs` field. */
+    fun wire(tcs: Map<Int, String>): Map<String, String> = tcs.toSortedMap().mapKeys { it.key.toString() }
+
+    /** Runs [f] with an error slot; returns the status and the error text (released with tc_free). */
+    internal inline fun call(f: (PointerByReference) -> Int): Pair<Int, String?> {
+        val err = PointerByReference()
+        val status = f(err)
+        val p = err.value
+        val text = if (p != null) try { p.getString(0, "UTF-8") } finally { lib.tc_free(p) } else null
+        return status to text
+    }
+
+    internal inline fun check(what: String, f: (PointerByReference) -> Int) {
+        val (status, text) = call(f)
+        if (status != OK) throw TailcatException(status, text ?: "$what failed ($status)")
+    }
+
+    /** A string the library returned through [out]: copied, then released. */
+    internal fun take(out: PointerByReference): String? {
+        val p = out.value ?: return null
+        return try { p.getString(0, "UTF-8") } finally { lib.tc_free(p) }
+    }
+
+    internal fun close(handle: Long) {
+        if (handle == 0L) return
+        try { call { lib.tc_close(handle, it) } } catch (_: Throwable) {}
+    }
+
+    /** A token with a deadline [ms] from now. */
+    internal fun token(ms: Long): Long {
+        val out = LongByReference()
+        check("token") { lib.tc_token_new(ms * 1_000_000L, out, it) }
+        return out.value
+    }
+
+    internal fun info(handle: Long): JsonObject {
+        val out = PointerByReference()
+        check("info") { lib.tc_info(handle, NO_CANCEL, out, it) }
+        return Json.parseObject(take(out) ?: "{}")
+    }
+}
+
+/**
+ * One connection inside the tunnel. Reads and writes may run at once (one
+ * each), as for a socket. Closing it also closes [owner] (the client that
+ * dialed it), which owns it.
+ */
+internal class TailcatConnection(
+    private val handle: Long,
+    private val owner: Long = 0L,
+    /** Runs once, after the connection is closed. */
+    private val onClose: () -> Unit = {},
+) : Transport {
+    override val viaTailcat: Boolean get() = true
+    private val closed = AtomicBoolean(false)
+    @Volatile private var readTimeoutMs = 0
+    private val readLock = Any()
+    private val writeLock = Any()
+    private val readBuf = Memory(16_384)
+    private val writeBuf = Memory(16_384)
+    private val readCount = Memory(Native.SIZE_T_SIZE.toLong())
+    private val writeCount = Memory(Native.SIZE_T_SIZE.toLong())
+    private var eof = false
+
+    private fun count(m: Memory): Int = (if (Native.SIZE_T_SIZE == 8) m.getLong(0) else m.getInt(0).toLong() and 0xffffffffL).toInt()
+
+    private fun fail(status: Int, text: String?): Nothing {
+        if (status == Tailcat.TIMEOUT) throw SocketTimeoutException("tailcat: read timed out")
+        throw TailcatException(status, text ?: "connection ($status)")
+    }
+
+    private fun read(b: ByteArray, off: Int, len: Int): Int {
+        synchronized(readLock) {
+            if (len == 0) return 0
+            if (eof) return -1
+            if (closed.get()) throw SocketException("closed")
+            val timeout = readTimeoutMs
+            val token = if (timeout > 0) Tailcat.token(timeout.toLong()) else Tailcat.NO_CANCEL
+            try {
+                while (true) {
+                    val (status, text) = Tailcat.call {
+                        Tailcat.lib.tc_conn_read(handle, token, readBuf, SizeT(minOf(len, 16_384).toLong()), readCount, it)
+                    }
+                    val n = count(readCount)
+                    if (n > 0) {
+                        readBuf.read(0, b, off, n)
+                        if (status == Tailcat.EOF) eof = true
+                        return n
+                    }
+                    if (status == Tailcat.EOF) { eof = true; return -1 }
+                    if (status != Tailcat.OK) fail(status, text)
+                }
+            } finally {
+                if (token != Tailcat.NO_CANCEL) Tailcat.close(token)
+            }
+        }
+    }
+
+    private fun write(b: ByteArray, off: Int, len: Int) = synchronized(writeLock) {
+        var at = off
+        val end = off + len
+        while (at < end) {
+            if (closed.get()) throw SocketException("closed")
+            val chunk = minOf(end - at, 16_384)
+            writeBuf.write(0, b, at, chunk)
+            var sent = 0
+            while (sent < chunk) {
+                val (status, text) = Tailcat.call {
+                    Tailcat.lib.tc_conn_write(handle, Tailcat.NO_CANCEL, writeBuf.share(sent.toLong()), SizeT((chunk - sent).toLong()), writeCount, it)
+                }
+                sent += count(writeCount)
+                if (status != Tailcat.OK) throw TailcatException(status, text ?: "write ($status)")
+            }
+            at += chunk
+        }
+    }
+
+    override val input: InputStream = object : InputStream() {
+        override fun read(): Int {
+            val one = ByteArray(1)
+            return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xff
+        }
+        override fun read(b: ByteArray, off: Int, len: Int): Int = this@TailcatConnection.read(b, off, len)
+        override fun close() = this@TailcatConnection.close()
+    }
+
+    override val output: OutputStream = object : OutputStream() {
+        override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+        override fun write(b: ByteArray, off: Int, len: Int) = this@TailcatConnection.write(b, off, len)
+        override fun close() = this@TailcatConnection.close()
+    }
+
+    override fun setReadTimeout(ms: Int) { readTimeoutMs = ms }
+
+    override fun shutdownOutput() {
+        if (closed.get()) return
+        Tailcat.check("close write") { Tailcat.lib.tc_conn_close_write(handle, Tailcat.NO_CANCEL, it) }
+    }
+
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        // Interrupts a blocked read or write and waits for it.
+        Tailcat.close(handle)
+        Tailcat.close(owner)
+        try { onClose() } catch (_: Throwable) {}
+    }
+}
+
+/**
+ * What a device keeps of its tailcat identity: in its own files, never in a
+ * vault and never synced (DeviceStore.loadTailcat). `{"v":1,"private_key":
+ * "...","preshared_key":"...","address":"tc..."}`; the address is the one the
+ * server last started with, so a device has it before its server is up.
+ */
+internal class TailcatIdentity(val privateKey: String, val presharedKey: String, val address: String?) {
+    fun toBytes(): ByteArray = Json.write(LinkedHashMap<String, Any?>().apply {
+        put("v", 1); put("private_key", privateKey); put("preshared_key", presharedKey)
+        if (address != null) put("address", address)
+    }).toByteArray(Charsets.UTF_8)
+
+    companion object {
+        fun fromBytes(bytes: ByteArray?): TailcatIdentity? = try {
+            val j = Json.parseObject(String(bytes ?: return null, Charsets.UTF_8))
+            if ((j["v"] as? Number)?.toInt() != 1) null
+            else TailcatIdentity(j["private_key"] as String, j["preshared_key"] as String, Tailcat.parse(j["address"]))
+        } catch (e: Exception) { null }
+
+        fun generate(): TailcatIdentity {
+            val out = PointerByReference()
+            Tailcat.check("key") { Tailcat.lib.tc_key_generate(out, it) }
+            val j = Json.parseObject(Tailcat.take(out) ?: throw TailcatException(5, "no key"))
+            return TailcatIdentity(j["private_key"] as String, j["preshared_key"] as String, null)
+        }
+    }
+}
+
+/**
+ * This device on tailcat: its one identity, kept in [files]; its server,
+ * started while something is hosted (and once at first use, to learn the
+ * address) and closed when nothing has been hosted for [idleMs]; and dialing
+ * other devices. One per device store ([of]).
+ */
+class TailcatNode private constructor(private val files: DeviceStore, private val idleMs: Long = 30_000) {
+    @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN") private val lock = Object()
+    private var identity: TailcatIdentity? = null
+    private var server = 0L
+    private var starting = false
+    /** Per port: the listener and who gets its connections (the latest to ask). */
+    private val ports = HashMap<Int, Port>()
+    private var idleSince = 0L
+
+    private inner class Port(val port: Int) {
+        val handlers = ArrayList<(FrameConnection) -> Unit>()
+        var listener = 0L
+        var opening = false
+    }
+
+    private fun identity(): TailcatIdentity = synchronized(lock) {
+        identity ?: (TailcatIdentity.fromBytes(files.loadTailcat()) ?: TailcatIdentity.generate().also { files.saveTailcat(it.toBytes()) })
+            .also { identity = it }
+    }
+
+    /** This device's address, as last learned; null before its server has ever started. Never logged or shown. */
+    fun address(): String? = try { identity().address } catch (e: Exception) { null }
+
+    /** [address], waiting up to [waitMs] for a first start when there is none yet. */
+    fun address(waitMs: Long): String? {
+        address()?.let { return it }
+        prewarm()
+        val end = System.currentTimeMillis() + waitMs
+        synchronized(lock) {
+            while (identity?.address == null && System.currentTimeMillis() < end) lock.wait(maxOf(1, end - System.currentTimeMillis()))
+        }
+        return address()
+    }
+
+    /** Learn the address now, in the background, if it is not known yet (the app's start). */
+    fun prewarm() {
+        if (address() != null) return
+        thread(name = "tailcat-start", isDaemon = true) { try { started(); idleLater() } catch (_: Throwable) {} }
+    }
+
+    /** The running server, started now if needed (blocks: relay bootstrap takes about 2 s). 0 when it cannot start. */
+    private fun started(): Long {
+        synchronized(lock) {
+            while (starting) lock.wait()
+            if (server != 0L) return server
+            starting = true
+        }
+        var h = 0L
+        try {
+            val id = identity()
+            val config = LinkedHashMap<String, Any?>().apply {
+                put("key", id.privateKey); put("preshared_key", id.presharedKey)
+                if (Tailcat.DERP_MAP_URL.isNotEmpty()) put("derp_map_url", Tailcat.DERP_MAP_URL)
+            }
+            val out = LongByReference()
+            Tailcat.check("server") { Tailcat.lib.tc_server_new(Json.write(config), out, it) }
+            h = out.value
+            val token = Tailcat.token(20_000)
+            try { Tailcat.check("start") { Tailcat.lib.tc_server_start(h, token, it) } } finally { Tailcat.close(token) }
+            val address = Tailcat.parse(Tailcat.info(h)["address"])
+            synchronized(lock) {
+                server = h
+                if (address != null && address != id.address) {
+                    val updated = TailcatIdentity(id.privateKey, id.presharedKey, address)
+                    identity = updated
+                    try { files.saveTailcat(updated.toBytes()) } catch (_: Exception) {}
+                }
+            }
+            return h
+        } catch (e: Throwable) {
+            Tailcat.close(h)
+            return 0L
+        } finally {
+            synchronized(lock) { starting = false; lock.notifyAll() }
+        }
+    }
+
+    /**
+     * Connections to [port] inside the tunnel go to [handle] (each on a thread
+     * of its own) until the result is closed. The server starts in the
+     * background. A second handler for the same port takes its connections
+     * until it is closed.
+     */
+    fun serve(port: Int, handle: (FrameConnection) -> Unit): AutoCloseable {
+        val p: Port
+        synchronized(lock) {
+            p = ports.getOrPut(port) { Port(port) }
+            p.handlers.add(handle)
+            if (p.listener == 0L && !p.opening) {
+                p.opening = true
+                thread(name = "tailcat-listen", isDaemon = true) { open(p) }
+            }
+        }
+        val done = AtomicBoolean(false)
+        return AutoCloseable {
+            if (!done.compareAndSet(false, true)) return@AutoCloseable
+            val stop: Long
+            synchronized(lock) {
+                p.handlers.remove(handle)
+                if (p.handlers.isNotEmpty() || p.opening) return@AutoCloseable
+                stop = p.listener
+                p.listener = 0L
+                ports.remove(port)
+            }
+            Tailcat.close(stop)
+            idleLater()
+        }
+    }
+
+    private fun open(p: Port) {
+        val srv = started()
+        var listener = 0L
+        if (srv != 0L) {
+            try {
+                val out = LongByReference()
+                val token = Tailcat.token(20_000)
+                try { Tailcat.check("listen") { Tailcat.lib.tc_server_listen(srv, token, p.port.toShort(), Tailcat.TCP, out, it) } }
+                finally { Tailcat.close(token) }
+                listener = out.value
+            } catch (_: Throwable) {}
+        }
+        val keep = synchronized(lock) {
+            p.opening = false
+            if (p.handlers.isEmpty() || listener == 0L) { ports.remove(p.port); false }
+            else { p.listener = listener; true }
+        }
+        if (!keep) { Tailcat.close(listener); idleLater(); return }
+        while (true) {
+            val out = LongByReference()
+            val status = try {
+                Tailcat.call { Tailcat.lib.tc_listener_accept(listener, Tailcat.NO_CANCEL, out, it) }.first
+            } catch (_: Throwable) { Tailcat.CANCELLED + 100 }
+            if (status != Tailcat.OK) {
+                if (status == Tailcat.TIMEOUT || status == Tailcat.CANCELLED) continue
+                break // closed: nobody hosts this port now
+            }
+            val conn = out.value
+            val handler = synchronized(lock) { p.handlers.lastOrNull().takeIf { p.listener == listener }?.also { live++ } }
+            if (handler == null) { Tailcat.close(conn); continue }
+            thread(name = "tailcat-conn", isDaemon = true) {
+                // An accepted connection lives only as long as the server: it stays up until this one closes.
+                val c = FrameConnection(TailcatConnection(conn, onClose = {
+                    val idle = synchronized(lock) { live--; live == 0 && ports.isEmpty() }
+                    if (idle) idleLater()
+                }))
+                try { handler(c) } catch (_: Throwable) { c.close() }
+            }
+        }
+    }
+
+    /** Accepted connections still open (a link from a QR unlock outlives its listener). */
+    private var live = 0
+
+    /**
+     * Close the server once nothing has been hosted, and no accepted
+     * connection has been open, for [idleMs] (it keeps a relay connection, so
+     * a radio, busy).
+     */
+    private fun idleLater() {
+        val since = System.nanoTime()
+        synchronized(lock) { idleSince = since }
+        thread(name = "tailcat-idle", isDaemon = true) {
+            Thread.sleep(idleMs)
+            val h = synchronized(lock) {
+                if (idleSince != since || ports.isNotEmpty() || live > 0 || starting || server == 0L) return@thread
+                server.also { server = 0L }
+            }
+            Tailcat.close(h)
+        }
+    }
+
+    /**
+     * Dial [port] at [address]; null on any failure (no route, refused, timed
+     * out after [timeoutMs]). [dial] can be cancelled from another thread.
+     */
+    inner class Dial(private val address: String, private val port: Int, private val timeoutMs: Long = Tailcat.DIAL_TIMEOUT_MS) {
+        @Volatile private var token = 0L
+        @Volatile private var cancelled = false
+
+        fun run(): FrameConnection? {
+            if (cancelled) return null
+            var client = 0L
+            val t = try { Tailcat.token(timeoutMs) } catch (_: Throwable) { return null }
+            token = t
+            if (cancelled) { Tailcat.close(t); return null }
+            try {
+                val config = LinkedHashMap<String, Any?>().apply {
+                    put("address", address)
+                    if (Tailcat.DERP_MAP_URL.isNotEmpty()) put("derp_map_url", Tailcat.DERP_MAP_URL)
+                }
+                val out = LongByReference()
+                Tailcat.check("client") { Tailcat.lib.tc_client_new(Json.write(config), out, it) }
+                client = out.value
+                val conn = LongByReference()
+                Tailcat.check("dial") { Tailcat.lib.tc_client_dial(client, t, port.toShort(), Tailcat.TCP, conn, it) }
+                return FrameConnection(TailcatConnection(conn.value, owner = client)).also { client = 0L }
+            } catch (_: Throwable) {
+                return null
+            } finally {
+                token = 0L
+                Tailcat.close(t)
+                Tailcat.close(client)
+            }
+        }
+
+        fun cancel() {
+            cancelled = true
+            val t = token
+            if (t != 0L) try { Tailcat.call { Tailcat.lib.tc_token_cancel(t, it) } } catch (_: Throwable) {}
+        }
+    }
+
+    fun dial(address: String, port: Int, timeoutMs: Long = Tailcat.DIAL_TIMEOUT_MS): FrameConnection? = Dial(address, port, timeoutMs).run()
+
+    companion object {
+        private val nodes = java.util.WeakHashMap<DeviceStore, TailcatNode>()
+
+        /** The node of the device whose files are [files]; null when the library is not there. */
+        fun of(files: DeviceStore): TailcatNode? {
+            if (!Tailcat.available) return null
+            return synchronized(nodes) { nodes.getOrPut(files) { TailcatNode(files) } }
+        }
+    }
+}

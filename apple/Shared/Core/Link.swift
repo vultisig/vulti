@@ -58,6 +58,8 @@ final class Link: @unchecked Sendable {
 
     /// Set before `start()`. Stops this side's pings (tests only).
     var pausePings = false
+    /// Set before `start()`: fields added to the first `summary`.
+    var firstExtra: JSON = [:]
 
     init(channel: SecureChannel, session: VaultSession, peerId: UInt8, peerName: String, timing: Timing = Timing()) {
         self.channel = channel
@@ -95,7 +97,11 @@ final class Link: @unchecked Sendable {
                 Task.detached { [weak self] in await self?.wantMissing() }
             }
             // Step 6: each side sends its summary straight away.
-            do { try self.channel.send(["t": "summary", "summary": Wire.b64(try await self.session.summary())]) } catch {
+            do {
+                var first: JSON = ["t": "summary", "summary": Wire.b64(try await self.session.summary())]
+                first.merge(self.firstExtra) { a, _ in a }
+                try self.channel.send(first)
+            } catch {
                 self.finish(.lost)
             }
         }

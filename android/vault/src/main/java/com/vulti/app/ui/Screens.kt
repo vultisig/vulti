@@ -930,7 +930,7 @@ private fun UnsyncedLabel(count: Int, a: Actions) {
 private fun unsyncedOwnLines(): List<String> = listOf(
     "Saved on this phone while locked.",
     // Automatic sync first: it needs nothing done here.
-    "Open Vulti near your other devices to sync them: when one is unlocked on the same Wi-Fi, they sync by themselves.",
+    "Open Vulti near your other devices to sync them: when one is unlocked, they sync by themselves.",
     "Or unlock here with another of your devices.",
 )
 
@@ -1094,7 +1094,7 @@ private fun ExportKeyScreen(minPassphrase: Int, a: Actions, setup: Boolean = fal
         Guide(if (setup) "Make an emergency key" else "Export emergency key",
             when {
                 setup -> "If you lose a device, it gets you back in"
-                else -> "Replaces the current key. Needs every device, on this Wi-Fi"
+                else -> "Replaces the current key. Needs every device"
             })
     }
     SingleChoiceSegmentedButtonRow {

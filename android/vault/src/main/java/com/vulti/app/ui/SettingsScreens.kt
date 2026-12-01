@@ -153,8 +153,8 @@ internal fun SettingsScreen(state: UiState, a: Actions) {
             )
             ListItem(
                 headlineContent = { Text("Add device", color = MaterialTheme.colorScheme.primary) },
-                supportingContent = { Text(if (state.twoDevices) "Adds a third device. Needs your other device and the new one, on this Wi-Fi. Your emergency key stops working."
-                    else "Replaces a lost device. Needs your other device and the new one, on this Wi-Fi. The lost device can no longer unlock the vault.") },
+                supportingContent = { Text(if (state.twoDevices) "Adds a third device. Needs your other device and the new one. Your emergency key stops working."
+                    else "Replaces a lost device. Needs your other device and the new one. The lost device can no longer unlock the vault.") },
                 trailingContent = { HelpButton(HelpTopic.NewDevice) },
                 modifier = Modifier.clickable(role = Role.Button) { a.addDevice() }.padding(horizontal = 8.dp),
             )
@@ -185,8 +185,8 @@ internal fun BackupScreen(state: UiState, a: Actions) {
             ExportSection(state, a)
             ListItem(
                 headlineContent = { Text("Export emergency key", color = MaterialTheme.colorScheme.primary) },
-                supportingContent = { Text(if (state.twoDevices) "For when one of your devices is lost. Needs both devices, on this Wi-Fi."
-                    else "For when two of your devices are lost. Needs all three devices, on this Wi-Fi.") },
+                supportingContent = { Text(if (state.twoDevices) "For when one of your devices is lost. Needs both devices."
+                    else "For when two of your devices are lost. Needs all three devices.") },
                 modifier = Modifier.clickable(role = Role.Button) { a.openExportKey() }.padding(horizontal = 8.dp),
             )
         }

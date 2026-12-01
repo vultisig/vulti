@@ -7058,12 +7058,22 @@ public func FfiConverterTypePendingSave_lift(_ buf: RustBuffer) throws -> Pendin
 public struct ScannedQr: Equatable, Hashable {
     public var qr: String
     public var vaultName: String
+    /**
+     * The host's tailcat address when the QR carries one
+     * (`qr_with_tailcat`), else empty.
+     */
+    public var tailcat: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(qr: String, vaultName: String) {
+    public init(qr: String, vaultName: String, 
+        /**
+         * The host's tailcat address when the QR carries one
+         * (`qr_with_tailcat`), else empty.
+         */tailcat: String = "") {
         self.qr = qr
         self.vaultName = vaultName
+        self.tailcat = tailcat
     }
 
     
@@ -7083,13 +7093,15 @@ public struct FfiConverterTypeScannedQr: FfiConverterRustBuffer {
         return
             try ScannedQr(
                 qr: FfiConverterString.read(from: &buf), 
-                vaultName: FfiConverterString.read(from: &buf)
+                vaultName: FfiConverterString.read(from: &buf), 
+                tailcat: FfiConverterString.read(from: &buf)
         )
     }
 
     public static func write(_ value: ScannedQr, into buf: inout [UInt8]) {
         FfiConverterString.write(value.qr, into: &buf)
         FfiConverterString.write(value.vaultName, into: &buf)
+        FfiConverterString.write(value.tailcat, into: &buf)
     }
 }
 
@@ -9894,6 +9906,21 @@ public func passwordStrength(style: PasswordStyle) -> String  {
 })
 }
 /**
+ * `qr_with_vault`, with the host's tailcat address added: for a QR that a
+ * device which does not know the host yet scans (setup, Add vault, Add
+ * device). `tailcat` is at most 600 bytes and not empty.
+ */
+public func qrWithTailcat(qr: String, vaultName: String, tailcat: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_qr_with_tailcat(
+        FfiConverterString.lower(qr),
+        FfiConverterString.lower(vaultName),
+        FfiConverterString.lower(tailcat),uniffiCallStatus
+    )
+})
+}
+/**
  * What to show as a QR: `SessionInitiator.qr()` plus the vault's name.
  */
 public func qrWithVault(qr: String, vaultName: String)throws  -> String  {
@@ -10366,6 +10393,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_password_strength() != 61508) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_qr_with_tailcat() != 41508) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_qr_with_vault() != 32355) {

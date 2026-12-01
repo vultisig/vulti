@@ -197,7 +197,7 @@ private fun UnsyncedLabel(count: Int, a: DesktopActions) {
 fun unsyncedOwnLines(): List<String> = listOf(
     "Saved on this computer while locked.",
     // Automatic sync first: it needs nothing done here.
-    "Open Vulti near your other devices to sync them: when one is unlocked on the same Wi-Fi, they sync by themselves.",
+    "Open Vulti near your other devices to sync them: when one is unlocked, they sync by themselves.",
     "Or unlock here with another of your devices.",
 )
 

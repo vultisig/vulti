@@ -53,6 +53,8 @@ class DesktopStore(val dir: Path) : DeviceStore {
     private val mainRosterFile = dir.resolve("main.roster")
     private val devicePackageFile = dir.resolve("device.bin")
     private val activityFile = dir.resolve("activity.bin")
+    /** This computer's tailcat identity (secret keys) and last address (APP-PROTOCOL.md "Over tailcat"). */
+    private val tailcatFile = dir.resolve("tailcat.json")
 
     init {
         Fs.ensureDir(dir)
@@ -170,6 +172,8 @@ class DesktopStore(val dir: Path) : DeviceStore {
     // Automatic sync, beside the main vault (Vaults clears both with it).
     @Synchronized override fun loadMainRoster(): ByteArray? = read(mainRosterFile)
     @Synchronized override fun saveMainRoster(bytes: ByteArray?) = put(mainRosterFile, bytes)
+    @Synchronized override fun loadTailcat(): ByteArray? = read(tailcatFile)
+    @Synchronized override fun saveTailcat(bytes: ByteArray?) = put(tailcatFile, bytes)
     @Synchronized override fun loadDevicePackage(): ByteArray? = read(devicePackageFile)
     @Synchronized override fun saveDevicePackage(bytes: ByteArray?) = put(devicePackageFile, bytes)
 

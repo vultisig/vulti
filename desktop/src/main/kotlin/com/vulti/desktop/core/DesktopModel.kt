@@ -297,6 +297,8 @@ class DesktopModel(
         sessionLock = platform.onSessionLock { onMain { sessionLocked() } }
         idleTimer = timers.scheduleWithFixedDelay({ onMain { checkIdle() } }, config.idleCheckMs, config.idleCheckMs, TimeUnit.MILLISECONDS)
         if (config.browserBridge) io.execute { startBrowser() }
+        // This computer's tailcat address, learned once in the background, so the first code can carry it.
+        if (config.engine.tailcat) io.execute { try { vaults.tailcat()?.prewarm() } catch (e: Exception) { warn("tailcat", e) } }
         io.execute { refreshSharing() }
         // Automatic sync for as long as the app runs: a guest now, a host once unlocked.
         auto { it.start() }
@@ -393,6 +395,7 @@ class DesktopModel(
             pending = contents.pending,
             ready = v?.ready ?: true,
             linkedTo = links.firstOrNull { it.linked }?.let { linkName(v, it) },
+            linkedBy = links.firstOrNull { it.linked }?.way,
             syncedAtMs = links.maxOfOrNull { it.syncedAtMs } ?: 0,
             query = query,
             sort = sort,
@@ -622,7 +625,8 @@ class DesktopModel(
             quick = quick, deviceKey = { platform.deviceKey.publicKey }).also { e -> engine = e; cancelRun = e::cancel }
 
     private fun newGuestHost() = GuestHost(platform.identityKey, config.advertiser(), platform.deviceName,
-        config.engine.bindAddress, config.engine.helloTimeoutMs).also { h -> cancelRun = h::cancel }
+        config.engine.bindAddress, config.engine.helloTimeoutMs, if (config.engine.tailcat) vaults.tailcat() else null)
+        .also { h -> cancelRun = h::cancel }
 
     // ------------------------------------------------------------ navigation
 

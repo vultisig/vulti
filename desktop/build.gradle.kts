@@ -7,6 +7,9 @@
 // come from scripts/build-desktop.sh:
 //   native/<jna prefix>/          libvulti_ffi for each OS (on the classpath, where JNA looks)
 //   appResources/<os>-<arch>/     vulti-relay, shipped beside the app (compose.application.resources.dir)
+// and libtailcat for this OS from scripts/build-tailcat.sh host (target/tailcat/lib),
+// put on the classpath the same way (bundleTailcat, below). Without it the app
+// works on the local network alone (docs/APP-PROTOCOL.md "Over tailcat").
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
@@ -22,6 +25,24 @@ kotlin {
     jvmToolchain(17)
 }
 
+// libtailcat for the OS this builds on, under JNA's resource prefix, named as
+// JNA looks for it (tailcat.dll on Windows). Nothing when it has not been built.
+val bundleTailcat by tasks.registering(Sync::class) {
+    val os = System.getProperty("os.name").lowercase()
+    val arch = if (System.getProperty("os.arch").lowercase() in listOf("aarch64", "arm64")) "aarch64" else "x86-64"
+    val prefix = when {
+        os.startsWith("windows") -> "win32-$arch"
+        os.contains("mac") || os.contains("darwin") -> "darwin-$arch"
+        else -> "linux-$arch"
+    }
+    from(rootDir.resolve("../target/tailcat/lib")) {
+        include("libtailcat.dylib", "libtailcat.so", "libtailcat.dll")
+        rename("libtailcat\\.dll", "tailcat.dll")
+        into(prefix)
+    }
+    into(layout.buildDirectory.dir("tailcatNative"))
+}
+
 sourceSets {
     main {
         kotlin.srcDir("../bindings/kotlin")
@@ -29,6 +50,7 @@ sourceSets {
         kotlin.srcDir("../android/vault/src/main/java")
         kotlin.exclude("com/vulti/app/**")
         resources.srcDir("native")
+        resources.srcDir(bundleTailcat)
     }
 }
 

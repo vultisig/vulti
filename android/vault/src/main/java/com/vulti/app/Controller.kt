@@ -268,6 +268,13 @@ class Controller private constructor(context: Context) {
      */
     @Volatile private var inSystemDialog = false
 
+    /**
+     * This phone has a tailcat address (the library loaded and its server
+     * started once). Set at start, off the main thread (loading the library
+     * starts a Go runtime).
+     */
+    @Volatile private var tailcatReady = false
+
     init {
         // On every phone, with or without a vault: the decoy slots, and the quick
         // key ahead of the first approval (StrongBox key generation is slow).
@@ -277,6 +284,16 @@ class Controller private constructor(context: Context) {
             try { vaults.moveMembershipAside(); hasMainCache = null } catch (e: Exception) { Log.w(TAG, "member: ${e::class.java.simpleName}") }
             try { QuickKey.ensure() } catch (e: Exception) { Log.w(TAG, "quick key: ${e::class.java.simpleName}") }
             updateReminder()
+            // APP-PROTOCOL.md "Over tailcat": the address is learned once (the first start of the
+            // server), so that the first code can carry it. Never logged: only whether there is one.
+            try {
+                val node = vaults.tailcat()
+                Log.i(TAG, "tailcat: " + if (node == null) "not loaded" else "loaded")
+                if (node != null) kotlin.concurrent.thread(name = "tailcat-check", isDaemon = true) {
+                    tailcatReady = node.address(waitMs = 30_000) != null
+                    Log.i(TAG, "tailcat: address " + if (tailcatReady) "known" else "none")
+                }
+            } catch (e: Throwable) { Log.w(TAG, "tailcat: ${e::class.java.simpleName}") }
         }
     }
 
@@ -343,8 +360,8 @@ class Controller private constructor(context: Context) {
     /** A QR session comes first: automatic connections wait while one runs. */
     private fun qrRunning(on: Boolean) = auto { it.paused = on; if (!on) it.refresh() }
 
-    /** The linked device's name ("Linked to <name>"): the unlock's link or one automatic sync made. */
-    fun linkedTo(): String? = (listOfNotNull(link) + autoLinks).firstOrNull { it.linked }?.peerName
+    /** The linked device's name and how the link goes ("Linked to <name> by Wi-Fi" / "by tailcat"): the unlock's link or one automatic sync made. */
+    fun linkedTo(): String? = (listOfNotNull(link) + autoLinks).firstOrNull { it.linked }?.let { "${it.peerName} by ${it.way}" }
 
     /** When the last delta came over any link (ms, 0 = never): "Synced <time>". */
     fun syncedAtMs(): Long = (listOfNotNull(link) + autoLinks).maxOfOrNull { it.syncedAtMs } ?: 0L
@@ -1160,6 +1177,9 @@ class Controller private constructor(context: Context) {
     }
 
     var onWifi: () -> Boolean = { true }
+
+    /** This phone has a tailcat address: mobile data is enough ([tailcatReady]). */
+    fun hasTailcat(): Boolean = tailcatReady
 
     private fun failureLine(reason: String, setup: Boolean): String = when (reason) {
         "no hub found" -> if (!onWifi()) NO_WIFI else if (setup) "Other device not found. Same Wi-Fi? Vulti open?" else "Not found. Same Wi-Fi? Vulti open?"

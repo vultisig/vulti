@@ -15,8 +15,8 @@ struct EmergencySettingsSection: View {
         Section {
             Button("Export emergency key", action: export)
         } footer: {
-            Text(twoDevices ? "For when one of your devices is lost. Needs both devices, on this Wi-Fi."
-                            : "For when two of your devices are lost. Needs all three devices, on this Wi-Fi.")
+            Text(twoDevices ? "For when one of your devices is lost. Needs both devices."
+                            : "For when two of your devices are lost. Needs all three devices.")
         }
     }
 }
@@ -43,8 +43,8 @@ struct ExportEmergencyView: View {
                           hint: "If you lose a device, it gets you back in")
                 } else {
                     Guide(title: "Export emergency key",
-                          hint: model.twoDeviceVault ? "Replaces the current key. Needs both devices, on this Wi-Fi"
-                                                     : "Replaces the current key. Needs all three devices, on this Wi-Fi")
+                          hint: model.twoDeviceVault ? "Replaces the current key. Needs both devices"
+                                                     : "Replaces the current key. Needs all three devices")
                 }
             }
             VStack(spacing: 14) {

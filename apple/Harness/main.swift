@@ -9,6 +9,8 @@
 //   VultiHarness --long-list    the long-list tests only
 //   VultiHarness --import       setup and the password-import tests only
 //   VultiHarness --locked-drop  setup and the files-dropped-while-locked tests only
+//   VultiHarness --files        setup and the files tests only
+//   VultiHarness --tailcat      the tailcat tests only (two devices of their own; needs the internet)
 //   VultiHarness --interop <dir>  the inbox with the Kotlin engine (scripts/interop-inbox.sh)
 //   VultiHarness --helper <path to vulti-native-host>   also test the
 //                           browser relay end to end through the real helper
@@ -67,11 +69,12 @@ if let i = CommandLine.arguments.firstIndex(of: "--interop"), i + 1 < CommandLin
     exit(0)
 }
 
-// --two-device, --long-list, --list, --import, --share, --auto, --locked-drop: those sections alone.
+// --two-device, --long-list, --list, --import, --share, --auto, --locked-drop, --files, --tailcat: those sections alone.
 if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.contains("--long-list")
     || CommandLine.arguments.contains("--list") || CommandLine.arguments.contains("--import")
     || CommandLine.arguments.contains("--share") || CommandLine.arguments.contains("--auto")
-    || CommandLine.arguments.contains("--locked-drop") {
+    || CommandLine.arguments.contains("--locked-drop") || CommandLine.arguments.contains("--tailcat")
+    || CommandLine.arguments.contains("--files") {
     if CommandLine.arguments.contains("--list") { try await ListTest.run() }
     if CommandLine.arguments.contains("--import") {
         try await SetupTest.run()
@@ -82,6 +85,8 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     if CommandLine.arguments.contains("--share") { try await SetupTest.run(); try await ShareTest.run() }
     if CommandLine.arguments.contains("--auto") { try await SetupTest.run(); try await ShareTest.run(); try await AutoSyncTest.run() }
     if CommandLine.arguments.contains("--locked-drop") { try await SetupTest.run(); try await LockedDropTest.run() }
+    if CommandLine.arguments.contains("--files") { try await SetupTest.run(); try await FilesTest.run(); try await FilesTest.dropped() }
+    if CommandLine.arguments.contains("--tailcat") { try await TailcatTest.run() }
     loop.stop(); decoy.stop()
     try? FileManager.default.removeItem(at: tmp)
     print("all checks passed")
@@ -119,6 +124,8 @@ try await AutoSyncTest.run()
 try await AddDeviceTest.run()
 try await EmergencyTest.run()
 try await TwoDeviceTest.run()
+// Its own devices, over the real relay: needs the internet.
+try await TailcatTest.run()
 
 if let i = CommandLine.arguments.firstIndex(of: "--helper"), i + 1 < CommandLine.arguments.count {
     try await BrowserRelayTest.run(helper: CommandLine.arguments[i + 1], dir: tmp)

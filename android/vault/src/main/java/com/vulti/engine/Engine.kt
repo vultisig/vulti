@@ -221,10 +221,25 @@ class EngineConfig(
      * as long as the host stays visible.
      */
     val autoRetryMs: Long = 5_000,
+    /**
+     * Use tailcat when the library is there (APP-PROTOCOL.md "Over tailcat"):
+     * listen inside the tunnel while hosting, put this device's address in
+     * pair and reshare codes and in messages, and dial other devices first.
+     * Off: the local network only, as without the library.
+     */
+    val tailcat: Boolean = true,
+    /** Guest after a scan: the local search starts this long after a tailcat dial, unless the dial fails first. */
+    val tailcatHeadStartMs: Long = 3_000,
+    /** Automatic sync: how often a device with no link or session is dialed again over tailcat. */
+    val autoDialMs: Long = 60_000,
 )
 
-/** A scanned QR: the offer part, the vault it is for, and whether it starts a setup or an unlock. */
-class Scanned(val qr: String, val vaultName: String, val purpose: SessionPurpose)
+/**
+ * A scanned QR: the offer part, the vault it is for, and whether it starts a
+ * setup or an unlock; [tailcat] the host's tailcat address from a `pair` or
+ * `reshare` code (empty when it has none). Never logged or shown.
+ */
+class Scanned(val qr: String, val vaultName: String, val purpose: SessionPurpose, val tailcat: String = "")
 
 /** The offer in [qr]; anything else is "not a Vulti code". */
 private fun offerOf(qr: String) = try { readOffer(qr) } catch (e: VultiException) { throw ProtocolException("not a Vulti code") }
@@ -246,7 +261,9 @@ fun readScan(text: String): Scanned {
         val purpose = readOffer(parts.qr).purpose
         if (purpose == SessionPurpose.SHARE) throw ProtocolException("not a Vulti code") // a share QR has no name in it
         if (purpose == SessionPurpose.SYNC) throw ProtocolException("not a Vulti code") // automatic sync has no QR
-        Scanned(parts.qr, normalizeVaultName(parts.vaultName), purpose)
+        // Every code carries the host's address when it has one.
+        val tc = Tailcat.parse(parts.tailcat) ?: ""
+        Scanned(parts.qr, normalizeVaultName(parts.vaultName), purpose, tc)
     } catch (e: VultiException) {
         throw ProtocolException("not a Vulti code")
     }
@@ -293,6 +310,12 @@ class Engine(
 
     @Volatile private var run: Run? = null
 
+    /** This device on tailcat, or null (off in [config], or no library). */
+    private val tc: TailcatNode? get() = if (config.tailcat) vaults.tailcat() else null
+
+    /** This device's tailcat address as a `tc` field, or nothing. */
+    private fun tcField(): Map<String, Any?> = tc?.address()?.let { mapOf("tc" to it) } ?: emptyMap()
+
     /** Abort whatever is running; the other side gets an `error`. */
     fun cancel() { run?.cancel() }
 
@@ -302,16 +325,16 @@ class Engine(
      * neither a vault nor a decoy vault. The slots are derived before the
      * setup starts because the Mac may wait a long time for the second phone.
      */
-    fun setup(qr: String, at: Located): Outcome = exec(at) { it.setup(qr, at) }
+    fun setup(qr: String, at: Located, tailcat: String = ""): Outcome = exec(at) { it.setup(qr, at, tailcat) }
 
     /** Guest: scanned another device's unlock QR; [at] is what the name in it found here. */
-    fun join(qr: String, at: Located): Outcome = exec(at) { it.join(qr, at) }
+    fun join(qr: String, at: Located, tailcat: String = ""): Outcome = exec(at) { it.join(qr, at, tailcat) }
 
     /** Guest: answer a scanned code with what the vault name in it found here. */
     fun answer(scan: Scanned, at: Located): Outcome = when (scan.purpose) {
-        SessionPurpose.PAIR -> setup(scan.qr, at)
-        SessionPurpose.UNLOCK -> join(scan.qr, at)
-        SessionPurpose.RESHARE -> addAsNewPhone(scan.qr, at)
+        SessionPurpose.PAIR -> setup(scan.qr, at, scan.tailcat)
+        SessionPurpose.UNLOCK -> join(scan.qr, at, scan.tailcat)
+        SessionPurpose.RESHARE -> addAsNewPhone(scan.qr, at, scan.tailcat)
         // A share code names no vault and goes to joinShare, never here.
         SessionPurpose.SHARE -> { at.close(); Outcome.Failed("wrong code type") }
         // Automatic sync never comes as a QR (readScan refuses it).
@@ -323,7 +346,7 @@ class Engine(
      * second code (purpose reshare), [at] what its name found here, which must
      * be nothing, as for setup.
      */
-    private fun addAsNewPhone(qr: String, at: Located): Outcome = exec(at) { it.addAsNewPhone(qr, at) }
+    private fun addAsNewPhone(qr: String, at: Located, tailcat: String = ""): Outcome = exec(at) { it.addAsNewPhone(qr, at, tailcat) }
 
     /**
      * Add device, host: [at] is the vault, found again under its name after
@@ -430,6 +453,11 @@ class Engine(
         @Volatile private var conn: FrameConnection? = null
         @Volatile private var channel: Channel? = null
         @Volatile private var server: ServerSocket? = null
+        /** The tailcat listener on [Tailcat.QR_PORT] while hosting. */
+        @Volatile private var tunnel: AutoCloseable? = null
+        /** Guest: connections still opening (tailcat and local at once); cancel closes them. */
+        private val opening = java.util.concurrent.CopyOnWriteArrayList<FrameConnection>()
+        @Volatile private var dialing: TailcatNode.Dial? = null
         @Volatile private var advertising = false
         @Volatile private var cancelled = false
         private var hostName = ""
@@ -440,7 +468,7 @@ class Engine(
             cancelled = true
             events.put(Cancel)
             // Before a session is open the worker may be blocked in network calls.
-            if (channel == null) conn?.close()
+            if (channel == null) { conn?.close(); opening.forEach { it.close() }; dialing?.cancel() }
         }
 
         fun closeAll() {
@@ -451,6 +479,8 @@ class Engine(
 
         fun stopHosting() {
             try { server?.close() } catch (_: Exception) {}
+            try { tunnel?.close() } catch (_: Exception) {}
+            tunnel = null
             if (advertising) { advertising = false; try { advertiser.stop() } catch (_: Exception) {} }
         }
 
@@ -473,12 +503,100 @@ class Engine(
 
         // --------------------------------------------------- guest: open a session
 
-        /** Find the host that owns this QR's session id and open the session. */
+        /** A connection that got the host's `finish`, before it becomes the run's channel. */
+        private inner class Opened(val conn: FrameConnection, val session: SecureSession, val name: String)
+        private inner class Failed(val local: Boolean, val error: Exception)
+
+        /**
+         * Find the host that owns this QR's session id and open the session.
+         * With [tailcat] (the host's address), dial it over tailcat at once
+         * and start the local search ([also]: Tailscale addresses after
+         * Bonjour) [EngineConfig.tailcatHeadStartMs] later, or at once when
+         * the dial fails; the first connection to get `finish` is the
+         * session and the other is closed (APP-PROTOCOL.md "Over tailcat").
+         */
         fun open(qr: String, purpose: SessionPurpose, allowedPeers: List<ByteArray>?,
-                 also: List<HubCandidate> = emptyList()): Channel {
+                 also: List<HubCandidate> = emptyList(), tailcat: String? = null, label: String = ""): Channel {
             val offer = offerOf(qr)
             if (offer.purpose != purpose) throw ProtocolException("wrong code type")
             val sid = hex(offer.sessionId)
+            val node = tc
+            if (node == null || tailcat.isNullOrEmpty()) return adopt(searchLocal(qr, sid, allowedPeers, also))
+
+            val results = LinkedBlockingQueue<Any>()
+            val dial = node.Dial(tailcat, Tailcat.QR_PORT)
+            dialing = dial
+            thread(name = "vulti-tailcat-dial", isDaemon = true) {
+                results.put(try {
+                    val c = dial.run() ?: throw ProtocolException("no hub found")
+                    opening.add(c)
+                    if (cancelled) c.close()
+                    try { Opened(c, handshake(c, qr, sid, allowedPeers), label) } catch (e: Exception) { c.close(); throw e } finally { opening.remove(c) }
+                } catch (e: Exception) { Failed(false, e) })
+            }
+            var localStarted = false
+            var started = 1
+            var received = 0
+            fun startLocal() {
+                if (localStarted) return
+                localStarted = true
+                started++
+                thread(name = "vulti-local-find", isDaemon = true) {
+                    results.put(try { searchLocal(qr, sid, allowedPeers, also) } catch (e: Exception) { Failed(true, e) })
+                }
+            }
+            val localAt = System.currentTimeMillis() + config.tailcatHeadStartMs
+            var tcError: Exception? = null
+            var localError: Exception? = null
+            try {
+                while (true) {
+                    checkCancelled()
+                    val wait = if (localStarted) 200L else maxOf(1L, minOf(200L, localAt - System.currentTimeMillis()))
+                    val r = results.poll(wait, TimeUnit.MILLISECONDS)
+                    if (!localStarted && System.currentTimeMillis() >= localAt) startLocal()
+                    if (r != null) received++
+                    when (r) {
+                        is Opened -> return adopt(r)
+                        is Failed -> {
+                            if (r.local) localError = r.error else { tcError = r.error; startLocal() }
+                            // The host that owns this code refused this device: that is the answer.
+                            if (r.error is VultiException) throw r.error
+                            if (tcError != null && localError != null) throw best(localError, tcError)
+                        }
+                    }
+                }
+            } finally {
+                dialing = null
+                // The other attempt (or both, when cancelled), if it ever opens too, is closed.
+                dial.cancel()
+                val outstanding = started - received
+                if (outstanding > 0) thread(name = "vulti-open-loser", isDaemon = true) {
+                    repeat(outstanding) { (results.poll(60, TimeUnit.SECONDS) as? Opened)?.conn?.close() }
+                }
+            }
+        }
+
+        /** Both attempts failed: a refusal from the host that owns the code says more than "not found". */
+        private fun best(local: Exception, viaTailcat: Exception): Exception = when {
+            viaTailcat is RemoteError && viaTailcat.reason != "unknown session" -> viaTailcat
+            local is RemoteError && local.reason != "unknown session" -> local
+            local is ProtocolException && local.message == "no hub found" && viaTailcat is ProtocolException -> viaTailcat
+            else -> local
+        }
+
+        /** The opened connection becomes the run's channel. */
+        private fun adopt(o: Opened): Channel {
+            conn = o.conn
+            if (cancelled) { o.conn.close(); throw CancelledException() }
+            hostName = o.name
+            val ch = Channel(o.conn, o.session, events)
+            channel = ch
+            ch.startReader()
+            return ch
+        }
+
+        /** The local network: Bonjour, and over Tailscale the scanned device's known addresses too. */
+        private fun searchLocal(qr: String, sid: String, allowedPeers: List<ByteArray>?, also: List<HubCandidate>): Opened {
             if (also.isEmpty()) return tryHubs(qr, sid, allowedPeers, finder.find())
             // Over Tailscale: give Bonjour a moment, then the scanned device's known addresses too.
             val found = java.util.concurrent.FutureTask { finder.find() }
@@ -489,45 +607,48 @@ class Engine(
             return viaTailnet ?: tryHubs(qr, sid, allowedPeers, found.get())
         }
 
-        private fun tryHubs(qr: String, sid: String, allowedPeers: List<ByteArray>?, candidates: List<HubCandidate>): Channel {
+        /** `hello`, then the host's `finish` (or `error`) on [c]: the open session. */
+        private fun handshake(c: FrameConnection, qr: String, sid: String, allowedPeers: List<ByteArray>?): SecureSession {
+            // A fresh responder per attempt: complete() can only run once.
+            val responder = SessionResponder(qr, identity, allowedPeers)
+            c.setReadTimeout(config.helloTimeoutMs)
+            c.send(mapOf("t" to "hello", "sid" to sid, "response" to B64.encode(responder.response())))
+            while (true) {
+                val reply = c.receive()
+                when (reply.type) {
+                    "finish" -> {
+                        val session = responder.complete(reply.bytes("finish"))
+                        c.setReadTimeout(0)
+                        return session
+                    }
+                    "error" -> throw RemoteError(reply["reason"] as? String ?: "")
+                    else -> {} // unknown t: ignore
+                }
+            }
+        }
+
+        private fun tryHubs(qr: String, sid: String, allowedPeers: List<ByteArray>?, candidates: List<HubCandidate>): Opened {
             checkCancelled()
             if (candidates.isEmpty()) throw ProtocolException("no hub found")
             var last: Exception = ProtocolException("no hub found")
             for (candidate in candidates) {
                 checkCancelled()
-                // A fresh responder per attempt: complete() can only run once.
-                val responder = SessionResponder(qr, identity, allowedPeers)
                 val c = try {
                     FrameConnection.connect(candidate.address)
                 } catch (e: Exception) {
                     last = e; continue
                 }
-                conn = c
+                opening.add(c)
                 try {
-                    c.setReadTimeout(config.helloTimeoutMs)
-                    c.send(mapOf("t" to "hello", "sid" to sid, "response" to B64.encode(responder.response())))
-                    while (true) {
-                        val reply = c.receive()
-                        when (reply.type) {
-                            "finish" -> {
-                                val session = responder.complete(reply.bytes("finish"))
-                                c.setReadTimeout(0)
-                                hostName = candidate.name
-                                val ch = Channel(c, session, events)
-                                channel = ch
-                                ch.startReader()
-                                return ch
-                            }
-                            "error" -> throw RemoteError(reply["reason"] as? String ?: "")
-                            else -> {} // unknown t: ignore
-                        }
-                    }
+                    if (cancelled) c.close()
+                    return Opened(c, handshake(c, qr, sid, allowedPeers), candidate.name)
                 } catch (e: Exception) {
                     c.close()
-                    conn = null
                     checkCancelled()
                     if (e is VultiException) throw e // the host owning this sid failed verification
                     last = if (e is SocketTimeoutException) ProtocolException("hub did not answer") else e
+                } finally {
+                    opening.remove(c)
                 }
             }
             throw last
@@ -557,12 +678,12 @@ class Engine(
 
         // ------------------------------------------------------------------ setup
 
-        fun setup(qr: String, at: Located): Outcome {
+        fun setup(qr: String, at: Located, tailcat: String = ""): Outcome {
             // One vault per device: not when it has a vault under any name, or a decoy vault.
             val decoySlot = at.decoy
             if (!at.isEmpty || decoySlot == null) throw ProtocolException("already set up")
             val slot = at.slot
-            val hub = open(qr, SessionPurpose.PAIR, null)
+            val hub = open(qr, SessionPurpose.PAIR, null, tailcat = tailcat)
             val hubSession = hub.session
             // v2: nothing to confirm; a new vault is set up in private. The name is for the picture.
             send(confirmed())
@@ -635,7 +756,7 @@ class Engine(
             try {
                 // With the key, the "key not checked" flag at this share's epoch, as on the host.
                 slot.save(VaultState(keyShare.toBytes(), roster, vaultBytes, VaultLog().toBytes(), join.heard(me),
-                    keyUnchecked = if (emergency != null) keyShare.epoch() else null))
+                    keyUnchecked = if (emergency != null) keyShare.epoch() else null, tcs = s.heardTcs(me)))
             } catch (e: Throwable) { emergency?.destroy(); throw e }
             listener.onJoin(join.completed())
             // The decoy vault the Mac made: the same share and roster, its own empty log. A Mac
@@ -707,9 +828,23 @@ class Engine(
         /** This device's Tailscale addresses, as an `addrs` field, or nothing. */
         private fun addrsField(): Map<String, Any?> = Tailnet.addresses().let { if (it.isEmpty()) emptyMap() else mapOf("addrs" to it) }
 
-        /** `confirmed`, with this device's name for the others' join picture. */
+        /** `confirmed`, with this device's name for the others' join picture, and its tailcat address. */
         private fun confirmed(): JsonObject =
-            mapOf("t" to "confirmed") + (JoinProgress.clean(myName)?.let { mapOf("name" to it) } ?: emptyMap())
+            mapOf("t" to "confirmed") + (JoinProgress.clean(myName)?.let { mapOf("name" to it) } ?: emptyMap()) + tcField()
+
+        /** The tailcat addresses a host knows, as a `tcs` field (its own included), or nothing. */
+        private fun tcsField(known: Map<Int, String>, me: Int): Map<String, Any?> {
+            val all = known + (tc?.address()?.let { mapOf(me to it) } ?: emptyMap())
+            return if (all.isEmpty()) emptyMap() else mapOf("tcs" to Tailcat.wire(all))
+        }
+
+        /** The QR for an offer: with this device's tailcat address when it has one, whatever the purpose. */
+        private fun qrFor(offer: String, @Suppress("UNUSED_PARAMETER") purpose: SessionPurpose, vaultName: String): String {
+            // The first time ever, the server is still learning its address: wait a moment for it.
+            val address = tc?.address(waitMs = 5_000)
+            if (address != null) try { return qrWithTailcat(offer, vaultName, address) } catch (_: VultiException) {}
+            return qrWithVault(offer, vaultName)
+        }
 
         private fun sendVaultKey(keyShare: KeyShare) =
             send(mapOf("t" to "ready", "vault_key" to B64.encode(keyShare.vaultPublicKey())))
@@ -725,6 +860,11 @@ class Engine(
             /** The names in `assigned` and `roster`, for the join picture. */
             var assignedNames: Map<Int, String> = emptyMap()
             var rosterNames: Map<Int, String> = emptyMap()
+            /** The tailcat addresses in `assigned` and `roster` (APP-PROTOCOL.md "Over tailcat"). */
+            var assignedTcs: Map<Int, String> = emptyMap()
+            var rosterTcs: Map<Int, String> = emptyMap()
+            /** The other devices' addresses heard, the roster's over `assigned`'s; never [me]'s. */
+            fun heardTcs(me: Int): Map<Int, String> = (assignedTcs + rosterTcs).filterKeys { it != me && roster?.containsKey(it) != false }
             /** Add device: `KeyShare.publicShares()` of the shares as they were. */
             var publicShares: ByteArray? = null
             /** Add device: `add_commit` came (the phone that has the vault). */
@@ -760,6 +900,7 @@ class Engine(
                         if (myId != 0 || role == Role.SURVIVOR) throw ProtocolException("assigned twice")
                         val id = m.int("device_id")
                         assignedNames = JoinProgress.parse(m["names"])
+                        assignedTcs = Tailcat.parseAll(m["tcs"])
                         if (role == Role.NEW_PHONE) {
                             if (id !in 1..3) throw ProtocolException("bad device id $id")
                             myId = id
@@ -780,6 +921,7 @@ class Engine(
                         if (myId == 0) throw ProtocolException("roster before assigned")
                         if (roster != null) throw ProtocolException("roster twice")
                         rosterNames = JoinProgress.parse(m["names"])
+                        rosterTcs = Tailcat.parseAll(m["tcs"])
                         // Setup: ids 1-3, or 1 and 2 with members 1, 2, 4. Add device: a two-device
                         // vault has two ids (three once the new one is in), after a recovery too.
                         val devicesJson = m.obj("devices")
@@ -902,7 +1044,7 @@ class Engine(
 
         // ----------------------------------------------------------- unlock: guest
 
-        fun join(qr: String, at: Located): Outcome {
+        fun join(qr: String, at: Located, tailcat: String = ""): Outcome {
             val slot = at.slot
             val state = slot.state ?: throw ProtocolException("no vault")
             val offer = offerOf(qr)
@@ -911,7 +1053,9 @@ class Engine(
             if (peerId == null || peerId == state.deviceId) throw ProtocolException("unknown device")
             val peerLabel = state.names[peerId] ?: roleName(peerId)
             listener.onFinding(peerLabel)
-            val ch = open(qr, SessionPurpose.UNLOCK, state.others(), Tailnet.hubs(state.addrs[peerId].orEmpty(), peerLabel))
+            val ch = open(qr, SessionPurpose.UNLOCK, state.others(), Tailnet.hubs(state.addrs[peerId].orEmpty(), peerLabel),
+                // The address in the code is the host's current one; the kept one is for a code without.
+                tailcat = tailcat.ifEmpty { null } ?: state.tcs[peerId], label = peerLabel)
             if (!ch.session.peerIdentity().contentEquals(offer.identity)) throw ProtocolException("unknown device")
 
             // The first message says what the Mac's code was for: an unlock, Rename vault or Add device.
@@ -925,6 +1069,8 @@ class Engine(
                 return emergencyGuest(at, state, peerId, (request["host"] as? String)?.takeIf { it.isNotBlank() } ?: state.names[peerId] ?: roleName(peerId))
             }
             if (request.type == "add_request") {
+                // The host's tailcat address, as in any message that names it.
+                if (!at.isDecoy) at.slot.setTc(peerId, Tailcat.parse(request["tc"]))
                 return survive(at, state, peerId, (request["host"] as? String)?.takeIf { it.isNotBlank() } ?: state.names[peerId] ?: roleName(peerId))
             }
             val peerName = (request["name"] as? String)?.takeIf { it.isNotBlank() } ?: roleName(peerId)
@@ -933,13 +1079,13 @@ class Engine(
             listener.onUnlocking(peerName)
             val share = KeyShare.fromBytes(state.share)
             val mine = share.partialUnlock(challenge)
-            send(mapOf("t" to "partial", "partial" to B64.encode(mine), "name" to myName) + addrsField())
+            send(mapOf("t" to "partial", "partial" to B64.encode(mine), "name" to myName) + addrsField() + tcField())
 
             var reply: JsonObject
             do { reply = next() } while (reply.type != "partial" && reply.type != "denied")
             if (reply.type == "denied") throw DeniedException()
             val unlocked = vault.unlock(share.publicShares(), listOf(mine, reply.bytes("partial")))
-            return finishUnlock(at, peerId, vault, unlocked, ch, peerName, Tailnet.parse(request["addrs"])) {}
+            return finishUnlock(at, peerId, vault, unlocked, ch, peerName, Tailnet.parse(request["addrs"]), Tailcat.parse(request["tc"])) {}
         }
 
         // ------------------------------------------------------------ rename: guest
@@ -1036,6 +1182,7 @@ class Engine(
             if (!at.isDecoy) {
                 vaults.reshared(at, share.toBytes(), roster)
                 join.heard(me)[lost]?.let { at.slot.setName(lost, it) }
+                at.slot.setTcs(s.rosterTcs)
             }
             listener.onJoin(join.completed())
             send(mapOf("t" to "saved"))
@@ -1050,13 +1197,13 @@ class Engine(
          * other device that has the vault, and saves the vault when the host
          * sends it.
          */
-        fun addAsNewPhone(qr: String, at: Located): Outcome {
+        fun addAsNewPhone(qr: String, at: Located, tailcat: String = ""): Outcome {
             // A phone with no vault, as for setup.
             val decoySlot = at.decoy
             if (!at.isEmpty || decoySlot == null) throw ProtocolException("already set up")
             val slot = at.slot
             val offer = offerOf(qr)
-            val hub = open(qr, SessionPurpose.RESHARE, null)
+            val hub = open(qr, SessionPurpose.RESHARE, null, tailcat = tailcat)
             val hubSession = hub.session
             if (!hubSession.peerIdentity().contentEquals(offer.identity)) throw ProtocolException("unknown device")
             send(confirmed())
@@ -1103,7 +1250,7 @@ class Engine(
             val decoyBytes = s.decoy
             if (decoyBytes != null) Vault.fromBytes(decoyBytes).unlockChallenge()
             val log = VaultLog().toBytes()
-            slot.save(VaultState(share.toBytes(), roster, vaultBytes, log, join.heard(me)))
+            slot.save(VaultState(share.toBytes(), roster, vaultBytes, log, join.heard(me), tcs = s.heardTcs(me)))
             listener.onJoin(join.completed())
             if (decoyBytes != null) decoySlot.save(VaultState(share.toBytes(), roster, decoyBytes, VaultLog().toBytes()))
             vaults.setMainIfNone(vaultBytes, roster)
@@ -1156,8 +1303,12 @@ class Engine(
         /** Messages that came while the main flow waited for another. */
         private val held = ArrayDeque<GuestMsg>()
 
-        /** Listen and advertise; each `hello` is checked against the code shown now ([offered]). */
-        private fun listenForGuests() {
+        /**
+         * Listen on the local port and advertise, and inside the tunnel on
+         * [Tailcat.QR_PORT]; each connection is handled by [onConnection] on
+         * a thread of its own, whichever way it came.
+         */
+        private fun acceptOn(onConnection: (FrameConnection) -> Unit) {
             val srv = Tailnet.serverSocket(config.bindAddress)
             server = srv
             advertiser.start(myName, srv.localPort)
@@ -1166,41 +1317,48 @@ class Engine(
                 while (!srv.isClosed) {
                     val socket = try { srv.accept() } catch (_: Exception) { break }
                     socket.tcpNoDelay = true
-                    thread(name = "vulti-hello", isDaemon = true) {
-                        val c = FrameConnection(socket)
-                        try {
-                            c.setReadTimeout(config.helloTimeoutMs)
-                            val hello = c.receive()
-                            val o = offered
-                            val mine = o != null && hello.type == "hello" && hello["sid"] == o.sid &&
-                                synchronized(o) { if (o.taken) false else { o.taken = true; true } }
-                            if (!mine) {
-                                c.send(mapOf("t" to "error", "reason" to "unknown session")); c.close()
-                                return@thread
-                            }
-                            val result = try {
-                                o.initiator.finish(hello.bytes("response"), o.allowed)
-                            } catch (e: VultiException) {
-                                c.send(mapOf("t" to "error", "reason" to "unknown device")); c.close()
-                                events.put(HostFailed(if (e is VultiException.UnknownDevice) "unknown device" else describe(e)))
-                                return@thread
-                            }
-                            c.send(mapOf("t" to "finish", "finish" to B64.encode(result.finishMessage)))
-                            c.setReadTimeout(0)
-                            events.put(Accepted(c, result.session))
-                        } catch (_: Exception) {
-                            c.close()
-                        }
-                    }
+                    thread(name = "vulti-hello", isDaemon = true) { onConnection(FrameConnection(socket)) }
                 }
+            }
+            tunnel = tc?.serve(Tailcat.QR_PORT, onConnection)
+        }
+
+        /** Listen and advertise; each `hello` is checked against the code shown now ([offered]). */
+        private fun listenForGuests() = acceptOn { c ->
+            try {
+                c.setReadTimeout(config.helloTimeoutMs)
+                val hello = c.receive()
+                val o = offered
+                val mine = o != null && hello.type == "hello" && hello["sid"] == o.sid &&
+                    synchronized(o) { if (o.taken) false else { o.taken = true; true } }
+                if (!mine) {
+                    c.send(mapOf("t" to "error", "reason" to "unknown session")); c.close()
+                    return@acceptOn
+                }
+                val result = try {
+                    o.initiator.finish(hello.bytes("response"), o.allowed)
+                } catch (e: VultiException) {
+                    c.send(mapOf("t" to "error", "reason" to "unknown device")); c.close()
+                    events.put(HostFailed(if (e is VultiException.UnknownDevice) "unknown device" else describe(e)))
+                    return@acceptOn
+                }
+                c.send(mapOf("t" to "finish", "finish" to B64.encode(result.finishMessage)))
+                c.setReadTimeout(0)
+                events.put(Accepted(c, result.session))
+            } catch (_: Exception) {
+                c.close()
             }
         }
 
-        /** A new code for [purpose]; returns the QR (it carries the vault's name). */
+        /**
+         * A new code for [purpose]; returns the QR (it carries the vault's
+         * name). A code a device that does not know this one may scan
+         * (`pair`, `reshare`) also carries this device's tailcat address.
+         */
         private fun offer(purpose: SessionPurpose, allowed: List<ByteArray>?, vaultName: String): String {
             val initiator = SessionInitiator(purpose, identity)
             offered = Offered(initiator, hex(readOffer(initiator.qr()).sessionId), allowed)
-            return qrWithVault(initiator.qr(), vaultName)
+            return qrFor(initiator.qr(), purpose, vaultName)
         }
 
         private fun guestError(e: Throwable): Throwable =
@@ -1265,7 +1423,7 @@ class Engine(
             join = join.with(s, state.names[s]).copy(newcomer = lost)
             listener.onJoin(join)
             val vault = Vault.fromBytes(state.vault)
-            gS.send(mapOf("t" to "add_request", "challenge" to B64.encode(vault.unlockChallenge()), "host" to myName))
+            gS.send(mapOf("t" to "add_request", "challenge" to B64.encode(vault.unlockChallenge()), "host" to myName) + tcField())
             expect(gS, "add_ready")
 
             // 2. The new device: unpinned, like setup.
@@ -1281,6 +1439,7 @@ class Engine(
             gN.send(mapOf("t" to "assigned", "device_id" to lost))
             listener.onAddWorking()
             join = join.with(lost, confirmed["name"] as? String)
+            val newTc = Tailcat.parse(confirmed["tc"])
             listener.onJoin(join)
 
             // 3. The new roster and the key shares as they are now. From here
@@ -1290,8 +1449,10 @@ class Engine(
             val oldPublic = current.publicShares()
             gS.relayTo = gN
             gN.relayTo = gS
+            // The addresses as for names: never the lost device's.
+            val knownTcs = state.tcs.filterKeys { it != lost && it in roster.keys } + (newTc?.let { mapOf(lost to it) } ?: emptyMap())
             val rosterMsg = mapOf("t" to "roster", "devices" to idJson(roster), "public_shares" to B64.encode(oldPublic),
-                "names" to JoinProgress.wire(join.joined))
+                "names" to JoinProgress.wire(join.joined)) + tcsField(knownTcs, h)
             gS.send(rosterMsg); gN.send(rosterMsg)
 
             // 5. Dealings: the host's and the other device's.
@@ -1330,6 +1491,7 @@ class Engine(
             // 9. The host, then the other device. From here the host and the new device unlock together.
             vaults.reshared(at, share.toBytes(), roster)
             join.heard(h)[lost]?.let { at.slot.setName(lost, it) }
+            at.slot.setTc(lost, newTc)
             listener.onJoin(join.completed())
             gS.send(mapOf("t" to "add_commit"))
             expect(gS, "saved", cancellable = false)
@@ -1355,7 +1517,7 @@ class Engine(
             listener.onAddQr(2, offer(SessionPurpose.RESHARE, null, at.slot.name))
             val gN = acceptGuest()
             stopHosting()
-            expect(gN, "confirmed")
+            val newTc = Tailcat.parse(expect(gN, "confirmed")["tc"])
             val newKey = gN.session.peerIdentity()
             if (newKey.contentEquals(identity.publicKey()) || state.roster.values.any { it.contentEquals(newKey) }) {
                 throw ProtocolException("Scan with the new device")
@@ -1367,7 +1529,8 @@ class Engine(
             val roster = state.roster + (lost to newKey)
             val current = KeyShare.fromBytes(state.share)
             val oldPublic = current.publicShares()
-            gN.send(mapOf("t" to "roster", "devices" to idJson(roster), "public_shares" to B64.encode(oldPublic), "emergency" to true))
+            gN.send(mapOf("t" to "roster", "devices" to idJson(roster), "public_shares" to B64.encode(oldPublic), "emergency" to true) +
+                tcsField(state.tcs.filterKeys { it != lost && it in roster.keys }, h))
 
             // 5-6. Both dealers are here: this device and the emergency key.
             val participants = byteArrayOf(h.toByte(), EMERGENCY_ID.toByte())
@@ -1393,6 +1556,7 @@ class Engine(
             gN.send(vaultMsg)
             expect(gN, "saved")
             vaults.reshared(at, share.toBytes(), roster)
+            at.slot.setTc(lost, newTc)
             try { gN.send(mapOf("t" to "done")) } catch (_: Exception) {}
             Thread.sleep(200)
             return Outcome.AddedDevice(lost)
@@ -1567,6 +1731,7 @@ class Engine(
 
             // 1-3. The guests, in turn: ids 2 (and 3).
             val joined = mutableListOf<Guest>()
+            val tcs = mutableMapOf<Int, String>()
             for (id in 2..devices) {
                 listener.onSetupQr(id - 1, devices, offer(SessionPurpose.PAIR, null, slot.name))
                 val g = acceptGuest()
@@ -1577,8 +1742,9 @@ class Engine(
                 }
                 g.id = id
                 join = join.with(id, confirmed["name"] as? String)
+                Tailcat.parse(confirmed["tc"])?.let { tcs[id] = it }
                 g.send(mapOf("t" to "assigned", "device_id" to id, "setup_id" to B64.encode(setupId),
-                    "names" to JoinProgress.wire(join.joined)) + (if (two) mapOf("devices" to 2) else emptyMap()))
+                    "names" to JoinProgress.wire(join.joined)) + (if (two) mapOf("devices" to 2) else emptyMap()) + tcsField(tcs, 1))
                 listener.onJoin(join)
                 joined += g
             }
@@ -1590,7 +1756,7 @@ class Engine(
             val roster = mapOf(1 to myKey) + joined.associate { it.id to it.session.peerIdentity() }
             if (!two) { joined[0].relayTo = joined[1]; joined[1].relayTo = joined[0] }
             val rosterMsg = mapOf("t" to "roster", "devices" to idJson(roster), "names" to JoinProgress.wire(join.joined)) +
-                (if (two) mapOf("members" to listOf(1, 2, EMERGENCY_ID)) else emptyMap())
+                (if (two) mapOf("members" to listOf(1, 2, EMERGENCY_ID)) else emptyMap()) + tcsField(tcs, 1)
             joined.forEach { it.send(rosterMsg) }
 
             // 8. Dealings. A device too old for two devices answers as for three and fails at the roster.
@@ -1662,7 +1828,7 @@ class Engine(
                     else mapOf("t" to "done", "partial" to B64.encode(share.partialUnlock(vault.unlockChallenge())))
                 joined.forEach { it.send(done) }
                 slot.save(VaultState(share.toBytes(), roster, vaultBytes, log.toBytes(), join.heard(1),
-                    keyUnchecked = if (two) share.epoch() else null))
+                    keyUnchecked = if (two) share.epoch() else null, tcs = tcs.toMap()))
                 decoySlot.save(VaultState(share.toBytes(), roster, decoy.toBytes(), VaultLog().toBytes()))
                 vaults.setMainIfNone(vaultBytes, roster)
                 listener.onJoin(join.completed())
@@ -1683,14 +1849,14 @@ class Engine(
             val slot = at.slot
             val state = slot.state ?: throw ProtocolException("no vault")
             val initiator = SessionInitiator(SessionPurpose.UNLOCK, identity)
-            val ch = listen(initiator, state.others(), qrWithVault(initiator.qr(), slot.name))
+            val ch = listen(initiator, state.others(), qrFor(initiator.qr(), SessionPurpose.UNLOCK, slot.name))
             val peerId = state.idOf(ch.session.peerIdentity())
             if (peerId == null || peerId == state.deviceId) throw ProtocolException("unknown device")
             listener.onGuestConnected()
 
             val vault = Vault.fromBytes(state.vault)
             val challenge = vault.unlockChallenge()
-            send(mapOf("t" to "unlock_request", "challenge" to B64.encode(challenge), "name" to myName) + addrsField())
+            send(mapOf("t" to "unlock_request", "challenge" to B64.encode(challenge), "name" to myName) + addrsField() + tcField())
             var answer: JsonObject
             do { answer = next() } while (answer.type != "partial" && answer.type != "denied")
             if (answer.type == "denied") throw DeniedException()
@@ -1700,7 +1866,7 @@ class Engine(
             // Verifies the guest's partial before ours leaves this device.
             val unlocked = vault.unlock(share.publicShares(), listOf(mine, answer.bytes("partial")))
             send(mapOf("t" to "partial", "partial" to B64.encode(mine)))
-            return finishUnlock(at, peerId, vault, unlocked, ch, peerName, Tailnet.parse(answer["addrs"])) { stopHosting() }
+            return finishUnlock(at, peerId, vault, unlocked, ch, peerName, Tailnet.parse(answer["addrs"]), Tailcat.parse(answer["tc"])) { stopHosting() }
         }
 
         /**
@@ -1714,14 +1880,14 @@ class Engine(
             val slot = session.slot
             val state = slot.state ?: throw ProtocolException("no vault")
             val initiator = SessionInitiator(SessionPurpose.UNLOCK, identity)
-            val ch = listen(initiator, state.others(), qrWithVault(initiator.qr(), slot.name))
+            val ch = listen(initiator, state.others(), qrFor(initiator.qr(), SessionPurpose.UNLOCK, slot.name))
             val peerId = state.idOf(ch.session.peerIdentity())
             if (peerId == null || peerId == state.deviceId) throw ProtocolException("unknown device")
             listener.onGuestConnected()
 
             val vault = Vault.fromBytes(state.vault)
             val challenge = vault.unlockChallenge()
-            send(mapOf("t" to "unlock_request", "challenge" to B64.encode(challenge), "name" to myName) + addrsField())
+            send(mapOf("t" to "unlock_request", "challenge" to B64.encode(challenge), "name" to myName) + addrsField() + tcField())
             var answer: JsonObject
             do { answer = next() } while (answer.type != "partial" && answer.type != "denied")
             if (answer.type == "denied") throw DeniedException()
@@ -1731,7 +1897,7 @@ class Engine(
             // Verifies the guest's partial before ours leaves this device.
             vault.unlock(share.publicShares(), listOf(mine, answer.bytes("partial")))
             send(mapOf("t" to "partial", "partial" to B64.encode(mine)))
-            slot.remember(peerId, peerName, Tailnet.parse(answer["addrs"]))
+            slot.remember(peerId, peerName, Tailnet.parse(answer["addrs"]), Tailcat.parse(answer["tc"]))
             session.note("unlock", peerName)
             return Outcome.Linked(Link(ch, events, peerName, session, config.pingMs, config.deadMs, { stopHosting() }, peerId = peerId))
         }
@@ -1743,41 +1909,30 @@ class Engine(
          */
         private fun listen(initiator: SessionInitiator, allowedPeers: List<ByteArray>?, qrText: String): Channel {
             val sid = hex(readOffer(initiator.qr()).sessionId)
-            val srv = Tailnet.serverSocket(config.bindAddress)
-            server = srv
-            advertiser.start(myName, srv.localPort)
-            advertising = true
             var taken = false
             val takenLock = Any()
-            thread(name = "vulti-accept", isDaemon = true) {
-                while (!srv.isClosed) {
-                    val socket = try { srv.accept() } catch (_: Exception) { break }
-                    socket.tcpNoDelay = true
-                    thread(name = "vulti-hello", isDaemon = true) {
-                        val c = FrameConnection(socket)
-                        try {
-                            c.setReadTimeout(config.helloTimeoutMs)
-                            val hello = c.receive()
-                            val mine = hello.type == "hello" && hello["sid"] == sid &&
-                                synchronized(takenLock) { if (taken) false else { taken = true; true } }
-                            if (!mine) {
-                                c.send(mapOf("t" to "error", "reason" to "unknown session")); c.close()
-                                return@thread
-                            }
-                            val result = try {
-                                initiator.finish(hello.bytes("response"), allowedPeers)
-                            } catch (e: VultiException) {
-                                c.send(mapOf("t" to "error", "reason" to "unknown device")); c.close()
-                                events.put(HostFailed(if (e is VultiException.UnknownDevice) "unknown device" else describe(e)))
-                                return@thread
-                            }
-                            c.send(mapOf("t" to "finish", "finish" to B64.encode(result.finishMessage)))
-                            c.setReadTimeout(0)
-                            events.put(Accepted(c, result.session))
-                        } catch (_: Exception) {
-                            c.close()
-                        }
+            acceptOn { c ->
+                try {
+                    c.setReadTimeout(config.helloTimeoutMs)
+                    val hello = c.receive()
+                    val mine = hello.type == "hello" && hello["sid"] == sid &&
+                        synchronized(takenLock) { if (taken) false else { taken = true; true } }
+                    if (!mine) {
+                        c.send(mapOf("t" to "error", "reason" to "unknown session")); c.close()
+                        return@acceptOn
                     }
+                    val result = try {
+                        initiator.finish(hello.bytes("response"), allowedPeers)
+                    } catch (e: VultiException) {
+                        c.send(mapOf("t" to "error", "reason" to "unknown device")); c.close()
+                        events.put(HostFailed(if (e is VultiException.UnknownDevice) "unknown device" else describe(e)))
+                        return@acceptOn
+                    }
+                    c.send(mapOf("t" to "finish", "finish" to B64.encode(result.finishMessage)))
+                    c.setReadTimeout(0)
+                    events.put(Accepted(c, result.session))
+                } catch (_: Exception) {
+                    c.close()
                 }
             }
             listener.onQr(qrText)
@@ -2060,10 +2215,10 @@ class Engine(
 
         private fun finishUnlock(
             at: Located, peerId: Int, vault: Vault, unlocked: UnlockedVault, ch: Channel, peerName: String,
-            peerAddrs: List<String>, onEnd: () -> Unit,
+            peerAddrs: List<String>, peerTc: String?, onEnd: () -> Unit,
         ): Outcome {
             val slot = at.slot
-            slot.remember(peerId, peerName, peerAddrs)
+            slot.remember(peerId, peerName, peerAddrs, peerTc)
             val log = VaultLog.fromBytes(slot.state!!.log)
             // Locked saves join the log before the first reconcile, which waits for the peer's delta.
             // They belong to the main vault, which the decoy vault never is.

@@ -881,6 +881,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_password_strength(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_qr_with_tailcat(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_qr_with_vault(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_quick_find_in_entries(
@@ -1516,6 +1518,8 @@ internal object UniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_fn_func_password_strength(`style`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_qr_with_tailcat(`qr`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,`tailcat`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_qr_with_vault(`qr`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_quick_find_in_entries(`entries`: RustBuffer.ByValue,`query`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1826,6 +1830,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_password_strength() and 0xFFFF) != 61508) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_qr_with_tailcat() and 0xFFFF) != 41508) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_qr_with_vault() and 0xFFFF) != 32355) {
@@ -11068,6 +11075,12 @@ data class ScannedQr (
     var `qr`: kotlin.String
     , 
     var `vaultName`: kotlin.String
+    , 
+    /**
+     * The host's tailcat address when the QR carries one
+     * (`qr_with_tailcat`), else empty.
+     */
+    var `tailcat`: kotlin.String = "" 
     
 ){
     
@@ -11086,17 +11099,20 @@ public object FfiConverterTypeScannedQr: FfiConverterRustBuffer<ScannedQr> {
         return ScannedQr(
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
     override fun allocationSize(value: ScannedQr) = (
             FfiConverterString.allocationSize(value.`qr`) +
-            FfiConverterString.allocationSize(value.`vaultName`)
+            FfiConverterString.allocationSize(value.`vaultName`) +
+            FfiConverterString.allocationSize(value.`tailcat`)
     )
 
     override fun write(value: ScannedQr, buf: ByteBuffer) {
             FfiConverterString.write(value.`qr`, buf)
             FfiConverterString.write(value.`vaultName`, buf)
+            FfiConverterString.write(value.`tailcat`, buf)
     }
 }
 
@@ -13893,6 +13909,25 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
         
         FfiConverterTypePasswordStyle.lower(`style`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * `qr_with_vault`, with the host's tailcat address added: for a QR that a
+         * device which does not know the host yet scans (setup, Add vault, Add
+         * device). `tailcat` is at most 600 bytes and not empty.
+         */
+    @Throws(VultiException::class) fun `qrWithTailcat`(`qr`: kotlin.String, `vaultName`: kotlin.String, `tailcat`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_qr_with_tailcat(
+    
+        
+        FfiConverterString.lower(`qr`),
+        FfiConverterString.lower(`vaultName`),
+        FfiConverterString.lower(`tailcat`),_status)
 }
     )
     }

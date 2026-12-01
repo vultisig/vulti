@@ -1,0 +1,549 @@
+// Reaching the vault's other devices over tailcat (docs/APP-PROTOCOL.md
+// "Over tailcat (first choice)"): an encrypted connection from anywhere,
+// direct when the networks allow, through a relay otherwise, with no
+// account. tailcat only carries bytes: the frames and the pinned Vulti
+// session are the same as on a local connection, and nothing is trusted
+// because it came this way.
+//
+// A thin wrapper over the tailcat C API (bindings/ios/CTailcat.xcframework,
+// built by scripts/build-tailcat.sh). Its calls are synchronous: each runs
+// on a thread of its own, is bounded by a token, and every string it
+// returns is released with `tc_free`. Built without the library (the
+// extensions), or when its server cannot start, a device has no address and
+// everything works over the local network as before.
+import Foundation
+#if canImport(CTailcat)
+import CTailcat
+#endif
+
+enum Tailcat {
+    /// Inside the tunnel: QR sessions (the guest speaks first, `hello`).
+    static let qrPort: UInt16 = 47823
+    /// Inside the tunnel: automatic sync (the host speaks first, `offer`).
+    static let syncPort: UInt16 = 47824
+    /// The relay map: empty is tailcat's default map. One constant, so a
+    /// relay of our own can replace it.
+    static let derpMapURL = ""
+    /// A dial is given up after this long.
+    static let dialTimeout: Double = 10
+    /// A guest with an address starts the local search this long after the dial.
+    static let localDelay: Double = 3
+    /// Automatic sync dials devices it has no link or session with this often.
+    static let syncInterval: Double = 60
+
+    /// The library is linked into this build.
+    static var isLinked: Bool {
+        #if canImport(CTailcat)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    /// A received `tc`: a string of 1 to 600 characters starting `tc`, else nil.
+    static func address(_ any: Any?) -> String? {
+        guard let s = any as? String, (1...600).contains(s.utf8.count), s.hasPrefix("tc") else { return nil }
+        return s
+    }
+
+    /// A received `tcs`: ids 1 to 3 (the vault's devices) to valid addresses.
+    static func addresses(_ any: Any?) -> [UInt8: String] {
+        guard let d = any as? [String: Any] else { return [:] }
+        var out: [UInt8: String] = [:]
+        for (k, v) in d {
+            guard let id = UInt8(k), (1...3).contains(id), let a = address(v) else { continue }
+            out[id] = a
+        }
+        return out
+    }
+
+    static func wire(_ m: [UInt8: String]) -> [String: String] {
+        Dictionary(uniqueKeysWithValues: m.map { (String($0.key), $0.value) })
+    }
+}
+
+/// The other devices' tailcat addresses, by id. Kept inside the vault's
+/// slot beside `names` and `addrs`, and copied beside the main vault's
+/// roster for automatic sync while locked.
+final class TailcatBook: @unchecked Sendable {
+    private let lock = NSLock()
+    private var tcs: [UInt8: String]
+    init(_ tcs: [UInt8: String] = [:]) { self.tcs = tcs }
+    var all: [UInt8: String] { lock.withLock { tcs } }
+    subscript(id: UInt8) -> String? { lock.withLock { tcs[id] } }
+    /// True if it changed. None (or an invalid one) keeps what was known;
+    /// a newer address replaces the old one.
+    @discardableResult
+    func set(_ tc: String?, for id: UInt8) -> Bool {
+        guard let tc = Tailcat.address(tc) else { return false }
+        return lock.withLock {
+            guard tcs[id] != tc else { return false }
+            tcs[id] = tc
+            return true
+        }
+    }
+    /// Takes every address in `m`; true if any changed.
+    @discardableResult
+    func merge(_ m: [UInt8: String]) -> Bool {
+        var changed = false
+        for (id, tc) in m where set(tc, for: id) { changed = true }
+        return changed
+    }
+    func json() -> [String: String] { Tailcat.wire(all) }
+    static func parse(_ any: Any?) -> TailcatBook { TailcatBook(Tailcat.addresses(any)) }
+}
+
+/// Where a guest dials over tailcat: the host's address, through this
+/// device's node. An empty address: nothing to dial, only this device's
+/// node (for its own `tc` in what it sends).
+struct TailcatTarget: Sendable {
+    let node: TailcatNode
+    let address: String
+}
+
+/// This device's tailcat node: its identity, its server (listening on the
+/// two ports while it runs) and the dials it makes. One per device; the
+/// apps set `shared` at launch, the harness makes one per simulated device.
+final class TailcatNode: @unchecked Sendable {
+    /// The app's node (nil in the extensions and the harness).
+    nonisolated(unsafe) static var shared: TailcatNode?
+
+    private let secrets: SecretStore
+    private let account: String
+    private let lock = NSLock()
+    private var server: UInt64 = 0
+    private var _address: String?
+    private var starting: Task<String?, Never>?
+    private var qrHosts: [ObjectIdentifier: Weak<HostServer>] = [:]
+    private var syncHosts: [ObjectIdentifier: Weak<AutoSyncHost>] = [:]
+    private var listeners: [UInt64] = []
+    /// Tests: refuse every dial (as if the library failed).
+    var disabled = false
+
+    init(secrets: SecretStore, account: String = "tailcat.identity") {
+        self.secrets = secrets
+        self.account = account
+    }
+
+    /// This device's address once its server has started, else nil.
+    /// A secret from other people: never logged or shown.
+    var address: String? { lock.withLock { disabled ? nil : _address } }
+
+    // MARK: identity
+
+    /// The identity: private key and pre-shared key made once by
+    /// `tc_key_generate`, and the relay region (as embedded in the address)
+    /// the first start chose, so the address is the same every run. Kept with the app's own secrets
+    /// on this device, never in a vault, never synced.
+    private func identity() -> JSON? {
+        if let d = secrets.get(account), let j = try? Wire.parse(d), j["private_key"] is String, j["preshared_key"] is String {
+            return j
+        }
+        #if canImport(CTailcat)
+        guard let text = try? TC.string({ tc_key_generate($0, $1) }), let j = try? Wire.parse(Data(text.utf8)),
+              let priv = j["private_key"] as? String, let psk = j["preshared_key"] as? String else { return nil }
+        let kept: JSON = ["private_key": priv, "preshared_key": psk]
+        do { try secrets.set(account, try Wire.json(kept)) } catch { return nil }
+        return kept
+        #else
+        return nil
+        #endif
+    }
+
+    /// Keeps (or with nil, drops) the region a start used.
+    private func keepRegion(_ region: Any?) {
+        guard var j = identity() else { return }
+        j["region"] = region
+        if let d = try? Wire.json(j) { try? secrets.set(account, d) }
+    }
+
+    // MARK: server
+
+    /// Starts the server if it is not running (one attempt at a time; a
+    /// failed start is tried again at the next call). Returns the address,
+    /// or nil: no library, no internet, or the start failed.
+    @discardableResult
+    func start() async -> String? {
+        let task: Task<String?, Never> = lock.withLock {
+            if let s = starting { return s }
+            if let a = _address { return Task { a } }
+            let t = Task.detached { [self] in await self.startOnce() }
+            starting = t
+            return t
+        }
+        let a = await task.value
+        lock.withLock { starting = nil }
+        return disabled ? nil : a
+    }
+
+    private func startOnce() async -> String? {
+        #if canImport(CTailcat)
+        guard !disabled, let id = identity() else { return nil }
+        if let region = id["region"] {
+            if let a = await startOnce(id, region: region) { return a }
+            // The kept relay no longer works: pick one again (the address
+            // changes; the other devices learn it at the next session).
+            Log.net("tailcat: kept region failed; choosing again")
+        }
+        return await startOnce(id, region: nil)
+        #else
+        return nil
+        #endif
+    }
+
+    private func startOnce(_ id: JSON, region: Any?) async -> String? {
+        #if canImport(CTailcat)
+        var config: JSON = ["key": id["private_key"]!, "preshared_key": id["preshared_key"]!]
+        if let region { config["region"] = region }
+        if !Tailcat.derpMapURL.isEmpty { config["derp_map_url"] = Tailcat.derpMapURL }
+        guard let json = try? String(decoding: Wire.json(config), as: UTF8.self) else { return nil }
+        let started: (UInt64, String, [UInt64])? = await TC.blocking { () -> (UInt64, String, [UInt64])? in
+            var handle: UInt64 = 0
+            do {
+                try json.withCString { c in try TC.check { tc_server_new(UnsafeMutablePointer(mutating: c), &handle, $0) } }
+                let token = try TC.Token(seconds: 20)
+                defer { token.close() }
+                try TC.check { tc_server_start(handle, token.handle, $0) }
+                let info = try TC.info(handle, token.handle)
+                guard let address = Tailcat.address(info["address"]) else { throw TC.Failure(status: -1, message: "no address") }
+                var ls: [UInt64] = []
+                for port in [Tailcat.qrPort, Tailcat.syncPort] {
+                    var l: UInt64 = 0
+                    try TC.check { tc_server_listen(handle, token.handle, port, Int32(TC_TCP), &l, $0) }
+                    ls.append(l)
+                }
+                return (handle, address, ls)
+            } catch {
+                Log.net("tailcat: server did not start (\(TC.describe(error)))")
+                if handle != 0 { TC.close(handle) }
+                return nil
+            }
+        }
+        guard let (handle, address, ls) = started else { return nil }
+        // The region the start chose, as the address carries it: kept, so
+        // the next start uses it as it is and the address does not move.
+        if region == nil, let parsed = try? address.withCString({ c in try TC.string { tc_address_parse(UnsafeMutablePointer(mutating: c), $0, $1) } }),
+           let j = try? Wire.parse(Data(parsed.utf8)), let regions = j["regions"] as? [Any], regions.count == 1 {
+            keepRegion(regions[0])
+        }
+        lock.withLock {
+            server = handle
+            _address = address
+            listeners = ls
+        }
+        Log.net("tailcat: server started")
+        acceptLoop(ls[0]) { [weak self] conn in self?.acceptedQR(conn) ?? conn.close() }
+        acceptLoop(ls[1]) { [weak self] conn in self?.acceptedSync(conn) ?? conn.close() }
+        return address
+        #else
+        return nil
+        #endif
+    }
+
+    /// Closes the server, its listeners and every connection it accepted.
+    func stop() {
+        #if canImport(CTailcat)
+        let h: UInt64 = lock.withLock {
+            defer { server = 0; _address = nil; listeners = [] }
+            return server
+        }
+        if h != 0 { TC.closeLater(h) }
+        #endif
+    }
+
+    // MARK: hosting
+
+    /// A QR host (HostServer) is running: connections on `qrPort` go to it.
+    func host(qr s: HostServer) { lock.withLock { qrHosts[ObjectIdentifier(s)] = Weak(s) } }
+    func stopHosting(qr s: HostServer) { _ = lock.withLock { qrHosts.removeValue(forKey: ObjectIdentifier(s)) } }
+    /// The automatic-sync host is running: connections on `syncPort` go to it.
+    func host(sync h: AutoSyncHost) { lock.withLock { syncHosts[ObjectIdentifier(h)] = Weak(h) } }
+    func stopHosting(sync h: AutoSyncHost) { _ = lock.withLock { syncHosts.removeValue(forKey: ObjectIdentifier(h)) } }
+
+    var hostsQR: Bool { lock.withLock { qrHosts.values.contains { $0.value != nil } } }
+    var hostsSync: Bool { lock.withLock { syncHosts.values.contains { $0.value != nil } } }
+
+    private func acceptedQR(_ conn: FramedConnection) {
+        let servers: @Sendable () -> [HostServer] = { [weak self] in
+            self?.lock.withLock { self?.qrHosts.values.compactMap(\.value) } ?? []
+        }
+        // A port whose kind is not hosted: closed.
+        guard !servers().isEmpty, !disabled else { conn.close(); return }
+        HostServer.serve(conn, name: "tailcat", among: servers)
+    }
+
+    private func acceptedSync(_ conn: FramedConnection) {
+        let host = lock.withLock { syncHosts.values.compactMap(\.value).first }
+        guard let host, !disabled else { conn.close(); return }
+        host.accept(conn)
+    }
+
+    #if canImport(CTailcat)
+    /// Accepts on `listener` until it or the server closes, on a thread of its own.
+    private func acceptLoop(_ listener: UInt64, _ handle: @escaping @Sendable (FramedConnection) -> Void) {
+        let t = Thread {
+            while true {
+                var conn: UInt64 = 0
+                do {
+                    try TC.check { tc_listener_accept(listener, 0, &conn, $0) }
+                } catch {
+                    if conn != 0 { TC.close(conn) }
+                    // Closed with the server; anything else: try again shortly.
+                    if let f = error as? TC.Failure, f.status == Int32(TC_CLOSED) { return }
+                    Thread.sleep(forTimeInterval: 1)
+                    continue
+                }
+                handle(FramedConnection(stream: TailcatStream(conn: conn, owner: nil)))
+            }
+        }
+        t.name = "vulti.tailcat.accept"
+        t.start()
+    }
+    #endif
+
+    // MARK: dialing
+
+    /// Dials `port` at `address` (a client of its own, closed with the
+    /// connection). Fails after `timeout` seconds, on cancellation, or at
+    /// once without the library.
+    func dial(_ address: String, port: UInt16, timeout: Double = Tailcat.dialTimeout) async throws -> FramedConnection {
+        #if canImport(CTailcat)
+        guard !disabled, Tailcat.address(address) != nil else { throw ProtocolError.noHub }
+        var config: JSON = ["address": address]
+        if !Tailcat.derpMapURL.isEmpty { config["derp_map_url"] = Tailcat.derpMapURL }
+        let json = String(decoding: try Wire.json(config), as: UTF8.self)
+        let token = try TC.Token(seconds: timeout)
+        defer { token.close() }
+        let result: Result<(UInt64, UInt64), Error> = await withTaskCancellationHandler {
+            await TC.blocking { () -> Result<(UInt64, UInt64), Error> in
+                var client: UInt64 = 0
+                do {
+                    try json.withCString { c in try TC.check { tc_client_new(UnsafeMutablePointer(mutating: c), &client, $0) } }
+                    var conn: UInt64 = 0
+                    try TC.check { tc_client_dial(client, token.handle, port, Int32(TC_TCP), &conn, $0) }
+                    return .success((client, conn))
+                } catch {
+                    if client != 0 { TC.closeLater(client) }
+                    return .failure(error)
+                }
+            }
+        } onCancel: {
+            token.cancel()
+        }
+        switch result {
+        case .success(let (client, conn)):
+            if Task.isCancelled { TC.close(conn); TC.closeLater(client); throw ProtocolError.cancelled }
+            return FramedConnection(stream: TailcatStream(conn: conn, owner: client))
+        case .failure(let e):
+            Log.net("tailcat: dial failed (\(TC.describe(e)))")
+            throw e
+        }
+        #else
+        throw ProtocolError.noHub
+        #endif
+    }
+}
+
+/// A weak reference, for the hosts a node routes to.
+final class Weak<T: AnyObject>: @unchecked Sendable {
+    weak var value: T?
+    init(_ value: T) { self.value = value }
+}
+
+#if canImport(CTailcat)
+/// The C API's calls, statuses and strings.
+enum TC {
+    struct Failure: Error, CustomStringConvertible {
+        let status: Int32
+        let message: String
+        var description: String { "tailcat status \(status): \(message)" }
+    }
+
+    /// Never logs an address: tailcat's own messages do not echo secrets,
+    /// and only the status and that text are shown.
+    static func describe(_ e: Error) -> String { (e as? Failure)?.description ?? "\(e)" }
+
+    static func check(_ body: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> Int32) throws {
+        var err: UnsafeMutablePointer<CChar>?
+        let status = body(&err)
+        let text = err.map { String(cString: $0) } ?? ""
+        tc_free(err)
+        guard status == Int32(TC_OK) else { throw Failure(status: status, message: text) }
+    }
+
+    /// A call that returns an allocated string (released here).
+    static func string(_ body: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>,
+                                UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> Int32) throws -> String {
+        var out: UnsafeMutablePointer<CChar>?
+        defer { tc_free(out) }
+        try check { body(&out, $0) }
+        guard let out else { throw Failure(status: -1, message: "no output") }
+        return String(cString: out)
+    }
+
+    static func info(_ handle: UInt64, _ token: UInt64) throws -> JSON {
+        let text = try string { tc_info(handle, token, $0, $1) }
+        return try Wire.parse(Data(text.utf8))
+    }
+
+    /// Retires a handle; interrupts and waits for its calls.
+    static func close(_ handle: UInt64) { _ = tc_close(handle, nil) }
+
+    /// `close` on a thread that is never one of the blocked ones.
+    static func closeLater(_ handle: UInt64) { teardown.async { close(handle) } }
+    private static let teardown = DispatchQueue(label: "vulti.tailcat.teardown")
+
+    /// Runs a blocking call on a thread of its own.
+    static func blocking<T>(_ body: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { c in
+            let t = Thread { c.resume(returning: body()) }
+            t.name = "vulti.tailcat.call"
+            t.start()
+        }
+    }
+
+    /// A deadline and a way to cancel; closed when done.
+    final class Token: @unchecked Sendable {
+        let handle: UInt64
+        init(seconds: Double) throws {
+            var h: UInt64 = 0
+            try TC.check { tc_token_new(Int64(seconds * 1_000_000_000), &h, $0) }
+            handle = h
+        }
+        func cancel() { _ = tc_token_cancel(handle, nil) }
+        func close() { _ = tc_close(handle, nil) }
+    }
+}
+
+/// One tailcat TCP connection as a `ByteStream`. A reader thread fills a
+/// buffer; writes go out one at a time, in order, on a queue of their own;
+/// closing retires the handle (and the dialing client), which interrupts both.
+final class TailcatStream: ByteStream, @unchecked Sendable {
+    let viaTailcat = true
+    private let conn: UInt64
+    /// The client that dialed it, closed with it (nil: accepted by our server).
+    private let owner: UInt64?
+    private let lock = NSLock()
+    private var buffer = Data()
+    private var failure: Error?
+    private var waiting: (count: Int, done: OneShot<Data>)?
+    private var closed = false
+    private let writes = DispatchQueue(label: "vulti.tailcat.write")
+
+    init(conn: UInt64, owner: UInt64?) {
+        self.conn = conn
+        self.owner = owner
+        let t = Thread { [weak self] in self?.readLoop() }
+        t.name = "vulti.tailcat.read"
+        t.start()
+    }
+
+    var peerName: String { "tailcat" }
+
+    func start(timeout: Double) async throws {
+        if let e = lock.withLock({ failure }) { throw e }
+    }
+
+    private func readLoop() {
+        let size = 65536
+        let buf = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 1)
+        defer { buf.deallocate() }
+        let conn = self.conn
+        while true {
+            var n = 0
+            var err: UnsafeMutablePointer<CChar>?
+            let status = tc_conn_read(conn, 0, buf, size, &n, &err)
+            let text = err.map { String(cString: $0) } ?? ""
+            tc_free(err)
+            let chunk = n > 0 ? Data(bytes: buf, count: n) : Data()
+            let stop: Error? = status == Int32(TC_OK) ? nil
+                : status == Int32(TC_EOF) ? ProtocolError.closed as Error : TC.Failure(status: status, message: text) as Error
+            let ready: (OneShot<Data>, Result<Data, Error>)? = lock.withLock {
+                buffer.append(chunk)
+                if let stop, failure == nil { failure = stop }
+                return takeLocked()
+            }
+            if let (done, r) = ready { done.complete(r) }
+            if stop != nil { return }
+        }
+    }
+
+    /// The waiting read, if it can complete now. Under `lock`.
+    private func takeLocked() -> (OneShot<Data>, Result<Data, Error>)? {
+        guard let w = waiting else { return nil }
+        if buffer.count >= w.count {
+            let out = buffer.prefix(w.count)
+            buffer = Data(buffer.dropFirst(w.count))
+            waiting = nil
+            return (w.done, .success(Data(out)))
+        }
+        if let failure {
+            waiting = nil
+            return (w.done, .failure(failure))
+        }
+        return nil
+    }
+
+    func read(_ count: Int) async throws -> Data {
+        let done = OneShot<Data>()
+        let ready: (OneShot<Data>, Result<Data, Error>)? = lock.withLock {
+            waiting = (count, done)
+            return takeLocked()
+        }
+        if let (d, r) = ready { d.complete(r) }
+        do {
+            return try await done.wait()
+        } catch {
+            lock.withLock { if waiting?.done === done { waiting = nil } }
+            throw error
+        }
+    }
+
+    func write(_ data: Data, final: Bool, completion: @escaping @Sendable (Error?) -> Void) {
+        let conn = self.conn
+        writes.async { [weak self] in
+            var error: Error?
+            data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+                var off = 0
+                while off < raw.count {
+                    var n = 0
+                    var err: UnsafeMutablePointer<CChar>?
+                    let status = tc_conn_write(conn, 0, UnsafeMutableRawPointer(mutating: raw.baseAddress! + off),
+                                               raw.count - off, &n, &err)
+                    let text = err.map { String(cString: $0) } ?? ""
+                    tc_free(err)
+                    off += n
+                    if status != Int32(TC_OK) { error = TC.Failure(status: status, message: text); return }
+                    if n == 0 { error = ProtocolError.closed; return }
+                }
+            }
+            completion(error)
+            if final {
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { self?.cancel() }
+            }
+        }
+    }
+
+    func cancel() {
+        let (was, w): (Bool, OneShot<Data>?) = lock.withLock {
+            let was = closed
+            closed = true
+            if failure == nil { failure = ProtocolError.closed }
+            let w = waiting?.done
+            waiting = nil
+            return (was, w)
+        }
+        w?.fail(ProtocolError.closed)
+        guard !was else { return }
+        TC.closeLater(conn)
+        if let owner { TC.closeLater(owner) }
+    }
+
+    deinit {
+        if !closed {
+            TC.closeLater(conn)
+            if let owner { TC.closeLater(owner) }
+        }
+    }
+}
+#endif
