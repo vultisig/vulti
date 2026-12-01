@@ -1,7 +1,8 @@
 // Setup with two devices on this computer (docs/APP-UI.md "Adding a vault"):
 // the Two devices / Three devices choice, and the emergency key screens that
 // follow the setup while the new vault is unlocked: Save your emergency key,
-// the key, Check your emergency key.
+// the key, Check your emergency key. The same screens serve Export emergency
+// key; and a scanned key's Emergency key form opens the vault with it.
 package com.vulti.desktop.ui
 
 import androidx.compose.foundation.Image
@@ -55,6 +56,8 @@ import com.vulti.desktop.core.EmergencyImages
 import com.vulti.desktop.core.KEY_PASSPHRASE_WARNING
 import com.vulti.desktop.core.KEY_PICTURE_WARNING
 import com.vulti.desktop.core.Screen
+import com.vulti.desktop.core.exportKeyHint
+import androidx.compose.ui.focus.FocusRequester
 
 /** A two-way choice in a pill, the first segment chosen to start with (Two devices / Three devices, Picture / QR code). */
 @Composable
@@ -80,16 +83,21 @@ fun TwoWay(first: String, second: String, firstChosen: Boolean, onChoose: (Boole
     }
 }
 
-/** "Save your emergency key": the form of the key (Picture first, or QR code under a passphrase), then Make key. */
+/**
+ * "Save your emergency key": the form of the key (Picture first, or QR code
+ * under a passphrase), then Make key. [export] (Export emergency key, with
+ * [twoDevices]'s line): Export and Cancel instead.
+ */
 @Composable
-fun KeyFormScreen(formError: String?, a: DesktopActions) = CenteredPage {
+fun KeyFormScreen(formError: String?, a: DesktopActions, export: Boolean = false, twoDevices: Boolean = true) = CenteredPage {
     var picture by remember { mutableStateOf(true) }
     var pass by remember { mutableStateOf("") }
     var again by remember { mutableStateOf("") }
     val make = { a.makeEmergencyKey(picture, pass, again) }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Badge(Icons.Key)
-        Guide("Make an emergency key", KEY_FORM_LINE)
+        if (export) Guide("Export emergency key", exportKeyHint(twoDevices))
+        else Guide("Make an emergency key", KEY_FORM_LINE)
     }
     TwoWay("Picture", "QR code", picture, { picture = it }, "keyForm")
     Column(Modifier.widthIn(max = 400.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -105,10 +113,41 @@ fun KeyFormScreen(formError: String?, a: DesktopActions) = CenteredPage {
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val min = remember { try { uniffi.vulti_ffi.minPassphraseLength().toInt() } catch (e: Throwable) { 8 } }
-        Primary("Make key", make, enabled = picture || (pass.length >= min && pass == again))
-        // Two devices: both show the key; saving it on one of them is enough. No Not now.
-        Small("Saved on my other device", { a.keySavedElsewhere() })
+        Primary(if (export) "Export" else "Make key", make, Modifier.testTag("makeKey"), enabled = picture || (pass.length >= min && pass == again))
+        // Setup with two devices: both show the key; saving it on one of them is enough. No Not now.
+        if (export) Secondary("Cancel", { a.back() })
+        else Small("Saved on my other device", { a.keySavedElsewhere() })
     }
+}
+
+/**
+ * A scanned emergency key, or one read from a picture: its passphrase (a QR
+ * only) and the vault's name, then Open (docs/APP-UI.md "Opening with the
+ * emergency key").
+ */
+@Composable
+fun OpenKeyScreen(s: Screen.OpenKey, formError: String?, a: DesktopActions) = CenteredPage {
+    var pass by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    val first = remember { FocusRequester() }
+    val nameFocus = remember { FocusRequester() }
+    val valid = (!s.passphrase || pass.isNotBlank()) && name.isNotBlank()
+    val open = { if (valid) a.openWithKey(pass, name) }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Badge(Icons.Key)
+        Guide("Emergency key", if (s.passphrase) "Its passphrase, and your vault name" else "Your vault name")
+    }
+    Column(Modifier.widthIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (s.passphrase) CapsuleField(pass, { pass = it }, "Passphrase", Icons.Key, secure = true, focus = first, tag = "openPassphrase",
+            onSubmit = { nameFocus.requestFocus() })
+        CapsuleField(name, { name = it }, "Vault name", Icons.Lock, secure = true, focus = if (s.passphrase) nameFocus else first,
+            error = formError, tag = "openName", onSubmit = open)
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Primary("Open", open, Modifier.testTag("openWithKey"), enabled = valid)
+        Secondary("Cancel", { a.done() })
+    }
+    FocusOnShow(first)
 }
 
 /**

@@ -179,7 +179,7 @@ class SetupHost(
             // Let `done` leave before the connections close.
             Thread.sleep(150)
             host.close()
-            return Created(VaultSession(vault, log, created.unlocked, slot, vaults.blobs, decoySlot), emergency)
+            return Created(VaultSession(vault, log, created.unlocked, slot, vaults.blobs, decoySlot, activity = vaults), emergency)
         } catch (e: Throwable) {
             host.fail(if (e is CancelledException) "cancelled" else e.message ?: "setup failed")
             host.close()

@@ -1,9 +1,13 @@
 // The forms: a login (locked Add and Edit; unlocked "+", Edit, a browser's
-// Save), with Generate password and its strength; a file (Label, Notes); the
-// one-time code typed in by hand.
+// Save), with Generate password and its strength; a card, ID, Wi-Fi network,
+// note or SSH key; a file (Label, Notes); the one-time code typed in by hand.
 package com.vulti.desktop.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -33,10 +37,14 @@ import com.vulti.desktop.core.DesktopActions
 import com.vulti.desktop.core.Screen
 import com.vulti.desktop.core.TOO_LARGE
 import com.vulti.desktop.core.UiState
+import com.vulti.desktop.core.NOT_KEPT_LOGIN_PAGE
+import com.vulti.engine.Items
 import com.vulti.engine.defaultLabel
+import com.vulti.engine.siteToHost
 import com.vulti.engine.fileSize
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.Totp
+import uniffi.vulti_ffi.normalizeLoginUrl
 import uniffi.vulti_ffi.parseOtpauth
 import uniffi.vulti_ffi.totpFromSecret
 
@@ -58,6 +66,8 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
     var username by remember(key) { mutableStateOf(user0) }
     var password by remember(key) { mutableStateOf(pass0) }
     var notes by remember(key) { mutableStateOf(notes0) }
+    // The optional login page, as typed; prefilled from the login.
+    var loginPage by remember(key) { mutableStateOf(old?.loginUrl ?: "") }
     var quick by remember(key) { mutableStateOf(old?.quick ?: true) }
     var reveal by remember(key) { mutableStateOf(false) }
     var totp by remember(key) { mutableStateOf(old?.totp ?: editForm?.totp) }
@@ -71,8 +81,9 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
         (!lockedEdit || password != pass0 || username != user0 || notes != notes0)
     val save = {
         if (canSave) {
-            if (locked) a.saveLocked(site, username, password, notes, if (saveToChoice != null) toShared else null)
-            else a.saveEntry(editForm?.id, site, username, password, notes, quick, totp)
+            if (locked) a.saveLocked(site, username, password, notes, if (saveToChoice != null) toShared else null,
+                if (lockedEdit) "" else loginPage)
+            else a.saveEntry(editForm?.id, site, username, password, notes, quick, totp, loginPage)
         }
     }
     val error = state.formError
@@ -97,6 +108,11 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
                 OutlinedTextField(value = site, onValueChange = { site = it }, label = { Text("Site") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("site"), isError = error != null && !lockedEdit,
                     supportingText = if (!lockedEdit) error?.let { { Text(it) } } else null)
+                // The sign-in address, when it is not simply the site. Says so when what is typed is not kept.
+                val pageKept = loginPage.isBlank() || siteToHost(site)?.let { normalizeLoginUrl(loginPage, it) } != null
+                OutlinedTextField(value = loginPage, onValueChange = { loginPage = it }, label = { Text("Login page (optional)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth().testTag("loginPage"),
+                    supportingText = if (pageKept) null else ({ Text(NOT_KEPT_LOGIN_PAGE) }))
             }
             OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Username") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("username"))
@@ -223,6 +239,79 @@ fun FileForm(key: Screen, old: Entry?, name: String, size: Long, tooLarge: Boole
             }
             OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes") }, minLines = 3, maxLines = 8,
                 modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+/**
+ * Add ("+" with a kind) or Edit an item: Name (a note's Title), the kind's
+ * fields in order (secrets hidden until revealed; a choice as a menu), Notes
+ * (a note's Text). Fields this version does not know are kept by the engine.
+ */
+@Composable
+fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: DesktopActions) {
+    val kind = Items.kind(kindName)
+    val isNote = kindName == "note"
+    var title by remember(key) { mutableStateOf(old?.item?.title ?: "") }
+    var notes by remember(key) { mutableStateOf(old?.notes ?: "") }
+    val values = remember(key) {
+        mutableStateMapOf<String, String>().apply {
+            old?.item?.fields?.let { putAll(it) }
+            kind?.fields?.forEach { f -> if (f.choices.isNotEmpty() && this[f.key] == null) this[f.key] = f.choices.first() }
+        }
+    }
+    val revealed = remember(key) { mutableStateMapOf<String, Boolean>() }
+    val canSave = kind != null && Items.canSave(title, values, notes)
+    val save = { if (canSave) a.saveItem(old?.id, kindName, title, values.toMap(), notes) }
+    BarPage(
+        title = if (old != null) "Edit" else kind?.name ?: "Add",
+        leading = { CloseButton { a.back() } },
+        actions = { Small("Save", save, Modifier.padding(end = 4.dp).testTag("save"), enabled = canSave) },
+    ) {
+        ScrollBody {
+            OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(if (isNote) "Title" else "Name") },
+                singleLine = true, modifier = Modifier.fillMaxWidth().testTag("title"),
+                isError = formError != null, supportingText = formError?.let { { Text(it) } })
+            kind?.fields?.forEach { f ->
+                val value = values[f.key] ?: ""
+                if (f.choices.isNotEmpty()) {
+                    ChoiceField(f.label, value, f.choices) { values[f.key] = it }
+                } else {
+                    val shown = !f.secret || revealed[f.key] == true
+                    OutlinedTextField(
+                        value = value, onValueChange = { values[f.key] = it },
+                        label = { Text(f.label) },
+                        placeholder = if (f.hint.isEmpty()) null else ({ Text(f.hint) }),
+                        singleLine = !f.multiline, minLines = if (f.multiline) 3 else 1, maxLines = if (f.multiline) 12 else 1,
+                        modifier = Modifier.fillMaxWidth().testTag("field-${f.key}"),
+                        visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+                        textStyle = if (f.secret || f.multiline) MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace)
+                            else MaterialTheme.typography.bodyLarge,
+                        trailingIcon = if (!f.secret) null else ({
+                            IconButton(onClick = { revealed[f.key] = !shown }) {
+                                Icon(if (shown) Icons.VisibilityOff else Icons.Visibility, contentDescription = if (shown) "Hide" else "Reveal")
+                            }
+                        }),
+                    )
+                }
+            }
+            OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(if (isNote) "Text" else "Notes") },
+                minLines = if (isNote) 6 else 3, maxLines = if (isNote) 20 else 8, modifier = Modifier.fillMaxWidth().testTag("notes"))
+        }
+    }
+}
+
+/** A field with fixed choices (Wi-Fi security): the value, and a menu to pick another. */
+@Composable
+private fun ChoiceField(label: String, value: String, choices: List<String>, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        VCard(Modifier.clickable { open = true }) { InfoRow(label, value) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            choices.forEach { c ->
+                DropdownMenuItem(text = { Text(c) }, onClick = { onPick(c); open = false },
+                    trailingIcon = { if (c == value) Icon(Icons.Check, contentDescription = "Selected") })
+            }
         }
     }
 }

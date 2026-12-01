@@ -113,6 +113,38 @@ object Fixtures {
     val importSheet = ImportSheet("passwords-example.csv", ImportPlan(entries.take(4), duplicates = 2, unusable = 1),
         file = Path.of("passwords-example.csv"))
 
+    /** A card and a Wi-Fi network, made up. */
+    val items = listOf(
+        Entry("i1", "", "", "", "", false, (NOW / 1000).toULong() - 4u * day, (NOW / 1000).toULong() - 4u * day, false,
+            item = uniffi.vulti_ffi.Item("card", "Example Visa", mapOf("cardholder" to "Alex Example", "number" to "4111111111111111",
+                "expiry" to "12/29", "cvv" to "123"))),
+        Entry("i2", "", "", "", "Router in the hall (example).", false, (NOW / 1000).toULong() - 6u * day, (NOW / 1000).toULong() - 6u * day, false,
+            item = uniffi.vulti_ffi.Item("wifi", "Home", mapOf("ssid" to "Example-Home-5G", "password" to "fake-wifi-password", "security" to "WPA"))),
+    )
+
+    /** The list with the items too. */
+    fun withItems(screen: Screen = Screen.VaultList): UiState {
+        val s = unlocked(screen = screen)
+        val all = s.entries + items
+        return s.copy(entries = all, visible = visibleEntries(all.filter { it.file == null }, "", Sort.NAME, Kind.ALL, null))
+    }
+
+    /** Two of five logins need a new password: one breached and reused, one weak and reused. */
+    val health = uniffi.vulti_ffi.PasswordHealth(
+        logins = listOf(
+            uniffi.vulti_ffi.LoginHealth("a2", 2u, null, true, false, 3uL),
+            uniffi.vulti_ffi.LoginHealth("a3", 2u, "Too short.", true, true, 0uL),
+            uniffi.vulti_ffi.LoginHealth("a1", 0u, null, false, false, 0uL),
+        ),
+        reused = 2u, weak = 1u, noTotp = 2u, old = 1u, breached = 1u, checked = 5u, atRisk = 2u,
+    )
+
+    val activity = listOf(
+        com.vulti.desktop.core.ActivityRow("e1", "Unlocked", "EXAMPLE-PC", NOW - 5 * 60_000),
+        com.vulti.desktop.core.ActivityRow("e2", "Got bank.example", "Example-Phone", NOW - 3 * 3_600_000),
+        com.vulti.desktop.core.ActivityRow("e3", "Added shop.example while locked", "Example-Phone", NOW - 26 * 3_600_000),
+    )
+
     /** Everything the screenshots draw: a file name and the state. */
     fun all(): List<Pair<String, UiState>> = listOf(
         "01-home-first-run" to UiState(screen = Screen.Home()),
@@ -192,6 +224,20 @@ object Fixtures {
         "69-help-sharing" to unlocked(pill = Pill.SHARED).copy(help = Help.SHARING),
         "70-check-key-scan" to emptyTwoDevices(Screen.Scan(camera = false, forKey = true)),
         "71-rename-two-devices" to unlocked(screen = Screen.Rename).copy(devices = twoDevices),
+        "72-list-health" to unlocked().copy(health = health, breachCheck = true),
+        "73-health" to unlocked(screen = Screen.Health).copy(health = health, breachCheck = true),
+        "74-detail-login-health" to unlocked(screen = Screen.Detail("a2")).copy(health = health,
+            entries = entries.map { if (it.id == "a2") it.copy(loginUrl = "https://mail.example/signin") else it }),
+        "75-settings-health" to unlocked(screen = Screen.Settings).copy(breachCheck = true),
+        "76-activity" to unlocked(screen = Screen.Activity).copy(activity = activity),
+        "77-backup" to unlocked(screen = Screen.Backup).copy(backupFiles = 2 to 1_298_000L, exportNote = "Backup saved as Vulti backup 2026-11-28.vultibackup."),
+        "78-csv-saved" to unlocked(screen = Screen.Backup).copy(csvSaved = Path.of("Vulti passwords 2026-11-28.csv")),
+        "79-export-key" to emptyTwoDevices(Screen.ExportKey),
+        "80-open-with-key" to locked.copy(screen = Screen.OpenKey(passphrase = true)),
+        "81-list-opened-with-key" to unlocked().copy(openedWithKey = true, linkedTo = null, devices = twoDevices),
+        "82-list-items" to withItems(),
+        "83-new-card" to withItems(Screen.Edit(null, kind = "card")),
+        "84-detail-wifi" to withItems(Screen.Detail("i2")),
     )
 
     private val twoDevices = listOf(DeviceRow(1, "EXAMPLE-PC", NOW - 60_000, true), DeviceRow(2, "Example-Phone", NOW - 120_000, false))
@@ -235,7 +281,8 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun get(site: String) = note("get:$site")
     override fun openAddLocked(site: String) = note("openAddLocked:$site")
     override fun editLocked(login: FoundLogin) = note("editLocked")
-    override fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?) = note("saveLocked:$site")
+    override fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?, loginPage: String) =
+        note("saveLocked:$site:$loginPage")
     override fun useOffer(offer: SharedFolder.Offer) = note("useOffer")
     override fun putOffOffer(offer: SharedFolder.Offer) = note("putOffOffer")
     override fun leaveSharing() = note("leaveSharing")
@@ -246,7 +293,22 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun openPending() = note("openPending")
     override fun openSettings() = note("openSettings")
     override fun openRename() = note("openRename")
-    override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?) = note("saveEntry:$site")
+    override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
+                           loginPage: String) = note("saveEntry:$site" + if (loginPage.isEmpty()) "" else ":$loginPage")
+    override fun openAddItem(kind: String) = note("openAddItem:$kind")
+    override fun saveItem(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String) =
+        note("saveItem:$id:$kind:$title:${fields.toSortedMap()}")
+    override fun openSite(url: String) = note("openSite:$url")
+    override fun openHealth() { note("openHealth"); state = state.copy(screen = Screen.Health) }
+    override fun setBreachCheck(on: Boolean) { note("setBreachCheck:$on"); state = state.copy(breachCheck = on) }
+    override fun openActivity() { note("openActivity"); state = state.copy(screen = Screen.Activity) }
+    override fun openBackup() { note("openBackup"); state = state.copy(screen = Screen.Backup) }
+    override fun saveBackup(target: Path, withFiles: Boolean) = note("saveBackup:${target.fileName}:$withFiles")
+    override fun restoreBackup(file: Path) = note("restoreBackup:${file.fileName}")
+    override fun exportCsv(target: Path) { note("exportCsv:${target.fileName}"); state = state.copy(csvSaved = target) }
+    override fun doneWithCsv(delete: Boolean) { note("doneWithCsv:$delete"); state = state.copy(csvSaved = null) }
+    override fun openExportKey() { note("openExportKey"); state = state.copy(screen = Screen.ExportKey) }
+    override fun openWithKey(passphrase: String, vaultName: String) = note("openWithKey:$passphrase:$vaultName")
     override fun filePicked(file: Path) = note("filePicked")
     override fun filesDropped(files: List<Path>) = note("filesDropped")
     override fun saveFile(id: String?, label: String, notes: String) = note("saveFile")

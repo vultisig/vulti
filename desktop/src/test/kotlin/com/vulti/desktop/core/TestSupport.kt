@@ -251,13 +251,18 @@ fun eventually(timeoutMs: Long = 15_000, cond: () -> Boolean): Boolean {
 /** A desktop: the real model on a development platform in a temporary folder. */
 class Desk(net: LocalNet, val name: String = "Test PC", val dir: Path = Files.createTempDirectory("vd"),
            browser: Boolean = false, val now: java.util.concurrent.atomic.AtomicLong = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis()),
-           sharedDir: Path? = null, accounts: com.vulti.desktop.platform.Accounts? = null) {
+           sharedDir: Path? = null, accounts: com.vulti.desktop.platform.Accounts? = null,
+           /** The breach check's range fetch: never the network in a test. */
+           breachFetch: (String) -> String = { "" }) {
     val platform = if (accounts != null) DevPlatform(dir, sharedDir, name, accounts) else DevPlatform(dir, sharedDir, devName = name)
+    /** What Open site and Change password on site opened. */
+    val opened = java.util.concurrent.CopyOnWriteArrayList<String>()
     val model = DesktopModel(platform, ModelConfig(
         finder = net.finder, advertiser = { net.advertiser() }, engine = fast,
         browserBridge = browser, registerBrowsers = false, firstContentsMs = 1_000, clipboardClearMs = 300,
         clock = { now.get() }, trash = { Files.deleteIfExists(it); true },
         syncAdvertiser = { net.syncAdvertiser() }, syncBrowser = { net.syncBrowser() },
+        breachFetch = breachFetch, openUrl = { opened.add(it) },
     ))
     val state get() = model.state.value
 
@@ -292,7 +297,8 @@ abstract class LoopbackHarness {
     protected val desks = mutableListOf<Desk>()
     protected val phones = mutableListOf<Phone>()
 
-    protected fun desk(name: String = "Test PC", on: LocalNet = net) = Desk(on, name).also { desks += it }
+    protected fun desk(name: String = "Test PC", on: LocalNet = net, breachFetch: (String) -> String = { "" }) =
+        Desk(on, name, breachFetch = breachFetch).also { desks += it }
     protected fun phone(name: String, on: LocalNet = net) = Phone(name, on).also { phones += it }
 
     @AfterTest fun tearDown() {

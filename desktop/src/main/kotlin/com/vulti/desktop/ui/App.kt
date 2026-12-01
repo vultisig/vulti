@@ -151,14 +151,21 @@ private fun Screens(state: UiState, a: DesktopActions) {
             Screen.VaultList -> VaultList(state, a)
             is Screen.Detail -> {
                 val e = state.entries.firstOrNull { it.id == s.id }
-                if (e?.file != null) FileDetail(e, e.file!!.blob in state.held, s.note, a)
-                else EntryDetail(e, state, a)
+                when {
+                    e?.file != null -> FileDetail(e, e.file!!.blob in state.held, s.note, a)
+                    e?.item != null -> ItemDetail(e, state, a)
+                    else -> EntryDetail(e, state, a)
+                }
             }
             is Screen.Edit -> {
                 val old = s.id?.let { id -> state.entries.firstOrNull { it.id == id } }
                 val f = old?.file
-                if (f != null) FileForm(s, old, f.name, f.size.toLong(), tooLarge = false, state.formError, a)
-                else EntryForm(s, old, locked = false, state, a)
+                val itemKind = old?.item?.kind ?: s.kind
+                when {
+                    f != null -> FileForm(s, old, f.name, f.size.toLong(), tooLarge = false, state.formError, a)
+                    itemKind != null -> ItemForm(s, old, itemKind, state.formError, a)
+                    else -> EntryForm(s, old, locked = false, state, a)
+                }
             }
             is Screen.AddFile -> FileForm(s, null, s.name, s.size, s.tooLarge, state.formError, a)
             is Screen.Preview -> PreviewScreen(state.entries.firstOrNull { it.id == s.id }, state.preview, a)
@@ -170,6 +177,11 @@ private fun Screens(state: UiState, a: DesktopActions) {
             Screen.KeyForm -> KeyFormScreen(state.formError, a)
             is Screen.KeyShown -> KeyShownScreen(s, a)
             is Screen.CheckKey -> CheckKeyScreen(s, state.formError, a)
+            Screen.Health -> HealthScreen(state, a)
+            Screen.Activity -> ActivityScreen(state, a)
+            Screen.Backup -> BackupScreen(state, a)
+            Screen.ExportKey -> KeyFormScreen(state.formError, a, export = true, twoDevices = state.twoDevices)
+            is Screen.OpenKey -> OpenKeyScreen(s, state.formError, a)
         }
     }
 }
@@ -251,7 +263,8 @@ private fun AskingOverlay(reason: String) {
 fun search(state: UiState, a: DesktopActions, bus: UiBus) {
     when (state.screen) {
         Screen.VaultList -> {}
-        is Screen.Detail, is Screen.Site, is Screen.Preview, Screen.Pending, Screen.Settings, is Screen.AddCode -> a.done()
+        is Screen.Detail, is Screen.Site, is Screen.Preview, Screen.Pending, Screen.Settings, is Screen.AddCode,
+        Screen.Health, Screen.Activity, Screen.Backup -> a.done()
         else -> return
     }
     bus.focusSearch++

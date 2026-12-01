@@ -57,6 +57,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -71,8 +72,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vulti.desktop.core.DesktopActions
 import com.vulti.desktop.core.DELETES_EVERYWHERE
-import com.vulti.desktop.core.KEY_EXPORT_ELSEWHERE
 import com.vulti.desktop.core.KEY_NOT_SAVED
+import com.vulti.desktop.core.OPENED_WITH_KEY
+import com.vulti.engine.Items
+import uniffi.vulti_ffi.LoginHealth
+import uniffi.vulti_ffi.openSiteUrl
+import uniffi.vulti_ffi.wifiQr
 import com.vulti.desktop.core.FilePreview
 import com.vulti.desktop.core.Help
 import com.vulti.desktop.core.NOT_SHARED_YET
@@ -125,9 +130,9 @@ fun VaultList(state: UiState, a: DesktopActions) {
             }
             IconButton(onClick = { a.openSettings() }) { Icon(Icons.Settings, contentDescription = "Settings") }
         },
-        bottom = { LinkStatus(state.linkedTo, state.syncedAtMs) },
+        bottom = { LinkStatus(state.linkedTo, state.syncedAtMs, state.openedWithKey, a) },
     ) {
-        if (state.keyNotSaved) KeyNotSavedLine()
+        if (state.keyNotSaved && !state.openedWithKey) KeyNotSavedLine(a)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.fillMaxSize()) {
                 when {
@@ -171,6 +176,9 @@ private fun PasswordRows(state: UiState, a: DesktopActions) {
     val secs = remember(state.visible, long) { if (long) sections(state.visible) else emptyList() }
     val recent = remember(state.visible, state.recent, long) { if (long) recentOf(state.visible, state.recent) else emptyList() }
     LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 88.dp)) {
+        // Password health: the whole vault's logins only, once there is a report.
+        val health = state.health
+        if (state.pill == Pill.ALL && health != null && health.checked > 0u) item(key = "health") { HealthBanner(health, a) }
         if (state.pending.isNotEmpty()) item(key = "pending") { PendingBanner(state.pending.size, a) }
         if (state.pill == Pill.SHARED) item(key = "sharing") { SharedHeader(state, a) }
         val row: @Composable (Entry) -> Unit = { e ->
@@ -256,7 +264,11 @@ private fun PillSearch(text: String, onChange: (String) -> Unit, modifier: Modif
     }
 }
 
-/** "+": Login, File, Import Passwords…, How to import; [newFolder] (the Files side) adds New Folder first. [button] opens it. */
+/**
+ * "+": Login, the item kinds (Card, ID, Wi-Fi, Secure note, SSH key), File,
+ * Import Passwords…, How to import; [newFolder] (the Files side) adds New
+ * Folder first. [button] opens it.
+ */
 @Composable
 private fun AddMenu(a: DesktopActions, env: UiEnv, newFolder: (() -> Unit)?, button: @Composable (open: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
@@ -270,6 +282,10 @@ private fun AddMenu(a: DesktopActions, env: UiEnv, newFolder: (() -> Unit)?, but
             }
             DropdownMenuItem(text = { Text("Login") }, leadingIcon = { Icon(Icons.Key, contentDescription = null) },
                 onClick = { open = false; a.openEdit(null) })
+            Items.kinds.forEach { k ->
+                DropdownMenuItem(text = { Text(k.name) }, leadingIcon = { Icon(itemIcon(k.kind), contentDescription = null) },
+                    onClick = { open = false; a.openAddItem(k.kind) }, modifier = Modifier.testTag("add-${k.kind}"))
+            }
             DropdownMenuItem(text = { Text("File") }, leadingIcon = { Icon(Icons.File, contentDescription = null) },
                 onClick = { open = false; pickFileToAdd(env, a) })
             HorizontalDivider()
@@ -291,7 +307,7 @@ private fun KindMenu(kind: Kind, counts: Map<Kind, Int>, a: DesktopActions) {
             Text(kind.label, style = MaterialTheme.typography.titleSmall)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            // Item kinds (cards, IDs, ...) only while the vault holds one: this app does not add them yet.
+            // Item kinds (cards, IDs, ...) only while the vault holds one, so the menu stays short.
             // Files are not here: they are on the Files side.
             Kind.entries.filter { it != Kind.FILES && (it.item == null || it == kind || (counts[it] ?: 0) > 0) }.forEach { k ->
                 DropdownMenuItem(
@@ -331,14 +347,13 @@ private fun PendingBanner(count: Int, a: DesktopActions) {
     }
 }
 
-/**
- * The list's top line while the emergency key of a two-device vault was
- * never checked. This computer cannot make one itself (docs/APP-UI.md "Where
- * each feature exists"): the other device exports it, so no Export button.
- */
+/** The list's top line while the emergency key of a two-device vault was never checked, and Export emergency key. */
 @Composable
-private fun KeyNotSavedLine() {
-    Warning("$KEY_NOT_SAVED $KEY_EXPORT_ELSEWHERE", Modifier.padding(horizontal = Gutter, vertical = 8.dp).testTag("keyNotSaved"))
+private fun KeyNotSavedLine(a: DesktopActions) {
+    Column(Modifier.padding(horizontal = Gutter, vertical = 8.dp).testTag("keyNotSaved"), horizontalAlignment = Alignment.CenterHorizontally) {
+        Warning(KEY_NOT_SAVED)
+        Small("Export emergency key", { a.openExportKey() }, Modifier.testTag("exportKey"))
+    }
 }
 
 /** The `shared` segment is where sharing is run from: Show share code, and who it is shared with. */
@@ -376,6 +391,24 @@ fun MemberRows(members: List<SharedRow>, remove: ((SharedRow) -> Unit)?, env: Ui
 internal fun Monogram(host: String) {
     Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
         Text(shownSite(host).firstOrNull()?.uppercase() ?: DASH, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+    }
+}
+
+/** The row's, the menu's and the detail's icon for an item kind. */
+internal fun itemIcon(kind: String): ImageVector = when (kind) {
+    "card" -> Icons.CreditCard
+    "identity" -> Icons.IdCard
+    "wifi" -> Icons.Wifi
+    "note" -> Icons.Note
+    "ssh" -> Icons.Terminal
+    else -> Icons.File
+}
+
+/** An item's icon in a tinted circle, like a file's. */
+@Composable
+internal fun ItemIcon(kind: String) {
+    Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiaryContainer), contentAlignment = Alignment.Center) {
+        Icon(itemIcon(kind), contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -423,11 +456,25 @@ internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions, moveTargets: 
                 .padding(horizontal = 8.dp, vertical = 10.dp).testTag("row-${e.id}"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (f != null) FileIcon() else Monogram(e.host)
+            val item = e.item
+            when {
+                f != null -> FileIcon()
+                item != null -> ItemIcon(item.kind)
+                else -> Monogram(e.host)
+            }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(f?.label?.ifEmpty { DASH } ?: shownSite(e.host).ifEmpty { DASH }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val second = if (f != null) fileLine(f) else e.username
+                val first = when {
+                    f != null -> f.label
+                    item != null -> Items.title(item)
+                    else -> shownSite(e.host)
+                }
+                Text(first.ifEmpty { DASH }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val second = when {
+                    f != null -> fileLine(f)
+                    item != null -> Items.subtitle(item)
+                    else -> e.username
+                }
                 if (second.isNotEmpty()) Text(second, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -437,7 +484,8 @@ internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions, moveTargets: 
             }
         }
         if (f == null) DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text(if (shared) "Stop sharing" else "Share") }, enabled = !state.shareAll,
+            // Items are never shared.
+            if (e.item == null) DropdownMenuItem(text = { Text(if (shared) "Stop sharing" else "Share") }, enabled = !state.shareAll,
                 onClick = { menu = false; a.setShared(e.id, !shared) })
             DropdownMenuItem(text = { Text(if (inDecoy) "Remove from decoy" else "Add to decoy") },
                 onClick = { menu = false; a.setInDecoy(e.id, !inDecoy) })
@@ -461,12 +509,21 @@ private fun EmptyVault() {
     }
 }
 
-/** Green dot "Linked to <name>" or grey dot "Not linked", and "Synced <time>": small, always there. */
+/**
+ * Green dot "Linked to <name>" or grey dot "Not linked", and "Synced <time>":
+ * small, always there. Opened with the emergency key: says so, with Add device.
+ */
 @Composable
-private fun LinkStatus(linkedTo: String?, syncedAtMs: Long) {
+private fun LinkStatus(linkedTo: String?, syncedAtMs: Long, withKey: Boolean, a: DesktopActions) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics(mergeDescendants = !withKey) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+            if (withKey) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("openedWithKey")) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(reviewAmber))
+                Spacer(Modifier.width(6.dp))
+                Text(OPENED_WITH_KEY, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.width(8.dp))
+                Small("Add device", { a.addDevice() })
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(if (linkedTo != null) linkedGreen else MaterialTheme.colorScheme.outline))
                 Spacer(Modifier.width(6.dp))
                 Text(linkedTo?.let { "Linked to $it" } ?: "Not linked", style = MaterialTheme.typography.labelLarge)
@@ -510,10 +567,15 @@ fun SwitchRow(title: String, on: Boolean, enabled: Boolean = true, detail: Strin
     }
 }
 
-/** A login: username and password with Copy, the code, notes, "Shared" and "Show in decoy", "Added <date>", Delete. */
+/**
+ * A login: username and password with Copy, the code, its health and Change
+ * password on site, the login page and Open site, notes, "Shared" and "Show
+ * in decoy", "Added <date>", Delete.
+ */
 @Composable
 fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
     var confirm by remember { mutableStateOf(false) }
+    val health: LoginHealth? = e?.let { x -> state.health?.logins?.firstOrNull { it.id == x.id } }
     BarPage(
         title = e?.host?.let(::shownSite)?.ifEmpty { DASH } ?: "",
         leading = { BackArrow(a) },
@@ -532,6 +594,14 @@ fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
                 ValueRow("Password", e.password, secret = true, a)
             }
             e.totp?.let { VCard { TotpRow(it, a, LocalEnv.current::now) } }
+            if (e.password.isNotEmpty()) HealthCard(e, health, a)
+            // The login page, if the login has one, and Open site: that page, or https://<site>/.
+            openSiteUrl(e.host, e.loginUrl)?.let { open ->
+                VCard {
+                    e.loginUrl?.let { InfoRow("Login page", it) }
+                    Small("Open site", { a.openSite(open) }, Modifier.padding(horizontal = 4.dp).testTag("openSite"))
+                }
+            }
             if (e.notes.isNotEmpty()) VCard {
                 Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
                     Text("Notes", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -552,6 +622,78 @@ fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
         }
     }
     if (confirm && e != null) Confirm("Delete ${shownSite(e.host)}?", confirm = "Delete", onConfirm = { confirm = false; a.delete(e.id) }, onDismiss = { confirm = false })
+}
+
+/**
+ * An item's detail: its fields (secrets masked, with Reveal and Copy), Show
+ * QR for a Wi-Fi network, notes, "Show in decoy", "Added <date>", Edit and
+ * Delete. Items are never shared.
+ */
+@Composable
+fun ItemDetail(e: Entry, state: UiState, a: DesktopActions) {
+    val item = e.item!!
+    val kind = Items.kind(item.kind)
+    val title = Items.title(item)
+    var confirm by remember { mutableStateOf(false) }
+    var qr by remember { mutableStateOf(false) }
+    val filled = kind?.fields?.filter { !item.fields[it.key].isNullOrEmpty() } ?: emptyList()
+    // Fields this version does not know: masked, since it cannot tell whether they are secret.
+    val unknown = item.fields.filterKeys { k -> kind?.fields?.none { it.key == k } ?: true }.filterValues { it.isNotEmpty() }.toSortedMap()
+    BarPage(title = title.ifEmpty { DASH }, leading = { BackArrow(a) },
+        actions = { if (kind != null) Small("Edit", { a.openEdit(e.id) }) }) {
+        ScrollBody {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)) {
+                ItemIcon(item.kind)
+                Spacer(Modifier.width(16.dp))
+                Column {
+                    Text(title.ifEmpty { DASH }, style = MaterialTheme.typography.headlineSmall)
+                    Text(Items.subtitle(item), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (filled.isNotEmpty()) VCard {
+                filled.forEachIndexed { i, f ->
+                    if (i > 0) CardDivider()
+                    ValueRow(f.label, item.fields[f.key] ?: "", secret = f.secret, a)
+                }
+            }
+            if (unknown.isNotEmpty()) VCard {
+                unknown.entries.forEachIndexed { i, (k, v) ->
+                    if (i > 0) CardDivider()
+                    ValueRow(k, v, secret = true, a)
+                }
+            }
+            if (item.kind == "wifi" && wifiQr(item) != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Secondary("Show QR", { qr = true }, icon = Icons.QrScan)
+            }
+            if (e.notes.isNotEmpty()) VCard {
+                Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
+                    Text(if (item.kind == "note") "Text" else "Notes", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(4.dp))
+                    SelectionContainer { Text(e.notes, style = MaterialTheme.typography.bodyLarge) }
+                }
+            }
+            VCard { SwitchRow("Show in decoy", e.id in state.decoyIds, tag = "decoy") { a.setInDecoy(e.id, it) } }
+            if (e.createdAt > 0u) Hint("Added ${dateOf(e.createdAt)}", Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
+            Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                Secondary("Delete", { confirm = true }, icon = Icons.Delete, color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+    if (confirm) Confirm("Delete $title?", DELETES_EVERYWHERE, "Delete",
+        onConfirm = { confirm = false; a.delete(e.id) }, onDismiss = { confirm = false })
+    // The standard join code: it carries the password in the clear to whoever sees the screen.
+    if (qr) Overlay({ qr = false }) {
+        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(item.fields["ssid"] ?: title, style = MaterialTheme.typography.titleLarge)
+            wifiQr(item)?.let { QrCard(it, side = 280.dp) }
+            Hint("Scan with the camera to join")
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
+            Small("Done", { qr = false })
+        }
+    }
 }
 
 /**
