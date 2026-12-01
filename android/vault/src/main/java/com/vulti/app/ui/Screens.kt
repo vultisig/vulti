@@ -10,6 +10,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -113,7 +114,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.vulti.app.Screen
-import com.vulti.app.qrBitmap
 import com.vulti.engine.JoinProgress
 import com.vulti.engine.fullSite
 import com.vulti.engine.isBareName
@@ -536,22 +536,6 @@ private fun ShareAskScreen(name: String, a: Actions) = CenteredPage {
     Secondary("Don't", { a.answerShare(false) })
 }
 
-/** Large, centred, black on a white rounded card in both themes (a light quiet zone for any camera). */
-@Composable
-internal fun QrCard(text: String, max: Dp = 360.dp) {
-    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val side = minOf(maxWidth, max)
-        val px = with(LocalDensity.current) { (side - 32.dp).roundToPx() }
-        val bitmap: Bitmap = remember(text, px) { qrBitmap(text, px) }
-        Box(
-            Modifier.size(side).clip(RoundedCornerShape(20.dp)).background(Color.White).padding(16.dp)
-                .semantics { contentDescription = "Vulti code" },
-        ) {
-            Image(bitmap.asImageBitmap(), contentDescription = null, Modifier.fillMaxSize(), filterQuality = FilterQuality.None)
-        }
-    }
-}
-
 @Composable
 private fun ResultScreen(s: Screen.Result, a: Actions, join: JoinProgress? = null) = CenteredPage {
     if (s.ok && join != null) JoinGraph(join)
@@ -569,10 +553,15 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Act
                        unsynced: Int = 0, noVault: Boolean = false) {
     // How Vulti works: opens by itself the first time, then from the (?).
     HelpOnce(HelpTopic.HowItWorks)
+    // Get in use (something typed, a result showing, or the field focused): the grid fades out.
+    var usingGet by remember { mutableStateOf(false) }
+    val gridAlpha by animateFloatAsState(if (usingGet) 0f else 1f, tween(250), label = "grid")
     Box(Modifier.fillMaxSize()) {
+        // A faint gold grid behind everything (as on Apple), edge to edge: under the insets too.
+        if (gridAlpha > 0f) Lattice(Modifier.fillMaxSize().graphicsLayer { alpha = gridAlpha })
         // Shared logins are not named here: Get just finds them. A phone whose
         // only logins are shared ones has Leave at the foot of How Vulti works.
-        LockedHomeContent(s, hasMain, onWifi, a, if (hasOwnVault) null else sharedBy, leaveOpen, updatedMs, unsynced, noVault)
+        LockedHomeContent(s, hasMain, onWifi, a, if (hasOwnVault) null else sharedBy, leaveOpen, updatedMs, unsynced, noVault) { usingGet = it }
     }
 }
 
@@ -593,11 +582,10 @@ private fun Brand(modifier: Modifier = Modifier, leave: (@Composable () -> Unit)
     }
 }
 
-/** Vulti's logo: the gold shield with its keyhole (as drawn in the help pictures). */
+/** Vulti's logo: the gold shield with its keyhole (as drawn in the help pictures). [paper]: the keyhole. */
 @Composable
-fun VultiMark(modifier: Modifier = Modifier) {
+fun VultiMark(modifier: Modifier = Modifier, paper: Color = MaterialTheme.colorScheme.surface) {
     val gold = MaterialTheme.colorScheme.primary
-    val paper = MaterialTheme.colorScheme.surface
     androidx.compose.foundation.Canvas(modifier) {
         val k = size.minDimension / 100f
         val ox = (size.width - 100f * k) / 2f
@@ -622,8 +610,9 @@ fun VultiMark(modifier: Modifier = Modifier) {
 @Composable
 private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions,
                               sharedBy: String?, leaveOpen: Boolean, updatedMs: Long = 0, unsynced: Int = 0,
-                              noVault: Boolean = false) {
+                              noVault: Boolean = false, onUsingGet: (Boolean) -> Unit = {}) {
     if (!hasMain) {
+        LaunchedEffect(Unit) { onUsingGet(false) }
         CenteredPage { Brand(); UnlockButtons(null, onWifi, a, addVault = true, unlock = !noVault) }
         return
     }
@@ -639,6 +628,8 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
     // tap on empty space ends both and gives them back.
     var searching by remember { mutableStateOf(false) }
     val showingResult = current && (s.found != null || s.notFound != null)
+    val usingGet = site.isNotEmpty() || showingResult || searching
+    LaunchedEffect(usingGet) { onUsingGet(usingGet) }
     Column(
         Modifier.fillMaxSize()
             .pointerInput(showingResult) {
@@ -655,11 +646,16 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
         var lastNone by remember { mutableStateOf(shownNone) }
         if (shownFound != null) lastFound = shownFound
         if (shownNone != null) lastNone = shownNone
-        // The Get field stays put; results open below it.
+        // The Get field stays put; results open below it. Found cards scroll
+        // on their own under the field, so the page itself does not scroll then.
+        val scrollingFound = shownFound != null
+        val foundScroll = rememberScrollState()
+        // Scrolling the cards puts the keyboard away.
+        LaunchedEffect(foundScroll.isScrollInProgress) { if (foundScroll.isScrollInProgress) focus.clearFocus() }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             Column(
-                Modifier.widthIn(max = 480.dp).verticalScroll(rememberScrollState())
-                    .padding(top = topPad, bottom = 16.dp),
+                Modifier.widthIn(max = 480.dp).then(if (scrollingFound) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                    .padding(top = topPad, bottom = if (scrollingFound) 0.dp else 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -715,9 +711,14 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                     Box(Modifier.height(64.dp), contentAlignment = Alignment.Center) { HelpButton(HelpTopic.WhileLocked) }
                 }
                 AnimatedVisibility(shownFound != null,
+                    modifier = if (scrollingFound) Modifier.weight(1f, fill = false) else Modifier,
                     enter = fadeIn(tween(320, delayMillis = 80)) + slideInVertically(tween(320, delayMillis = 80)) { it / 8 },
                     exit = fadeOut(tween(180))) {
-                  Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                  // The cards scroll under the field; a tap between them is not a tap on empty space.
+                  Column(
+                      (if (scrollingFound) Modifier.verticalScroll(foundScroll) else Modifier)
+                          .pointerInput(Unit) { detectTapGestures { } }.padding(bottom = 16.dp),
+                      verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     val found = lastFound ?: return@Column
                     found.logins.forEach { c ->
                         val fileName = c.file
@@ -863,7 +864,9 @@ private fun UnlockButtons(note: String?, onWifi: Boolean, a: Actions, addVault: 
         if (addVault && unlock) Word("Add vault", { a.openAddVault() }, Modifier.padding(top = 4.dp), icon = Icons.Add)
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // No vault: the buttons say it all.
-            if (!onWifi) Hint(NO_WIFI) else if (unlock) Hint("Scan a Vulti code, or Unlock to show one")
+            // The explainer goes with the (?): once its Got it is pressed, both are gone for good. No Wi-Fi is a warning and stays.
+            if (!onWifi) Hint(NO_WIFI)
+            else if (unlock && !HelpDone.isDone(androidx.compose.ui.platform.LocalContext.current, HelpTopic.Unlocking)) Hint("Scan a Vulti code, or Unlock to show one")
             HelpButton(HelpTopic.Unlocking)
         }
     }
@@ -1092,11 +1095,7 @@ private fun EmergencyKeyScreen(qr: String, checking: Boolean, a: Actions) = Cent
     var big by remember { mutableStateOf(false) }
     Box(Modifier.size(KeyArt).clickable(onClickLabel = "Show full screen") { big = true }) { QrCard(qr, max = KeyArt) }
     if (big) FullScreenKey({ big = false }) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val px = with(LocalDensity.current) { minOf(maxWidth, maxHeight).roundToPx() }
-            val bitmap = remember(qr, px) { qrBitmap(qr, px) }
-            Image(bitmap.asImageBitmap(), contentDescription = null, Modifier.fillMaxSize(), filterQuality = FilterQuality.None)
-        }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { QrCard(qr, max = 4000.dp) }
     }
     KeyWarning(QR_WARNING)
     KeySaveRow(a)

@@ -28,11 +28,12 @@ object QrCodes {
     /**
      * The modules for [text]. Vulti codes are upper-case hex after "VULTI1:"
      * plus the vault name, so ZXing picks the densest mode that fits; level M
-     * keeps them readable from a screen.
+     * keeps them readable from a screen. A code drawn to be looked at (QrCard)
+     * uses Q, which leaves room for the shield in its middle.
      */
-    fun matrix(text: String): QrMatrix {
+    fun matrix(text: String, level: ErrorCorrectionLevel = ErrorCorrectionLevel.M): QrMatrix {
         val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0,
-            mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M, EncodeHintType.MARGIN to 0,
+            mapOf(EncodeHintType.ERROR_CORRECTION to level, EncodeHintType.MARGIN to 0,
                 EncodeHintType.CHARACTER_SET to "UTF-8"))
         val n = m.width
         return QrMatrix(n, BooleanArray(n * n) { m.get(it % n, it / n) })

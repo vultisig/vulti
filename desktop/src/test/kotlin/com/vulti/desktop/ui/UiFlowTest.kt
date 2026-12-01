@@ -13,6 +13,10 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -390,5 +394,35 @@ class UiFlowTest {
         onNodeWithTag("add").performClick()
         mainClock.advanceTimeBy(300)
         onNodeWithText("New Folder").assertExists()
+    }
+
+    /** Get found 12 logins of one made-up site, each with its own made-up account. */
+    private fun manyFound() = com.vulti.desktop.core.Found("shop.example", (1..12).map {
+        uniffi.vulti_ffi.FoundLogin("shop$it.example", "account$it@example.com", "fake-password-$it", null, null, "")
+    })
+
+    @Test
+    fun getResultsScrollUnderTheField() = uiTest(Fixtures.locked.copy(screen = Screen.Home(found = manyFound())), height = 700) { _ ->
+        mainClock.advanceTimeBy(300)
+        // The last card is below the window until the cards scroll; the field stays.
+        onNodeWithText("shop12.example").assertIsNotDisplayed()
+        // Scrolling waits for idle: let the clock run while it does.
+        mainClock.autoAdvance = true
+        onNodeWithTag("found").performScrollToNode(hasText("shop12.example"))
+        mainClock.advanceTimeBy(300)
+        onNodeWithText("shop12.example").assertIsDisplayed()
+        onNodeWithTag("get").assertIsDisplayed()
+    }
+
+    @Test
+    fun gridHidesWhileAResultShows() = uiTest(Fixtures.locked) { fake ->
+        onNodeWithTag("lattice", useUnmergedTree = true).assertExists()
+        fake.state = fake.state.copy(screen = Screen.Home(found = Fixtures.found))
+        mainClock.advanceTimeBy(400)
+        onNodeWithTag("lattice", useUnmergedTree = true).assertDoesNotExist()
+        // The result goes: the grid comes back.
+        fake.state = fake.state.copy(screen = Screen.Home())
+        mainClock.advanceTimeBy(400)
+        onNodeWithTag("lattice", useUnmergedTree = true).assertExists()
     }
 }

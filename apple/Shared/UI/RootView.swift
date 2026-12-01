@@ -497,6 +497,8 @@ struct LockedHome: View {
     /// until a tap elsewhere.
     @FocusState private var searching: Bool
     @Environment(\.scenePhase) private var phase
+    /// Got it on the unlocking help: its (?) is gone, and so is the line beside it.
+    @AppStorage(HelpDone.key(.unlocking)) private var unlockHelpDone = false
 
     var body: some View {
         VStack(spacing: 20) {
@@ -539,6 +541,8 @@ struct LockedHome: View {
                 if let result {
                     switch result {
                     case .found(let creds):
+                        // However many logins Get finds, they scroll under the field.
+                        ScrollView {
                         VStack(spacing: 12) {
                             ForEach(Array(creds.enumerated()), id: \.offset) { _, c in
                                 if let name = c.file {
@@ -549,6 +553,10 @@ struct LockedHome: View {
                             }
                         }
                         .frame(maxWidth: 480)
+                        .padding(.bottom, 12)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .scrollDismissesKeyboard(.immediately)
                         .transition(.opacity.combined(with: .offset(y: 24)).combined(with: .scale(scale: 0.97, anchor: .top)))
                     case .none:
                         // Room under the field, two quiet lines, then Add as a word (like Unlock).
@@ -590,7 +598,7 @@ struct LockedHome: View {
                     }
                     HStack(spacing: 4) {
                         // No vault: the buttons say it all.
-                        if !model.noVault { Hint("Needs one of your other devices") }
+                        if !model.noVault && !unlockHelpDone { Hint("Needs one of your other devices") }
                         HelpButton(topic: .unlocking)
                     }
                 } else {
@@ -603,7 +611,7 @@ struct LockedHome: View {
                     if !model.hasMain && !model.noVault { addVault }
                     HStack(spacing: 4) {
                         if !model.onWifi { Hint("No Wi-Fi. Join the other device's network") }
-                        else if !model.noVault { Hint("Scan a Vulti code, or Unlock to show one") }
+                        else if !model.noVault && !unlockHelpDone { Hint("Scan a Vulti code, or Unlock to show one") }
                         HelpButton(topic: .unlocking)
                     }
                 }
@@ -628,6 +636,14 @@ struct LockedHome: View {
             searching = false
             if result != nil { clear() }
         })
+        // The whole screen, so the grid below reaches every edge.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The faint grid, edge to edge; it fades away while Get is in use.
+        .background {
+            Lattice().ignoresSafeArea()
+                .opacity(usingGet ? 0 : 1)
+                .animation(.smooth(duration: 0.25), value: usingGet)
+        }
         .onDisappear(perform: clear)
         // Not on .inactive: the Face ID sheet makes the scene inactive.
         .onChange(of: phase) { _, p in
@@ -637,6 +653,10 @@ struct LockedHome: View {
         }
         .onChange(of: site) { _, s in if s != asked { result = nil } }
     }
+
+    /// Get in use: something typed, a result showing, or (phones only) the
+    /// field focused; a Mac field can hold focus from launch.
+    private var usingGet: Bool { !site.isEmpty || result != nil || (searching && !model.isMac) }
 
     /// While a result shows, or (phones only) while searching: a Mac field
     /// can hold focus from launch, which would hide Unlock.

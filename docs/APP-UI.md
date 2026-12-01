@@ -251,7 +251,11 @@ none shows as "Other device".
 
 ## Locked home (every device)
 
-One screen. Get and Add are shown only when this device has a main vault;
+One screen, over a faint gold grid: even lines, a square every 40 points,
+edge to edge (under the bars too). It does not move and is not read aloud.
+It fades away while Get is in use (text typed, a result showing, or on a
+phone the field focused) and comes back after. Found logins scroll under
+the field, however many there are. Get and Add are shown only when this device has a main vault;
 without one the screen is the Unlock part, plus **Add vault** on Apple
 devices and Android (Windows and Linux create a vault through Unlock:
 "No vault on this device", below).
@@ -310,6 +314,8 @@ vault clears it.
   or the clipboard). Mac, Windows and Linux: Unlock and Scan side by side,
   with "Needs one of your other devices". Phones: Scan as the primary,
   Unlock as the secondary, with "Scan a Vulti code, or Unlock to show one".
+  That line goes, with its (?), once Got it is pressed on the unlocking
+  help ("No Wi-Fi" stays).
   Unlock always asks for the vault name first; Scan never does, because
   the QR carries it.
 
@@ -844,6 +850,12 @@ are "other device", this one "this device". Device names the user gave
 (from the devices themselves) are still shown.
 
 ## Scanning
+
+**A Vulti code as shown** (setup, unlock, sharing, Wi-Fi, the emergency
+key's QR screen): round dots and rounded corner squares, dark on a white
+card with a thin gold edge, and the Vulti shield in the middle. It uses
+error correction Q, so the shield's gap still scans; a saved image of the
+code stays plain.
 
 Over the camera (iPhone and Android), Choose image is a gallery icon left
 of Cancel (see "Opening with the emergency key"): a picture of an

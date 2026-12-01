@@ -167,11 +167,10 @@ private fun HelpPicture(draw: (Sketch) -> Unit) {
     }
 }
 
-/** Vulti's logo: the gold shield with its keyhole (as drawn in the help pictures). */
+/** Vulti's logo: the gold shield with its keyhole (as drawn in the help pictures). [paper]: the keyhole. */
 @Composable
-fun VultiMark(modifier: Modifier = Modifier.size(64.dp)) {
+fun VultiMark(modifier: Modifier = Modifier.size(64.dp), paper: Color = MaterialTheme.colorScheme.surface) {
     val gold = MaterialTheme.colorScheme.primary
-    val paper = MaterialTheme.colorScheme.surface
     Canvas(modifier) {
         val k = size.minDimension / 100f
         val ox = (size.width - 100f * k) / 2f

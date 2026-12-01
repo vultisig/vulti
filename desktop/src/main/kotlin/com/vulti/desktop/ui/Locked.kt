@@ -42,6 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
@@ -98,9 +101,17 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
         focus.clearFocus()
         if (showingResult) site = ""
     }) {
+        // A faint gold grid behind everything (as on Apple), edge to edge. It
+        // fades out while Get is in use: something typed or a result showing
+        // (not focus: the field can hold it from launch).
+        val gridAlpha by animateFloatAsState(if (site.isNotEmpty() || showingResult) 0f else 1f, tween(250))
+        if (gridAlpha > 0f) Lattice(Modifier.fillMaxSize().graphicsLayer { alpha = gridAlpha }.testTag("lattice"))
+        // Found cards scroll on their own under the field, so the page itself does not scroll then.
+        val scrollingFound = showingResult && s.found != null && state.keyProblem == null && state.hasMain
         Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
             Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = if (showingResult) 40.dp else 36.dp, bottom = 16.dp),
+                Modifier.weight(1f).fillMaxWidth().then(if (scrollingFound) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                    .padding(top = if (showingResult) 40.dp else 36.dp, bottom = if (scrollingFound) 0.dp else 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -118,7 +129,11 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                 }
                 if (problem == null && state.hasMain) {
                     if (showingResult && s.found != null) {
-                        Column(Modifier.widthIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        // The rest of the height under the field; a click between cards is not a click on empty space.
+                        Column(Modifier.weight(1f, fill = false).widthIn(max = 480.dp).verticalScroll(rememberScrollState())
+                            .clickable(remember { MutableInteractionSource() }, indication = null) {}
+                            .padding(bottom = 16.dp).testTag("found"),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             s.found.logins.forEach { c ->
                                 val file = c.file
                                 if (file != null) FileCard(c.site, file) { a.startUnlock() } else LoginCard(c, a)

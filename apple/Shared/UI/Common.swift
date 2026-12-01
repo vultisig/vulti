@@ -75,28 +75,136 @@ struct Hint: View {
     }
 }
 
+/// A Vulti code, drawn to be looked at: round dots, rounded corner
+/// squares and the Vulti shield in the middle, dark on a white card (a
+/// light quiet zone in dark mode too). Error correction Q leaves room for
+/// the shield, which covers about 3% of the code.
 struct QRImage: View {
     let text: String
     var body: some View {
-        if let image = Self.render(text) {
-            Image(decorative: image, scale: 1)
-                .interpolation(.none)
-                .resizable()
-                .aspectRatio(1, contentMode: .fit)
-                .padding(16)
-                .background(Color.white) // a light quiet zone in dark mode too
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .frame(maxWidth: 360, maxHeight: 360)
-                .accessibilityLabel("Vulti code")
+        if let m = QRMatrix(text) {
+            GeometryReader { geo in
+                let side = min(geo.size.width, geo.size.height)
+                ZStack {
+                    Canvas { ctx, size in m.draw(in: ctx, side: min(size.width, size.height)) }
+                    VultiMark()
+                        .padding(side * 0.02)
+                        .frame(width: side * 0.2, height: side * 0.2)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: side * 0.04))
+                }
+                .frame(width: side, height: side)
+            }
+            .aspectRatio(1, contentMode: .fit)
+            .padding(18)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20).stroke(Palette.primary.opacity(0.35), lineWidth: 1))
+            .shadow(color: .black.opacity(0.12), radius: 14, y: 6)
+            // A white card in both modes: the shield's keyhole stays white, its gold the light one.
+            .environment(\.colorScheme, .light)
+            .frame(maxWidth: 360, maxHeight: 360)
+            .accessibilityElement()
+            .accessibilityLabel("Vulti code")
         }
     }
 
-    static func render(_ text: String) -> CGImage? {
+    /// The plain code, one pixel a module (for an image to save).
+    static func render(_ text: String) -> CGImage? { QRMatrix.image(text) }
+}
+
+/// A QR code's modules, read from Core Image's code.
+struct QRMatrix {
+    let n: Int
+    let dark: [Bool]
+
+    static let ink = Color(red: 0x1F / 255, green: 0x18 / 255, blue: 0x10 / 255)
+
+    static func image(_ text: String) -> CGImage? {
         let f = CIFilter.qrCodeGenerator()
         f.message = Data(text.utf8)
-        f.correctionLevel = "M"
+        f.correctionLevel = "Q"
         guard let out = f.outputImage else { return nil }
         return CIContext().createCGImage(out, from: out.extent)
+    }
+
+    init?(_ text: String) {
+        guard let cg = Self.image(text) else { return nil }
+        let w = cg.width, h = cg.height
+        var px = [UInt8](repeating: 255, count: w * h)
+        guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        else { return nil }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        // The code may come with a light border: keep the dark modules' square.
+        var lo = w, hi = -1
+        for y in 0..<h { for x in 0..<w where px[y * w + x] < 128 { lo = min(lo, x, y); hi = max(hi, x, y) } }
+        guard hi >= lo else { return nil }
+        n = hi - lo + 1
+        var d = [Bool](repeating: false, count: n * n)
+        for y in 0..<n { for x in 0..<n { d[y * n + x] = px[(y + lo) * w + (x + lo)] < 128 } }
+        dark = d
+    }
+
+    func isDark(_ x: Int, _ y: Int) -> Bool { dark[y * n + x] }
+
+    /// In one of the three 7x7 corner squares.
+    func inFinder(_ x: Int, _ y: Int) -> Bool {
+        (x < 7 && y < 7) || (x >= n - 7 && y < 7) || (x < 7 && y >= n - 7)
+    }
+
+    /// Under the shield in the middle: left light, so it reads as a gap.
+    func inMiddle(_ x: Int, _ y: Int) -> Bool {
+        let half = Double(n) * 0.11, c = Double(n) / 2
+        return abs(Double(x) + 0.5 - c) < half && abs(Double(y) + 0.5 - c) < half
+    }
+
+    func draw(in ctx: GraphicsContext, side: CGFloat) {
+        let u = side / CGFloat(n)
+        var dots = Path()
+        for y in 0..<n {
+            for x in 0..<n where isDark(x, y) && !inFinder(x, y) && !inMiddle(x, y) {
+                dots.addEllipse(in: CGRect(x: CGFloat(x) * u, y: CGFloat(y) * u, width: u, height: u).insetBy(dx: u * 0.08, dy: u * 0.08))
+            }
+        }
+        ctx.fill(dots, with: .color(Self.ink))
+        for (fx, fy) in [(0, 0), (n - 7, 0), (0, n - 7)] {
+            let o = CGPoint(x: CGFloat(fx) * u, y: CGFloat(fy) * u)
+            let outer = CGRect(origin: o, size: CGSize(width: 7 * u, height: 7 * u))
+            var ring = Path(roundedRect: outer, cornerRadius: u * 2)
+            ring.addPath(Path(roundedRect: outer.insetBy(dx: u, dy: u), cornerRadius: u * 1.3))
+            ctx.fill(ring, with: .color(Self.ink), style: FillStyle(eoFill: true))
+            ctx.fill(Path(roundedRect: outer.insetBy(dx: 2 * u, dy: 2 * u), cornerRadius: u), with: .color(Self.ink))
+        }
+    }
+}
+
+// MARK: lattice
+
+/// The home screen's faint grid: even gold lines, a square every 40
+/// points, across the whole screen (edge to edge, under the bars too).
+/// It does not move and is not read aloud.
+struct Lattice: View {
+    @Environment(\.colorScheme) private var scheme
+    static let cell: CGFloat = 40
+
+    var body: some View {
+        Canvas { ctx, size in
+            ctx.stroke(Self.grid(size), with: .color(Palette.primary.opacity(scheme == .dark ? 0.06 : 0.08)),
+                       lineWidth: 0.75)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// The lines, centred so the grid sits the same on both sides.
+    static func grid(_ size: CGSize) -> Path {
+        var p = Path()
+        let x0 = (size.width / 2).truncatingRemainder(dividingBy: cell)
+        let y0 = (size.height / 2).truncatingRemainder(dividingBy: cell)
+        var x = x0
+        while x <= size.width { p.move(to: CGPoint(x: x, y: 0)); p.addLine(to: CGPoint(x: x, y: size.height)); x += cell }
+        var y = y0
+        while y <= size.height { p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: size.width, y: y)); y += cell }
+        return p
     }
 }
 

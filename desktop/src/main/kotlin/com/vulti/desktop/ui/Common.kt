@@ -395,24 +395,6 @@ private fun CountdownRing(remaining: UInt, period: UInt) {
 /** "123 456" / "1234 5678"; left as-is for other lengths. */
 private fun grouped(s: String): String = if (s.length == 6 || s.length == 8) "${s.substring(0, s.length / 2)} ${s.substring(s.length / 2)}" else s
 
-/** Large, centred, black on a white rounded card in both themes (a light quiet zone for any camera). */
-@Composable
-fun QrCard(text: String, side: Dp = 320.dp) {
-    val m = remember(text) { try { QrCodes.matrix(text) } catch (e: Exception) { null } }
-    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val s = minOf(maxWidth, side)
-        Box(Modifier.size(s).background(Color.White, RoundedCornerShape(20.dp)).padding(18.dp).semantics { contentDescription = "Vulti code" }) {
-            if (m != null) Canvas(Modifier.fillMaxSize()) {
-                val cell = size.minDimension / m.size
-                for (y in 0 until m.size) for (x in 0 until m.size) {
-                    // A hair wider than a module, so no seams show between neighbours.
-                    if (m[x, y]) drawRect(Color.Black, Offset(x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f))
-                }
-            }
-        }
-    }
-}
-
 /** A field like the Mac's: large, rounded, an icon in front. [secure]: dots, with an eye to show it. */
 @Composable
 fun CapsuleField(
