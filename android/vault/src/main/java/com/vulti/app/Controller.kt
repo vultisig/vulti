@@ -104,6 +104,9 @@ sealed class Screen {
     data class ShareAsk(val name: String) : Screen()
     /** Denied or failed: a cross with one line, and "Done". */
     data class Result(val ok: Boolean, val line: String, val hint: String? = null) : Screen()
+    /** Share guest: the picture of taking in shared logins, while it runs and at its end ([line] then). */
+    data class Sharing(val progress: com.vulti.engine.ShareProgress, val end: com.vulti.app.ui.ShareEnd = com.vulti.app.ui.ShareEnd.RUNNING,
+                       val line: String? = null) : Screen()
     /** Locked home: Scan and Unlock; Get and Add when this phone has a main vault. */
     data class Home(val found: Found? = null, val notFound: String? = null, val note: String? = null) : Screen()
     /**
@@ -509,6 +512,10 @@ class Controller private constructor(context: Context) {
             show(Screen.Busy("Making an emergency key"))
         }
         override fun onGuestConnected() = show(Screen.Busy("Unlocking"))
+        override fun onShareProgress(progress: com.vulti.engine.ShareProgress) {
+            shareProgress = progress
+            show(Screen.Sharing(progress))
+        }
         /** Share guest: the package is here; its one approval ("Get shared logins?"), asked now so the owner's answer can take its time. */
         override fun onShareApproval() = onMain {
             val e = engine
@@ -1606,9 +1613,13 @@ class Controller private constructor(context: Context) {
      * covers opening it and rebuilding the quick store. A phone with a vault
      * of its own is refused before anything starts.
      */
+    /** Share guest: the last step reached, for the picture at the end. */
+    @Volatile private var shareProgress = com.vulti.engine.ShareProgress(com.vulti.engine.ShareProgress.Step.FINDING)
+
     private fun joinShare(scan: Scanned) {
         if (ui == null) return home()
-        show(Screen.Busy())
+        shareProgress = com.vulti.engine.ShareProgress(com.vulti.engine.ShareProgress.Step.FINDING)
+        show(Screen.Sharing(shareProgress))
         kotlin.run {
             running = true
             runningSetup = false
@@ -1621,7 +1632,12 @@ class Controller private constructor(context: Context) {
                     if (cancelRequested) Outcome.Cancelled else e.joinShare(scan.qr)
                 } catch (t: Throwable) {
                     Log.e(TAG, "share: ${t::class.java.simpleName}")
-                    Outcome.Failed(if (t is VultiException.DeviceKey) "not approved" else "failed")
+                    Outcome.Failed(when {
+                        t is VultiException.DeviceKey -> "not approved"
+                        t is com.vulti.engine.RemoteError -> t.reason
+                        t is com.vulti.engine.ProtocolException -> t.message ?: "failed"
+                        else -> "failed"
+                    })
                 } finally {
                     engine = null
                     running = false
@@ -1634,11 +1650,14 @@ class Controller private constructor(context: Context) {
                 Log.i(TAG, "outcome: $outcome")
                 onMain {
                     stack.clear()
+                    val p = shareProgress
+                    val failed = com.vulti.app.ui.ShareEnd.FAILED
                     when (outcome) {
-                        is Outcome.SharedBy -> show(Screen.Result(true, if (outcome.updated) "Updated" else "Shared by ${outcome.from}"))
-                        Outcome.NotShared -> show(Screen.Result(false, "Not shared"))
-                        Outcome.NoLongerShared -> show(Screen.Result(false, "No longer shared"))
-                        is Outcome.Failed -> show(Screen.Result(false, failureLine(outcome.reason, false)))
+                        is Outcome.SharedBy -> show(Screen.Sharing(p.copy(step = com.vulti.engine.ShareProgress.Step.RECEIVING),
+                            com.vulti.app.ui.ShareEnd.DONE, if (outcome.updated) "Updated" else "Shared by ${outcome.from}"))
+                        Outcome.NotShared -> show(Screen.Sharing(p, failed, "Not shared"))
+                        Outcome.NoLongerShared -> show(Screen.Sharing(p, failed, "No longer shared"))
+                        is Outcome.Failed -> show(Screen.Sharing(p, failed, failureLine(outcome.reason, false)))
                         else -> home()
                     }
                 }

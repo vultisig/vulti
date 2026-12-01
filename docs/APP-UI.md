@@ -145,10 +145,23 @@ SSH keys) are never shared.
 
 **On the other person's device:**
 
-- **Phone**: **Scan** the owner's QR, biometrics / device passcode ("Get
-  shared logins?"), "Finding <device>", then a tick: "Shared by <name>".
-  The vault's own devices: a cross, "Not shared".
-  The owner chose Don't: a cross, "Not shared".
+- **Phone**: **Scan** the owner's QR. One picture from there to the end:
+  this phone and the owner's device with the link between them, and under
+  it three steps (find, the owner's OK, receive), ticked as they pass.
+  - **Finding**: a dot searches along a dashed line, "Finding <device>".
+    It keeps looking for 30 seconds (the code stays on the owner's screen).
+  - **Waiting**: the line is made and the owner's device pulses, "Tap
+    Share on <device>".
+  - **Receiving**: biometrics / device passcode ("Get shared logins?"),
+    then logins flow to the phone with a bar and "n / total". Each site is
+    locked to the phone's key, which on Android works only for a short
+    window after each check: a big share can ask again, and each answer
+    carries on from where the bar is.
+  - The end: a tick on the phone, "Shared by <name>", **Done**. A failure
+    marks its step red with the reason, **Try again** (opens Scan) and
+    **Done**; a failed search also shows "Same Wi-Fi" and "Code on
+    screen". The vault's own devices, or the owner chose Don't: "Not
+    shared".
 - **Another account on the owner's computer**: the locked home shows "<name> shared logins with you",
   **Use** and **Not now**. Use: biometrics / device passcode, then the home
   below.

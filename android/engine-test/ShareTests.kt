@@ -297,6 +297,32 @@ fun shareTest(net: LocalNet) {
     w.biometrics()
     check(w.quick.lookup(wHost.host).any { it.password == wHost.password }, "share: and its quick store was built (${wHost.host})")
 
+    // ---- the picture's steps; a slow key outlasts its window: each approval carries on ----
+    val slow = Device("Pixel S", net, windowMs = 1_500)
+    slow.key.slowMs = 8 // the window runs out a few times over the shared sites
+    net.hiddenUntil = System.currentTimeMillis() + 3_000 // the owner's device is not seen at first
+    a.qrs.clear(); a.asked.clear()
+    val hs = a.hostShare()
+    val gs = slow.shareScan(a.qrs.next())
+    val askedS = a.asked.poll(20, TimeUnit.SECONDS)
+    a.engine.answerShare(true)
+    val hso = hs.next(); val gso = gs.next()
+    val sites = slow.shareSteps.last().total
+    check(askedS == "Pixel S" && hso is Outcome.SharedWith && gso is Outcome.SharedBy && slow.vaults.isMember(),
+        "share: a phone that scans before the owner's device is seen keeps looking and joins ($hso / $gso)")
+    val steps = slow.shareSteps.map { it.step }.distinct()
+    check(steps == listOf(ShareProgress.Step.FINDING, ShareProgress.Step.WAITING, ShareProgress.Step.RECEIVING) &&
+        slow.shareSteps.first { it.step == ShareProgress.Step.WAITING }.owner == "Owner A",
+        "share: the picture goes finding, then waiting on Owner A, then receiving ($steps)")
+    val received = slow.shareSteps.filter { it.step == ShareProgress.Step.RECEIVING }.map { it.done }
+    check(sites >= 3 && received.zipWithNext().all { (x, y) -> y >= x } && received.last() == sites,
+        "share: receiving counts up to every site (${received.size} steps to ${received.last()} of $sites)")
+    check(slow.shareAsks in 2..sites, "share: a key slower than its window asks again, and each approval carries on (${slow.shareAsks} asks, $sites sites)")
+    val sHost = a.vault!!.sharedIds().mapNotNull { a.entry(it) }.first { it.password.isNotEmpty() }
+    slow.key.slowMs = 0
+    slow.biometrics()
+    check(slow.quick.lookup(sHost.host).any { it.password == sHost.password }, "share: and every site is in its quick store")
+
     // ---- a real member, for the vault-mark checks below ----
     val r = Device("Pixel R", net)
     val (hR0, gR0, askedR) = shareWith(a, r)

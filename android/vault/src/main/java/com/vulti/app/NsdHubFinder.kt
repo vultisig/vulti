@@ -18,6 +18,8 @@ import java.util.concurrent.TimeUnit
 
 private const val TAG = "Vulti"
 private const val SERVICE_TYPE = "_vulti._tcp"
+/** The instance name an automatic-sync host advertises under (AutoSync: 8 random bytes in hex). */
+private val AUTO_NAME = Regex("[0-9a-f]{16}")
 
 class NsdHubFinder(
     context: Context,
@@ -56,6 +58,9 @@ class NsdHubFinder(
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
             override fun onServiceLost(service: NsdServiceInfo) {}
             override fun onServiceFound(service: NsdServiceInfo) {
+                // An automatic-sync host (a random 16-hex name, TXT auto=1) never shows a code: not worth a
+                // resolve, which runs one at a time and can take seconds, delaying the one being looked for.
+                if (AUTO_NAME.matches(service.serviceName)) return
                 resolver.execute { resolve(service)?.let { (hosts, port) -> add(service.serviceName, hosts, port) } }
             }
         }
