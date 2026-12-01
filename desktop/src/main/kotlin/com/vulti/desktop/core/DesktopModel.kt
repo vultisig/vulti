@@ -1591,38 +1591,94 @@ class DesktopModel(
     private fun mimeOf(name: String, file: Path): String =
         java.net.URLConnection.guessContentTypeFromName(name) ?: try { Files.probeContentType(file) } catch (e: Exception) { null } ?: ""
 
-    /** Files dropped while locked. Paths only; they are read once the vault is open. */
-    private var pendingDrops: List<Path> = emptyList()
+    /** Files dropped while locked on a device with no vault of its own. Paths only; read once a vault is open. */
+    private var pendingDrops: List<DroppedFiles.Item> = emptyList()
 
+    /**
+     * Files (and folders: the files in them) dropped on the window.
+     * Unlocked: one file on its own opens the file form; more are each
+     * saved, a folder's under the folder the list shows. Locked with a
+     * vault: one user check for the whole drop, then each is a locked save
+     * in the inbox (an unsynced change). Locked with none: kept until unlock.
+     */
     override fun filesDropped(files: List<Path>) = onMain {
         if (files.isEmpty()) return@onMain
-        if (vault == null) {
-            pendingDrops = files.take(MAX_DROP)
-            stack.clear()
-            show(Screen.Home(note = if (files.size > 1) "Unlock to add the files" else "Unlock to add the file"))
-            return@onMain
+        io.execute {
+            val (items, skipped) = DroppedFiles.expand(files)
+            onMain {
+                when {
+                    items.isEmpty() -> { error = "Nothing to add: the folder is empty"; publish() }
+                    vault != null -> deliverDrops(items, skipped)
+                    hasMain -> lockedDrops(items, skipped)
+                    else -> {
+                        pendingDrops = items.take(MAX_DROP)
+                        stack.clear()
+                        show(Screen.Home(note = if (items.size > 1) "Unlock to add the files" else "Unlock to add the file"))
+                    }
+                }
+            }
         }
-        deliverDrops(files)
     }
 
-    private fun deliverDrops(files: List<Path>) {
-        if (files.size == 1) { filePicked(files[0]); return }
+    /** One dropped file's bytes, or null when it is over the size limit. */
+    private fun readDropped(file: Path): ByteArray? {
+        val max = maxFileSize().toLong()
+        if (Files.size(file) > max) return null
+        return Files.readAllBytes(file).takeIf { it.size <= max }
+    }
+
+    private fun dropNote(saved: Int, skipped: Int, locked: Boolean): String {
+        var line = if (locked) { if (saved == 1) "Saved. Joins the vault at next unlock" else "$saved files saved. They join the vault at next unlock" }
+            else { if (saved == 1) "1 file added" else "$saved files added" }
+        if (skipped > 0) line += ". $skipped more left out: ${DroppedFiles.LIMIT} at most at a time"
+        return line
+    }
+
+    /** Locked, with a vault: the one user check, then each file into the inbox, read and saved in turn. */
+    private fun lockedDrops(items: List<DroppedFiles.Item>, skipped: Int) {
+        val reason = if (items.size == 1) "Add ${fileName(items[0].path)}" else "Add ${items.size} files"
+        auth.execute {
+            if (!verify(reason)) return@execute
+            io.execute {
+                var saved = 0
+                var failed = 0
+                for (i in items) {
+                    try {
+                        val bytes = readDropped(i.path) ?: throw IllegalStateException("too large")
+                        val name = fileName(i.path)
+                        quick.saveLockedFile(name, mimeOf(name, i.path), bytes, i.folder)
+                        saved++
+                    } catch (e: Exception) { warn("locked drop", e); failed++ }
+                }
+                refreshUnsynced()
+                onMain {
+                    if (saved > 0 && vault == null) { stack.clear(); show(Screen.Home(note = dropNote(saved, skipped, locked = true))) }
+                    if (failed > 0) { error = if (failed == 1) "1 file was not added" else "$failed files were not added"; publish() }
+                }
+            }
+        }
+    }
+
+    private fun deliverDrops(items: List<DroppedFiles.Item>, skipped: Int = 0) {
+        if (items.size == 1 && items[0].folder.isEmpty()) { filePicked(items[0].path); return }
         val v = vault ?: return
         val folder = addFolder
         io.execute {
-            val max = maxFileSize().toLong()
+            var saved = 0
             var failed = 0
-            files.take(MAX_DROP).forEach { file ->
-                val name = fileName(file)
+            items.forEach { i ->
+                val name = fileName(i.path)
                 try {
-                    if (Files.size(file) > max) throw IllegalStateException("too large")
-                    val bytes = Files.readAllBytes(file)
-                    if (bytes.size > max) throw IllegalStateException("too large")
-                    v.addFile("", name, mimeOf(name, file), bytes, "", folder)
+                    val bytes = readDropped(i.path) ?: throw IllegalStateException("too large")
+                    v.addFile("", name, mimeOf(name, i.path), bytes, "", DroppedFiles.join(folder, i.folder))
+                    saved++
                 } catch (e: Exception) { warn("drop", e); failed++ }
             }
-            if (failed > 0) onMain {
-                if (vault === v) { error = if (failed == 1) "1 file was not added" else "$failed files were not added"; publish() }
+            onMain {
+                if (vault !== v) return@onMain
+                if (failed > 0) error = if (failed == 1) "1 file was not added" else "$failed files were not added"
+                else if (skipped > 0) error = "${dropNote(saved, skipped, locked = false)}"
+                publish()
             }
         }
     }

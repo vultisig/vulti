@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 
 struct RootView: View {
     @ObservedObject var model: AppModel
+    /// Files are being dragged over the window.
+    @State private var dropping = false
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -15,6 +17,10 @@ struct RootView: View {
                 .id(model.screen.kind)
                 .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.97)),
                                         removal: .opacity))
+            // Locked: a drop is saved now, into the inbox; the window says so while files hover.
+            if dropping && model.screen == .locked && model.hasMain && !model.checkingKey {
+                LockedDropTarget().transition(.opacity)
+            }
             if model.keyStorage == .software {
                 Text("software key")
                     .font(.caption2)
@@ -42,7 +48,8 @@ struct RootView: View {
         #endif
         // Files dragged onto the window: kept in the vault. On Scan, an
         // image: a code or an emergency key picture to read.
-        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+        .animation(.smooth(duration: 0.15), value: dropping)
+        .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
             let scanning = model.screen == .scanning || model.checkingKey
             Task {
                 var urls: [URL] = []
@@ -970,5 +977,32 @@ struct LeaveSharing: View {
                             titleVisibility: .visible) {
             Button("Leave", role: .destructive) { model.leaveSharing() }
         }
+    }
+}
+
+
+/// Over the locked home while files are dragged onto the window: where they
+/// go (the vault's inbox, as a locked save) and when they join the vault.
+private struct LockedDropTarget: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 20)
+            .fill(Palette.primaryContainer.opacity(0.92))
+            .overlay(
+                RoundedRectangle(cornerRadius: 20)
+                    .strokeBorder(Palette.primary, style: StrokeStyle(lineWidth: 3, dash: [10, 8]))
+            )
+            .overlay(
+                VStack(spacing: 12) {
+                    Image(systemName: "tray.and.arrow.down.fill")
+                        .font(.system(size: 52, weight: .semibold))
+                        .foregroundStyle(Palette.primary)
+                    Text("Drop to save in your vault").font(.title2.weight(.semibold))
+                    Text("Joins the vault at next unlock").foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.center)
+            )
+            .padding(16)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .combine)
     }
 }

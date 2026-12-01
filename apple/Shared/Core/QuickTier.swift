@@ -251,6 +251,35 @@ actor QuickTier {
         }
     }
 
+    /// Files that reach the locked app (a drop, Open With): the one user
+    /// check for the whole drop, before any is saved ([lockedAddFile]).
+    func fileDropCheck(count: Int, first: String) async throws {
+        let reason = count == 1 ? "Add \(first)" : "Add \(count) files"
+        let grant = try await auth.authenticate(reason: reason)
+        grant.invalidate() // no key operation: the check is the user's yes
+    }
+
+    /// One dropped file, after [fileDropCheck]: encrypted into the blob
+    /// store and its entry queued in the main vault's inbox with a note,
+    /// like a locked Add. A file is not in the quick store: it joins the
+    /// vault at the next unlock or automatic sync.
+    func lockedAddFile(_ data: Data, name: String, mime: String, folder: String = "",
+                       main: SharedContainer, blobs: BlobStore) throws {
+        guard main.vault() != nil else { throw StorageError(message: "No vault") }
+        let entry = try VaultFiles.seal(data, name: name, mime: mime, label: "", notes: "", folder: folder, into: blobs)
+        try main.addProposal(entry, noteKey: noteKey)
+        UnsyncedReminder.saved(main)
+    }
+
+    /// [fileDropCheck], then [lockedAddFile] for each. Returns how many were saved.
+    func lockedAddFiles(_ files: [(data: Data, name: String, mime: String)], main: SharedContainer,
+                        blobs: BlobStore) async throws -> Int {
+        guard main.vault() != nil, !files.isEmpty else { throw StorageError(message: "No vault") }
+        try await fileDropCheck(count: files.count, first: files[0].name)
+        for f in files { try lockedAddFile(f.data, name: f.name, mime: f.mime, main: main, blobs: blobs) }
+        return files.count
+    }
+
     func lockedAdd(_ entry: Entry, shared: Bool = false, propose: @Sendable (Entry) throws -> Void) async throws {
         guard let host = Sites.lookupHost(entry.host) else { throw SiteError() }
         guard !entry.password.isEmpty else { throw SiteError() }

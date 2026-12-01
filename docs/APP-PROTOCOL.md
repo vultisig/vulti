@@ -348,7 +348,11 @@ name. Nothing on the device lists the vaults or their names.
   first reconcile) and removed. Beside an inbox item the device may keep an
   **unsynced note** for the locked home's list (APP-UI.md "Locked home"):
   `sealUnsyncedNote(<the quick device key's public half>, {site, username,
-  kind, at})`, `kind` one of `add`, `edit`, `passkey`, never a password.
+  kind, at})`, `kind` one of `add`, `edit`, `passkey`, `file` (a file
+  dropped on the locked app: `site` its label, `username` its file name),
+  never a password. A locked file save writes its blob to the blob store
+  first, then the item; the blob reaches other devices over a link once
+  the entry is in the vault, as for any file.
   It is named after its item (Apple: `inbox/<uuid>.note` beside
   `<uuid>.bin`; Android: `inbox/<id>.note`), is written right after it, and
   is removed wherever the item is: at import, when automatic sync hands
