@@ -263,10 +263,10 @@ actor QuickTier {
     /// store and its entry queued in the main vault's inbox with a note,
     /// like a locked Add. A file is not in the quick store: it joins the
     /// vault at the next unlock or automatic sync.
-    func lockedAddFile(_ data: Data, name: String, mime: String, folder: String = "",
+    func lockedAddFile(_ data: Data, name: String, mime: String, label: String = "", notes: String = "", folder: String = "",
                        main: SharedContainer, blobs: BlobStore) throws {
         guard main.vault() != nil else { throw StorageError(message: "No vault") }
-        let entry = try VaultFiles.seal(data, name: name, mime: mime, label: "", notes: "", folder: folder, into: blobs)
+        let entry = try VaultFiles.seal(data, name: name, mime: mime, label: label, notes: notes, folder: folder, into: blobs)
         try main.addProposal(entry, noteKey: noteKey)
         UnsyncedReminder.saved(main)
     }

@@ -261,14 +261,14 @@ class QuickTier(
      * whole drop first. It joins the vault at the next unlock or automatic
      * sync. [folder]: where it sat under a dropped folder ("Taxes/2025").
      */
-    fun saveLockedFile(name: String, mime: String, bytes: ByteArray, folder: String = ""): Entry {
+    fun saveLockedFile(name: String, mime: String, bytes: ByteArray, folder: String = "", label: String = "", notes: String = ""): Entry {
         val main = vaults.mainVault() ?: throw ProtocolException("no vault")
         if (bytes.size.toULong() > maxFileSize()) throw ProtocolException("too large")
         val sealed = sealFile(bytes)
         if (!vaults.blobs.write(sealed.blobId, sealed.blob)) throw ProtocolException("blob not stored")
         val t = clockS().toULong()
-        val file = FileRef(defaultLabel(name), name, mime, bytes.size.toULong(), sealed.blobId, sealed.key, folderPath(folder))
-        val entry = Entry(newEntryId(), "", "", "", "", false, t, t, false, file)
+        val file = FileRef(label.trim().ifEmpty { defaultLabel(name) }, name, mime, bytes.size.toULong(), sealed.blobId, sealed.key, folderPath(folder))
+        val entry = Entry(newEntryId(), "", "", "", notes, false, t, t, false, file)
         try {
             vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(entry), unsyncedNote(file.label, name, "file", t))
         } catch (e: Throwable) {

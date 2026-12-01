@@ -1115,7 +1115,8 @@ final class AppModel: ObservableObject {
             let (items, skipped) = await Task.detached { DroppedFiles.expand(urls) }.value
             guard let first = items.first else { self.notice = "Nothing to add: the folder is empty."; return }
             let fromFolder = items.contains { !$0.folder.isEmpty }
-            if self.device != nil, items.count == 1, !fromFolder {
+            // One file on its own: the file form, locked (into the inbox) or not.
+            if self.device != nil || self.hasMain, items.count == 1, !fromFolder {
                 switch await Task.detached(operation: { Result { try AppModel.readDropped(first) } }).value {
                 case .success(let d): self.fileDraft = d
                 case .failure(let e): self.error = FailureText.describe(e)
@@ -1321,9 +1322,29 @@ final class AppModel: ObservableObject {
 
     /// Save on the file form. Returns the new entry's id.
     func addFile(_ d: FileDraft, label: String, notes: String) async -> String? {
-        guard let device else { return nil }
+        guard let device else { return await addFileLocked(d, label: label, notes: notes) }
         do {
             return try await device.addFile(d.data, name: d.name, mime: d.mime, label: label, notes: notes, folder: fileFolder).id
+        } catch {
+            self.error = FailureText.describe(error)
+            return nil
+        }
+    }
+
+    /// The file form's Save while locked (a file dropped on the locked app):
+    /// the user check, then a locked save in the inbox. Returns the new
+    /// entry's id, or nil when it was not saved.
+    private func addFileLocked(_ d: FileDraft, label: String, notes: String) async -> String? {
+        guard hasMain, let quick else { return nil }
+        do {
+            try await quick.fileDropCheck(count: 1, first: d.name)
+            try await quick.lockedAddFile(d.data, name: d.name, mime: d.mime, label: label, notes: notes,
+                                          main: store.main, blobs: store.blobs)
+            notice = "Saved. Joins the vault at next unlock."
+            refreshUnsynced()
+            return d.id.uuidString
+        } catch is AuthCancelled {
+            return nil
         } catch {
             self.error = FailureText.describe(error)
             return nil

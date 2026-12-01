@@ -63,6 +63,13 @@ enum LockedDropTest {
         try await phone.quick.lockedAddFile(Data("c".utf8), name: "r1.jpg", mime: "image/jpeg", folder: receipt.folder,
                                             main: main, blobs: phone.store.blobs)
         check(phone.store.unsyncedCount() == before + 3, "a file from a dropped folder is a locked save too")
+        // One file on its own: the form's Label and Notes go with it.
+        try await phone.quick.fileDropCheck(count: 1, first: "scan.png")
+        try await phone.quick.lockedAddFile(Data("e".utf8), name: "scan.png", mime: "image/png", label: "Passport scan",
+                                            notes: "for the visa", main: main, blobs: phone.store.blobs)
+        let formRow = try await phone.quick.unsynced(main: main).changes.first
+        check(formRow?.site == "Passport scan" && formRow?.username == "scan.png" && formRow?.what == "File added",
+              "the locked file form's label is what the list shows")
 
         // The next unlock takes them in; the file opens there and reaches the Mac.
         let u = try await unlock(host: mac, guest: phone)
@@ -73,6 +80,9 @@ enum LockedDropTest {
         check(tax?.file?.name == "Tax return.pdf" && tax?.file?.mime == "application/pdf" && tax?.file?.size == UInt64(pdf.count),
               "the file entry is in the vault with its label, name, type and size")
         check(tax.flatMap { try? VaultFiles.open($0, from: phone.store.blobs) } == pdf, "and it opens to the same bytes")
+        let passport = files.first { $0.file?.name == "scan.png" }
+        check(passport?.file?.label == "Passport scan" && passport?.notes == "for the visa",
+              "the label and notes typed in the locked form are in the vault")
         check(files.first { $0.file?.name == "r1.jpg" }?.file?.folder == "Drop Taxes/2025/Receipts",
               "the folder's file sits in the vault folder of the same path")
         let blob = tax?.file?.blob ?? ""

@@ -1609,6 +1609,7 @@ class DesktopModel(
                 when {
                     items.isEmpty() -> { error = "Nothing to add: the folder is empty"; publish() }
                     vault != null -> deliverDrops(items, skipped)
+                    hasMain && items.size == 1 && items[0].folder.isEmpty() -> lockedForm(items[0].path)
                     hasMain -> lockedDrops(items, skipped)
                     else -> {
                         pendingDrops = items.take(MAX_DROP)
@@ -1632,6 +1633,44 @@ class DesktopModel(
             else { if (saved == 1) "1 file added" else "$saved files added" }
         if (skipped > 0) line += ". $skipped more left out: ${DroppedFiles.LIMIT} at most at a time"
         return line
+    }
+
+    /**
+     * One plain file dropped on the locked app: the Add form (Label, Notes),
+     * as when unlocked. Save asks for the user check, then the inbox.
+     */
+    private fun lockedForm(file: Path) {
+        val name = fileName(file)
+        io.execute {
+            val size = try { Files.size(file) } catch (e: Exception) { warn("drop", e); null }
+            val bytes = if (size == null) null else try { readDropped(file) } catch (e: Exception) { warn("drop", e); null }
+            val mime = mimeOf(name, file)
+            onMain {
+                if (vault != null) return@onMain
+                when {
+                    size == null -> { error = "That file could not be read"; publish() }
+                    bytes == null -> push(Screen.AddFile(name, size, tooLarge = true, locked = true))
+                    else -> { push(Screen.AddFile(name, bytes.size.toLong(), locked = true)); picked = Picked(name, mime, bytes) }
+                }
+            }
+        }
+    }
+
+    /** Save on the locked Add form: the user check, then the file into the inbox. */
+    private fun saveLockedForm(p: Picked, label: String, notes: String) {
+        auth.execute {
+            if (!verify("Add ${p.name}")) return@execute
+            io.execute {
+                try {
+                    quick.saveLockedFile(p.name, p.mime, p.bytes, "", label, notes)
+                    refreshUnsynced()
+                    onMain { if (vault == null) { stack.clear(); show(Screen.Home(note = dropNote(1, 0, locked = true))) } }
+                } catch (e: Exception) {
+                    warn("locked file", e)
+                    formError("Not saved")
+                }
+            }
+        }
     }
 
     /** Locked, with a vault: the one user check, then each file into the inbox, read and saved in turn. */
@@ -1684,8 +1723,9 @@ class DesktopModel(
     }
 
     override fun saveFile(id: String?, label: String, notes: String) = onMain {
-        val v = vault ?: return@onMain
+        val v = vault
         val p = picked
+        if (v == null) { if (id == null && p != null && hasMain) saveLockedForm(p, label, notes); return@onMain }
         if (id == null && p == null) { formError("Not saved"); return@onMain }
         val folder = addFolder
         io.execute {

@@ -173,7 +173,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
                     else -> EntryForm(s, old, locked = false, state, a)
                 }
             }
-            is Screen.AddFile -> FileForm(s, null, s.name, s.size, s.tooLarge, state.formError, a)
+            is Screen.AddFile -> FileForm(s, null, s.name, s.size, s.tooLarge, state.formError, a, locked = s.locked)
             is Screen.Preview -> PreviewScreen(state.entries.firstOrNull { it.id == s.id }, state.preview, a)
             Screen.Pending -> PendingList(state, a)
             is Screen.Site -> SitePage(s.host, state, a)

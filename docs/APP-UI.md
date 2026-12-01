@@ -972,8 +972,11 @@ Vulti's own folders (the iPhone's Inbox) is deleted at once.
 - Locked, on a device with a vault of its own (Mac, iPhone, Windows,
   Linux): while files hover over the locked home the window shows a drop
   target, "Drop to save in your vault" / "Joins the vault at next unlock".
-  The drop asks one user check for all of it ("Add Tax return.pdf", "Add 12
-  files"); then each file is encrypted at once into this device's files
+  One file on its own opens the file form (Label, prefilled from the file
+  name, and Notes, with "Joins the vault at next unlock" under them); Save
+  asks the user check ("Add Tax return.pdf"), Cancel saves nothing. Several
+  files, or a folder, are saved straight away under one user check for all
+  of it ("Add 12 files"). Either way each file is encrypted at once into this device's files
   and queued as a locked save: an unsynced change (the label above Get
   counts it), "File added" in its list. It joins the vault at the next
   unlock or automatic sync, and reaches the other devices like any file.

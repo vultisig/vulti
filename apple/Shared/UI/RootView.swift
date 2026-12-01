@@ -35,6 +35,11 @@ struct RootView: View {
             // Locked: Site, Username, Password, Notes, Save.
             EntryForm(model: model, editing: nil, draft: d, locked: true).vultiTheme()
         }
+        // One file dropped on the locked app: Label and Notes, then into the inbox.
+        .sheet(item: Binding(get: { model.screen == .unlocked ? nil : model.fileDraft },
+                             set: { if $0 == nil { model.fileDraft = nil } })) { d in
+            FileForm(model: model, draft: d, editing: nil, locked: true).vultiTheme()
+        }
         // Passwords > Export to app (and other apps' credential exchange).
         .onContinueUserActivity("ASCredentialExchangeActivity") { a in
             if let t = CredentialExchange.token(a) { model.receiveExchange(t) }

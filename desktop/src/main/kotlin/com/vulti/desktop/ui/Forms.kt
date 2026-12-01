@@ -215,7 +215,7 @@ private fun parseTotp(text: String, issuer: String, account: String): Totp? {
  * 16 MB the form is not shown, only the line saying so.
  */
 @Composable
-fun FileForm(key: Screen, old: Entry?, name: String, size: Long, tooLarge: Boolean, formError: String?, a: DesktopActions) {
+fun FileForm(key: Screen, old: Entry?, name: String, size: Long, tooLarge: Boolean, formError: String?, a: DesktopActions, locked: Boolean = false) {
     var label by remember(key) { mutableStateOf(old?.file?.label ?: defaultLabel(name)) }
     var notes by remember(key) { mutableStateOf(old?.notes ?: "") }
     val canSave = !tooLarge && label.isNotBlank()
@@ -238,7 +238,8 @@ fun FileForm(key: Screen, old: Entry?, name: String, size: Long, tooLarge: Boole
                 InfoRow("Size", fileSize(size))
             }
             OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes") }, minLines = 3, maxLines = 8,
-                modifier = Modifier.fillMaxWidth())
+                modifier = Modifier.fillMaxWidth(),
+                supportingText = if (locked) { { Text("Joins the vault at next unlock") } } else null)
         }
     }
 }
