@@ -801,8 +801,8 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
             enter = fadeIn(tween(250)) + slideInVertically(tween(250)) { it / 4 },
             exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 4 }) {
             Box(Modifier.fillMaxWidth().padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
-                // Only shared logins here: Get leads, then Scan and Add vault (Unlock only if a vault may be here).
-                UnlockButtons(s.note, onWifi, a, addVault = !hasOwnVault, unlock = hasOwnVault || !noVault, getAbove = true)
+                // Only shared logins here: Get leads, then Scan and Add vault in place of Unlock.
+                UnlockButtons(s.note, onWifi, a, addVault = !hasOwnVault, unlock = hasOwnVault, getAbove = true)
             }
         }
     }

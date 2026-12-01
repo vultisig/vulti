@@ -589,7 +589,7 @@ struct LockedHome: View {
                 if model.isMac {
                     HStack(spacing: 12) {
                         // No vault here: nothing to unlock.
-                        if !model.noVault {
+                        if showUnlock {
                             Button { model.askUnlock() } label: { Label("Unlock", systemImage: "lock.fill") }
                                 .buttonStyle(WordStyle())
                         }
@@ -599,20 +599,20 @@ struct LockedHome: View {
                     }
                     HStack(spacing: 4) {
                         // No vault: the buttons say it all.
-                        if !model.noVault && !unlockHelpDone { Hint("Needs one of your other devices") }
+                        if showUnlock && !unlockHelpDone { Hint("Needs one of your other devices") }
                         HelpButton(topic: .unlocking)
                     }
                 } else {
                     Button { model.scan() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
                         .buttonStyle(WordStyle())
-                    if !model.noVault {
+                    if showUnlock {
                         Button { model.askUnlock() } label: { Label("Unlock", systemImage: "lock.fill") }
                             .buttonStyle(WordStyle())
                     }
                     if addVaultWord { addVault }
                     HStack(spacing: 4) {
                         if !model.onWifi { Hint("No Wi-Fi. Join the other device's network") }
-                        else if !model.noVault && !unlockHelpDone { Hint("Scan a Vulti code, or Unlock to show one") }
+                        else if showUnlock && !unlockHelpDone { Hint("Scan a Vulti code, or Unlock to show one") }
                         HelpButton(topic: .unlocking)
                     }
                 }
@@ -667,6 +667,10 @@ struct LockedHome: View {
     /// Add vault as a word: no vault of its own here, and either it may hold
     /// one (Unlock shows) or Get leads for shared logins (docs/APP-UI.md).
     private var addVaultWord: Bool { !model.hasMain && (!model.noVault || model.canGet) }
+
+    /// Unlock: not with no vault here, nor with only shared logins (Add vault
+    /// takes its place there).
+    private var showUnlock: Bool { !model.noVault && (model.hasMain || model.membership == nil) }
 
     private var addVaultPrimary: some View {
         Button { model.askCreate() } label: { Label("Add vault", systemImage: "plus") }
