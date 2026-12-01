@@ -128,6 +128,10 @@ struct SharedContainer: Sendable {
 
     /// What the note says about a save: never its password.
     static func note(_ entry: Entry) -> UnsyncedNote {
+        // A file: its label where a login has its site, its file name as the second line.
+        if let f = entry.file {
+            return UnsyncedNote(site: f.label, username: f.name, kind: "file", at: UInt64(max(0, Date().timeIntervalSince1970)))
+        }
         let site = entry.passkey?.rpId ?? entry.host
         return UnsyncedNote(site: Sites.lookupHost(site) ?? site, username: entry.passkey?.userName ?? entry.username,
                             kind: entry.passkey != nil ? "passkey" : entry.editOf != nil ? "edit" : "add",
@@ -232,6 +236,7 @@ struct UnsyncedChange: Identifiable, Equatable, Sendable {
         case "add": "Added"
         case "edit": "Edited"
         case "passkey": "Passkey added"
+        case "file": "File added"
         default: "Saved change"
         }
     }

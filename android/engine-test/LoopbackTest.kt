@@ -27,6 +27,7 @@ fun main(args: Array<String>) {
         // `auto`: only the automatic-sync checks (quicker while working on them).
         if (args.firstOrNull() == "auto") autoSyncTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `share`: only the sharing checks.
+        else if (args.firstOrNull() == "drop") lockedDropTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         else if (args.firstOrNull() == "share") shareTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `link`: only showing the unlock code again from an open vault.
         else if (args.firstOrNull() == "link") linkAgainTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
@@ -409,6 +410,7 @@ fun runAll() {
     addDeviceTest(net)
     vaultsTest(net, a, b)
     shareTest(net)
+    lockedDropTest(net)
     autoSyncTest(net)
     linkAgainTest(net)
     backupTest(net)

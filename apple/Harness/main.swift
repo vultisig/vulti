@@ -8,6 +8,7 @@
 //   VultiHarness --two-device   setup and the two-device tests only
 //   VultiHarness --long-list    the long-list tests only
 //   VultiHarness --import       setup and the password-import tests only
+//   VultiHarness --locked-drop  setup and the files-dropped-while-locked tests only
 //   VultiHarness --helper <path to vulti-native-host>   also test the
 //                           browser relay end to end through the real helper
 //
@@ -55,10 +56,11 @@ let decoyPort = try await decoy.start()
 let locator = FixedHosts(hosts: [("decoy", ep(decoyPort)), ("loop", ep(port))])
 print("host listening on 127.0.0.1:\(port), decoy on \(decoyPort)")
 
-// --two-device, --long-list, --list, --import, --share, --auto: those sections alone.
+// --two-device, --long-list, --list, --import, --share, --auto, --locked-drop: those sections alone.
 if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.contains("--long-list")
     || CommandLine.arguments.contains("--list") || CommandLine.arguments.contains("--import")
-    || CommandLine.arguments.contains("--share") || CommandLine.arguments.contains("--auto") {
+    || CommandLine.arguments.contains("--share") || CommandLine.arguments.contains("--auto")
+    || CommandLine.arguments.contains("--locked-drop") {
     if CommandLine.arguments.contains("--list") { try await ListTest.run() }
     if CommandLine.arguments.contains("--import") {
         try await SetupTest.run()
@@ -68,6 +70,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     if CommandLine.arguments.contains("--two-device") { try await SetupTest.run(); try await TwoDeviceTest.run() }
     if CommandLine.arguments.contains("--share") { try await SetupTest.run(); try await ShareTest.run() }
     if CommandLine.arguments.contains("--auto") { try await SetupTest.run(); try await ShareTest.run(); try await AutoSyncTest.run() }
+    if CommandLine.arguments.contains("--locked-drop") { try await SetupTest.run(); try await LockedDropTest.run() }
     loop.stop(); decoy.stop()
     try? FileManager.default.removeItem(at: tmp)
     print("all checks passed")
@@ -97,6 +100,7 @@ try await HistoryPhotoTest.run()
 
 // The locked home's unsynced changes (UnsyncedTest.swift).
 try await UnsyncedTest.run()
+try await LockedDropTest.run()
 
 try await BackupTest.run()
 try await AutoSyncTest.run()

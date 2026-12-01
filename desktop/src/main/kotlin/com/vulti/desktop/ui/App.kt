@@ -17,6 +17,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -102,9 +104,13 @@ fun pickPasswordsToImport(env: UiEnv, a: DesktopActions) { env.openFile("Import 
 fun VultiApp(state: UiState, a: DesktopActions, env: UiEnv = UiEnv.None, bus: UiBus = remember { UiBus() }, dark: Boolean = false) {
     VultiTheme(dark) {
         androidx.compose.runtime.CompositionLocalProvider(LocalEnv provides env, LocalBus provides bus) {
-            Surface(Modifier.fillMaxSize().touches(a).fileDrops(state, a), color = MaterialTheme.colorScheme.surface) {
+            // Files hovering over the window.
+            var dropping by remember { androidx.compose.runtime.mutableStateOf(false) }
+            Surface(Modifier.fillMaxSize().touches(a).fileDrops(state, a) { dropping = it }, color = MaterialTheme.colorScheme.surface) {
                 Box(Modifier.fillMaxSize()) {
                     Screens(state, a)
+                    // Locked: a drop is saved now, into the inbox; the window says so while files hover.
+                    if (dropping && !state.unlocked && state.screen is Screen.Home && state.hasMain) LockedDropTarget()
                     state.help?.let { HelpSheet(it) { a.closeHelp() } }
                     state.importSheet?.let { ImportSheetView(it, a) }
                     state.error?.let { ErrorAlert(it) { a.dismissError() } }
@@ -167,7 +173,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
                     else -> EntryForm(s, old, locked = false, state, a)
                 }
             }
-            is Screen.AddFile -> FileForm(s, null, s.name, s.size, s.tooLarge, state.formError, a)
+            is Screen.AddFile -> FileForm(s, null, s.name, s.size, s.tooLarge, state.formError, a, locked = s.locked)
             is Screen.Preview -> PreviewScreen(state.entries.firstOrNull { it.id == s.id }, state.preview, a)
             Screen.Pending -> PendingList(state, a)
             is Screen.Site -> SitePage(s.host, state, a)
@@ -200,9 +206,10 @@ private fun Modifier.touches(a: DesktopActions): Modifier = pointerInput(a) {
  * Files dropped on the window: on the Scan screen a picture holding a code;
  * on Check your emergency key the saved key's image;
  * unlocked, files for the vault ("+", File, without the picker); locked, on
- * the home screen, files kept until the next unlock.
+ * the home screen, files saved into the inbox (an unsynced change). A folder
+ * brings the files in it.
  */
-private fun Modifier.fileDrops(state: UiState, a: DesktopActions): Modifier {
+private fun Modifier.fileDrops(state: UiState, a: DesktopActions, hovering: (Boolean) -> Unit = {}): Modifier {
     val s = state.screen
     val takes = s is Screen.Scan || (s is Screen.CheckKey && !s.askPassphrase) ||
         (state.unlocked && state.ready && (s == Screen.VaultList || s is Screen.Detail)) ||
@@ -213,10 +220,14 @@ private fun Modifier.fileDrops(state: UiState, a: DesktopActions): Modifier {
     return this.then(Modifier.dragAndDropTarget(
         shouldStartDragAndDrop = { e -> e.dragData() is DragData.FilesList },
         target = object : DragAndDropTarget {
+            override fun onEntered(event: DragAndDropEvent) = hovering(true)
+            override fun onExited(event: DragAndDropEvent) = hovering(false)
+            override fun onEnded(event: DragAndDropEvent) = hovering(false)
             override fun onDrop(event: DragAndDropEvent): Boolean {
+                hovering(false)
                 val paths = (event.dragData() as? DragData.FilesList)?.readFiles().orEmpty().mapNotNull { uri ->
                     try { Paths.get(java.net.URI(uri)) } catch (e: Exception) { null }
-                }.filter { java.nio.file.Files.isRegularFile(it) }
+                }.filter { java.nio.file.Files.isRegularFile(it) || (!scan && !keyCheck && java.nio.file.Files.isDirectory(it)) }
                 if (paths.isEmpty()) return false
                 when {
                     scan -> a.scanImage(paths[0])
@@ -228,6 +239,33 @@ private fun Modifier.fileDrops(state: UiState, a: DesktopActions): Modifier {
         },
     ))
 }
+
+/** Over the locked home while files are dragged onto the window: where they go and when they join the vault. */
+@Composable
+private fun LockedDropTarget() {
+    val gold = MaterialTheme.colorScheme.primary
+    Box(Modifier.fillMaxSize().padding(16.dp)
+        .dropFill(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f), RoundedCornerShape(20.dp))
+        .dropBorder(gold),
+        contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Download, null, Modifier.size(56.dp), tint = gold)
+            Text("Drop to save in your vault", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleLarge)
+            Text("Joins the vault at next unlock", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private fun Modifier.dropFill(c: androidx.compose.ui.graphics.Color, shape: RoundedCornerShape) =
+    this.then(Modifier.background(c, shape))
+
+/** A dashed rounded border, like the Mac's drop target. */
+private fun Modifier.dropBorder(c: androidx.compose.ui.graphics.Color) = this.then(Modifier.drawBehind {
+    drawRoundRect(c, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx(),
+        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 8.dp.toPx()))),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(20.dp.toPx()))
+})
 
 /** The alert: one line and OK. */
 @Composable
