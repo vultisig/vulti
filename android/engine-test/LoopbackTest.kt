@@ -26,6 +26,8 @@ fun main(args: Array<String>) {
         listTests()
         // `auto`: only the automatic-sync checks (quicker while working on them).
         if (args.firstOrNull() == "auto") autoSyncTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `interop <dir>`: the inbox with the Apple harness in another process (scripts/interop-inbox.sh).
+        else if (args.firstOrNull() == "interop") interopTest(java.io.File(args[1]))
         // `share`: only the sharing checks.
         else if (args.firstOrNull() == "drop") lockedDropTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         else if (args.firstOrNull() == "share") shareTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })

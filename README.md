@@ -73,6 +73,7 @@ scripts/build-extension.sh       # target/extension/{chromium,firefox} and store
 scripts/install-dev-host.sh      # register the dev host with Chrome on macOS (development only)
 
 android/engine-test/run.sh       # the protocol engine over loopback, on the desktop JVM
+scripts/interop-inbox.sh         # locked saves handed over by automatic sync, Swift apps <-> Kotlin engine, both ways
 (cd desktop && ./gradlew test)      # desktop tests
 ```
 
