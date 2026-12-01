@@ -978,7 +978,7 @@ private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>) {
             if (i > 0) HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
             Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(c.site ?: "Saved change", style = MaterialTheme.typography.titleSmall,
+                    Text(c.title ?: "Saved change", style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     if (c.username.isNotEmpty()) {
                         Text(c.username, style = MaterialTheme.typography.bodyMedium,

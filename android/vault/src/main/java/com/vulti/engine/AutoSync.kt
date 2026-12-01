@@ -148,11 +148,12 @@ class AutoSync(
         synchronized(lock) {
             if (restart) generation++
             val s = session?.takeIf { !it.isLocked }
-            val wantHost = running && s != null
+            // Locked, an owner device hosts too: other locked devices of the vault carry its saves ("Two locked devices").
+            val wantHost = running && (s != null || lockedOwner())
             if (!wantHost || hosting?.session !== s) {
                 hosting?.stop(); hosting = null
             }
-            if (wantHost && hosting == null) hosting = Hosting(s).also { it.start() }
+            if (wantHost && hosting == null) hosting = try { Hosting(s).also { it.start() } } catch (_: Exception) { null }
             val wantBrowse = running && (s != null || hasOwnOrMembership())
             if (restart || !wantBrowse) {
                 guestEnds.forEach { try { it() } catch (_: Exception) {} }
@@ -175,6 +176,11 @@ class AutoSync(
     }
 
     private fun hasOwnOrMembership(): Boolean = try { vaults.hasMain() || vaults.isMember() } catch (_: Exception) { false }
+
+    /** A locked owner device that can take part: a main vault, no membership, and itself in the roster kept beside it. */
+    private fun lockedOwner(): Boolean = try {
+        deviceKey != null && vaults.hasMain() && !vaults.isMember() && vaults.mainRoster()?.idOf(identity.publicKey()) != null
+    } catch (_: Exception) { false }
 
     private fun found(inst: SyncInstance) {
         val gen: Int
@@ -249,7 +255,8 @@ class AutoSync(
         return state.others() + members.filter { it.kind == "phone" && it.identity.size == 65 }.map { it.identity }
     }
 
-    private inner class Hosting(val session: VaultSession) {
+    /** [session] null: a locked owner device ("Two locked devices"). */
+    private inner class Hosting(val session: VaultSession?) {
         private val server = ServerSocket(0, 8, config.bindAddress)
         private val name = hex(ByteArray(8).also { SecureRandom().nextBytes(it) })
         private val conns = CopyOnWriteArrayList<Conn>()
@@ -275,6 +282,8 @@ class AutoSync(
             try { serve(c) } catch (t: Throwable) { note("host: ${t::class.java.simpleName}"); c.close() }
         }
 
+        private fun serveLocked(c: FrameConnection) = serveLockedImpl(c, { stopped }, { conns.add(it) }, { conns.remove(it) })
+
         fun stop() {
             stopped = true
             try { server.close() } catch (_: Exception) {}
@@ -285,6 +294,7 @@ class AutoSync(
         }
 
         private fun serve(c: FrameConnection) {
+            val session = this.session ?: return serveLocked(c)
             // A QR session comes first.
             if (paused || stopped || session.isLocked) { c.close(); return }
             val initiator = SessionInitiator(SessionPurpose.SYNC, identity)
@@ -333,11 +343,63 @@ class AutoSync(
                     l.start()
                     if (stopped) l.bye()
                 } else {
-                    DeviceHost(ch, q, session, gid, state).also { conns.add(it); if (stopped) it.end(); it.run(); conns.remove(it) }
+                    // Recorded so this device does not also dial it (a locked host would answer sync_none).
+                    val token = Any()
+                    val mine = sessions.putIfAbsent(gid, token) == null
+                    try {
+                        DeviceHost(ch, q, session, gid, state).also { conns.add(it); if (stopped) it.end(); it.run(); conns.remove(it) }
+                    } finally {
+                        if (mine) sessions.remove(gid, token)
+                    }
                 }
             } else {
                 MemberHost(ch, q, session, peer).also { conns.add(it); if (stopped) it.end(); it.run(); conns.remove(it) }
             }
+        }
+    }
+
+    /** Host while locked: only another locked owner device of the same vault is served. */
+    private fun Hosting.serveLockedImpl(c: FrameConnection, isStopped: () -> Boolean, track: (Conn) -> Unit, untrack: (Conn) -> Unit) {
+        if (paused || isStopped()) { c.close(); return }
+        val kept = vaults.mainRoster()
+        val main = vaults.mainVault()
+        val me = identity.publicKey()
+        val myId = kept?.idOf(me)
+        if (kept == null || main == null || myId == null) { c.close(); return }
+        val initiator = SessionInitiator(SessionPurpose.SYNC, identity)
+        val qr = initiator.qr()
+        val sid = hex(readOffer(qr).sessionId)
+        c.send(mapOf("t" to "offer", "qr" to qr))
+        c.setReadTimeout(config.helloTimeoutMs)
+        val hello = c.receive()
+        if (hello.type != "hello" || hello["sid"] != sid) {
+            c.send(mapOf("t" to "error", "reason" to "unknown session")); c.close(); return
+        }
+        val result = try {
+            initiator.finish(hello.bytes("response"), kept.roster.filterKeys { it != myId }.toSortedMap().values.toList())
+        } catch (e: VultiException) {
+            c.send(mapOf("t" to "error", "reason" to "unknown device")); c.close(); return
+        }
+        c.send(mapOf("t" to "finish", "finish" to B64.encode(result.finishMessage)))
+        c.setReadTimeout(0)
+        val q = LinkedBlockingQueue<Any>()
+        val ch = Channel(c, result.session, q)
+        ch.startReader()
+        val sh = firstInner(ch, q)
+        if (sh == null || sh.type != "sync_hello" || isStopped()) { c.close(); return }
+        val gid = kept.idOf(result.session.peerIdentity())
+        // Another vault, an unlocked device (it hosts and serves this one) or not an owner device: nothing.
+        if (sh["mark"] != vaultMark(main) || gid == null || gid == myId || sh["unlocked"] != false) {
+            lastWord(ch, q, mapOf("t" to "sync_none")); return
+        }
+        Tailcat.parse(sh["tc"])?.let { try { vaults.rememberMainTc(gid, it) } catch (_: Exception) {} }
+        tc?.address()?.let { ch.addToNext(mapOf("tc" to it)) }
+        val token = Any()
+        val mine = sessions.putIfAbsent(gid, token) == null
+        try {
+            LockedHost(ch, q).also { track(it); if (isStopped()) it.end(); it.run(); untrack(it) }
+        } finally {
+            if (mine) sessions.remove(gid, token)
         }
     }
 
@@ -389,6 +451,10 @@ class AutoSync(
         protected abstract fun handle(m: JsonObject)
         protected open fun onChanged() {}
         protected open fun onEnd() {}
+        /** About once a second while open. */
+        protected open fun onTick() {}
+        /** Blobs in and out ([BlobPipe]), for a session that carries them. */
+        protected open val pipe: BlobPipe? = null
 
         fun run() {
             var lastReceived = System.currentTimeMillis()
@@ -401,18 +467,22 @@ class AutoSync(
             try {
                 begin()
                 while (open) {
-                    when (val e = q.poll(1, TimeUnit.SECONDS)) {
+                    // One blob piece per turn, so messages keep being read while a blob goes out.
+                    val busy = pipe?.busy == true
+                    when (val e = if (busy) q.poll() else q.poll(1, TimeUnit.SECONDS)) {
                         is Channel.Frame -> {
                             lastReceived = System.currentTimeMillis()
                             val m = ch.unwrap(e.frame)
                             if (m?.type == "bye") { open = false; break }
-                            if (m != null) handle(m)
+                            if (m != null && pipe?.handle(m) != true) handle(m)
                         }
                         is Channel.Closed -> { open = false; break }
                         changedEvent -> onChanged()
+                        tickEvent -> onTick()
                         byeEvent -> { try { send(mapOf("t" to "bye")) } catch (_: Exception) {}; open = false; break }
                         else -> {}
                     }
+                    if (open && busy) pipe?.pump()
                     if (!open) break
                     val now = System.currentTimeMillis()
                     if (now - maxOf(lastReceived, ch.lastReceived) >= config.deadMs) { open = false; break }
@@ -442,8 +512,92 @@ class AutoSync(
 
     private fun validKey(k: ByteArray) = k.size == 65 && k[0] == 4.toByte()
 
+    /** The strings of a JSON list (at most 4096), else none. */
+    private fun strings(v: Any?): List<String> = (v as? List<*>).orEmpty().take(4096).map { it as? String ?: "" }
+
+    /**
+     * "Two locked devices": what each side sends and keeps. [known] are the
+     * hashes the other side has (sent by it or to it), [doneSent] the done
+     * hashes it has been told.
+     */
+    private inner class Carrier(val pipe: BlobPipe) {
+        private val known = HashSet<String>()
+        private val doneSent = HashSet<String>()
+
+        /** The other side's `device_hello` or `inbox`; the app is told (the unsynced label) when it changed anything here. */
+        fun take(m: JsonObject) {
+            val before = try { vaults.unsyncedCount() } catch (_: Exception) { -1 }
+            val done = strings(m["done"]).filter { Vaults.isItemHash(it) }
+            doneSent.addAll(done)
+            try { vaults.settleDone(done) } catch (_: Exception) {}
+            val saves = decodeAll(m["saves"])
+            val blobs = strings(m["blobs"])
+            saves.forEach { known.add(Vaults.itemHash(it)) }
+            val from = (m["name"] as? String)?.trim()?.take(64)?.ifEmpty { null } ?: "another device"
+            val wanted = try {
+                vaults.keepCarried(saves.mapIndexed { i, it -> it to (blobs.getOrNull(i) ?: "") }) { carriedNote(from) }
+            } catch (_: Exception) { emptyList() }
+            pipe.want(wanted.filter { !vaults.blobs.has(it) })
+            if (try { vaults.unsyncedCount() } catch (_: Exception) { -1 } != before) listener.onDeviceSynced(System.currentTimeMillis())
+        }
+
+        /** The first message's fields, sent whatever they hold, with the ids of the saves in it. */
+        fun first(): Pair<List<String>, JsonObject> {
+            val saves = vaults.mainSaves()
+            return saves.map { it.id } to fields(saves, vaults.inboxDone())
+        }
+
+        /** This side's `inbox`: everything new to the other side, or null when nothing is ([always]: send anyway). */
+        fun next(always: Boolean): JsonObject? {
+            val saves = vaults.mainSaves().filter { it.hash !in known }
+            val done = vaults.inboxDone().filter { it !in doneSent }
+            if (!always && saves.isEmpty() && done.isEmpty()) return null
+            return fields(saves, done)
+        }
+
+        private fun fields(saves: List<Vaults.OutSave>, done: List<String>): JsonObject {
+            saves.forEach { known.add(it.hash) }
+            doneSent.addAll(done)
+            return mapOf("t" to "inbox", "saves" to saves.map { B64.encode(it.item) }, "blobs" to saves.map { it.blob },
+                "done" to done, "name" to myName)
+        }
+    }
+
+    /** The unsynced note of a copy carried for [from], sealed to this device's own quick key; null without one. */
+    private fun carriedNote(from: String): ByteArray? = try {
+        deviceKey?.let { sealUnsyncedNote(it(), UnsyncedNote(from, "", "carried", nowSeconds().toULong())) }
+    } catch (_: Exception) { null }
+
+    /** Host while locked, for another locked device of the vault: each carries the other's saves. */
+    private inner class LockedHost(ch: Channel, q: LinkedBlockingQueue<Any>) : Conn(ch, q) {
+        override val pipe = BlobPipe(::send, { vaults.blobs.read(it) }, { id, b -> vaults.blobs.write(id, b) })
+        private val carrier = Carrier(pipe)
+        private var greeted = false
+        private var ticks = 0
+
+        override fun handle(m: JsonObject) {
+            when (m.type) {
+                "device_hello" -> {
+                    if (greeted) return
+                    greeted = true
+                    carrier.take(m)
+                    carrier.next(always = true)?.let { send(it) }
+                    listener.onDeviceSynced(System.currentTimeMillis()) // "Synced <time>"
+                }
+                "inbox" -> if (greeted) carrier.take(m)
+                else -> {}
+            }
+        }
+
+        override fun onTick() {
+            if (!greeted || ++ticks % INBOX_CHECK_TICKS != 0) return
+            carrier.next(always = false)?.let { send(it) }
+        }
+    }
+
     /** Host: "A locked device of the vault". */
     private inner class DeviceHost(ch: Channel, q: LinkedBlockingQueue<Any>, val session: VaultSession, val gid: Int, val state: VaultState) : Conn(ch, q) {
+        override val pipe = BlobPipe(::send, { session.blobFor(it) }, { id, b -> session.storeBlob(id, b) })
         private var key: ByteArray? = null
         /** The guest's `device_hello`, until the vault has its first contents. */
         private var hello: JsonObject? = null
@@ -482,6 +636,9 @@ class AutoSync(
             try { session.takeInInbox(decodeAll(h["saves"])) } catch (_: Exception) {}
             sendPackage(k, heldSeq(h), onlyIfChanged = false)
             answered = true
+            // The files among them: their blobs are on the guest only.
+            val named = strings(h["blobs"]).toHashSet()
+            try { pipe.want(session.missingBlobs().filter { it in named }) } catch (_: Exception) {}
         }
 
         override fun onChanged() {
@@ -638,6 +795,13 @@ class AutoSync(
                 val t = Any()
                 if (!claim(hostId, t)) return
                 token = t
+            } else if (asOwner && deviceKey != null) {
+                // Locked: one session per pair of devices, whichever side hosts; the lower id connects first.
+                if (sessions.containsKey(hostId)) return
+                if (myId!! > hostId) {
+                    Thread.sleep(config.autoYieldMs)
+                    if (sessions.containsKey(hostId) || gen != generation) return
+                }
             }
             val responder = SessionResponder(qr, identity, pinned)
             c.send(mapOf("t" to "hello", "sid" to hex(info.sessionId), "response" to B64.encode(responder.response())))
@@ -705,28 +869,45 @@ class AutoSync(
         }
     }
 
+    /** Ticks (about a second each) between checks for new saves to carry. */
+    private val INBOX_CHECK_TICKS = 5
+
     /** This device's tailcat address as a `tc` field (sync_hello), or nothing. */
     private fun tcField(): Map<String, Any?> = tc?.address()?.let { mapOf("tc" to it) } ?: emptyMap()
 
     /** Guest: a locked device of the vault, with [hostId]. */
     private inner class DeviceGuest(ch: Channel, q: LinkedBlockingQueue<Any>, val main: ByteArray, val myId: Int, val hostId: Int) : Conn(ch, q) {
+        override val pipe = BlobPipe(::send, { vaults.blobs.read(it) }, { id, b -> vaults.blobs.write(id, b) })
+        private val carrier = Carrier(pipe)
         private var sentIds: List<String>? = null
+        /** The host is locked too ("Two locked devices"): it answered with `inbox`. */
+        private var peerLocked = false
+        private var ticks = 0
 
         override fun begin() {
-            val saves = vaults.mainSaves()
-            sentIds = saves.map { it.first }
             send(mapOf("t" to "sync_hello", "mark" to vaultMark(main), "device" to myId, "unlocked" to false, "member" to "") + tcField())
-            send(mapOf("t" to "device_hello", "key" to B64.encode(deviceKey!!()), "seq" to vaults.deviceSeq(),
-                "saves" to saves.map { B64.encode(it.second) }))
+            // The same as this side's first `inbox`, so the carrier knows what the host now has.
+            val (ids, first) = carrier.first()
+            sentIds = ids
+            send(mapOf("t" to "device_hello", "key" to B64.encode(deviceKey!!()), "seq" to vaults.deviceSeq()) + (first - "t"))
         }
 
-        /** The host took them in before it answered. */
-        private fun took() { sentIds?.let { vaults.removeInbox(it) }; sentIds = null }
+        /** The host took them in before it answered: on the done list, out of the inbox. */
+        private fun took() { sentIds?.let { vaults.settleInbox(it) }; sentIds = null }
+
+        override fun onTick() {
+            if (!peerLocked || ++ticks % INBOX_CHECK_TICKS != 0) return
+            carrier.next(always = false)?.let { send(it) }
+        }
 
         override fun handle(m: JsonObject) {
             // The host's tailcat address comes on its first message: kept beside the main vault's roster.
             Tailcat.parse(m["tc"])?.let { try { vaults.rememberMainTc(hostId, it) } catch (_: Exception) {} }
             when (m.type) {
+                "inbox" -> {
+                    if (!peerLocked) { peerLocked = true; listener.onDeviceSynced(System.currentTimeMillis()) }
+                    carrier.take(m)
+                }
                 "sync_none" -> finish()
                 "device_package" -> {
                     vaults.storeDevicePackage(m.bytes("package"))

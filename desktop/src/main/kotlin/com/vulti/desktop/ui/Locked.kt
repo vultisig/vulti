@@ -242,7 +242,7 @@ private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>) {
             if (i > 0) CardDivider()
             Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(c.site ?: "Saved change", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    Text(c.title ?: "Saved change", style = MaterialTheme.typography.titleSmall, maxLines = 1)
                     if (c.username.isNotEmpty()) {
                         Text(c.username, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }

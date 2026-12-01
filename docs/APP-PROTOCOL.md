@@ -1215,21 +1215,29 @@ and "Share with <name>?".
 
 - **Host**: a device whose vault is **unlocked** while the app is in the
   foreground (the Mac and the desktop app: while the vault is unlocked,
-  window shown or not). It advertises `_vulti._tcp` with the TXT record
+  window shown or not), and an owner device that is **locked** while the
+  app is in the foreground and it has a main vault and the roster kept
+  beside it ("Two locked devices" below). It advertises `_vulti._tcp` with the TXT record
   `auto=1` and an instance name of 16 random lowercase hex characters, new
   each time it starts advertising. The record carries nothing else: no
-  device name, no vault name, no key. It stops advertising when it locks.
+  device name, no vault name, no key. It stops advertising when it goes
+  to the background, and starts again with a new instance name when it
+  locks or unlocks.
   It listens on a port of its own, apart from any QR session's: on this
   port the host speaks first (`offer`), on a QR session's port the guest
   does (`hello`).
 - **Guest**: every device with the app in the foreground that has a main
   vault (locked or not) or a membership. It browses for `_vulti._tcp`
   instances with `auto=1` and connects to each one it sees, once per
-  appearance. **A locked device never advertises**, and neither does a
-  member, so on a network only an unlocked owner device can be seen at all.
-- Two unlocked devices of the same vault both host and both browse; the
-  one with the **lower device id** connects at once, the higher one only
-  after 3 s and only if no link between them exists by then.
+  appearance. A member never advertises, so on a network only an owner
+  device can be seen at all.
+- Two devices of the same vault that are both unlocked, or both locked,
+  both host and both browse; the one with the **lower device id**
+  connects at once, the higher one only after 3 s and only if no link (or
+  locked session) between them exists by then. Between a locked and an
+  unlocked device it is the locked one that connects: a locked host
+  answers an unlocked guest with `sync_none`, and an unlocked host never
+  refuses a locked guest.
 - A QR session (`pair`, `unlock`, `reshare`, `share`) on screen always
   comes first: a device may delay or refuse an automatic connection while
   it hosts one, never the other way round.
@@ -1254,13 +1262,17 @@ and "Share with <name>?".
    - A guest that is a member: `P` = its membership's `roster`.
    - The host: `P` = the other devices of the unlocked vault's roster,
      plus the `identity` of every `"phone"` member of its `SharedState`.
+     A locked host: the roster kept beside its main vault, minus its own
+     key (no members).
    A handshake that fails closes the connection with nothing shown. (A
    real-vault member reaching a host in its decoy ends here, since the
    decoy's members do not include it; to the guest that looks the same as
    `sync_none`.)
 3. G→H `{"t":"sync_hello","mark":"<vault mark of its main vault or membership>","device":<its device id, or 0 for a member>,"unlocked":<bool>,"member":"<member id, or empty>"}`.
 4. If `mark` is not the vault mark of H's unlocked vault (the host is in its
-   decoy, or the guest belongs to the other vault), H→G `{"t":"sync_none"}`
+   decoy, or the guest belongs to the other vault), or H is locked and `mark`
+   is not its main vault's or the guest is unlocked or not an owner device
+   of the roster, H→G `{"t":"sync_none"}`
    and both close. **The guest shows nothing and changes nothing**, exactly
    as after a sync with nothing new. A guest MUST NOT tell this case apart
    on screen from an ordinary sync.
@@ -1270,7 +1282,7 @@ and "Share with <name>?".
      link" and everything after it: summary, delta, `changed`, blobs,
      pings, `bye`).
    - **An owner device that is locked**: see "A locked device of the
-     vault".
+     vault", or, when H is locked too, "Two locked devices".
    - **A member**: see "A member".
 
 ### A locked device of the vault
@@ -1280,10 +1292,23 @@ cannot merge records. What it can use at once is its quick store, so the
 host sends it what Get needs, and the log itself catches up at the
 device's next unlock, as before.
 
-1. G→H `{"t":"device_hello","key":"<b64 X9.63 of its quick device key>","seq":<seq of the last device package a Get used, or 0>,"saves":["<b64 inbox item>",...]}`.
-   `saves` is its inbox (at most 256 items).
+1. G→H `{"t":"device_hello","key":"<b64 X9.63 of its quick device key>","seq":<seq of the last device package a Get used, or 0>,"saves":["<b64 inbox item>",...],"blobs":["<blob id or empty>",...],"done":["<inbox item hash>",...],"name":"<its device name>"}`.
+   `saves` is its inbox (at most 256 items), its own saves and those
+   another locked device gave it. `blobs` runs beside `saves`: for a file
+   save, the id of its blob, else `""`. `done` is its list of saves known
+   to be in the vault ("Two locked devices"); an unlocked host ignores it,
+   and `name` too. A device from before this sends none of the three;
+   missing means empty.
 2. H takes in the saves (`VaultLog.add`, then reconcile, as when an inbox
-   is merged on unlock) and the guest deletes them once H answers.
+   is merged on unlock) and the guest deletes them once H answers. A save
+   already in the vault, or already retired there, is skipped without
+   failing the others. The guest adds the hash of each save it deleted
+   this way to its `done` list.
+   Then H asks for the blobs the reconcile left missing with `blob_want`,
+   exactly as on a link ("Blobs over the link"); the guest answers from
+   its blob store with `blob` pieces or `blob_none`. A guest from before
+   this answers neither, and the file shows as not on the device yet, as
+   before.
 3. H→G `{"t":"device_package","package":"<b64 sealDevicePackage(key, DevicePackage(mark, seq: now, entries))>"}`,
    where `entries` is what H's own quick store is rebuilt from for this
    vault (`sealDevicePackage` keeps only what the quick store uses: the
@@ -1320,6 +1345,55 @@ anyone able to plant it could equally replace the quick store. It carries
 what the quick store holds after an unlock, passkey private keys included,
 and its size, like a share package's, roughly shows how many logins there
 are.
+
+### Two locked devices
+
+Two locked devices of the same vault cannot add anything to it, but they
+can carry each other's saves, so a save reaches the vault at whichever
+device next unlocks or next meets an unlocked one. Each keeps a copy;
+nothing is lost if either goes away.
+
+- **Item hash.** An inbox item (mark and sealed entry, as stored) is named
+  by the hex of the first 16 bytes of its SHA-256. Two copies of a save
+  have the same hash, on any device.
+- **Done list.** Each owner device keeps, beside its main vault and never
+  synced into it, the hashes of saves known to be in the vault: those it
+  added at an unlock, those an unlocked host took from it (step 2 above),
+  and those a locked peer lists as done. At most 4096, the oldest dropped.
+  A save whose hash is on it is deleted from the inbox and never taken in
+  again. It goes with the main vault.
+
+1. G, locked, sends `sync_hello` (`"unlocked":false`) and `device_hello`
+   as for an unlocked host.
+2. H, locked, deletes from its inbox the saves in G's `done` and adds
+   them to its own done list, then keeps a copy of every save in G's
+   `saves` that it has neither (by hash) nor on its done list, with its
+   blob id beside it. A kept copy has no unsynced note from G (G's notes
+   are sealed to G's own key); H writes one of its own, sealed to its own
+   quick device key: `UnsyncedNote(site: <G's name from device_hello, or
+   "another device" when empty>, username: "", kind: "carried", at: now)`
+   (a locked device knows no other device's name but this one).
+   H→G `{"t":"inbox","saves":[...],"blobs":[...],"done":[...],"name":"<H's device name>"}`
+   with its own inbox, blob ids and done list in the same form, and its
+   `tc` as on any host's first message.
+3. G does the same with H's `inbox`.
+4. Each side then asks with `blob_want` for the blob ids of the copies it
+   kept that are not in its blob store, and answers the other's
+   `blob_want` from its blob store, as on a link. A blob is kept only if
+   it was asked for and its hash is its id.
+5. While both stay open, either side sends a new `inbox` (only what is
+   new since its last one: saves the other did not get yet, and new done
+   hashes) when its inbox or done list changes, checked at most every few
+   seconds. Pings and `bye` as for a locked device of the vault. Neither
+   side's own saves are deleted by this session: only an unlock or an
+   unlocked host takes them in.
+
+The store marks a copy as carried, in the clear beside the item (with its
+blob id), so no key is needed to tell copies apart. A copy is not a save
+of this device for the daily reminder: it counts only this device's own. The locked home lists a copy
+as "Saved on <name>", without a site (APP-UI). A copy cannot be found by
+Get: it is sealed to the vault, and the device that made it is the only
+one whose quick store has it.
 
 ### A member
 

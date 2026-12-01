@@ -49,6 +49,24 @@ class DesktopStoreTest {
         s.deleteAllSlots(); assertFalse(s.hasSlots())
     }
 
+    @Test fun inboxMetaAndDoneList() {
+        val s = DesktopStore(dir)
+        val main = byteArrayOf(3, 1, 4)
+        s.saveMain(main)
+        val mark = com.vulti.engine.Vaults.inboxMark(main)
+        s.addInbox(mark + byteArrayOf(1), null, com.vulti.engine.InboxMeta(blobId, false).toBytes())
+        s.addInbox(mark + byteArrayOf(2), null, com.vulti.engine.InboxMeta("", true).toBytes())
+        // The meta files are not items; a carried copy is not this device's save for the daily reminder.
+        assertEquals(2, s.inbox().size)
+        assertEquals(setOf(blobId, ""), s.inboxMeta().values.map { com.vulti.engine.InboxMeta.from(it)!!.blob }.toSet())
+        assertEquals(1, DesktopStore.unsyncedSaves(dir).size)
+        s.inbox().keys.forEach { s.removeInbox(it) }
+        assertTrue(s.inbox().isEmpty() && s.inboxMeta().isEmpty())
+        Files.list(dir.resolve("inbox")).use { assertEquals(0L, it.count()) }
+        s.saveInboxDone("ab".repeat(16).toByteArray()); assertEquals("ab".repeat(16), String(s.loadInboxDone()!!))
+        s.saveInboxDone(null); assertNull(s.loadInboxDone())
+    }
+
     @Test fun refusesNamesThatAreNotIds() {
         val s = DesktopStore(dir)
         s.createSlots(mapOf(tag to byteArrayOf(1)))

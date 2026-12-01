@@ -52,6 +52,7 @@ class DesktopStore(val dir: Path) : DeviceStore {
     private val waitingShareFile = memberDir.resolve("waiting.bin")
     private val mainRosterFile = dir.resolve("main.roster")
     private val devicePackageFile = dir.resolve("device.bin")
+    private val inboxDoneFile = dir.resolve("inbox-done.txt")
     private val activityFile = dir.resolve("activity.bin")
     /** This computer's tailcat identity (secret keys) and last address (APP-PROTOCOL.md "Over tailcat"). */
     private val tailcatFile = dir.resolve("tailcat.json")
@@ -186,14 +187,18 @@ class DesktopStore(val dir: Path) : DeviceStore {
     @Synchronized fun unsyncedSaves(): List<Long> = unsyncedSaves(dir)
 
     @Synchronized override fun inbox(): Map<String, ByteArray> =
-        files(inboxDir).filter { !it.name.endsWith(NOTE) }.associate { it.name to Files.readAllBytes(it) }
+        files(inboxDir).filter { !it.name.endsWith(NOTE) && !it.name.endsWith(META) }.associate { it.name to Files.readAllBytes(it) }
 
     override fun addInbox(item: ByteArray) = addInbox(item, null)
 
     /** The unsynced note is the item's name with ".note": written, listed and removed with it. */
-    @Synchronized override fun addInbox(item: ByteArray, note: ByteArray?) {
+    @Synchronized override fun addInbox(item: ByteArray, note: ByteArray?) = addInbox(item, note, null)
+
+    /** The meta is the item's name with ".meta", written before the item, removed with it. */
+    @Synchronized override fun addInbox(item: ByteArray, note: ByteArray?, meta: ByteArray?) {
         Fs.ensureDir(inboxDir)
         val name = Fs.randomName()
+        if (meta != null) Fs.writeAtomic(inboxDir.resolve(name + META), meta)
         Fs.writeAtomic(inboxDir.resolve(name), item)
         // The save stands without its note.
         if (note != null) try { Fs.writeAtomic(inboxDir.resolve(name + NOTE), note) } catch (_: Exception) {}
@@ -203,7 +208,15 @@ class DesktopStore(val dir: Path) : DeviceStore {
         require(id.all { it.isLetterOrDigit() }) { "not an inbox id" }
         Files.deleteIfExists(inboxDir.resolve(id))
         Files.deleteIfExists(inboxDir.resolve(id + NOTE))
+        Files.deleteIfExists(inboxDir.resolve(id + META))
     }
+
+    @Synchronized override fun inboxMeta(): Map<String, ByteArray> =
+        files(inboxDir).filter { it.name.endsWith(META) && inboxDir.resolve(it.name.removeSuffix(META)).isRegularFile() }
+            .associate { it.name.removeSuffix(META) to Files.readAllBytes(it) }
+
+    @Synchronized override fun loadInboxDone(): ByteArray? = read(inboxDoneFile)
+    @Synchronized override fun saveInboxDone(bytes: ByteArray?) = put(inboxDoneFile, bytes)
 
     /** Notes whose item is still there; a lone note is ignored. */
     @Synchronized override fun inboxNotes(): Map<String, ByteArray> =
@@ -237,6 +250,7 @@ class DesktopStore(val dir: Path) : DeviceStore {
     companion object {
         /** An inbox item's unsynced note: the item's name with this after it. */
         private const val NOTE = ".note"
+        private const val META = ".meta"
 
         /**
          * The daily reminder (APP-PROTOCOL.md "Daily reminder: saves not
@@ -252,7 +266,10 @@ class DesktopStore(val dir: Path) : DeviceStore {
             val inbox = dir.resolve("inbox")
             if (!inbox.isDirectory()) return emptyList()
             // The same test as the locked home's count (Vaults.unsyncedCount); a note is not an item.
-            return inbox.listDirectoryEntries().filter { it.isRegularFile() && !it.name.endsWith(".tmp") && !it.name.endsWith(NOTE) }.mapNotNull { f ->
+            // A copy carried for another device ("carried" in its .meta) is not this device's save.
+            return inbox.listDirectoryEntries().filter { it.isRegularFile() && !it.name.endsWith(".tmp") && !it.name.endsWith(NOTE) && !it.name.endsWith(META) }
+                .filter { f -> f.resolveSibling(f.name + META).let { m -> !m.isRegularFile() || com.vulti.engine.InboxMeta.from(Files.readAllBytes(m))?.carried != true } }
+                .mapNotNull { f ->
                 try {
                     val head = Files.newInputStream(f).use { it.readNBytes(8) }
                     if (com.vulti.engine.Vaults.isUnsynced(head, main)) Files.getLastModifiedTime(f).toMillis() else null

@@ -84,4 +84,24 @@ fun interopTest(dir: File) {
     Thread.sleep(2_000) // the Swift side checks its linked phone meanwhile
     k.auto.stop()
     k.lock()
+
+    // ---- both locked: each carries the other's saves ("Two locked devices") ----
+    k.biometrics()
+    k.quick.saveLocked("carry-kotlin.example", "kim", "kc-pw")
+    val blobsBefore = k.store.blobs.keys.toSet()
+    k.quick.saveLockedFile("Interop.pdf", "application/pdf", ByteArray(300_000) { (it % 199).toByte() })
+    val blob = (k.store.blobs.keys - blobsBefore).single()
+    put("c.blob", blob)
+    // The locked Swift Mac's host, as browsing would find it.
+    val swiftLocked = "5a1f7e0000000003"
+    net.autoAds[swiftLocked] = loopback(take("c.host").toInt())
+    k.auto.start()
+    val carried = eventually(30_000) { k.vaults.unsyncedCount() == 3 && k.vaults.ownSaveIds().size == 2 }
+    check(carried, "interop: locked, this device carries the locked Swift Mac's save (${k.vaults.unsyncedCount()} unsynced)")
+    k.biometrics()
+    val rows = k.quick.unsynced().changes.map { "${it.title}|${it.what}" }
+    check(rows.any { it.startsWith("Saved on ") && it.endsWith("|Not in the vault yet") }, "interop: listed as Saved on the Mac: $rows")
+    put("c.done", if (carried) "ok" else "unsynced ${k.vaults.unsyncedCount()}")
+    take("c.swift")
+    k.auto.stop()
 }

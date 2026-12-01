@@ -115,7 +115,7 @@ final class TailcatNode: @unchecked Sendable {
     private var _address: String?
     private var starting: Task<String?, Never>?
     private var qrHosts: [ObjectIdentifier: Weak<HostServer>] = [:]
-    private var syncHosts: [ObjectIdentifier: Weak<AutoSyncHost>] = [:]
+    private var syncHosts: [ObjectIdentifier: WeakSyncHost] = [:]
     private var listeners: [UInt64] = []
     /// Tests: refuse every dial (as if the library failed).
     var disabled = false
@@ -256,9 +256,10 @@ final class TailcatNode: @unchecked Sendable {
     /// A QR host (HostServer) is running: connections on `qrPort` go to it.
     func host(qr s: HostServer) { lock.withLock { qrHosts[ObjectIdentifier(s)] = Weak(s) } }
     func stopHosting(qr s: HostServer) { _ = lock.withLock { qrHosts.removeValue(forKey: ObjectIdentifier(s)) } }
-    /// The automatic-sync host is running: connections on `syncPort` go to it.
-    func host(sync h: AutoSyncHost) { lock.withLock { syncHosts[ObjectIdentifier(h)] = Weak(h) } }
-    func stopHosting(sync h: AutoSyncHost) { _ = lock.withLock { syncHosts.removeValue(forKey: ObjectIdentifier(h)) } }
+    /// The automatic-sync host (unlocked or locked) is running: connections
+    /// on `syncPort` go to it.
+    func host(sync h: any SyncHosting) { lock.withLock { syncHosts[ObjectIdentifier(h)] = WeakSyncHost(h) } }
+    func stopHosting(sync h: any SyncHosting) { _ = lock.withLock { syncHosts.removeValue(forKey: ObjectIdentifier(h)) } }
 
     var hostsQR: Bool { lock.withLock { qrHosts.values.contains { $0.value != nil } } }
     var hostsSync: Bool { lock.withLock { syncHosts.values.contains { $0.value != nil } } }
@@ -342,6 +343,12 @@ final class TailcatNode: @unchecked Sendable {
         throw ProtocolError.noHub
         #endif
     }
+}
+
+/// A weak reference to an automatic-sync host (unlocked or locked).
+final class WeakSyncHost: @unchecked Sendable {
+    weak var value: (any SyncHosting)?
+    init(_ value: any SyncHosting) { self.value = value }
 }
 
 /// A weak reference, for the hosts a node routes to.

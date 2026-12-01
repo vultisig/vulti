@@ -12,6 +12,9 @@
 // 3. Swift locked, Kotlin unlocked: the Kotlin device unlocks with the Swift
 //    phone and hosts automatic sync; the locked Swift Mac's save goes to it
 //    (b.ready, b.qr/b.port, b.auto -> b.swift -> b.done).
+// 4. Both locked: the Swift Mac hosts while locked; the Kotlin device, also
+//    locked, connects and each keeps a copy of the other's saves, the Kotlin
+//    file's blob included (c.blob, c.host -> c.done -> c.swift).
 import Foundation
 import Network
 
@@ -88,7 +91,7 @@ enum InteropTest {
         print("-- interop: Swift locked -> Kotlin unlocked")
         try await mac.quick.lockedAdd(EntryList.new(site: swiftSite, username: "sam", password: "s-pw"), main: mac.store.main)
         check(mac.store.unsyncedCount() == 1 && UnsyncedTest.files(mac.store.main, "note").count == 1,
-              "interop: the locked Swift Mac holds one unsynced change, with its note")
+              "interop: the locked Swift Mac holds one unsynced change, with its note (\(mac.store.unsyncedCount()) / \(UnsyncedTest.files(mac.store.main, "note").count) notes / \(mac.store.main.inboxEntries().count) items)")
         try put("b.ready", "1")
         // The Kotlin device shows its unlock QR; the Swift phone scans it.
         let kPort = UInt16(try await take("b.port"))!
@@ -119,5 +122,22 @@ enum InteropTest {
               "interop: and on the Swift phone linked to it")
         g.closeAll()
         phoneUnlocked.lock()
+
+        print("-- interop: both locked, each carries the other's saves")
+        try await mac.quick.lockedAdd(EntryList.new(site: "carry-swift.example", username: "sam", password: "sc-pw"), main: mac.store.main)
+        let lockedHost = try LockedSyncHost(identity: mac.identity, main: mac.store.main, blobs: mac.store.blobs,
+                                            noteKey: try mac.key.publicKey(), name: mac.name, advertise: false,
+                                            loopbackOnly: true, pollInterval: LockedInboxTest.poll, tailcat: nil)
+        try put("c.host", "\(try await lockedHost.start())")
+        let blob = try await take("c.blob")
+        let kotlinC = try await take("c.done")
+        check(kotlinC == "ok", "interop: the Kotlin device carries the locked Swift Mac's save (\(kotlinC))")
+        let got = await eventually(30) {
+            LockedInboxTest.carried(mac).count == 2 && LockedInboxTest.own(mac).count == 1 && mac.store.blobs.has(blob)
+        }
+        check(got, "interop: the locked Swift Mac carries the Kotlin device's login and file, blob included " +
+              "(\(LockedInboxTest.carried(mac).count) carried)")
+        try put("c.swift", got ? "ok" : "no")
+        lockedHost.stop()
     }
 }

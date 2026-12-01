@@ -449,9 +449,9 @@ fun autoSyncTest(net: LocalNet) {
     val kept = a.vault!!.add("kept.example", "k", "k33p", "")
     waitFor("the QR link syncs") { b.entry(kept.id) != null }
     listOf(a, b, c).forEach { it.auto.start() }
-    check(eventually { a.auto.instance != null && b.auto.instance != null && c.auto.instance == null } &&
-        a.auto.instance!!.matches(Regex("[0-9a-f]{16}")) && net.autoAds.size == 2,
-        "auto: the two unlocked phones advertise auto=1 under a random 16-hex name; the locked one does not")
+    check(eventually { a.auto.instance != null && b.auto.instance != null && c.auto.instance != null } &&
+        a.auto.instance!!.matches(Regex("[0-9a-f]{16}")) && net.autoAds.size == 3,
+        "auto: the phones advertise auto=1 under a random 16-hex name, the locked one too (for other locked devices)")
     check(eventually { c.store.devicePackage != null && c.store.inboxCount == 0 && c.deviceSynced > 0 },
         "auto: the locked phone got a device package and its inbox items were taken (${c.deviceSynced} syncs)")
     check(c.vaults.unsyncedCount() == 0 && c.store.noteCount == 0, "auto: the hand-over took the notes too: nothing is unsynced")
@@ -598,17 +598,18 @@ fun autoSyncTest(net: LocalNet) {
 
     // ---- an owner in its decoy vault answers sync_none; the device and the member keep everything ----
     listOf(a, b, c).forEach { it.lock() }
-    check(eventually { net.autoAds.isEmpty() }, "auto: nothing advertises once every phone is locked")
+    check(eventually { net.autoAds.size == 3 }, "auto: every phone, locked, still advertises (for the other locked phones)")
     c.biometrics()
     c.quick.saveLocked("waits.example", "w", "w8")
     val cPackage = c.store.devicePackage
     val cQuick = c.store.quick!!.copyOf()
-    val cSynced = c.deviceSynced
     val mMember = m.vaults.membership()!!
     val mQuick = m.store.sharedQuick!!.copyOf()
     val mUpdated = m.memberUpdated
     check(unlockBoth(a, b, "not auto") && a.vault!!.isDecoy && eventually { a.vault!!.ready }, "auto: A and B open the decoy vault")
-    check(eventually { net.autoAds.size == 2 }, "auto: the decoy vault advertises like any vault")
+    check(eventually { net.autoAds.size == 3 }, "auto: the decoy vault advertises like any vault (and the locked C)")
+    // Counted from here: while all three were locked, C carried with A and B (Synced).
+    val cSynced = c.deviceSynced
     Thread.sleep(1_500)
     check(c.store.inboxCount == 1 && c.deviceSynced == cSynced && c.store.devicePackage.contentEquals(cPackage) && c.store.quick!!.contentEquals(cQuick) &&
         a.entries().none { it.host == "waits.example" },

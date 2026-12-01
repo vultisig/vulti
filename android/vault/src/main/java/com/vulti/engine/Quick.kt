@@ -280,7 +280,7 @@ class QuickTier(
         val file = FileRef(label.trim().ifEmpty { defaultLabel(name) }, name, mime, bytes.size.toULong(), sealed.blobId, sealed.key, folderPath(folder))
         val entry = Entry(newEntryId(), "", "", "", notes, false, t, t, false, file)
         try {
-            vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(entry), unsyncedNote(file.label, name, "file", t))
+            vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(entry), unsyncedNote(file.label, name, "file", t), sealed.blobId)
         } catch (e: Throwable) {
             vaults.blobs.delete(sealed.blobId) // no entry names it: nothing would ever remove it
             throw e

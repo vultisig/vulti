@@ -1,0 +1,577 @@
+// Locked devices carry each other's saves (docs/APP-PROTOCOL.md "Two
+// locked devices"): an owner device that is locked hosts automatic sync
+// too, and two locked devices of one vault swap their inboxes, so a save
+// reaches the vault at whichever device next unlocks or next meets an
+// unlocked one. Each keeps a copy, marked as carried in the clear beside the
+// item (with its blob id), and the done list beside the main vault says
+// which saves are known to be in the vault, so every copy goes in the end.
+//
+// Wire (inner messages of an automatic session):
+//   device_hello  {"t":"device_hello","key":..,"seq":..,"saves":[b64 item],"blobs":[id or ""],"done":[hash],"name":"<own name>"}
+//   inbox         {"t":"inbox","saves":[b64 item],"blobs":[id or ""],"done":[hash],"name":"<own name>"}
+//   blob_want / blob / blob_none as on a link ("Blobs over the link").
+import CryptoKit
+import Foundation
+import Network
+
+// MARK: - storage beside the inbox
+
+/// What the sidecar of an inbox item says, in the clear: the blob of a
+/// file save, and whether the item is a copy of another device's save.
+/// `<uuid>.meta`: {"blob":"<blob id>","carried":true} (fields left out when empty / false).
+struct InboxMeta: Equatable, Sendable {
+    var blob: String = ""
+    var carried: Bool = false
+}
+
+/// One inbox item with what is kept beside it.
+struct InboxEntry: Sendable {
+    let url: URL
+    /// As stored: the 8-byte vault mark, then the sealed entry.
+    let item: Data
+    let meta: InboxMeta
+    let hash: String
+}
+
+extension SharedContainer {
+    static let metaExtension = "meta"
+    /// The done list keeps at most this many hashes, the oldest dropped.
+    static let doneLimit = 4096
+    private static let doneLock = NSLock()
+
+    /// The sidecar of an inbox item: the same name, another extension.
+    static func metaURL(_ item: URL) -> URL { item.deletingPathExtension().appendingPathExtension(metaExtension) }
+
+    /// The done list: hashes of saves known to be in the vault (never synced into it).
+    ///   done.json   {"v":1,"done":["<hash>",...]}   oldest first
+    var doneURL: URL { dir.appendingPathComponent("done.json") }
+
+    /// An inbox item's name on every device: hex of the first 16 bytes of
+    /// the SHA-256 of the item as stored (mark and sealed entry).
+    static func itemHash(_ item: Data) -> String { Wire.hex(Data(SHA256.hash(data: item).prefix(16))) }
+
+    static func isItemHash(_ s: String) -> Bool {
+        s.count == 32 && s.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
+    }
+
+    func meta(of item: URL) -> InboxMeta {
+        guard let d = try? Data(contentsOf: Self.metaURL(item)), let j = try? Wire.parse(d) else { return InboxMeta() }
+        let blob = j["blob"] as? String ?? ""
+        return InboxMeta(blob: isFileBlobId(id: blob) ? blob : "", carried: j["carried"] as? Bool == true)
+    }
+
+    func writeMeta(_ m: InboxMeta, for item: URL) {
+        var j: JSON = [:]
+        if !m.blob.isEmpty { j["blob"] = m.blob }
+        if m.carried { j["carried"] = true }
+        guard !j.isEmpty else { return }
+        do {
+            try Wire.json(j).write(to: Self.metaURL(item), options: [.atomic, .completeFileProtectionUnlessOpen])
+        } catch { Log.net("inbox meta: \(error)") }
+    }
+
+    func doneList() -> [String] {
+        guard let d = try? Data(contentsOf: doneURL), let j = try? Wire.parse(d) else { return [] }
+        return ((j["done"] as? [Any]) ?? []).compactMap { $0 as? String }.filter(Self.isItemHash)
+    }
+
+    /// Adds hashes to the done list (at most `doneLimit`, the oldest
+    /// dropped). Nothing without a main vault: the list goes with it.
+    func addDone(_ hashes: [String]) {
+        let new = hashes.map { $0.lowercased() }.filter(Self.isItemHash)
+        guard !new.isEmpty, vaultBytes() != nil else { return }
+        Self.doneLock.withLock {
+            var all = doneList()
+            var have = Set(all)
+            for h in new where have.insert(h).inserted { all.append(h) }
+            if all.count > Self.doneLimit { all.removeFirst(all.count - Self.doneLimit) }
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try Wire.json(["v": 1, "done": all]).write(to: doneURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+            } catch { Log.net("done list: \(error)") }
+        }
+    }
+
+    /// The inbox items for the main vault, oldest first, with their
+    /// sidecars and hashes (at most `limit`).
+    func inboxEntries(limit: Int = ShareOps.maxSaves) -> [InboxEntry] {
+        inboxItems(limit: limit).map { InboxEntry(url: $0.url, item: $0.item, meta: meta(of: $0.url), hash: Self.itemHash($0.item)) }
+    }
+
+    /// Deletes the inbox items whose hash is on the done list. Returns how many.
+    @discardableResult func dropDone() -> Int {
+        let done = Set(doneList())
+        guard !done.isEmpty else { return 0 }
+        let gone = inboxEntries(limit: Int.max).filter { done.contains($0.hash) }.map(\.url)
+        removeItems(gone)
+        return gone.count
+    }
+
+    /// Keeps a copy of another locked device's save, unless it is not for
+    /// the main vault, is already here (by hash) or on the done list. With
+    /// it: its blob id and "carried" in the clear, and a note sealed to this
+    /// device's own quick key, `UnsyncedNote(site: <from>, kind: "carried")`.
+    /// True: kept.
+    @discardableResult
+    func keepCopy(_ item: Data, blob: String, from name: String, noteKey: Data?, held: Set<String>) -> Bool {
+        guard let bytes = vaultBytes() else { return false }
+        let prefix = Self.inboxMark(bytes)
+        guard item.count > prefix.count, item.prefix(prefix.count) == prefix,
+              item.count - prefix.count <= ShareOps.maxSave else { return false }
+        let hash = Self.itemHash(item)
+        guard !held.contains(hash), !doneList().contains(hash) else { return false }
+        do {
+            try FileManager.default.createDirectory(at: inboxURL, withIntermediateDirectories: true)
+            let url = inboxURL.appendingPathComponent("\(UUID().uuidString).bin")
+            try item.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
+            writeMeta(InboxMeta(blob: isFileBlobId(id: blob) ? blob : "", carried: true), for: url)
+            if let noteKey {
+                let note = UnsyncedNote(site: name.isEmpty ? UnsyncedChange.otherDevice : name, username: "", kind: "carried",
+                                        at: UInt64(max(0, Date().timeIntervalSince1970)))
+                do {
+                    try sealUnsyncedNote(deviceKey: noteKey, note: note)
+                        .write(to: Self.noteURL(url), options: [.atomic, .completeFileProtectionUnlessOpen])
+                } catch { Log.net("carried note: \(error)") }
+            }
+            return true
+        } catch {
+            Log.net("carried copy: \(error)")
+            return false
+        }
+    }
+
+    /// `saves`, `blobs` and `done` as `device_hello` and `inbox` send them.
+    func inboxFields(_ entries: [InboxEntry], done: [String]) -> JSON {
+        ["saves": entries.map { Wire.b64($0.item) }, "blobs": entries.map(\.meta.blob), "done": done]
+    }
+}
+
+// MARK: - blob pieces
+
+/// `blob_want` / `blob` / `blob_none` (docs/APP-PROTOCOL.md "Blobs over the
+/// link") for a session that is not a link: asks for each id at most once
+/// per session, answers each id asked in order with pieces of at most
+/// `VaultFiles.pieceSize` (one at a time, from a task of its own, so the
+/// reader never waits) or `blob_none`, and keeps a blob only if it was asked
+/// for, arrived without a gap, is at most `maxBlobSize()` and matches its id.
+final class BlobPieces: @unchecked Sendable {
+    private let channel: SecureChannel
+    private let read: @Sendable (String) -> Data?
+    private let store: @Sendable (Data, String) async -> Void
+    private let pieceGap: TimeInterval
+    private let lock = NSLock()
+    private var asked: Set<String> = []
+    private var awaited: Set<String> = []
+    private var incoming: (id: String, next: Int, data: Data)?
+    private var toSend: [String] = []
+    private var sending = false
+    private var stopped = false
+    private var sender: Task<Void, Never>?
+
+    init(channel: SecureChannel, pieceGap: TimeInterval = 0, read: @escaping @Sendable (String) -> Data?,
+         store: @escaping @Sendable (Data, String) async -> Void) {
+        self.channel = channel
+        self.pieceGap = pieceGap
+        self.read = read
+        self.store = store
+    }
+
+    /// Asks for `ids` not yet asked for in this session (64 per message).
+    func want(_ ids: [String]) {
+        let new: [String] = lock.withLock {
+            guard !stopped else { return [] }
+            let n = Array(Set(ids.filter { isFileBlobId(id: $0) }).subtracting(asked)).sorted()
+            asked.formUnion(n)
+            awaited.formUnion(n)
+            return n
+        }
+        var rest = new[...]
+        while !rest.isEmpty {
+            let batch = Array(rest.prefix(VaultFiles.wantLimit))
+            rest = rest.dropFirst(batch.count)
+            do { try channel.send(["t": "blob_want", "ids": batch]) } catch { return }
+        }
+    }
+
+    /// Asked for and not yet answered in full (tests).
+    var waiting: Int { lock.withLock { awaited.count } }
+
+    /// `blob_want`, `blob` or `blob_none`: handled here (true), else false.
+    func handle(_ m: JSON) async -> Bool {
+        switch m.t {
+        case "blob_want": wanted(m)
+        case "blob": await received(m)
+        case "blob_none":
+            if let id = m["id"] as? String {
+                lock.withLock {
+                    awaited.remove(id)
+                    if incoming?.id == id { incoming = nil }
+                }
+            }
+        default: return false
+        }
+        return true
+    }
+
+    /// The session ended: partly received blobs are thrown away.
+    func stop() {
+        let t: Task<Void, Never>? = lock.withLock {
+            stopped = true
+            incoming = nil
+            awaited = []
+            toSend = []
+            return sender
+        }
+        t?.cancel()
+    }
+
+    private func wanted(_ m: JSON) {
+        guard let ids = m["ids"] as? [Any] else { return }
+        let start: Bool = lock.withLock {
+            toSend.append(contentsOf: ids.map { $0 as? String ?? "" })
+            if sending || stopped { return false }
+            sending = true
+            return true
+        }
+        guard start else { return }
+        let t = Task.detached { [weak self] in guard let self else { return }; await self.sendLoop() }
+        lock.withLock { sender = t }
+    }
+
+    private func sendLoop() async {
+        while true {
+            let next: String? = lock.withLock {
+                if stopped || toSend.isEmpty { sending = false; return nil }
+                return toSend.removeFirst()
+            }
+            guard let id = next else { return }
+            do {
+                guard isFileBlobId(id: id), let blob = read(id), !blob.isEmpty else {
+                    try channel.send(["t": "blob_none", "id": id])
+                    continue
+                }
+                var offset = 0, seq = 0
+                while offset < blob.count {
+                    guard !Task.isCancelled, !lock.withLock({ stopped }) else { return }
+                    let end = min(offset + VaultFiles.pieceSize, blob.count)
+                    try await channel.sendFlushed(["t": "blob", "id": id, "seq": seq, "last": end == blob.count,
+                                                   "data": Wire.b64(blob.subdata(in: offset..<end))])
+                    offset = end
+                    seq += 1
+                    if pieceGap > 0 { try await Task.sleep(nanoseconds: UInt64(pieceGap * 1_000_000_000)) }
+                }
+            } catch {
+                lock.withLock { sending = false }
+                return
+            }
+        }
+    }
+
+    private func received(_ m: JSON) async {
+        guard let id = m["id"] as? String else { return }
+        let done: Data? = lock.withLock {
+            guard awaited.contains(id) else { return nil }
+            if let cur = incoming, cur.id != id {
+                incoming = nil
+                awaited.remove(cur.id)
+            }
+            guard let seq = try? m.int("seq"), let last = m["last"] as? Bool, let piece = try? m.bytes("data") else {
+                incoming = nil
+                awaited.remove(id)
+                return nil
+            }
+            var cur = incoming ?? (id, 0, Data())
+            guard cur.next == seq, UInt64(cur.data.count) + UInt64(piece.count) <= maxBlobSize() else {
+                incoming = nil
+                awaited.remove(id)
+                return nil
+            }
+            incoming = nil
+            cur.data.append(piece)
+            cur.next += 1
+            if !last { incoming = cur; return nil }
+            awaited.remove(id)
+            return cur.data
+        }
+        guard let blob = done else { return }
+        guard fileBlobId(blob: blob) == id else {
+            Log.net("auto: blob \(id.prefix(8)) does not match its id")
+            return
+        }
+        await store(blob, id)
+    }
+}
+
+// MARK: - one locked session's inboxes
+
+/// The inbox exchange of a session between two locked devices of one
+/// vault, the same on both sides (docs/APP-PROTOCOL.md "Two locked
+/// devices"), and the blobs a locked guest serves an unlocked host.
+final class LockedInboxSync: @unchecked Sendable {
+    let session: KeptSession
+    let main: SharedContainer
+    let blobs: BlobStore?
+    /// This device's quick key, public half: what a copy's note is sealed to.
+    let noteKey: Data?
+    /// This device's name, sent in `inbox`.
+    let name: String
+    let pieces: BlobPieces
+    /// The inbox changed here (copies kept or deleted): the UI follows.
+    private let changed: @Sendable () -> Void
+    private let lock = NSLock()
+    /// Item hashes the other side holds or has been sent.
+    private var known: Set<String> = []
+    /// Done hashes the other side has or has been sent.
+    private var knownDone: Set<String> = []
+    private var poller: Task<Void, Never>?
+
+    init(session: KeptSession, main: SharedContainer, blobs: BlobStore?, noteKey: Data?, name: String,
+         timing: Link.Timing, changed: @escaping @Sendable () -> Void) {
+        self.session = session
+        self.main = main
+        self.blobs = blobs
+        self.noteKey = noteKey
+        self.name = name
+        self.changed = changed
+        pieces = BlobPieces(channel: session.channel, pieceGap: timing.pieceGap, read: { id in blobs?.read(id) },
+                            store: { blob, id in
+            // Kept only if asked for (BlobPieces) and its hash is its id.
+            do { try blobs?.write(id, blob) } catch { Log.net("auto: blob: \(error)") }
+        })
+    }
+
+    /// What this side sent first (`device_hello`): the other side has it.
+    func sent(_ entries: [InboxEntry], done: [String]) {
+        lock.withLock {
+            known.formUnion(entries.map(\.hash))
+            knownDone.formUnion(done)
+        }
+    }
+
+    /// The whole inbox message (everything not known to the other side yet).
+    /// Nil when there is nothing new and `always` is false.
+    func next(always: Bool = false) -> JSON? {
+        let entries = main.inboxEntries()
+        let done = main.doneList()
+        return lock.withLock {
+            let new = entries.filter { !known.contains($0.hash) }
+            let newDone = done.filter { !knownDone.contains($0) }
+            guard always || !new.isEmpty || !newDone.isEmpty else { return nil }
+            known.formUnion(new.map(\.hash))
+            knownDone.formUnion(newDone)
+            var m = main.inboxFields(new, done: newDone)
+            m["t"] = "inbox"
+            m["name"] = name
+            return m
+        }
+    }
+
+    /// The other side's `device_hello` or `inbox`: delete what it lists as
+    /// done (and add it to the done list), keep a copy of each save not
+    /// held and not done. Returns the blob ids of the copies kept that are
+    /// not in the blob store, to ask for (`pieces.want`) once this side's
+    /// own `inbox` has gone.
+    @discardableResult func take(_ m: JSON) -> [String] {
+        let saves = ((m["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves).map { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
+        let ids = (m["blobs"] as? [Any]) ?? []
+        let done = ((m["done"] as? [Any]) ?? []).prefix(SharedContainer.doneLimit).compactMap { ($0 as? String)?.lowercased() }
+            .filter(SharedContainer.isItemHash)
+        let from = DeviceNames.clean(m["name"] as? String) ?? ""
+        lock.withLock {
+            knownDone.formUnion(done)
+            known.formUnion(saves.compactMap { $0.map(SharedContainer.itemHash) })
+        }
+        main.addDone(done)
+        var touched = main.dropDone() > 0
+        var held = Set(main.inboxEntries(limit: Int.max).map(\.hash))
+        var want: [String] = []
+        for (i, s) in saves.enumerated() {
+            guard let item = s else { continue }
+            let blob = i < ids.count ? (ids[i] as? String ?? "") : ""
+            if main.keepCopy(item, blob: blob, from: from, noteKey: noteKey, held: held) {
+                held.insert(SharedContainer.itemHash(item))
+                touched = true
+                if isFileBlobId(id: blob) { want.append(blob) }
+            } else if held.contains(SharedContainer.itemHash(item)), isFileBlobId(id: blob) {
+                want.append(blob) // held already, its blob perhaps not yet
+            }
+        }
+        if touched { changed() }
+        return blobs?.missing(want) ?? []
+    }
+
+    /// Sends what is new every `interval` seconds while the session is open.
+    func poll(every interval: TimeInterval) {
+        let t = Task.detached { [weak self] in
+            while let self, self.session.isOpen, !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+                guard self.session.isOpen else { return }
+                // A peer's done list may have reached us by another session meanwhile.
+                if self.main.dropDone() > 0 { self.changed() }
+                if let m = self.next() { self.session.send(m) }
+            }
+        }
+        lock.withLock { poller = t }
+    }
+
+    /// `inbox` and the blob messages; false for anything else.
+    func handle(_ m: JSON) async -> Bool {
+        if m.t == "inbox" { pieces.want(take(m)); return true }
+        return await pieces.handle(m)
+    }
+
+    func stop() {
+        pieces.stop()
+        lock.withLock { poller?.cancel(); poller = nil }
+    }
+}
+
+// MARK: - locked host
+
+/// Where tailcat sends a connection on the sync port: the unlocked host or
+/// the locked one.
+protocol SyncHosting: AnyObject, Sendable {
+    func accept(_ conn: FramedConnection)
+}
+
+/// An owner device that is locked, in the foreground, with a main vault and
+/// the roster kept beside it hosts automatic sync too (docs/APP-PROTOCOL.md
+/// "Who advertises, who connects"): it pins the kept roster minus itself,
+/// answers anything but a locked owner device of its main vault with
+/// `sync_none`, and swaps inboxes with one that is ("Two locked devices").
+final class LockedSyncHost: SyncHosting, @unchecked Sendable {
+    let identity: IdentityKeyProvider
+    let main: SharedContainer
+    let blobs: BlobStore?
+    /// This device's quick key, public half (a copy's note is sealed to it).
+    let noteKey: Data?
+    let name: String
+    let timing: Link.Timing
+    /// How often an open session checks for something new to send.
+    let pollInterval: TimeInterval
+    let tailcat: TailcatNode?
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "vulti.lockedhost")
+    private let changed: @Sendable () -> Void
+    private let lock = NSLock()
+    private var stopped = false
+    private var sessions: [UInt8: KeptSession] = [:]
+    private var _paused = false
+    private(set) var served = 0
+
+    /// A QR session is on screen: automatic connections are refused meanwhile.
+    var paused: Bool {
+        get { lock.withLock { _paused } }
+        set { lock.withLock { _paused = newValue } }
+    }
+
+    init(identity: IdentityKeyProvider, main: SharedContainer, blobs: BlobStore?, noteKey: Data?, name: String,
+         advertise: Bool = true, loopbackOnly: Bool = false, timing: Link.Timing = Link.Timing(), pollInterval: TimeInterval = 5,
+         tailcat: TailcatNode? = TailcatNode.shared, changed: @escaping @Sendable () -> Void = {}) throws {
+        self.identity = identity
+        self.main = main
+        self.blobs = blobs
+        self.noteKey = noteKey
+        self.name = name
+        self.timing = timing
+        self.pollInterval = pollInterval
+        self.tailcat = tailcat
+        self.changed = changed
+        listener = try AutoSync.listener(advertise: advertise, loopbackOnly: loopbackOnly)
+    }
+
+    /// This device can host while locked: a main vault and its kept roster.
+    static func canHost(_ main: SharedContainer) -> Bool { main.vault() != nil && main.mainRoster() != nil }
+
+    func start() async throws -> UInt16 {
+        let ready = OneShot<UInt16>()
+        listener.stateUpdateHandler = { [listener] state in
+            switch state {
+            case .ready: ready.resolve(listener.port?.rawValue ?? 0)
+            case .failed(let e): Log.net("auto: locked listener failed: \(e)"); ready.fail(e)
+            default: break
+            }
+        }
+        listener.newConnectionHandler = { [weak self] c in self?.accept(FramedConnection(c)) }
+        listener.start(queue: queue)
+        tailcat?.host(sync: self)
+        return try await withTimeout(10) { try await ready.wait() }
+    }
+
+    func stop() {
+        tailcat?.stopHosting(sync: self)
+        listener.cancel()
+        let all: [KeptSession] = lock.withLock {
+            stopped = true
+            defer { sessions = [:] }
+            return Array(sessions.values)
+        }
+        all.forEach { $0.close() }
+    }
+
+    private var isStopped: Bool { lock.withLock { stopped } }
+
+    /// A session with device `id` is open here (the tailcat dial loop and a
+    /// guest's wait skip it: one session per pair).
+    func hasSession(with id: UInt8) -> Bool { lock.withLock { sessions[id]?.isOpen == true } }
+
+    var servedCount: Int { lock.withLock { served } }
+
+    func accept(_ conn: FramedConnection) {
+        Task.detached { [weak self] in
+            do {
+                try await conn.start()
+                guard let self, !self.isStopped, !self.paused, let r = self.main.mainRoster() else { conn.close(); return }
+                let me = r.roster[r.device]
+                let peers = r.roster.sorted { $0.key < $1.key }.map(\.value).filter { $0 != me }
+                guard let ch = try await AutoSync.handshake(conn, identity: self.identity, allowedPeers: peers) else { return }
+                await self.serve(ch, r)
+            } catch {
+                Log.net("auto: locked: connection dropped: \(error)")
+                conn.close()
+            }
+        }
+    }
+
+    private func serve(_ ch: SecureChannel, _ r: (device: UInt8, roster: [UInt8: Data], tcs: [UInt8: String])) async {
+        do {
+            let hello = try await withTimeout(15) { try await ch.next("sync_hello") }
+            let peer = ch.session.peerIdentity()
+            // 4. Only a locked owner device of this main vault.
+            guard let mark = main.mainMark, hello["mark"] as? String == mark, hello["unlocked"] as? Bool == false,
+                  let id = r.roster.id(of: peer), id != r.device, (try? hello.int("device")) == Int(id) else {
+                try? ch.send(["t": "sync_none"])
+                ch.closeSoon()
+                return
+            }
+            main.rememberTailcat(hello["tc"] as? String, for: id)
+            let dh = try await withTimeout(15) { try await ch.next("device_hello") }
+            let session = KeptSession(channel: ch, timing: timing)
+            let ok: Bool = lock.withLock {
+                if stopped { return false }
+                sessions[id] = session
+                return true
+            }
+            guard ok else { ch.close(); return }
+            let changed = self.changed
+            let sync = LockedInboxSync(session: session, main: main, blobs: blobs, noteKey: noteKey, name: name,
+                                       timing: timing, changed: changed)
+            // 2. What G holds and has done, then ours (with `tc`, our first message).
+            let wanted = sync.take(dh)
+            var first = sync.next(always: true) ?? [:]
+            if let tc = tailcat?.address { first["tc"] = tc }
+            session.start(handle: { m in await sync.handle(m) }, end: { [weak self] in
+                sync.stop()
+                self?.lock.withLock { if self?.sessions[id] === session { self?.sessions[id] = nil } }
+            })
+            session.send(first)
+            // 4. Then the blobs of the copies kept.
+            sync.pieces.want(wanted)
+            lock.withLock { served += 1 }
+            sync.poll(every: pollInterval)
+        } catch {
+            Log.net("auto: locked: \(error)")
+            ch.close()
+        }
+    }
+}

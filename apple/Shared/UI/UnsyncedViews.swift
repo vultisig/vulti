@@ -123,7 +123,7 @@ struct UnsyncedRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(change.site ?? "Saved change")
+                Text(change.title)
                     .font(.headline)
                     .foregroundStyle(Palette.onSurface)
                     .lineLimit(1)
@@ -133,7 +133,7 @@ struct UnsyncedRow: View {
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
-                if change.site != nil {
+                if change.site != nil || change.kind == "carried" {
                     Text(change.what).font(.callout.weight(.medium)).foregroundStyle(Palette.review)
                 }
                 Text(change.at.ago).font(.caption).foregroundStyle(Palette.onSurfaceVariant)

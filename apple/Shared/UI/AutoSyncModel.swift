@@ -18,6 +18,13 @@ final class AutoSyncState: @unchecked Sendable {
         set { lock.withLock { _host = newValue } }
     }
     private var _host: AutoSyncHost?
+    /// While locked, in the foreground, with a main vault and its kept
+    /// roster: this device hosts for its other locked devices.
+    var lockedHost: LockedSyncHost? {
+        get { lock.withLock { _lockedHost } }
+        set { lock.withLock { _lockedHost = newValue } }
+    }
+    private var _lockedHost: LockedSyncHost?
     var guest: AutoSyncGuest?
     var browser: AutoSyncBrowser?
     /// Dials the other devices' tailcat addresses (before, and as well as, browsing).
@@ -27,8 +34,9 @@ final class AutoSyncState: @unchecked Sendable {
     var qrShowing: Bool {
         get { lock.withLock { _qrShowing } }
         set {
-            let h: AutoSyncHost? = lock.withLock { _qrShowing = newValue; return _host }
+            let (h, l): (AutoSyncHost?, LockedSyncHost?) = lock.withLock { _qrShowing = newValue; return (_host, _lockedHost) }
             h?.paused = newValue
+            l?.paused = newValue
         }
     }
 
@@ -50,10 +58,28 @@ extension AppModel {
         let main = store.main
         let name = platform.deviceName
         let node = TailcatNode.shared
+        let blobs = store.blobs
+        // Locked (no host of an unlocked vault, real or decoy): host for the
+        // vault's other locked devices (docs/APP-PROTOCOL.md "Two locked devices").
+        if state.host == nil, LockedSyncHost.canHost(main) {
+            do {
+                let lh = try LockedSyncHost(identity: identity, main: main, blobs: blobs, noteKey: ownKey, name: name,
+                                            changed: { [weak self] in Task { @MainActor in self?.refreshUnsynced() } })
+                lh.paused = state.qrShowing
+                state.lockedHost = lh
+                Task {
+                    do { _ = try await lh.start() } catch { Log.net("auto: locked host: \(error)") }
+                }
+            } catch {
+                Log.net("auto: locked host: \(error)")
+            }
+        }
         let guest = AutoSyncGuest(context: {
             guard !state.qrShowing else { return nil }
+            let locked = state.unlocked == nil ? state.lockedHost : nil
             return AutoSyncContext(identity: identity, name: name, main: main, ownKey: ownKey, unlocked: state.unlocked,
-                                   tailcat: node?.address)
+                                   tailcat: node?.address, blobs: blobs,
+                                   lockedSession: locked.map { lh in { id in lh.hasSession(with: id) } })
         }, events: { [weak self] e in
             Task { @MainActor in self?.autoSynced(e) }
         })
@@ -75,6 +101,7 @@ extension AppModel {
         if let node {
             let dialer = AutoSyncDialer(node: node, guest: guest, main: main, connected: { id in
                 state.unlocked?.isLinked(to: id) == true || state.host?.hasSession(with: id) == true
+                    || state.lockedHost?.hasSession(with: id) == true
             })
             state.dialer = dialer
             Task.detached {
@@ -91,6 +118,7 @@ extension AppModel {
     /// The app went to the background: no browsing, every guest session
     /// ends with `bye`.
     func stopAutoSync() {
+        stopLockedHost()
         autoSync.dialer?.stop()
         autoSync.dialer = nil
         autoSync.browser?.stop()
@@ -99,8 +127,15 @@ extension AppModel {
         autoSync.guest = nil
     }
 
+    /// Stops hosting as a locked device (`bye` on every session).
+    private func stopLockedHost() {
+        autoSync.lockedHost?.stop()
+        autoSync.lockedHost = nil
+    }
+
     /// The vault is unlocked: host, and connect again as an unlocked device.
     func unlockedForAutoSync(_ d: UnlockedDevice, _ stored: StoredVault) {
+        stopLockedHost()
         guard let identity else { return }
         autoSync.unlocked = !stored.isDecoy && store.isMain(stored.vault) ? d : nil
         do {
@@ -152,6 +187,8 @@ extension AppModel {
             notice = ShareError.removed.errorDescription
             refreshUnsynced()
             if !canGet { stopAutoSync() }
+        case .inbox:
+            refreshUnsynced() // copies kept here, or gone as done
         case .linked:
             break // the device's state says "Linked to <name>"
         }

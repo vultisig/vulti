@@ -270,6 +270,18 @@ interface DeviceStore {
     fun inboxNotes(): Map<String, ByteArray> = emptyMap()
     /** When an inbox item was written (Unix ms); 0: not known. */
     fun inboxTime(id: String): Long = 0L
+    /**
+     * A save with its note and its [InboxMeta] (`InboxMeta.toBytes`): what is
+     * kept in the clear beside the item, going with it. A store that keeps
+     * no meta loses a file save's blob id (its blob is then not passed on
+     * by a locked device) and lists a carried copy as its own.
+     */
+    fun addInbox(item: ByteArray, note: ByteArray?, meta: ByteArray?) = addInbox(item, note)
+    /** The meta kept beside inbox items, by item id. */
+    fun inboxMeta(): Map<String, ByteArray> = emptyMap()
+    /** The done list beside the main vault ([Vaults.inboxDone]): hashes of saves known to be in it. Null: none. */
+    fun loadInboxDone(): ByteArray? = null
+    fun saveInboxDone(bytes: ByteArray?) {}
     /** A member's membership ([Membership.toBytes]), beside the main vault's files; null when this device is not a member. */
     fun loadMembership(): ByteArray?
     fun saveMembership(bytes: ByteArray?)
@@ -615,6 +627,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             files.saveDevicePackage(null)
             files.savePasskeys(null)
             files.saveActivity(null)
+            files.saveInboxDone(null)
             files.inbox().keys.forEach { files.removeInbox(it) }
             files.deleteLegacy()
             // What someone shared is not a vault of this device's: it stays.
@@ -694,6 +707,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.saveDevicePackage(null)
         files.savePasskeys(null)
         files.saveActivity(null)
+        files.saveInboxDone(null)
     }
 
     /** The first vault set up on a device becomes its main vault; [roster] is kept beside it for automatic sync. */
@@ -780,8 +794,64 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * unlocked. [note]: what was saved, sealed to this device's quick key
      * (`sealUnsyncedNote`), for the locked home's list of unsynced changes.
      */
-    fun addToInbox(vault: ByteArray, sealedEntry: ByteArray, note: ByteArray? = null) =
-        files.addInbox(inboxMark(vault) + sealedEntry, note)
+    fun addToInbox(vault: ByteArray, sealedEntry: ByteArray, note: ByteArray? = null, blob: String = "") =
+        files.addInbox(inboxMark(vault) + sealedEntry, note, if (blob.isEmpty()) null else InboxMeta(blob, false).toBytes())
+
+    // ------------------------------------- carrying saves (APP-PROTOCOL "Two locked devices")
+
+    /** A main-vault save as it goes out: item id, the whole item, its blob id ("" for none). */
+    class OutSave(val id: String, val item: ByteArray, val blob: String) {
+        val hash: String get() = itemHash(item)
+    }
+
+    /** The done list, oldest first. */
+    fun inboxDone(): List<String> = synchronized(files) { readDone() }
+
+    private fun readDone(): List<String> =
+        files.loadInboxDone()?.let { String(it, Charsets.UTF_8).lines().filter { h -> isItemHash(h) } } ?: emptyList()
+
+    /** Adds [hashes] to the done list (at most [MAX_DONE], the oldest dropped) and deletes the main vault's saves they name. */
+    fun settleDone(hashes: Collection<String>) = synchronized(files) {
+        val add = hashes.filter { isItemHash(it) }
+        if (add.isEmpty()) return@synchronized
+        val main = files.loadMain() ?: return@synchronized
+        val mark = inboxMark(main)
+        val set = add.toHashSet()
+        files.inbox().forEach { (id, item) -> if (item.startsWith(mark) && itemHash(item) in set) files.removeInbox(id) }
+        val old = readDone()
+        val known = old.toHashSet()
+        val next = (old + add.filter { known.add(it) }).takeLast(MAX_DONE)
+        if (next != old) files.saveInboxDone(next.joinToString("\n").toByteArray(Charsets.UTF_8))
+    }
+
+    /** The main vault's saves for [ids], taken in by a host or at an unlock: on the done list, out of the inbox. */
+    fun settleInbox(ids: Collection<String>) = synchronized(files) {
+        val all = files.inbox()
+        settleDone(ids.mapNotNull { all[it]?.let(::itemHash) })
+        ids.forEach { files.removeInbox(it) }
+    }
+
+    /**
+     * Copies another locked device of the vault carried here ([saves]: whole
+     * items with their blob ids): kept unless the hash is here already or on
+     * the done list, or the item is not for the main vault. [note] makes the
+     * kept copy's unsynced note. Returns the blob ids of the kept copies.
+     */
+    fun keepCarried(saves: List<Pair<ByteArray, String>>, note: () -> ByteArray?): List<String> = synchronized(files) {
+        val main = files.loadMain() ?: return@synchronized emptyList()
+        val mark = inboxMark(main)
+        val have = files.inbox().values.mapTo(HashSet()) { itemHash(it) }
+        have.addAll(readDone())
+        val wanted = ArrayList<String>()
+        for ((item, blob) in saves.take(MAX_SHARE_SAVES)) {
+            if (!item.startsWith(mark) || item.size <= mark.size || item.size > MAX_SHARE_SAVE + mark.size) continue
+            if (!have.add(itemHash(item))) continue
+            val b = blob.takeIf { isFileBlobId(it) } ?: ""
+            files.addInbox(item, note(), InboxMeta(b, true).toBytes())
+            if (b.isNotEmpty()) wanted += b
+        }
+        wanted
+    }
 
     /**
      * The inbox items that have not joined their vault yet, oldest first:
@@ -835,7 +905,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             try { log.add(item.copyOfRange(mark.size, item.size)); added++ } catch (_: VultiException) {}
         }
         slot.saveLog(log.toBytes()) // in the blob before it leaves the inbox
-        mine.keys.forEach { files.removeInbox(it) }
+        // On the done list too, so a copy another locked device carries is not taken back.
+        if (isMain(slot.state!!.vault)) settleInbox(mine.keys) else mine.keys.forEach { files.removeInbox(it) }
         return added
     }
 
@@ -1001,20 +1072,27 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * whole inbox item, its vault mark included) for the main vault, at most
      * [MAX_SHARE_SAVES], fitting one frame with room to spare.
      */
-    fun mainSaves(maxEncoded: Int = MAX_FRAME / 2): List<Pair<String, ByteArray>> = synchronized(files) {
+    fun mainSaves(maxEncoded: Int = MAX_FRAME / 2): List<OutSave> = synchronized(files) {
         val main = files.loadMain() ?: return@synchronized emptyList()
         val mark = inboxMark(main)
-        val out = ArrayList<Pair<String, ByteArray>>()
+        val meta = files.inboxMeta()
+        val out = ArrayList<OutSave>()
         var size = 0
-        for ((id, item) in files.inbox()) {
+        for ((id, item) in files.inbox().entries.sortedWith(compareBy({ files.inboxTime(it.key) }, { it.key }))) {
             if (!item.startsWith(mark) || item.size <= mark.size) continue
             if (item.size > MAX_SHARE_SAVE + mark.size) continue
-            val encoded = (item.size + 2) / 3 * 4 + 3
+            val encoded = (item.size + 2) / 3 * 4 + 3 + 70
             if (out.size >= MAX_SHARE_SAVES || size + encoded > maxEncoded) continue
             size += encoded
-            out += id to item
+            out += OutSave(id, item, meta[id]?.let { InboxMeta.from(it) }?.blob ?: "")
         }
         out
+    }
+
+    /** How many of the main vault's saves are this device's own, not carried for another (the daily reminder). */
+    fun ownSaveIds(): Set<String> = synchronized(files) {
+        val meta = files.inboxMeta()
+        files.inbox().keys.filterTo(HashSet()) { meta[it]?.let { m -> InboxMeta.from(m) }?.carried != true }
     }
 
     // ---------------------------------------------------------------- legacy
@@ -1041,6 +1119,14 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     }
 
     companion object {
+        /** Most hashes on the done list. */
+        const val MAX_DONE = 4096
+
+        /** An inbox item's name between devices: hex of the first 16 bytes of SHA-256 of the whole item. */
+        fun itemHash(item: ByteArray): String = hex(MessageDigest.getInstance("SHA-256").digest(item).copyOf(16))
+
+        fun isItemHash(s: String): Boolean = s.length == 32 && s.all { it in '0'..'9' || it in 'a'..'f' }
+
         /** What ties an inbox item to its vault: the first 8 bytes of SHA-256(`Vault.toBytes()`). */
         fun inboxMark(vault: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(vault).copyOf(8)
 
@@ -1101,8 +1187,12 @@ data class UnsyncedChange(val site: String?, val username: String, val kind: Str
         "edit" -> "Edited"
         "passkey" -> "Passkey added"
         "file" -> "File added"
+        "carried" -> "Not in the vault yet"
         else -> "Saved change"
     }
+
+    /** The line's title: the site, or for a copy carried for another device ("carried": [site] is its name), "Saved on <name>". */
+    val title: String? get() = if (kind == "carried" && site != null) "Saved on $site" else site
 }
 
 /** What the locked home's "unsynced changes" shows; [more]: further changes, not listed. */
@@ -1110,3 +1200,19 @@ data class UnsyncedList(val changes: List<UnsyncedChange>, val more: Int)
 
 /** "1 unsynced change", "3 unsynced changes". */
 fun unsyncedLabel(count: Int): String = if (count == 1) "1 unsynced change" else "$count unsynced changes"
+
+/**
+ * What is kept in the clear beside an inbox item (APP-PROTOCOL.md "Two
+ * locked devices"): a file save's blob id, and whether the item is a copy
+ * carried for another device. JSON `{"blob":"<id>","carried":true}`.
+ */
+data class InboxMeta(val blob: String, val carried: Boolean) {
+    fun toBytes(): ByteArray = Json.write(mapOf("blob" to blob, "carried" to carried)).toByteArray(Charsets.UTF_8)
+
+    companion object {
+        fun from(bytes: ByteArray): InboxMeta? = try {
+            val o = Json.parseObject(String(bytes, Charsets.UTF_8))
+            InboxMeta((o["blob"] as? String)?.takeIf { isFileBlobId(it) } ?: "", o["carried"] == true)
+        } catch (_: Exception) { null }
+    }
+}

@@ -5,7 +5,8 @@
 # The Swift Mac hosts setup with a Swift phone and the Kotlin device, then
 #   1. the locked Kotlin device's save goes to the unlocked Swift Mac, and
 #   2. the locked Swift Mac's save goes to the unlocked Kotlin device,
-# both by automatic sync, each taking its notes with it.
+# both by automatic sync, each taking its notes with it, and
+#   3. both locked, each carries the other's saves (a file and its blob too).
 # Exits non-zero if either side fails. Logs: <dir>/swift.log, <dir>/kotlin.log.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)

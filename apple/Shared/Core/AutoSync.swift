@@ -23,6 +23,51 @@ enum AutoSync {
     static let txtKey = "auto"
     /// 16 random lowercase hex characters, new each time a host starts.
     static func instanceName() -> String { Wire.hex(Wire.random(8)) }
+
+    /// A host's own port. `advertise`: `_vulti._tcp` with TXT `auto=1`
+    /// under a new random name; `loopbackOnly`: the harness.
+    static func listener(advertise: Bool, loopbackOnly: Bool) throws -> NWListener {
+        let params = NWParameters.tcp
+        params.allowLocalEndpointReuse = true
+        let listener: NWListener
+        if loopbackOnly {
+            params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+            listener = try NWListener(using: params)
+        } else {
+            listener = try NWListener(using: params, on: .any)
+        }
+        if advertise {
+            listener.service = NWListener.Service(name: instanceName(), type: Wire.serviceType, domain: nil,
+                                                  txtRecord: NWTXTRecord([txtKey: "1"]))
+        }
+        return listener
+    }
+
+    /// Steps 1 and 2 of "Opening an automatic session", host side: `offer`
+    /// with a new initiator, then `hello` pinned to `allowedPeers`. Nil:
+    /// refused (closed, nothing shown).
+    static func handshake(_ conn: FramedConnection, identity: IdentityKeyProvider,
+                          allowedPeers: [Data]) async throws -> SecureChannel? {
+        let initiator = try SessionInitiator(purpose: .sync, identity: identity)
+        let qr = initiator.qr()
+        let sid = Wire.hex(try readOffer(qr: qr).sessionId)
+        try conn.send(["t": "offer", "qr": qr])
+        let hello = try await withTimeout(15) { try await conn.receive() }
+        guard hello.t == "hello", (try hello.string("sid")).lowercased() == sid else {
+            conn.sendAndClose(["t": "error", "reason": "unknown session"])
+            return nil
+        }
+        let done: InitiatorResult
+        do {
+            done = try initiator.finish(response: try hello.bytes("response"), allowedPeers: allowedPeers)
+        } catch {
+            conn.sendAndClose(["t": "error", "reason": "handshake failed"])
+            return nil
+        }
+        let ch = SecureChannel(conn: conn, session: done.session, peerName: "auto")
+        try conn.send(["t": "finish", "finish": Wire.b64(done.finishMessage)])
+        return ch
+    }
 }
 
 // MARK: - files beside the main vault
@@ -380,7 +425,7 @@ private final class Coalescer: @unchecked Sendable {
 
 /// The automatic-sync host of one unlocked vault (docs/APP-PROTOCOL.md
 /// "Who advertises, who connects"). Runs from unlock to lock.
-final class AutoSyncHost: @unchecked Sendable {
+final class AutoSyncHost: SyncHosting, @unchecked Sendable {
     let device: UnlockedDevice
     let identity: IdentityKeyProvider
     /// "Shared by" on share packages.
@@ -420,18 +465,7 @@ final class AutoSyncHost: @unchecked Sendable {
         self.identity = identity
         self.from = from
         self.timing = timing
-        let params = NWParameters.tcp
-        params.allowLocalEndpointReuse = true
-        if loopbackOnly {
-            params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
-            listener = try NWListener(using: params)
-        } else {
-            listener = try NWListener(using: params, on: .any)
-        }
-        if advertise {
-            listener.service = NWListener.Service(name: AutoSync.instanceName(), type: Wire.serviceType, domain: nil,
-                                                  txtRecord: NWTXTRecord([AutoSync.txtKey: "1"]))
-        }
+        listener = try AutoSync.listener(advertise: advertise, loopbackOnly: loopbackOnly)
     }
 
     /// Starts listening; returns the port.
@@ -484,26 +518,10 @@ final class AutoSyncHost: @unchecked Sendable {
             do {
                 try await conn.start()
                 guard let self, !self.isStopped, !self.paused, !self.device.isLocked else { conn.close(); return }
-                // 1. A new initiator for every connection; the host speaks first.
-                let initiator = try SessionInitiator(purpose: .sync, identity: self.identity)
-                let qr = initiator.qr()
-                let sid = Wire.hex(try readOffer(qr: qr).sessionId)
-                try conn.send(["t": "offer", "qr": qr])
-                let hello = try await withTimeout(15) { try await conn.receive() }
-                guard hello.t == "hello", (try hello.string("sid")).lowercased() == sid else {
-                    conn.sendAndClose(["t": "error", "reason": "unknown session"])
-                    return
-                }
-                let done: InitiatorResult
-                do {
-                    done = try initiator.finish(response: try hello.bytes("response"), allowedPeers: self.allowedPeers())
-                } catch {
-                    // A failed handshake: closed, nothing shown.
-                    conn.sendAndClose(["t": "error", "reason": "handshake failed"])
-                    return
-                }
-                let ch = SecureChannel(conn: conn, session: done.session, peerName: "auto")
-                try conn.send(["t": "finish", "finish": Wire.b64(done.finishMessage)])
+                // 1. A new initiator for every connection; the host speaks
+                // first. A failed handshake: closed, nothing shown.
+                guard let ch = try await AutoSync.handshake(conn, identity: self.identity,
+                                                            allowedPeers: self.allowedPeers()) else { return }
                 await self.serve(ch)
             } catch {
                 Log.net("auto: connection dropped: \(error)")
@@ -577,8 +595,16 @@ final class AutoSyncHost: @unchecked Sendable {
         // 2. Its locked saves join the log, as at an unlock.
         let items = ((dh["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves)
             .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
+        // A save already in the vault, or retired there, changes nothing
+        // (`VaultLog.add` never fails): the others still count.
         try await device.takeInInbox(items)
         let session = KeptSession(channel: ch, timing: timing)
+        // Then the blobs the reconcile left missing, from the guest's blob
+        // store, as on a link.
+        let vault = device.session
+        let pieces = BlobPieces(channel: ch, pieceGap: timing.pieceGap, read: { vault.blob($0) }, store: { blob, id in
+            do { try await vault.store(blob: blob, id: id) } catch { Log.net("auto: blob: \(error)") }
+        })
         // One session per pair is the guest's to keep (it refuses a second
         // by the other way); a host never refuses, so a guest that comes
         // back before its `bye` has arrived is not turned away.
@@ -621,6 +647,7 @@ final class AutoSyncHost: @unchecked Sendable {
         let coalesce = Coalescer { push(false) }
         let watch = device.watch { _ in coalesce.trigger() }
         session.start(handle: { [weak self] m in
+            if await pieces.handle(m) { return true }
             if m.t == "device_done" {
                 // 5. Settings shows it as the device's last sync.
                 device.noteSynced(device: id, name: device.name(of: id), at: Date())
@@ -628,10 +655,12 @@ final class AutoSyncHost: @unchecked Sendable {
             }
             return true
         }, end: { [weak self] in
+            pieces.stop()
             device.unwatch(watch)
             self?.drop(token)
             self?.lock.withLock { if self?.deviceSessions[id] === session { self?.deviceSessions[id] = nil } }
         })
+        pieces.want(Array(await vault.missing))
         push(true)
     }
 
@@ -731,6 +760,14 @@ struct AutoSyncContext: @unchecked Sendable {
     let unlocked: UnlockedDevice?
     /// This device's tailcat address, sent in `sync_hello`.
     var tailcat: String? = nil
+    /// The device's blob store: a locked device answers `blob_want` from it
+    /// and keeps the blobs of the copies it carries there.
+    var blobs: BlobStore? = nil
+    /// This device hosts while locked: whether it has a session with device
+    /// `id` that way (nil: it does not host).
+    var lockedSession: (@Sendable (UInt8) -> Bool)? = nil
+    /// How often a session with a locked host checks for something new to send.
+    var pollInterval: TimeInterval = 5
 }
 
 /// The guest side: connects to automatic-sync hosts and keeps the sessions
@@ -747,6 +784,9 @@ final class AutoSyncGuest: @unchecked Sendable {
         case removed
         /// Linked with an unlocked device of the vault.
         case linked
+        /// Copies of another locked device's saves were kept here, or
+        /// deleted as done: the unsynced list changed.
+        case inbox
     }
 
     let timing: Link.Timing
@@ -900,33 +940,67 @@ final class AutoSyncGuest: @unchecked Sendable {
             return
         }
         let main = ctx.main
-        let items = main.inboxItems()
+        // Two locked devices both host: the lower id connects at once, the
+        // higher one after a wait and only if no session exists by then.
+        if let hosted = ctx.lockedSession {
+            if hosted(host) || isConnected(to: ch.session.peerIdentity()) { ch.close(); return }
+            if me > host {
+                try? await Task.sleep(nanoseconds: UInt64(yield * 1_000_000_000))
+                if hosted(host) || isConnected(to: ch.session.peerIdentity()) { ch.close(); return }
+            }
+        }
+        main.dropDone()
+        let items = main.inboxEntries()
+        let done = main.doneList()
         let session = KeptSession(channel: ch, timing: timing)
         guard let token = keep(session, host: ch.session.peerIdentity()) else { ch.close(); return }
+        let events = self.events
+        let sync = LockedInboxSync(session: session, main: main, blobs: ctx.blobs, noteKey: ctx.ownKey, name: ctx.name,
+                                   timing: timing, changed: { events(.inbox) })
+        sync.sent(items, done: done)
         var hello: JSON = ["t": "sync_hello", "mark": mark, "device": Int(me), "unlocked": false, "member": ""]
         if let tc = ctx.tailcat { hello["tc"] = tc }
+        var dh = main.inboxFields(items, done: done)
+        dh["t"] = "device_hello"
+        dh["key"] = Wire.b64(ctx.ownKey)
+        dh["seq"] = main.usedDeviceSeq
+        dh["name"] = ctx.name
         do {
             try ch.send(hello)
-            try ch.send(["t": "device_hello", "key": Wire.b64(ctx.ownKey), "seq": main.usedDeviceSeq,
-                         "saves": items.map { Wire.b64($0.item) }])
+            try ch.send(dh)
         } catch {
             drop(token)
             throw error
         }
         let delivered = Box<Bool>()
-        let events = self.events
+        let polling = Box<Bool>()
+        let poll = ctx.pollInterval
         session.start(handle: { m in
             switch m.t {
             case "sync_none":
                 events(.synced)
                 return false
+            case "inbox":
+                // A locked host: its tailcat address comes with its inbox.
+                if polling.value != true {
+                    polling.value = true
+                    main.rememberTailcat(m["tc"] as? String, for: host)
+                    sync.poll(every: poll)
+                }
+                _ = await sync.handle(m)
+                events(.synced)
+                return true
+            case "blob_want", "blob", "blob_none":
+                return await sync.handle(m)
             case "device_package", "device_same":
                 // The host's tailcat address comes with its first answer.
                 main.rememberTailcat(m["tc"] as? String, for: host)
-                // H took the saves before it answered.
+                // H took the saves before it answered (its own and the
+                // copies carried here): they are in the vault now.
                 if delivered.value != true {
                     delivered.value = true
                     main.removeItems(items.map(\.url))
+                    main.addDone(items.map(\.hash))
                 }
                 if m.t == "device_package" {
                     guard let sealed = try? m.bytes("package"),
@@ -938,7 +1012,10 @@ final class AutoSyncGuest: @unchecked Sendable {
             default:
                 return true
             }
-        }, end: { [weak self] in self?.drop(token) })
+        }, end: { [weak self] in
+            sync.stop()
+            self?.drop(token)
+        })
     }
 
     private func asMember(_ ch: SecureChannel, _ ctx: AutoSyncContext, _ m: Membership) async throws {

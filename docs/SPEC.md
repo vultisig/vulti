@@ -515,8 +515,17 @@ automatically whenever an unlocked device and another device of the vault
 have the app open on the same network (docs/APP-PROTOCOL.md "Automatic
 sync"): two unlocked devices link; a locked one gets a device package for
 its quick store (applied at its next Get) and hands over its inbox, and its
-log catches up at its next unlock. Two locked devices still do not sync
-with each other.
+log catches up at its next unlock. Two locked devices of the vault carry
+each other's inbox (APP-PROTOCOL "Two locked devices"): each keeps a copy
+of the other's saves, file blobs included, so a save joins the vault at
+whichever device next unlocks or meets an unlocked one. A copy is still a
+proposal: only an unlocked session accepts it (6.6). Copies of a save that
+already joined are recognised by the hash of the inbox item and dropped
+(a "done list" kept beside the main vault); one that slips through is a
+record whose id is already retired, which `VaultLog.add` refuses. A locked
+device now advertises automatic sync on the local network (only a random
+instance name, as an unlocked one does), so its presence there is visible
+while the app is in the foreground.
 
 **Sync.** Run in both directions over a session:
 

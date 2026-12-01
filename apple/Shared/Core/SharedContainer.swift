@@ -87,6 +87,9 @@ struct SharedContainer: Sendable {
                     .write(to: Self.noteURL(item), options: [.atomic, .completeFileProtectionUnlessOpen])
             } catch { Log.net("unsynced note: \(error)") }
         }
+        // A file save: its blob id beside it, for another device to ask for
+        // (docs/APP-PROTOCOL.md "Two locked devices").
+        if let blob = entry.file?.blob { writeMeta(InboxMeta(blob: blob, carried: false), for: item) }
     }
 
     /// At unlock: moves the proposals queued for this vault into its log
@@ -95,27 +98,33 @@ struct SharedContainer: Sendable {
         let mark = Self.inboxMark(try stored.vault.toBytes())
         let files = (try? FileManager.default.contentsOfDirectory(at: inboxURL, includingPropertiesForKeys: nil)) ?? []
         var mine: [URL] = []
+        var hashes: [String] = []
         for f in files where f.pathExtension == "bin" {
             guard let d = try? Data(contentsOf: f), d.count > mark.count, d.prefix(mark.count) == mark else { continue }
             stored.log.add(sealed: Data(d.dropFirst(mark.count)))
             mine.append(f)
+            hashes.append(Self.itemHash(d))
         }
-        // Notes whose item has gone (taken in between its two writes).
-        for f in files where f.pathExtension == Self.noteExtension
+        // Notes and sidecars whose item has gone (taken in between its writes).
+        for f in files where (f.pathExtension == Self.noteExtension || f.pathExtension == Self.metaExtension)
             && !FileManager.default.fileExists(atPath: f.deletingPathExtension().appendingPathExtension("bin").path) {
             try? FileManager.default.removeItem(at: f)
         }
         guard !mine.isEmpty else { return 0 }
         try store.saveLog(stored)
         removeItems(mine)
+        // In the vault now: a locked device of the vault that still carries
+        // a copy deletes it when it hears this.
+        addDone(hashes)
         return mine.count
     }
 
-    /// Inbox items go with their notes.
+    /// Inbox items go with their notes and sidecars.
     func removeItems(_ urls: [URL]) {
         for u in urls {
             try? FileManager.default.removeItem(at: u)
             try? FileManager.default.removeItem(at: Self.noteURL(u))
+            try? FileManager.default.removeItem(at: Self.metaURL(u))
         }
     }
 
@@ -159,8 +168,13 @@ struct SharedContainer: Sendable {
         (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
     }
 
-    /// How many saves made while locked have not joined the vault yet.
+    /// How many saves made while locked have not joined the vault yet
+    /// (this device's own, and the copies it carries for another).
     func unsyncedCount() -> Int { unsyncedItems().count }
+
+    /// This device's own saves only, without the copies it carries for
+    /// another device (the daily reminder).
+    func ownUnsyncedItems() -> [URL] { unsyncedItems().filter { !meta(of: $0).carried } }
 
     /// The unsynced changes, newest first: each item's note, opened with
     /// the device key (one key operation each, under the caller's one user
@@ -171,12 +185,15 @@ struct SharedContainer: Sendable {
                   limit: Int = UnsyncedChange.maxListed) -> (changes: [UnsyncedChange], more: Int) {
         let items = unsyncedItems().reversed()
         let changes = items.prefix(max(0, limit)).map { item -> UnsyncedChange in
+            let carried = meta(of: item).carried
             if let sealed = try? Data(contentsOf: Self.noteURL(item)),
                let n = try? openUnsyncedNote(key: key, ownKey: ownKey, sealed: sealed) {
-                return UnsyncedChange(site: n.site, username: n.username, kind: n.kind,
+                return UnsyncedChange(site: n.site, username: n.username, kind: carried ? "carried" : n.kind,
                                       at: Date(timeIntervalSince1970: TimeInterval(n.at)), shared: shared)
             }
-            return UnsyncedChange(site: nil, username: "", kind: "", at: Self.modified(item), shared: shared)
+            // A copy without its note: still "Saved on" another device.
+            return UnsyncedChange(site: carried ? UnsyncedChange.otherDevice : nil, username: "", kind: carried ? "carried" : "",
+                                  at: Self.modified(item), shared: shared)
         }
         return (changes, items.count - changes.count)
     }
@@ -225,7 +242,8 @@ struct UnsyncedChange: Identifiable, Equatable, Sendable {
     /// nil: saved without a note.
     let site: String?
     let username: String
-    /// "add", "edit" or "passkey".
+    /// "add", "edit", "passkey", "file", or "carried" (a copy of another
+    /// device's save, `site` its name).
     let kind: String
     let at: Date
     /// Saved to the logins someone shared with this device: their owner gets it.
@@ -237,8 +255,19 @@ struct UnsyncedChange: Identifiable, Equatable, Sendable {
         case "edit": "Edited"
         case "passkey": "Passkey added"
         case "file": "File added"
+        case "carried": "Not in the vault yet"
         default: "Saved change"
         }
+    }
+
+    /// A copy whose device is not known by name.
+    static let otherDevice = "another device"
+
+    /// The row's first line: the site, or for a copy "Saved on <name>",
+    /// without a site (docs/APP-PROTOCOL.md "Two locked devices").
+    var title: String {
+        if kind == "carried" { return "Saved on \(site ?? Self.otherDevice)" }
+        return site ?? "Saved change"
     }
 
     /// "1 unsynced change", "3 unsynced changes".

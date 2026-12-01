@@ -1,0 +1,145 @@
+// Two locked devices carry each other's saves (docs/APP-PROTOCOL.md "Two
+// locked devices"): the phone and the Android device, both locked, swap a
+// login save and a file save (blob and all) over a loopback session; the
+// done list then deletes what another device already took into the vault,
+// and an unlocked host asks a locked guest for the blob of a file save.
+import Foundation
+import Network
+
+enum LockedInboxTest {
+    static let poll: TimeInterval = 0.3
+
+    static func lockedHost(_ d: Device) async throws -> (LockedSyncHost, NWEndpoint) {
+        let h = try LockedSyncHost(identity: d.identity, main: d.store.main, blobs: d.store.blobs, noteKey: try d.key.publicKey(),
+                                   name: d.name, advertise: false, loopbackOnly: true, pollInterval: poll, tailcat: nil)
+        return (h, ep(try await h.start()))
+    }
+
+    static func lockedGuest(_ d: Device) -> (AutoSyncGuest, AutoSyncTest.Events) {
+        let events = AutoSyncTest.Events()
+        let key = try! d.key.publicKey()
+        let g = AutoSyncGuest(context: {
+            AutoSyncContext(identity: d.identity, name: d.name, main: d.store.main, ownKey: key, unlocked: nil,
+                            blobs: d.store.blobs, lockedSession: { _ in false }, pollInterval: poll)
+        }, events: { events.add($0) })
+        return (g, events)
+    }
+
+    static func hashes(_ d: Device) -> Set<String> { Set(d.store.main.inboxEntries().map(\.hash)) }
+    static func carried(_ d: Device) -> [InboxEntry] { d.store.main.inboxEntries().filter(\.meta.carried) }
+    static func own(_ d: Device) -> [InboxEntry] { d.store.main.inboxEntries().filter { !$0.meta.carried } }
+
+    static func addFile(_ d: Device, _ bytes: Data, _ name: String) async throws -> String {
+        let before = Set(d.store.blobs.all)
+        try await d.quick.fileDropCheck(count: 1, first: name)
+        try await d.quick.lockedAddFile(bytes, name: name, mime: "application/octet-stream", main: d.store.main, blobs: d.store.blobs)
+        return Set(d.store.blobs.all).subtracting(before).first ?? ""
+    }
+
+    static func run() async throws {
+        print("-- two locked devices carry each other's saves")
+        try mac.reload(); try phone.reload(); try android.reload()
+        for d in [mac, phone, android] { try d.store.setMain(d.stored) }
+        // Start from empty inboxes and done lists.
+        for d in [phone, android] {
+            d.store.main.removeItems(d.store.main.inboxEntries(limit: Int.max).map(\.url))
+            try? FileManager.default.removeItem(at: d.store.main.doneURL)
+        }
+
+        // 1. A login saved on the phone, a file saved on the Android device.
+        try await phone.quick.lockedAdd(EntryList.new(site: "carry-one.example", username: "cara", password: "carry-pw"),
+                                        main: phone.store.main)
+        let f1 = Data((0..<300_000).map { UInt8($0 % 241) }) // two pieces
+        let b1 = try await addFile(android, f1, "carried.bin")
+        let l1 = own(phone).first!, file1 = own(android).first!
+        check(file1.meta.blob == b1 && !file1.meta.carried && l1.meta.blob.isEmpty,
+              "a file saved while locked keeps its blob id beside the item, a login none")
+        check(l1.hash.count == 32 && l1.hash == SharedContainer.itemHash(l1.item), "an item's hash is 32 lowercase hex")
+
+        // 2. The Android device hosts while locked; the phone connects.
+        let (ah, aAt) = try await lockedHost(android)
+        let (pg, pe) = lockedGuest(phone)
+        await pg.connect(aAt)
+        check(await eventually { hashes(android).contains(l1.hash) }, "the locked host keeps a copy of the phone's save")
+        check(await eventually { hashes(phone).contains(file1.hash) }, "and the phone keeps a copy of the host's file save")
+        check(carried(android).map(\.hash) == [l1.hash] && carried(phone).map(\.hash) == [file1.hash]
+              && carried(phone).first?.meta.blob == b1, "each copy is marked carried, the file's with its blob id")
+        check(await eventually { phone.store.blobs.has(b1) }, "the phone asks for the file's blob and keeps it")
+        check(phone.store.blobs.read(b1) == android.store.blobs.read(b1), "the same blob, every piece")
+        check(own(phone).map(\.hash) == [l1.hash] && own(android).map(\.hash) == [file1.hash],
+              "neither side's own save is deleted by the session")
+        check(pe.count(.synced) >= 1 && ah.servedCount == 1 && ah.hasSession(with: 2), "one session, recorded by the host")
+        let list = try await android.quick.unsynced(main: android.store.main)
+        let rows = list.changes.map { "\($0.title)|\($0.what)" }
+        check(rows.contains("Saved on Test Phone|Not in the vault yet"),
+              "the copy is listed as \"Saved on <the phone's name>\": \(rows)")
+        check(android.store.unsyncedCount() == 2 && UnsyncedReminder.plan(android.store.main, now: Date().addingTimeInterval(86400))?.count == 1,
+              "the locked home counts the copy, the daily reminder only the device's own save")
+
+        // 3. While open, a new save goes across by itself.
+        try await android.quick.lockedAdd(EntryList.new(site: "carry-two.example", username: "tom", password: "two-pw"),
+                                          main: android.store.main)
+        let l2 = own(android).first { $0.hash != file1.hash }!
+        check(await eventually { hashes(phone).contains(l2.hash) }, "a save made during the session reaches the other side")
+        check(phone.store.main.inboxEntries().count == 3, "with no copy twice")
+        pg.closeAll()
+        check(await eventually { !ah.hasSession(with: 2) }, "the session ends with bye")
+
+        // 4. The phone unlocks with the Mac: its own save and both copies join
+        // the vault, and their hashes go on its done list.
+        let u = try await unlock(host: mac, guest: phone)
+        check(await settled(u), "the Mac and the phone unlock")
+        check(phone.store.main.inboxEntries().isEmpty
+              && Set(phone.store.main.doneList()).isSuperset(of: [l1.hash, file1.hash, l2.hash]),
+              "at the unlock the inbox is taken in, and its hashes are done")
+        let hosts1 = await AutoSyncTest.hosts(u.guest)
+        check(hosts1.contains("carry-one.example") && hosts1.contains("carry-two.example"), "both logins are in the vault")
+        let fileEntry = await u.guest.session.contents.entries.first { $0.file?.blob == b1 }
+        check(fileEntry.flatMap { try? VaultFiles.open($0, from: phone.store.blobs) } == f1,
+              "the carried file opens on the phone, from the blob it carried")
+        u.lock()
+        try mac.reload(); try phone.reload()
+
+        // 5. Locked again: the done list deletes the Android device's own
+        // saves that are in the vault already; a new one is still carried.
+        let b3 = try await addFile(android, Data("third file".utf8), "third.txt")
+        let file3 = android.store.main.inboxEntries().first { $0.meta.blob == b3 }!
+        let (pg2, _) = lockedGuest(phone)
+        await pg2.connect(aAt)
+        check(await eventually { hashes(android) == [file3.hash] }, "the host deletes the saves the phone lists as done")
+        check(Set(android.store.main.doneList()).isSuperset(of: [l1.hash, file1.hash, l2.hash]), "and adds them to its own done list")
+        check(await eventually { hashes(phone) == [file3.hash] && phone.store.blobs.has(b3) },
+              "the phone keeps only the new save's copy (and its blob), none of the done ones")
+        pg2.closeAll()
+        _ = await eventually { !ah.hasSession(with: 2) }
+
+        // 6. An unlocked host takes a locked guest's saves and asks it for a
+        // blob only the guest holds.
+        let f4 = Data((0..<70_000).map { UInt8(($0 * 7) % 253) })
+        let b4 = try await addFile(phone, f4, "fourth.bin")
+        check(!mac.store.blobs.has(b4) && !android.store.blobs.has(b4), "the fourth file's blob is only on the phone")
+        let v = try await unlock(host: mac, guest: android)
+        check(await settled(v), "the Mac and the Android device unlock (the Android device takes in the third file)")
+        let (h, hAt) = try await AutoSyncTest.host(v.host, mac)
+        let (pg3, pe3) = lockedGuest(phone)
+        await pg3.connect(hAt)
+        check(await eventually { pe3.count(.synced) >= 1 && phone.store.main.inboxEntries().isEmpty },
+              "the unlocked host takes the phone's inbox, the copy already in the vault skipped without failing the rest")
+        check(await eventually { mac.store.blobs.has(b4) }, "and asks the phone for the blob the reconcile left missing")
+        let f4Entry = await v.host.session.contents.entries.first { $0.file?.blob == b4 }
+        check(f4Entry.flatMap { try? VaultFiles.open($0, from: mac.store.blobs) } == f4, "the file opens on the Mac")
+        check(Set(phone.store.main.doneList()).isSuperset(of: [file3.hash]), "the phone's taken saves go on its done list")
+
+        // An unlocked device reaching a locked host gets sync_none: nothing shown, no link.
+        let (ph, pAt) = try await lockedHost(phone)
+        let (mg, me) = AutoSyncTest.guest(mac, unlocked: v.host)
+        await mg.connect(pAt)
+        check(await eventually { me.count(.synced) == 1 } && me.count(.linked) == 0 && ph.servedCount == 0 && !v.host.isLinked(to: 2),
+              "a locked host answers an unlocked device with sync_none, which is no error")
+
+        pg3.closeAll(); mg.closeAll()
+        h.stop(); ah.stop(); ph.stop()
+        v.lock()
+        try mac.reload(); try phone.reload(); try android.reload()
+    }
+}

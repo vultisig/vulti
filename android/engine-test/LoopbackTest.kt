@@ -29,6 +29,8 @@ fun main(args: Array<String>) {
         // `interop <dir>`: the inbox with the Apple harness in another process (scripts/interop-inbox.sh).
         else if (args.firstOrNull() == "interop") interopTest(java.io.File(args[1]))
         // `share`: only the sharing checks.
+        // `carry`: only two locked devices carrying each other's saves.
+        else if (args.firstOrNull() == "carry") lockedInboxTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         else if (args.firstOrNull() == "drop") lockedDropTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         else if (args.firstOrNull() == "share") shareTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `link`: only showing the unlock code again from an open vault.
@@ -416,6 +418,7 @@ fun runAll() {
     shareTest(net)
     lockedDropTest(net)
     autoSyncTest(net)
+    lockedInboxTest(net)
     linkAgainTest(net)
     backupTest(net)
     emergencyTest(net)
