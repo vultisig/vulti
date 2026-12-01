@@ -551,6 +551,8 @@ struct LockedHome: View {
                                     LoginCard(login: c) { openEdit(c) }
                                 }
                             }
+                            // Only shared logins here: who shared them, and Leave, under what Get found.
+                            if let m = sharedOnly { LeaveSharing(model: model, from: m.from).padding(.top, 4) }
                         }
                         .frame(maxWidth: 480)
                         .padding(.bottom, 12)
@@ -566,6 +568,8 @@ struct LockedHome: View {
                             Button { openAdd(site: Sites.fullSite(asked)) } label: { Label("Add", systemImage: "plus") }
                                 .buttonStyle(WordStyle())
                                 .padding(.top, 12)
+                            // Only shared logins here: who shared them, and Leave.
+                            if let m = sharedOnly { LeaveSharing(model: model, from: m.from).padding(.top, 16) }
                         }
                         .padding(.top, 20)
                         .transition(.opacity.combined(with: .offset(y: 16)))
@@ -667,6 +671,9 @@ struct LockedHome: View {
     /// Add vault as a word: no vault of its own here, and either it may hold
     /// one (Unlock shows) or Get leads for shared logins (docs/APP-UI.md).
     private var addVaultWord: Bool { !model.hasMain && (!model.noVault || model.canGet) }
+
+    /// The membership when this device's only logins are shared ones.
+    private var sharedOnly: Membership? { model.hasMain ? nil : model.membership }
 
     /// Unlock: not with no vault here, nor with only shared logins (Add vault
     /// takes its place there).

@@ -780,6 +780,8 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                             }
                         }
                     }
+                    // Only shared logins here: who shared them, and Leave, under what Get found.
+                    sharedBy?.let { from -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { SharedByLine(from, false, a, updatedMs) } }
                   }
                 }
                 AnimatedVisibility(shownNone != null,
@@ -793,6 +795,8 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                             Hint("Try the full site, e.g. ${fullSite(none)}", Modifier.padding(top = 4.dp))
                         }
                         Word("Add", { a.openAddLocked(fullSite(none)) }, Modifier.padding(top = 12.dp), icon = Icons.Add)
+                        // Only shared logins here: who shared them, and Leave.
+                        sharedBy?.let { from -> Box(Modifier.padding(top = 20.dp)) { SharedByLine(from, false, a, updatedMs) } }
                     }
                 }
             }

@@ -183,7 +183,8 @@ SSH keys) are never shared.
 - **`with me`** (unlocked): one row per shared site, names only, nothing to
   open. Under them "Shared by <name>" and a red **Leave** (confirm: "Remove
   the shared logins from this device?"). A device with no vault of its own
-  has the same line at the foot of How Vulti works. Before the first update
+  has the same line at the foot of How Vulti works, and under every Get
+  result (what was found, or "None found") on the locked home. Before the first update
   from an earlier version: "Scan <name>'s code again to see them".
 - Removed by the owner: the line "No longer shared" once, and the device
   is back to having no vault.
