@@ -117,7 +117,21 @@ final class Link: @unchecked Sendable {
     /// This device's log changed: tell the other side.
     func changed() {
         guard isOpen else { return }
-        do { try channel.send(["t": "changed"]) } catch { finish(.lost) }
+        Task.detached { [weak self] in
+            guard let self, self.isOpen else { return }
+            do {
+                // What the other side lacks goes to it as a delta at once.
+                // Only before its first summary has come is it asked to
+                // send one (`changed`), as a device from before this does.
+                if let parts = try await self.session.push(to: self.hook) {
+                    for d in parts { try self.channel.send(["t": "delta", "delta": Wire.b64(d)]) }
+                } else {
+                    try self.channel.send(["t": "changed"])
+                }
+            } catch {
+                self.finish(.lost)
+            }
+        }
     }
 
     /// Lock on this device: `bye`, then close.
@@ -143,7 +157,7 @@ final class Link: @unchecked Sendable {
                 switch m.t {
                 case "summary":
                     // A big vault's delta does not fit one frame: in parts, each a delta of its own.
-                    for d in try await session.deltaParts(for: try m.bytes("summary")) {
+                    for d in try await session.answer(summary: try m.bytes("summary"), link: hook) {
                         try channel.send(["t": "delta", "delta": Wire.b64(d)])
                     }
                 case "delta":

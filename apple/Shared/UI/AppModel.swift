@@ -884,14 +884,18 @@ final class AppModel: ObservableObject {
         }
         hasMain = store.hasMain; noVault = store.hasNoVault
         // Every unlock, real or decoy, leaves the same trace in the files.
+        let clock = Log.Clock("unlock")
         await Task.detached { store.level() }.value
+        clock.lap("files levelled")
         let quick = isMain ? self.quick : nil
         if isMain {
             await Task.detached {
                 do { try store.main.importProposals(into: stored, store: store) } catch { Log.net("inbox: \(error)") }
             }.value
+            clock.lap("inbox taken in")
             remindAboutInbox()
         }
+        defer { clock.lap("device started") }
         let d = try await UnlockedDevice.start(stored: stored, unlocked: unlocked, store: store, outcome: outcome,
                                                quick: quick, grant: grant, ownName: platform.deviceName, sharing: shareContext,
                                                onState: { [weak self] _ in

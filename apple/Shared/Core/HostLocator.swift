@@ -228,6 +228,7 @@ enum HostConnector {
                 tried.insert("\(host.endpoint)")
                 let conn = FramedConnection(endpoint: host.endpoint)
                 attempts.add(conn)
+                Log.net("trying \(host.name), \(ms(started)) ms")
                 Task.detached {
                     do {
                         try await conn.start(timeout: 6)

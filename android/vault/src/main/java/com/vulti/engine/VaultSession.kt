@@ -710,6 +710,50 @@ class VaultSession(
 
     fun summary(): ByteArray = synchronized(lock) { log.summary() }
 
+    /**
+     * By link: a summary of what the device at its other end has of this log,
+     * as far as this device knows (what it said it had, what it was sent,
+     * what it sent). With it a change here goes out as a delta at once, with
+     * no summary asked for or sent again. Guarded by [lock].
+     */
+    private val pushed = HashMap<Any, ByteArray>()
+
+    /** The other side's `summary`: the delta parts that answer it. From here on [pushParts] knows what [link]'s other end has. */
+    fun answerSummary(theirSummary: ByteArray, link: Any): List<ByteArray> = synchronized(lock) {
+        val parts = log.deltaPartsFor(theirSummary, (MAX_FRAME / 2).toULong())
+        pushed[link] = log.summary()
+        parts
+    }
+
+    /**
+     * This log changed: what [link]'s other end lacks, as delta parts to send
+     * as they are (none when it lacks nothing). Null when it is not known yet
+     * what the other end has: send `changed` and it will say.
+     */
+    fun pushParts(link: Any): List<ByteArray>? = synchronized(lock) {
+        val sent = pushed[link] ?: return null
+        val now = log.summary()
+        if (now.contentEquals(sent)) return emptyList()
+        log.deltaPartsFor(sent, (MAX_FRAME / 2).toULong()).also { pushed[link] = now }
+    }
+
+    /** [link] has ended. */
+    fun endPush(link: Any) { synchronized(lock) { pushed.remove(link) } }
+
+    /** [base] and every id that is in [new] and not in [old] (three summaries: `{"records":[...],"retired":[...]}`). */
+    internal fun summaryAdding(base: ByteArray, new: ByteArray, old: ByteArray): ByteArray {
+        fun ids(b: ByteArray, key: String): List<String> =
+            ((Json.parse(String(b, Charsets.UTF_8)) as? Map<*, *>)?.get(key) as? List<*>).orEmpty().filterIsInstance<String>()
+        val out = LinkedHashMap<String, Any?>()
+        for (key in listOf("records", "retired")) {
+            val all = java.util.TreeSet(ids(base, key))
+            val was = ids(old, key).toHashSet()
+            for (id in ids(new, key)) if (id !in was) all.add(id)
+            out[key] = all.toList()
+        }
+        return Json.write(out).toByteArray(Charsets.UTF_8)
+    }
+
     fun deltaFor(theirSummary: ByteArray): ByteArray = synchronized(lock) { log.deltaFor(theirSummary) }
     /** The quick tier's key memo of the last session, if [sealed] is this vault's ([QuickKeyMemo.open]). */
     fun openQuickMemo(devicePublic: ByteArray, sealed: ByteArray): QuickKeyMemo = QuickKeyMemo.open(unlocked, devicePublic, sealed)
@@ -726,11 +770,16 @@ class VaultSession(
      * reconcile itself changed the log (so `changed` must be sent); records
      * that only arrived from the peer do not count.
      */
-    fun applyDelta(delta: ByteArray): Boolean {
+    fun applyDelta(delta: ByteArray, from: Any? = null): Boolean {
         val (changed, c) = synchronized(lock) {
             if (isLocked) throw LockedException()
+            val start = if (from != null && pushed.containsKey(from)) log.summary() else null
             log.apply(vault, delta)
             val before = log.summary()
+            // What that device just sent, it has: never pushed back to it.
+            if (from != null && start != null && !start.contentEquals(before)) {
+                pushed[from]?.let { pushed[from] = summaryAdding(it, before, start) }
+            }
             val c = reconcile()
             slot.saveLog(log.toBytes())
             // Files deleted on any device: their blobs go from this one.

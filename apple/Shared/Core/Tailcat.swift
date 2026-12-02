@@ -12,6 +12,7 @@
 // extensions), or when its server cannot start, a device has no address and
 // everything works over the local network as before.
 import Foundation
+import Network
 #if canImport(CTailcat)
 import CTailcat
 #endif
@@ -34,6 +35,64 @@ enum Tailcat {
     /// the start (less if the local search ends), so that the local network
     /// wins when both are there.
     static let helloHold: Double = 1
+    /// A kept relay that takes longer than this to connect to is given up
+    /// for the nearest one at the next start.
+    static let slowRelayMs = 200
+
+    /// How long a TCP connection to `region`'s relay takes from here, in
+    /// milliseconds (the better of two tries), or nil when it cannot be
+    /// measured (no host name in it, or no answer: a start with the kept
+    /// region then says whether it still works). `region` is a DERPRegion
+    /// in its JSON form, as the address carries it.
+    static func relayMs(_ region: Any?) async -> Int? {
+        guard let r = region as? JSON, let nodes = r["Nodes"] as? [Any],
+              let host = nodes.compactMap({ ($0 as? JSON)?["HostName"] as? String }).first(where: { !$0.isEmpty }) else { return nil }
+        var best: Int?
+        for _ in 0..<2 {
+            let conn = NWConnection(host: NWEndpoint.Host(host), port: 443, using: .tcp)
+            let done = OneShot<Bool>()
+            conn.stateUpdateHandler = { state in
+                switch state {
+                case .ready: done.resolve(true)
+                case .failed, .cancelled: done.resolve(false)
+                default: break
+                }
+            }
+            let t0 = Date()
+            conn.start(queue: .global())
+            let ok = (try? await withTimeout(2) { try await done.wait() }) ?? false
+            conn.cancel()
+            if ok {
+                let ms = Int(Date().timeIntervalSince(t0) * 1000)
+                best = min(best ?? ms, ms)
+            }
+        }
+        return best
+    }
+
+    /// The relay map `nearestRelay` reads when `derpMapURL` is empty:
+    /// tailcat's default map.
+    static let defaultRelayMapURL = "https://controlplane.tailscale.com/derpmap/default"
+
+    /// The relay region that answers a TCP connection soonest from here,
+    /// with its time, or nil (no map, or none answered). Every region of
+    /// the map is tried at the same time.
+    static func nearestRelay() async -> (JSON, Int)? {
+        guard let url = URL(string: derpMapURL.isEmpty ? defaultRelayMapURL : derpMapURL) else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 5
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let map = try? Wire.parse(data), let regions = map["Regions"] as? [String: Any] else { return nil }
+        return await withTaskGroup(of: (JSON, Int)?.self) { group in
+            for case let region as JSON in regions.values where (region["Avoid"] as? Bool) != true {
+                group.addTask { await relayMs(region).map { (region, $0) } }
+            }
+            var best: (JSON, Int)?
+            for await r in group { if let r, r.1 < (best?.1 ?? Int.max) { best = r } }
+            return best
+        }
+    }
+
     /// A share code with an address in it is `qrWithTailcat` under this
     /// fixed name: the real vault's name is not for the other person.
     static let shareName = "share"
@@ -191,10 +250,32 @@ final class TailcatNode: @unchecked Sendable {
         #if canImport(CTailcat)
         guard !disabled, let id = identity() else { return nil }
         if let region = id["region"] {
+            // A kept relay that has become slow from here (the device moved,
+            // or the first choice was a poor one) makes every session
+            // through it slow: the nearest one is chosen again. The address
+            // changes when it is another relay; the other devices learn it
+            // at the next session, and every code carries it.
+            let ms = await Tailcat.relayMs(region)
+            if let ms, ms > Tailcat.slowRelayMs {
+                // Measured here, over TCP: tailcat's own choice needs UDP,
+                // and on a network without it settles on its first relay.
+                if let (near, nearMs) = await Tailcat.nearestRelay(), nearMs * 3 < ms * 2,
+                   (near["RegionID"] as? Int) != ((region as? JSON)?["RegionID"] as? Int) {
+                    Log.net("tailcat: kept relay is slow (\(ms) ms); the nearest takes \(nearMs) ms")
+                    if let a = await startOnce(id, region: near, keep: true) { return a }
+                } else {
+                    Log.net("tailcat: kept relay is slow (\(ms) ms); none much nearer")
+                }
+            }
             if let a = await startOnce(id, region: region) { return a }
-            // The kept relay no longer works: pick one again (the address
-            // changes; the other devices learn it at the next session).
+            // The kept relay no longer works: pick one again.
             Log.net("tailcat: kept region failed; choosing again")
+        }
+        // No relay kept (or it is gone): the nearest as measured here, else
+        // whichever tailcat settles on.
+        if let (near, ms) = await Tailcat.nearestRelay() {
+            Log.net("tailcat: nearest relay takes \(ms) ms")
+            if let a = await startOnce(id, region: near, keep: true) { return a }
         }
         return await startOnce(id, region: nil)
         #else
@@ -202,7 +283,9 @@ final class TailcatNode: @unchecked Sendable {
         #endif
     }
 
-    private func startOnce(_ id: JSON, region: Any?) async -> String? {
+    /// `keep`: a region given here is kept for the next start (one the
+    /// start chose itself always is).
+    private func startOnce(_ id: JSON, region: Any?, keep: Bool = false) async -> String? {
         #if canImport(CTailcat)
         var config: JSON = ["key": id["private_key"]!, "preshared_key": id["preshared_key"]!]
         if let region { config["region"] = region }
@@ -233,9 +316,12 @@ final class TailcatNode: @unchecked Sendable {
         guard let (handle, address, ls) = started else { return nil }
         // The region the start chose, as the address carries it: kept, so
         // the next start uses it as it is and the address does not move.
+        // (A start that chose again keeps its choice the same way.)
         if region == nil, let parsed = try? address.withCString({ c in try TC.string { tc_address_parse(UnsafeMutablePointer(mutating: c), $0, $1) } }),
            let j = try? Wire.parse(Data(parsed.utf8)), let regions = j["regions"] as? [Any], regions.count == 1 {
             keepRegion(regions[0])
+        } else if keep, let region {
+            keepRegion(region)
         }
         lock.withLock {
             server = handle
@@ -345,6 +431,7 @@ final class TailcatNode: @unchecked Sendable {
         switch result {
         case .success(let (client, conn)):
             if Task.isCancelled { TC.close(conn); TC.closeLater(client); throw ProtocolError.cancelled }
+            Self.logPath(client)
             return FramedConnection(stream: TailcatStream(conn: conn, owner: client))
         case .failure(let e):
             Log.net("tailcat: dial failed (\(TC.describe(e)))")
@@ -352,6 +439,30 @@ final class TailcatNode: @unchecked Sendable {
         }
         #else
         throw ProtocolError.noHub
+        #endif
+    }
+}
+
+extension TailcatNode {
+    /// Debug builds: which way a dialed connection goes (direct or through
+    /// a relay) and its latency, now and a little later, in the log. Never
+    /// the endpoint itself.
+    static func logPath(_ client: UInt64) {
+        #if DEBUG && canImport(CTailcat)
+        let t = Thread {
+            for wait in [0.0, 5, 15] {
+                Thread.sleep(forTimeInterval: wait)
+                guard let token = try? TC.Token(seconds: 5) else { return }
+                defer { token.close() }
+                guard let text = try? TC.string({ tc_client_disco_ping(client, token.handle, $0, $1) }),
+                      let j = try? Wire.parse(Data(text.utf8)) else { Log.net("tailcat path: no answer to a ping"); return }
+                let ms = Int(((j["latency"] as? Double) ?? 0) * 1000)
+                let direct = !((j["endpoint"] as? String) ?? "").isEmpty
+                Log.net("tailcat path: " + (direct ? "direct" : "relay \(j["derp_region_code"] as? String ?? "?")") + ", \(ms) ms")
+            }
+        }
+        t.name = "vulti.tailcat.path"
+        t.start()
         #endif
     }
 }

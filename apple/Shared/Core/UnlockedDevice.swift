@@ -78,9 +78,11 @@ final class UnlockedDevice: @unchecked Sendable {
                       linkTiming: Link.Timing = Link.Timing(), sharing: ShareContext? = nil,
                       onState: @escaping @Sendable (State) -> Void) async throws -> UnlockedDevice {
         // Tailcat addresses learned while locked join the slot first.
+        let clock = Log.Clock("unlock start")
         store?.takeLockedTailcats(stored)
         let session = try VaultSession.open(stored: stored, unlocked: unlocked, store: store,
                                             reconcileNow: outcome == nil)
+        clock.lap("vault opened")
         let device = UnlockedDevice(session: session, contents: await session.contents,
                                     missing: await session.missing, quick: quick, grant: SessionGrant(grant))
         device.onState = onState
@@ -94,6 +96,7 @@ final class UnlockedDevice: @unchecked Sendable {
         if let quick {
             let memo = await quick.loadMemo(unlocked)
             device.lock.withLock { device.quickMemo = memo }
+            clock.lap("quick memo loaded")
         }
         await session.setOnContents { [weak device] c, missing in device?.contentsChanged(c, missing) }
         if let outcome {
@@ -101,6 +104,7 @@ final class UnlockedDevice: @unchecked Sendable {
                             for: outcome.peerId, in: stored)
             device.attachLink(channel: outcome.channel, peerId: outcome.peerId, peerName: outcome.peerName,
                               timing: linkTiming, emit: false)
+            clock.lap("link attached")
         }
         // The activity list: who this unlock was with. Written at the first
         // reconcile, with what the box holds.

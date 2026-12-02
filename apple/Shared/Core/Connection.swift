@@ -167,7 +167,7 @@ final class SecureChannel: @unchecked Sendable {
                     case "s":
                         let plain = try session.open(ciphertext: try outer.bytes("c"))
                         let inner = try Wire.parse(plain)
-                        Log.net("<- \(inner.t)")
+                        Log.net("<- \(inner.t), \(plain.count) bytes")
                         mailbox.push(inner)
                     case "error":
                         // Accept a plain error too: a host answers an unknown session in the clear.
@@ -193,7 +193,7 @@ final class SecureChannel: @unchecked Sendable {
         let c = try session.seal(plaintext: plain)
         try conn.send(["t": "s", "c": Wire.b64(c)])
         clock.markSent()
-        Log.net("-> \(inner.t)")
+        Log.net("-> \(inner.t), \(plain.count) bytes")
     }
 
     /// Like `send`, but returns only once the frame has left for the
@@ -257,12 +257,36 @@ extension Error {
 
 enum Log {
     static var enabled = true
+
+    /// Where the time of a slow step goes: each `lap` logs the milliseconds
+    /// since the one before, under `name`.
+    final class Clock: @unchecked Sendable {
+        private let name: String
+        private let lock = NSLock()
+        private var last = Date()
+        init(_ name: String) { self.name = name }
+        func lap(_ step: String) {
+            let ms = lock.withLock { () -> Int in
+                let now = Date()
+                defer { last = now }
+                return Int(now.timeIntervalSince(last) * 1000)
+            }
+            Log.net("\(name): \(step), \(ms) ms")
+        }
+    }
     #if DEBUG
     private static let debugLog = OSLog(subsystem: "com.vulti.net", category: "net")
     #endif
+    /// The time of day to the millisecond, for the stderr line (the system log has its own).
+    private static func stamp() -> String {
+        let t = Date().timeIntervalSince1970
+        let day = Int(t) % 86400
+        return String(format: "%02d:%02d:%02d.%03d", day / 3600, day / 60 % 60, day % 60, Int((t - t.rounded(.down)) * 1000))
+    }
+
     static func net(_ s: String) {
         guard enabled else { return }
-        FileHandle.standardError.write(Data("[vulti] \(s)\n".utf8))
+        FileHandle.standardError.write(Data("[vulti] \(stamp()) \(s)\n".utf8))
         // Debug builds: also in the system log, so a running app can be read
         // (`log show --predicate 'subsystem == "com.vulti.net"'`).
         #if DEBUG

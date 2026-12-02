@@ -87,7 +87,10 @@ actor VaultSession {
     /// A link's `changed` hook; nil removes it. Several links may be open
     /// at once (an unlock, and automatic links with the vault's other
     /// devices).
-    func setOnLogChanged(_ id: UUID, _ f: (@Sendable () -> Void)?) { onLogChanged[id] = f }
+    func setOnLogChanged(_ id: UUID, _ f: (@Sendable () -> Void)?) {
+        onLogChanged[id] = f
+        if f == nil { pushed[id] = nil }
+    }
 
     private func logChanged() { onLogChanged.values.forEach { $0() } }
 
@@ -478,6 +481,46 @@ actor VaultSession {
 
     func summary() throws -> Data { try stored.log.summary() }
 
+    /// By link: a summary of what the device at its other end has of this
+    /// log, as far as this device knows (what it said it had, what it was
+    /// sent, what it sent). With it a change here goes out as a delta at
+    /// once, with no summary asked for or sent again.
+    private var pushed: [UUID: Data] = [:]
+
+    /// The other side's `summary`: the delta parts that answer it. From
+    /// here on `push(to:)` knows what `link`'s other end has.
+    func answer(summary theirs: Data, link: UUID) throws -> [Data] {
+        let parts = try deltaParts(for: theirs)
+        pushed[link] = try stored.log.summary()
+        return parts
+    }
+
+    /// This log changed: what `link`'s other end lacks, as delta parts to
+    /// send as they are (none when it lacks nothing). Nil when it is not
+    /// known yet what the other end has: send `changed` and it will say.
+    func push(to link: UUID) throws -> [Data]? {
+        guard let sent = pushed[link] else { return nil }
+        let now = try stored.log.summary()
+        if now == sent { return [] }
+        let parts = try deltaParts(for: sent)
+        pushed[link] = now
+        return parts
+    }
+
+    /// `base` and every id that is in `new` and not in `old` (three
+    /// summaries: `{"records":[...],"retired":[...]}`).
+    static func summary(_ base: Data, adding new: Data, since old: Data) throws -> Data {
+        let b = try Wire.parse(base), n = try Wire.parse(new), o = try Wire.parse(old)
+        var out: JSON = [:]
+        for key in ["records", "retired"] {
+            var ids = Set((b[key] as? [Any] ?? []).compactMap { $0 as? String })
+            let was = Set((o[key] as? [Any] ?? []).compactMap { $0 as? String })
+            for id in (n[key] as? [Any] ?? []).compactMap({ $0 as? String }) where !was.contains(id) { ids.insert(id) }
+            out[key] = ids.sorted()
+        }
+        return try Wire.json(out)
+    }
+
     func delta(for theirSummary: Data) throws -> Data { try stored.log.deltaFor(theirSummary: theirSummary) }
     /// The same, cut to fit link frames (base64 adds a third).
     func deltaParts(for theirSummary: Data) throws -> [Data] {
@@ -493,6 +536,10 @@ actor VaultSession {
         let start = try stored.log.summary()
         let result = try stored.log.apply(vault: stored.vault, delta: delta)
         let before = try stored.log.summary()
+        // What that device just sent, it has: never pushed back to it.
+        if let from, let sent = pushed[from], before != start {
+            pushed[from] = try Self.summary(sent, adding: before, since: start)
+        }
         contents = try VaultOps.reconcile(unlocked, stored, store: store)
         reconciled = true
         let after = try stored.log.summary()

@@ -114,9 +114,22 @@ behaves as if no device had an address; everything works as before.
   starting `tc`, about 250 characters) stays the same from run to run:
   the address names the relay region the server chose, so the device
   keeps that region (or the address) with the identity and starts with
-  it again. Should that relay stop working, the device chooses again and
-  its address changes; the others learn the new one at their next
-  session with it, by any path. Treat the address as a secret: do not log
+  it again. Should that relay stop working, or have become slow from
+  where the device now is (a TCP connection to it takes over 200 ms at a
+  start: every session through a far relay is slow), the device chooses
+  again and its address changes; the others learn the new one at their
+  next session with it, by any path, and every QR carries the current
+  one. **The device measures the relays itself**: it reads the relay map
+  (tailcat's default, `https://controlplane.tailscale.com/derpmap/default`,
+  or the one constant that replaces it), opens a TCP connection to port
+  443 of the first node of every region at the same time, and starts its
+  server with the region that answered soonest (`region` in
+  `tc_server_new`). tailcat's own choice needs UDP, and on a network
+  that blocks it settles on its first relay, however far away. An Apple
+  device does this on its first start and when its kept relay is slow
+  (and then only for a relay at least a third faster); the Kotlin engine,
+  which keeps no relay, does it when its server starts and uses the
+  answer again for an hour. With no map or no answer, tailcat chooses. Treat the address as a secret: do not log
   it or show it. Other people get it only in a share QR the owner shows them. It is the same for the device's real
   vault and its decoy.
 - **Listening.** While the app hosts anything (a QR on screen, a link
@@ -379,12 +392,24 @@ with the pinned peers of that vault. Then:
 as linked and keep their lists identical:
 
 - After any change to its own log (save, edit, delete, resolve, or a
-  reconcile that changed the log), a device sends `{"t":"changed"}`. Only
-  send it when `VaultLog.summary()` differs from the summary before the
-  operation, so two devices cannot ping-pong.
-- On receiving `changed`, send a fresh `summary`. The other side answers
+  reconcile that changed the log), a device sends the other side what it
+  lacks, as `delta` messages, at once: nothing is asked for and no
+  summary is sent again (a summary lists every record id, 64 characters
+  each: over 100 KB for a vault of a couple of thousand records, too
+  much to repeat after each change on a slow link). To know what the
+  other side lacks, a device keeps for the link a summary of what the
+  other side has: its own `VaultLog.summary()` at the moment it answered
+  the other side's `summary` (after that answer the other side has all
+  of it), then its own summary at each later push, plus the ids of every
+  record and retirement the other side sent it (so they are not sent
+  back). The push is `deltaPartsFor(that summary)`; nothing is sent when
+  its own summary equals the kept one, so two devices cannot ping-pong.
+  A `delta` that was not asked for is applied like any other.
+- Before the other side's first `summary` has come, and on a device from
+  before this, a change is announced with `{"t":"changed"}` instead.
+  On receiving `changed`, send a fresh `summary`. The other side answers
   with a `delta`, which is applied and reconciled as in step 6 (which may
-  in turn cause a `changed`).
+  in turn cause a push or a `changed`).
 - Every 20 s of silence each side sends `{"t":"ping"}`. A side that has
   received nothing for 50 s treats the link as lost.
 - When a device locks (button, idle timeout, app closed or backgrounded on

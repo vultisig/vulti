@@ -132,7 +132,7 @@ class Link internal constructor(
                         channel.unwrap(ev.frame)?.let { handle(it) }
                     }
                     is Channel.Closed -> { end(if (isEof(ev.error)) "closed" else "error: ${ev.error.message}"); return }
-                    LocalChanged -> send(mapOf("t" to "changed"))
+                    LocalChanged -> pushChanges()
                     SendPiece -> { pieceQueued = false; sendPiece() }
                     AskMissing -> askForMissing()
                     is CodePieceOut -> send(ev.m)
@@ -161,12 +161,23 @@ class Link internal constructor(
     private fun handle(m: JsonObject) {
         when (m.type) {
             // A big vault's delta does not fit one frame: in parts, each a delta of its own.
-            "summary" -> vault.deltaPartsFor(m.bytes("summary")).forEach { send(mapOf("t" to "delta", "delta" to B64.encode(it))) }
+            "summary" -> vault.answerSummary(m.bytes("summary"), this).forEach { send(mapOf("t" to "delta", "delta" to B64.encode(it))) }
             "delta" -> {
-                val reconcileChanged = vault.applyDelta(m.bytes("delta"))
+    /**
+     * This device's log changed: what the other side lacks goes to it as a
+     * delta at once. Only before its first summary has come is it asked to
+     * send one (`changed`), as a device from before this does.
+     */
+    private fun pushChanges() {
+        val parts = vault.pushParts(this)
+        if (parts == null) send(mapOf("t" to "changed"))
+        else parts.forEach { send(mapOf("t" to "delta", "delta" to B64.encode(it))) }
+    }
+
+                val reconcileChanged = vault.applyDelta(m.bytes("delta"), this)
                 syncedAtMs = System.currentTimeMillis()
                 notifyState()
-                if (reconcileChanged) send(mapOf("t" to "changed"))
+                if (reconcileChanged) pushChanges()
                 askForMissing()
             }
             "blob_want" -> {
@@ -270,5 +281,6 @@ class Link internal constructor(
         try { vault.ensureReady() } catch (_: Exception) {}
         try { onEnd() } catch (_: Exception) {}
         notifyState()
+        vault.endPush(this)
     }
 }

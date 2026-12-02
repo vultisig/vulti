@@ -73,6 +73,55 @@ object Tailcat {
      * One constant, so a relay of our own can replace it.
      */
     const val DERP_MAP_URL = ""
+    /** The relay map [nearestRelay] reads when [DERP_MAP_URL] is empty: tailcat's default map. */
+    const val DEFAULT_RELAY_MAP_URL = "https://controlplane.tailscale.com/derpmap/default"
+    /** A measured choice of relay is used again for this long. */
+    private const val RELAY_FRESH_MS = 60 * 60_000L
+
+    private val relayLock = Any()
+    private var relay: Map<*, *>? = null
+    private var relayAt = 0L
+
+    /**
+     * The relay region (a DERPRegion as the map has it) that answers a TCP
+     * connection soonest from here, or null (no map, or none answered: tailcat
+     * then chooses). Measured here because tailcat's own choice needs UDP, and
+     * on a network without it settles on its first relay, however far. Every
+     * region is tried at the same time; the answer is used again for an hour.
+     */
+    fun nearestRelay(): Map<*, *>? {
+        synchronized(relayLock) { relay?.let { if (System.currentTimeMillis() - relayAt < RELAY_FRESH_MS) return it } }
+        val regions = try {
+            val c = java.net.URL(DERP_MAP_URL.ifEmpty { DEFAULT_RELAY_MAP_URL }).openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = 4_000; c.readTimeout = 4_000
+            try {
+                val text = c.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8)
+                ((Json.parse(text) as? Map<*, *>)?.get("Regions") as? Map<*, *>)?.values?.filterIsInstance<Map<*, *>>().orEmpty()
+            } finally { c.disconnect() }
+        } catch (_: Exception) { return null }
+        val results = java.util.concurrent.ConcurrentHashMap<Map<*, *>, Long>()
+        val threads = regions.filter { it["Avoid"] != true }.mapNotNull { region ->
+            val host = (region["Nodes"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
+                .firstNotNullOfOrNull { (it["HostName"] as? String)?.takeIf { h -> h.isNotEmpty() } } ?: return@mapNotNull null
+            kotlin.concurrent.thread(name = "tailcat-relay", isDaemon = true) {
+                var best = Long.MAX_VALUE
+                repeat(2) {
+                    try {
+                        val address = java.net.InetSocketAddress(host, 443)
+                        val t0 = System.nanoTime()
+                        java.net.Socket().use { it.connect(address, 2_000) }
+                        best = minOf(best, (System.nanoTime() - t0) / 1_000_000)
+                    } catch (_: Exception) {}
+                }
+                if (best != Long.MAX_VALUE) results[region] = best
+            }
+        }
+        threads.forEach { try { it.join(6_000) } catch (_: InterruptedException) {} }
+        val nearest = results.entries.minByOrNull { it.value } ?: return null
+        System.err.println("[vulti] tailcat: nearest relay takes ${nearest.value} ms")
+        synchronized(relayLock) { relay = nearest.key; relayAt = System.currentTimeMillis() }
+        return nearest.key
+    }
 
     internal const val OK = 0
     internal const val TIMEOUT = 3
@@ -338,6 +387,8 @@ class TailcatNode private constructor(private val files: DeviceStore, private va
             val config = LinkedHashMap<String, Any?>().apply {
                 put("key", id.privateKey); put("preshared_key", id.presharedKey)
                 if (Tailcat.DERP_MAP_URL.isNotEmpty()) put("derp_map_url", Tailcat.DERP_MAP_URL)
+                // The nearest relay as measured here; without one tailcat chooses.
+                Tailcat.nearestRelay()?.let { put("region", it) }
             }
             val out = LongByReference()
             Tailcat.check("server") { Tailcat.lib.tc_server_new(Json.write(config), out, it) }
