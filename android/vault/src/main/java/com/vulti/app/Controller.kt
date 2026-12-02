@@ -428,10 +428,13 @@ class Controller private constructor(context: Context) {
         .also { hasMainCache = it }
 
     /** A vault of this phone's own (not only shared logins). */
-    fun hasOwnVault(): Boolean = try { vaults.hasMain() } catch (e: Exception) { false }
+    fun hasOwnVault(): Boolean = hasOwnCache ?: (try { vaults.hasMain() } catch (e: Exception) { false })
+        .also { if (vault != null) hasOwnCache = it }
+    /** [hasOwnVault] while a vault is unlocked: read from disk once per unlock, not at every render. */
+    @Volatile private var hasOwnCache: Boolean? = null
 
     /** Known to hold no vault: the locked home shows only Scan and Add vault. */
-    fun hasNoVault(): Boolean = try { vaults.hasNoVault() } catch (e: Exception) { false }
+    fun hasNoVault(): Boolean = vault == null && try { vaults.hasNoVault() } catch (e: Exception) { false }
 
     val isUnlocked get() = vault != null
 
@@ -1223,11 +1226,15 @@ class Controller private constructor(context: Context) {
         if (!uv.isDecoy) try { vaults.setMain(uv.vaultBytes) } catch (e: Exception) { Log.w(TAG, "main: ${e::class.java.simpleName}") }
         hasMainCache = null
             sharedByCache = null
+        hasOwnCache = null
+        derived = null
         held = emptySet()
         uv.listeners.add(object : VaultSession.Listener {
             // Both run on the thread that made the change (io or the link), never on main.
             override fun onContents(contents: VaultContents) {
                 if (vault !== uv) return
+                // What every render reads, worked out here and not on the main thread.
+                derived(uv)
                 refreshQuick(contents)
                 held = uv.heldBlobs()
                 refreshHealth(uv, contents.entries)
@@ -1412,7 +1419,25 @@ class Controller private constructor(context: Context) {
     var decoyOnly = false
 
     /** Ids of the logins marked "Show in decoy" (the row label and the switch). */
-    fun decoyIds(): Set<String> = vault?.decoyIds() ?: emptySet()
+    fun decoyIds(): Set<String> = vault?.let { derived(it).decoyIds } ?: emptySet()
+
+    /**
+     * What the list reads at every render that walks the whole vault (the shared
+     * logins and their digest go through the core): made once per change of
+     * contents, on the thread that made the change, so a large vault does not
+     * hold up the main thread. Recomputed here only if it has not been yet.
+     */
+    private class Derived(val vault: VaultSession, val contents: VaultContents, val decoyIds: Set<String>,
+                          val sharedIds: Set<String>, val sharedDigest: String)
+    @Volatile private var derived: Derived? = null
+
+    private fun derived(v: VaultSession): Derived {
+        val c = v.contents
+        derived?.let { if (it.vault === v && it.contents === c) return it }
+        return Derived(v, c, v.decoyIds(),
+            try { v.sharedIds() } catch (e: Exception) { emptySet() },
+            try { v.currentSharedDigest() } catch (e: Exception) { "" }).also { derived = it }
+    }
 
     /** "Show in decoy", Add to decoy, Remove from decoy. No confirmation. Never for a file. The same in either vault. */
     // ------------------------------------------------------------- folders
@@ -1522,7 +1547,7 @@ class Controller private constructor(context: Context) {
     }
 
     /** Ids of the logins other people get (the row label, the switch and the filter). */
-    fun sharedIds(): Set<String> = try { vault?.sharedIds() ?: emptySet() } catch (e: Exception) { emptySet() }
+    fun sharedIds(): Set<String> = vault?.let { derived(it).sharedIds } ?: emptySet()
 
     /** "Share all logins" is on. */
     fun shareAll(): Boolean = vault?.sharedState()?.all == true
@@ -1534,7 +1559,7 @@ class Controller private constructor(context: Context) {
     fun members(): List<SharedMember> = vault?.sharedState()?.members ?: emptyList()
 
     /** What members get now, as a digest: a member whose `synced` equals it is up to date. "" when locked. */
-    fun sharedDigest(): String = try { vault?.currentSharedDigest() ?: "" } catch (e: Exception) { "" }
+    fun sharedDigest(): String = vault?.let { derived(it).sharedDigest } ?: ""
 
     /** Share / Stop sharing on a row, the "Shared" switch on the detail. No confirmation. Never for a file. */
     fun setShared(id: String, on: Boolean) {
@@ -2243,6 +2268,7 @@ class Controller private constructor(context: Context) {
         vault?.lock()
         quick.locked()
         vault = null
+        derived = null; hasOwnCache = null
         health.clear()
         healthReport = null
         link = null

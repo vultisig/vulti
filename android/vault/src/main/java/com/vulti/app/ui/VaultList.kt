@@ -62,7 +62,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -88,6 +91,7 @@ import com.vulti.engine.hasFiles
 import com.vulti.engine.isLongList
 import com.vulti.engine.recentOf
 import com.vulti.engine.sections
+import com.vulti.engine.ListSection
 import com.vulti.engine.pendingTitle
 import com.vulti.engine.shownKinds
 import com.vulti.engine.updateTarget
@@ -103,23 +107,27 @@ import uniffi.vulti_ffi.SaveResolution
 @Composable
 internal fun VaultList(state: UiState, a: Actions) {
     val all = state.entries
-    // Files live in the explorer (the Files side); this side holds everything else.
-    val logins = remember(all) { all.filter { it.file == null } }
-    // The filter is there only while the vault holds a code or an item; without one it is All.
-    val withFiles = remember(logins) { hasFiles(logins) }
-    val kind = if (withFiles && state.kind != Kind.FILES) state.kind else Kind.ALL
     val only = when {
         state.decoyOnly -> state.decoyIds
         state.sharedOnly -> state.sharedIds
         else -> null
     }
-    val visible = remember(logins, state.query, state.sort, kind, only) { visibleEntries(logins, state.query, state.sort, kind, only) }
-    // Long lists (APP-UI.md): Recent, letter sections, site rows and the index; otherwise one flat list.
-    val long = isLongList(state.sort, state.query, wholeVault = only == null)
-    val secs = remember(visible, long) { if (long) sections(visible) else emptyList() }
-    val recent = remember(visible, state.recent, long) { if (long) recentOf(visible, state.recent) else emptyList() }
+    // Filtering, sorting and grouping a large vault is done off the main thread; until the
+    // first result the list shows a spinner, and after it the last result stays up while the next is made.
+    val shown by produceState<ListView?>(null, all, state.query, state.sort, state.kind, only, state.recent) {
+        value = withContext(Dispatchers.Default) { listView(all, state.query, state.sort, state.kind, only, state.recent) }
+    }
+    val view = shown ?: ListView.EMPTY
+    val logins = view.logins
+    val withFiles = view.withFiles
+    val kind = view.kind
+    val visible = view.visible
+    val long = view.long
+    val secs = view.sections
+    val recent = view.recent
     val files = state.filesMode
-    val empty = state.ready && logins.isEmpty()
+    val computing = shown == null
+    val empty = state.ready && !computing && logins.isEmpty()
     val showHealth = !state.decoyOnly && !state.sharedOnly && (state.health?.checked ?: 0u) > 0u
     // The New Folder / Rename dialog, and the folder whose Delete is being confirmed.
     var naming by remember { mutableStateOf<FolderNaming?>(null) }
@@ -142,9 +150,7 @@ internal fun VaultList(state: UiState, a: Actions) {
                 actions = {
                     // Sort and the filter are the Passwords side's; files are never in the filter.
                     if (!files) {
-                        if (withFiles) KindMenu(kind, shownKinds(logins, kind).filter { it != Kind.FILES }
-                            .associateWith { k -> logins.count { k.matches(it) && (only == null || it.id in only) } },
-                            state.openDialog == "filter", a)
+                        if (withFiles) KindMenu(kind, view.kindCounts, state.openDialog == "filter", a)
                         SortMenu(state.sort, state.openDialog == "sort", a)
                     }
                     IconButton(onClick = { a.openSettings() }) { Icon(Icons.Settings, contentDescription = "Settings") }
@@ -180,7 +186,7 @@ internal fun VaultList(state: UiState, a: Actions) {
                 if (withMe) state.withMeOnly else null, a)
             if (!empty || (withMe && state.withMeOnly)) SearchField(state.query, a)
             when {
-                !state.ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                !state.ready || computing -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 withMe && state.withMeOnly -> SharedWithMe(state, a)
                 empty -> EmptyVault()
                 else -> {
@@ -217,6 +223,36 @@ internal fun VaultList(state: UiState, a: Actions) {
     }
     naming?.let { n -> FolderNameDialog(n, state.fileFolders, a) { naming = null } }
     deleting?.let { p -> DeleteFolderDialog(p, all, a) { deleting = null } }
+}
+
+/** What the Passwords side shows, made off the main thread by [listView]. */
+internal class ListView(
+    /** Everything but files: files live in the explorer (the Files side). */
+    val logins: List<Entry>,
+    /** The filter is there only while the vault holds a code or an item; without one it is All. */
+    val withFiles: Boolean,
+    val kind: Kind,
+    val visible: List<Entry>,
+    /** Long lists (APP-UI.md): Recent, letter sections, site rows and the index; otherwise one flat list. */
+    val long: Boolean,
+    val sections: List<ListSection>,
+    val recent: List<Entry>,
+    /** The filter's kinds and how many of each, when there is a filter. */
+    val kindCounts: Map<Kind, Int>,
+) {
+    companion object { val EMPTY = ListView(emptyList(), false, Kind.ALL, emptyList(), false, emptyList(), emptyList(), emptyMap()) }
+}
+
+internal fun listView(all: List<Entry>, query: String, sort: Sort, stateKind: Kind, only: Set<String>?, used: Map<String, Long>): ListView {
+    val logins = all.filter { it.file == null }
+    val withFiles = hasFiles(logins)
+    val kind = if (withFiles && stateKind != Kind.FILES) stateKind else Kind.ALL
+    val visible = visibleEntries(logins, query, sort, kind, only)
+    val long = isLongList(sort, query, wholeVault = only == null)
+    val counts = if (!withFiles) emptyMap() else shownKinds(logins, kind).filter { it != Kind.FILES }
+        .associateWith { k -> logins.count { k.matches(it) && (only == null || it.id in only) } }
+    return ListView(logins, withFiles, kind, visible, long,
+        if (long) sections(visible) else emptyList(), if (long) recentOf(visible, used) else emptyList(), counts)
 }
 
 /** One entry's row in the vault list, with its decoy and shared labels and its long-press menu. */
