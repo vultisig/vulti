@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Network
 
 /// The bytes under a `FramedConnection`: a local TCP connection
@@ -256,8 +257,16 @@ extension Error {
 
 enum Log {
     static var enabled = true
+    #if DEBUG
+    private static let debugLog = OSLog(subsystem: "com.vulti.net", category: "net")
+    #endif
     static func net(_ s: String) {
         guard enabled else { return }
         FileHandle.standardError.write(Data("[vulti] \(s)\n".utf8))
+        // Debug builds: also in the system log, so a running app can be read
+        // (`log show --predicate 'subsystem == "com.vulti.net"'`).
+        #if DEBUG
+        os_log("%{public}@", log: debugLog, type: .default, s)
+        #endif
     }
 }

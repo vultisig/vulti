@@ -104,6 +104,23 @@ fun tailcatTest() {
     check(eventually(20_000) { a.entries().any { it.host == "locked.example" } && b.entries().any { it.host == "locked.example" } },
         "tailcat: its locked save reached the unlocked devices")
     listOf(a, b, c).forEach { it.auto.stop() }
+
+    // ---- sharing with a phone on another network: the share code carries the owner's address ----
+    val m = Device("Tc M", LocalNet(), config = cfg, windowMs = 14_000)
+    a.vault!!.setShared(a.entry(e1.id)!!, true)
+    a.qrs.clear(); a.asked.clear()
+    val hq = a.hostShare()
+    val shareQr = a.qrs.next()
+    val shareScan = readScan(shareQr)
+    check(shareScan.purpose == SessionPurpose.SHARE && shareScan.tailcat == tcA && shareScan.vaultName.isEmpty() &&
+        splitQr(shareQr).vaultName == Tailcat.SHARE_NAME, "tailcat: a share code carries the owner's address, under a fixed name, not the vault's")
+    val tShare = System.currentTimeMillis()
+    val gq = m.shareScan(shareQr)
+    check(a.asked.next() == "Tc M", "tailcat: the owner is asked about a phone that answered from another network")
+    a.engine.answerShare(true)
+    val ho = hq.next(); val go = gq.next()
+    check(ho is Outcome.SharedWith && go is Outcome.SharedBy && m.vaults.isMember(),
+        "tailcat: sharing over tailcat only (${System.currentTimeMillis() - tShare} ms; $ho / $go)")
     a.lock(); b.lock()
 
     // ---- both ways open: the local network goes first, so the link is by Wi-Fi ----

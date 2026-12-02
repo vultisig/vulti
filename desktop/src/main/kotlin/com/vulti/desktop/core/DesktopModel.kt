@@ -1110,7 +1110,7 @@ class DesktopModel(
         val id = begin()
         stopCamera()
         if (scan == null) { show(Screen.Result(false, "Not a Vulti code")); return@onMain }
-        if (scan.purpose == SessionPurpose.SHARE) { joinShare(scan.qr, id); return@onMain }
+        if (scan.purpose == SessionPurpose.SHARE) { joinShare(scan.qr, scan.tailcat, id); return@onMain }
         val question = when {
             setup -> "Add vault ${scan.vaultName}?"
             joining -> "Add this device to ${scan.vaultName}?"
@@ -2221,9 +2221,9 @@ class DesktopModel(
      * when the package arrives (onShareApproval). What is shared sits beside
      * any vault of its own.
      */
-    private fun joinShare(qr: String, id: Int) {
+    private fun joinShare(qr: String, tailcat: String, id: Int) {
         show(Screen.Busy())
-        runEngine(id, null) { e -> e.joinShare(qr) }
+        runEngine(id, null) { e -> e.joinShare(qr, tailcat) }
     }
 
     override fun cameToFront() {

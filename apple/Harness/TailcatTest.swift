@@ -68,6 +68,18 @@ enum TailcatTest {
         }
         let scanned = try splitQr(text: try await withTimeout(10) { try await shown.wait() })
         check(scanned.tailcat == addrA, "the setup QR carries the host's tailcat address")
+        // A share code: the address too, under a fixed name, never the vault's.
+        let shareOffer = try serverA.offer(.share, identity: m.identity, allowedPeers: nil)
+        let shareParts = try splitQr(text: serverA.shareQRText(shareOffer))
+        let sharePurpose = try readOffer(qr: shareParts.qr).purpose
+        check(shareParts.tailcat == addrA && shareParts.vaultName == Tailcat.shareName && shareParts.qr == shareOffer.qr &&
+              sharePurpose == .share,
+              "a share code carries the host's tailcat address, under a fixed name")
+        serverA.withdraw(shareOffer)
+        let bare = try HostServer(bonjourName: nil, loopbackOnly: true, tailcat: nil)
+        let bareOffer = try bare.offer(.share, identity: m.identity, allowedPeers: nil)
+        check(bare.shareQRText(bareOffer) == bareOffer.qr, "without an address a share code is the bare offer, as before")
+        bare.withdraw(bareOffer)
         let fp = try p.find(scanned.vaultName)
         let t1 = Date()
         let g = Task {

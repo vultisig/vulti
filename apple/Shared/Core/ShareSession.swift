@@ -33,7 +33,7 @@ enum ShareHost {
                     ask: @escaping @Sendable (_ name: String) async throws -> Bool) async throws -> Shared {
         // Anyone may scan: who it is comes from `share_hello`.
         let offer = try server.offer(.share, identity: identity, allowedPeers: nil)
-        showQR(offer.qr)
+        showQR(server.shareQRText(offer))
         let ch: SecureChannel
         do { ch = try await offer.accept() } catch { server.withdraw(offer); throw error }
         accepted()

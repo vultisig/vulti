@@ -30,6 +30,11 @@ enum Tailcat {
     /// long after its local search starts (sooner if the search fails), and
     /// automatic sync this long after it starts browsing.
     static let headStart: Double = 3
+    /// A share code with an address in it is `qrWithTailcat` under this
+    /// fixed name: the real vault's name is not for the other person.
+    static let shareName = "share"
+    /// A host about to show a code waits this long for its own address, when the server is not up yet.
+    static let hostWait: Double = 4
     /// Automatic sync dials devices it has no link or session with this often.
     static let syncInterval: Double = 60
 

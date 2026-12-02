@@ -1758,7 +1758,7 @@ class Controller private constructor(context: Context) {
                 val outcome = try {
                     val e = newEngine()
                     engine = e
-                    if (cancelRequested) Outcome.Cancelled else e.joinShare(scan.qr)
+                    if (cancelRequested) Outcome.Cancelled else e.joinShare(scan.qr, scan.tailcat)
                 } catch (t: Throwable) {
                     Log.e(TAG, "share: ${t::class.java.simpleName}")
                     Outcome.Failed(when {

@@ -98,7 +98,7 @@ anywhere: direct between them when their networks allow, through a relay
 otherwise, with no account. A device tries the local network **first**
 (it is faster) and tailcat **second**, for when the local network does not
 connect them, for every connection in this document: setup (`pair`),
-Add device (`reshare`), unlock, and automatic sync. tailcat only carries
+Add device (`reshare`), unlock, sharing (`share`), and automatic sync. tailcat only carries
 the bytes. The frames, the pinned session and everything above it are
 exactly as on a local connection, and nothing is trusted because it came
 over tailcat. An app without the library (`libtailcat` does not load)
@@ -113,8 +113,8 @@ behaves as if no device had an address; everything works as before.
   keeps that region (or the address) with the identity and starts with
   it again. Should that relay stop working, the device chooses again and
   its address changes; the others learn the new one at their next
-  session with it, by any path. Treat the address as a secret from other
-  people: do not log it or show it. It is the same for the device's real
+  session with it, by any path. Treat the address as a secret: do not log
+  it or show it. Other people get it only in a share QR the owner shows them. It is the same for the device's real
   vault and its decoy.
 - **Listening.** While the app hosts anything (a QR on screen, a link
   open, or automatic sync's host), and for as long as it likes besides
@@ -134,8 +134,17 @@ behaves as if no device had an address; everything works as before.
   has an address, else `qrWithVault`. `splitQr` returns it as `tailcat`
   (empty when absent). So a device can be reached from anywhere by
   whoever scans its code, whether or not they have met before. A `share`
-  QR carries none. A device running a build from before this cannot read
-  a QR with an address in it.
+  QR carries the address too, so the other person's device can answer
+  from another network: it is `qrWithTailcat(offer, "share", address)`,
+  the fixed word `share` standing where a vault name would be (the
+  vault's own name is never in a share QR), and the bare offer when the
+  host has no address. A scanner tells it from the others by the offer's
+  purpose. The person shared with so learns the owner's device address;
+  the Vulti session still does all the pinning. A host that has no
+  address yet when it is about to show a code waits a few seconds for
+  its server to start (Apple 4 s, Kotlin 5 s) before showing one for the
+  local network only. A device running a build from before this cannot
+  read a QR with an address in it.
 - **Learned in a session.** Every message that carries a device `name`
   also carries that device's address as `"tc":"<address>"` when it has
   one: `confirmed`, `unlock_request`, the guest's `partial`,
@@ -1102,10 +1111,13 @@ login is a pending save like any other.
 
 ### Phones: the `share` session
 
-The owner's device must be unlocked. It shows a QR that is exactly
-`SessionInitiator(.share).qr()`: no vault name is appended. A scanner whose
-`splitQr` fails tries `readOffer` on the whole text; purpose `share` starts
-this flow. Transport, `hello` and `finish` are as for every session.
+The owner's device must be unlocked. It shows `SessionInitiator(.share).qr()`
+with its tailcat address when it has one ("Over tailcat", "In a QR":
+`qrWithTailcat` under the fixed word `share`), else exactly that offer.
+The vault's name is never in it. A scanner whose `splitQr` gives an offer
+of purpose `share` starts this flow with the address; one whose `splitQr`
+fails tries `readOffer` on the whole text, and purpose `share` starts it
+on the local network only. Transport, `hello` and `finish` are as for every session.
 
 - **Pinning.** The host passes `allowedPeers = null`. A guest that is a
   member passes the identity keys of its stored `roster`; a guest that is

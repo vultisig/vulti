@@ -73,9 +73,33 @@ final class HostServer: @unchecked Sendable {
         return l
     }
 
+    /// The code about to be shown should carry this device's tailcat
+    /// address, or a device on another network cannot answer it. So a
+    /// server that is not up (its start at launch failed, or has not ended)
+    /// is started here, and waited for up to `Tailcat.hostWait`; after that
+    /// the code goes out without the address, for the local network only.
+    private func awaitTailcat() async {
+        guard let node = tailcat, node.address == nil else { return }
+        let ended = Ended()
+        Task.detached { _ = await node.start(); ended.set() }
+        let deadline = Date().addingTimeInterval(Tailcat.hostWait)
+        while node.address == nil, !ended.isSet, Date() < deadline, !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        Log.net("host: tailcat address " + (node.address == nil ? "not there; this code is for the local network only" : "ready"))
+    }
+
+    private final class Ended: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        var isSet: Bool { lock.withLock { done } }
+        func set() { lock.withLock { done = true } }
+    }
+
     /// Starts listening; returns the bound port.
     func start() async throws -> UInt16 {
         tailcat?.host(qr: self)
+        await awaitTailcat()
         if wantsFixed, Self.fixedLock.withLock({ Self.fixedInUse ? false : { Self.fixedInUse = true; return true }() }) {
             do {
                 let fixed = try Self.listener(on: NWEndpoint.Port(rawValue: Tailnet.port)!, bonjourName: bonjourName)
@@ -134,10 +158,21 @@ final class HostServer: @unchecked Sendable {
     /// address when it has one, so the scanner can reach it from anywhere,
     /// whether or not it has met this device before.
     func qrText(_ o: Offer, vaultName: String) throws -> String {
+        Log.net("host: code " + (tailcat?.address == nil ? "without" : "with") + " a tailcat address")
         if let tc = tailcat?.address {
             return try qrWithTailcat(qr: o.qr, vaultName: vaultName, tailcat: tc)
         }
         return try qrWithVault(qr: o.qr, vaultName: vaultName)
+    }
+
+    /// What to show as a share code: with this device's tailcat address
+    /// when it has one, so the other person's device can answer from any
+    /// network (never with the vault's name); else the bare offer.
+    func shareQRText(_ o: Offer) -> String {
+        if let tc = tailcat?.address, let text = try? qrWithTailcat(qr: o.qr, vaultName: Tailcat.shareName, tailcat: tc) {
+            return text
+        }
+        return o.qr
     }
 
     func withdraw(_ o: Offer) {
