@@ -279,6 +279,9 @@ class FileStore(context: Context) : DeviceStore {
 
     @Synchronized
     override fun savePeers(bytes: ByteArray?) = put(peersFile, bytes)
+    private fun storeKeyFile(shared: Boolean) = File(dir, if (shared) "shared-quick.keyid" else "quick.keyid")
+    override fun loadStoreKeyId(shared: Boolean): String? = storeKeyFile(shared).takeIf { it.isFile }?.readText()?.trim()
+    override fun saveStoreKeyId(shared: Boolean, id: String?) = put(storeKeyFile(shared), id?.toByteArray())
 
     @Synchronized
     override fun inboxMeta(): Map<String, ByteArray> =

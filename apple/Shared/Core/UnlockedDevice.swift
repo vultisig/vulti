@@ -308,6 +308,9 @@ final class UnlockedDevice: @unchecked Sendable {
     func setShareCodes(_ on: Bool) async throws { try await session.setShareCodes(on) }
     @discardableResult func addMember(_ m: SharedMember) async throws -> SharedMember { try await session.addMember(m) }
     func removeMember(_ id: String) async throws { try await session.removeMember(id) }
+    @discardableResult func updateMemberKey(_ id: String, _ key: Data) async throws -> SharedMember? {
+        try await session.updateMemberKey(id, key)
+    }
     func takeIn(_ saves: [Data], from member: String = "") async throws { try await session.takeIn(saves, from: member) }
     /// A locked device's inbox (automatic sync).
     @discardableResult func takeInInbox(_ items: [Data]) async throws -> Int { try await session.takeInInbox(items) }

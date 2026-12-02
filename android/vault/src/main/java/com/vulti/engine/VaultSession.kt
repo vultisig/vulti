@@ -530,6 +530,11 @@ class VaultSession(
         pendingActivity += activityEvent("shared", "", m.name, 0u, now())
     }
 
+    /** A member's device made a new quick key (the same device identity): only its key changes. */
+    fun updateMemberKey(id: String, key: ByteArray): Boolean = mutate {
+        saveShared { s -> if (s.members.none { it.id == id }) null else s.copy(members = s.members.map { if (it.id == id) it.copy(key = key) else it }) }
+    }
+
     /** Remove, in Settings, Sharing: a phone or a Mac account. */
     fun removeMember(id: String): Boolean = mutate {
         sharedState().members.firstOrNull { it.id == id }?.let { pendingActivity += activityEvent("unshared", "", it.name, 0u, now()) }

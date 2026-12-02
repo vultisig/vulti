@@ -215,17 +215,19 @@ class Controller private constructor(context: Context) {
     private val worker = Executors.newSingleThreadExecutor() // protocol runs (block for a long time)
     private val io = Executors.newSingleThreadExecutor()     // vault edits, quick store, files
     /** Vault slots are derived with the quick key, so always right after an approval. */
-    private val vaults = Vaults(FileStore(app), QuickKey)
+    private val vaults = Vaults(FileStore(app), SlotKey)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     /** Approval lasts a little less than the key's own window, so the app never asks the key outside it. */
     private val throttlePrefs = app.getSharedPreferences("throttle", Context.MODE_PRIVATE)
-    val quick = QuickTier(vaults, QuickKey, (QuickKey.WINDOW_S - 1) * 1000L,
+    val quick = QuickTier(vaults, QuickKey, (DeviceKey.WINDOW_S - 1) * 1000L,
         throttle = GetThrottle(
             load = { throttlePrefs.getString("get", null) },
             save = { throttlePrefs.edit().putString("get", it).commit() },
             clock = { android.os.SystemClock.elapsedRealtime() / 1000.0 }),
         // A device package from automatic sync, and a locked save's unsynced note, are sealed to the quick key's public half.
-        publicKey = QuickKey::publicKey)
+        publicKey = QuickKey::publicKey,
+        // Stores built before the quick key moved out of StrongBox were sealed with the slot key.
+        legacyKey = SlotKey, legacyPublic = SlotKey::publicKey)
 
     @Volatile private var engine: Engine? = null
     @Volatile private var hasMainCache: Boolean? = null

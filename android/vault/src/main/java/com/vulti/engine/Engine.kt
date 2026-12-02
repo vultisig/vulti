@@ -2034,9 +2034,10 @@ class Engine(
                     // Any saves are ignored: they were made for no one's vault.
                     SharedMember(newEntryId(), name, "phone", key, peer, 0u, nowSeconds().toULong()).also { session.addMember(it) }
                 }
-                known != null && known.identity.contentEquals(peer) && known.key.contentEquals(key) -> {
+                known != null && known.identity.contentEquals(peer) -> {
                     session.takeIn(savesOf(hello), from = known.name)
-                    known
+                    // The same device with a new quick key (moved out of StrongBox): sealed to the new one.
+                    if (known.key.contentEquals(key)) known else known.copy(key = key).also { session.updateMemberKey(known.id, key) }
                 }
                 else -> {
                     send(mapOf("t" to "share_removed"))
@@ -2186,12 +2187,8 @@ class Engine(
                     val before = memo.count()
                     try {
                         // Each key answer reaches the memo just after its callback: the last one is counted here.
-                        return q.buildShared(logins, memo) { progress() }.also {
-                            progress()
-                            System.err.println("[vulti] share: built, ${memo.count()} key ops of $total counted")
-                        }
+                        return q.buildShared(logins, memo) { progress() }.also { progress() }
                     } catch (e: NotApprovedException) {
-                        System.err.println("[vulti] share: approval window passed at ${memo.count()} of $total")
                         stuck = if (memo.count() > before) 0 else stuck + 1
                         if (stuck >= 2) throw ProtocolException("not approved")
                     }
@@ -2262,18 +2259,14 @@ class Engine(
             if (!moving) vaults.removeInbox(sending.map { it.first })
             // 4. Accept: its own member id, and newer than what it has; otherwise keep what it has.
             val accept = m == null || moving || (pkg.member == m.member && m.older(pkg.version.toLong(), pkg.seq.toLong()))
-            val t0 = System.currentTimeMillis()
-            System.err.println("[vulti] share: package opened, ${pkg.logins.size} logins, accept=$accept moving=$moving")
             if (accept) {
                 val store = buildShared(q, pkg.logins)
-                System.err.println("[vulti] share: quick store ${System.currentTimeMillis() - t0} ms")
                 if (moving) vaults.leave()
                 vaults.acceptShare(pkg, sealed, store, own)
-                System.err.println("[vulti] share: accepted ${System.currentTimeMillis() - t0} ms")
+                q.markBuilt(shared = true)
             }
             // The host may have given up waiting: what was accepted stays.
-            try { send(mapOf("t" to "share_done")) } catch (e: Exception) { System.err.println("[vulti] share: share_done: ${e::class.java.simpleName}") }
-            System.err.println("[vulti] share: done ${System.currentTimeMillis() - t0} ms")
+            try { send(mapOf("t" to "share_done")) } catch (_: Exception) {}
             conn?.close()
             return Outcome.SharedBy(if (accept) pkg.from else m.from, updated = m != null && !moving)
         }
