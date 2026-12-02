@@ -213,6 +213,11 @@ enum AgentTest {
               "setup: Claude Code's command, quoted when the path has a space")
         check(AgentMCP.Setup.codex.snippet(helper: helper) == "[mcp_servers.vulti]\ncommand = \"\(helper)\"", "setup: Codex's config.toml")
         check(AgentMCP.Setup.grok.snippet(helper: helper) == AgentMCP.Setup.json.snippet(helper: helper), "setup: Grok bot takes the usual mcpServers JSON")
+        for s in AgentMCP.Setup.allCases {
+            let p = s.prompt(helper: helper)
+            check(p.hasPrefix("Install Vulti's MCP server, then change my weak and reused passwords.") && p.contains(s.snippet(helper: helper))
+                  && p.contains("Vulti extension"), "setup: \(s.name)'s prompt installs, then asks for the change")
+        }
         let json = try Wire.parse(Data(AgentMCP.Setup.json.snippet(helper: helper).utf8))
         check(((json["mcpServers"] as? JSON)?["vulti"] as? JSON)?["command"] as? String == helper, "setup: the mcpServers JSON most tools take")
         let none = HealthPlan(passwordHealth(entries: [entries[6]], now: now, ranges: [:]), passwords: [:])

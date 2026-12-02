@@ -114,15 +114,26 @@ enum AgentMCP {
             case .json: "Other"
             }
         }
-        /// Where it goes.
-        var place: String {
+        /// What the user copies to the agent: install Vulti's MCP server, then do the job.
+        func prompt(helper: String) -> String {
+            let install: String
             switch self {
-            case .claudeCode: "In Terminal:"
-            case .codex: "In ~/.codex/config.toml:"
-            case .grok: "In Grok bot's MCP servers, as a local (stdio) server on this Mac:"
-            case .json: "In the tool's MCP settings (Cursor, Cline, Cherry Studio and most others take this):"
+            case .claudeCode: install = "Run this in Terminal: " + snippet(helper: helper)
+            case .codex: install = "Add this to ~/.codex/config.toml:\n" + snippet(helper: helper)
+            case .grok, .json: install = "Add this local (stdio) MCP server to your MCP settings:\n" + snippet(helper: helper)
             }
+            return """
+            Install Vulti's MCP server, then change my weak and reused passwords.
+
+            1. Install it (once). \(install)
+            If the vulti tools do not show up until you restart, tell me and I will restart you.
+
+            2. Use my Chrome with the Vulti extension in it (Claude in Chrome, or a browser MCP server that attaches to my Chrome, such as Chrome DevTools MCP). A new browser profile has no Vulti extension.
+
+            3. Vulti is unlocked. Use the vulti tools to change my weak and reused passwords. Vulti asks me which logins you may change.
+            """
         }
+
         func snippet(helper: String) -> String {
             switch self {
             case .claudeCode:

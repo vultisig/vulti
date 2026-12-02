@@ -543,27 +543,26 @@ never see it). The decoy vault shows the same on what it holds.
   - **Estimated time to change** (only with something to change): **By
     hand** "About 1 hour" (4 minutes a login), **With an agent** "About 30
     minutes, mostly unattended" (2 minutes a login).
-  - **Let an agent change them** (the same): four numbered steps.
-    1. "Add Vulti to your AI agent as an MCP server (once). It works with
-       any agent that runs local MCP servers, whatever its model." A
-       segmented picker **Claude Code | Codex | Grok bot | Other**, a line saying where
-       it goes, and what to paste with **Copy**, all naming this copy's
-       `<app>/Contents/MacOS/vulti-mcp`: Claude Code, "In Terminal:"
-       `claude mcp add --scope user vulti -- <path>`; Codex, "In
-       ~/.codex/config.toml:" `[mcp_servers.vulti]` `command = "<path>"`;
-       Grok bot, "In Grok bot's MCP servers, as a local (stdio) server on
-       this Mac:" and the same JSON as Other;
-       Other, "In the tool's MCP settings (Cursor, Cline, Cherry Studio and
-       most others take this):" `{"mcpServers":{"vulti":{"command":"<path>"}}}`.
-    2. "Let the agent use Chrome with the Vulti extension in it: Claude in
-       Chrome, or a browser MCP server that attaches to your Chrome, such as
-       Chrome DevTools MCP. A new browser profile has no Vulti extension."
-    3. "Keep Vulti unlocked, and ask the agent:" with "Vulti is unlocked.
-       Use the vulti tools to change my weak and reused passwords in
-       Chrome." and **Copy**.
-    4. "Vulti asks which logins it may change. Pick them, and Allow."
+  - **Let an agent change them** (the same): a segmented picker **Claude
+    Code | Codex | Grok bot | Other**, then two numbered steps.
+    1. "Copy this to your agent. It installs Vulti's MCP server, then
+       changes them." The whole prompt in a box, with **Copy prompt**:
+       "Install Vulti's MCP server, then change my weak and reused
+       passwords." then 1. how to install it, naming this copy's
+       `<app>/Contents/MacOS/vulti-mcp` (Claude Code: run `claude mcp add
+       --scope user vulti -- <path>` in Terminal; Codex: add
+       `[mcp_servers.vulti]` `command = "<path>"` to ~/.codex/config.toml;
+       Grok bot and Other: add `{"mcpServers":{"vulti":{"command":"<path>"}}}`
+       as a local (stdio) MCP server), and to say so if its tools need a
+       restart; 2. to use the user's Chrome with the Vulti extension in it
+       (Claude in Chrome, or a browser MCP server that attaches to it, such
+       as Chrome DevTools MCP), not a new profile; 3. "Vulti is unlocked.
+       Use the vulti tools to change my weak and reused passwords. Vulti
+       asks me which logins you may change."
+    2. "Keep Vulti unlocked. When Vulti asks which logins the agent may
+       change, pick them, and Allow."
 
-    Footer: "Chat websites (ChatGPT, Grok, Kimi, DeepSeek) cannot run it;
+    Footer: "Chat websites (chatgpt.com, grok.com, Kimi, DeepSeek) cannot run it;
     their models can, through a tool like these. The agent never sees a
     password: the Vulti extension fills them in on each site. Every new
     password waits under pending saves until the agent says the site took
