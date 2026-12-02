@@ -575,7 +575,7 @@
       ]
      },
      {
-      "p": "To report a security problem, use the repository's Security tab on GitHub and choose \"Report a vulnerability\"."
+      "p": "To report a security problem, use the [Security tab of the repository on GitHub](https://github.com/vultisig/vulti/security) and choose \"Report a vulnerability\"."
      }
     ],
     "image": null,
@@ -945,7 +945,7 @@
     "h": "Changes"
    },
    {
-    "p": "If this policy changes we will update this page and its date. The source code is public, so what the apps actually do can be checked against it."
+    "p": "If this policy changes we will update this page and its date. The [source code](https://github.com/vultisig/vulti) is public, so what the apps actually do can be checked against it."
    }
   ]
  },
