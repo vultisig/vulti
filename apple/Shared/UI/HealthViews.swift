@@ -208,6 +208,8 @@ struct HealthPage: View {
     /// The whole prompt, readable and selectable, with Copy.
     private struct PromptBox: View {
         let text: String
+        /// Set by Copy prompt for two seconds: the button says so.
+        @State private var copied = false
         var body: some View {
             VStack(alignment: .trailing, spacing: 8) {
                 Text(text)
@@ -216,8 +218,17 @@ struct HealthPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
                     .background(Palette.surfaceContainer, in: RoundedRectangle(cornerRadius: 8))
-                Button { Clipboard.copy(text, secret: false) } label: { Label("Copy prompt", systemImage: "doc.on.doc") }
-                    .buttonStyle(.borderedProminent)
+                Button {
+                    Clipboard.copy(text, secret: false)
+                    withAnimation { copied = true }
+                    Task { try? await Task.sleep(for: .seconds(2)); withAnimation { copied = false } }
+                } label: {
+                    Label(copied ? "Copied" : "Copy prompt", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(copied ? Palette.shared : Palette.primary)
+                .onChange(of: text) { copied = false }
             }
         }
     }
