@@ -205,11 +205,11 @@ fn old_records_read_and_old_versions_read_new_ones() {
 }
 
 #[test]
-fn items_never_reach_the_quick_tier_or_come_from_a_locked_device() {
+fn items_reach_a_locked_get_only_as_items_and_never_come_from_a_locked_device() {
     let (vault, u) = setup();
     let mut log = VaultLog::default();
     let mut items = one_of_each(10);
-    // Even one marked quick, with a password and a host, stays out.
+    // Even one marked quick, with a password and a host, is never a login.
     items[2].quick = true;
     items[2].host = "wifi.example".into();
     items[2].password = "x".into();
@@ -218,16 +218,22 @@ fn items_never_reach_the_quick_tier_or_come_from_a_locked_device() {
     }
     let got = u.reconcile(&vault, &mut log, NOW, &mut OsRng).unwrap();
     let device = SoftwareDeviceKey::generate(&mut OsRng);
-    // Cards are the one kind a locked Get shows (SPEC.md 6.24, tests/cards.rs).
-    let not_cards: Vec<Entry> = got
-        .entries
-        .iter()
-        .filter(|e| e.item.as_ref().is_some_and(|i| i.kind != item::CARD))
-        .cloned()
-        .collect();
-    assert_eq!(not_cards.len(), got.entries.len() - 1);
-    let quick = QuickStore::rebuild(&device, &not_cards, 0, &mut OsRng).unwrap();
-    assert_eq!(quick.len(), 0);
+    // A locked Get finds them by title and kind (SPEC.md 6.24, 6.25;
+    // tests/cards.rs, tests/quick_items.rs), never by a host: no fill.
+    let quick = QuickStore::rebuild(&device, &got.entries, 0, &mut OsRng).unwrap();
+    assert!(quick.len() > 0);
+    assert!(quick.find(&device, "wifi.example").unwrap().is_empty());
+    assert!(quick
+        .get(&device, "wifi.example")
+        .unwrap()
+        .unwrap_or_default()
+        .is_empty());
+    for found in quick.find_with_files(&device, "wifi").unwrap() {
+        assert!(
+            found.password.is_empty() && found.item.is_some(),
+            "an item, never a login"
+        );
+    }
 
     // A locked device cannot add an item, even with a password set.
     let mut planted = typed("p", item::CARD, "Planted", &[("number", "4000")], "", 10);
