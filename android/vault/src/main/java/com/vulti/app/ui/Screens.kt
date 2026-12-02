@@ -165,6 +165,7 @@ fun VultiApp(
                 is Screen.Sharing -> SharingScreen(s, a)
                 is Screen.Home -> LockedHome(s, state.hasMain, a, state.sharedBy, state.openDialog == "leave",
                     state.hasOwnVault, state.sharedUpdatedMs, state.unsynced, state.noVault, state.getting)
+                is Screen.CodeAsk -> CodeAskScreen(s, a)
                 is Screen.Unsynced -> UnsyncedScreen(s.list, state.sharedBy, a)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp,
                     // Add on a device with its own vault and shared logins: where to save it.
@@ -895,6 +896,29 @@ internal fun FixedRow(label: String, value: String) {
         Spacer(Modifier.height(2.dp))
         Text(value.ifEmpty { "—" }, style = MaterialTheme.typography.bodyLarge)
     }
+}
+
+/**
+ * "<site> 2FA" (SPEC.md 6.23): another device of the vault just did a Get
+ * of this login. Show code is this device's approval; the code shows until
+ * Done, then is gone.
+ */
+@Composable
+private fun CodeAskScreen(s: Screen.CodeAsk, a: Actions) = CenteredPage {
+    Text(s.host, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+    Text(listOf(s.username, "2FA").filter { it.isNotEmpty() }.joinToString(" · "),
+        style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.height(24.dp))
+    val code = s.code
+    when {
+        code != null -> Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            TotpRow(code, a)
+        }
+        s.failed -> Hint("No code here for this login. It comes after this device's next unlock.")
+        else -> Primary("Show code", { a.showCode(s.host, s.username) })
+    }
+    Spacer(Modifier.height(16.dp))
+    Secondary("Done", { a.home() })
 }
 
 /** A file found by Get while locked: its name only. Opening it needs a full unlock. */

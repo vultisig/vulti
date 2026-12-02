@@ -351,6 +351,9 @@ fn accepted(record: &str, proposal: &Entry, now: u64) -> Entry {
         edit_of: None,
         password_history: Vec::new(),
         login_url: crate::login_page::of_proposal(proposal),
+        // A locked device's piece of a code (from its quick store) is not
+        // the code: a new login gets none.
+        totp: proposal.totp.clone().filter(|t| t.piece == 0),
         ..proposal.clone()
     }
 }

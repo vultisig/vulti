@@ -69,8 +69,6 @@ data class UiState(
     val sharedOnly: Boolean = false,
     /** "Share all logins" is on: every login is shared and the per-item controls are disabled. */
     val shareAll: Boolean = false,
-    /** "Share 2FA codes" is on: shared logins carry their one-time codes. */
-    val shareCodes: Boolean = true,
     /** "Shared with" (the shared filter and Settings), each with its `lastSeen` and `synced`. */
     val members: List<SharedMember> = emptyList(),
     /** `sharedDigest` of what members get now: compared with each member's `synced` for its status. */
@@ -138,6 +136,8 @@ interface Actions {
     fun unlock(name: String, error: (String) -> Unit)
 
     fun get(site: String)
+    /** "<site> 2FA": approve, then the code from this device's piece and the other's. */
+    fun showCode(host: String, username: String) {}
     fun openAddLocked(site: String)
     /** The locked home's "unsynced changes" label: one user check, then the list. */
     fun openUnsynced() {}
@@ -207,7 +207,6 @@ interface Actions {
     /** Share / Stop sharing on a login's row; the "Shared" switch on its detail. No confirmation. */
     fun setShared(id: String, on: Boolean) {}
     fun setShareAll(on: Boolean) {}
-    fun setShareCodes(on: Boolean) {}
     /** Remove from "Shared with", after its confirmation. */
     fun removeMember(id: String) {}
     /** "Share with a phone": the share QR. */

@@ -182,6 +182,18 @@ fn author_key(entry_secret: &Scalar) -> [u8; 32] {
     key.into()
 }
 
+/// The key the code pieces' coefficients come from (SPEC.md 6.23): known to
+/// every unlocked device of the vault, so all make the same pieces.
+fn code_piece_key(entry_secret: &Scalar) -> [u8; 32] {
+    let mut bytes = entry_secret.to_repr();
+    let key = Sha256::new()
+        .chain_update(b"vulti/code-piece-key/v1")
+        .chain_update(bytes)
+        .finalize();
+    bytes.zeroize();
+    key.into()
+}
+
 fn tag(author: &[u8; 32], body: &str) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(author).expect("any key length is valid");
     mac.update(body.as_bytes());
@@ -310,6 +322,7 @@ pub struct UnlockedVault {
     secret: Scalar,
     pub(crate) retire: SigningKey,
     author: [u8; 32],
+    codes: [u8; 32],
     /// Records already opened, by the SHA-256 of their sealed bytes (their
     /// record id), with whether they were authenticated. A record never
     /// changes, so reading the vault again opens only the new ones: each
@@ -324,8 +337,32 @@ impl UnlockedVault {
             secret,
             retire: retire_key(&secret)?,
             author: author_key(&secret),
+            codes: code_piece_key(&secret),
             opened: Default::default(),
         })
+    }
+
+    /// What device [me] (its roster id) puts in its quick store: [entries]
+    /// with each one-time code replaced by that device's piece of it, so a
+    /// code shows only with a second device's piece (SPEC.md 6.23). A code
+    /// the user keeps on one device alone (`alone`) stays whole; one whose
+    /// secret does not decode is left out.
+    pub fn code_pieces(&self, entries: &[Entry], me: u8) -> Result<Vec<Entry>> {
+        if me == 0 {
+            return Err(Error::BadOtpauth);
+        }
+        Ok(entries
+            .iter()
+            .map(|e| {
+                let mut e = e.clone();
+                if let Some(t) = &e.totp {
+                    if !t.alone {
+                        e.totp = t.piece_for(me, &self.codes).ok();
+                    }
+                }
+                e
+            })
+            .collect())
     }
 
     /// A session of `vault` from `secret`, if that is its entry key.
@@ -375,6 +412,11 @@ impl UnlockedVault {
         entry: &Entry,
         rng: &mut impl CryptoRngCore,
     ) -> Result<Vec<u8>> {
+        // A quick store's piece of a code is never the code: writing one
+        // would lose the secret (SPEC.md 6.23).
+        if entry.totp.as_ref().is_some_and(|t| t.piece != 0) {
+            return Err(Error::BadOtpauth);
+        }
         if entry.deleted && (!entry.password_history.is_empty() || entry.login_url.is_some()) {
             // A deletion marker stays in the log for ever: it carries no
             // earlier passwords and no login page.

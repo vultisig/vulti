@@ -189,6 +189,18 @@ class VaultSession(
     // syncs; what happened while locked comes from the activity box.
 
     private val me: UByte get() = slot.state!!.deviceId.toUByte()
+
+    /**
+     * [entries] as device [device] (a roster id; this device by default)
+     * holds them in its quick store: each one-time code replaced by that
+     * device's piece (SPEC.md 6.23). For a quick store or a device package
+     * only, never the vault. If the pieces cannot be made, no codes at all.
+     */
+    fun codePieces(entries: List<Entry>, device: Int = me.toInt()): List<Entry> = try {
+        unlocked.codePieces(entries, device.toUByte())
+    } catch (e: Exception) {
+        entries.map { e -> if (e.totp?.alone == false) e.copy(totp = null) else e }
+    }
     /** Events waiting for the next reconcile. Under [lock]. */
     private val pendingActivity = ArrayList<ActivityEvent>()
     /** The activity box as last read: it is opened again only when it changed. */
@@ -520,9 +532,6 @@ class VaultSession(
 
     /** Share all logins. */
     fun setShareAll(on: Boolean): Boolean = mutate { saveShared { s -> if (s.all == on) null else s.copy(all = on) } }
-
-    /** Share 2FA codes. */
-    fun setShareCodes(on: Boolean): Boolean = mutate { saveShared { s -> if (s.codes == on) null else s.copy(codes = on) } }
 
     /** A new phone after Share: a member with the same identity is replaced. Members of every kind stay otherwise. */
     fun addMember(m: SharedMember): Boolean = mutate {

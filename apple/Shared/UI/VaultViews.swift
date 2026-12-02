@@ -1120,6 +1120,9 @@ struct EntryForm: View {
     @ViewBuilder private var oneTimeCodeSection: some View {
         if let totp {
             TotpRow(totp: totp)
+            // By default a code shows only with two of the vault's devices
+            // (SPEC.md 6.23); on, it is whole on each device, as before.
+            Toggle("Code on one device", isOn: Binding(get: { totp.alone }, set: { self.totp?.alone = $0 }))
             Button("Remove code", role: .destructive) { self.totp = nil }
         } else {
             #if os(iOS)
@@ -1697,7 +1700,6 @@ struct SharingSection: View {
         // One section: what is shared, who gets it, and how to add someone.
         Section {
             Toggle("Share all logins", isOn: Binding(get: { model.sharedState.all }, set: { model.setShareAll($0) }))
-            Toggle("Share 2FA codes", isOn: Binding(get: { model.sharedState.codes }, set: { model.setShareCodes($0) }))
             SharedWithRows(model: model) { removing = $0 }
             #if os(macOS)
             // Other accounts on this Mac that have opened Vulti and do not get it yet.

@@ -274,7 +274,7 @@ private struct MacFillView: View {
                 let r = try await quick.find(site: s) ?? []
                 busy = false
                 similar = false
-                found = codes ? r.filter { $0.totp != nil } : r
+                found = codes ? r.filter { $0.totp?.isPiece == false } : r
             } catch {
                 // Cancelled or failed: stay, the user can press Get again.
                 busy = false

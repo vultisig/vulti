@@ -248,6 +248,15 @@ internal fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String,
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                         TotpRow(code)
                     }
+                    // Off (the default): the code shows only with two of your devices (SPEC.md 6.23).
+                    ListItem(
+                        headlineContent = { Text("Code on one device") },
+                        supportingContent = { Text("Show and fill this code on any one of your devices, without a second") },
+                        trailingContent = { Switch(checked = code.alone, onCheckedChange = null) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                            .selectable(selected = code.alone, role = Role.Switch) { totp = code.copy(alone = !code.alone) },
+                    )
                     TextButton(onClick = { totp = null }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                         Text("Remove code")
                     }
@@ -329,6 +338,16 @@ private fun parseTotp(text: String, issuer: String, account: String): Totp? {
  */
 @Composable
 internal fun TotpRow(totp: Totp, a: Actions? = null) {
+    // Only this device's piece (SPEC.md 6.23): the code shows on another of
+    // the vault's devices, which this Get has just told.
+    if (totp.piece.toInt() != 0) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp)) {
+            Text("One-time code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(2.dp))
+            Text("On your other device: open Vulti there", style = MaterialTheme.typography.bodyLarge)
+        }
+        return
+    }
     var code by remember(totp) { mutableStateOf("") }
     var remaining by remember(totp) { mutableStateOf(0u) }
     var period by remember(totp) { mutableStateOf(30u) }

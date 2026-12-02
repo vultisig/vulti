@@ -162,7 +162,8 @@ Notes on the table:
 - Only entries with `quick = true` and a non-empty password, a one-time
   code or a passkey are copied into quick stores. The `quick` flag is per entry and vault-wide: every device that
   rebuilds its quick store after a full unlock gets every quick entry,
-  including the backup device (`QuickStore::rebuild`).
+  including the backup device (`QuickStore::rebuild`). A one-time code is
+  there only as that device's piece, unless it is kept on one device (6.23).
 - Notes (entries with no valid host) are never in the quick tier.
 - A bare-name lookup (`QuickStore::find` with no dot in the query) returns
   the logins of every registrable domain with that site name, so one approval
@@ -1012,7 +1013,7 @@ device key (the quick-tier kind) and nothing else of the vault's.
 
 **What the owner keeps.** One record in the vault log, stored and synced
 like the decoy record and never shown as an entry: whether everything is
-shared, whether 2FA codes are shared, the ids of the entries marked as
+shared, the ids of the entries marked as
 shared, and the members (name,
 kind, device key public half; for a phone its identity key; for a Mac
 account its user id). Only an unlocked session can write it, so only two of
@@ -1020,9 +1021,10 @@ the owner's devices together can change what is shared or with whom.
 
 **What a member gets.** A package: the vault's public material, the
 identity keys of the owner's devices, the owner's name, a sequence number,
-and the shared logins (site, username, password, one-time code; no notes,
-no files). With Share 2FA codes off there are no one-time codes, and a
-login with only a code is left out. It is sealed to the member's device key with the same ECIES
+and the shared logins (site, username, password; no one-time codes, no
+notes, no files). A login with only a code is left out: a code needs two of
+the owner's devices (6.23). The record's old `codes` field is kept for
+compatibility and does nothing. It is sealed to the member's device key with the same ECIES
 construction as everything else (AAD `vulti/share/v1`). A hardware
 key-agreement key returns only the x-coordinate of the shared point, so
 opening tries both points with that x; the wrong one fails authentication.
@@ -1972,6 +1974,49 @@ to steer the agent (prompt injection), but it cannot widen the grant or
 send a fill to another site. Like any unlocked use, it relies on the
 unlocked Mac not being compromised (10.2).
 
+### 6.23 One-time codes need two devices
+
+A one-time code (TOTP) is the second factor. If the device that has the
+password could show the code alone, one stolen, unlocked phone would be
+both factors. So by default a code shows only with two of the vault's
+devices together.
+
+**Pieces.** The code's secret is split per device: a degree-1 Shamir share
+over GF(2^8) (the AES polynomial), byte by byte over the base32-decoded
+secret. Device `x` (its roster id, 1 to 255) holds `f(x)`; any two pieces
+give `f(0)`, the secret; one piece gives nothing about it. The line's
+coefficients are HMAC-SHA256 under a key derived from the vault's entry
+key (`vulti/code-piece-key/v1`), with `vulti/code-piece/v1`, the block and
+the secret, kept nonzero: every unlocked device makes the same pieces, so
+each device's piece stays the same across rebuilds
+(`crates/vulti-core/src/totp.rs`, `Totp::piece_for`, `Totp::join`).
+
+**Where they are.** The vault holds whole codes. A quick store, and a
+device package (6.5), hold only the receiving device's piece
+(`UnlockedVault::code_pieces`); a whole code that is not kept on one device
+is dropped there, so a code saved while locked waits for the next unlock.
+A piece never enters the vault: sealing an entry with one fails, an
+accepted proposal drops it, and a locked Edit keeps the vault's code.
+Members never get codes (6.11).
+
+**Showing a code.** A Get on device A finds its piece, which shows as "On
+your other device: open Vulti there". A then sends its piece of each found
+code (at most 3 per Get) as `code_piece` over the automatic-sync sessions
+it has with the vault's other devices (pinned to the roster; on the same
+network, with the app open; docs/APP-PROTOCOL.md). Device B shows
+"site · username · 2FA" with **Show code**: one user check (one key
+operation) reads B's own piece from its quick store, and the two join to
+the code, shown in memory only. B keeps A's piece in memory for two
+minutes. An unlocked B shows the vault's code. The same piece twice, or no
+piece for that login on B, is no code.
+
+**Fill.** Browser fill and system AutoFill have no second device at hand:
+they fill a code only when it is kept on one device.
+
+**Code on one device.** A per-login switch in the entry form (`alone`).
+On, the code is whole in every quick store and package, as before, and
+fills; it is a choice to trade the second factor for convenience.
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.
@@ -2134,7 +2179,7 @@ Sources: `apple/Shared/Core/BrowserBridge.swift`, `apple/Mac/BrowserService.swif
 | Request | Reply |
 |---|---|
 | `{"type":"status"}` | Mac app: `{"ok":true}`. Dev host: `{"ok":true,"dev":true}`; the popup warns when `dev` is set |
-| `{"type":"query","host":H}` | `{"ok":true,"credentials":[{username,password,totp?}...]}`. `totp`, for a login with a one-time code: `{"code","remaining"}`, the current code and its whole seconds left, worked out by the app (Mac app and desktop app; the dev host sends none). The secret never leaves the app |
+| `{"type":"query","host":H}` | `{"ok":true,"credentials":[{username,password,totp?}...]}`. `totp`, for a login with a one-time code kept on one device (6.23): `{"code","remaining"}`, the current code and its whole seconds left, worked out by the app (Mac app and desktop app; the dev host sends none). The secret never leaves the app |
 | `{"type":"save","host":H,"username":U,"password":P}`, optionally `"url":PAGE` | Mac app: `{"ok":true,"locked":Bool}`, where `locked` says it was a locked save. Dev host: `{"ok":true}` |
 | `{"type":"edit","host":H,"username":U,"new_username":N,"password":P}` | The login on H named U gets username N and password P, its notes and code kept, after one user check ("Save H"); no form. Unlocked: the vault's login changes. Locked: a locked Edit (the quick store has it at once; the vault at the next unlock). `{"ok":true,"locked":Bool}`, or an error ("Cancelled", or the login is gone). Not on the dev host |
 | `{"type":"generate"}` | `{"ok":true,"password":P}`: a new password from the forms' Generate, with its kept options. No user check: nothing of the vault goes out. Not on the dev host |

@@ -55,7 +55,8 @@ fn vault_entries() -> Vec<Entry> {
         },
         entry("b", "github.io", "jo2", "pw2"),
         Entry {
-            totp: Some(Totp::from_secret("JBSWY3DPEHPK3PXP", "Bank", "jo").unwrap()),
+            // The receiving device's piece, as `code_pieces` gives it.
+            totp: Some(Totp::from_secret("JBSWY3DPEHPK3PXP", "Bank", "jo").unwrap().piece_for(2, &[3u8; 32]).unwrap()),
             ..entry("c", "bank.co.uk", "jo", "")
         },
         Entry {
@@ -87,6 +88,12 @@ fn quick_view_keeps_exactly_what_rebuild_reads() {
     let view = quick_view(&all);
     // Not quick, deleted, and quick with nothing to show are dropped.
     assert_eq!(view.len(), 5);
+    // A whole code is never carried: only the receiving device's piece.
+    let whole = Entry {
+        totp: Some(Totp::from_secret("JBSWY3DPEHPK3PXP", "Bank", "jo").unwrap()),
+        ..all[0].clone()
+    };
+    assert_eq!(quick_view(&[whole])[0].totp, None);
     assert!(view
         .iter()
         .all(|e| e.id.is_empty() && e.created_at == 0 && e.updated_at == 0 && !e.deleted));

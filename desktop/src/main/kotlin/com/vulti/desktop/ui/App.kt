@@ -113,6 +113,7 @@ fun VultiApp(state: UiState, a: DesktopActions, env: UiEnv = UiEnv.None, bus: Ui
                     if (dropping && !state.unlocked && state.screen is Screen.Home && state.hasMain) LockedDropTarget()
                     state.help?.let { HelpSheet(it) { a.closeHelp() } }
                     state.importSheet?.let { ImportSheetView(it, a) }
+                    state.codeAsk?.let { CodeAskOverlay(it, a) }
                     state.error?.let { ErrorAlert(it) { a.dismissError() } }
                     state.asking?.let { AskingOverlay(it) }
                 }
@@ -276,6 +277,28 @@ private fun ErrorAlert(text: String, onDismiss: () -> Unit) = Overlay(onDismiss,
     Text(text, Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
         Small("OK", onDismiss)
+    }
+}
+
+/**
+ * "site · username · 2FA" (SPEC.md 6.23): another device of the vault did a
+ * Get; Show code joins this computer's piece of the code with the one it sent.
+ */
+@Composable
+private fun CodeAskOverlay(ask: com.vulti.desktop.core.CodeAskState, a: DesktopActions) = Overlay({ a.dismissCode() }, width = 380.dp) {
+    Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp)) {
+        Text(ask.host, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+        Text("${ask.username.ifEmpty { DASH }} · 2FA", style = MaterialTheme.typography.titleMedium)
+    }
+    when {
+        ask.code != null -> TotpRow(ask.code, a)
+        ask.failed -> Text("No code here for this login. It comes after this computer's next unlock.",
+            Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else -> Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) { Small("Show code", { a.showCode() }) }
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
+        Small("Done", { a.dismissCode() })
     }
 }
 

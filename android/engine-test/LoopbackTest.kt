@@ -200,8 +200,8 @@ fun runAll() {
     a.quick.saveLocked("shop.example", "bob", "sh0p2", code)
     a.biometrics()
     val edited = a.quick.find("shop")
-    check(edited.size == 1 && edited[0].password == "sh0p2" && edited[0].totp == code,
-        "locked Edit: Get shows the new password at once and keeps the code")
+    check(edited.size == 1 && edited[0].password == "sh0p2" && edited[0].totp == null,
+        "locked Edit: Get shows the new password at once; a code saved while locked waits for the next unlock (its pieces)")
     a.biometrics()
     check(a.quick.lookup("nothing.example").isEmpty(), "Get for an unknown site: None found")
     a.biometrics()

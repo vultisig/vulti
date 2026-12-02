@@ -37,13 +37,20 @@ enum FillTest {
         do {
             let auth = CountingAuth()
             let tier = QuickTier(url: tmp.appendingPathComponent("otp-quick.bin"), key: SoftwareQuickKey(), auth: auth)
-            let rfc = try totpFromSecret(secret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", issuer: "Westpac", account: "jp@example.com")
+            // Fill has a code only for one kept on one device ("Code on one
+            // device"); a piece needs a second device (SPEC.md 6.23).
+            var rfc = try totpFromSecret(secret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", issuer: "Westpac", account: "jp@example.com")
+            rfc.alone = true
+            var piece = rfc
+            piece.alone = false
+            piece.piece = 1
             let entries = [
                 EntryList.new(site: "westpac.com.au", username: "jp", password: "wbc", totp: rfc),
                 EntryList.new(site: "westpac.com.au", username: "joint", password: "wbc2"),
                 EntryList.new(site: "github.com", username: "", password: "", totp: rfc),
+                EntryList.new(site: "pieces.example", username: "pp", password: "pw", totp: piece),
             ]
-            check(QuickTier.quickSites(entries) == 2, "a site with only a one-time code is a quick site")
+            check(QuickTier.quickSites(entries) == 3, "a site with only a one-time code is a quick site")
             try await tier.rebuild(entries: entries, session: SessionGrant(AuthGrant(context: nil)))
             let wbc = try await tier.fill(site: "banking.westpac.com.au")?.withCodes
             check(wbc?.exact.map(\.username) == ["jp"], "code fill: only the login with a code is offered")
@@ -53,6 +60,9 @@ enum FillTest {
             let at59 = Date(timeIntervalSince1970: 59)
             check(OneTimeCode.now(wbc?.exact.first?.totp, at: at59) == "287082", "the filled code is the RFC 6238 code (6 digits)")
             check(OneTimeCode.now(nil) == nil, "no code for a login without one")
+            let pp = try await tier.fill(site: "pieces.example")
+            check(pp?.exact.first?.totp?.isPiece == true && pp?.withCodes.exact.isEmpty == true && OneTimeCode.now(piece) == nil,
+                  "code fill: a piece of a code is not offered for a code field (it needs a second device)")
         }
 
         // Passkeys in the extensions (SPEC 6.13): saved while locked, signed in

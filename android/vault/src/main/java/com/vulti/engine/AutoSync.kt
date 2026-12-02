@@ -57,7 +57,30 @@ interface AutoSyncListener {
     fun onMemberUpdated(atMs: Long) {}
     /** A member was told `share_removed` and has left (Vaults.leave). */
     fun onNoLongerShared() {}
+    /**
+     * Another device of the vault did a Get of [host] / [username] and sent
+     * its piece of the login's one-time code ("Codes need two devices"):
+     * with this device's own piece, after its own approval, it is the code.
+     * Keep it in memory only, for a short while.
+     */
+    fun onCodePiece(host: String, username: String, piece: Totp) {}
 }
+
+/** The `totp` of a `code_piece` message: a piece only, never a whole code. */
+internal fun codePieceJson(t: Totp): Map<String, Any?> = mapOf(
+    "secret" to t.secret, "piece" to t.piece.toInt(), "issuer" to t.issuer, "account" to t.account,
+    "digits" to t.digits.toInt(), "period" to t.period.toLong(), "algorithm" to t.algorithm.name,
+)
+
+internal fun codePieceFrom(v: Any?): Totp? = try {
+    val o = v as Map<*, *>
+    val piece = (o["piece"] as Number).toInt()
+    val digits = (o["digits"] as Number).toInt()
+    if (piece !in 1..255 || digits !in 6..8) null
+    else Totp(o["secret"] as String, o["issuer"] as? String ?: "", o["account"] as? String ?: "", digits.toUByte(),
+        (o["period"] as Number).toLong().coerceIn(1, 3600).toUInt(), TotpAlgorithm.valueOf(o["algorithm"] as String), piece.toUByte(), false)
+        .takeIf { it.secret.length in 1..256 }
+} catch (e: Exception) { null }
 
 class AutoSync(
     private val identity: IdentityKeyProvider,
@@ -445,6 +468,7 @@ class AutoSync(
         private var closing: JsonObject? = null
 
         fun end() { q.put(byeEvent) }
+        fun sendCode(m: CodePiece) { if (open) q.put(m) }
         fun changed() { if (open) q.put(changedEvent) }
         protected fun send(m: JsonObject) = ch.send(m)
         /** End the session after [m]. */
@@ -452,6 +476,8 @@ class AutoSync(
 
         protected open fun begin() {}
         protected abstract fun handle(m: JsonObject)
+        /** A session between two of the owner's own devices: it carries code pieces ("Codes need two devices"). */
+        protected open val ownDevices = false
         protected open fun onChanged() {}
         protected open fun onEnd() {}
         /** About once a second while open. */
@@ -467,6 +493,7 @@ class AutoSync(
                     q.put(tickEvent)
                 }
             }
+            if (ownDevices) codeSessions.add(this)
             try {
                 begin()
                 while (open) {
@@ -477,12 +504,14 @@ class AutoSync(
                             lastReceived = System.currentTimeMillis()
                             val m = ch.unwrap(e.frame)
                             if (m?.type == "bye") { open = false; break }
-                            if (m != null && pipe?.handle(m) != true) handle(m)
+                            if (m?.type == "code_piece") { if (ownDevices) takeCodePiece(m) }
+                            else if (m != null && pipe?.handle(m) != true) handle(m)
                         }
                         is Channel.Closed -> { open = false; break }
                         changedEvent -> onChanged()
                         tickEvent -> onTick()
                         byeEvent -> { try { send(mapOf("t" to "bye")) } catch (_: Exception) {}; open = false; break }
+                        is CodePiece -> send(e.message)
                         else -> {}
                     }
                     if (open && busy) pipe?.pump()
@@ -495,6 +524,7 @@ class AutoSync(
                 note("session: ${e::class.java.simpleName}")
             } finally {
                 open = false
+                codeSessions.remove(this)
                 val last = closing
                 if (last != null) lastWord(ch, q, last) else ch.close()
                 try { onEnd() } catch (_: Exception) {}
@@ -591,8 +621,37 @@ class AutoSync(
         deviceKey?.let { sealUnsyncedNote(it(), UnsyncedNote(from, "", "carried", nowSeconds().toULong())) }
     } catch (_: Exception) { null }
 
+    // ------------------------------------------- codes need two devices
+
+    private class CodePiece(val message: JsonObject)
+
+    /** Open sessions with the owner's other devices, for [sendCodePiece]. */
+    private val codeSessions = CopyOnWriteArrayList<Conn>()
+
+    /**
+     * After a Get on this device: its piece of a login's one-time code goes
+     * to every other device of the vault it has a session with now (same
+     * network, app open), which shows "<site> 2FA" (SPEC.md 6.23). A whole
+     * code is never sent. True if at least one device was there to send to.
+     */
+    fun sendCodePiece(host: String, username: String, piece: Totp): Boolean {
+        if (piece.piece.toInt() == 0) return false
+        val m = CodePiece(mapOf("t" to "code_piece", "host" to host, "username" to username, "totp" to codePieceJson(piece)))
+        val to = codeSessions.toList()
+        to.forEach { it.sendCode(m) }
+        return to.isNotEmpty()
+    }
+
+    private fun takeCodePiece(m: JsonObject) {
+        val host = (m["host"] as? String)?.takeIf { it.length in 1..253 } ?: return
+        val username = (m["username"] as? String)?.takeIf { it.length <= 1024 } ?: return
+        val piece = codePieceFrom(m["totp"]) ?: return
+        try { listener.onCodePiece(host, username, piece) } catch (_: Exception) {}
+    }
+
     /** Host while locked, for another locked device of the vault: each carries the other's saves. */
     private inner class LockedHost(ch: Channel, q: LinkedBlockingQueue<Any>) : Conn(ch, q) {
+        override val ownDevices = true
         override val pipe = BlobPipe(::send, { vaults.blobs.read(it) }, { id, b -> vaults.blobs.write(id, b) })
         private val carrier = Carrier(pipe)
         private var greeted = false
@@ -620,6 +679,7 @@ class AutoSync(
 
     /** Host: "A locked device of the vault". */
     private inner class DeviceHost(ch: Channel, q: LinkedBlockingQueue<Any>, val session: VaultSession, val gid: Int, val state: VaultState) : Conn(ch, q) {
+        override val ownDevices = true
         override val pipe = BlobPipe(::send, { session.blobFor(it) }, { id, b -> session.storeBlob(id, b) })
         private var key: ByteArray? = null
         /** The guest's `device_hello`, until the vault has its first contents. */
@@ -680,7 +740,8 @@ class AutoSync(
                 if (guestSeq == last.first) { send(mapOf("t" to "device_same")); return }
             }
             val seq = maxOf(nowSeconds(), guestSeq + 1, (last?.first ?: 0L) + 1)
-            val sealed = sealDevicePackage(k, DevicePackage(vaultMark(session.vaultBytes), seq.toULong(), entries))
+            // The guest's piece of each code, never a whole one (SPEC.md 6.23).
+            val sealed = sealDevicePackage(k, DevicePackage(vaultMark(session.vaultBytes), seq.toULong(), session.codePieces(entries, gid)))
             send(mapOf("t" to "device_package", "package" to B64.encode(sealed)))
             sent[id] = seq to entries
         }
@@ -900,6 +961,7 @@ class AutoSync(
 
     /** Guest: a locked device of the vault, with [hostId]. */
     private inner class DeviceGuest(ch: Channel, q: LinkedBlockingQueue<Any>, val main: ByteArray, val myId: Int, val hostId: Int) : Conn(ch, q) {
+        override val ownDevices = true
         override val pipe = BlobPipe(::send, { vaults.blobs.read(it) }, { id, b -> vaults.blobs.write(id, b) })
         private val carrier = Carrier(pipe)
         private var sentIds: List<String>? = null

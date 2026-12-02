@@ -119,7 +119,15 @@ final class UnlockedDevice: @unchecked Sendable {
     }
 
     /// The entries to rebuild from if the quick store is stale, else nil.
-    func staleEntries() -> [Entry]? { lock.withLock { stale ? _state.contents.entries : nil } }
+    func staleEntries() -> [Entry]? { lock.withLock { stale ? _state.contents.entries : nil }.map(quickEntries) }
+
+    /// What the quick store gets of `entries`: this device's piece of each
+    /// one-time code, never the whole code (SPEC.md 6.23); a code kept on
+    /// one device stays whole.
+    func quickEntries(_ entries: [Entry]) -> [Entry] {
+        (try? session.unlocked.codePieces(entries: entries, me: session.stored.deviceId))
+            ?? entries.map { e in var e = e; if e.totp?.alone != true { e.totp = nil }; return e }
+    }
 
     /// The entry ids in Recent (here or on another device of the vault):
     /// marked in the quick store, so a locked Get lists them first.
@@ -346,7 +354,6 @@ final class UnlockedDevice: @unchecked Sendable {
 
     func setShared(_ id: String, _ on: Bool) async throws { try await session.setShared(id, on) }
     func setShareAll(_ on: Bool) async throws { try await session.setShareAll(on) }
-    func setShareCodes(_ on: Bool) async throws { try await session.setShareCodes(on) }
     @discardableResult func addMember(_ m: SharedMember) async throws -> SharedMember { try await session.addMember(m) }
     func removeMember(_ id: String) async throws { try await session.removeMember(id) }
     @discardableResult func updateMemberKey(_ id: String, _ key: Data) async throws -> SharedMember? {
@@ -409,7 +416,10 @@ final class UnlockedDevice: @unchecked Sendable {
                 let recent = self.recent()
                 let entries = EntryList.byRecent(all, used: recent)
                 do {
-                    try await quick.rebuild(entries: entries, session: self.grant, memo: memo,
+                    // This device's piece of each one-time code, never the whole
+                    // code (SPEC.md 6.23); a code kept on one device stays whole.
+                    let written = self.quickEntries(entries)
+                    try await quick.rebuild(entries: written, session: self.grant, memo: memo,
                                             unlocked: self.session.unlocked, recent: Array(recent.keys))
                     self.lock.withLock { self.builtOrder = QuickTier.order(entries, recent: Set(recent.keys)) }
                     // No longer the main vault: what was just written goes.

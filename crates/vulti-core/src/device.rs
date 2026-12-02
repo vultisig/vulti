@@ -13,7 +13,7 @@
 
 use crate::blob::FileRef;
 use crate::error::Result;
-use crate::quick::{in_quick, DeviceKey};
+use crate::quick::{in_quick, quick_code, DeviceKey};
 use crate::seal;
 use crate::vault::Entry;
 use p256::PublicKey;
@@ -71,7 +71,9 @@ pub fn quick_view(entries: &[Entry]) -> Vec<Entry> {
                     password: e.password.clone(),
                     notes: e.notes.clone(),
                     quick: true,
-                    totp: e.totp.clone(),
+                    // The receiving device's piece, never a whole code
+                    // unless kept on one device alone (SPEC.md 6.23).
+                    totp: quick_code(e.totp.as_ref()),
                     passkey: e.passkey.clone(),
                     file,
                     ..Entry::default()

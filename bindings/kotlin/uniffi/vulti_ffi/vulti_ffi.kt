@@ -923,6 +923,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_totp_from_secret(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_totp_join(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_wifi_qr(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_with_password_history(
@@ -1028,6 +1030,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_add_activity(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_unlockedvault_code_pieces(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy(
     ): Int
@@ -1352,6 +1356,8 @@ internal object UniffiLib {
     ): Byte
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_backup_header(`ptr`: Long,`vault`: Long,`log`: Long,`blobs`: RustBuffer.ByValue,`withFiles`: Byte,`now`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_unlockedvault_code_pieces(`ptr`: Long,`entries`: RustBuffer.ByValue,`me`: Byte,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_create_decoy(`ptr`: Long,`share`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_keep_decoy_activity(`ptr`: Long,`vault`: Long,`log`: Long,`decoy`: Long,`decoyLog`: Long,`device`: Byte,`wanted`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
@@ -1569,6 +1575,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_func_totp_code(`totp`: RustBuffer.ByValue,`unixSeconds`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_totp_from_secret(`secret`: RustBuffer.ByValue,`issuer`: RustBuffer.ByValue,`account`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_totp_join(`mine`: RustBuffer.ByValue,`theirs`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_wifi_qr(`item`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1899,16 +1907,19 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_shared_entry() and 0xFFFF) != 37330) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_shared_logins() and 0xFFFF) != 31980) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_shared_logins() and 0xFFFF) != 55710) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_split_qr() and 0xFFFF) != 64726) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_totp_code() and 0xFFFF) != 36551) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_totp_code() and 0xFFFF) != 39097) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_totp_from_secret() and 0xFFFF) != 29866) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_totp_join() and 0xFFFF) != 34353) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_wifi_qr() and 0xFFFF) != 91) {
@@ -2068,6 +2079,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header() and 0xFFFF) != 7601) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_code_pieces() and 0xFFFF) != 64919) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy() and 0xFFFF) != 12240) {
@@ -7491,6 +7505,14 @@ public interface UnlockedVaultInterface {
     fun `backupHeader`(`vault`: Vault, `log`: VaultLog, `blobs`: List<BackupBlob>, `withFiles`: kotlin.Boolean, `now`: kotlin.ULong): kotlin.ByteArray
     
     /**
+     * [entries] as device [me] (its roster id) puts them in its quick
+     * store: every one-time code replaced by this device's piece of it,
+     * except one kept on one device alone (SPEC.md 6.23). Give the result
+     * to `QuickStore.rebuild`; never save it in the vault.
+     */
+    fun `codePieces`(`entries`: List<Entry>, `me`: kotlin.UByte): List<Entry>
+    
+    /**
      * Create this vault's decoy vault. Do it once per vault, then save
      * `decoy_entry` with its bytes so every device gets the same one.
      */
@@ -7737,6 +7759,28 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
         FfiConverterSequenceTypeBackupBlob.lower(`blobs`),
         FfiConverterBoolean.lower(`withFiles`),
         FfiConverterULong.lower(`now`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * [entries] as device [me] (its roster id) puts them in its quick
+     * store: every one-time code replaced by this device's piece of it,
+     * except one kept on one device alone (SPEC.md 6.23). Give the result
+     * to `QuickStore.rebuild`; never save it in the vault.
+     */
+    @Throws(VultiException::class)override fun `codePieces`(`entries`: List<Entry>, `me`: kotlin.UByte): List<Entry> {
+            return FfiConverterSequenceTypeEntry.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_unlockedvault_code_pieces(
+        it,
+        
+        FfiConverterSequenceTypeEntry.lower(`entries`),
+        FfiConverterUByte.lower(`me`),_status)
 }
     }
     )
@@ -11593,9 +11637,9 @@ data class SharedState (
     var `base`: kotlin.String = "" 
     , 
     /**
-     * Share 2FA codes: shared logins carry their one-time code. Off, members
-     * get passwords only, and a login with a code and no password is not
-     * shared at all. Last, so positional constructors keep working.
+     * The old "Share 2FA codes" switch, kept so records still read. It no
+     * longer does anything: members never get codes (`shared_logins`).
+     * Last, so positional constructors keep working.
      */
     var `codes`: kotlin.Boolean = true 
     
@@ -11721,6 +11765,20 @@ data class Totp (
     var `period`: kotlin.UInt
     , 
     var `algorithm`: TotpAlgorithm
+    , 
+    /**
+     * 0: `secret` is the whole secret. Otherwise this is only that
+     * device's piece (its roster id), as a quick store holds it: no code
+     * without a second device's piece (`totp_join`). Never save an entry
+     * with a piece in the vault.
+     */
+    var `piece`: kotlin.UByte = 0u 
+    , 
+    /**
+     * The user keeps this code on one device alone ("Code on one
+     * device"): never split, and it fills like a password.
+     */
+    var `alone`: kotlin.Boolean = false 
     
 ){
     
@@ -11743,6 +11801,8 @@ public object FfiConverterTypeTotp: FfiConverterRustBuffer<Totp> {
             FfiConverterUByte.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterTypeTotpAlgorithm.read(buf),
+            FfiConverterUByte.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -11752,7 +11812,9 @@ public object FfiConverterTypeTotp: FfiConverterRustBuffer<Totp> {
             FfiConverterString.allocationSize(value.`account`) +
             FfiConverterUByte.allocationSize(value.`digits`) +
             FfiConverterUInt.allocationSize(value.`period`) +
-            FfiConverterTypeTotpAlgorithm.allocationSize(value.`algorithm`)
+            FfiConverterTypeTotpAlgorithm.allocationSize(value.`algorithm`) +
+            FfiConverterUByte.allocationSize(value.`piece`) +
+            FfiConverterBoolean.allocationSize(value.`alone`)
     )
 
     override fun write(value: Totp, buf: ByteBuffer) {
@@ -11762,6 +11824,8 @@ public object FfiConverterTypeTotp: FfiConverterRustBuffer<Totp> {
             FfiConverterUByte.write(value.`digits`, buf)
             FfiConverterUInt.write(value.`period`, buf)
             FfiConverterTypeTotpAlgorithm.write(value.`algorithm`, buf)
+            FfiConverterUByte.write(value.`piece`, buf)
+            FfiConverterBoolean.write(value.`alone`, buf)
     }
 }
 
@@ -12288,6 +12352,16 @@ sealed class VultiException: kotlin.Exception() {
             get() = ""
     }
     
+    /**
+     * A one-time code that is only this device's piece: it shows with a
+     * second device's piece (`totp_join`).
+     */
+    class NeedsSecondDevice(
+        ) : VultiException() {
+        override val message
+            get() = ""
+    }
+    
     class Other(
         
         val `reason`: kotlin.String
@@ -12330,7 +12404,8 @@ public object FfiConverterTypeVultiError : FfiConverterRustBuffer<VultiException
             6 -> VultiException.HandshakeFailed()
             7 -> VultiException.StaleShare()
             8 -> VultiException.NotFound()
-            9 -> VultiException.Other(
+            9 -> VultiException.NeedsSecondDevice()
+            10 -> VultiException.Other(
                 FfiConverterString.read(buf),
                 )
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
@@ -12372,6 +12447,10 @@ public object FfiConverterTypeVultiError : FfiConverterRustBuffer<VultiException
                 4UL
             )
             is VultiException.NotFound -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is VultiException.NeedsSecondDevice -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
@@ -12421,8 +12500,12 @@ public object FfiConverterTypeVultiError : FfiConverterRustBuffer<VultiException
                 buf.putInt(8)
                 Unit
             }
-            is VultiException.Other -> {
+            is VultiException.NeedsSecondDevice -> {
                 buf.putInt(9)
+                Unit
+            }
+            is VultiException.Other -> {
+                buf.putInt(10)
                 FfiConverterString.write(value.`reason`, buf)
                 Unit
             }
@@ -14374,9 +14457,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         /**
          * The logins that go to members: every login when `state.all`, otherwise
          * those in `state.ids`. Never a file or an item (card, ID, ...), and never
-         * an entry with neither a password nor a one-time code. Without
-         * `state.codes`, no one-time code, so a code-only login is not sent.
-         * Sorted by id. Every platform must use this.
+         * an entry without a password, and never a one-time code. Sorted by id. Every platform must use this.
          */ fun `sharedLogins`(`state`: SharedState, `entries`: List<Entry>): List<Entry> {
             return FfiConverterSequenceTypeEntry.lift(
     uniffiRustCall() { _status ->
@@ -14404,7 +14485,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
 
         /**
          * The code for `totp` at `unix_seconds`. Call it each second to drive a live
-         * display with a countdown.
+         * display with a countdown. A piece fails with `NeedsSecondDevice`.
          */
     @Throws(VultiException::class) fun `totpCode`(`totp`: Totp, `unixSeconds`: kotlin.ULong): TotpCode {
             return FfiConverterTypeTotpCode.lift(
@@ -14432,6 +14513,24 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterString.lower(`secret`),
         FfiConverterString.lower(`issuer`),
         FfiConverterString.lower(`account`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The whole code from two devices' pieces of it (`Totp.piece`): this
+         * device's own, from its quick store, and the one another device of the
+         * vault sent after its Get (SPEC.md 6.23). Keep the result in memory only.
+         */
+    @Throws(VultiException::class) fun `totpJoin`(`mine`: Totp, `theirs`: Totp): Totp {
+            return FfiConverterTypeTotp.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_totp_join(
+    
+        
+        FfiConverterTypeTotp.lower(`mine`),
+        FfiConverterTypeTotp.lower(`theirs`),_status)
 }
     )
     }

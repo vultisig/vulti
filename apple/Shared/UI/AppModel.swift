@@ -283,6 +283,53 @@ final class AppModel: ObservableObject {
         if let agent { Task { await agent.end() } }
     }
     #endif
+
+    /// "site · username · 2FA": another device of the vault did a Get for a
+    /// login whose code needs two devices; Show code here joins this
+    /// device's piece with the one it sent (SPEC.md 6.23).
+    struct CodeAsk: Identifiable, Equatable {
+        let id: UUID
+        let host: String
+        let username: String
+        let theirs: Totp
+        let at: Date
+        var code: Totp? = nil
+        var failed = false
+    }
+    @Published var codeAsk: CodeAsk?
+
+    private func codeArrived(_ p: CodePieces.Piece) {
+        switch screen {
+        case .locked, .unlocked: break
+        default: return
+        }
+        codeAsk = CodeAsk(id: p.id, host: p.host, username: p.username, theirs: p.totp, at: p.at)
+    }
+
+    /// Show code: unlocked, the vault's own code; locked, one user check
+    /// and this device's piece joined with the other's. The other device's
+    /// piece is good for two minutes after it came.
+    func showCode() async {
+        guard let ask = codeAsk else { return }
+        guard Date().timeIntervalSince(ask.at) < CodePieces.keepFor else { codeAsk?.failed = true; return }
+        if let device {
+            let e = device.state.contents.entries.first {
+                !$0.deleted && $0.username == ask.username && $0.totp != nil && Sites.lookupHost($0.host) == ask.host
+            }
+            if let t = e?.totp, !t.isPiece { codeAsk?.code = t } else { codeAsk?.failed = true }
+            return
+        }
+        guard let quick else { return }
+        do {
+            let t = try await quick.codeWith(site: ask.host, username: ask.username, theirs: ask.theirs)
+            guard codeAsk?.id == ask.id else { return }
+            if let t { codeAsk?.code = t } else { codeAsk?.failed = true }
+        } catch is AuthCancelled {
+        } catch {
+            self.error = FailureText.describe(error)
+        }
+    }
+
     var task: Task<Void, Never>?
     /// Bumped whenever a flow starts or stops; late results of an older
     /// flow are dropped.
@@ -319,6 +366,8 @@ final class AppModel: ObservableObject {
         self.platform = platform
         let saved = UserDefaults.standard.integer(forKey: "autoLockMinutes")
         autoLockMinutes = [1, 5, 15].contains(saved) ? saved : 5
+        // Another device's piece of a code, after its Get (SPEC.md 6.23).
+        CodePieces.shared.onArrived { [weak self] p in Task { @MainActor in self?.codeArrived(p) } }
         #if os(iOS)
         // Other devices are found over the local network or Tailscale, or
         // over tailcat from anywhere: mobile data alone is enough once this
@@ -1057,6 +1106,9 @@ final class AppModel: ObservableObject {
             guard let found = try await quick.findWithFiles(site: site, refresh: refresh), !found.isEmpty else {
                 return GetOutcome.none
             }
+            // Its piece of each code to the vault's devices that are here,
+            // which show "site · username · 2FA" (SPEC.md 6.23).
+            CodePieces.shared.send(found)
             return .found(found)
         } catch is AuthCancelled {
             return nil

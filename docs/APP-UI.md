@@ -129,11 +129,9 @@ SSH keys) are never shared.
   - a switch **Share all logins**. When it is on, every login is shared,
     the `shared` filter shows them all and the per-item controls are
     disabled.
-  - a switch **Share 2FA codes**, on by default. When it is off, members
-    get the shared logins' passwords but not their one-time codes, and a
-    login that has a code and no password is not shared. Switching it
-    makes members **Update waiting** until they get the change; a member
-    keeps any code it already saw.
+  - No switch for one-time codes: members never get them, since a code
+    needs two of the owner's devices (SPEC.md 6.23). A login that has a
+    code and no password is not shared.
   - **Remove** on each row (confirm: "Stop sharing with <name>? They
     keep what they already have. Change those passwords if it matters.").
   - **Other accounts on this computer** (Mac, Windows, Linux; Windows and
@@ -310,6 +308,18 @@ Unlock: Add vault takes its place (Apple devices and Android).
     copied passwords are cleared from the clipboard after 60 s where the
     platform allows.
   - Not found: "None found" and an "Add" button prefilled with that site.
+  - A one-time code: by default this device holds only its piece of it
+    (SPEC.md 6.23), and the row reads "One-time code" / "On your other
+    device: open Vulti there". The Get sends that piece to the vault's
+    devices connected by automatic sync. A code kept on one device shows
+    here as before, live with its seconds left and **Copy**.
+- **2FA ask** (every device, locked or unlocked): when another device of
+  the vault sends its piece after a Get, a sheet shows the site, then
+  "<username> · 2FA", and **Show code** and **Done**. Show code: the user
+  check, then the code, live with its seconds left and **Copy**, in memory
+  only. No piece here for that login: "No code here for this login. It
+  comes after this device's next unlock." The other device's piece is good
+  for two minutes; it is never stored.
 - **Add**: the (+) under Get, or the Add under "None found". Opens a form with Site,
   Username, Password and "Save". This is a
   locked save: it goes into the vault log as a proposal and into this
@@ -950,6 +960,11 @@ name as the issuer, or the same account), "New login with this code" (the
 code on it; one that has a code says "Replaces its code". While locked the
 code waits in memory and the home says "Unlock to finish adding the code".
 
+A login's form, once it has a code, shows the live code, a switch **Code on
+one device** (off by default: the code shows only with two devices, SPEC.md
+6.23; on: the code is whole on every device and fills, as before) and
+**Remove code**.
+
 ## Vault name entry, and the Get limit
 
 A vault name is typed like a password: dots, with an eye button to show
@@ -1022,8 +1037,9 @@ answers "No vault".
 
 - **Fill** = the Get flow for that site: biometrics, then the login is
   returned to the browser. No login: nothing is filled, and the user sees
-  "None found". A login with a one-time code also sends its current code
-  (never the secret). The browser extension's **Get** fills what the page
+  "None found". A login whose one-time code is kept on one device also
+  sends its current code (never the secret); a code that needs two devices
+  is not filled (SPEC.md 6.23). The browser extension's **Get** fills what the page
   has (username, password, and the code in a one-time-code field) and then
   always opens the login's page in the popup (back arrow, its username as
   the title): what was filled ("Filled username and password", or "Nothing
@@ -1046,7 +1062,8 @@ answers "No vault".
   it never presses the page's button. A login got through the extension counts as used for Recent.
   Several logins: those in Recent first under "Recent", then "All", once
   the app marks them.
-  Shared logins have no code when **Share 2FA codes** is off. Several logins: first a page listing them ("2 logins",
+  The code shows only for a login whose code is kept on one device (SPEC.md
+  6.23); shared logins never have one. Several logins: first a page listing them ("2 logins",
   back arrow); picking one fills it and opens its page. Back returns to the
   list to pick another, for a minute with no new approval.
 - **Save** = the Add flow prefilled with site, username and password. If

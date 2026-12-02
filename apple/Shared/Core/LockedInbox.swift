@@ -653,7 +653,12 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
             let wanted = sync.take(dh)
             var first = sync.next(always: true) ?? [:]
             if let tc = tailcat?.address { first["tc"] = tc }
-            session.start(handle: { m in await sync.handle(m) }, end: { [weak self] in
+            let codes = CodePieces.shared.register(session)
+            session.start(handle: { m in
+                if m.t == "code_piece" { CodePieces.shared.received(m); return true }
+                return await sync.handle(m)
+            }, end: { [weak self] in
+                CodePieces.shared.unregister(codes)
                 sync.stop()
                 self?.lock.withLock { if self?.sessions[id] === session { self?.sessions[id] = nil } }
             })

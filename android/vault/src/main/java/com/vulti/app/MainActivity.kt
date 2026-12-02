@@ -276,7 +276,6 @@ class MainActivity : FragmentActivity(), Ui {
             hasOwnVault = controller.hasOwnVault(),
             noVault = controller.hasNoVault(),
             shareAll = controller.shareAll(),
-            shareCodes = controller.shareCodes(),
             members = controller.members(),
             sharedDigest = controller.sharedDigest(),
             sharedBy = controller.sharedBy(),
@@ -394,6 +393,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun startUnlock() = c.startUnlock()
         override fun unlock(name: String, error: (String) -> Unit) = c.unlock(name, error)
         override fun get(site: String) = c.get(site)
+        override fun showCode(host: String, username: String) = c.showCode(host, username)
         override fun openAddLocked(site: String) = c.openAddLocked(site)
         override fun editLocked(login: FoundLogin) =
             c.openAddLocked(login.site, login.username, login.password, edit = true, totp = login.totp, notes = login.notes,
@@ -443,7 +443,6 @@ class MainActivity : FragmentActivity(), Ui {
         }
         override fun setShared(id: String, on: Boolean) = c.setShared(id, on)
         override fun setShareAll(on: Boolean) = c.setShareAll(on)
-        override fun setShareCodes(on: Boolean) = c.setShareCodes(on)
         override fun removeMember(id: String) = c.removeMember(id)
         override fun startShare() = c.startShareHost()
         override fun showLinkCode() = c.startLinkHost()

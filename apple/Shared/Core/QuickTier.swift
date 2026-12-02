@@ -215,6 +215,23 @@ actor QuickTier {
         return found
     }
 
+    /// "Show code" (SPEC.md 6.23): a fresh user check, then this device's
+    /// own piece of the login's code joined with the piece another device
+    /// sent after its Get. nil: no piece here for that login, or the same
+    /// piece twice.
+    func codeWith(site: String, username: String, theirs: Totp) async throws -> Totp? {
+        guard let host = Sites.lookupHost(site), theirs.isPiece else { return nil }
+        try allowed()
+        let grant = try await auth.authenticate(reason: "Show the code for \(host)")
+        defer { grant.invalidate() }
+        await applyPending(grant)
+        let k = key.provider(grant)
+        let mine = try load().get(key: k, host: host).first { $0.username == username && $0.totp?.isPiece == true }?.totp
+        throttle?.record(found: mine != nil)
+        guard let mine, mine.piece != theirs.piece else { return nil }
+        return try? totpJoin(mine: mine, theirs: theirs)
+    }
+
     /// Get for what a person types on the home screen: "github" finds every
     /// login whose site is named github, each with its site; "github.com"
     /// is that site only. A fresh user check, then one lookup.
@@ -672,9 +689,10 @@ struct FillMatches: Sendable {
     var exact: [FoundLogin]
     var similar: [FoundLogin]
 
-    /// Only the logins that carry a one-time code, for a code field.
+    /// Only the logins that carry a one-time code, for a code field. A
+    /// piece of a code fills nothing: it needs a second device (SPEC.md 6.23).
     var withCodes: FillMatches {
-        FillMatches(exact: exact.filter { $0.totp != nil }, similar: similar.filter { $0.totp != nil })
+        FillMatches(exact: exact.filter { $0.totp?.isPiece == false }, similar: similar.filter { $0.totp?.isPiece == false })
     }
 }
 

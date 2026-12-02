@@ -56,6 +56,10 @@ pub enum VultiError {
     /// The pending save or entry named in the call does not exist (any more).
     #[error("not found")]
     NotFound,
+    /// A one-time code that is only this device's piece: it shows with a
+    /// second device's piece (`totp_join`).
+    #[error("this code needs a second device")]
+    NeedsSecondDevice,
     #[error("{reason}")]
     Other { reason: String },
 }
@@ -79,6 +83,7 @@ impl From<vulti_core::Error> for VultiError {
             E::EpochMismatch => Self::StaleShare,
             E::BadRetirement => Self::BadPeer { device: 0, reason },
             E::NoSuchRecord => Self::NotFound,
+            E::CodeNeedsTwoDevices => Self::NeedsSecondDevice,
             _ => Self::Other { reason },
         }
     }
@@ -367,6 +372,16 @@ pub struct Totp {
     /// Seconds per step.
     pub period: u32,
     pub algorithm: TotpAlgorithm,
+    /// 0: `secret` is the whole secret. Otherwise this is only that
+    /// device's piece (its roster id), as a quick store holds it: no code
+    /// without a second device's piece (`totp_join`). Never save an entry
+    /// with a piece in the vault.
+    #[uniffi(default = 0)]
+    pub piece: u8,
+    /// The user keeps this code on one device alone ("Code on one
+    /// device"): never split, and it fills like a password.
+    #[uniffi(default = false)]
+    pub alone: bool,
 }
 
 impl From<Totp> for vulti_core::totp::Totp {
@@ -378,6 +393,8 @@ impl From<Totp> for vulti_core::totp::Totp {
             digits: t.digits,
             period: t.period,
             algorithm: t.algorithm.into(),
+            piece: t.piece,
+            alone: t.alone,
         }
     }
 }
@@ -391,6 +408,8 @@ impl From<vulti_core::totp::Totp> for Totp {
             digits: t.digits,
             period: t.period,
             algorithm: t.algorithm.into(),
+            piece: t.piece,
+            alone: t.alone,
         }
     }
 }
@@ -420,8 +439,16 @@ pub fn totp_from_secret(secret: String, issuer: String, account: String) -> Resu
     Ok(vulti_core::totp::Totp::from_secret(&secret, &issuer, &account)?.into())
 }
 
+/// The whole code from two devices' pieces of it (`Totp.piece`): this
+/// device's own, from its quick store, and the one another device of the
+/// vault sent after its Get (SPEC.md 6.23). Keep the result in memory only.
+#[uniffi::export]
+pub fn totp_join(mine: Totp, theirs: Totp) -> Result<Totp> {
+    Ok(vulti_core::totp::Totp::join(&mine.into(), &theirs.into())?.into())
+}
+
 /// The code for `totp` at `unix_seconds`. Call it each second to drive a live
-/// display with a countdown.
+/// display with a countdown. A piece fails with `NeedsSecondDevice`.
 #[uniffi::export]
 pub fn totp_code(totp: Totp, unix_seconds: u64) -> Result<TotpCode> {
     let core: vulti_core::totp::Totp = totp.into();
@@ -1509,6 +1536,15 @@ impl UnlockedVault {
 
 #[uniffi::export]
 impl UnlockedVault {
+    /// [entries] as device [me] (its roster id) puts them in its quick
+    /// store: every one-time code replaced by this device's piece of it,
+    /// except one kept on one device alone (SPEC.md 6.23). Give the result
+    /// to `QuickStore.rebuild`; never save it in the vault.
+    pub fn code_pieces(&self, entries: Vec<Entry>, me: u8) -> Result<Vec<Entry>> {
+        let core: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
+        Ok(self.0.code_pieces(&core, me)?.into_iter().map(Into::into).collect())
+    }
+
     /// Create this vault's decoy vault. Do it once per vault, then save
     /// `decoy_entry` with its bytes so every device gets the same one.
     pub fn create_decoy(&self, share: &KeyShare) -> Result<Arc<Vault>> {
@@ -2727,9 +2763,9 @@ pub struct SharedState {
     /// from this what changed. Empty for a vault that never shared.
     #[uniffi(default = "")]
     pub base: String,
-    /// Share 2FA codes: shared logins carry their one-time code. Off, members
-    /// get passwords only, and a login with a code and no password is not
-    /// shared at all. Last, so positional constructors keep working.
+    /// The old "Share 2FA codes" switch, kept so records still read. It no
+    /// longer does anything: members never get codes (`shared_logins`).
+    /// Last, so positional constructors keep working.
     #[uniffi(default = true)]
     pub codes: bool,
 }
@@ -2763,9 +2799,7 @@ pub fn shared_entry(state: SharedState) -> Result<Entry> {
 
 /// The logins that go to members: every login when `state.all`, otherwise
 /// those in `state.ids`. Never a file or an item (card, ID, ...), and never
-/// an entry with neither a password nor a one-time code. Without
-/// `state.codes`, no one-time code, so a code-only login is not sent.
-/// Sorted by id. Every platform must use this.
+/// an entry without a password, and never a one-time code. Sorted by id. Every platform must use this.
 #[uniffi::export]
 pub fn shared_logins(state: SharedState, entries: Vec<Entry>) -> Vec<Entry> {
     let ids: std::collections::BTreeSet<&str> = state.ids.iter().map(String::as_str).collect();
@@ -2775,15 +2809,17 @@ pub fn shared_logins(state: SharedState, entries: Vec<Entry>) -> Vec<Entry> {
             !e.deleted
                 && e.file.is_none()
                 && e.item.is_none()
-                && (!e.password.is_empty() || e.totp.is_some())
+                && !e.password.is_empty()
         })
         .filter(|e| state.all || ids.contains(e.id.as_str()))
-        .filter(|e| state.codes || !e.password.is_empty())
-        // Members get the current password only, and no login page.
+        // Members get the current password only: no login page, and never
+        // a one-time code. A code shows only with two of the owner's own
+        // devices (SPEC.md 6.23), so a member's one device cannot have both
+        // factors; a code-only login is not shared at all.
         .map(|e| Entry {
             password_history: Vec::new(),
             login_url: None,
-            totp: if state.codes { e.totp } else { None },
+            totp: None,
             ..e
         })
         .collect();
