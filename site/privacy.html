@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy · Vulti</title>
+<meta name="description" content="What Vulti does and does not do with your data.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="pages.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="brand" href="index.html"><img src="logo.png" alt="">Vulti</a>
+    <nav>
+      <a class="opt" href="index.html#features">Features</a>
+      <a href="docs.html">Docs</a>
+      <a href="index.html#get">Download</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="title">
+    <h1>Privacy policy</h1>
+    <p>Vulti has no servers and no accounts. We never receive your vault, your passwords, your vault name or any information about how you use the app.</p>
+    <p class="muted">Last updated 2 December 2026.</p>
+  </div>
+  <!-- Before launch: add the legal entity, a contact address and the governing law, then remove this note. -->
+  <p class="note">Draft. The name of the legal entity behind Vulti, a contact address and the governing law still have to be added before launch.</p>
+  <div class="prose">
+    <h2>What we collect</h2>
+    <p>Nothing. The Vulti apps and the browser extension contain no analytics, no advertising, no tracking and no crash reporting. There is no sign-up, so we have no name, email address or payment details for you.</p>
+
+    <h2>Where your data is</h2>
+    <p>Everything you put in Vulti (logins, passkeys, 2FA codes, files, photos, cards, IDs, Wi-Fi networks, notes, SSH keys) is stored encrypted on your own devices and nowhere else. Opening it takes two of your devices, or one device and your emergency key. We hold no copy and no key, so we cannot read, restore or hand over your vault.</p>
+    <p>Backups, CSV exports and emergency keys are files you create. They go where you save them, and looking after them is up to you.</p>
+
+    <h2>What leaves your device</h2>
+    <p>The app uses the network in these cases only.</p>
+    <ul>
+      <li><b>Syncing between your own devices.</b> Your devices send encrypted vault data to each other. On a local network they announce themselves so your other devices can find them. While a device is showing a code for another to scan, that announcement includes the device's name.</li>
+      <li><b>Connecting when your devices are apart.</b> Vulti uses tailcat, a library from Tailscale. When your devices cannot reach each other directly, their encrypted traffic passes through relays run by Tailscale. Those relays can see the devices' connection keys, their network addresses and how much data they send. They cannot see the contents. Tailscale's own privacy policy applies to the relays.</li>
+      <li><b>The breach check, if you turn it on.</b> "Check for breached passwords" is off by default. When it is on, Vulti sends the first 5 characters of each password's SHA-1 hash to Have I Been Pwned and compares the answers on your device. The password and its full hash are never sent. Have I Been Pwned can see your IP address, and its privacy policy applies.</li>
+      <li><b>Sharing, when you choose it.</b> Logins you share are sent, encrypted, to the devices or accounts of the people you picked. They keep what they received even if you later stop sharing.</li>
+      <li><b>Help pages, when you open them.</b> Docs, Privacy and Terms in the app's Settings download these pages from vulti.org, the same as visiting this site. Nothing about you or your vault is sent with the request.</li>
+      <li><b>Opening a site.</b> "Open site" and "Change password on site" open that address in your browser.</li>
+    </ul>
+
+    <h2>Permissions the apps ask for</h2>
+    <ul>
+      <li><b>Camera:</b> to scan Vulti codes and 2FA setup codes, and to take photos you add to the vault. Images are processed on the device.</li>
+      <li><b>Face ID, fingerprint or device passcode:</b> the check is done by your device. Vulti only learns whether it passed.</li>
+      <li><b>Local network:</b> to find and talk to your other devices.</li>
+      <li><b>Notifications:</b> for the optional daily reminder about saves that have not synced. The reminder is created on the device.</li>
+      <li><b>Photos:</b> Vulti uses the system photo picker and receives only the photos you choose. Photos are stored without their location, time or camera details.</li>
+    </ul>
+    <p>Passwords you copy are cleared from the clipboard after 60 seconds where the system allows it.</p>
+
+    <h2>The browser extension</h2>
+    <p>The extension reads the address of the page you are on, and the login form when you ask it to fill or save. It passes these to the Vulti app on the same computer and to nothing else. It makes no network requests. It keeps a login you are in the middle of saving in the browser's session storage until you finish or close the tab.</p>
+
+    <h2>This website</h2>
+    <p>The site is static. It sets no cookies, runs no analytics and loads nothing from other companies. The company that hosts it may keep standard access logs, such as IP addresses and the pages requested.</p>
+
+    <h2>App stores and operating systems</h2>
+    <p>If you install Vulti from an app store, the store handles the download under its own privacy policy and may give us aggregate figures such as the number of installs. If you have chosen to share diagnostics with your operating system's maker, that is between you and them.</p>
+
+    <h2>Security reports</h2>
+    <p>If you report a vulnerability through the project's page on GitHub, we see what you include in the report and your GitHub username.</p>
+
+    <h2>Your choices</h2>
+    <p>Because we hold no personal data about you, there is nothing for us to give you a copy of, correct or delete. To remove your data, use Delete vault in Settings on each device, or uninstall the app. You can take your logins with you at any time with Export passwords as CSV.</p>
+
+    <h2>Children</h2>
+    <p>Vulti is not aimed at children, and we collect nothing from anyone, children included.</p>
+
+    <h2>Changes</h2>
+    <p>If this policy changes we will update this page and its date. The source code is public, so what the apps actually do can be checked against it.</p>
+  </div>
+</main>
+<footer><div class="wrap"><span>© 2026 Vulti. Built by the founder of Vultisig, implemented by Fable 5.2.</span><nav><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav></div></footer>
+</body>
+</html>
