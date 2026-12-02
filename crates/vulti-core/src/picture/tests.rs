@@ -339,11 +339,7 @@ fn survives_screenshots() {
     survives("screenshot margins", screenshot);
 }
 
-/// Known gap: about 1 to 2% of pictures (arcs, bookshelf, quilt) do not read
-/// after being shrunk to half (512 px) and saved as JPEG 70. Kept out of CI
-/// until the reader handles it; run with `cargo test -- --ignored`.
 #[test]
-#[ignore = "known gap: some pictures do not read after shrink to half + JPEG 70"]
 fn survives_shrunk_jpeg_screenshot() {
     survives("shrunk, JPEG 70, in a screenshot", |i| {
         screenshot(&jpeg(&shrink(i, 2), 70))

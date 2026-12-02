@@ -85,7 +85,8 @@ impl Sampler<'_> {
     }
 }
 
-/// Peaks of the luminance histogram: what the ground may be.
+/// Peaks of the luminance histogram: what the ground may be. Six, as a
+/// screenshot's bars and margins can outweigh a small picture's own ground.
 fn grounds(g: &Gray) -> Vec<f32> {
     let mut hist = [0u32; 64];
     for &v in &g.v {
@@ -107,7 +108,7 @@ fn grounds(g: &Gray) -> Vec<f32> {
         if out.iter().all(|&q| (q as i32 - p as i32).abs() >= 5) {
             out.push(p);
         }
-        if out.len() == 3 {
+        if out.len() == 6 {
             break;
         }
     }
