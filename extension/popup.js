@@ -92,14 +92,12 @@ function hideCode() {
 // app's piece of it to the vault's other devices, where Show code joins it.
 function showCodeElsewhere() {
   clearInterval(codeTimer);
-  $("code-text").textContent = "XXX XXX";
+  $("code-text").textContent = "Code ready on your other device";
   $("code-left").textContent = "";
   $("code-bar").style.width = "0%";
-  $("code-copy").disabled = true;
   $("code").classList.remove("expired");
   $("code").classList.add("elsewhere");
   $("code").hidden = false;
-  show($("account-status"), "Code ready on your other device");
 }
 
 function showCode(totp) {
