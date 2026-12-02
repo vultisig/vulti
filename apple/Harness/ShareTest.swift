@@ -105,6 +105,14 @@ enum ShareTest {
               && phone.store.member.membership() == nil,
               "the vault's own phone is refused, nothing asked: \"\(ShareError.ownVault.errorDescription!)\"")
 
+        // The same phone after deleting the vault: asked about like a new phone.
+        let kept = phone.store.main.vaultBytes()!
+        try FileManager.default.removeItem(at: phone.store.main.vaultURL)
+        let left = try await scan(owner, identity: mac.identity, phone, answer: false)
+        try kept.write(to: phone.store.main.vaultURL)
+        check(left.asked == phone.name && shareError(left.host) != .ownVault,
+              "a phone of the vault that deleted it is asked about, not refused: \(left.asked ?? "-")")
+
         let m1 = Device("Member One")
         let no = try await scan(owner, identity: mac.identity, m1, answer: false)
         check(no.asked == "Member One", "a new phone: the owner is asked \"Share with \(no.asked ?? "-")?\"")

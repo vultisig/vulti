@@ -1079,8 +1079,11 @@ A device is a member exactly when it has a membership. Then:
   Otherwise Add and Edit go to the device's own main vault as usual.
 - A device with a vault of its own can become a member, and a member can
   set up or join a vault, keeping what is shared. One of the shared vault's
-  own devices (its identity is in the vault's roster) is refused by the
-  host with `share_denied`, before anything is asked. **Leaving** removes
+  own devices (its identity is in the vault's roster) that still holds it
+  (its `share_hello` `holds` is this vault's mark) is refused by the host
+  with `share_denied`, before anything is asked; so is one that sends no
+  `holds` (a version before this). One that deleted the vault is asked
+  about like a new phone. **Leaving** removes
   the membership, the shared vault, the shared quick store, the package and
   the shared vault's inbox items; the device's own vault is untouched.
 
@@ -1115,7 +1118,7 @@ this flow. Transport, `hello` and `finish` are as for every session.
   the package MUST be opened under an approval that is still valid, asking
   again if it is not. The host waits up to 120 s for `share_done`.
 
-1. G→H `{"t":"share_hello","name":"<guest device name>","key":"<b64 X9.63 of the guest's device key>","member":"<member id, or empty>","mark":"<vault mark of the guest's membership, or empty>","seq":<stored seq, or 0>,"saves":["<b64 save>",...]}`.
+1. G→H `{"t":"share_hello","name":"<guest device name>","key":"<b64 X9.63 of the guest's device key>","member":"<member id, or empty>","mark":"<vault mark of the guest's membership, or empty>","holds":"<vault mark of the guest's own main vault, or empty>","seq":<stored seq, or 0>,"saves":["<b64 save>",...]}`.
    `saves` is the guest's inbox, at most 256 items; a non-member sends none.
 2. If `member` is not empty and `mark` is not the vault mark of the vault
    the host has unlocked (for example the host is in its decoy vault, the

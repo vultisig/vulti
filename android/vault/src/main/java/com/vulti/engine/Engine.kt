@@ -1970,16 +1970,19 @@ class Engine(
             val initiator = SessionInitiator(SessionPurpose.SHARE, identity)
             val ch = listen(initiator, null, initiator.qr())
             val peer = ch.session.peerIdentity()
-            // One of this vault's own devices: it has the vault already.
-            if (session.slot.state?.roster?.values?.any { it.contentEquals(peer) } == true) {
-                send(mapOf("t" to "share_denied"))
-                conn?.close()
-                return Outcome.Failed("own vault")
-            }
 
             // 1. share_hello
             var hello: JsonObject
             do { hello = next() } while (hello.type != "share_hello")
+            // One of this vault's own devices that still holds it (`holds`, its
+            // main vault's mark; missing from a version before this). One that
+            // deleted the vault is asked about like a new phone.
+            if (session.slot.state?.roster?.values?.any { it.contentEquals(peer) } == true &&
+                (hello["holds"] as? String)?.let { it == vaultMark(session.vaultBytes) } != false) {
+                send(mapOf("t" to "share_denied"))
+                conn?.close()
+                return Outcome.Failed("own vault")
+            }
             val name = (hello["name"] as? String)?.trim()?.take(64)?.takeIf { it.isNotEmpty() } ?: roleName(null)
             val key = hello.bytes("key")
             if (key.size != 65 || key[0] != 4.toByte()) throw ProtocolException("bad key")
@@ -2173,6 +2176,7 @@ class Engine(
             send(mapOf(
                 "t" to "share_hello", "name" to myName, "key" to B64.encode(own),
                 "member" to (m?.member ?: ""), "mark" to (m?.mark ?: ""), "seq" to (m?.seq ?: 0L),
+                "holds" to (vaults.mainVault()?.let(::vaultMark) ?: ""),
                 "saves" to sending.map { B64.encode(it.second) },
             ))
             var reply: JsonObject

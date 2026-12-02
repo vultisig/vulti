@@ -30,8 +30,11 @@ enum ShareHost {
             let key = try hello.bytes("key")
             let memberId = hello["member"] as? String ?? ""
             let peer = ch.session.peerIdentity()
-            // One of this vault's own devices: it has the vault already.
-            if device.session.stored.roster.values.contains(peer) {
+            // One of this vault's own devices that still holds it (`holds`,
+            // its main vault's mark; missing from a version before this). One
+            // that deleted the vault is asked about like a new phone.
+            if device.session.stored.roster.values.contains(peer),
+               (hello["holds"] as? String).map({ $0 == ShareOps.mark((try? device.session.stored.vault.toBytes()) ?? Data()) }) ?? true {
                 try? ch.send(["t": "share_denied"])
                 ch.closeSoon()
                 throw ShareError.ownVault
@@ -132,7 +135,7 @@ enum ShareGuest {
             let queued = membership == nil ? [] : member.queuedSaves()
             try ch.send(["t": "share_hello", "name": name, "key": Wire.b64(ownKey),
                          "member": membership?.member ?? "", "mark": membership?.mark ?? "",
-                         "seq": membership?.seq ?? 0,
+                         "holds": main.mainMark ?? "", "seq": membership?.seq ?? 0,
                          "saves": queued.map { Wire.b64($0.save) }])
             let reply = try await ch.next { ["share_package", "share_denied", "share_removed"].contains($0.t) }
             switch reply.t {
