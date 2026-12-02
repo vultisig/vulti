@@ -91,7 +91,7 @@ enum BrowserRelayTest {
 }
 
 /// The team in the signature of the code at `url`, nil if it has none.
-private func signingTeam(of url: URL) -> String? {
+func signingTeam(of url: URL) -> String? {
     var code: SecStaticCode?
     var info: CFDictionary?
     guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code,

@@ -40,6 +40,12 @@ struct RootView: View {
                              set: { if $0 == nil { model.fileDraft = nil } })) { d in
             FileForm(model: model, draft: d, editing: nil, locked: true).vultiTheme()
         }
+        #if os(macOS)
+        // An agent asks which logins it may change (AgentRotation.swift).
+        .sheet(item: Binding(get: { model.agentAsk }, set: { if $0 == nil && model.agentAsk != nil { model.answerAgent(nil) } })) {
+            AgentAccessSheet(model: model, ask: $0).vultiTheme()
+        }
+        #endif
         // Passwords > Export to app (and other apps' credential exchange).
         .onContinueUserActivity("ASCredentialExchangeActivity") { a in
             if let t = CredentialExchange.token(a) { model.receiveExchange(t) }

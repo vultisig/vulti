@@ -41,7 +41,8 @@ through generated bindings and does its own transport, storage, keys and UI.
 | Apple apps | `apple/` | SwiftUI: the Mac app (with its native-messaging helper) and the iPhone app (AutoFill and share extensions). |
 | Android app | `android/` | Jetpack Compose app, and the plain-Kotlin protocol engine. |
 | Desktop app | `desktop/` | Windows and Linux, Compose Multiplatform; compiles the Android engine in place. |
-| Extension | `extension/` | Manifest V3 extension: fill and save one site per approval, through the local app. |
+| Extension | `extension/` | Manifest V3 extension: fill and save one site per approval, through the local app; fills an AI agent's password changes (Mac). |
+| Agent MCP (Mac) | `apple/MCP`, `apple/Shared/Core/Agent*.swift` | `vulti-mcp`: an MCP server that lets an AI agent change the passwords of logins the user picks, without seeing them ([SPEC 6.22](docs/SPEC.md)). |
 | Landing page | `site/` | Static `index.html`. |
 | Scripts | `scripts/` | Builds of the bindings, native libraries, extension and dev host. |
 

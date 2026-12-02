@@ -9,6 +9,11 @@
 //     left; the secret itself never leaves the app
 //   {"type":"save","host":H,"username":U,"password":P} -> {"ok":true,"locked":Bool}
 //     optional "url": the page it was saved on, for the form's Login page
+//   {"type":"agent-fill","host":H}                     -> {"ok":true,"fill":{rotation,form,username,current,new,code?}|null}
+//     only while an agent rotation is armed for H's site (AgentRotation.swift);
+//     the helper does not start the app for it
+//   {"type":"agent-filled","rotation":R,"filled":{username,current_password,new_password_fields,code}}
+//                                                      -> {"ok":true}
 //   errors                                             -> {"ok":false,"error":"..."}
 #if os(macOS)
 import Darwin
@@ -22,6 +27,15 @@ protocol BrowserActions: Sendable {
     /// The Add flow prefilled; `locked` says it was a locked save.
     /// `url`: the page the browser saved on (empty: not given).
     func save(host: String, username: String, password: String, url: String) async -> Result<Bool, BrowserFailure>
+    /// The agent's armed fill for `host`'s site, if any (AgentRotations.fill).
+    func agentFill(host: String) async -> AgentFill?
+    /// What the extension filled for that rotation.
+    func agentFilled(rotation: String, report: AgentFillReport) async
+}
+
+extension BrowserActions {
+    func agentFill(host: String) async -> AgentFill? { nil }
+    func agentFilled(rotation: String, report: AgentFillReport) async {}
 }
 
 struct BrowserFailure: Error, Equatable {
@@ -60,6 +74,19 @@ enum BrowserRequests {
             case .success(let locked): return ["ok": true, "locked": locked]
             case .failure(let e): return fail(e.message)
             }
+        case "agent-fill":
+            guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }
+            let fill = await actions.agentFill(host: host)
+            return ["ok": true, "fill": fill?.json ?? NSNull()]
+        case "agent-filled":
+            guard let rotation = req["rotation"] as? String else { return fail("missing rotation") }
+            let f = req["filled"] as? JSON ?? [:]
+            let report = AgentFillReport(username: f["username"] as? Bool ?? false,
+                                         current: f["current_password"] as? Bool ?? false,
+                                         new: (f["new_password_fields"] as? NSNumber)?.intValue ?? 0,
+                                         code: f["code"] as? Bool ?? false)
+            await actions.agentFilled(rotation: rotation, report: report)
+            return ["ok": true]
         default:
             return fail("unrecognised request")
         }
@@ -168,15 +195,22 @@ struct PeerCheck: Sendable {
 final class BrowserBridge: @unchecked Sendable {
     let path: String
     private let check: PeerCheck
-    private let actions: BrowserActions
+    /// One request in, its reply out; nil: answer with an empty frame (an
+    /// MCP notification, which has no reply).
+    private let handler: @Sendable (JSON) async -> JSON?
     private let queue = DispatchQueue(label: "vulti.browser")
     private var fd: Int32 = -1
     private var source: DispatchSourceRead?
 
-    init(path: String, check: PeerCheck, actions: BrowserActions) {
+    convenience init(path: String, check: PeerCheck, actions: BrowserActions) {
+        self.init(path: path, check: check) { await BrowserRequests.handle($0, actions) }
+    }
+
+    /// Any request handler: the agent's socket (AgentMCP).
+    init(path: String, check: PeerCheck, handler: @escaping @Sendable (JSON) async -> JSON?) {
         self.path = path
         self.check = check
-        self.actions = actions
+        self.handler = handler
     }
 
     static func defaultPath() -> String {
@@ -232,23 +266,24 @@ final class BrowserBridge: @unchecked Sendable {
         var one: Int32 = 1
         setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
         guard check.allows(c) else { close(c); return }
-        let actions = self.actions
+        let handler = self.handler
         Thread.detachNewThread {
             defer { close(c) }
             while let body = NativeFrame.read(c) {
-                let reply: JSON
+                let reply: JSON?
                 if let req = try? Wire.parse(body) {
-                    reply = Self.wait { await BrowserRequests.handle(req, actions) }
+                    reply = Self.wait { await handler(req) }
                 } else {
                     reply = ["ok": false, "error": "unrecognised request"]
                 }
-                guard let out = try? Wire.json(reply), NativeFrame.write(c, out) else { return }
+                let out = try? reply.map { try Wire.json($0) } ?? Data()
+                guard let out, NativeFrame.write(c, out) else { return }
             }
         }
     }
 
     /// Runs async work from a plain thread and waits for it.
-    private static func wait(_ body: @escaping @Sendable () async -> JSON) -> JSON {
+    private static func wait(_ body: @escaping @Sendable () async -> JSON?) -> JSON? {
         let sem = DispatchSemaphore(value: 0)
         let box = ReplyBox()
         Task.detached {
@@ -256,7 +291,7 @@ final class BrowserBridge: @unchecked Sendable {
             sem.signal()
         }
         sem.wait()
-        return box.value ?? ["ok": false, "error": "no reply"]
+        return box.value
     }
 }
 

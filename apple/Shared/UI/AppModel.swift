@@ -238,6 +238,51 @@ final class AppModel: ObservableObject {
     /// The unlocked vault. Nothing about any vault is held while locked.
     var stored: StoredVault?
     var device: UnlockedDevice?
+
+    #if os(macOS)
+    // MARK: agent (docs/SPEC.md 6.22)
+
+    /// The agent asks which logins it may change: the access sheet.
+    @Published var agentAsk: AgentAsk?
+    /// The sheet's answer, awaited by `askAgent`.
+    private var agentAnswer: CheckedContinuation<AgentChoice?, Never>?
+    /// While an agent may change passwords: the banner over the list.
+    @Published var agentGrant: AgentGrantShown?
+    /// The agent's rotations (AgentService), ended at lock.
+    var agent: AgentRotations?
+
+    struct AgentGrantShown: Equatable {
+        let until: Date
+        let count: Int
+    }
+
+    /// Shows the access sheet and waits for the user. One ask at a time;
+    /// nil when locked, already asking, or cancelled.
+    func askAgent(_ ask: AgentAsk) async -> AgentChoice? {
+        guard isUnlocked, agentAsk == nil else { return nil }
+        return await withCheckedContinuation { c in
+            agentAnswer = c
+            agentAsk = ask
+        }
+    }
+
+    /// The sheet's Allow (a choice) or Cancel (nil).
+    func answerAgent(_ choice: AgentChoice?) {
+        agentAsk = nil
+        let c = agentAnswer
+        agentAnswer = nil
+        c?.resume(returning: choice)
+    }
+
+    /// The unlocked vault the agent works on.
+    func agentSession() -> VaultSession? { device?.session }
+
+    /// The banner's End.
+    func endAgent() {
+        agentGrant = nil
+        if let agent { Task { await agent.end() } }
+    }
+    #endif
     var task: Task<Void, Never>?
     /// Bumped whenever a flow starts or stops; late results of an older
     /// flow are dropped.
@@ -856,6 +901,10 @@ final class AppModel: ObservableObject {
         usesTaken = 0
         emptyFolders = []
         fileFolder = ""
+        #if os(macOS)
+        answerAgent(nil)
+        endAgent()
+        #endif
         stopFlow()
         lockedForAutoSync()
         showQuickBuilding(false)

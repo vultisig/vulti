@@ -13,6 +13,12 @@
 //    (and may go back and pick another).
 //  * A captured login waiting to be saved lives only in session storage
 //    (memory, not readable by pages) and expires after a few minutes.
+//  * Agent fills (docs/SPEC.md 6.22): when the top frame of a tab has a
+//    password field, the worker asks the app whether an agent's password
+//    change is armed for that tab's host. The app answers only for an armed
+//    rotation of that site; the worker fills that page once and tells the
+//    app which fields it filled (never their values). No user action is
+//    needed: the user allowed the agent in the app.
 
 // Registered by the Vulti app on launch (Mac: its bundled vulti-native-host;
 // Windows, Linux: vulti-relay), for this extension's id: in Chromium browsers
@@ -153,6 +159,90 @@ function fillInPage(host, username, password, code) {
   return { filledUser: !!(user && username), filledPassword: !!pw, filledCode: !!(codeField || codeBoxes.length) };
 }
 
+// Runs inside the page. Must be self-contained. A change-password form:
+// the current password into its current-password field, the new one into
+// each new-password field (new and confirm). Fields are told apart by
+// autocomplete, then by their labels, then by order.
+function fillChangeInPage(host, current, next) {
+  const local = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  if (location.hostname !== host || !(location.protocol === "https:" || (location.protocol === "http:" && local))) {
+    return { moved: true };
+  }
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none";
+  };
+  const set = (el, value) => {
+    const proto = Object.getPrototypeOf(el);
+    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    setter ? setter.call(el, value) : (el.value = value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const usable = (el) => visible(el) && !el.disabled && !el.readOnly;
+  const label = (el) =>
+    `${el.name} ${el.id} ${el.placeholder} ${el.getAttribute("aria-label") || ""} ${[...(el.labels || [])].map((l) => l.textContent).join(" ")}`;
+  const pws = [...document.querySelectorAll('input[type="password"]')].filter(usable);
+  let cur = pws.filter((p) => p.autocomplete === "current-password" || /current|old|existing|present/i.test(label(p)));
+  let neu = pws.filter((p) => !cur.includes(p) && (p.autocomplete === "new-password" || /new|confirm|repeat|again|retype/i.test(label(p))));
+  const rest = pws.filter((p) => !cur.includes(p) && !neu.includes(p));
+  if (cur.length === 0 && neu.length === 0) {
+    // Nothing says which is which: three fields are current, new, confirm;
+    // fewer are new and confirm (a reset form).
+    if (pws.length >= 3) [cur, neu] = [[pws[0]], pws.slice(1, 3)];
+    else neu = pws.slice(0, 2);
+  } else if (rest.length > 0) {
+    if (cur.length === 0 && pws.indexOf(rest[0]) < pws.indexOf(neu[0])) cur = [rest[0]];
+    else if (neu.length === 0) neu = rest.slice(0, 2);
+  }
+  cur = cur.slice(0, 1);
+  neu = neu.slice(0, 2);
+  cur.forEach((el) => set(el, current));
+  neu.forEach((el) => set(el, next));
+  return { current: cur.length > 0, newFields: neu.length };
+}
+
+// Tabs an agent fill went into: their next "submitted" is the agent's
+// change, which Vulti already holds, so no save is offered for it.
+const agentTabs = new Map(); // tabId -> time of the fill
+let agentQuietUntil = 0; // the app is not running: do not start a helper per page
+
+async function agentCheck(tab, url) {
+  const host = hostOf(url);
+  if (!host || Date.now() < agentQuietUntil) return;
+  const reply = await native({ type: "agent-fill", host });
+  if (!reply.ok) {
+    agentQuietUntil = Date.now() + 5000;
+    return;
+  }
+  const f = reply.fill;
+  if (!f || !f.rotation) return;
+  const now = await chrome.tabs.get(tab.id);
+  let filled = { username: false, current_password: false, new_password_fields: 0, code: false };
+  if (hostOf(now.url) === host) {
+    if (f.form === "login") {
+      const [r] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id, frameIds: [0] },
+        func: fillInPage,
+        args: [host, f.username || "", f.current || "", f.code || ""],
+      });
+      const x = r?.result || {};
+      if (!x.moved) filled = { ...filled, username: !!x.filledUser, current_password: !!x.filledPassword, code: !!x.filledCode };
+    } else {
+      const [r] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id, frameIds: [0] },
+        func: fillChangeInPage,
+        args: [host, f.current || "", f.new || ""],
+      });
+      const x = r?.result || {};
+      if (!x.moved) filled = { ...filled, current_password: !!x.current, new_password_fields: x.newFields || 0 };
+    }
+    agentTabs.set(tab.id, Date.now());
+  }
+  await native({ type: "agent-filled", rotation: f.rotation, filled });
+}
+
 async function query(tab) {
   const host = tabHost(tab);
   if (!host) return { ok: false, error: HTTPS_ONLY };
@@ -191,8 +281,15 @@ async function save(tab, username, password, page) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
+    // From the content script: the page has password fields.
+    if (msg.type === "agent-check" && sender.tab && sender.frameId === 0) {
+      await agentCheck(sender.tab, sender.url);
+      return;
+    }
     // From the content script: a login form was submitted.
     if (msg.type === "submitted" && sender.tab && sender.frameId === 0) {
+      const agentAt = agentTabs.get(sender.tab.id);
+      if (agentAt && Date.now() - agentAt < PENDING_TTL_MS) return;
       const host = hostOf(sender.url);
       if (!host || typeof msg.password !== "string" || !msg.password) return;
       await chrome.storage.session.set({
@@ -286,4 +383,7 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
   }
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove(pendingKey(tabId)));
+chrome.tabs.onRemoved.addListener((tabId) => {
+  agentTabs.delete(tabId);
+  chrome.storage.session.remove(pendingKey(tabId));
+});

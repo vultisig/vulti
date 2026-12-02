@@ -253,6 +253,9 @@ struct VaultList: View {
             Section("Shared with") { SharedWithRows(model: model) }
         }
         if model.keyUnsaved && !model.openedWithEmergency { KeyUnsavedBanner(model: model) }
+        #if os(macOS)
+        if let grant = model.agentGrant { AgentBanner(model: model, grant: grant) }
+        #endif
         if !model.contents.pending.isEmpty {
             Section {
                 NavigationLink(value: "pending") {

@@ -395,6 +395,19 @@ actor VaultSession {
         try mutate { try VaultOps.resolve(p, r, $0, $1, store: $2) }
     }
 
+    /// A proposal, sealed as a locked device seals one (`Vault.sealEntry`),
+    /// though this device is unlocked: for a login that already exists it
+    /// becomes a pending save, kept in the log and synced, until it is
+    /// resolved here or on another device. The agent's password rotation
+    /// (AgentRotation.swift) holds each new password this way until the site
+    /// has taken it.
+    @discardableResult func propose(_ entry: Entry) throws -> VaultContents {
+        try mutate { unlocked, stored, store in
+            stored.log.add(sealed: try stored.vault.sealEntry(entry: entry))
+            return try VaultOps.reconcile(unlocked, stored, store: store)
+        }
+    }
+
     // MARK: files
 
     /// Adds a file: the blob goes into the blob store, then its entry into

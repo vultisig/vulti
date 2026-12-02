@@ -27,6 +27,7 @@ Everything below is on every platform except:
 | Passkeys | Windows, Linux; Android before 14 |
 | Share sheet | Mac, Windows, Linux |
 | Take Photo | Mac (Continuity Camera instead), Windows, Linux |
+| Agent access (an AI agent changes passwords) | everything but the Mac |
 
 ## States
 
@@ -1005,6 +1006,34 @@ answers "No vault".
   if locked, as a locked save. Where the full address of the page is given
   (the browser extension's captured login on the Mac, iOS AutoFill Save for
   a URL), the form's Login page field is prefilled with it.
+
+## Agent access (Mac)
+
+An AI agent with a browser changes passwords for logins the user picks
+(docs/SPEC.md 6.22). The agent connects through the `vulti-mcp` helper; the
+user sees two things in the app.
+
+- **The access sheet**, when the agent asks and the vault is unlocked. Vulti
+  comes to the front. Title: "Let an agent change passwords?"; the agent's
+  reason in quotes ("The agent says: …"); one line on what it can do ("It
+  can change the passwords of the logins you pick, through the Vulti
+  extension. It never sees a password. Each new password waits as a pending
+  save until the agent confirms the site took it."). A **Filter** field and
+  **At risk**, **All**, **None**; then every login with a site and a
+  password, each with a checkbox, its site, username and what is wrong
+  ("weak", "reused", "400 days old"). Weak, reused and old logins start
+  ticked. **For**: 15 minutes, 30 minutes (the default), 1 hour, 2 hours;
+  "3 of 120" picked. **Allow** (off with nothing picked) and **Cancel**.
+  Locked: the agent is told to ask the user to unlock; no sheet.
+- **The banner** over the list while access lasts: "An agent may change
+  4 passwords until 14:30." with **End**. Lock ends it too.
+
+Each new password shows in the list's pending saves from the moment the
+agent starts on that login, and leaves them when the agent confirms or
+drops it. One the agent left open is settled there like any pending save
+(Update keeps it, Reject drops it). The extension fills the site's sign-in
+and change-password forms with no popup and no approval: the user approved
+in the sheet.
 
 ## Share sheet (iPhone and Android)
 

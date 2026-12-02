@@ -53,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var activityMonitor: Any?
     private var lockObservers: [(NotificationCenter, NSObjectProtocol)] = []
     private var browser: BrowserService?
+    private var agent: AgentService?
     private weak var model: AppModel?
     /// An exchange token delivered before the window (and model) appeared.
     private var earlyExchange: UUID?
@@ -83,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         browser?.stop()
+        agent?.stop()
     }
 
     func attach(_ model: AppModel) {
@@ -99,6 +101,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let b = BrowserService(model: model)
         b.start()
         browser = b
+        let a = AgentService(model: model)
+        a.start()
+        agent = a
         watchForLock(model)
     }
 

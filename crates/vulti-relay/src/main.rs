@@ -183,10 +183,22 @@ fn start_app(app: &Path) -> bool {
 }
 
 /// Connects to the app, starting it if needed.
-fn connect_to_app() -> Option<UnixStream> {
+/// The extension asks for an agent fill on every page with a password
+/// field (docs/SPEC.md 6.22): never a reason to start the app. A plain
+/// byte search (the relay parses no JSON); it only decides whether to start
+/// the app, which the app's answer does not depend on.
+fn starts_app(message: &[u8]) -> bool {
+    let needle = br#""type":"agent-"#;
+    !message.windows(needle.len()).any(|w| w == needle)
+}
+
+fn connect_to_app(start: bool) -> Option<UnixStream> {
     let path = socket_path()?;
     if let Ok(s) = UnixStream::connect(&path) {
         return Some(s);
+    }
+    if !start {
+        return None;
     }
     let app = launcher()?;
     if !start_app(&app) {
@@ -209,7 +221,7 @@ fn main() {
     // Stops when the browser closes the pipe or sends something that is not a frame.
     while let Ok(Some(message)) = read_frame(&mut stdin) {
         if app.is_none() {
-            app = connect_to_app();
+            app = connect_to_app(starts_app(&message));
         }
         let reply = match app.as_mut() {
             None => failure("Vulti app did not start"),
@@ -230,6 +242,14 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_fills_never_start_the_app() {
+        assert!(!starts_app(br#"{"type":"agent-fill","host":"example.com"}"#));
+        assert!(!starts_app(br#"{"type":"agent-filled","rotation":"r"}"#));
+        assert!(starts_app(br#"{"type":"query","host":"example.com"}"#));
+        assert!(starts_app(br#"{"type":"status"}"#));
+    }
 
     #[test]
     fn frames_round_trip_in_native_order() {

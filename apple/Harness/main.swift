@@ -15,6 +15,9 @@
 //   VultiHarness --interop <dir>  the inbox with the Kotlin engine (scripts/interop-inbox.sh)
 //   VultiHarness --helper <path to vulti-native-host>   also test the
 //                           browser relay end to end through the real helper
+//   VultiHarness --agent    setup and the agent password-rotation tests only
+//   VultiHarness --mcp-helper <path to vulti-mcp>   also test the agents'
+//                           MCP relay end to end through the real helper
 //
 // The parts run in order on the shared devices below, each starting from
 // the state the one before left; EmergencyTest and TwoDeviceTest make their
@@ -76,7 +79,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     || CommandLine.arguments.contains("--share") || CommandLine.arguments.contains("--auto")
     || CommandLine.arguments.contains("--locked-drop") || CommandLine.arguments.contains("--tailcat")
     || CommandLine.arguments.contains("--files") || CommandLine.arguments.contains("--locked-inbox")
-    || CommandLine.arguments.contains("--bench") {
+    || CommandLine.arguments.contains("--bench") || CommandLine.arguments.contains("--agent") {
     if let i = CommandLine.arguments.firstIndex(of: "--bench") {
         try await BenchTest.run(CommandLine.arguments.dropFirst(i + 1).first.flatMap { Int($0) } ?? 1500)
     }
@@ -93,6 +96,13 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     if CommandLine.arguments.contains("--locked-inbox") { try await SetupTest.run(); try await LockedInboxTest.run() }
     if CommandLine.arguments.contains("--files") { try await SetupTest.run(); try await FilesTest.run(); try await FilesTest.dropped() }
     if CommandLine.arguments.contains("--tailcat") { try await TailcatTest.run() }
+    if CommandLine.arguments.contains("--agent") {
+        try await SetupTest.run()
+        try await AgentTest.run()
+        if let i = CommandLine.arguments.firstIndex(of: "--mcp-helper"), i + 1 < CommandLine.arguments.count {
+            try await AgentTest.relay(helper: CommandLine.arguments[i + 1], dir: tmp)
+        }
+    }
     loop.stop(); decoy.stop()
     try? FileManager.default.removeItem(at: tmp)
     print("all checks passed")
@@ -118,6 +128,7 @@ try await LongListTest.run()
 try await UnlockTest.tailnet()
 try await ShareTest.run()
 try await HealthTest.run()
+try await AgentTest.run()
 try await HistoryPhotoTest.run()
 
 // The locked home's unsynced changes (UnsyncedTest.swift).
@@ -136,6 +147,9 @@ try await TailcatTest.run()
 
 if let i = CommandLine.arguments.firstIndex(of: "--helper"), i + 1 < CommandLine.arguments.count {
     try await BrowserRelayTest.run(helper: CommandLine.arguments[i + 1], dir: tmp)
+}
+if let i = CommandLine.arguments.firstIndex(of: "--mcp-helper"), i + 1 < CommandLine.arguments.count {
+    try await AgentTest.relay(helper: CommandLine.arguments[i + 1], dir: tmp)
 }
 
 loop.stop(); decoy.stop()

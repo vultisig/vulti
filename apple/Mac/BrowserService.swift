@@ -98,6 +98,16 @@ private struct ModelActions: BrowserActions {
         guard let model else { return .failure(BrowserFailure("Vulti is closing")) }
         return await model.browserSave(host: host, username: username, password: password, url: url)
     }
+
+    func agentFill(host: String) async -> AgentFill? {
+        guard let agent = await MainActor.run(body: { model?.agent }) else { return nil }
+        return await agent.fill(host: host)
+    }
+
+    func agentFilled(rotation: String, report: AgentFillReport) async {
+        guard let agent = await MainActor.run(body: { model?.agent }) else { return }
+        await agent.filled(rotation, report)
+    }
 }
 
 extension AppModel {
