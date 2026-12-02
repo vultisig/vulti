@@ -430,6 +430,8 @@ data class UiState(
     val hasMain: Boolean = false,
     /** Saves made while locked that have not joined their vault yet: the locked home's label. */
     val unsynced: Int = 0,
+    /** Changes on the other devices this locked computer has not seen yet (SPEC.md 6.26). */
+    val news: Int = 0,
     /** A vault is unlocked (the list and its screens). */
     val unlocked: Boolean = false,
     /** The unlocked vault's entries, all of them. */

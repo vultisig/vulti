@@ -66,6 +66,7 @@ import com.vulti.desktop.core.SharedFolder
 import com.vulti.desktop.core.UiState
 import com.vulti.engine.UnsyncedChange
 import com.vulti.engine.fullSite
+import com.vulti.engine.newsLabel
 import com.vulti.engine.unsyncedLabel
 import com.vulti.engine.isBareName
 import uniffi.vulti_ffi.FoundLogin
@@ -133,6 +134,8 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                     state.hasMain -> {
                         // Saves made while locked that have not joined the vault yet; a click lists them.
                         if (state.unsynced > 0 && !usingGet) UnsyncedLabel(state.unsynced, a)
+                        // What the other devices changed since this computer last had the vault; a click unlocks.
+                        if (state.news > 0 && !usingGet) NewsLabel(state.news, a)
                         GetRow(site, { site = it }, get, showingResult, usingGet, a, state.getting)
                     }
                 }
@@ -199,6 +202,12 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
 }
 
 // -------------------------------------------------------- unsynced changes
+
+/** "2 changes from your other devices" (SPEC.md 6.26): quiet, under the unsynced label; a click unlocks. */
+@Composable
+private fun NewsLabel(count: Int, a: DesktopActions) {
+    Small(newsLabel(count), { a.startUnlock() }, Modifier.testTag("news"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
 
 /** "3 unsynced changes" above the Get field, only while there are some. A click asks for the user check and opens the list. */
 @Composable

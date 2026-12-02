@@ -550,6 +550,12 @@ struct VaultList: View {
             // After Save the list shows the item and opens its detail.
             ItemForm(model: model, kind: k, editing: nil) { id in path = [id] }.vultiTheme()
         }
+        // The kind picked on the locked home's "+", now the vault is open.
+        .task(id: model.addAfterUnlock) {
+            guard let k = model.addAfterUnlock else { return }
+            model.addAfterUnlock = nil
+            if k == "file" { pickTarget = .file; picking = true } else { addingItem = Items.kind(k) }
+        }
         .sheet(isPresented: $settings) { SettingsView(model: model).vultiTheme() }
         .sheet(item: $naming) { FolderNameSheet(model: model, naming: $0).vultiTheme() }
         .confirmationDialog(deleteTitle, isPresented: Binding(get: { deletingFolder != nil },

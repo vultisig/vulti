@@ -693,6 +693,20 @@ class UiFlowTest {
         onAllNodesWithText("Needs a 2FA code from the owner").assertCountEquals(2)
     }
 
+    /** Locked, with changes on the other devices since this computer last had the vault: a quiet line that unlocks. */
+    @Test
+    fun theLockedHomeSaysHowManyChangesTheOtherDevicesMade() {
+        uiTest(Fixtures.locked.copy(news = 2)) {
+            onNodeWithText("2 changes from your other devices").assertExists()
+        }
+        uiTest(Fixtures.locked.copy(news = 1)) {
+            onNodeWithText("1 change from your other devices").assertExists()
+        }
+        uiTest(Fixtures.locked) {
+            onNodeWithTag("news").assertDoesNotExist()
+        }
+    }
+
     /** Get finds a card: holder, number (masked) and expiry, and its CVV on the other device, never here. */
     @Test
     fun aCardInGetShowsItsDetailsAndTheCvvIsOnTheOtherDevice() {

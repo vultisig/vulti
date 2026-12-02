@@ -261,6 +261,7 @@ class MainActivity : FragmentActivity(), Ui {
             autoLockMinutes = controller.autoLockMinutes,
             hasMain = controller.hasMain(),
             unsynced = controller.unsyncedCount,
+            news = controller.newsCount,
             quickBuilding = controller.quickBuilding,
             getting = controller.getting,
             vaultName = controller.vaultName,
@@ -396,6 +397,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun get(site: String) = c.get(site)
         override fun showCode(host: String, username: String) = c.showCode(host, username)
         override fun openAddLocked(site: String) = c.openAddLocked(site)
+        override fun unlockToAdd(kind: String) = c.unlockToAdd(kind)
         override fun editLocked(login: FoundLogin) =
             c.openAddLocked(login.site, login.username, login.password, edit = true, totp = login.totp, notes = login.notes,
                 shared = login.shared)

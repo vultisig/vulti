@@ -574,7 +574,16 @@ struct LockedHome: View {
                             .disabled(site.trimmingCharacters(in: .whitespaces).isEmpty || busy || result != nil)
                         // Add while locked; gone while searching.
                         if !hidePlus {
-                            Button { openAdd(site: "") } label: { Image(systemName: "plus") }
+                            // Every kind first: Login is saved here while locked; the others open after the unlock.
+                            Menu {
+                                Button("Login", systemImage: "person.badge.key") { openAdd(site: "") }
+                                ForEach(Items.kinds) { k in
+                                    Button(k.name, systemImage: ItemLook.symbol(k.kind)) { model.unlockToAdd(k.kind) }
+                                }
+                                Button("File", systemImage: "doc") { model.unlockToAdd("file") }
+                            } label: { Image(systemName: "plus") }
+                                .menuStyle(.button)
+                                .menuIndicator(.hidden)
                                 .buttonStyle(PlusStyle())
                                 .accessibilityLabel("Add")
                                 .transition(.opacity)

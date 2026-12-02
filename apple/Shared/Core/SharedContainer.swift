@@ -122,6 +122,8 @@ struct SharedContainer: Sendable {
         try FileManager.default.createDirectory(at: inboxURL, withIntermediateDirectories: true)
         let item = inboxURL.appendingPathComponent("\(UUID().uuidString).bin")
         try (Self.inboxMark(bytes) + sealed).write(to: item, options: [.atomic, .completeFileProtectionUnlessOpen])
+        // Its future entry id, so it does not count as a change from the other devices (SPEC.md 6.26).
+        noteMine(acceptedEntryId(sealed: sealed))
         // The save stands without its note.
         if let noteKey {
             let note = Self.note(entry)

@@ -90,7 +90,10 @@ extension SharedContainer {
     /// Member folder: when the shared logins were last brought up to date.
     var updatedURL: URL { dir.appendingPathComponent("updated.json") }
 
-    func saveRoster(device: UInt8, roster: [UInt8: Data], tcs: [UInt8: String] = [:]) throws {
+    /// `seen`: the main vault was just saved, so this device has seen it all
+    /// (SPEC.md 6.26): the time moves on, and its own saves and the count
+    /// from another device are done with. Otherwise those stay as they were.
+    func saveRoster(device: UInt8, roster: [UInt8: Data], tcs: [UInt8: String] = [:], seen: Bool = false) throws {
         // Addresses learned while locked (`rememberTailcat`) that the vault
         // has not heard of stay, while the device keeps its key.
         var kept: [UInt8: String] = [:]
@@ -100,10 +103,57 @@ extension SharedContainer {
         let all = kept.merging(tcs.filter { $0.key != device && roster[$0.key] != nil }) { _, new in new }
         var j: JSON = ["v": 1, "device": Int(device), "roster": Wire.idMap(roster)]
         if !all.isEmpty { j["tcs"] = Tailcat.wire(all) }
+        if seen {
+            j["seen"] = Int(VaultOps.now())
+        } else if let old = rosterJSON() {
+            for k in ["seen", "mine", "news"] { if let v = old[k] { j[k] = v } }
+        }
         let data = try Wire.json(j)
         if (try? Data(contentsOf: rosterURL)) == data { return }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try data.write(to: rosterURL, options: .atomic)
+    }
+
+    private func rosterJSON() -> JSON? {
+        guard let d = try? Data(contentsOf: rosterURL), let j = try? Wire.parse(d), (j["v"] as? NSNumber)?.intValue == 1 else { return nil }
+        return j
+    }
+
+    private func writeRosterJSON(_ j: JSON) {
+        do { try Wire.json(j).write(to: rosterURL, options: .atomic) } catch { Log.net("auto: roster: \(error)") }
+    }
+
+    /// A locked save for the main vault: the id its entry will have, so an
+    /// unlocked device does not count it among the changes from the other
+    /// devices (SPEC.md 6.26). At most 256, newest last.
+    func noteMine(_ id: String) {
+        guard var j = rosterJSON(), j["seen"] != nil else { return }
+        var mine = ((j["mine"] as? [Any]) ?? []).compactMap { $0 as? String }.filter { $0 != id }
+        mine.append(id)
+        j["mine"] = Array(mine.suffix(256))
+        writeRosterJSON(j)
+    }
+
+    /// For `device_hello` (SPEC.md 6.26): when this device last saved the
+    /// main vault, and the ids of its locked saves since. Nil: not known.
+    func seenAndMine() -> (seen: UInt64, mine: [String])? {
+        guard let j = rosterJSON(), let seen = (j["seen"] as? NSNumber)?.uint64Value, seen > 0 else { return nil }
+        return (seen, ((j["mine"] as? [Any]) ?? []).compactMap { $0 as? String })
+    }
+
+    /// An unlocked device's count of changes since `seenAndMine`, for the locked home.
+    func saveNews(_ count: Int) {
+        guard var j = rosterJSON(), (j["news"] as? NSNumber)?.intValue != count else { return }
+        j["news"] = count
+        writeRosterJSON(j)
+    }
+
+    /// "2 changes from your other devices"; 0: none or not known.
+    var news: Int { max(0, (rosterJSON()?["news"] as? NSNumber)?.intValue ?? 0) }
+
+    /// "1 change from your other devices", "2 changes from your other devices" (SPEC.md 6.26).
+    static func newsLabel(_ count: Int) -> String {
+        count == 1 ? "1 change from your other devices" : "\(count) changes from your other devices"
     }
 
     /// The main vault's device id, roster and the other devices' tailcat
@@ -600,6 +650,9 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         let key = try dh.bytes("key")
         guard ShareOps.isDeviceKey(key) else { throw ProtocolError.malformed("bad key in device_hello") }
         let held = min((dh["seq"] as? NSNumber)?.uint64Value ?? 0, VaultOps.now() + 3600)
+        // When it last saved the vault, and its own saves since: what is new to it is counted (SPEC.md 6.26).
+        let seenAt = (dh["seen"] as? NSNumber)?.uint64Value
+        let mine = Array(((dh["mine"] as? [Any]) ?? []).compactMap { $0 as? String }.prefix(256))
         // 2. Its locked saves join the log, as at an unlock.
         let items = ((dh["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves)
             .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
@@ -638,11 +691,14 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             let now = PackageContents(entries: EntryList.byRecent(device.state.contents.entries, used: used),
                                       recent: used.keys.sorted())
             let entries = now.entries
+            // How many changes the guest has not seen, beside the package, in the session only.
+            var news: JSON = [:]
+            if let seenAt { news["news"] = Int(changedSince(entries: device.state.contents.entries, seen: seenAt, mine: mine)) }
             if !first, sent.value == now { return }
             let last = self.lock.withLock { self.lastSent[id] }
             if first, let last, last.seq == held, last.contents == now {
                 sent.value = now
-                send(["t": "device_same"])
+                send(["t": "device_same"].merging(news) { a, _ in a })
                 return
             }
             do {
@@ -653,7 +709,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                     entries: try device.session.unlocked.codePieces(entries: entries, me: id), recent: now.recent))
                 sent.value = now
                 self.lock.withLock { self.lastSent[id] = (seq, now) }
-                send(["t": "device_package", "package": Wire.b64(sealed)])
+                send(["t": "device_package", "package": Wire.b64(sealed)].merging(news) { a, _ in a })
             } catch {
                 Log.net("auto: device package: \(error)")
                 session.close()
@@ -985,6 +1041,7 @@ final class AutoSyncGuest: @unchecked Sendable {
         dh["key"] = Wire.b64(ctx.ownKey)
         dh["seq"] = main.usedDeviceSeq
         dh["name"] = ctx.name
+        if let s = main.seenAndMine() { dh["seen"] = Int(s.seen); dh["mine"] = s.mine }
         do {
             try ch.send(hello)
             try ch.send(dh)
@@ -1033,6 +1090,8 @@ final class AutoSyncGuest: @unchecked Sendable {
                     guard let sealed = try? m.bytes("package"),
                           (try? main.storeDevicePackage(sealed)) != nil else { return false }
                 }
+                // What the other devices changed that this one has not seen (SPEC.md 6.26).
+                if let n = (m["news"] as? NSNumber)?.intValue { main.saveNews(min(max(n, 0), 1_000_000)) }
                 session.send(["t": "device_done"])
                 events(.synced)
                 return true

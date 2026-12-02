@@ -1021,6 +1021,11 @@ uint64_t uniffi_vulti_ffi_fn_func_backup_preamble_length(RustCallStatus *_Nonnul
 RustBuffer uniffi_vulti_ffi_fn_func_base64url(RustBuffer data, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CHANGED_SINCE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CHANGED_SINCE
+uint32_t uniffi_vulti_ffi_fn_func_changed_since(RustBuffer entries, uint64_t seen, RustBuffer mine, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CREATE_VAULT_UNLOCKED
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CREATE_VAULT_UNLOCKED
 RustBuffer uniffi_vulti_ffi_fn_func_create_vault_unlocked(uint64_t share, RustCallStatus *_Nonnull out_status
@@ -1693,6 +1698,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_backup_preamble_length(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_BASE64URL
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_BASE64URL
 uint16_t uniffi_vulti_ffi_checksum_func_base64url(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CHANGED_SINCE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CHANGED_SINCE
+uint16_t uniffi_vulti_ffi_checksum_func_changed_since(void
     
 );
 #endif

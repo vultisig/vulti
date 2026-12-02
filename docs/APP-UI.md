@@ -339,7 +339,12 @@ Unlock: Add vault takes its place (Apple devices and Android).
   only. No piece here for that login: "No code here for this login. It
   comes after this device's next unlock." The other device's piece is good
   for two minutes; it is never stored.
-- **Add**: the (+) under Get, or the Add under "None found". Opens a form with Site,
+- **Add**: the (+) under Get lists every kind first: Login, Card, ID,
+  Wi-Fi, Secure note, SSH key, File (the vault list's icons). Only a login
+  can be saved while locked: any other kind asks for the unlock, then
+  opens that kind's form (File: the file picker), if the unlock comes
+  within five minutes. Login, or the Add under "None found" (Mac, iPhone,
+  Android; the desktop's locked home has only this one), opens a form with Site,
   Username, Password and "Save". This is a
   locked save: it goes into the vault log as a proposal and into this
   device's quick store, so Get works for it here straight away. After
@@ -376,6 +381,13 @@ Unlock: Add vault takes its place (Apple devices and Android).
   change. The list is gone when the app goes to the background. Mac and
   iPhone: a sheet with Done; Android, Windows and Linux: a screen with a
   back arrow.
+- **Changes from the other devices**: under the unsynced label, while
+  locked, when an automatic sync has said how many entries the other
+  devices added or changed since this device last saved its vault (SPEC.md
+  6.26): a quiet grey "1 change from your other devices" / "2 changes from
+  your other devices". Its own locked saves are not counted. Hidden while
+  Get lists results. A tap asks for the unlock; the unlock saves the vault
+  and the line goes.
 - **Unlock** (host the QR for another device) and **Scan** (scan another
   device's QR, with the camera; a computer without one can take a picture
   or the clipboard). Mac, Windows and Linux: Unlock and Scan side by side,
@@ -756,8 +768,8 @@ line is the kind ("Wi-Fi", "SSH key"). A Wi-Fi network's card also has
 **Show QR** and **Join**, as on its detail (Join on iPhone and Android).
 Each row of a locked Get's list starts with the vault list's icon: the
 site's letter in a circle for a login (on iPhone and Mac, the username's
-letter), the kind's icon for a card or item, a document for a file. Fill and the locked Add never offer
-them.
+letter), the kind's icon for a card or item, a document for a file. Fill never offers them, and the locked
+Add opens their form only after the unlock.
 
 - **Add**: **+**, then the kind. A form with **Name** (a note: **Title**),
   the kind's fields in order, and **Notes** (a note: **Text**, larger):

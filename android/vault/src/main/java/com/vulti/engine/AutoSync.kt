@@ -734,6 +734,8 @@ class AutoSync(
         /** The guest's `device_hello`, until the vault has its first contents. */
         private var hello: JsonObject? = null
         private var answered = false
+        /** The guest's `seen` and `mine` (SPEC.md 6.26); null: it sent none (a device from before this). */
+        private var seen: Pair<Long, Set<String>>? = null
         private val vl = object : VaultSession.Listener {
             override fun onContents(contents: VaultContents) { changed() }
         }
@@ -765,6 +767,9 @@ class AutoSync(
             hello = null
             val k = h.bytes("key")
             key = k
+            (h["seen"] as? Number)?.takeIf { it !is Double }?.toLong()?.let { at ->
+                seen = at to strings(h["mine"]).take(MINE_KEPT).toSet()
+            }
             try { session.takeInInbox(decodeAll(h["saves"])) } catch (_: Exception) {}
             sendPackage(k, heldSeq(h), onlyIfChanged = false)
             answered = true
@@ -789,14 +794,19 @@ class AutoSync(
             val now = entries to recent
             val id = hex(k)
             val last = sent[id]
+            // How many changes the guest has not seen (SPEC.md 6.26): sent beside the package, in the session only.
+            val news = seen?.let { (at, mine) ->
+                try { mapOf("news" to changedSince(session.contents.entries, at.coerceAtLeast(0).toULong(), mine.toList()).toLong()) }
+                catch (_: Exception) { null }
+            } ?: emptyMap()
             if (last != null && last.second == now) {
                 if (onlyIfChanged) return
-                if (guestSeq == last.first) { send(mapOf("t" to "device_same")); return }
+                if (guestSeq == last.first) { send(mapOf("t" to "device_same") + news); return }
             }
             val seq = maxOf(nowSeconds(), guestSeq + 1, (last?.first ?: 0L) + 1)
             // The guest's piece of each code, never a whole one (SPEC.md 6.23).
             val sealed = sealDevicePackage(k, DevicePackage(vaultMark(session.vaultBytes), seq.toULong(), session.codePieces(entries, gid), recent))
-            send(mapOf("t" to "device_package", "package" to B64.encode(sealed)))
+            send(mapOf("t" to "device_package", "package" to B64.encode(sealed)) + news)
             sent[id] = seq to now
         }
     }
@@ -1031,7 +1041,15 @@ class AutoSync(
             // The same as this side's first `inbox`, so the carrier knows what the host now has.
             val (ids, first) = carrier.first()
             sentIds = ids
-            send(mapOf("t" to "device_hello", "key" to B64.encode(deviceKey!!()), "seq" to vaults.deviceSeq()) + (first - "t"))
+            // When this device last saved the vault, and its own saves since: the host counts what is new to it (SPEC.md 6.26).
+            val seen = vaults.seenAndMine()?.let { (at, mine) -> mapOf("seen" to at, "mine" to mine) } ?: emptyMap()
+            send(mapOf("t" to "device_hello", "key" to B64.encode(deviceKey!!()), "seq" to vaults.deviceSeq()) + (first - "t") + seen)
+        }
+
+        /** `news`: changes on the other devices this one has not seen (SPEC.md 6.26), for the locked home. */
+        private fun takeNews(m: JsonObject) {
+            val n = (m["news"] as? Number)?.takeIf { it !is Double }?.toLong() ?: return
+            try { vaults.saveNews(n.coerceIn(0, 1_000_000).toInt()) } catch (_: Exception) {}
         }
 
         /** The host took them in before it answered: on the done list, out of the inbox. */
@@ -1053,11 +1071,13 @@ class AutoSync(
                 "sync_none" -> finish()
                 "device_package" -> {
                     vaults.storeDevicePackage(m.bytes("package"))
+                    takeNews(m)
                     took()
                     send(mapOf("t" to "device_done"))
                     listener.onDeviceSynced(System.currentTimeMillis())
                 }
                 "device_same" -> {
+                    takeNews(m)
                     took()
                     send(mapOf("t" to "device_done"))
                     listener.onDeviceSynced(System.currentTimeMillis())

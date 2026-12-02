@@ -443,14 +443,17 @@ fun autoSyncTest(net: LocalNet) {
     val rosters = listOf(a, b, c).map { it.vaults.mainRoster() }
     check(rosters.all { r -> r != null && r.roster.keys == setOf(1, 2, 3) && r.roster.getValue(1).contentEquals(c.identity.publicKey()) &&
         r.roster.getValue(2).contentEquals(a.identity.publicKey()) && r.roster.getValue(3).contentEquals(b.identity.publicKey()) } &&
-        Json.parseObject(String(a.store.mainRoster!!)).keys == setOf("v", "roster", "seq"),
-        "auto: each phone keeps its main vault's roster (public keys) beside the main vault, written when the vault is saved")
+        Json.parseObject(String(a.store.mainRoster!!)).keys == setOf("v", "roster", "seq", "seen"),
+        "auto: each phone keeps its main vault's roster (public keys) beside the main vault, written when the vault is saved, with when")
 
     // ---- a third locked phone: its inbox reaches the vault, a device package comes back ----
     c.biometrics()
     c.quick.saveLocked("locked.example", "c", "l0cked")
     check(c.vaults.unsyncedCount() == 1 && c.store.noteCount == 1, "auto: it is one unsynced change, with its note")
+    check(c.vaults.seenAndMine()?.second?.size == 1 && c.vaults.news() == 0,
+        "news: the locked phone keeps the id its save will have, and has no count yet")
     check(unlockBoth(a, b, "auto") && eventually { a.vault!!.ready && b.vault!!.ready }, "auto: A and B unlock with each other")
+    Thread.sleep(1_100) // a change in the second C last saved its vault counts as seen
     val kept = a.vault!!.add("kept.example", "k", "k33p", "")
     waitFor("the QR link syncs") { b.entry(kept.id) != null }
     listOf(a, b, c).forEach { it.auto.start() }
@@ -460,6 +463,8 @@ fun autoSyncTest(net: LocalNet) {
     check(eventually { c.store.devicePackage != null && c.store.inboxCount == 0 && c.deviceSynced > 0 },
         "auto: the locked phone got a device package and its inbox items were taken (${c.deviceSynced} syncs)")
     check(c.vaults.unsyncedCount() == 0 && c.store.noteCount == 0, "auto: the hand-over took the notes too: nothing is unsynced")
+    check(eventually { c.vaults.news() == 1 },
+        "news: the package says one change from the other devices: the login added on A, not C's own save (${c.vaults.news()})")
     check(eventually { a.entries().any { it.host == "locked.example" && it.password == "l0cked" } && b.entries().any { it.host == "locked.example" } },
         "auto: its locked save joined the vault on both unlocked phones")
     check(a.liveAutoLinks().isEmpty() && b.liveAutoLinks().isEmpty(), "auto: the QR link between A and B stays the only link between them")
@@ -470,6 +475,7 @@ fun autoSyncTest(net: LocalNet) {
     val added2 = a.vault!!.edit(a.entry(added.id)!!, "added.example", "n", "n3wer", "", true)
     check(eventually { c.store.devicePackage != null && !c.store.devicePackage!!.contentEquals(before) },
         "auto: a change on the unlocked pair sends the locked phone a new package while connected")
+    check(eventually { c.vaults.news() == 2 }, "news: a new login and its edit are one more change (${c.vaults.news()})")
     settled { c.store.devicePackage } // both unlocked phones send one
     c.biometrics()
     val got = c.quick.lookup("added.example")

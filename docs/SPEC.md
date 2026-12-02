@@ -2066,6 +2066,22 @@ device's quick key. Browser fill and system AutoFill lookups (`find`)
 never return items; only Get does. An item opened on any device is marked
 Recent in the store, as a login is.
 
+### 6.26 Changes from the other devices, while locked
+
+A locked device gets only its device package, so what another device
+adds (a Wi-Fi network, a login) is in its locked Get but not in its vault.
+The locked home says how many there are: "2 changes from your other
+devices". The device keeps, beside its main vault's roster, `seen` (Unix
+seconds of its last save of the main vault), `mine` (the entry ids its
+locked saves since then will have, at most 256) and `news` (the last
+count it was told). Its `device_hello` carries `seen` and `mine`; the
+unlocked host answers with `news` beside `device_package` or
+`device_same`: the entries not deleted whose last change is after `seen`,
+less those in `mine` (`changed_since`). A deletion is not counted, nor a
+change in the same second as `seen`. Saving the main vault (an unlock)
+moves `seen` to now and clears `mine` and `news`. A host from before this
+sends no count, and nothing shows.
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.

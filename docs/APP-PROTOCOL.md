@@ -1348,13 +1348,15 @@ cannot merge records. What it can use at once is its quick store, so the
 host sends it what Get needs, and the log itself catches up at the
 device's next unlock, as before.
 
-1. G→H `{"t":"device_hello","key":"<b64 X9.63 of its quick device key>","seq":<seq of the last device package a Get used, or 0>,"saves":["<b64 inbox item>",...],"blobs":["<blob id or empty>",...],"notes":[{"<key id>":"<b64 sealed note>",...},...],"done":["<inbox item hash>",...],"keys":["<b64 X9.63>",...],"name":"<its device name>"}`.
+1. G→H `{"t":"device_hello","key":"<b64 X9.63 of its quick device key>","seq":<seq of the last device package a Get used, or 0>,"saves":["<b64 inbox item>",...],"blobs":["<blob id or empty>",...],"notes":[{"<key id>":"<b64 sealed note>",...},...],"done":["<inbox item hash>",...],"keys":["<b64 X9.63>",...],"name":"<its device name>","seen":<Unix seconds>,"mine":["<entry id>",...]}`.
    `saves` is its inbox (at most 256 items), its own saves and those
    another locked device gave it. `blobs` runs beside `saves`: for a file
    save, the id of its blob, else `""`. `done` is its list of saves known
    to be in the vault ("Two locked devices"); an unlocked host ignores it,
    and `name`, `notes` and `keys` too. A device from before this sends none of the three;
-   missing means empty.
+   missing means empty. `seen` and `mine` (SPEC.md 6.26): when it last
+   saved its main vault, and the ids its locked saves since will have (at
+   most 256); left out when not known.
 2. H takes in the saves (`VaultLog.add`, then reconcile, as when an inbox
    is merged on unlock) and the guest deletes them once H answers. A save
    already in the vault, or already retired there, is skipped without
@@ -1380,7 +1382,10 @@ device's next unlock, as before.
    nothing in `entries` or `recent` changed since, H sends
    `{"t":"device_same"}` instead; a change of Recent alone sends a new
    package. (A guest cannot read the seq of a package still waiting
-   sealed, so a host may resend one it already sent.)
+   sealed, so a host may resend one it already sent.) When the hello had
+   `seen`, both carry `"news":<n>`, the count of `changed_since(entries,
+   seen, mine)` over the vault (SPEC.md 6.26); the guest keeps it for its
+   locked home.
 4. The guest stores the sealed package beside its main vault, replacing
    the one it had, and answers `{"t":"device_done"}` (after `device_same` too). The **next Get** (or
    Fill, or locked save) opens it and rebuilds the quick store with

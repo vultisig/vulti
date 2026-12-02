@@ -598,12 +598,12 @@ pub fn quick_find_in_entries(entries: Vec<Entry>, query: String) -> Result<Vec<F
     Ok(found.into_iter().map(found_out).collect())
 }
 
-/// For a locked device's `device_hello` (SPEC.md 6.25): how many of these
+/// For a locked device's `device_hello` (SPEC.md 6.26): how many of these
 /// live entries changed after `seen` (unix seconds), leaving out `mine`,
 /// the entry ids of that device's own locked saves (`accepted_entry_id`).
 #[uniffi::export]
 pub fn changed_since(entries: Vec<Entry>, seen: u64, mine: Vec<String>) -> u32 {
-    let entries: Vec<vulti_core::vault::Entry> = entries.into_iter().map(Into::into).collect();
+    let entries: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
     vulti_core::device::changed_since(&entries, seen, &mine)
 }
 

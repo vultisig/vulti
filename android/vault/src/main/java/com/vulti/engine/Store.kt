@@ -177,19 +177,32 @@ class Membership(
  * Automatic sync: the main vault's roster (public identity keys only), kept
  * beside the main vault and written whenever the main vault is saved, so a
  * locked device knows whom to pin; and the `seq` of the last device package
- * a Get used. `{"v":1,"roster":{"1":"<b64>",...},"seq":<seq>}`.
+ * a Get used. `{"v":1,"roster":{"1":"<b64>",...},"seq":<seq>}`. Also, for
+ * "2 changes from your other devices" (SPEC.md 6.26): `seen`, when this
+ * device last saved the main vault (unix seconds); `mine`, the entry ids
+ * its locked saves since then will have; `news`, the count an unlocked
+ * device last sent. None of it says what the vault holds.
  */
-class MainRoster(
+data class MainRoster(
     val roster: Map<Int, ByteArray>,
     val seq: Long = 0,
     /** A copy of the other devices' tailcat addresses, for automatic sync while locked: `"tcs"`. */
     val tcs: Map<Int, String> = emptyMap(),
+    /** When this device last saved the main vault, unix seconds; 0: not known (an older copy). */
+    val seen: Long = 0,
+    /** The entry ids this device's locked saves since [seen] will have (`acceptedEntryId`), newest last. */
+    val mine: List<String> = emptyList(),
+    /** Changes on the other devices since [seen], as an unlocked one last counted them; -1: none counted. */
+    val news: Int = -1,
 ) {
     fun toBytes(): ByteArray = Json.write(mapOf(
         "v" to 1,
         "roster" to roster.toSortedMap().mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) },
         "seq" to seq,
-    ) + (if (tcs.isEmpty()) emptyMap() else mapOf("tcs" to Tailcat.wire(tcs)))).toByteArray(Charsets.UTF_8)
+    ) + (if (tcs.isEmpty()) emptyMap() else mapOf("tcs" to Tailcat.wire(tcs))) +
+        (if (seen > 0) mapOf("seen" to seen) else emptyMap()) +
+        (if (mine.isEmpty()) emptyMap() else mapOf("mine" to mine)) +
+        (if (news >= 0) mapOf("news" to news) else emptyMap())).toByteArray(Charsets.UTF_8)
 
     /** This device's id in the roster, or null. */
     fun idOf(key: ByteArray): Int? = roster.entries.firstOrNull { it.value.contentEquals(key) }?.key
@@ -199,7 +212,10 @@ class MainRoster(
             val j = Json.parseObject(String(bytes, Charsets.UTF_8))
             if ((j["v"] as? Number)?.toInt() != 1) null
             else MainRoster(j.obj("roster").map { (k, v) -> k.toInt() to B64.decode(v as String) }.toMap(),
-                (j["seq"] as? Number)?.toLong() ?: 0L, Tailcat.parseAll(j["tcs"]))
+                (j["seq"] as? Number)?.toLong() ?: 0L, Tailcat.parseAll(j["tcs"]),
+                (j["seen"] as? Number)?.toLong() ?: 0L,
+                (j["mine"] as? List<*>).orEmpty().filterIsInstance<String>(),
+                (j["news"] as? Number)?.toInt() ?: -1)
         } catch (e: Exception) { null }
 
         /** Write [roster] beside the main vault if [vault] is the main vault and it changed. */
@@ -209,9 +225,9 @@ class MainRoster(
                 val old = files.loadMainRoster()?.let { fromBytes(it) }
                 // Addresses learned while locked stay, for devices whose key did not change; the slot's are newer.
                 val merged = old?.tcs.orEmpty().filterKeys { id -> old!!.roster[id]?.contentEquals(roster[id]) == true } + tcs
-                if (old != null && old.roster.keys == roster.keys && old.roster.all { (k, v) -> roster[k]?.contentEquals(v) == true } &&
-                    old.tcs == merged) return
-                files.saveMainRoster(MainRoster(roster, old?.seq ?: 0, merged).toBytes())
+                // The main vault was saved: this device has seen it all now (SPEC.md 6.26), so the
+                // time moves on and its own saves and the count from another device are done with.
+                files.saveMainRoster(MainRoster(roster, old?.seq ?: 0, merged, seen = nowSeconds()).toBytes())
             }
         }
     }
@@ -874,8 +890,35 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * unlocked. [note]: what was saved, sealed to this device's quick key
      * (`sealUnsyncedNote`), for the locked home's list of unsynced changes.
      */
-    fun addToInbox(vault: ByteArray, sealedEntry: ByteArray, note: ByteArray? = null, blob: String = "", peerNotes: ByteArray? = null) =
+    fun addToInbox(vault: ByteArray, sealedEntry: ByteArray, note: ByteArray? = null, blob: String = "", peerNotes: ByteArray? = null) {
         files.addInbox(inboxMark(vault) + sealedEntry, note, if (blob.isEmpty()) null else InboxMeta(blob, false).toBytes(), peerNotes)
+        noteMine(vault, sealedEntry)
+    }
+
+    /**
+     * A locked save for the main vault: the id its entry will have, so an
+     * unlocked device does not count it among the changes from the other
+     * devices (SPEC.md 6.26). At most [MINE_KEPT], newest last.
+     */
+    private fun noteMine(vault: ByteArray, sealedEntry: ByteArray) = synchronized(files) {
+        if (files.loadMain()?.contentEquals(vault) != true) return@synchronized
+        val r = files.loadMainRoster()?.let { MainRoster.fromBytes(it) } ?: return@synchronized
+        val id = try { acceptedEntryId(sealedEntry) } catch (e: Exception) { return@synchronized }
+        files.saveMainRoster(r.copy(mine = (r.mine - id + id).takeLast(MINE_KEPT)).toBytes())
+    }
+
+    /** For `device_hello` (SPEC.md 6.26): when this device last saved the main vault, and its locked saves since. Null: not known. */
+    fun seenAndMine(): Pair<Long, List<String>>? = mainRoster()?.takeIf { it.seen > 0 }?.let { it.seen to it.mine }
+
+    /** An unlocked device's count of changes since [seenAndMine], for the locked home. */
+    fun saveNews(count: Int) = synchronized(files) {
+        val r = files.loadMainRoster()?.let { MainRoster.fromBytes(it) } ?: return@synchronized
+        if (files.loadMain() == null || r.news == count) return@synchronized
+        files.saveMainRoster(r.copy(news = count).toBytes())
+    }
+
+    /** "2 changes from your other devices"; 0: none or not known. */
+    fun news(): Int = mainRoster()?.news?.coerceAtLeast(0) ?: 0
 
     // ------------------------------- notes for the other devices (APP-PROTOCOL "Two locked devices")
 
@@ -1153,7 +1196,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     fun rememberMainTc(deviceId: Int, tc: String) = synchronized(files) {
         val r = files.loadMainRoster()?.let { MainRoster.fromBytes(it) } ?: return@synchronized
         if (deviceId !in r.roster.keys || r.tcs[deviceId] == tc) return@synchronized
-        files.saveMainRoster(MainRoster(r.roster, r.seq, r.tcs + (deviceId to tc)).toBytes())
+        files.saveMainRoster(r.copy(tcs = r.tcs + (deviceId to tc)).toBytes())
     }
 
     /** This device on tailcat, or null when the library is not there (APP-PROTOCOL.md "Over tailcat"). */
@@ -1172,7 +1215,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     fun dropDevicePackage(sealed: ByteArray? = null, usedSeq: Long = 0) = synchronized(files) {
         val held = files.loadDevicePackage()
         if (held != null && (sealed == null || held.contentEquals(sealed))) files.saveDevicePackage(null)
-        if (usedSeq > 0) mainRoster()?.let { if (usedSeq > it.seq) files.saveMainRoster(MainRoster(it.roster, usedSeq, it.tcs).toBytes()) }
+        if (usedSeq > 0) mainRoster()?.let { if (usedSeq > it.seq) files.saveMainRoster(it.copy(seq = usedSeq).toBytes()) }
     }
 
     /** A member's share package from an automatic sync, kept sealed until the next Get. */
@@ -1339,6 +1382,9 @@ const val MAX_UNSYNCED_LISTED = 50
 /** Locked Get uses kept for the next unlock ([Vaults.addUse]); one key operation each when read. */
 const val USES_KEPT = 20
 
+/** How many of its own locked saves a device keeps the ids of (MainRoster.mine). */
+const val MINE_KEPT = 256
+
 /**
  * One save made while locked that has not joined its vault yet, as the
  * locked home lists it. Never a password. [site] null: saved without a note.
@@ -1365,6 +1411,9 @@ data class UnsyncedList(val changes: List<UnsyncedChange>, val more: Int)
 
 /** "1 unsynced change", "3 unsynced changes". */
 fun unsyncedLabel(count: Int): String = if (count == 1) "1 unsynced change" else "$count unsynced changes"
+
+/** "1 change from your other devices", "2 changes from your other devices" (SPEC.md 6.26). */
+fun newsLabel(count: Int): String = if (count == 1) "1 change from your other devices" else "$count changes from your other devices"
 
 /**
  * What is kept in the clear beside an inbox item (APP-PROTOCOL.md "Two

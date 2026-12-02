@@ -152,6 +152,10 @@ final class AppModel: ObservableObject {
     private var pendingCode: Totp?
     /// Files opened with or dropped on Vulti while it was locked. Memory only.
     private var pendingFiles: [FileDraft] = []
+    /// The locked home's "+", a kind other than Login ("file" for File), and when: its form opens after the unlock. Memory only.
+    private var pendingAdd: (kind: String, at: Date)?
+    /// After an unlock from the locked "+": the vault list opens this kind's form ("file": the file picker), then clears it.
+    @Published var addAfterUnlock: String?
     @Published var codeDraft: CodeDraft?
     @Published private(set) var linkedTo: String?
     /// Just unlocked with another device: the logins come with the first sync.
@@ -172,6 +176,8 @@ final class AppModel: ObservableObject {
     /// Saves made while locked that have not joined their vault yet: the
     /// locked home's label. A count only, read without any key.
     @Published private(set) var unsyncedCount = 0
+    /// "2 changes from your other devices" on the locked home (SPEC.md 6.26): counted by an unlocked device; none while unlocked.
+    @Published private(set) var newsCount = 0
     /// The list behind the label, while its sheet is open. Memory only.
     @Published var unsyncedList: UnsyncedList?
     /// An Add form to show (prefilled).
@@ -546,6 +552,13 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: vault name
+
+    /// The locked home's "+", a kind other than Login: only a login can be
+    /// saved while locked, so the unlock, then that kind's form.
+    func unlockToAdd(_ kind: String) {
+        pendingAdd = (kind, Date())
+        askUnlock()
+    }
 
     /// Unlock (Mac and phone): asks which vault. Never prefilled.
     func askUnlock() {
@@ -926,6 +939,8 @@ final class AppModel: ObservableObject {
         screen = .unlocked
         if let t = pendingExchange { fetchExchange(t) }
         if let t = pendingCode { pendingCode = nil; codeDraft = CodeDraft(totp: t) }
+        // Within five minutes of the pick.
+        if let p = pendingAdd { pendingAdd = nil; if Date().timeIntervalSince(p.at) < 300 { addAfterUnlock = p.kind } }
         if !pendingFiles.isEmpty { let f = pendingFiles; pendingFiles = []; Task { await offerFiles(f) } }
         refreshShareAccounts()
         unlockedForAutoSync(d, stored)
@@ -1158,6 +1173,8 @@ final class AppModel: ObservableObject {
         Task {
             let n = await Task.detached { store.unsyncedCount() }.value
             if n != unsyncedCount { unsyncedCount = n }
+            let news = device == nil ? await Task.detached { store.main.news }.value : 0
+            if news != newsCount { newsCount = news }
         }
     }
 

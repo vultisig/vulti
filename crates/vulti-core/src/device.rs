@@ -134,7 +134,7 @@ pub fn quick_view(entries: &[Entry]) -> Vec<Entry> {
 
 /// How many live entries changed after `seen` (unix seconds) other than
 /// `mine`: what a locked device has not seen yet, counted for it by an
-/// unlocked one ("2 changes from your other devices", SPEC.md 6.25).
+/// unlocked one ("2 changes from your other devices", SPEC.md 6.26).
 /// `seen` is when the locked device last saved its vault; `mine` the entry
 /// ids its own locked saves will have (`accepted_entry_id`), which are
 /// changes it made, not news. New and edited entries count, logins, files

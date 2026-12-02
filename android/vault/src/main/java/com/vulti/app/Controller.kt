@@ -637,6 +637,12 @@ class Controller private constructor(context: Context) {
     /** Unlock (host): first the vault's name, on its own screen. */
     fun startUnlock() { stack.clear(); show(Screen.VaultName) }
 
+    /** The locked home's "+", then a kind other than Login ("file" for File): unlock, then its form. Memory only. */
+    private var pendingAdd: Pair<String, Long>? = null
+
+    /** Only a login can be saved while locked: the other kinds open their form after the unlock. */
+    fun unlockToAdd(kind: String) { pendingAdd = kind to System.currentTimeMillis(); startUnlock() }
+
     /**
      * Host: the typed name, then biometrics, then the QR, whatever was typed:
      * the vault's name shows the vault's code, any other name the decoy
@@ -1322,6 +1328,11 @@ class Controller private constructor(context: Context) {
         stack.clear()
         show(Screen.VaultList)
         pendingCode?.let { pendingCode = null; push(Screen.AddCode(it)) }
+        // The locked home's "+", a kind other than Login: its form now (within five minutes of the pick).
+        pendingAdd?.let { (kind, at) ->
+            pendingAdd = null
+            if (System.currentTimeMillis() - at < 5 * 60_000L) { if (kind == "file") pickFile() else push(Screen.Edit(null, kind = kind)) }
+        }
         offerShared()
     }
 
@@ -2560,8 +2571,13 @@ class Controller private constructor(context: Context) {
      */
     fun refreshUnsynced() = io.execute {
         val n = try { vaults.unsyncedCount() } catch (e: Exception) { 0 }
-        if (n != unsyncedCount) { unsyncedCount = n; data() }
+        // What the other devices changed since this one last had the vault (SPEC.md 6.26); none while unlocked.
+        val news = if (vault != null) 0 else try { vaults.news() } catch (e: Exception) { 0 }
+        if (n != unsyncedCount || news != newsCount) { unsyncedCount = n; newsCount = news; data() }
     }
+
+    /** "2 changes from your other devices" on the locked home: counted by an unlocked device of the vault. */
+    @Volatile var newsCount = 0
 
     /** A tap on the label: one user check, then the list. */
     fun openUnsynced() {

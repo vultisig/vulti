@@ -502,7 +502,7 @@ final class VaultStore: @unchecked Sendable {
     /// written whenever the main vault is saved or becomes the main vault.
     func noteMain(_ v: StoredVault) {
         guard !v.isDecoy, isMain(v.vault) else { return }
-        do { try main.saveRoster(device: v.deviceId, roster: v.roster, tcs: v.tcs.all) } catch { Log.net("storage: roster: \(error)") }
+        do { try main.saveRoster(device: v.deviceId, roster: v.roster, tcs: v.tcs.all, seen: true) } catch { Log.net("storage: roster: \(error)") }
     }
 
     /// The log changed. The slot is one blob, so this writes all of it.

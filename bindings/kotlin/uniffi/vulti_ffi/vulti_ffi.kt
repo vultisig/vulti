@@ -801,6 +801,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_base64url(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_changed_since(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_create_vault_unlocked(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_decoy_emergency_key(
@@ -1458,6 +1460,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_vulti_ffi_fn_func_base64url(`data`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_changed_since(`entries`: RustBuffer.ByValue,`seen`: Long,`mine`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Int
     external fun uniffi_vulti_ffi_fn_func_create_vault_unlocked(`share`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_decoy_emergency_key(`epoch`: Int,`passphrase`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1742,6 +1746,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_base64url() and 0xFFFF) != 37430) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_changed_since() and 0xFFFF) != 11604) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_create_vault_unlocked() and 0xFFFF) != 35366) {
@@ -13749,6 +13756,24 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
         
         FfiConverterByteArray.lower(`data`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * For a locked device's `device_hello` (SPEC.md 6.26): how many of these
+         * live entries changed after `seen` (unix seconds), leaving out `mine`,
+         * the entry ids of that device's own locked saves (`accepted_entry_id`).
+         */ fun `changedSince`(`entries`: List<Entry>, `seen`: kotlin.ULong, `mine`: List<kotlin.String>): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_changed_since(
+    
+        
+        FfiConverterSequenceTypeEntry.lower(`entries`),
+        FfiConverterULong.lower(`seen`),
+        FfiConverterSequenceString.lower(`mine`),_status)
 }
     )
     }

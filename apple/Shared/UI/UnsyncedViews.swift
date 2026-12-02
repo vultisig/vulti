@@ -9,6 +9,24 @@ struct UnsyncedLabel: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
+        VStack(spacing: 2) {
+            label
+            // What the other devices changed since this one last had the vault (SPEC.md 6.26); a tap unlocks.
+            if model.hasMain, model.newsCount > 0 {
+                Button { model.askUnlock() } label: {
+                    Text(SharedContainer.newsLabel(model.newsCount))
+                        .font(.callout)
+                        .foregroundStyle(Palette.onSurfaceVariant)
+                        .frame(minHeight: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .transition(.opacity)
+            }
+        }
+    }
+
+    @ViewBuilder private var label: some View {
         if model.unsyncedCount > 0 {
             Button { model.showUnsynced() } label: {
                 Label(UnsyncedChange.label(model.unsyncedCount), systemImage: "arrow.triangle.2.circlepath")

@@ -9886,6 +9886,21 @@ public func base64url(data: Data) -> String  {
 })
 }
 /**
+ * For a locked device's `device_hello` (SPEC.md 6.26): how many of these
+ * live entries changed after `seen` (unix seconds), leaving out `mine`,
+ * the entry ids of that device's own locked saves (`accepted_entry_id`).
+ */
+public func changedSince(entries: [Entry], seen: UInt64, mine: [String]) -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_changed_since(
+        FfiConverterSequenceTypeEntry.lower(entries),
+        FfiConverterUInt64.lower(seen),
+        FfiConverterSequenceString.lower(mine),uniffiCallStatus
+    )
+})
+}
+/**
  * Create the vault and return it already unlocked, so the device that runs
  * setup can open the vault straight away. Later unlocks need two devices.
  */
@@ -10833,6 +10848,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_base64url() != 37430) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_changed_since() != 11604) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_create_vault_unlocked() != 35366) {

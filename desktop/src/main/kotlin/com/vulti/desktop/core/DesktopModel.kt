@@ -392,6 +392,7 @@ class DesktopModel(
             screen = screen,
             hasMain = hasMain,
             unsynced = unsynced,
+            news = news,
             unlocked = v != null,
             entries = entries,
             visible = visibleEntries(logins, query, sort, if (kind == Kind.FILES) Kind.ALL else kind, only),
@@ -541,12 +542,15 @@ class DesktopModel(
      * (Vaults.unsyncedCount, the same saves the daily reminder counts).
      */
     @Volatile private var unsynced = 0
+    /** "2 changes from your other devices" (SPEC.md 6.26): counted by an unlocked device of the vault; none while unlocked. */
+    @Volatile private var news = 0
 
     private fun refreshUnsynced() {
         try {
             io.execute {
                 val n = try { vaults.unsyncedCount() } catch (e: Exception) { 0 }
-                if (n != unsynced) onMain { unsynced = n; publish() }
+                val c = if (vault != null) 0 else try { vaults.news() } catch (e: Exception) { 0 }
+                if (n != unsynced || c != news) onMain { unsynced = n; news = c; publish() }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {}
     }

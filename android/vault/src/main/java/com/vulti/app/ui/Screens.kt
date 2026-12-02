@@ -58,6 +58,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -121,6 +123,7 @@ import com.vulti.engine.isBareName
 import java.text.DateFormat
 import com.vulti.engine.UnsyncedChange
 import com.vulti.engine.UnsyncedList
+import com.vulti.engine.newsLabel
 import com.vulti.engine.unsyncedLabel
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBar
@@ -165,7 +168,7 @@ fun VultiApp(
                 is Screen.Result -> ResultScreen(s, a, state.join)
                 is Screen.Sharing -> SharingScreen(s, a)
                 is Screen.Home -> LockedHome(s, state.hasMain, a, state.sharedBy, state.openDialog == "leave",
-                    state.hasOwnVault, state.sharedUpdatedMs, state.unsynced, state.noVault, state.getting)
+                    state.hasOwnVault, state.sharedUpdatedMs, state.unsynced, state.noVault, state.getting, state.news)
                 is Screen.CodeAsk -> CodeAskScreen(s, a)
                 is Screen.Unsynced -> UnsyncedScreen(s.list, state.sharedBy, a)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp,
@@ -593,7 +596,7 @@ private fun SharingScreen(s: Screen.Sharing, a: Actions) = CenteredPage {
 @Composable
 private fun LockedHome(s: Screen.Home, hasMain: Boolean, a: Actions,
                        sharedBy: String? = null, leaveOpen: Boolean = false, hasOwnVault: Boolean = true, updatedMs: Long = 0,
-                       unsynced: Int = 0, noVault: Boolean = false, getting: Boolean = false) {
+                       unsynced: Int = 0, noVault: Boolean = false, getting: Boolean = false, news: Int = 0) {
     // How Vulti works: opens by itself the first time, then from the (?).
     HelpOnce(HelpTopic.HowItWorks)
     // Get in use (something typed, a result showing, or the field focused): the grid fades out.
@@ -604,7 +607,7 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, a: Actions,
         if (gridAlpha > 0f) Lattice(Modifier.fillMaxSize().graphicsLayer { alpha = gridAlpha })
         // Shared logins are not named here: Get just finds them. A phone whose
         // only logins are shared ones has Leave under each Get result.
-        LockedHomeContent(s, hasMain, a, if (hasOwnVault) null else sharedBy, leaveOpen, updatedMs, unsynced, noVault, hasOwnVault, getting) { usingGet = it }
+        LockedHomeContent(s, hasMain, a, if (hasOwnVault) null else sharedBy, leaveOpen, updatedMs, unsynced, noVault, hasOwnVault, getting, news) { usingGet = it }
     }
 }
 
@@ -654,7 +657,7 @@ fun VultiMark(modifier: Modifier = Modifier, paper: Color = MaterialTheme.colorS
 private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, a: Actions,
                               sharedBy: String?, leaveOpen: Boolean, updatedMs: Long = 0, unsynced: Int = 0,
                               noVault: Boolean = false, hasOwnVault: Boolean = true, getting: Boolean = false,
-                              onUsingGet: (Boolean) -> Unit = {}) {
+                              news: Int = 0, onUsingGet: (Boolean) -> Unit = {}) {
     if (!hasMain) {
         LaunchedEffect(Unit) { onUsingGet(false) }
         // Laid out as with a vault (the logo 28dp from the top, the buttons at the foot), so nothing moves once one is added.
@@ -722,6 +725,8 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, a: Actions,
                 }
                 // Saves made while locked that have not joined the vault yet; a tap lists them.
                 AnimatedVisibility(unsynced > 0 && !usingGet, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) { UnsyncedLabel(unsynced, a) }
+                // What the other devices changed since this phone last had the vault; a tap unlocks to see it.
+                AnimatedVisibility(news > 0 && !usingGet, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) { NewsLabel(news, a) }
                 Row(verticalAlignment = Alignment.Top) {
                     OutlinedTextField(
                         value = site,
@@ -764,9 +769,11 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, a: Actions,
                         // Add while locked; gone while searching (focused, text typed or a result showing).
                         AnimatedVisibility(!usingGet, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) {
                             // Filled, Get's size and shape, so the grid doesn't show through it.
-                            Button(onClick = { focus.clearFocus(); a.openAddLocked("") },
-                                modifier = Modifier.height(64.dp).fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
-                                Icon(Icons.Add, contentDescription = "Add", Modifier.size(28.dp))
+                            LockedAddMenu(a) { open ->
+                                Button(onClick = { focus.clearFocus(); open() },
+                                    modifier = Modifier.height(64.dp).fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
+                                    Icon(Icons.Add, contentDescription = "Add", Modifier.size(28.dp))
+                                }
                             }
                         }
                     }
@@ -1149,6 +1156,14 @@ private fun UnlockButtons(note: String?, a: Actions, addVault: Boolean = false, 
 }
 
 // -------------------------------------------------------- unsynced changes
+
+/** "2 changes from your other devices" (SPEC.md 6.26): quiet, under the unsynced label; a tap unlocks. */
+@Composable
+private fun NewsLabel(count: Int, a: Actions) {
+    TextButton(onClick = { a.startUnlock() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
+        Text(newsLabel(count), style = MaterialTheme.typography.bodyMedium)
+    }
+}
 
 /** "3 unsynced changes" above the Get field, only while there are some. A tap asks for the user check and opens the list. */
 @Composable
@@ -1614,5 +1629,27 @@ private fun CheckPassphraseScreen(text: String, a: Actions) = CenteredPage {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Primary("Check", go, enabled = pass.isNotEmpty())
         CancelButton { a.back() }
+    }
+}
+
+/**
+ * The locked home's "+": every kind first. Login opens the locked form; the
+ * others need the vault, so they ask for the unlock and then open their form.
+ */
+@Composable
+private fun LockedAddMenu(a: Actions, button: @Composable (open: () -> Unit) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        button { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Login") }, leadingIcon = { Icon(Icons.Key, contentDescription = null) },
+                onClick = { open = false; a.openAddLocked("") })
+            com.vulti.engine.Items.kinds.forEach { k ->
+                DropdownMenuItem(text = { Text(k.name) }, leadingIcon = { Icon(itemIcon(k.kind), contentDescription = null) },
+                    onClick = { open = false; a.unlockToAdd(k.kind) })
+            }
+            DropdownMenuItem(text = { Text("File") }, leadingIcon = { Icon(Icons.File, contentDescription = null) },
+                onClick = { open = false; a.unlockToAdd("file") })
+        }
     }
 }
