@@ -151,5 +151,51 @@ enum LockedInboxTest {
         h.stop(); ah.stop(); ph.stop()
         v.lock()
         try mac.reload(); try phone.reload(); try android.reload()
+        try await review()
+    }
+
+    /// A locked save that needs review, carried by both phones: resolved on
+    /// one unlocked phone, it is resolved on the other too, and the locked
+    /// Mac that made it lets it go.
+    static func review() async throws {
+        print("-- a reviewed save is done everywhere")
+        for d in [mac, phone, android] {
+            d.store.main.removeItems(d.store.main.inboxEntries(limit: Int.max).map(\.url))
+        }
+        // The Mac, locked, saves a new password for a login the vault has: a review.
+        try await mac.quick.lockedAdd(EntryList.new(site: "carry-one.example", username: "cara", password: "reviewed-pw"),
+                                      main: mac.store.main)
+        let save = own(mac).first!
+        let (mh, mAt) = try await lockedHost(mac)
+        for d in [phone, android] {
+            let (g, _) = lockedGuest(d)
+            await g.connect(mAt)
+            check(await eventually { hashes(d).contains(save.hash) }, "\(d.name) carries the Mac's save")
+            g.closeAll()
+            _ = await eventually { !mh.hasSession(with: d === phone ? 2 : 3) }
+        }
+        mh.stop()
+
+        let u = try await unlock(host: phone, guest: android)
+        check(await settled(u), "the phones unlock together")
+        let p = await u.host.session.contents.pending
+        let q = await u.guest.session.contents.pending
+        check(p.count == 1 && q.count == 1, "both list the save for review: \(p.count), \(q.count)")
+        guard let one = p.first, let match = one.matches.first else { return }
+        try await u.host.resolve(one, .update(entryId: match))
+        check(await eventually { await u.guest.session.contents.pending.isEmpty },
+              "resolved on one phone, the other's review goes too")
+        check(await eventually { await u.guest.session.contents.entries.contains { $0.host == "carry-one.example" && $0.password == "reviewed-pw" } },
+              "and it has the new password")
+
+        // The Mac, still locked, meets an unlocked phone: its save is done.
+        let (h, hAt) = try await AutoSyncTest.host(u.host, phone)
+        let (mg, me) = lockedGuest(mac)
+        await mg.connect(hAt)
+        check(await eventually { me.count(.synced) >= 1 && mac.store.unsyncedCount() == 0 },
+              "the locked Mac's unsynced change goes when it meets an unlocked phone")
+        mg.closeAll(); h.stop()
+        u.lock()
+        try mac.reload(); try phone.reload(); try android.reload()
     }
 }
