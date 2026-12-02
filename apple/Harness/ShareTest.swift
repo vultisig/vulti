@@ -21,6 +21,8 @@ enum ShareTest {
         let guest: Result<ShareGuest.Outcome, Error>
         /// What the owner was asked ("Share with <name>?"), if anything.
         let asked: String?
+        /// The other phone's progress, as the owner's picture shows it.
+        let sent: [ShareSending]
     }
 
     static func result<T>(_ t: Task<T, Error>) async -> Result<T, Error> {
@@ -40,9 +42,12 @@ enum ShareTest {
         defer { server.stop() }
         let shown = OneShot<String>()
         let asked = Box<String>()
+        let sent = Box<[ShareSending]>()
         let h = Task {
             try await ShareHost.run(server: server, identity: identity, device: owner, from: from,
-                                    showQR: { shown.resolve($0) }, ask: { asked.value = $0; return answer })
+                                    showQR: { shown.resolve($0) },
+                                    progress: { p in sent.value = (sent.value ?? []) + [p] },
+                                    ask: { asked.value = $0; return answer })
         }
         let qr = try await shown.wait()
         let grant = AuthGrant(context: nil)
@@ -63,7 +68,7 @@ enum ShareTest {
         }
         let hr = await result(h)
         stop?.cancel()
-        return Scan(host: hr, guest: gr, asked: asked.value)
+        return Scan(host: hr, guest: gr, asked: asked.value, sent: sent.value ?? [])
     }
 
     /// A home Get, then its rebuild of what arrived (it answers first).
@@ -127,6 +132,10 @@ enum ShareTest {
         }
         check(from == "Test Mac" && joined.name == "Member One" && joined.joined,
               "Share: the phone shows \"Shared by \(from)\", the owner \"Shared with \(joined.name)\"")
+        let sent = yes.sent
+        check(sent.first.map { !$0.receiving && $0.name == "Member One" } == true
+              && sent.last.map { $0.receiving && $0.total >= 1 && $0.done == $0.total } == true,
+              "Share: the owner's picture waits on Member One, then fills its bar as the phone reports (share_progress): \(sent.map { "\($0.done)/\($0.total)" })")
         let st1 = ShareOps.state(await owner.session.contents)
         let m1Member = st1.members.first!
         let m1Ship = m1.store.member.membership()

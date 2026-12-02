@@ -116,10 +116,12 @@ final class AppModel: ObservableObject {
     }
 
     @Published var screen: Screen = .loading {
-        didSet { if screen == .locked || screen == .unlocked { join = nil } }
+        didSet { if screen == .locked || screen == .unlocked { join = nil; shareSend = nil } }
     }
     /// Setup and Add device: who has joined, for the three-dot picture.
     @Published var join: JoinProgress?
+    /// Share with a phone: where that phone has got to, for the share picture.
+    @Published var shareSend: ShareSending?
     @Published private(set) var contents = VaultContents(entries: [], pending: [], accepted: 0, dropped: 0) {
         // Once per change, not per list row: with a big vault each is a pass over every entry.
         didSet {
@@ -397,6 +399,7 @@ final class AppModel: ObservableObject {
     func stopFlow() {
         flow += 1
         join = nil
+        shareSend = nil
         keyPicture = nil
         pictureKey = nil
         endKeyCheck()

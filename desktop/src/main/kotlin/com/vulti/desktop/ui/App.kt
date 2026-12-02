@@ -153,6 +153,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
             is Screen.ShareAsk -> ShareAskScreen(s.name, a)
             is Screen.Busy -> BusyScreen(s, a)
             is Screen.Result -> ResultScreen(s, a)
+            is Screen.Sharing -> SharingScreen(s, a)
             is Screen.AddLocked -> EntryForm(s, null, locked = true, state, a)
             Screen.VaultList -> VaultList(state, a)
             is Screen.Detail -> {

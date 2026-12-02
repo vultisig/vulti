@@ -315,6 +315,8 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000, val config
     val asked = LinkedBlockingQueue<String>()
     /** Share guest: the picture's steps, in order. */
     val shareSteps = java.util.concurrent.CopyOnWriteArrayList<ShareProgress>()
+    /** Share host: the other phone's progress, as this device draws it. */
+    val sendSteps = java.util.concurrent.CopyOnWriteArrayList<ShareProgress>()
     /** Share guest: how often "Get shared logins?" was asked. */
     @Volatile var shareAsks = 0
     /** Share guest: answer this many approvals as if they had lapsed (Yes, but the key's window is over). */
@@ -339,6 +341,7 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000, val config
             override fun onQr(qr: String) { this@Device.qr = qr; qrs.put(qr) }
             override fun onShareAsk(name: String) { asked.put(name) }
             override fun onShareProgress(progress: ShareProgress) { shareSteps.add(progress) }
+            override fun onShareSending(progress: ShareProgress) { sendSteps.add(progress) }
             // "Get shared logins?" when the package arrives; the first [staleApprovals] answers come with a lapsed approval.
             override fun onShareApproval() {
                 shareAsks++

@@ -123,6 +123,8 @@ struct RootView: View {
             VStack(spacing: 24) {
                 if let j = model.join {
                     JoinGraph(join: j)
+                } else if let s = model.shareSend {
+                    ShareSendGraph(send: s)
                 } else if done {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundStyle(.green).popIn()
                 } else {
@@ -199,6 +201,8 @@ struct RootView: View {
             VStack(spacing: 24) {
                 if let j = model.join {
                     JoinGraph(join: j)
+                } else if let s = model.shareSend {
+                    ShareSendGraph(send: s)
                 } else {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundStyle(.green).popIn()
                 }
@@ -208,7 +212,11 @@ struct RootView: View {
             .padding()
         case .failed(let why):
             VStack(spacing: 24) {
-                Image(systemName: "xmark.circle.fill").font(.system(size: 72)).foregroundStyle(.red).popIn()
+                if let s = model.shareSend {
+                    ShareSendGraph(send: s)
+                } else {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 72)).foregroundStyle(.red).popIn()
+                }
                 Guide(title: why)
                 Primary("Done") { model.done() }
             }
@@ -1017,5 +1025,128 @@ private struct LockedDropTarget: View {
             .padding(16)
             .allowsHitTesting(false)
             .accessibilityElement(children: .combine)
+    }
+}
+
+/// Share with a phone, on the owner's device (docs/APP-UI.md "Sharing"):
+/// this device, the other phone and the link between them. Confirming: that
+/// phone pulses with a "?" while its user says yes. Sending: logins flow to
+/// it, with a bar of the sites it has locked to its key, as it reports them.
+/// Under it three steps (scanned, their OK, sent), ticked as they pass.
+struct ShareSendGraph: View {
+    let send: ShareSending
+
+    private var running: Bool { send.end == .running }
+    private var tint: Color {
+        switch send.end { case .done: .green; case .failed: .red; case .running: Palette.primary }
+    }
+    private var waiting: Bool { running && !send.receiving }
+
+    var body: some View {
+        VStack(spacing: 20) {
+            HStack(spacing: 0) {
+                node(Self.thisDevice, label: nil, tint: send.end == .done ? .green : Palette.primary)
+                link.frame(width: 120, height: 56)
+                node("iphone", label: send.name, tint: send.end == .failed ? .secondary : tint, pulse: waiting,
+                     badge: send.end == .done ? "checkmark.circle.fill" : waiting ? "questionmark.circle.fill" : nil)
+            }
+            if send.receiving && send.total > 0 && send.end != .failed {
+                VStack(spacing: 6) {
+                    ProgressView(value: Double(send.done), total: Double(send.total))
+                        .progressViewStyle(.linear)
+                        .tint(send.end == .done ? .green : Palette.primary)
+                        .frame(width: 220)
+                        .animation(.easeOut(duration: 0.25), value: send.done)
+                    Text("\(send.done) / \(send.total)")
+                        .font(.caption.weight(.medium).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .transition(.opacity)
+            }
+            steps
+        }
+        .animation(.smooth(duration: 0.3), value: send)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(send.receiving ? "Sending, \(send.done) of \(send.total)" : "Waiting for \(send.name)")
+    }
+
+    #if os(macOS)
+    private static let thisDevice = "laptopcomputer"
+    #else
+    private static let thisDevice = "iphone"
+    #endif
+
+    /// The line: made (the phone scanned), with logins flowing along it while sending.
+    private var link: some View {
+        TimelineView(.animation(paused: !(running && send.receiving))) { ctx in
+            Canvas { g, size in
+                let y = size.height / 2
+                let a = CGPoint(x: 6, y: y), b = CGPoint(x: size.width - 6, y: y)
+                var line = Path()
+                line.move(to: a)
+                line.addLine(to: b)
+                if send.end == .failed {
+                    g.stroke(line, with: .color(.red), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [5, 6]))
+                } else {
+                    g.stroke(line, with: .color(tint), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                }
+                guard running && send.receiving else { return }
+                let t = ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
+                for i in 0..<3 {
+                    let f = (t + Double(i) / 3).truncatingRemainder(dividingBy: 1)
+                    let x = a.x + (b.x - a.x) * f
+                    g.fill(Path(ellipseIn: CGRect(x: x - 4, y: y - 4, width: 8, height: 8)), with: .color(Palette.primary))
+                }
+            }
+        }
+        .overlay {
+            if send.end == .failed {
+                Image(systemName: "xmark.circle.fill").font(.system(size: 26)).foregroundStyle(.red)
+                    .background(Circle().fill(Palette.surface))
+            }
+        }
+    }
+
+    private func node(_ symbol: String, label: String?, tint: Color, pulse: Bool = false, badge: String? = nil) -> some View {
+        VStack(spacing: 4) {
+            ZStack(alignment: .topTrailing) {
+                Circle().stroke(tint, lineWidth: 2)
+                    .frame(width: 72, height: 72)
+                    .overlay(Image(systemName: symbol).font(.system(size: 30)).foregroundStyle(tint))
+                    .phaseAnimator(pulse ? [1.0, 1.12] : [1.0]) { v, s in v.scaleEffect(s) } animation: { _ in .easeInOut(duration: 0.7) }
+                if let badge {
+                    Image(systemName: badge).font(.system(size: 22))
+                        .foregroundStyle(send.end == .done ? .green : Palette.primary)
+                        .background(Circle().fill(Palette.surface))
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+            Text(label ?? " ")
+                .font(.caption.weight(.medium))
+                .lineLimit(1).truncationMode(.tail)
+                .frame(width: 96)
+        }
+    }
+
+    /// Scanned, their OK, sent: ticked when past, gold now, red where it failed.
+    private var steps: some View {
+        let now = send.receiving ? 2 : 1
+        let items = [("qrcode.viewfinder", "Scanned"), ("checkmark", "Their OK"), ("arrow.down", "Sent")]
+        return HStack(spacing: 0) {
+            ForEach(0..<3, id: \.self) { i in
+                if i > 0 {
+                    Rectangle().fill(i <= now ? Palette.primary : Color.secondary.opacity(0.5)).frame(width: 28, height: 2)
+                }
+                let passed = i < now || send.end == .done
+                let here = i == now && send.end != .done
+                let c: Color = passed ? .green : here ? (send.end == .failed ? .red : Palette.primary) : .secondary.opacity(0.5)
+                Circle().stroke(c, lineWidth: 2)
+                    .background(Circle().fill(passed ? Color.green.opacity(0.15) : .clear))
+                    .frame(width: 34, height: 34)
+                    .overlay(Image(systemName: passed ? "checkmark" : here && send.end == .failed ? "xmark" : items[i].0)
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(c))
+                    .accessibilityLabel(items[i].1)
+            }
+        }
     }
 }

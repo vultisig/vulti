@@ -477,9 +477,16 @@ class QuickTier(
             .map { siteKey(it.host) ?: it.host.lowercase() }.toSortedSet().toList()
     }
 
-    /** The sites a package's logins put in the quick store: one key operation each. */
+    /** The sites a package's logins put in the quick store (for its decoys). */
     fun sharedSites(logins: List<Entry>): Int =
         logins.filter { it.quick && !it.deleted && inQuick(it) }.mapNotNull { siteKey(it.host) }.toSet().size
+
+    /**
+     * The key operations their quick store needs, for the progress bar: one
+     * per site name (google.com and google.de are one), one per IP address.
+     * What the memo counts as it goes.
+     */
+    fun keyOperations(logins: List<Entry>): Int = quickKeyOperations(logins).toInt()
 
     /**
      * The member's quick store from a package's logins (`QuickStore.rebuild`),

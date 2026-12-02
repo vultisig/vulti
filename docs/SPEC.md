@@ -626,16 +626,29 @@ Internationalised names must already be punycode. Ports are not accepted, so
 callers pass the hostname only. Every platform must use this function, because
 a blind lookup cannot fuzzy-match.
 
-**Slot derivation** (one device-key operation):
+**Slot derivation** (one device-key operation per site name):
 
 1. `H = HashToCurve(input)` with hash-to-curve
    P256_XMD:SHA-256_SSWU_RO_ and DST `vulti/quick/v1/P256_XMD:SHA-256_SSWU_RO_`.
-   For a host slot the input is the normalised host. For a name slot it is
-   `"name:"` followed by the site name; a colon cannot appear in a host, so a
-   name slot can never be the slot of a host.
+   The input is `"name:"` followed by the site name (the first label of the
+   normalised host: `google` for `google.com` and `google.de`); a colon
+   cannot appear in a host, so it can never be an IP address's input. An IP
+   address has no site name: its input is the address.
 2. `z = x-coordinate of (device key · H)`, computed by the platform key.
-3. `tag = HKDF-SHA256(salt none, z, "vulti/quick/tag/v1")` (32 bytes, stored as
-   hex); `slot key = HKDF-SHA256(salt none, z, "vulti/quick/key/v1")`.
+3. Name slot: `tag = HKDF-SHA256(salt none, z, "vulti/quick/tag/v1")` (32
+   bytes, stored as hex); `slot key = HKDF-SHA256(salt none, z,
+   "vulti/quick/key/v1")`. An IP address's host slot uses the same labels.
+4. Host slot `h` under that name: `tag = HKDF-SHA256(salt none, z,
+   "vulti/quick/host-tag/v2:" || h)`, `slot key = HKDF-SHA256(salt none, z,
+   "vulti/quick/host-key/v2:" || h)`. So one answer gives the name slot and
+   every host slot under it, and a rebuild needs one operation per site name.
+
+The store records this as `"v": 2`. A store without `v` (written before) keys
+each host slot from its own operation on the normalised host with the step-3
+labels; it is read and updated that way until its next rebuild, which writes
+v2. An approval for one host gives `z` for its whole site name, which the name
+slot (what Get on the home screen reads) already reveals; the apps still hand
+fill only the exact host's logins.
 
 The tag is a keyed function of the domain whose key never leaves hardware, so
 holding the store does not let anyone test whether a domain is present.
@@ -664,9 +677,10 @@ zeros to a multiple of 256 bytes. No AAD.
 - `rebuild(entries, decoys)`: after a full unlock, start from an empty store,
   `put` every registrable domain that has live entries with `quick = true`
   and a non-empty password, write one name slot per distinct site name, then
-  add `decoys` random slots. One operation per domain plus one per name,
-  about two per site. Starting empty is what removes deleted or un-marked
-  sites, since a blind store cannot be searched.
+  add `decoys` random slots. One operation per site name (its name slot and
+  all its host slots), one per IP address and one per file label that is no
+  site's name (`key_operations`). Starting empty is what removes deleted or
+  un-marked sites, since a blind store cannot be searched.
   The key's answers are memoised: a map from the site's hashed point
   (`HashToCurve(input)`, which reveals nothing without the key) to `z`. A
   rebuild asks the key only for points not in the map and then keeps only
@@ -678,7 +692,7 @@ zeros to a multiple of 256 bytes. No AAD.
   from another vault or another device key is ignored. Only an unlocked
   session can open it, and it holds no more than the quick store already
   gives the holder of `e`. The first rebuild after a large import still costs
-  about two operations per site; the apps show a spinner while it runs.
+  about one operation per site; the apps show a spinner while it runs.
 - `add_decoys(n)`: random 32-byte tags with random 296-byte blobs, the size of
   a one-bucket real slot.
 

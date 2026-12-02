@@ -284,11 +284,23 @@ extension AppModel {
                     server: server, identity: identity, device: device, from: deviceName,
                     showQR: { qr in Task { @MainActor in self.show(.sharing(qr: qr), id) } },
                     accepted: { Task { @MainActor in self.show(.working(title: "", hint: nil, done: false), id) } },
+                    progress: { p in Task { @MainActor in
+                        guard id == self.flow else { return }
+                        self.shareSend = p
+                        self.show(.working(title: p.receiving ? "Sending to \(p.name)" : "Confirm on \(p.name)", hint: nil, done: false), id)
+                    } },
                     ask: { name in try await self.askShare(name, id) })
                 guard id == self.flow else { return }
                 self.server?.stop()
                 self.server = nil
                 self.task = nil
+                // The picture ends ticked, its bar full.
+                if var p = self.shareSend {
+                    p.receiving = true
+                    p.done = p.total
+                    p.end = .done
+                    self.shareSend = p
+                }
                 self.show(.finished(title: "Shared with \(r.name)", hint: ""), id)
             } catch {
                 // Don't: back to the vault.
@@ -297,7 +309,13 @@ extension AppModel {
                     self.screen = self.resting
                     return
                 }
+                // The picture stays, red at the step it reached.
+                let sending = id == self.flow ? self.shareSend : nil
                 self.fail(error, id)
+                if var p = sending, case .failed = self.screen {
+                    p.end = .failed
+                    self.shareSend = p
+                }
             }
         }
     }

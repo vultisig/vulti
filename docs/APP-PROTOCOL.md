@@ -1141,7 +1141,12 @@ this flow. Transport, `hello` and `finish` are as for every session.
      (see "Leaving") and shows "No longer shared".
 3. H→G `{"t":"share_package","package":"<b64 sealSharePackage(...)>"}`.
 4. The guest opens and accepts the package (above), deletes the inbox items
-   it sent, and answers `{"t":"share_done"}`. A member whose package is for
+   it sent, and answers `{"t":"share_done"}`. While it locks each site to
+   its key it MAY send G→H `{"t":"share_progress","done":<n>,"total":<sites>}`
+   first (Android: at most about eight a second, always 0 and the last;
+   Apple devices: 0 and the last), for the owner's picture. The host shows
+   it, and each one starts the 120 s wait for `share_done` again; a host
+   that does not know it ignores it. A member whose package is for
    another vault than its membership's (its mark differs) **moves**: it
    leaves (see "Leaving"; its saves for the old vault go with it), then
    accepts the package as a new member and shows "Shared by <name>". Both close. On `share_done`

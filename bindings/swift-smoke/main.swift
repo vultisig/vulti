@@ -271,7 +271,8 @@ check(try phoneLog.toBytes() == macLog.toBytes(), "phone and Mac logs converge t
 // Quick store rebuilt from the unlocked vault.
 let rebuiltKey = SoftwareKey()
 let rebuilt = try QuickStore.rebuild(key: rebuiltKey, entries: afterDelete.entries, decoys: 2)
-check(rebuilt.count() == 4 && rebuiltKey.uses == 2, "quick store rebuilt: site + name + 2 decoys, two key uses per site")
+check(rebuilt.count() == 4 && rebuiltKey.uses == 1 && quickKeyOperations(entries: afterDelete.entries) == 1,
+      "quick store rebuilt: site + name + 2 decoys, one key use per site name")
 check(try rebuilt.get(key: rebuiltKey, host: "bank.com") == [Credential(username: "alice", password: "new-pw")],
       "rebuilt quick store serves the merged login")
 check(try rebuilt.get(key: rebuiltKey, host: "mail.example").isEmpty, "deleted site is gone from the quick store")

@@ -721,8 +721,12 @@ fun twoDeviceTest(net: LocalNet) {
         val g = Device("Pixel S1", net); val h = Device("Pixel S2", net); val i = Device("Pixel S3", net)
         val (oG, outs) = phoneSetup(g, listOf(h, i), "three")
         val hosted = oG as? Outcome.SetupHosted
-        check(hosted != null && hosted.emergency == null && hosted.check == null && outs == listOf(Outcome.SetupDone(2), Outcome.SetupDone(3)),
-            "phone hosts setup, three devices: host unlocked, guests get ids 2 and 3 ($oG / $outs)")
+        val dones = outs.map { it as? Outcome.SetupDone }
+        check(hosted != null && hosted.emergency == null && hosted.check == null && dones.map { it?.deviceId } == listOf(2, 3) &&
+            dones.all { it != null && !it.twoDevices && it.emergency == null && it.vault != null },
+            "phone hosts setup, three devices: host unlocked, guests get ids 2 and 3 and open with the host's partial ($oG / $outs)")
+        // The guests' lists, as the app would show them; locked again for the unlocks below.
+        dones.forEach { it?.vault?.lock() }
         check(synchronized(h.stages) { h.stages.toList() } == listOf(Stage.WAITING_FOR_OTHER_PHONE, Stage.CREATING_VAULT),
             "phone hosts setup, three devices: the first guest waits for the third device")
         val e = hosted!!.vault.add("three.example", "u", "p3", "")

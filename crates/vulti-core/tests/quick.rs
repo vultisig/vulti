@@ -186,6 +186,10 @@ fn find_matches_a_bare_site_name_across_domains() {
     let mut store = QuickStore::rebuild(&device, &entries, 0, &mut OsRng).unwrap();
     // 4 host slots + 2 name slots (google, github); the IP has no name.
     assert_eq!(store.len(), 6);
+    // One key operation per name (google covers google.com, google.de and
+    // its name slot; github), one for the IP: 3, not 6.
+    assert_eq!(device.count(), 3);
+    assert_eq!(vulti_core::quick::key_operations(&entries), 3);
 
     let before = device.count();
     let hits = store.find(&device, " Google ").unwrap();
@@ -368,4 +372,30 @@ fn host_normalisation() {
     ] {
         assert_eq!(normalize_host(bad), Err(Error::BadHost), "{bad}");
     }
+}
+
+#[test]
+fn a_store_from_before_v2_still_answers_until_its_rebuild() {
+    let device = Counting::new();
+    // A store written before v2 has no "v": each host slot is keyed by its own operation.
+    let mut old: QuickStore = serde_json::from_str(r#"{"slots":{}}"#).unwrap();
+    old.upsert(&device, "bank.com", cred("alice", "pw"), &mut OsRng).unwrap();
+    let on_disk = serde_json::to_string(&old).unwrap();
+    let old: QuickStore = serde_json::from_str(&on_disk).unwrap();
+    assert_eq!(old.get(&device, "bank.com").unwrap(), Some(vec![cred("alice", "pw")]));
+    assert_eq!(old.find(&device, "bank").unwrap(), vec![found("bank.com", "alice", "pw")]);
+
+    // Its rebuild is v2: the same answers, keyed from the name, and a host
+    // slot the old way finds nothing in it.
+    let entries = vec![login("e1", "bank.com", "alice", "pw", 1_800_000_000)];
+    let new = QuickStore::rebuild(&device, &entries, 0, &mut OsRng).unwrap();
+    assert!(serde_json::to_string(&new).unwrap().contains("\"v\":2"));
+    assert_eq!(new.get(&device, "bank.com").unwrap(), Some(vec![cred("alice", "pw")]));
+    assert_eq!(new.find(&device, "bank").unwrap(), vec![found("bank.com", "alice", "pw")]);
+    let legacy: QuickStore = serde_json::from_str(&serde_json::to_string(&new).unwrap().replace("\"v\":2", "\"v\":0")).unwrap();
+    assert_eq!(legacy.get(&device, "bank.com").unwrap(), None, "v2 host slots are not the old ones");
+    // A locked save into a v2 store keys the same way the rebuild did.
+    let mut v2 = new.clone();
+    v2.upsert(&device, "login.bank.com", cred("bob", "pw2"), &mut OsRng).unwrap();
+    assert_eq!(v2.get(&device, "bank.com").unwrap(), Some(vec![cred("alice", "pw"), cred("bob", "pw2")]));
 }

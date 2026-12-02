@@ -546,11 +546,20 @@ private fun ResultScreen(s: Screen.Result, a: Actions, join: JoinProgress? = nul
     Primary("Done", { a.home() })
 }
 
-/** Share guest: the picture of taking in shared logins, from the scan to its end (ShareGraph). */
+/** The picture of shared logins going over, from the scan to its end (ShareGraph): on the phone taking them, or ([Screen.Sharing.sending]) the owner's. */
 @Composable
 private fun SharingScreen(s: Screen.Sharing, a: Actions) = CenteredPage {
-    ShareGraph(s.progress, s.end)
+    ShareGraph(s.progress, s.end, s.sending)
     val owner = s.progress.owner
+    if (s.sending) {
+        val them = owner ?: "their phone"
+        Guide(s.line ?: when (s.progress.step) {
+            com.vulti.engine.ShareProgress.Step.RECEIVING -> "Sending to $them"
+            else -> "Confirm on $them"
+        })
+        if (s.end == ShareEnd.RUNNING) CancelButton { a.cancel() } else Primary("Done", { a.home() })
+        return@CenteredPage
+    }
     Guide(s.line ?: when (s.progress.step) {
         com.vulti.engine.ShareProgress.Step.FINDING -> "Finding ${owner ?: "their device"}"
         com.vulti.engine.ShareProgress.Step.WAITING -> "Tap Share on ${owner ?: "their device"}"

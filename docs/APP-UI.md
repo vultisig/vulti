@@ -108,9 +108,15 @@ SSH keys) are never shared.
   sharing is run from. Above its list:
   - the button **Show share code**: a QR with "Scan with their device" and
     the hint "A device that already shares scans it again to update". When
-    a new phone scans: "Share with <name>?", **Share** / **Don't**; then a
-    tick, "Shared with <name>". A phone that already shares gets its
-    update with no question, and the same tick.
+    a new phone scans: "Share with <name>?", **Share** / **Don't**; then
+    the same picture as on that phone, from this side: this device and
+    theirs with the link between them, and under it three steps (scanned,
+    their OK, sent). While their phone asks its user, it pulses with a "?"
+    and "Confirm on <name>"; then logins flow to it with a bar and "n /
+    total" as it reports them ("Sending to <name>"); at the end both tick,
+    "Shared with <name>", **Done**. A failure marks its step red with the
+    reason. A phone that already shares gets its update with no question,
+    and the same picture.
   - **Shared with**: one row per person or device. First line: the name.
     Second line: "Device" or "Account here", then the status, then when it
     last connected, for example "Device · Up to date · Last connected 2 h
@@ -492,7 +498,7 @@ Unlock: Add vault takes its place (Apple devices and Android).
   device that holds nothing yet shows a spinner).
 - **Preparing Get and AutoFill for these logins…** with a small spinner,
   above the entries, while a quick-store rebuild has run for over a second
-  (the first after a large import asks the device key twice per site).
+  (the first after a large import asks the device key once per site name).
   A rebuild needs a recent user check. When the vault changes after it has
   lapsed (an unlock whose sync took a while), the app asks once
   ("Update quick access") while the list is open; after a No it asks

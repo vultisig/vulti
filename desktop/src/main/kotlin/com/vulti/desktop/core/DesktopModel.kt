@@ -1222,7 +1222,13 @@ class DesktopModel(
                 addingWithKey = false
                 addingToTwo = false
                 when (outcome) {
-                    is Outcome.SharedWith -> show(Screen.Result(true, "Shared with ${outcome.name}"))
+                    // The picture ends ticked, its bar full.
+                    is Outcome.SharedWith -> {
+                        val p = sendProgress
+                        if (p != null) show(Screen.Sharing(p.copy(step = com.vulti.engine.ShareProgress.Step.RECEIVING, done = p.total),
+                            true, "Shared with ${outcome.name}"))
+                        else show(Screen.Result(true, "Shared with ${outcome.name}"))
+                    }
                     is Outcome.SharedBy -> show(Screen.Result(true, if (outcome.updated) "Updated" else "Shared by ${outcome.from}"))
                     Outcome.NotShared -> show(Screen.Result(false, "Not shared"))
                     // The computer has no vault now: the line once, on the home.
@@ -1284,7 +1290,12 @@ class DesktopModel(
                     is Outcome.EmergencyPictureMade -> showHandedKey(null, outcome.picture, outcome.check)
                     is Outcome.Recovered -> { outcome.vault.lock(); show(resting()) }
                     is Outcome.Cancelled -> show(resting())
-                    is Outcome.Failed -> show(Screen.Result(false, failureLine(outcome.reason)))
+                    is Outcome.Failed -> {
+                        // A share that got as far as the picture stays on it, red at its step.
+                        val p = if (shareHost) sendProgress else null
+                        if (p != null) show(Screen.Sharing(p, false, failureLine(outcome.reason)))
+                        else show(Screen.Result(false, failureLine(outcome.reason)))
+                    }
                 }
             }
         }
@@ -2058,6 +2069,7 @@ class DesktopModel(
         val v = vault ?: return@onMain
         val id = begin()
         push(Screen.Busy())
+        sendProgress = null
         runEngine(id, null, shareHost = true) { e -> e.hostShare(v) }
     }
 
@@ -2073,9 +2085,17 @@ class DesktopModel(
         runEngine(id, null) { e -> e.hostLink(v) }
     }
 
+    /** Share host: the other phone's last progress, for the picture at the end. */
+    @Volatile private var sendProgress: com.vulti.engine.ShareProgress? = null
+
     private fun shareHostListener(id: Int) = object : EngineListener {
         override fun onQr(qr: String) = show(Screen.ShowCode("Scan with their device", qr, "A device that already shares scans it again to update"), id)
         override fun onShareAsk(name: String) = show(Screen.ShareAsk(name), id)
+        // The other phone's progress, as the picture it shows, from this side.
+        override fun onShareSending(progress: com.vulti.engine.ShareProgress) {
+            sendProgress = progress
+            show(Screen.Sharing(progress), id)
+        }
     }
 
     override fun answerShare(share: Boolean) = onMain {

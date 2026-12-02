@@ -106,7 +106,7 @@ sealed class Screen {
     data class Result(val ok: Boolean, val line: String, val hint: String? = null) : Screen()
     /** Share guest: the picture of taking in shared logins, while it runs and at its end ([line] then). */
     data class Sharing(val progress: com.vulti.engine.ShareProgress, val end: com.vulti.app.ui.ShareEnd = com.vulti.app.ui.ShareEnd.RUNNING,
-                       val line: String? = null) : Screen()
+                       val line: String? = null, val sending: Boolean = false) : Screen()
     /** Locked home: Scan and Unlock; Get and Add when this phone has a main vault. */
     data class Home(val found: Found? = null, val notFound: String? = null, val note: String? = null) : Screen()
     /**
@@ -1622,7 +1622,13 @@ class Controller private constructor(context: Context) {
         val l = object : EngineListener {
             override fun onQr(qr: String) = onMain { if (vault === v) show(Screen.ShareCode(qr)) }
             override fun onShareAsk(name: String) = onMain { if (vault === v) show(Screen.ShareAsk(name)) }
+            // The other phone's progress, as the picture it shows, from this side.
+            override fun onShareSending(progress: com.vulti.engine.ShareProgress) {
+                sendProgress = progress
+                onMain { if (vault === v && running) show(Screen.Sharing(progress, sending = true)) }
+            }
         }
+        sendProgress = null
         worker.execute {
             val outcome = try {
                 val e = newEngine(l)
@@ -1640,8 +1646,18 @@ class Controller private constructor(context: Context) {
             onMain {
                 if (vault !== v) return@onMain
                 when (outcome) {
-                    is Outcome.SharedWith -> show(Screen.Result(true, "Shared with ${outcome.name}"))
-                    is Outcome.Failed -> show(Screen.Result(false, failureLine(outcome.reason, false)))
+                    // The picture ends where it was: ticked, or red at its step.
+                    is Outcome.SharedWith -> {
+                        val p = sendProgress
+                        if (p != null) show(Screen.Sharing(p.copy(step = com.vulti.engine.ShareProgress.Step.RECEIVING,
+                            done = p.total), com.vulti.app.ui.ShareEnd.DONE, "Shared with ${outcome.name}", sending = true))
+                        else show(Screen.Result(true, "Shared with ${outcome.name}"))
+                    }
+                    is Outcome.Failed -> {
+                        val p = sendProgress
+                        if (p != null) show(Screen.Sharing(p, com.vulti.app.ui.ShareEnd.FAILED, failureLine(outcome.reason, false), sending = true))
+                        else show(Screen.Result(false, failureLine(outcome.reason, false)))
+                    }
                     // Cancel, or Don't: back to Settings.
                     else -> { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.SettingsPage) }
                 }
@@ -1696,6 +1712,9 @@ class Controller private constructor(context: Context) {
             }
         }
     }
+
+    /** Share host: the other phone's last progress, for the picture at the end. */
+    @Volatile private var sendProgress: com.vulti.engine.ShareProgress? = null
 
     /** The owner's answer to "Share with <name>?". */
     fun answerShare(share: Boolean) {

@@ -105,6 +105,14 @@ sealed class Screen {
     data class Result(val ok: Boolean, val title: String, val hint: String? = null) : Screen()
 
     /**
+     * Show share code, once a phone scanned: the picture of the shared logins
+     * going to it (ui/ShareGraph.kt). [progress] is where that phone has got
+     * to; [end] null while it runs, else true (ticked, [title] "Shared with
+     * <name>") or false (red at its step, [title] why).
+     */
+    data class Sharing(val progress: com.vulti.engine.ShareProgress, val end: Boolean? = null, val title: String? = null) : Screen()
+
+    /**
      * Locked Add (under "None found", or a browser's Save while locked): Site,
      * Username, Password with Generate password ([GenStyle]), Notes, "Save"
      * ([DesktopActions.saveLocked]).

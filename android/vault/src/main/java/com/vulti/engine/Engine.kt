@@ -93,6 +93,12 @@ interface EngineListener {
     fun onShareApproval() {}
     /** Share guest: where it has got to (finding, the owner's answer, receiving), for the picture. */
     fun onShareProgress(progress: ShareProgress) {}
+    /**
+     * Share host: where the other phone has got to, for the same picture from
+     * this side. [ShareProgress.owner] is the other phone's name; WAITING: it
+     * confirms on that phone; RECEIVING: it locks each site, done of total.
+     */
+    fun onShareSending(progress: ShareProgress) {}
     /** Setup and Add device: who has joined so far, for the three-dot picture. */
     fun onJoin(progress: JoinProgress) {}
 }
@@ -2018,11 +2024,21 @@ class Engine(
                 }
             }
 
-            // 3. The package; 4. share_done.
+            // 3. The package; 4. share_done, with share_progress before it from a guest that sends it.
+            listener.onShareSending(ShareProgress(ShareProgress.Step.WAITING, owner = member.name))
             val sealed = session.sealShare(member, myName, after = if (known == null) 0L else heldSeq(hello))
             send(mapOf("t" to "share_package", "package" to B64.encode(sealed.bytes)))
             var done: JsonObject
-            do { done = nextWithin(config.shareDoneTimeoutMs) } while (done.type != "share_done")
+            while (true) {
+                // Each step of progress gives a big share the whole wait again.
+                done = nextWithin(config.shareDoneTimeoutMs)
+                if (done.type == "share_done") break
+                if (done.type == "share_progress") {
+                    val total = (done["total"] as? Number)?.toInt()?.coerceIn(0, 1_000_000) ?: continue
+                    val n = (done["done"] as? Number)?.toInt()?.coerceIn(0, total) ?: continue
+                    listener.onShareSending(ShareProgress(ShareProgress.Step.RECEIVING, n, total, member.name))
+                }
+            }
             conn?.close()
             // Only after share_done: the member holds what this package was built from.
             val now = nowSeconds().toULong()
@@ -2129,17 +2145,32 @@ class Engine(
          */
         private fun buildShared(q: QuickTier, logins: List<Entry>): ByteArray {
             val memo = QuickKeyMemo()
-            val total = q.sharedSites(logins)
-            fun progress() = listener.onShareProgress(ShareProgress(ShareProgress.Step.RECEIVING,
-                done = minOf(memo.count().toInt(), total), total = total, owner = hostName))
+            val total = q.keyOperations(logins)
+            // The owner's device draws the same bar: at most ~8 updates a second, and always the first and last.
+            var sentAt = 0L
+            var sent = -1
+            fun progress() {
+                val n = minOf(memo.count().toInt(), total)
+                listener.onShareProgress(ShareProgress(ShareProgress.Step.RECEIVING, done = n, total = total, owner = hostName))
+                val now = System.currentTimeMillis()
+                if (n != sent && (n == 0 || n == total || now - sentAt >= 120)) {
+                    sent = n; sentAt = now
+                    try { send(mapOf("t" to "share_progress", "done" to n, "total" to total)) } catch (_: Exception) {}
+                }
+            }
             try {
                 progress()
                 var stuck = 0
                 while (true) {
                     val before = memo.count()
                     try {
-                        return q.buildShared(logins, memo) { progress() }
+                        // Each key answer reaches the memo just after its callback: the last one is counted here.
+                        return q.buildShared(logins, memo) { progress() }.also {
+                            progress()
+                            System.err.println("[vulti] share: built, ${memo.count()} key ops of $total counted")
+                        }
                     } catch (e: NotApprovedException) {
+                        System.err.println("[vulti] share: approval window passed at ${memo.count()} of $total")
                         stuck = if (memo.count() > before) 0 else stuck + 1
                         if (stuck >= 2) throw ProtocolException("not approved")
                     }
@@ -2210,13 +2241,18 @@ class Engine(
             if (!moving) vaults.removeInbox(sending.map { it.first })
             // 4. Accept: its own member id, and newer than what it has; otherwise keep what it has.
             val accept = m == null || moving || (pkg.member == m.member && m.older(pkg.version.toLong(), pkg.seq.toLong()))
+            val t0 = System.currentTimeMillis()
+            System.err.println("[vulti] share: package opened, ${pkg.logins.size} logins, accept=$accept moving=$moving")
             if (accept) {
                 val store = buildShared(q, pkg.logins)
+                System.err.println("[vulti] share: quick store ${System.currentTimeMillis() - t0} ms")
                 if (moving) vaults.leave()
                 vaults.acceptShare(pkg, sealed, store, own)
+                System.err.println("[vulti] share: accepted ${System.currentTimeMillis() - t0} ms")
             }
             // The host may have given up waiting: what was accepted stays.
-            try { send(mapOf("t" to "share_done")) } catch (_: Exception) {}
+            try { send(mapOf("t" to "share_done")) } catch (e: Exception) { System.err.println("[vulti] share: share_done: ${e::class.java.simpleName}") }
+            System.err.println("[vulti] share: done ${System.currentTimeMillis() - t0} ms")
             conn?.close()
             return Outcome.SharedBy(if (accept) pkg.from else m.from, updated = m != null && !moving)
         }
