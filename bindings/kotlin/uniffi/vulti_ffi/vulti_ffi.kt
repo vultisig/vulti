@@ -1901,7 +1901,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_totp_from_secret() and 0xFFFF) != 29866) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_totp_join() and 0xFFFF) != 41760) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_totp_join() and 0xFFFF) != 34353) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_wifi_qr() and 0xFFFF) != 91) {
@@ -2063,7 +2063,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header() and 0xFFFF) != 7601) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_code_pieces() and 0xFFFF) != 32159) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_code_pieces() and 0xFFFF) != 64919) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy() and 0xFFFF) != 12240) {

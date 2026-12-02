@@ -10540,7 +10540,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_totp_from_secret() != 29866) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_totp_join() != 41760) {
+    if (uniffi_vulti_ffi_checksum_func_totp_join() != 34353) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_wifi_qr() != 91) {
@@ -10702,7 +10702,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header() != 7601) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_unlockedvault_code_pieces() != 32159) {
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_code_pieces() != 64919) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy() != 12240) {

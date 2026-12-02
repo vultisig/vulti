@@ -456,6 +456,9 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
     /// Completed device and member syncs (tests).
     private(set) var served = 0
 
+    /// The name it advertises under (tests: other Vulti hosts on the network are skipped).
+    var serviceName: String? { listener.service?.name }
+
     /// `advertise` false: no Bonjour (the harness, on loopback).
     init(device: UnlockedDevice, identity: IdentityKeyProvider, from: String, advertise: Bool = true,
          loopbackOnly: Bool = false, timing: Link.Timing = Link.Timing(),

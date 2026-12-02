@@ -252,8 +252,15 @@ enum FilesTest {
         let foreign = try sealFile(plaintext: Data("another vault's file".utf8))
         try android.store.blobs.write(foreign.blobId, foreign.blob)
         check(againContents.blobs.count == 6 && android.store.blobs.all.count == 7, "the second phone holds six files of this vault")
+        // Later parts (LockedInboxTest, AutoSyncTest) still use this phone's vault: put it back after.
+        let fm = FileManager.default
+        let kept = fm.temporaryDirectory.appendingPathComponent("vulti-harness-kept-\(UUID().uuidString)")
+        try fm.copyItem(at: android.dir, to: kept)
         android.store.delete(try android.load("main")!, blobs: againContents.blobs)
         check(try android.store.blobs.all == [foreign.blobId] && android.load("main") == nil,
               "Delete vault removes the vault's blobs and no others")
+        try fm.removeItem(at: android.dir)
+        try fm.moveItem(at: kept, to: android.dir)
+        check(try android.load("main") != nil, "(the harness puts the phone's vault back for the parts after)")
     }
 }
