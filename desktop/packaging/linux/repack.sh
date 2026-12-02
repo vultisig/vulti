@@ -15,7 +15,8 @@
 #   (rpm2cpio) and its own metadata (rpm -qp), jpackage's scriptlets kept,
 #   postinst appended to %post and postrm to %postun; then the rebuilt
 #   package's files, modes, owners, links, dependencies and provides are
-#   compared with the original's, and the build fails on any difference.
+#   compared with the original's (file flags such as %doc included), and the
+#   build fails on any difference.
 #
 # Each script runs in its own /bin/sh with the package manager's arguments
 # (Debian: configure / remove / purge / upgrade ...; RPM: the count of
@@ -139,7 +140,9 @@ repack_rpm() {
         [ "$(q "%{$t}")" = "(none)" ] || die "$rpm_in has a %$t scriptlet; repack.sh does not carry it over"
     done
     [ -z "$(qa '[%{TRIGGERSCRIPTS}\n]')" ] || die "$rpm_in has triggers; repack.sh does not carry them over"
-    [ -z "$(qa '[%{FILEFLAGS:fflags}\n]' | tr -d '\n')" ] || die "$rpm_in has %config/%doc/%license/%ghost files; repack.sh does not carry those flags over"
+    # File flags carried over (files_with_flags below): %config (noreplace, missingok), %doc, %license, %ghost.
+    other=$(qa '[%{FILEFLAGS:fflags}\n]' | tr -d 'cdlgnm\n')
+    [ -z "$other" ] || die "$rpm_in has files flagged '$other'; repack.sh carries over only c, d, l, g, n and m"
 
     name=$(q '%{NAME}')
     arch=$(q '%{ARCH}')
@@ -193,16 +196,32 @@ repack_rpm() {
         echo
         # No %defattr, as in jpackage's spec: the same owners (compared below).
         echo '%files'
-        qa '[%{FILEMODES:perms}\t%{FILENAMES}\n]' |
-            awk -F '\t' '{ p = $2; gsub(/%/, "%%", p); if ($1 ~ /^d/) print "%dir \"" p "\""; else print "\"" p "\"" }'
+        # Each file with its flags: %config(noreplace) and the like, %doc, %license, %ghost.
+        qa '[%{FILEMODES:perms}\t%{FILEFLAGS:fflags}\t%{FILENAMES}\n]' |
+            awk -F '\t' '{
+                p = $3; gsub(/%/, "%%", p); f = $2; pre = ""
+                if (f ~ /c/) {
+                    opts = ""
+                    if (f ~ /n/) opts = "noreplace"
+                    if (f ~ /m/) opts = opts (opts == "" ? "" : ",") "missingok"
+                    pre = pre (opts == "" ? "%config " : "%config(" opts ") ")
+                }
+                if (f ~ /d/) pre = pre "%doc "
+                if (f ~ /l/) pre = pre "%license "
+                if (f ~ /g/) pre = pre "%ghost "
+                if ($1 ~ /^d/) pre = pre "%dir "
+                print pre "\"" p "\""
+            }'
         scriptlet pre PREIN
         scriptlet post POSTIN postinst
         scriptlet preun PREUN
         scriptlet postun POSTUN postrm
     } > "$spec"
 
-    # Every file the package lists is in the payload.
-    qa '[%{FILEMODES:perms}\t%{FILENAMES}\n]' | while IFS="$(printf '\t')" read -r perms path; do
+    # Every file the package lists is in the payload (a %ghost file never is).
+    qa '[%{FILEFLAGS:fflags}:%{FILENAMES}\n]' | while IFS= read -r line; do
+        flags=${line%%:*} path=${line#*:}
+        case "$flags" in *g*) continue ;; esac
         [ -e "$work/root$path" ] || [ -L "$work/root$path" ] || die "$path is listed but not in the payload"
     done
 
