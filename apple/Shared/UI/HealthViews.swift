@@ -180,13 +180,24 @@ struct HealthPage: View {
                         ForEach(AgentMCP.Setup.allCases) { Text($0.name).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    step(1, "Copy this to your agent. It installs Vulti's MCP server, then changes them.")
-                    PromptBox(text: setup.prompt(helper: Self.helperPath))
-                    step(2, "Keep Vulti unlocked. When Vulti asks which logins the agent may change, pick them, and Allow.")
+                    if setup.isRemote {
+                        step(1, "Copy this to the bot (Grok bot, Muse, Dot, or any bot on its own server). It installs Vulti's agent from the latest release, joins, then changes them.")
+                        PromptBox(text: setup.prompt(helper: Self.helperPath))
+                        step(2, "Share the logins it should change: mark them Shared in the shared filter. Then Show share code, Copy code, and send the code to the bot. Keep the code open, and Share when Vulti asks.")
+                        step(3, "Keep Vulti unlocked and open. Each new password waits under pending saves until you Update it.")
+                    } else {
+                        step(1, "Copy this to your agent. It installs Vulti's MCP server, then changes them.")
+                        PromptBox(text: setup.prompt(helper: Self.helperPath))
+                        step(2, "Keep Vulti unlocked. When Vulti asks which logins the agent may change, pick them, and Allow.")
+                    }
                 } header: {
                     Text("Let an agent change them")
                 } footer: {
-                    Text("Chat websites (chatgpt.com, grok.com, Kimi, DeepSeek) cannot run it; their models can, through a tool like these. The agent never sees a password: the Vulti extension fills them in on each site. Every new password waits under pending saves until the agent says the site took it.")
+                    if setup.isRemote {
+                        Text("A bot on its own server sees the passwords you share with it, and nothing else. It never gets 2FA codes: it asks you in its chat. Remove it under Sharing to stop it.")
+                    } else {
+                        Text("For an agent on this Mac. Chat websites (chatgpt.com, grok.com, Kimi, DeepSeek) cannot run it; their models can, through a tool like these. The agent never sees a password: the Vulti extension fills them in on each site. Every new password waits under pending saves until the agent says the site took it.")
+                    }
                 }
             }
         }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()

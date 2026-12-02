@@ -212,8 +212,12 @@ enum AgentTest {
               && AgentMCP.Setup.claudeCode.snippet(helper: "/My Apps/vulti-mcp") == "claude mcp add --scope user vulti -- '/My Apps/vulti-mcp'",
               "setup: Claude Code's command, quoted when the path has a space")
         check(AgentMCP.Setup.codex.snippet(helper: helper) == "[mcp_servers.vulti]\ncommand = \"\(helper)\"", "setup: Codex's config.toml")
-        check(AgentMCP.Setup.grok.snippet(helper: helper) == AgentMCP.Setup.json.snippet(helper: helper), "setup: Grok bot takes the usual mcpServers JSON")
-        for s in AgentMCP.Setup.allCases {
+        let remote = AgentMCP.Setup.remote.prompt(helper: helper)
+        check(remote.contains("curl -fsSL https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz | tar xz")
+              && remote.contains("vulti-agent-linux-arm64.tar.gz") && remote.contains("join 'CODE'")
+              && remote.contains(#""args":["mcp"]"#) && !remote.contains(helper),
+              "setup: a remote bot installs vulti-agent from the release, joins with the share code, runs its mcp")
+        for s in AgentMCP.Setup.allCases where !s.isRemote {
             let p = s.prompt(helper: helper)
             check(p.hasPrefix("Install Vulti's MCP server, then change my weak and reused passwords.") && p.contains(s.snippet(helper: helper))
                   && p.contains("Vulti extension"), "setup: \(s.name)'s prompt installs, then asks for the change")

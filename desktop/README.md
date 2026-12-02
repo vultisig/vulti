@@ -66,6 +66,8 @@ engine test.
 engine without a window for an AI agent's server, in `build/vulti-agent`:
 `bin/vulti-agent` and `lib/` (Java 17+). It uses the core in `native/`, so
 run `scripts/build-desktop.sh` first; `JAVA_OPTS` passes JVM options.
+`./gradlew agentTar -PagentRes=linux-x64` packs it as the release asset
+`build/dist/vulti-agent-linux-x64.tar.gz`; CI builds both Linux ones.
 
 | | Windows | Linux |
 |---|---|---|

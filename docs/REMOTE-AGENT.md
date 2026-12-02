@@ -48,10 +48,19 @@ key and identity key, its package and quick store, its unsynced saves.
 There is no hardware key and no user check on a server; whoever can read
 that folder has the shared list.
 
-Built with `./gradlew agentDist` in `desktop/` (desktop/README.md); copy
-`build/vulti-agent` to the server. It needs Java 17+ and the core library
-built for the server's OS and architecture (`scripts/build-desktop.sh`
-builds Linux x64 and arm64).
+**Install.** Each GitHub release carries `vulti-agent-linux-x64.tar.gz` and
+`vulti-agent-linux-arm64.tar.gz` (one folder, `vulti-agent/`, with the core
+and libtailcat for that Linux), built by `.github/workflows/desktop.yml`
+(`./gradlew agentTar`). The bot installs the latest with:
+
+```sh
+curl -fsSL https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz | tar xz
+```
+
+It needs Java 17+. The Mac's Password Health page (Grok bot / remote) gives
+the owner one prompt to copy to the bot: install, join, add the MCP server,
+change the passwords. Locally: `./gradlew agentDist` in `desktop/`
+(desktop/README.md).
 
 ```sh
 vulti-agent join 'VULTI…'     # answer a share code (the owner confirms)

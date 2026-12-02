@@ -544,7 +544,8 @@ never see it). The decoy vault shows the same on what it holds.
     hand** "About 1 hour" (4 minutes a login), **With an agent** "About 30
     minutes, mostly unattended" (2 minutes a login).
   - **Let an agent change them** (the same): a segmented picker **Claude
-    Code | Codex | Grok bot | Other**, then two numbered steps.
+    Code | Codex | Other | Grok bot / remote**, then numbered steps. For an
+    agent on this Mac, two:
     1. "Copy this to your agent. It installs Vulti's MCP server, then
        changes them." The whole prompt in a box, with **Copy prompt**:
        "Install Vulti's MCP server, then change my weak and reused
@@ -552,7 +553,7 @@ never see it). The decoy vault shows the same on what it holds.
        `<app>/Contents/MacOS/vulti-mcp` (Claude Code: run `claude mcp add
        --scope user vulti -- <path>` in Terminal; Codex: add
        `[mcp_servers.vulti]` `command = "<path>"` to ~/.codex/config.toml;
-       Grok bot and Other: add `{"mcpServers":{"vulti":{"command":"<path>"}}}`
+       Other: add `{"mcpServers":{"vulti":{"command":"<path>"}}}`
        as a local (stdio) MCP server), and to say so if its tools need a
        restart; 2. to use the user's Chrome with the Vulti extension in it
        (Claude in Chrome, or a browser MCP server that attaches to it, such
@@ -562,7 +563,28 @@ never see it). The decoy vault shows the same on what it holds.
     2. "Keep Vulti unlocked. When Vulti asks which logins the agent may
        change, pick them, and Allow."
 
-    Footer: "Chat websites (chatgpt.com, grok.com, Kimi, DeepSeek) cannot run it;
+    **Grok bot / remote**, a bot on its own server (REMOTE-AGENT.md), three:
+    1. "Copy this to the bot (Grok bot, Muse, Dot, or any bot on its own
+       server). It installs Vulti's agent from the latest release, joins,
+       then changes them." The prompt: install `vulti-agent` with `curl -fsSL
+       https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz
+       | tar xz` (arm64 likewise; Java 17+); run `vulti-agent/bin/vulti-agent
+       --name "YOUR NAME" join 'CODE'` with the share code it is sent; add
+       `{"mcpServers":{"vulti":{"command":"/full/path/vulti-agent/bin/vulti-agent","args":["mcp"]}}}`;
+       then for each site in `vulti_list`: `vulti_get`, a new password from
+       `vulti_generate_password` saved with `vulti_edit` before submitting
+       it, 2FA codes asked for in its chat, and a report of what changed.
+    2. "Share the logins it should change: mark them Shared in the shared
+       filter. Then Show share code, Copy code, and send the code to the
+       bot. Keep the code open, and Share when Vulti asks."
+    3. "Keep Vulti unlocked and open. Each new password waits under pending
+       saves until you Update it."
+
+    Footer: "A bot on its own server sees the passwords you share with it,
+    and nothing else. It never gets 2FA codes: it asks you in its chat.
+    Remove it under Sharing to stop it."
+
+    Footer (on this Mac): "For an agent on this Mac. Chat websites (chatgpt.com, grok.com, Kimi, DeepSeek) cannot run it;
     their models can, through a tool like these. The agent never sees a
     password: the Vulti extension fills them in on each site. Every new
     password waits under pending saves until the agent says the site took

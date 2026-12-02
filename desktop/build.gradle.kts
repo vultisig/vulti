@@ -196,3 +196,21 @@ val agentDist by tasks.registering(Sync::class) {
         filePermissions { unix("rwxr-xr-x") }
     }
 }
+
+// The release asset: vulti-agent-<os>-<arch>.tar.gz (one folder, vulti-agent/),
+// with the core and libtailcat for the OS it is built on. CI builds it on each
+// Linux runner (-PagentRes=linux-x64 / linux-arm64); releases attach it, and
+// the Mac's Password Health prompt downloads it from releases/latest.
+val agentTar by tasks.registering(Tar::class) {
+    val res = (findProperty("agentRes") as String?) ?: run {
+        val os = System.getProperty("os.name").lowercase()
+        val arch = if (System.getProperty("os.arch").lowercase() in listOf("aarch64", "arm64")) "arm64" else "x64"
+        (if (os.contains("mac") || os.contains("darwin")) "macos" else if (os.startsWith("windows")) "windows" else "linux") + "-$arch"
+    }
+    from(agentDist) { into("vulti-agent"); exclude("bin/**") }
+    // Archives store normalized modes (Gradle 9): the launcher's is set here.
+    from(agentDist) { into("vulti-agent"); include("bin/**"); filePermissions { unix("rwxr-xr-x") } }
+    archiveFileName.set("vulti-agent-$res.tar.gz")
+    destinationDirectory.set(layout.buildDirectory.dir("dist"))
+    compression = Compression.GZIP
+}

@@ -104,23 +104,50 @@ enum AgentMCP {
     /// How to add Vulti to an agent: per kind of tool, what to paste
     /// (the Mac's Password health page). `helper`: this copy's vulti-mcp.
     enum Setup: String, CaseIterable, Identifiable {
-        case claudeCode, codex, grok, json
+        /// On this Mac (vulti-mcp, the extension fills); [remote]: a bot on its own server (vulti-agent, docs/REMOTE-AGENT.md).
+        case claudeCode, codex, json, remote
         var id: Self { self }
         var name: String {
             switch self {
             case .claudeCode: "Claude Code"
             case .codex: "Codex"
-            case .grok: "Grok bot"
             case .json: "Other"
+            case .remote: "Grok bot / remote"
             }
         }
-        /// What the user copies to the agent: install Vulti's MCP server, then do the job.
+        var isRemote: Bool { self == .remote }
+
+        /// The release asset a remote bot downloads (desktop/build.gradle.kts agentTar, attached to each GitHub release).
+        static func agentDownload(_ arch: String) -> String {
+            "https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-\(arch).tar.gz"
+        }
+
+        /// What the user copies to the agent: install Vulti, then do the job.
         func prompt(helper: String) -> String {
+            if isRemote {
+                return """
+                Install Vulti's agent, join the logins I share with you, then change their weak and reused passwords.
+
+                1. Install it (once) on your server. It needs Java 17 or newer (on Debian or Ubuntu: apt install openjdk-17-jre-headless):
+                curl -fsSL \(Self.agentDownload("x64")) | tar xz
+                On an ARM server: \(Self.agentDownload("arm64"))
+
+                2. I will send you a share code. Run this as soon as you get it, while I keep the code on my screen, with your own name and the code:
+                vulti-agent/bin/vulti-agent --name "YOUR NAME" join 'CODE'
+                Vulti asks me whether to share with you.
+
+                3. Add this local (stdio) MCP server, with the full path to the vulti-agent folder:
+                \(snippet(helper: "/full/path/vulti-agent/bin/vulti-agent"))
+                If the vulti tools do not show up until you restart, tell me and I will restart you.
+
+                4. For each site in vulti_list: sign in with vulti_get, make a new password with vulti_generate_password, save it with vulti_edit BEFORE you submit it on the site, then submit it. When a site asks for a 2FA code, ask me here. Tell me which passwords you changed.
+                """
+            }
             let install: String
             switch self {
             case .claudeCode: install = "Run this in Terminal: " + snippet(helper: helper)
             case .codex: install = "Add this to ~/.codex/config.toml:\n" + snippet(helper: helper)
-            case .grok, .json: install = "Add this local (stdio) MCP server to your MCP settings:\n" + snippet(helper: helper)
+            case .json, .remote: install = "Add this local (stdio) MCP server to your MCP settings:\n" + snippet(helper: helper)
             }
             return """
             Install Vulti's MCP server, then change my weak and reused passwords.
@@ -134,14 +161,17 @@ enum AgentMCP {
             """
         }
 
+        /// How the agent starts Vulti's MCP server; [helper] is vulti-mcp here, vulti-agent for [remote].
         func snippet(helper: String) -> String {
             switch self {
             case .claudeCode:
                 return "claude mcp add --scope user vulti -- " + (helper.contains(" ") ? "'\(helper)'" : helper)
             case .codex:
                 return "[mcp_servers.vulti]\ncommand = \"\(helper)\""
-            case .grok, .json:
-                let out = try? JSONSerialization.data(withJSONObject: ["mcpServers": ["vulti": ["command": helper]]],
+            case .json, .remote:
+                var server: [String: Any] = ["command": helper]
+                if isRemote { server["args"] = ["mcp"] }
+                let out = try? JSONSerialization.data(withJSONObject: ["mcpServers": ["vulti": server]],
                                                       options: [.sortedKeys, .withoutEscapingSlashes])
                 return out.map { String(decoding: $0, as: UTF8.self) } ?? ""
             }

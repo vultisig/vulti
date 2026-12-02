@@ -140,6 +140,24 @@ jobs:
             desktop/build/compose/binaries/main/rpm/*.rpm
           if-no-files-found: error
 
+      # vulti-agent (docs/REMOTE-AGENT.md) for AI agents on Linux servers: the
+      # release asset vulti-agent-linux-<arch>.tar.gz, checked to start.
+      - name: vulti-agent
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: |
+          ./gradlew agentTar -PagentRes=${{ matrix.res }} --no-daemon
+          t=$(mktemp -d)
+          tar xzf build/dist/vulti-agent-${{ matrix.res }}.tar.gz -C "$t"
+          "$t/vulti-agent/bin/vulti-agent" --dir "$t/state" status | grep -q "Nothing shared yet"
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: vulti-agent-${{ matrix.res }}
+          path: desktop/build/dist/vulti-agent-${{ matrix.res }}.tar.gz
+          if-no-files-found: error
+
       - name: Package scripts (install, reinstall, remove)
         # The .deb on this runner, the .rpm in Fedora: postinst / postrm did their work.
         if: runner.os == 'Linux'
