@@ -8,12 +8,9 @@ browser extension's host, and shares with other accounts on the same
 computer (docs/APP-PROTOCOL.md, docs/SPEC.md 8.6). macOS runs it too, for
 development only.
 
-What it does not offer yet (docs/APP-UI.md "Where each feature exists"):
-hosting an emergency-key export or opening a vault with the key (it takes
-part in an export as one of the other devices, and shows and checks the key
-after a two-device setup it hosts), password health, activity, the login
-page field, encrypted backup and CSV export, and screens to add cards, IDs,
-Wi-Fi, notes or SSH keys.
+What it does not offer (docs/APP-UI.md "Where each feature exists"):
+passkeys, a share sheet, Take Photo and credential exchange import, which
+Windows and Linux have no system support for.
 
 ## Layout
 

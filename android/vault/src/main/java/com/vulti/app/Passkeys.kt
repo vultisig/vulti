@@ -64,6 +64,17 @@ internal object PasskeyOrigins {
     fun origin(context: Context, app: CallingAppInfo?): String? = try {
         app?.getOrigin(allowlist(context))?.trimEnd('/')
     } catch (e: Exception) { null }
+
+    /**
+     * Whether an installed package is signed as its entry in the list says (for autofill, which
+     * gets only a package name). Same check as passkeys: androidx's verifier (every signer when
+     * there are several, else the certificate history), here given a placeholder origin to vouch for.
+     */
+    fun signedAsListed(context: Context, packageName: String?): Boolean = try {
+        packageName != null && context.packageManager
+            .getPackageInfo(packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
+            ?.let { CallingAppInfo(packageName, it, "https://verify.invalid").getOrigin(allowlist(context)) } != null
+    } catch (e: Exception) { false }
 }
 
 @RequiresApi(34)

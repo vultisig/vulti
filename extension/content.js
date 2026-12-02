@@ -59,12 +59,15 @@
     if (!askTimer) askTimer = setTimeout(askAgent, 400);
   }).observe(document.documentElement, { childList: true, subtree: true });
 
-  document.addEventListener("submit", (e) => report(e.target), true);
+  // Only events the browser raised: one a page dispatches itself must not
+  // raise a save prompt with values the page chose.
+  document.addEventListener("submit", (e) => e.isTrusted && report(e.target), true);
 
   // Many sites log in with a button click or Enter and no real form submit.
   document.addEventListener(
     "click",
     (e) => {
+      if (!e.isTrusted) return;
       const button = e.target.closest?.('button, input[type="submit"], [role="button"]');
       if (button) report(button.form || button.closest("form") || document);
     },
@@ -73,7 +76,7 @@
   document.addEventListener(
     "keydown",
     (e) => {
-      if (e.key === "Enter" && e.target.matches?.("input")) {
+      if (e.isTrusted && e.key === "Enter" && e.target.matches?.("input")) {
         report(e.target.form || document);
       }
     },

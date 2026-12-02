@@ -202,6 +202,19 @@ actor VaultSession {
         return m
     }
 
+    /// A member's device made a new quick key (the same device identity):
+    /// only its key changes. Returns the member as it is now.
+    @discardableResult func updateMemberKey(_ id: String, _ key: Data) throws -> SharedMember? {
+        var out: SharedMember?
+        try changeShared { s in
+            guard let i = s.members.firstIndex(where: { $0.id == id }) else { return }
+            s.members[i].key = key
+            out = s.members[i]
+        }
+        keepShares()
+        return out
+    }
+
     /// Remove: a Mac account's package goes and its `.removed` file says so.
     func removeMember(_ id: String) throws {
         guard let m = ShareOps.state(contents).members.first(where: { $0.id == id }) else { return }

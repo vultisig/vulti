@@ -207,6 +207,13 @@ enum AgentTest {
         check(p.byHand == "24 minutes" && p.withAgent == "12 minutes", "time: \(p.byHand) by hand, \(p.withAgent) with an agent")
         check(HealthPlan.duration(1) == "1 minute" && HealthPlan.duration(60) == "1 hour"
               && HealthPlan.duration(125) == "2 hours 5 min", "durations read naturally")
+        let helper = "/Applications/Vulti.app/Contents/MacOS/vulti-mcp"
+        check(AgentMCP.Setup.claudeCode.snippet(helper: helper) == "claude mcp add --scope user vulti -- \(helper)"
+              && AgentMCP.Setup.claudeCode.snippet(helper: "/My Apps/vulti-mcp") == "claude mcp add --scope user vulti -- '/My Apps/vulti-mcp'",
+              "setup: Claude Code's command, quoted when the path has a space")
+        check(AgentMCP.Setup.codex.snippet(helper: helper) == "[mcp_servers.vulti]\ncommand = \"\(helper)\"", "setup: Codex's config.toml")
+        let json = try Wire.parse(Data(AgentMCP.Setup.json.snippet(helper: helper).utf8))
+        check(((json["mcpServers"] as? JSON)?["vulti"] as? JSON)?["command"] as? String == helper, "setup: the mcpServers JSON most tools take")
         let none = HealthPlan(passwordHealth(entries: [entries[6]], now: now, ranges: [:]), passwords: [:])
         check(none.toChange == 0 && none.reusedLogins == 0 && none.weak == 0, "a strong unique password: nothing to change")
     }

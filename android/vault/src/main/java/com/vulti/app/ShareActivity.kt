@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -67,7 +68,7 @@ class ShareActivity : FragmentActivity() {
         if (files.isNotEmpty()) {
             val clip = android.content.ClipData.newRawUri("", files[0]).apply { files.drop(1).forEach { addItem(android.content.ClipData.Item(it)) } }
             val open = Intent(this, MainActivity::class.java)
-                .putParcelableArrayListExtra(EXTRA_SHARED_FILES, ArrayList(files))
+                .putExtra(EXTRA_FILES_TOKEN, FilesHandoff.put(files))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             open.clipData = clip
             startActivity(open)
@@ -115,6 +116,10 @@ class ShareActivity : FragmentActivity() {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     logins.forEachIndexed { i, c ->
                         if (i > 0) HorizontalDivider()
+                        if (c.recent) Row(verticalAlignment = Alignment.CenterVertically) {
+                            com.vulti.app.ui.RecentMark()
+                            Text("Recent", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        }
                         if (c.username.isNotEmpty()) CopyRow("Username", c.username) { c.username }
                         if (c.password.isNotEmpty()) CopyRow("Password", "••••••••••") { c.password }
                         c.totp?.let { t ->

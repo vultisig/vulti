@@ -41,8 +41,8 @@ enum ListTest {
         check(EntryList.visible([beta, ff, uk], query: "foreflight", sort: .name).map(\.id) == ["beta", "ff"]
               && Sites.shown("localhost") == "localhost" && Sites.shown("10.0.0.1") == "10.0.0.1"
               && EntryList.new(site: "https://beta.foreflight.com/x", username: "u", password: "p").host == "beta.foreflight.com"
-              && EntryList.siteKey("beta.foreflight.com") != EntryList.siteKey("foreflight.com"),
-              "found by its root name; what is stored and an import's duplicates keep the whole site")
+              && EntryList.rootKey("beta.foreflight.com") == EntryList.rootKey("foreflight.com"),
+              "found by its root name; what is stored keeps the whole site, an import's duplicates go by the root")
         check(EntryList.pendingTitle(2) == "2 saved logins to review", "pending banner text")
         let f1 = Entry(id: "4", host: "", username: "", password: "", notes: "scan", quick: false, createdAt: 40, updatedAt: 60, deleted: false,
                        file: FileRef(label: "Birth certificate", name: "cert-2019.PDF", mime: "application/pdf", size: 1_200_000, blob: "", key: ""))
@@ -80,6 +80,28 @@ enum ListTest {
         check(QuickTier.order(EntryList.byRecent(all, used: ["o": 9])) == QuickTier.order(all)
               && QuickTier.order(EntryList.byRecent(all, used: ["c": 5])) != QuickTier.order(all),
               "the store's order changes only when a site's logins move")
+        check(QuickTier.order(all, recent: ["c"]) != QuickTier.order(all), "a login put in Recent is a new store")
+        check(EntryList.recentFirst(all, EntryList.recent(all, used: ["c": 5, "o": 9])).map(\.id) == ["o", "c", "a", "b"]
+              && EntryList.recentFirst(all, []).map(\.id) == ["a", "b", "c", "o"],
+              "a flat list: Recent first, newest first, then the rest in order")
+        check(QuickTier.recentFirst([(1, false), (2, true), (3, false), (4, true)].map { Credential(username: "\($0.0)", password: "x", recent: $0.1) }, \.recent)
+                .map(\.username) == ["2", "4", "1", "3"], "Get results: Recent first, a stable order otherwise")
+        #if os(macOS)
+        check(BrowserRequests.credential(Credential(username: "u", password: "p", recent: true))["recent"] as? Bool == true
+              && BrowserRequests.credential(Credential(username: "u", password: "p"))["recent"] == nil,
+              "the browser gets which logins are in Recent")
+        #endif
+        do {
+            let d = tmp.appendingPathComponent("ranked")
+            try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+            let tier = QuickTier(url: d.appendingPathComponent("quick.bin"), key: SoftwareQuickKey(), auth: CountingAuth())
+            try await tier.rebuild(entries: [b, c, o], session: SessionGrant(AuthGrant(context: nil)), recent: ["c"])
+            let got = try await tier.get(site: "bank.com") ?? []
+            check(got.map(\.username) == ["cy", "bob"] && got.map(\.recent) == [true, false],
+                  "a locked Get lists the logins in Recent first, marked")
+            let found = try await tier.find(site: "bank") ?? []
+            check(found.first?.username == "cy" && found.first?.recent == true, "a typed Get lists Recent first too")
+        }
 
         let dir = tmp.appendingPathComponent("uses")
         let main = SharedContainer(dir: dir)

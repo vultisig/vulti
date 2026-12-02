@@ -2,3 +2,8 @@
 build/
 app/build/
 local.properties
+.kotlin/
+# The Play upload key and where to find it (vault/build.gradle.kts).
+keystore.properties
+*.jks
+*.keystore

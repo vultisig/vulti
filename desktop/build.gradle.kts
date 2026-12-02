@@ -112,13 +112,18 @@ compose.desktop {
             vendor = "Vulti"
             packageVersion = "1.0.0"
             description = "Vulti password vault"
+            copyright = "© 2026 The Vulti contributors"
+            licenseFile.set(project.file("../LICENSE"))
             // vulti-relay per OS and architecture, and the Linux packaging files (assembleAppResources).
             appResourcesRootDir.set(appResourcesDir)
             modules("jdk.unsupported", "java.naming")
             windows {
                 // The launcher, installer and Start-menu icon: 16 to 256 (packaging/windows/make-ico.sh).
                 iconFile.set(project.file("packaging/windows/vulti.ico"))
+                // Without these the installer adds no Start-menu entry at all.
+                menu = true
                 menuGroup = "Vulti"
+                shortcut = true
                 // %LOCALAPPDATA%\Programs\Vulti: apart from the data folder %LOCALAPPDATA%\Vulti,
                 // which an uninstall or upgrade must never touch.
                 installationPath = "Programs\\Vulti"
@@ -131,6 +136,7 @@ compose.desktop {
                 // one postinst installs in /usr/share/icons.
                 iconFile.set(project.file("packaging/linux/vulti.png"))
                 appCategory = "Utility"
+                rpmLicenseType = "Apache-2.0"
                 // /opt/vulti, where packaging/linux/postinst looks for its files.
                 packageName = "vulti"
             }

@@ -21,7 +21,7 @@ import com.vulti.desktop.core.DeviceRow
 import com.vulti.desktop.core.Found
 import com.vulti.desktop.core.GenStyle
 import com.vulti.desktop.core.Help
-import com.vulti.desktop.core.ImportPlan
+import com.vulti.engine.ImportPlan
 import com.vulti.desktop.core.ImportSheet
 import com.vulti.desktop.core.Pill
 import com.vulti.desktop.core.Screen

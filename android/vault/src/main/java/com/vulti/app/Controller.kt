@@ -29,6 +29,7 @@ import android.util.Log
 import com.vulti.app.ui.ActivityRow
 import com.vulti.app.ui.DeviceRow
 import com.vulti.app.ui.FilePreview
+import com.vulti.app.ui.ImportView
 import com.vulti.app.ui.OpenLetter
 import com.vulti.app.ui.NO_PREVIEW
 import com.vulti.engine.AutoSync
@@ -177,6 +178,8 @@ sealed class Screen {
     object BackupPage : Screen()
     /** Settings, About: Docs, Privacy or Terms; [topic] one Docs topic (APP-UI.md "Settings"). */
     data class HelpPage(val kind: com.vulti.engine.HelpPages.Kind, val topic: String? = null) : Screen()
+    /** "+", Import Passwords, after the picker: what the CSV holds, then Import (Controller.importSheet). */
+    object ImportPage : Screen()
     /**
      * The emergency key just made, as a picture: Another, Save image, Done.
      * [image] is one drawing of [picture]; Another draws it anew.
@@ -188,6 +191,8 @@ sealed class Screen {
     class OpenPicture(val key: uniffi.vulti_ffi.EmergencyKey) : Screen() { override fun toString() = "OpenPicture" }
     /** Add vault (host): the name, Two devices / Three devices, Create vault. */
     object AddVault : Screen()
+    /** Settings, the vault's name, Edit: New name, typed twice, then Rename. */
+    object RenameVault : Screen()
     /** Setup with two devices, host and guest: "Make an emergency key", the export form's choice, Make key. */
     object SaveKey : Screen()
     /** "Check your emergency key": Choose image, Scan; [error] the last check's answer. */
@@ -223,17 +228,19 @@ class Controller private constructor(context: Context) {
     private val worker = Executors.newSingleThreadExecutor() // protocol runs (block for a long time)
     private val io = Executors.newSingleThreadExecutor()     // vault edits, quick store, files
     /** Vault slots are derived with the quick key, so always right after an approval. */
-    private val vaults = Vaults(FileStore(app), QuickKey)
+    private val vaults = Vaults(FileStore(app), SlotKey)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     /** Approval lasts a little less than the key's own window, so the app never asks the key outside it. */
     private val throttlePrefs = app.getSharedPreferences("throttle", Context.MODE_PRIVATE)
-    val quick = QuickTier(vaults, QuickKey, (QuickKey.WINDOW_S - 1) * 1000L,
+    val quick = QuickTier(vaults, QuickKey, (DeviceKey.WINDOW_S - 1) * 1000L,
         throttle = GetThrottle(
             load = { throttlePrefs.getString("get", null) },
             save = { throttlePrefs.edit().putString("get", it).commit() },
             clock = { android.os.SystemClock.elapsedRealtime() / 1000.0 }),
         // A device package from automatic sync, and a locked save's unsynced note, are sealed to the quick key's public half.
-        publicKey = QuickKey::publicKey)
+        publicKey = QuickKey::publicKey,
+        // Stores built before the quick key moved out of StrongBox were sealed with the slot key.
+        legacyKey = SlotKey, legacyPublic = SlotKey::publicKey)
 
     @Volatile private var engine: Engine? = null
     @Volatile private var hasMainCache: Boolean? = null
@@ -419,6 +426,7 @@ class Controller private constructor(context: Context) {
         // A decrypted preview and a picked file live only as long as their screen.
         if (s !is Screen.Preview) dropPreview()
         if (s !is Screen.AddFile) picked = null
+        if (s != Screen.ImportPage) planned = null
         if (s !is Screen.Edit) saveToMain = false
         if ((screen is Screen.EmergencyKeyCode || screen is Screen.KeyPicture) && s !is Screen.EmergencyKeyCode && s !is Screen.KeyPicture) {
             dropKeyImage(); inSystemDialog = false
@@ -426,8 +434,11 @@ class Controller private constructor(context: Context) {
         (screen as? Screen.OpenPicture)?.let { if (s !is Screen.OpenPicture && s !is Screen.Busy) it.key.destroy() }
         // The key screens of a two-device vault: the key's share and the check last as long as they do.
         if ((keyCheck != null || setupKey != null) && !inKeyFlow(s)) endKeyFlow()
-        // An entry's detail opened: it goes to the top of Recent (in memory; written with the next save or at lock).
-        if (s is Screen.Detail && (screen as? Screen.Detail)?.id != s.id) try { vault?.noteUsed(s.id) } catch (e: Exception) {}
+        // An entry's detail opened: it goes to the top of Recent (in memory; written with the next save or at lock),
+        // and into the vault for its other devices.
+        if (s is Screen.Detail && (screen as? Screen.Detail)?.id != s.id) try {
+            vault?.let { v -> io.execute { try { v.noteUsed(s.id); v.shareRecent() } catch (e: Exception) {} } }
+        } catch (e: Exception) {}
         screen = s
         // The join picture lasts to the end of its run's screens.
         if (s is Screen.Home || s == Screen.VaultList || (s is Screen.Result && !s.ok)) join = null
@@ -536,6 +547,9 @@ class Controller private constructor(context: Context) {
         override fun onEmergencyQr(step: Int, qr: String) =
             show(Screen.ShowCode(qr, if (step == 1) "Scan with your other device" else "Now scan with your third device"))
         override fun onEmergencyWorking() = show(Screen.Busy("Making the emergency key"))
+        override fun onRenameQr(step: Int, qr: String) =
+            show(Screen.ShowCode(qr, if (step == 1) "Scan with another device" else "Now scan with the third device"))
+        override fun onRenameCommitting() = show(Screen.Busy("Renaming vault"))
         override fun onSetupQr(step: Int, devices: Int, qr: String) =
             show(Screen.ShowCode(qr, when {
                 devices == 2 -> "Scan with your other device"
@@ -765,6 +779,33 @@ class Controller private constructor(context: Context) {
         keyCheck?.close(); keyCheck = null
         setupKey?.destroy(); setupKey = null
         keyScreen = null
+    }
+
+    /** Settings, the vault's name, Edit. */
+    fun openRenameVault() { if (vault != null) push(Screen.RenameVault) }
+
+    /**
+     * Rename vault (APP-UI.md "Settings"): biometrics, then every other device
+     * scans this one's codes in turn, and all of them move the vault to the
+     * new name. The vault locks first and is found again under its name,
+     * under the approval; this device stays locked after.
+     */
+    fun renameVault(typed: String, again: String, error: (String) -> Unit) {
+        val v = vault ?: return
+        val name = v.slot.name
+        val newName = asVaultName(typed) ?: return error("Not a vault name")
+        if (asVaultName(again) != newName) return error("Names don't match")
+        val u = ui ?: return
+        u.authenticate("Rename vault") { ok ->
+            if (!ok) return@authenticate
+            quick.approved()
+            lock()
+            show(Screen.Busy())
+            // The host waits for the other devices: it keeps running in the background.
+            run(true, name) { e, at ->
+                if (!at.hasVault) refuse(at, Screen.NoVault()) else e.renameVault(at, newName)
+            }
+        }
     }
 
     /** Locked home, Add vault: the name and the choice. */
@@ -1305,6 +1346,8 @@ class Controller private constructor(context: Context) {
             // Past the approval window (an unlock whose sync took a while): ask now, as the
             // Apple apps do, rather than leave Get and AutoFill without these logins.
             if (quick.isDirty) onMain { askQuickUpdate(v) }
+            // An unlock, or uses another device wrote: this device's Recent into the vault where it has more.
+            try { v.shareRecent() } catch (e: Exception) {}
         }
     }
 
@@ -1766,7 +1809,7 @@ class Controller private constructor(context: Context) {
                 val outcome = try {
                     val e = newEngine()
                     engine = e
-                    if (cancelRequested) Outcome.Cancelled else e.joinShare(scan.qr)
+                    if (cancelRequested) Outcome.Cancelled else e.joinShare(scan.qr, scan.tailcat)
                 } catch (t: Throwable) {
                     Log.e(TAG, "share: ${t::class.java.simpleName}")
                     Outcome.Failed(when {
@@ -1832,6 +1875,7 @@ class Controller private constructor(context: Context) {
     fun filePicked(uri: Uri?) {
         inSystemDialog = false
         if (restoring) { restoring = false; if (uri != null) restoreFrom(uri); return }
+        if (importing) { importing = false; if (uri != null) importFrom(uri); return }
         val v = vault ?: return
         if (uri == null) return
         io.execute {
@@ -2212,6 +2256,94 @@ class Controller private constructor(context: Context) {
         }
     }
 
+    // ------------------------------------------------------------- import (APP-UI.md "Importing passwords")
+
+    /** The picker is up for Import Passwords. */
+    private var importing = false
+    /** The CSV planned for import, and what the page shows of it. */
+    private class PlannedImport(val uri: Uri, val plan: com.vulti.engine.ImportPlan?, val view: ImportView)
+    @Volatile private var planned: PlannedImport? = null
+
+    /** What the import page shows; null when it is not open. */
+    fun importView(): ImportView? = planned?.view
+
+    /** "+", Import Passwords: the system picker, then the import page. */
+    fun pickPasswords() {
+        val u = ui ?: return
+        if (vault == null) return
+        importing = true
+        inSystemDialog = true
+        if (!u.pickFile()) { inSystemDialog = false; importing = false }
+    }
+
+    private fun importFrom(uri: Uri) {
+        val v = vault ?: return
+        val existing = v.contents.entries
+        io.execute {
+            val r = app.contentResolver
+            val name = try {
+                r.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null
+                }
+            } catch (e: Exception) { null }?.takeIf { it.isNotBlank() } ?: "Passwords.csv"
+            val result = try {
+                val max = com.vulti.engine.PasswordImport.MAX_BYTES
+                // Read at most one byte more than allowed: plan() refuses a larger file.
+                val bytes = r.openInputStream(uri)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream(64 * 1024)
+                    val buf = ByteArray(64 * 1024)
+                    while (out.size() <= max) { val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n) }
+                    out.toByteArray()
+                } ?: throw IllegalStateException("no stream")
+                val plan = com.vulti.engine.PasswordImport.plan(bytes, existing)
+                PlannedImport(uri, plan, ImportView(name, plan.entries.size, plan.duplicates, plan.repeated, plan.unusable,
+                    plan.entries.map { it.host to it.username }))
+            } catch (e: com.vulti.engine.ImportException) {
+                PlannedImport(uri, null, ImportView(name, error = e.message))
+            } catch (e: Exception) {
+                Log.w(TAG, "import: ${e::class.java.simpleName}")
+                PlannedImport(uri, null, ImportView(name, error = "That file could not be read."))
+            }
+            onMain { if (vault === v) { planned = result; if (screen == Screen.ImportPage) data() else push(Screen.ImportPage) } }
+        }
+    }
+
+    /** Import: every new login in one save, minus any that reached the vault since the page opened. */
+    fun confirmImport() {
+        val v = vault ?: return
+        val p = planned ?: return
+        val plan = p.plan ?: return
+        if (p.view.imported != null || p.view.busy) return
+        planned = PlannedImport(p.uri, plan, p.view.copy(busy = true))
+        data()
+        io.execute {
+            val done = try {
+                val fresh = com.vulti.engine.PasswordImport.notIn(v.contents.entries, plan.entries)
+                v.addAll(fresh)
+                p.view.copy(imported = fresh.size)
+            } catch (e: Exception) {
+                Log.w(TAG, "import: ${e::class.java.simpleName}")
+                p.view.copy(error = "Not imported.")
+            }
+            onMain { if (planned?.uri == p.uri) { planned = PlannedImport(p.uri, plan, done); data() } }
+        }
+    }
+
+    /** After an import: Delete CSV, since it holds every password in plain text. */
+    fun discardImportFile() {
+        val p = planned ?: return
+        if (p.view.imported == null || p.view.discarded) return
+        io.execute {
+            val gone = try { android.provider.DocumentsContract.deleteDocument(app.contentResolver, p.uri) } catch (e: Exception) { false }
+            onMain {
+                if (planned?.uri != p.uri) return@onMain
+                planned = PlannedImport(p.uri, p.plan, p.view.copy(discarded = gone,
+                    error = if (gone) null else "Could not delete the CSV. Delete it in Files."))
+                data()
+            }
+        }
+    }
+
     /** Restore from backup: the system picker, then the merge. */
     fun restoreBackup() {
         val u = ui ?: return
@@ -2301,12 +2433,18 @@ class Controller private constructor(context: Context) {
         } else lock()
     }
 
-    fun lock() {
+    /**
+     * [wait] false (going to the background, auto-lock): the vault leaves the
+     * screen at once and locks on a thread of its own, since locking waits
+     * for a sync that may be writing a big vault (an ANR on the main thread).
+     * Flows that open the same slot again next keep the default and wait.
+     */
+    fun lock(wait: Boolean = true) {
         engine?.cancel()
         link?.bye()
         if (vault != null) auto { it.setUnlocked(null) }
         autoLinks.clear()
-        vault?.lock()
+        vault?.let { v -> if (wait) v.lock() else kotlin.concurrent.thread(name = "vulti-lock") { v.lock() } }
         quick.locked()
         quickDeclined = false
         vault = null
@@ -2327,6 +2465,7 @@ class Controller private constructor(context: Context) {
         held = emptySet()
         exportId = null
         pendingExport = null; restoring = false; exportNote = null; savedCsv = null
+        importing = false; planned = null
         inSystemDialog = false
         dropPreview()
         picked = null
@@ -2340,7 +2479,7 @@ class Controller private constructor(context: Context) {
         get() = prefs.getInt("auto_lock", 5)
         set(v) { prefs.edit().putInt("auto_lock", v).apply(); touch() }
 
-    private val autoLock = Runnable { if (vault != null) lock() }
+    private val autoLock = Runnable { if (vault != null) lock(wait = false) }
 
     /** Any user interaction restarts the idle timer. */
     fun touch() {
@@ -2350,7 +2489,7 @@ class Controller private constructor(context: Context) {
 
     /** The app went to the background: phones lock, unlock attempts stop, Get results clear. */
     fun onBackground() {
-        if (vault != null) { if (!inSystemDialog) lock(); return }
+        if (vault != null) { if (!inSystemDialog) lock(wait = false); return }
         when (screen) {
             Screen.Scan, is Screen.ShowCode, is Screen.ShareCode, is Screen.ShareAsk -> cancel()
             is Screen.Busy -> if (!runningSetup) cancel() // setup keeps running: the Mac waits for the other phone

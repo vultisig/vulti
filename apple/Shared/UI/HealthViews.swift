@@ -128,6 +128,9 @@ struct HealthPage: View {
     @ObservedObject var model: AppModel
     @ObservedObject var health: HealthModel
     @Binding var path: [String]
+    #if os(macOS)
+    @State private var setup = AgentMCP.Setup.claudeCode
+    #endif
 
     private var byId: [String: Entry] {
         Dictionary(model.contents.entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -144,10 +147,6 @@ struct HealthPage: View {
     #if os(macOS)
     /// The agent's helper inside this copy of the app: the one the app accepts.
     static var helperPath: String { Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/vulti-mcp").path }
-    static var addCommand: String {
-        let p = helperPath
-        return "claude mcp add --scope user vulti -- " + (p.contains(" ") ? "'\(p)'" : p)
-    }
     static let prompt = "Vulti is unlocked. Use the vulti tools to change my weak and reused passwords in Chrome."
 
     private var macPage: some View {
@@ -178,16 +177,21 @@ struct HealthPage: View {
                     LabeledContent("With an agent", value: "About \(plan.withAgent), mostly unattended")
                 }
                 Section {
-                    step(1, "Add Vulti to Claude Code (once). In Terminal:")
-                    CopyRow(label: "Command", value: Self.addCommand)
-                    step(2, "In Chrome, have the Vulti extension and Claude in Chrome.")
+                    step(1, "Add Vulti to your AI agent as an MCP server (once). It works with any agent that runs local MCP servers, whatever its model.")
+                    Picker("Agent", selection: $setup) {
+                        ForEach(AgentMCP.Setup.allCases) { Text($0.name).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    Text(setup.place).font(.callout).foregroundStyle(.secondary)
+                    CopyRow(label: setup == .claudeCode ? "Command" : "Settings", value: setup.snippet(helper: Self.helperPath))
+                    step(2, "Let the agent use Chrome with the Vulti extension in it: Claude in Chrome, or a browser MCP server that attaches to your Chrome, such as Chrome DevTools MCP. A new browser profile has no Vulti extension.")
                     step(3, "Keep Vulti unlocked, and ask the agent:")
                     CopyRow(label: "Ask", value: Self.prompt)
                     step(4, "Vulti asks which logins it may change. Pick them, and Allow.")
                 } header: {
                     Text("Let an agent change them")
                 } footer: {
-                    Text("The agent never sees a password: the Vulti extension fills them in on each site. Every new password waits under pending saves until the agent says the site took it.")
+                    Text("Chat websites (ChatGPT, Grok, Kimi, DeepSeek) cannot run it; their models can, through a tool like these. The agent never sees a password: the Vulti extension fills them in on each site. Every new password waits under pending saves until the agent says the site took it.")
                 }
             }
         }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()

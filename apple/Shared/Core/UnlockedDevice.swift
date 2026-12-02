@@ -129,6 +129,10 @@ final class UnlockedDevice: @unchecked Sendable {
             ?? entries.map { e in var e = e; if e.totp?.alone != true { e.totp = nil }; return e }
     }
 
+    /// The entry ids in Recent (here or on another device of the vault):
+    /// marked in the quick store, so a locked Get lists them first.
+    func recentIds() -> [String] { Array(recent().keys) }
+
     /// A Get rebuilt the store under its own check.
     func markFresh() { lock.withLock { stale = false } }
 
@@ -288,9 +292,12 @@ final class UnlockedDevice: @unchecked Sendable {
 
     // MARK: recent
 
-    /// Recent: opened on this device (`VaultStore.recent`).
+    /// Recent: opened here (`VaultStore.recent`) or on any other device of
+    /// the vault (`contents.recent`), the newest open of each.
     private func recent() -> [String: UInt64] {
-        store?.recent(session.stored) ?? [:]
+        var m = store?.recent(session.stored) ?? [:]
+        for u in lock.withLock({ _state.contents.recent }) where (m[u.id] ?? 0) < u.usedAt { m[u.id] = u.usedAt }
+        return m
     }
 
     /// Recent changed so that a site's logins would sit in another order
@@ -298,7 +305,8 @@ final class UnlockedDevice: @unchecked Sendable {
     private func orderStale() -> Bool {
         guard quick != nil, let was = lock.withLock({ builtOrder }) else { return false }
         let entries = lock.withLock { _state.contents.entries }
-        return QuickTier.order(EntryList.byRecent(entries, used: recent())) != was
+        let used = recent()
+        return QuickTier.order(EntryList.byRecent(entries, used: used), recent: Set(used.keys)) != was
     }
 
     /// After an open (`VaultStore.noteUsed`): the quick store follows
@@ -309,12 +317,48 @@ final class UnlockedDevice: @unchecked Sendable {
             self.scheduleRebuild()
         }
     }
+
+    /// This device's Recent as it last wrote its record, and that record's time.
+    private var sharedUses: [RecentUse]?
+    private var sharedAt: UInt64 = 0
+
+    /// After an open (`VaultStore.noteUsed`): this device's Recent (`mine`,
+    /// entry id to when it was opened here) into the vault as its own record
+    /// (`recentEntry`), so every device of the vault lists it. Only when the
+    /// entry opened is not already at the top of the vault's Recent, so
+    /// reopening the same one writes nothing.
+    /// Also after the logins used while locked are taken in, and after each
+    /// change of the contents (an unlock): only when this device has a use
+    /// the vault's Recent lacks or orders otherwise, and not what it last
+    /// wrote, so most calls write nothing.
+    func shareRecent(_ mine: [String: UInt64]) {
+        guard !mine.isEmpty else { return }
+        let me = session.stored.deviceId
+        let uses = Array(mine.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(20)
+            .map { RecentUse(id: $0.key, usedAt: $0.value) })
+        let at: UInt64? = lock.withLock {
+            guard uses != sharedUses else { return nil }
+            let known = Dictionary(_state.contents.recent.map { ($0.id, $0.usedAt) }, uniquingKeysWith: max)
+            // Uses the vault has only older (or none) of; a reopen of its top login changes nothing shown.
+            let newer = uses.filter { (known[$0.id] ?? 0) < $0.usedAt }.map(\.id)
+            if newer.isEmpty || (newer.count == 1 && newer[0] == _state.contents.recent.first?.id) { return nil }
+            let at = max(UInt64(Date().timeIntervalSince1970), sharedAt + 1)
+            sharedUses = uses; sharedAt = at
+            return at
+        }
+        guard let at else { return }
+        Task { try? await session.save(try recentEntry(device: me, uses: uses, at: at)) }
+    }
+
     // MARK: sharing
 
     func setShared(_ id: String, _ on: Bool) async throws { try await session.setShared(id, on) }
     func setShareAll(_ on: Bool) async throws { try await session.setShareAll(on) }
     @discardableResult func addMember(_ m: SharedMember) async throws -> SharedMember { try await session.addMember(m) }
     func removeMember(_ id: String) async throws { try await session.removeMember(id) }
+    @discardableResult func updateMemberKey(_ id: String, _ key: Data) async throws -> SharedMember? {
+        try await session.updateMemberKey(id, key)
+    }
     func takeIn(_ saves: [Data], from member: String = "") async throws { try await session.takeIn(saves, from: member) }
     /// A locked device's inbox (automatic sync).
     @discardableResult func takeInInbox(_ items: [Data]) async throws -> Int { try await session.takeInInbox(items) }
@@ -365,18 +409,19 @@ final class UnlockedDevice: @unchecked Sendable {
                 // the same approval (docs/APP-UI.md "Locked home").
                 let used = await quick.takeUses(entries: all, session: self.grant)
                 if !used.isEmpty, let store = self.store {
-                    _ = store.noteUsedAt(used, in: self.session.stored)
+                    self.shareRecent(store.noteUsedAt(used, in: self.session.stored))
                     self.update { $0.usesTaken += 1 }
                 }
                 // Each site's logins most recently used first, so a locked Get lists them that way.
-                let entries = EntryList.byRecent(all, used: self.recent())
+                let recent = self.recent()
+                let entries = EntryList.byRecent(all, used: recent)
                 do {
                     // This device's piece of each one-time code, never the whole
                     // code (SPEC.md 6.23); a code kept on one device stays whole.
                     let written = self.quickEntries(entries)
                     try await quick.rebuild(entries: written, session: self.grant, memo: memo,
-                                            unlocked: self.session.unlocked)
-                    self.lock.withLock { self.builtOrder = QuickTier.order(entries) }
+                                            unlocked: self.session.unlocked, recent: Array(recent.keys))
+                    self.lock.withLock { self.builtOrder = QuickTier.order(entries, recent: Set(recent.keys)) }
                     // No longer the main vault: what was just written goes.
                     // Otherwise the system lists this vault's passkeys.
                     if self.quick == nil {

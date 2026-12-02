@@ -62,13 +62,31 @@ app without the library: no address, everything over the local network.
 ## Agent MCP
 
 `vulti-mcp` lets an AI agent change passwords for logins the user picks
-(docs/SPEC.md 6.22). Register it with the agent's MCP client:
+(docs/SPEC.md 6.22). It is a local (stdio) MCP server, so it works with
+any agent tool that runs those, whatever model is behind it: Claude Code,
+Codex, Cursor, Cline, Cherry Studio and others, with Claude, GPT, Grok,
+Kimi, DeepSeek or other models. Chat websites cannot run it. Register it:
+
+```sh
+claude mcp add --scope user vulti -- /Applications/Vulti.app/Contents/MacOS/vulti-mcp   # Claude Code
+```
+
+```toml
+# Codex: ~/.codex/config.toml
+[mcp_servers.vulti]
+command = "/Applications/Vulti.app/Contents/MacOS/vulti-mcp"
+```
 
 ```json
 { "mcpServers": { "vulti": { "command": "/Applications/Vulti.app/Contents/MacOS/vulti-mcp" } } }
 ```
 
-The agent's browser needs the Vulti extension. The vault must be unlocked;
+The last form is what most other tools take. The Mac's Password health
+page shows all three with this copy's own path.
+
+The agent needs a Chrome with the Vulti extension in it: Claude in Chrome,
+or a browser MCP server that attaches to the user's Chrome (a fresh
+browser profile has no extension). The vault must be unlocked;
 the agent's first call shows the access sheet (docs/APP-UI.md "Agent
 access"). The app serves `agent.sock` in its Application Support directory
 to that helper only; Debug builds of the helper read `VULTI_AGENT_SOCKET`.
@@ -92,6 +110,22 @@ Accounts): that creates and caches the profile, which `xcodebuild
 -allowProvisioningUpdates` then uses. If Xcode's own build copy registers
 its extension instead of `build/…/Vulti.app`, re-register ours:
 `pluginkit -a apple/build/Build/Products/Debug/Vulti.app/Contents/PlugIns/VultiMacAutoFill.appex`.
+
+## Release
+
+The version and build number of every target come from `MARKETING_VERSION`
+and `CURRENT_PROJECT_VERSION` in `project.yml`; raise the build number for
+every upload, then `xcodegen generate`.
+
+- **iPhone**: archive the `VultiPhone` scheme and upload it to App Store
+  Connect. The app and both extensions carry `Privacy/PrivacyInfo.xcprivacy`
+  (required-reason APIs; nothing collected).
+- **Mac**: not the Mac App Store. The app is not sandboxed: it writes the
+  browsers' native-messaging manifests, its helper is started by the browser,
+  and it shares logins between Mac accounts through `/Users/Shared/Vulti`.
+  Archive the `Vulti` scheme, export with Developer ID, then notarize and
+  staple (`xcrun notarytool submit`, `xcrun stapler staple`). The Release
+  build is universal (Apple silicon and Intel).
 
 ## Test
 

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -6,6 +8,8 @@ plugins {
 android {
     namespace = "com.vulti.app"
     compileSdk = 36
+    // Named so the release build can strip the native libraries.
+    ndkVersion = "29.0.14206865"
 
     defaultConfig {
         applicationId = "com.vulti.app"
@@ -14,8 +18,38 @@ android {
         minSdk = 31
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1"
+        versionName = "1.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+
+    // The upload key is not in git: android/keystore.properties (ignored) or
+    // the VULTI_UPLOAD_* environment variables name it. Without either, the
+    // release build is left unsigned. See android/README.md.
+    signingConfigs {
+        create("release") {
+            val p = Properties()
+            rootProject.file("keystore.properties").takeIf { it.isFile }?.inputStream()?.use { p.load(it) }
+            fun v(key: String, env: String): String? = p.getProperty(key) ?: System.getenv(env)
+            v("storeFile", "VULTI_UPLOAD_STORE_FILE")?.let { storeFile = rootProject.file(it) }
+            storePassword = v("storePassword", "VULTI_UPLOAD_STORE_PASSWORD")
+            keyAlias = v("keyAlias", "VULTI_UPLOAD_KEY_ALIAS")
+            keyPassword = v("keyPassword", "VULTI_UPLOAD_KEY_PASSWORD")
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfigs.getByName("release").takeIf { it.storeFile != null }?.let { signingConfig = it }
+            // Symbol tables for the native core, so Play can read native crashes.
+            ndk { debugSymbolLevel = "SYMBOL_TABLE" }
+        }
+    }
+
+    lint {
+        lintConfig = file("lint.xml")
     }
 
     buildFeatures {

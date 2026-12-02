@@ -24,6 +24,10 @@ enum ImportTest {
               && plan.entries[1].totp?.secret == "GEZDGNBVGY3TQOJQ" && plan.entries[1].totp?.account == "bob"
               && plan.entries[2].notes == "Wi-Fi at home" && !plan.entries[2].quick && plan.entries[0].quick && plan.entries[0].totp == nil
               && plan.entries.allSatisfy { $0.createdAt == 1000 }, "passwords keep spaces; OTP becomes the code; title goes to notes")
+        let roots = try PasswordImport.plan(Data("url,username,password\nhttps://login.dup.com/x,me,pw\nhttps://www.sub.com,a,1\nhttps://app.sub.com,a,1\nhttps://other.com,me,pw\n".utf8),
+                                            existing: [EntryList.new(site: "dup.com", username: "me", password: "pw")], now: 1000)
+        check(roots.duplicates == 1 && roots.repeated == 1 && roots.entries.map(\.host) == ["sub.com", "other.com"],
+              "a subdomain is its root domain: login.dup.com is already in Vulti, www.sub.com and app.sub.com are one login")
         check(PasswordImport.oneTimeCode("otpauth://hotp/x?secret=GEZDGNBVGY3TQOJQ", title: "", username: "") == nil
               && PasswordImport.oneTimeCode("gezd gnbv gy3t qojq", title: "Bank", username: "me")?.issuer == "Bank"
               && PasswordImport.oneTimeCode("not a key!", title: "", username: "") == nil,

@@ -633,7 +633,12 @@ final class AppModel: ObservableObject {
             screen = .emergencyOpen(text: text)
             return
         }
-        // A share QR carries no vault name: `splitQr` fails on it.
+        // A share QR with the owner's tailcat address (under a fixed name, not the vault's).
+        if let parts = try? splitQr(text: text), let info = try? readOffer(qr: parts.qr), info.purpose == .share {
+            scannedShare(parts.qr, id, tailcat: parts.tailcat)
+            return
+        }
+        // A share QR without one is the bare offer: `splitQr` fails on it.
         if (try? splitQr(text: text)) == nil, let info = try? readOffer(qr: text), info.purpose == .share {
             scannedShare(text, id)
             return
@@ -911,8 +916,14 @@ final class AppModel: ObservableObject {
         if s.contents != contents || s.usesTaken != usesTaken {
             contents = s.contents
             usesTaken = s.usesTaken
-            // Logins copied from a locked Get, once taken in.
-            if let stored { recentUsed = mergedRecent(store.recent(stored)) }
+            // Recent of the other devices too: it came with the contents.
+            // And logins copied from a locked Get, once taken in.
+            if let stored {
+                let mine = store.recent(stored)
+                recentUsed = mergedRecent(mine)
+                // An unlock, or uses another device wrote: this device's Recent into the vault where it has more.
+                device?.shareRecent(mine)
+            }
         }
         missingBlobs = s.missingBlobs
         linkedTo = s.linkedLine
@@ -982,11 +993,13 @@ final class AppModel: ObservableObject {
         screen = resting
     }
 
-    /// An entry's detail opened: it goes to the top of Recent.
+    /// An entry's detail opened: it goes to the top of Recent here at once,
+    /// and into the vault for its other devices.
     func noteUsed(_ e: Entry) {
         guard let s = stored, let d = device else { return }
         let mine = store.noteUsed(e.id, in: s)
         recentUsed = mergedRecent(mine)
+        d.shareRecent(mine)
         d.recentChanged()
     }
 
@@ -1001,8 +1014,13 @@ final class AppModel: ObservableObject {
         Task { await quick.used(site: c.site, username: c.username) }
     }
 
-    /// Recent: opened on this device.
-    private func mergedRecent(_ mine: [String: UInt64]) -> [String: UInt64] { mine }
+    /// Recent: opened here (`mine`) or on any other device of the vault
+    /// (`contents.recent`), the newest open of each.
+    private func mergedRecent(_ mine: [String: UInt64]) -> [String: UInt64] {
+        var m = mine
+        for u in contents.recent where (m[u.id] ?? 0) < u.usedAt { m[u.id] = u.usedAt }
+        return m
+    }
 
     private func stopLinkServer() {
         linkServer?.stop()
@@ -1686,11 +1704,11 @@ final class AppModel: ObservableObject {
 
     // MARK: rename
 
-    /// Mac, unlocked: Rename vault. Every other device scans in turn, as in
-    /// setup, then all of them move the vault to the new name. The Mac locks
-    /// when it is done. False if `typed` is not a name.
+    /// Unlocked, on any device: Rename vault. Every other device scans in
+    /// turn, as in setup, then all of them move the vault to the new name.
+    /// This device locks when it is done. False if `typed` is not a name.
     @discardableResult func renameVault(_ typed: String) -> Bool {
-        guard isMac, let identity, let stored, let key = quickKey, device != nil,
+        guard let identity, let stored, let key = quickKey, device != nil,
               let newName = try? normalizeVaultName(name: typed) else { return false }
         let id = begin()
         let store = self.store

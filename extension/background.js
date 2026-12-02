@@ -126,6 +126,12 @@ async function clearPending(tabId) {
 // Runs inside the page. Must be self-contained. `code`: the login's current
 // one-time code ("" for none), put in a one-time-code field when the page has one.
 function fillInPage(host, username, password, code) {
+  // Checked again here, in the page that is about to be filled: it may have
+  // navigated between the background worker's check and this script running.
+  const local = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  if (location.hostname !== host || !(location.protocol === "https:" || (location.protocol === "http:" && local))) {
+    return { moved: true };
+  }
   const visible = (el) => {
     const r = el.getBoundingClientRect();
     const s = getComputedStyle(el);
@@ -273,7 +279,9 @@ async function query(tab) {
   if (!host) return { ok: false, error: HTTPS_ONLY };
   const reply = await native({ type: "query", host });
   if (!reply.ok) return reply;
-  return { ok: true, host, credentials: reply.credentials || [] };
+  // Those in Recent first (the app sends them so; a stable order otherwise).
+  const creds = reply.credentials || [];
+  return { ok: true, host, credentials: [...creds.filter((c) => c.recent === true), ...creds.filter((c) => c.recent !== true)] };
 }
 
 async function fill(tab, host, credential) {
@@ -285,6 +293,7 @@ async function fill(tab, host, credential) {
     func: fillInPage,
     args: [host, credential.username, credential.password, credential.totp?.code || ""],
   });
+  if (result?.result?.moved) return { ok: false, error: "The page changed; nothing was filled" };
   if (result?.result?.filledPassword) await noteFilled(tab.id, host, credential.password);
   // A login got here is used, as a Copy from Get is: it moves up the site's
   // list (Recent) at the vault's next unlock. Not waited for.

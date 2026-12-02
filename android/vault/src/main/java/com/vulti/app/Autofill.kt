@@ -48,7 +48,7 @@ class FormInfo(
 )
 
 object FormParser {
-    fun parse(structure: AssistStructure): FormInfo {
+    fun parse(context: android.content.Context, structure: AssistStructure): FormInfo {
         val domains = ArrayList<String>()
         val schemes = ArrayList<String?>()
         val text = ArrayList<AssistStructure.ViewNode>() // username candidates, in order
@@ -81,7 +81,7 @@ object FormParser {
         val pkg = structure.activityComponent?.packageName
         return FormInfo(
             packageName = pkg,
-            site = AutofillPolicy.site(pkg, domains, schemes),
+            site = AutofillPolicy.site(pkg, pkg in AutofillPolicy.browsers && PasskeyOrigins.signedAsListed(context, pkg), domains, schemes),
             usernameIds = listOfNotNull(user?.autofillId),
             passwordIds = passwords.mapNotNull { it.autofillId },
             otpIds = otps.mapNotNull { it.autofillId },
@@ -139,8 +139,15 @@ object FormParser {
             (variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
     }
 
-    fun presentation(packageName: String, text: String): RemoteViews =
-        RemoteViews(packageName, android.R.layout.simple_list_item_1).apply { setTextViewText(android.R.id.text1, text) }
+    /** A row of the autofill list; [recent] puts the Recent clock at its end. */
+    fun presentation(packageName: String, text: String, recent: Boolean = false): RemoteViews =
+        RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
+            setTextViewText(android.R.id.text1, text)
+            if (recent) {
+                setTextViewCompoundDrawablesRelative(android.R.id.text1, 0, 0, com.vulti.app.R.drawable.ic_recent, 0)
+                setContentDescription(android.R.id.text1, "$text, recent")
+            }
+        }
 
     /**
      * One dataset per login: username, password and (on a code field) the
@@ -158,7 +165,7 @@ object FormParser {
         if (values.isEmpty()) return null
         val onlyCode = values.all { (id, _) -> id in form.otpIds }
         val label = c.username.ifEmpty { c.totp?.account?.ifEmpty { c.totp?.issuer } ?: "" }.ifEmpty { "Vulti" }
-        val rv = presentation(packageName, if (onlyCode) "One-time code: $label" else label)
+        val rv = presentation(packageName, if (onlyCode) "One-time code: $label" else label, recent = c.recent)
         return if (Build.VERSION.SDK_INT >= 33) {
             val b = Dataset.Builder(Presentations.Builder().setMenuPresentation(rv).build())
             values.forEach { (id, v) -> b.setField(id, Field.Builder().setValue(AutofillValue.forText(v)).build()) }
@@ -178,7 +185,7 @@ class VultiAutofillService : AutofillService() {
 
     override fun onFillRequest(request: FillRequest, cancellationSignal: CancellationSignal, callback: FillCallback) {
         val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onSuccess(null)
-        val form = FormParser.parse(structure)
+        val form = FormParser.parse(this, structure)
         val controller = Controller.get(this)
         if (form.site == null || (form.passwordIds.isEmpty() && form.otpIds.isEmpty())) return callback.onSuccess(null)
         // Fill uses the main vault. Without one there is nothing to offer; while a
@@ -218,7 +225,7 @@ class VultiAutofillService : AutofillService() {
 
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
         val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onSuccess()
-        val form = FormParser.parse(structure)
+        val form = FormParser.parse(this, structure)
         val site = form.site
         val controller = Controller.get(this)
         // Unlocked: a normal entry in that vault. Locked: a locked save, which needs a main vault.

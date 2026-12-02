@@ -40,6 +40,7 @@ private const val KEYSTORE = "AndroidKeyStore"
 private const val IDENTITY_ALIAS = "vulti-identity"
 private const val SHARE_KEY_ALIAS = "vulti-share-key"
 private const val QUICK_ALIAS = "vulti-quick"
+private const val QUICK_TEE_ALIAS = "vulti-quick-tee"
 
 private fun keyStore(): KeyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
 
@@ -132,9 +133,9 @@ object ShareKey {
 }
 
 /**
- * The quick-tier device key: P-256 key agreement in StrongBox (TEE fallback),
- * usable only for [WINDOW_S] seconds after the user authenticates with a
- * strong biometric or the device credential
+ * A P-256 key-agreement device key in the Android keystore, usable only for
+ * [WINDOW_S] seconds after the user authenticates with a strong biometric or
+ * the device credential
  * (setUserAuthenticationParameters(WINDOW_S, AUTH_BIOMETRIC_STRONG | AUTH_DEVICE_CREDENTIAL)).
  *
  * Why a window and not per-operation auth: QuickStore.rebuild needs one key
@@ -142,36 +143,43 @@ object ShareKey {
  * one BiometricPrompt (with a CryptoObject) per operation. So the hardware
  * guarantees "an authentication within the last WINDOW_S seconds", and the
  * app (QuickTier) guarantees one Get per BiometricPrompt.
+ *
+ * Two of them: [SlotKey] finds the vault slots (StrongBox where there is one;
+ * an unlock asks it once or twice) and [QuickKey] seals the quick tier (the
+ * TEE: about ten times faster, so a rebuild or a share of hundreds of sites
+ * finishes inside one window).
  */
-object QuickKey : DeviceKeyProvider {
-    const val WINDOW_S = 15
-
+open class DeviceKey(private val alias: String, private val strongBox: Boolean) : DeviceKeyProvider {
     private fun privateKey(): PrivateKey {
-        (keyStore().getKey(QUICK_ALIAS, null) as? PrivateKey)?.let { return it }
-        return strongBoxOrTee { strongBox ->
-            val spec = KeyGenParameterSpec.Builder(QUICK_ALIAS, KeyProperties.PURPOSE_AGREE_KEY)
+        (keyStore().getKey(alias, null) as? PrivateKey)?.let { return it }
+        fun make(sb: Boolean): PrivateKey {
+            val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_AGREE_KEY)
                 .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
                 .setUserAuthenticationRequired(true)
                 .setUserAuthenticationParameters(WINDOW_S, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
-                .setIsStrongBoxBacked(strongBox)
+                .setIsStrongBoxBacked(sb)
                 .build()
-            KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, KEYSTORE)
+            return KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, KEYSTORE)
                 .apply { initialize(spec) }
                 .generateKeyPair()
                 .private
         }
+        return if (strongBox) strongBoxOrTee { make(it) } else make(false)
     }
 
     /** Create the key now (needs a secure lock screen), so its level can be shown. */
     fun ensure() { privateKey() }
 
+    /** Its storage level, for Settings. */
+    fun level(): KeyLevel = levelOf(privateKey())
+
     /**
      * The public half as X9.63 (65 bytes), from the keystore's certificate:
-     * no user authentication. What a share package is sealed to (APP-PROTOCOL.md "Sharing").
+     * no user authentication.
      */
     fun publicKey(): ByteArray {
         privateKey()
-        val cert = keyStore().getCertificate(QUICK_ALIAS) ?: throw VultiException.DeviceKey("no quick key")
+        val cert = keyStore().getCertificate(alias) ?: throw VultiException.DeviceKey("no device key")
         return toX963(cert.publicKey as ECPublicKey)
     }
 
@@ -187,7 +195,7 @@ object QuickKey : DeviceKeyProvider {
         } catch (e: KeyPermanentlyInvalidatedException) {
             // The lock screen was removed: the key is gone for good. The next
             // unlock creates a new key and rebuilds the store.
-            keyStore().deleteEntry(QUICK_ALIAS)
+            keyStore().deleteEntry(alias)
             throw VultiException.DeviceKey("key invalidated")
         } catch (e: VultiException) {
             throw e
@@ -195,13 +203,28 @@ object QuickKey : DeviceKeyProvider {
             throw VultiException.DeviceKey(e::class.java.simpleName)
         }
     }
+
+    companion object {
+        const val WINDOW_S = 15
+    }
 }
+
+/**
+ * Finds the vault slots (`VaultSlot.derive`). It was the only device key
+ * before [QuickKey]: quick stores built then, and a membership accepted then,
+ * are read with it until they are next rebuilt.
+ */
+object SlotKey : DeviceKey(QUICK_ALIAS, strongBox = true)
+
+/** The quick tier: Get, AutoFill, locked saves, shares, device packages, notes. */
+object QuickKey : DeviceKey(QUICK_TEE_ALIAS, strongBox = false)
 
 /** The weakest storage of this device's keys, for Settings. */
 fun keyStorage(): KeyLevel = try {
     val ks = keyStore()
     QuickKey.ensure()
-    listOf(IDENTITY_ALIAS, SHARE_KEY_ALIAS, QUICK_ALIAS)
+    SlotKey.ensure()
+    listOf(IDENTITY_ALIAS, SHARE_KEY_ALIAS, QUICK_ALIAS, QUICK_TEE_ALIAS)
         .mapNotNull { ks.getKey(it, null) }
         .map(::levelOf)
         .maxByOrNull { it.ordinal } ?: KeyLevel.SOFTWARE

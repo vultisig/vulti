@@ -2057,7 +2057,7 @@ Defined in `crates/vulti-ffi/src/lib.rs` (with core equivalents in
 
 | Interface | Methods | Required behaviour (from the code comments) | Intended implementation |
 |---|---|---|---|
-| `DeviceKeyProvider` | `ecdh(peer X9.63) -> 32 bytes` | P-256 key agreement key that never leaves hardware and requires biometrics or the device passcode on every use. Returns the raw x-coordinate, no KDF. A key that stays unlocked for a time window "silently breaks" one site per approval. | Apple: `SecureEnclave.P256.KeyAgreement.PrivateKey` with a per-use biometric access control (per the Swift smoke test comment). Android: StrongBox or hardware Keystore key. |
+| `DeviceKeyProvider` | `ecdh(peer X9.63) -> 32 bytes` | P-256 key agreement key that never leaves hardware and needs biometrics or the device passcode. Returns the raw x-coordinate, no KDF. One approval covers several operations (a rebuild needs one per site name), so one site per approval is kept by the app (10.1). | Apple: `SecureEnclave.P256.KeyAgreement.PrivateKey` with `.userPresence`, used under one authenticated `LAContext` per action. Android: Keystore key usable for 15 s after an approval (StrongBox for the vault slots, the TEE for the quick store). |
 | `IdentityKeyProvider` | `public_key() -> X9.63`, `sign(message) -> DER` | ECDSA P-256 over SHA-256. Should not require biometrics per use; the app asks for approval before answering a session. | Apple: `SecureEnclave.P256.Signing.PrivateKey`. Android: Keystore EC key. |
 
 Both smoke tests implement these with software keys (CryptoKit in Swift,
@@ -2067,7 +2067,7 @@ What the apps implement:
 
 | | Apple (`apple/Shared/Core/DeviceKeys.swift`, `Storage.swift`) | Android (`android/.../app/Keys.kt`) |
 |---|---|---|
-| Device key | Secure Enclave key-agreement key, access control `privateKeyUsage + userPresence` (biometrics or passcode). Only its encrypted handle is stored, in the keychain; on the iPhone in a keychain group shared with the AutoFill extension. | AndroidKeyStore `PURPOSE_AGREE_KEY` key, StrongBox with TEE fallback, usable for 15 s after a strong biometric or the device credential. |
+| Device key | Secure Enclave key-agreement key, access control `privateKeyUsage + userPresence` (biometrics or passcode). Only its encrypted handle is stored, in the keychain; on the iPhone in a keychain group shared with the AutoFill extension. | Two AndroidKeyStore `PURPOSE_AGREE_KEY` keys, each usable for 15 s after a strong biometric or the device credential: the **slot key** (`vulti-quick`, StrongBox with TEE fallback) finds the vault slots; the **quick key** (`vulti-quick-tee`, TEE) seals the quick tier (stores, share and device packages, unsynced notes), about ten times faster, so a rebuild or share of hundreds of sites fits one approval. A quick store built before the quick key existed was sealed with the slot key and is read with it until its next rebuild (`quick.keyid`, `shared-quick.keyid` name the key that built each store). |
 | Identity key | Secure Enclave signing key, no user check per use. | AndroidKeyStore signing key, StrongBox with TEE fallback, no user authentication. |
 | Fallback | If a Secure Enclave key cannot be created, a software key is stored in the keychain, and Settings shows "Software". The user check is then enforced by the app only. | None: the quick key cannot be created without a secure lock screen. |
 
@@ -2092,7 +2092,8 @@ which is the authoritative list. By area:
   `reshare_finalize`, `read_offer`, `roster_fingerprint`, `qr_with_vault`,
   `split_qr`.
 - **Vaults on a device and the decoy**: `normalize_vault_name`,
-  `default_vault_name`, `decoy_vault_slot`, `decoy_entry`, `device_entry`.
+  `default_vault_name`, `decoy_vault_slot`, `decoy_entry`, `device_entry`,
+  `recent_entry`.
 - **Quick tier and logins**: `normalize_host`, `with_password_history`,
   `normalize_login_url`, `open_site_url`, `parse_otpauth`,
   `totp_from_secret`, `totp_code`, `default_password_style`,
@@ -2248,7 +2249,9 @@ extension cannot take part in an unlock.
 
 **Android autofill** (`android/.../app/Autofill.kt`, `FillActivity.kt`,
 `engine/AutofillPolicy.kt`). Fill is offered only to the browsers listed in
-`AutofillPolicy.browsers`, on https pages (http for localhost only), for the
+`AutofillPolicy.browsers`, and only when the installed package's signing
+certificate matches `res/raw/privileged_browsers.json` (the passkey check;
+another app installed under a browser's name is treated as any app), on https pages (http for localhost only), for the
 web domain the browser reports for the top document: one approval, one exact
 lookup. Native apps are neither filled nor saved, because there is no
 verified mapping from package to site. Save opens the app's Add form
@@ -2414,12 +2417,10 @@ independently audited.
 - Sharing: a member of two vaults; sharing files or notes; a member editing
   or deleting (6.11).
 - Per platform: what each app does not offer is listed in `docs/APP-UI.md`
-  "Where each feature exists". In short, the Windows and Linux app has no
-  Export emergency key or opening with it, no password health, activity,
-  login page field, encrypted backup or CSV export, and no screens to add
-  items (it lists existing items as logins, keeps their fields when it
-  edits and clears them when it deletes); Android has no CSV import; only
-  the computers host Rename vault.
+  "Where each feature exists". In short, what the operating system does
+  not offer: passkeys on Windows, Linux and Android before 14; credential
+  exchange import outside iOS and macOS 26; a share sheet on the
+  computers; Take Photo on Windows and Linux.
 - Files over 16 MiB, and replacing a stored file's contents (an edit
   changes the label and notes only).
 - Restoring a backup into a different vault (6.17).

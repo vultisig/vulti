@@ -68,7 +68,7 @@ object OpenLetter {
 internal fun LazyListScope.longListItems(recent: List<Entry>, sections: List<ListSection>, row: @Composable (Entry) -> Unit,
                                          openSite: (ListRow.Site) -> Unit) {
     if (recent.isNotEmpty()) {
-        stickyHeader(key = "header:recent") { ListHeader("Recent", "header-recent") }
+        stickyHeader(key = "header:recent") { ListHeader("Recent", "header-recent", recent = true) }
         items(recent, key = { "recent:" + it.id }) { e -> row(e) }
     }
     if (rowCount(sections) < INDEX_FROM) {
@@ -97,10 +97,13 @@ private fun LazyListScope.section(s: ListSection, row: @Composable (Entry) -> Un
 
 /** A section's header: "Recent" or its letter, over the rows as they scroll under it. */
 @Composable
-private fun ListHeader(text: String, tag: String) {
-    Text(text, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-        .padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 4.dp).semantics { heading() }.testTag(tag),
-        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+private fun ListHeader(text: String, tag: String, recent: Boolean = false) {
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+        .padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 4.dp).semantics(mergeDescendants = true) { heading() }.testTag(tag),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (recent) Icon(Icons.Recent, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 6.dp).size(16.dp))
+        Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    }
 }
 
 /** One site's logins as one row: the site and "N accounts". Its labels are on the logins in the site page. */
@@ -192,8 +195,10 @@ fun SitePage(host: String, state: UiState, a: DesktopActions) {
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(e.username.ifEmpty { "No username" }, style = MaterialTheme.typography.bodyLarge,
-                                color = if (e.username.isEmpty()) c.onSurfaceVariant else c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            WithRecent(e.id in state.recent) {
+                                Text(e.username.ifEmpty { "No username" }, style = MaterialTheme.typography.bodyLarge,
+                                    color = if (e.username.isEmpty()) c.onSurfaceVariant else c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                             Text(siteAccountDetail(e, title), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }

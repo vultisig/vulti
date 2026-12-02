@@ -43,6 +43,10 @@ pub struct Credential {
     /// in with it. Absent on older slots.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passkey: Option<crate::passkey::Passkey>,
+    /// Among the logins this device's Recent holds when the store was
+    /// built, so a locked Get can mark it. False on older slots.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recent: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

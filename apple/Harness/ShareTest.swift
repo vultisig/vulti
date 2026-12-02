@@ -36,7 +36,8 @@ enum ShareTest {
 
     /// The owner shows the share QR; `member` scans it.
     static func scan(_ owner: UnlockedDevice, identity: IdentityKeyProvider, from: String = "Test Mac",
-                     _ member: Device, answer: Bool = true, qr override: String? = nil) async throws -> Scan {
+                     _ member: Device, answer: Bool = true, qr override: String? = nil,
+                     quickKey: SoftwareQuickKey? = nil) async throws -> Scan {
         let server = try HostServer(bonjourName: nil, loopbackOnly: true)
         let p = try await server.start()
         defer { server.stop() }
@@ -51,7 +52,7 @@ enum ShareTest {
         }
         let qr = try await shown.wait()
         let grant = AuthGrant(context: nil)
-        let key = member.key
+        let key = quickKey ?? member.key
         let g = Task {
             try await ShareGuest.run(qr: override ?? qr, identity: member.identity, name: member.name,
                                      locator: FixedHosts(hosts: [("decoy", ep(decoyPort)), ("owner", ep(p))]),
@@ -294,6 +295,20 @@ enum ShareTest {
         check(back.asked == "Member One", "a phone that left is asked about again, as a new phone")
         m1.store.member.leave()
         check(m1.store.member.membership() == nil && !m1.store.hasMain, "Leave removes the shared logins")
+
+        // A member's device with a new quick key (Android moved it out of
+        // StrongBox) scans again: still a member, sealed to its new key.
+        let rk = Device("Member Rekey")
+        _ = try await scan(owner, identity: mac.identity, rk)
+        let newKey = SoftwareQuickKey()
+        let rescan = try await scan(owner, identity: mac.identity, rk, quickKey: newKey)
+        let rkMember = ShareOps.state(await owner.session.contents).members.first { $0.identity == (try? rk.identity.publicKey()) }
+        var rekeyed = false
+        if case .success = rescan.host { rekeyed = true }
+        let newPub = try newKey.publicKey()
+        check(rekeyed && rescan.asked == nil && rkMember?.key == newPub,
+              "a member with a new device key is kept, nothing asked, and its new key recorded")
+        if let id = rkMember?.id { try await owner.removeMember(id) }
 
         pair.lock()
         try mac.reload(); try phone.reload()

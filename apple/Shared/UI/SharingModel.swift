@@ -86,7 +86,7 @@ extension AppModel {
 
     /// Phone: a scanned share QR. One approval ("Get shared logins?")
     /// covers the package and the quick-store rebuild.
-    func scannedShare(_ qr: String, _ id: Int) {
+    func scannedShare(_ qr: String, _ id: Int, tailcat: String = "") {
         guard let identity, let key = quickKey, let quick else { return }
         let question = "Get shared logins?"
         let store = self.store
@@ -101,7 +101,7 @@ extension AppModel {
                 let ownKey = try key.publicKey()
                 self.show(.working(title: "Finding \(from ?? "their device")", hint: nil, done: false), id)
                 let outcome = try await ShareGuest.run(qr: qr, identity: identity, name: deviceName,
-                                                       locator: BonjourHosts(), main: store.main, quick: quick,
+                                                       locator: BonjourHosts(tailcat: self.tailcatTarget(tailcat)), main: store.main, quick: quick,
                                                        key: key.provider(g), ownKey: ownKey, grant: g,
                                                        reapprove: { [auth = self.auth] in
                     // The scan's approval no longer works: ask again.

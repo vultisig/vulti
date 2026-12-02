@@ -8,6 +8,7 @@
 // that vault is unlocked (Settings), never in a locked screen.
 package com.vulti.desktop.core
 
+import com.vulti.engine.ImportPlan
 import com.vulti.engine.Kind
 import com.vulti.engine.Sort
 import uniffi.vulti_ffi.Entry

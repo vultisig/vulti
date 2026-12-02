@@ -91,3 +91,25 @@ object SaveHandoff {
     @Synchronized
     fun take(token: String?): Request? = token?.let { held.remove(it) }?.takeIf { System.currentTimeMillis() - it.at <= 300_000 }
 }
+
+/**
+ * Files shared to Vulti, from ShareActivity to MainActivity by one-time token, like [SaveHandoff].
+ * MainActivity is exported: URIs in an extra could come from any app, a token only from this process.
+ */
+object FilesHandoff {
+    private class Held(val uris: List<android.net.Uri>, val at: Long = System.currentTimeMillis())
+
+    private val held = HashMap<String, Held>()
+
+    @Synchronized
+    fun put(uris: List<android.net.Uri>): String {
+        held.entries.removeAll { System.currentTimeMillis() - it.value.at > 300_000 }
+        val token = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        held[token] = Held(uris)
+        return token
+    }
+
+    @Synchronized
+    fun take(token: String?): List<android.net.Uri>? =
+        token?.let { held.remove(it) }?.takeIf { System.currentTimeMillis() - it.at <= 300_000 }?.uris
+}

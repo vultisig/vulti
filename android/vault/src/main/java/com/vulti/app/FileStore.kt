@@ -279,6 +279,9 @@ class FileStore(context: Context) : DeviceStore {
 
     @Synchronized
     override fun savePeers(bytes: ByteArray?) = put(peersFile, bytes)
+    private fun storeKeyFile(shared: Boolean) = File(dir, if (shared) "shared-quick.keyid" else "quick.keyid")
+    override fun loadStoreKeyId(shared: Boolean): String? = storeKeyFile(shared).takeIf { it.isFile }?.readText()?.trim()
+    override fun saveStoreKeyId(shared: Boolean, id: String?) = put(storeKeyFile(shared), id?.toByteArray())
 
     @Synchronized
     override fun inboxMeta(): Map<String, ByteArray> =
@@ -345,7 +348,15 @@ class FileStore(context: Context) : DeviceStore {
             // A copy carried for another device ("carried" in its .meta) is not this device's save.
             return File(dir, "inbox").listFiles().orEmpty().filter { it.isFile && !it.name.endsWith(".note") && !it.name.endsWith(".meta") && !it.name.endsWith(".notes") && !it.name.endsWith(".tmp") }
                 .filter { m -> File(m.path + ".meta").let { !it.isFile || com.vulti.engine.InboxMeta.from(it.readBytes())?.carried != true } }.mapNotNull { f ->
-                val head = try { f.inputStream().use { it.readNBytes(8) } } catch (e: IOException) { null }
+                // Not readNBytes: it is API 33, and this runs on Android 12.
+                val head = try {
+                    f.inputStream().use {
+                        val b = ByteArray(8)
+                        var n = 0
+                        while (n < 8) { val r = it.read(b, n, 8 - n); if (r < 0) break; n += r }
+                        b.copyOf(n)
+                    }
+                } catch (e: IOException) { null }
                 if (head != null && com.vulti.engine.Vaults.isUnsynced(head, main)) f.lastModified() else null
             }
         }

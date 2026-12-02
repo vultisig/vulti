@@ -33,7 +33,7 @@ enum ShareHost {
                     ask: @escaping @Sendable (_ name: String) async throws -> Bool) async throws -> Shared {
         // Anyone may scan: who it is comes from `share_hello`.
         let offer = try server.offer(.share, identity: identity, allowedPeers: nil)
-        showQR(offer.qr)
+        showQR(server.shareQRText(offer))
         let ch: SecureChannel
         do { ch = try await offer.accept() } catch { server.withdraw(offer); throw error }
         accepted()
@@ -80,11 +80,13 @@ enum ShareHost {
                                                                        identity: peer, uid: 0))
                 joined = true
             } else if let m = state.members.first(where: { $0.id == memberId }), !m.identity.isEmpty,
-                      m.identity == peer, m.key == key {
+                      m.identity == peer, m.key == key || ShareOps.isDeviceKey(key) {
                 let saves = ((hello["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves)
                     .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
                 try await device.takeIn(saves, from: m.name)
-                member = m
+                // The same device with a new quick key (Android moved it out of
+                // StrongBox): the package is sealed to the new one.
+                member = m.key == key ? m : (try await device.updateMemberKey(m.id, key) ?? m)
             } else {
                 try? ch.send(["t": "share_removed"])
                 ch.closeSoon()
