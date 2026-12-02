@@ -1,6 +1,7 @@
 // The list without a device: sort, search, filters, edits, file rows,
 // site cleaning; and the framing limit.
 import Foundation
+import CoreImage
 
 enum ListTest {
     static func run() async throws {
@@ -107,6 +108,22 @@ enum ListTest {
         check(asPiece["totp"] == nil && asPiece["codeElsewhere"] as? Bool == true
               && (kept["totp"] as? JSON)?["code"] != nil && kept["codeElsewhere"] == nil,
               "the browser gets no code for one that needs two devices, only that it is ready on the other device (SPEC.md 6.23)")
+        // Save 2FA code: a page's QR, as a picture, read by the system's reader.
+        func qrPNG(_ text: String) -> Data {
+            let f = CIFilter(name: "CIQRCodeGenerator")!
+            f.setValue(Data(text.utf8), forKey: "inputMessage")
+            let big = f.outputImage!.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+            let padded = big.composited(over: CIImage(color: .white).cropped(to: big.extent.insetBy(dx: -40, dy: -40)))
+            return CIContext().pngRepresentation(of: padded, format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())!
+        }
+        let setup = "otpauth://totp/X:jpthor?secret=JBSWY3DPEHPK3PXP&issuer=X"
+        let fromQR = SetupCode.find(images: [qrPNG("https://example.com/not-a-code"), qrPNG(setup)], text: "", host: "x.com")
+        let typed = SetupCode.find(images: [], text: "jbsw y3dp ehpk 3pxp", host: "x.com")
+        check(fromQR?.secret == "JBSWY3DPEHPK3PXP" && fromQR?.issuer == "X" && fromQR?.account == "jpthor"
+              && typed?.secret == "JBSWY3DPEHPK3PXP" && typed?.issuer == "x.com"
+              && SetupCode.find(images: [qrPNG("https://example.com")], text: "", host: "x.com") == nil
+              && SetupCode.find(images: [], text: "hello", host: "x.com") == nil,
+              "Save 2FA code: the page's QR holding a setup link is read; a setup key typed in is named after the site")
         #endif
         do {
             let d = tmp.appendingPathComponent("ranked")

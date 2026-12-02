@@ -2264,6 +2264,11 @@ class DesktopModel(
     override fun receiveOtpauth(uri: String) = onMain {
         val t = try { parseOtpauth(uri) } catch (e: Exception) { null }
         if (t == null) { error = "That link isn't a one-time-code setup link."; publish(); return@onMain }
+        receiveCode(t)
+    }
+
+    /** A setup code to put on a login: "Add code to" now, or after the next unlock (held in memory meanwhile). On the model thread. */
+    private fun receiveCode(t: Totp) {
         if (vault != null) {
             stack.clear(); stack.addLast(Screen.VaultList); show(Screen.AddCode(t))
         } else {
@@ -2878,6 +2883,23 @@ class DesktopModel(
             val (f, locked) = pair
             val saved = try { f.get() } catch (e: Exception) { false }
             return if (saved) Result.success(locked) else Result.failure(BrowserFailure("Not saved"))
+        }
+
+        /** Save 2FA code: "Add code to", in front, as for a setup link. True: locked, so it waits for the next unlock. */
+        override fun addCode(code: Totp): Result<Boolean> {
+            val answer = CompletableFuture<Boolean?>()
+            onMain {
+                val busy = screen !is Screen.Home && screen != Screen.VaultList && screen !is Screen.Detail
+                if ((!hasMain && vault == null) || busy) { answer.complete(null); return@onMain }
+                val locked = vault == null
+                receiveCode(code)
+                raise++
+                publish()
+                answer.complete(locked)
+            }
+            val locked = try { answer.get(10, TimeUnit.SECONDS) } catch (e: Exception) { null }
+                ?: return Result.failure(BrowserFailure(if (!hasMain && vault == null) "No vault" else "Vulti is busy"))
+            return Result.success(locked)
         }
     }
 

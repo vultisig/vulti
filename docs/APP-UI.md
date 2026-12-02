@@ -1083,6 +1083,19 @@ answers "No vault".
   (the browser extension's captured login on the Mac, iOS AutoFill Save for
   a URL), the form's Site is prefilled with it.
 
+- **Save 2FA code** (the popup's first page, under Add) = a site's
+  "set up an authenticator app" page, saved without a phone. The extension
+  takes a picture of the visible tab, cut to the square images that could
+  be a QR code, and the app reads them. Found: the app comes forward on
+  "Add code to" with the code from the QR, and the user picks the login
+  ("In Vulti, pick the login this code is for."); locked, the app asks to
+  unlock first ("Unlock to finish adding the code."). Not found: the popup
+  opens **Save 2FA code** (back arrow) with "No QR code on this page that
+  Vulti can read. Paste the setup key the site shows under "Can't scan the
+  QR code?"", a **Setup key** field and **Save**; a key that isn't one
+  says "That isn't a setup key." The secret never comes back to the
+  browser. Most sites then ask for a code to finish: Get on that page.
+
 ## Agent access (Mac)
 
 An AI agent with a browser changes passwords for logins the user picks

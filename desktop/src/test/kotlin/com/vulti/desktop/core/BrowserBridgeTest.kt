@@ -42,6 +42,43 @@ class BrowserBridgeTest : LoopbackHarness() {
             return if (host == "bank.com") Result.success(listOf(Credential("me", "pw"))) else Result.failure(BrowserFailure("Cancelled"))
         }
         override fun save(host: String, username: String, password: String) = Result.success(true)
+        val codes = mutableListOf<uniffi.vulti_ffi.Totp>()
+        override fun addCode(code: uniffi.vulti_ffi.Totp): Result<Boolean> { codes += code; return Result.success(false) }
+    }
+
+    /** A PNG of the QR code for [text], with a quiet zone, as a page shows one. */
+    private fun qrPng(text: String): String {
+        val m = QrCodes.matrix(text)
+        val px = 6
+        val quiet = 4
+        val side = (m.size + 2 * quiet) * px
+        val img = java.awt.image.BufferedImage(side, side, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        for (y in 0 until side) for (x in 0 until side) {
+            val mx = x / px - quiet
+            val my = y / px - quiet
+            val dark = mx in 0 until m.size && my in 0 until m.size && m[mx, my]
+            img.setRGB(x, y, if (dark) 0x000000 else 0xFFFFFF)
+        }
+        val out = ByteArrayOutputStream()
+        javax.imageio.ImageIO.write(img, "png", out)
+        return java.util.Base64.getEncoder().encodeToString(out.toByteArray())
+    }
+
+    @Test fun saveTwoFactorCode() {
+        val f = Fake()
+        val uri = "otpauth://totp/X:jpthor?secret=JBSWY3DPEHPK3PXP&issuer=X"
+        val noise = qrPng("https://example.com/not-a-code")
+        assertEquals(mapOf("ok" to true, "locked" to false),
+            BrowserRequests.handle(mapOf("type" to "add-code", "host" to "x.com", "images" to listOf(noise, qrPng(uri))), f))
+        assertEquals(listOf("JBSWY3DPEHPK3PXP" to "X"), f.codes.map { it.secret to it.issuer }, "the QR holding a setup link is the one read")
+        assertEquals(mapOf("ok" to true, "locked" to false),
+            BrowserRequests.handle(mapOf("type" to "add-code", "host" to "x.com", "text" to "jbsw y3dp ehpk 3pxp"), f))
+        assertEquals("JBSWY3DPEHPK3PXP" to "x.com", f.codes.last().let { it.secret to it.issuer }, "a setup key typed in, named after the site")
+        assertEquals(mapOf("ok" to false, "error" to "no-code"),
+            BrowserRequests.handle(mapOf("type" to "add-code", "host" to "x.com", "images" to listOf(noise)), f))
+        assertEquals(mapOf("ok" to false, "error" to "no-code"),
+            BrowserRequests.handle(mapOf("type" to "add-code", "host" to "x.com", "text" to "hello"), f))
+        assertEquals(2, f.codes.size)
     }
 
     private fun ask(input: InputStream, output: OutputStream, req: JsonObject): JsonObject? {

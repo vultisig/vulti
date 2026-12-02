@@ -20,6 +20,12 @@
 //                                                      -> {"ok":true,"locked":Bool}
 //     the login on H named U gets N and P (notes and code kept), after one
 //     user check; unlocked it changes, locked it is a locked Edit
+//   {"type":"add-code","host":H,"images":["<b64 PNG>",...],"text":T}
+//                                                      -> {"ok":true,"locked":Bool}
+//     Save 2FA code: the page's QR codes as pictures (or `text`, a setup
+//     key or otpauth:// link typed in); the app reads the first setup code
+//     and opens "Add code to". Locked, it waits for the next unlock.
+//     {"ok":false,"error":"no-code"} when none reads
 //   {"type":"agent-fill","host":H}                     -> {"ok":true,"fill":{rotation,form,username,current,new,code?}|null}
 //     only while an agent rotation is armed for H's site (AgentRotation.swift);
 //     the helper does not start the app for it
@@ -27,6 +33,7 @@
 //                                                      -> {"ok":true}
 //   errors                                             -> {"ok":false,"error":"..."}
 #if os(macOS)
+import CoreImage
 import Darwin
 import Foundation
 import Security
@@ -45,6 +52,9 @@ protocol BrowserActions: Sendable {
     /// The login on `host` named `before` gets `username` and `password`,
     /// after one user check; `locked` says it was a locked Edit.
     func edit(host: String, before: String, username: String, password: String) async -> Result<Bool, BrowserFailure>
+    /// Save 2FA code: `code` read from the page goes to "Add code to"
+    /// (locked: after the next unlock). `locked` says it waits.
+    func addCode(_ code: Totp) async -> Result<Bool, BrowserFailure>
     /// The agent's armed fill for `host`'s site, if any (AgentRotations.fill).
     func agentFill(host: String) async -> AgentFill?
     /// What the extension filled for that rotation.
@@ -52,6 +62,7 @@ protocol BrowserActions: Sendable {
 }
 
 extension BrowserActions {
+    func addCode(_ code: Totp) async -> Result<Bool, BrowserFailure> { .failure(BrowserFailure("unrecognised request")) }
     func used(host: String, username: String) async {}
     func generate() async -> String? { nil }
     func edit(host: String, before: String, username: String, password: String) async -> Result<Bool, BrowserFailure> {
@@ -111,6 +122,16 @@ enum BrowserRequests {
             case .success(let locked): return ["ok": true, "locked": locked]
             case .failure(let e): return fail(e.message)
             }
+        case "add-code":
+            guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }
+            let images = ((req["images"] as? [Any]) ?? []).prefix(8).compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
+            guard let code = SetupCode.find(images: images, text: req["text"] as? String ?? "", host: host) else {
+                return fail("no-code")
+            }
+            switch await actions.addCode(code) {
+            case .success(let locked): return ["ok": true, "locked": locked]
+            case .failure(let e): return fail(e.message)
+            }
         case "generate":
             guard let p = await actions.generate() else { return fail("unrecognised request") }
             return ["ok": true, "password": p]
@@ -134,6 +155,39 @@ enum BrowserRequests {
         default:
             return fail("unrecognised request")
         }
+    }
+}
+
+/// Save 2FA code: a site's two-factor setup, from pictures of its QR code
+/// or from its setup key typed in.
+enum SetupCode {
+    /// `text` when given (an otpauth:// link, or a base32 setup key, named
+    /// after `host`), else the first QR in `images` holding an otpauth://
+    /// link. Nil: none.
+    static func find(images: [Data], text: String, host: String) -> Totp? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.isEmpty { return parse(t, host: host) }
+        for image in images {
+            for s in qrTexts(image) where s.lowercased().hasPrefix("otpauth://") {
+                if let code = try? parseOtpauth(uri: s) { return code }
+            }
+        }
+        return nil
+    }
+
+    static func parse(_ t: String, host: String) -> Totp? {
+        if t.lowercased().hasPrefix("otpauth://") { return try? parseOtpauth(uri: t) }
+        let key = t.filter { !$0.isWhitespace && $0 != "-" }.uppercased()
+        guard key.count >= 16, key.count <= 256 else { return nil }
+        return try? totpFromSecret(secret: key, issuer: Sites.lookupHost(host) ?? host, account: "")
+    }
+
+    /// The text of every QR code in a picture (the system's reader).
+    static func qrTexts(_ image: Data) -> [String] {
+        guard image.count <= 4 << 20, let ci = CIImage(data: image),
+              let reader = CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
+                                      options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]) else { return [] }
+        return reader.features(in: ci).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
     }
 }
 

@@ -103,6 +103,11 @@ private struct ModelActions: BrowserActions {
         await model?.browserUsed(host: host, username: username)
     }
 
+    func addCode(_ code: Totp) async -> Result<Bool, BrowserFailure> {
+        guard let model else { return .failure(BrowserFailure("Vulti is closing")) }
+        return await model.browserAddCode(code)
+    }
+
     /// The forms' Generate, with their kept options (VaultViews `generator.*`).
     func generate() async -> String? {
         let d = UserDefaults.standard
@@ -147,6 +152,17 @@ extension AppModel {
         } catch {
             return .failure(BrowserFailure(FailureText.describe(error)))
         }
+    }
+
+    /// Save 2FA code from the browser extension: "Add code to", in front,
+    /// as for a setup link. True: locked, so it waits for the next unlock.
+    func browserAddCode(_ code: Totp) async -> Result<Bool, BrowserFailure> {
+        guard hasVault else { return .failure(BrowserFailure("No vault")) }
+        guard screen == .locked || screen == .unlocked else { return .failure(BrowserFailure("Vulti is busy")) }
+        NSApp.activate()
+        NSApp.windows.first { $0.styleMask.contains(.titled) && $0.identifier?.rawValue.hasPrefix("help") != true }?.makeKeyAndOrderFront(nil)
+        receiveSetupCode(code)
+        return .success(!isUnlocked)
     }
 
     /// A login the extension got and filled: noted for Recent, as a Copy

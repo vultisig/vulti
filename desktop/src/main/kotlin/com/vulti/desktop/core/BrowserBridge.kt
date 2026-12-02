@@ -7,14 +7,21 @@
 //     totp: {"code","remaining"}, the current one-time code and its seconds
 //     left; the secret itself never leaves the app
 //   {"type":"save","host":H,"username":U,"password":P} -> {"ok":true,"locked":Bool}
+//   {"type":"add-code","host":H,"images":["<b64 PNG>",...],"text":T} -> {"ok":true,"locked":Bool}
+//     Save 2FA code: the first QR (or `text`) holding a setup code opens
+//     "Add code to"; {"ok":false,"error":"no-code"} when none reads
 //   errors                                             -> {"ok":false,"error":"..."}
 // One thread per connection; each request is answered before the next is read.
 package com.vulti.desktop.core
 
 import com.vulti.engine.Json
 import com.vulti.engine.JsonObject
+import com.vulti.engine.siteToHost
 import uniffi.vulti_ffi.Credential
+import uniffi.vulti_ffi.Totp
+import uniffi.vulti_ffi.parseOtpauth
 import uniffi.vulti_ffi.totpCode
+import uniffi.vulti_ffi.totpFromSecret
 import java.io.DataInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -41,6 +48,31 @@ interface BrowserActions {
     /** The login on [host] named [before] gets [username] and [password], after one user check. True: a locked Edit. */
     fun edit(host: String, before: String, username: String, password: String): Result<Boolean> =
         Result.failure(BrowserFailure("unrecognised request"))
+    /** Save 2FA code: [code] read from the page goes to "Add code to" (locked: after the next unlock). True: it waits. */
+    fun addCode(code: Totp): Result<Boolean> = Result.failure(BrowserFailure("unrecognised request"))
+}
+
+/** Save 2FA code: a site's two-factor setup, from pictures of its QR code or its setup key typed in. */
+object SetupCode {
+    /** [text] when given (an otpauth:// link, or a base32 setup key named after [host]), else the first QR in [images] holding an otpauth:// link. */
+    fun find(images: List<ByteArray>, text: String, host: String): Totp? {
+        val t = text.trim()
+        if (t.isNotEmpty()) return parse(t, host)
+        for (image in images) {
+            val read = try {
+                javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(image))?.let { QrCodes.decode(it) }
+            } catch (e: Exception) { null } ?: continue
+            if (read.lowercase().startsWith("otpauth://")) runCatching { parseOtpauth(read) }.getOrNull()?.let { return it }
+        }
+        return null
+    }
+
+    fun parse(t: String, host: String): Totp? {
+        if (t.lowercase().startsWith("otpauth://")) return runCatching { parseOtpauth(t) }.getOrNull()
+        val key = t.filter { !it.isWhitespace() && it != '-' }.uppercase()
+        if (key.length !in 16..256) return null
+        return runCatching { totpFromSecret(key, siteToHost(host) ?: host, "") }.getOrNull()
+    }
 }
 
 object BrowserRequests {
@@ -77,6 +109,14 @@ object BrowserRequests {
                 val before = req["username"] as? String ?: ""
                 actions.edit(host, before, req["new_username"] as? String ?: before, password)
                     .fold({ mapOf("ok" to true, "locked" to it) }, ::failure)
+            }
+            "add-code" -> {
+                val host = (req["host"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing host")
+                val images = (req["images"] as? List<*>).orEmpty().take(8).mapNotNull { v ->
+                    (v as? String)?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
+                }
+                val code = SetupCode.find(images, req["text"] as? String ?: "", host) ?: return fail("no-code")
+                actions.addCode(code).fold({ mapOf("ok" to true, "locked" to it) }, ::failure)
             }
             "generate" -> actions.generate()?.let { mapOf("ok" to true, "password" to it) } ?: fail("unrecognised request")
             "used" -> {

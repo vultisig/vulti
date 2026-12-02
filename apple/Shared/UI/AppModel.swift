@@ -1478,6 +1478,12 @@ final class AppModel: ObservableObject {
             error = "That link isn't a one-time-code setup link."
             return
         }
+        receiveSetupCode(t)
+    }
+
+    /// A setup code to put on a login: "Add code to" now, or after the
+    /// next unlock (held in memory meanwhile).
+    func receiveSetupCode(_ t: Totp) {
         guard device != nil else {
             pendingCode = t
             notice = "Unlock to finish adding the code."

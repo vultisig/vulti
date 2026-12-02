@@ -15,7 +15,7 @@ function notice(text) {
 
 // One page at a time: home (Get, Add), add, list (several logins), account (the one picked).
 function page(name) {
-  for (const p of ["home", "add-page", "list-page", "account-page", "edit-page"]) $(p).hidden = p !== name;
+  for (const p of ["home", "add-page", "list-page", "account-page", "edit-page", "code-page"]) $(p).hidden = p !== name;
   if (name === "add-page") {
     show($("add-status"), "");
     $("add-user").focus();
@@ -275,6 +275,38 @@ $("get").addEventListener("click", async () => {
 });
 
 $("add").addEventListener("click", () => page("add-page"));
+
+// Save 2FA code: the page's QR code goes to Vulti, which reads it and asks
+// which login it is for (docs/APP-UI.md "Open in app"). Nothing is kept here.
+function codeSent(reply) {
+  return reply.locked ? "Unlock Vulti to finish adding the code." : "In Vulti, pick the login this code is for.";
+}
+$("add-code").addEventListener("click", async () => {
+  show($("status"), "");
+  busy(true, $("add-code"));
+  const reply = await send({ type: "add-code" });
+  busy(false, $("add-code"));
+  if (reply.ok) return show($("status"), codeSent(reply));
+  if (reply.error === "no-code") {
+    $("code-form").reset();
+    show($("code-status"), "");
+    page("code-page");
+    return $("code-key").focus();
+  }
+  show($("status"), reply.error, true);
+});
+$("code-back").addEventListener("click", () => page("home"));
+$("code-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("code-save").disabled = true;
+  const reply = await send({ type: "add-code", text: $("code-key").value.trim() });
+  $("code-save").disabled = false;
+  if (reply.ok) {
+    page("home");
+    return show($("status"), codeSent(reply));
+  }
+  show($("code-status"), reply.error === "no-code" ? "That isn't a setup key." : reply.error, true);
+});
 $("back").addEventListener("click", () => page("home"));
 $("list-back").addEventListener("click", () => page("home"));
 $("account-back").addEventListener("click", () => { hideCode(); page(fromList ? "list-page" : "home"); });

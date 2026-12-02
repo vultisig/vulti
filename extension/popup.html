@@ -135,6 +135,10 @@
             <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
             <span>Add</span>
           </button>
+          <button id="add-code" class="pill tonal">
+            <svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2" /></svg>
+            <span class="label">Save 2FA code</span><span class="spin" hidden></span>
+          </button>
         </div>
         <p class="hint" id="shortcut" hidden></p>
       </div>
@@ -226,6 +230,23 @@
           </div></div>
         <button class="pill primary" id="add-save">Save</button>
         <p class="status" id="add-status" hidden></p>
+      </form>
+    </main>
+
+    <!-- Save 2FA code: no QR on the page that reads, so the setup key by hand. -->
+    <main id="code-page" hidden>
+      <div class="bar">
+        <button id="code-back" class="word" aria-label="Back">
+          <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+        <b>Save 2FA code</b>
+      </div>
+      <form id="code-form">
+        <p class="hint" id="code-why">No QR code on this page that Vulti can read. Paste the setup key the site shows under "Can't scan the QR code?".</p>
+        <div><label for="code-key">Setup key</label>
+          <div class="field"><input id="code-key" autocomplete="off" spellcheck="false" required /></div></div>
+        <button class="pill primary" id="code-save">Save</button>
+        <p class="status" id="code-status" hidden></p>
       </form>
     </main>
 

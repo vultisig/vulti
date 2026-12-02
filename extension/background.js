@@ -451,6 +451,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     // A new password from the app's generator (the forms' Generate).
     if (msg.type === "generate") return native({ type: "generate" });
+    // Save 2FA code: the page's QR codes as pictures, or a setup key typed in.
+    if (msg.type === "add-code") {
+      const host = tabHost(tab);
+      if (!host) return { ok: false, error: HTTPS_ONLY };
+      const text = String(msg.text || "");
+      const images = text ? [] : await pageCodes(tab);
+      return native({ type: "add-code", host, images, text });
+    }
     if (msg.type === "save") {
       const password = String(msg.password || "");
       const reply = await save(tab, String(msg.username || ""), password);
@@ -461,6 +469,67 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   })().then(sendResponse, (e) => sendResponse({ ok: false, error: String(e?.message || e) }));
   return true;
 });
+
+// Save 2FA code. The page's square pictures (img, canvas, svg) that could be
+// a QR code, where they are on screen; run in the page.
+function qrCandidates() {
+  const out = [];
+  for (const el of document.querySelectorAll("img, canvas, svg")) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 64 || r.height < 64 || r.width > 900 || r.height > 900) continue;
+    if (Math.abs(r.width - r.height) > Math.max(r.width, r.height) * 0.2) continue;
+    if (r.bottom <= 0 || r.right <= 0 || r.top >= innerHeight || r.left >= innerWidth) continue;
+    out.push({ x: r.left, y: r.top, w: r.width, h: r.height });
+  }
+  // The biggest first: a setup QR is the largest square on its page.
+  out.sort((a, b) => b.w * b.h - a.w * a.h);
+  return { rects: out.slice(0, 6), width: innerWidth };
+}
+
+async function pngBase64(canvas) {
+  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+// What the tab shows, cut to those pictures (with a margin, so a code's
+// quiet zone is there), as PNG. With none, the whole view, smaller. The
+// app reads the codes; every message to it stays under 1 MiB.
+async function pageCodes(tab) {
+  const budget = 900_000;
+  let found = { rects: [], width: 0 };
+  try {
+    [{ result: found }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: qrCandidates });
+  } catch {}
+  const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+  const view = await createImageBitmap(await (await fetch(shot)).blob());
+  const scale = found.width ? view.width / found.width : 1;
+  const images = [];
+  let size = 0;
+  for (const r of found.rects) {
+    const pad = 16;
+    const x = Math.max(0, Math.floor((r.x - pad) * scale)), y = Math.max(0, Math.floor((r.y - pad) * scale));
+    const w = Math.min(view.width - x, Math.ceil((r.w + 2 * pad) * scale));
+    const h = Math.min(view.height - y, Math.ceil((r.h + 2 * pad) * scale));
+    if (w <= 0 || h <= 0) continue;
+    const c = new OffscreenCanvas(w, h);
+    c.getContext("2d").drawImage(view, x, y, w, h, 0, 0, w, h);
+    const png = await pngBase64(c);
+    if (size + png.length > budget) break;
+    images.push(png);
+    size += png.length;
+  }
+  if (!images.length) {
+    for (let k = Math.min(1, 1600 / view.width); k > 0.2; k *= 0.7) {
+      const c = new OffscreenCanvas(Math.round(view.width * k), Math.round(view.height * k));
+      c.getContext("2d").drawImage(view, 0, 0, c.width, c.height);
+      const png = await pngBase64(c);
+      if (png.length <= budget) { images.push(png); break; }
+    }
+  }
+  return images;
+}
 
 // Keyboard shortcut: fill straight away when there is exactly one login.
 chrome.commands.onCommand.addListener(async (command, tab) => {
