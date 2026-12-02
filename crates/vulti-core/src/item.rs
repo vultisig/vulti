@@ -255,9 +255,13 @@ impl Item {
     /// network name.
     pub fn from_wifi_qr(text: &str) -> Option<Item> {
         let body = text.trim();
-        let body = body.get(..5).filter(|p| p.eq_ignore_ascii_case("WIFI:")).map(|_| &body[5..])?;
+        let body = body
+            .get(..5)
+            .filter(|p| p.eq_ignore_ascii_case("WIFI:"))
+            .map(|_| &body[5..])?;
         let mut parts: BTreeMap<String, String> = BTreeMap::new();
-        let (mut key, mut value, mut in_value, mut chars) = (String::new(), String::new(), false, body.chars());
+        let (mut key, mut value, mut in_value, mut chars) =
+            (String::new(), String::new(), false, body.chars());
         while let Some(c) = chars.next() {
             match c {
                 '\\' if in_value => {
@@ -268,7 +272,9 @@ impl Item {
                 ':' if !in_value => in_value = true,
                 ';' => {
                     if in_value && !key.is_empty() {
-                        parts.entry(key.trim().to_ascii_uppercase()).or_insert(std::mem::take(&mut value));
+                        parts
+                            .entry(key.trim().to_ascii_uppercase())
+                            .or_insert(std::mem::take(&mut value));
                     }
                     key.clear();
                     value.clear();
@@ -279,7 +285,9 @@ impl Item {
             }
         }
         if in_value && !key.is_empty() {
-            parts.entry(key.trim().to_ascii_uppercase()).or_insert(value);
+            parts
+                .entry(key.trim().to_ascii_uppercase())
+                .or_insert(value);
         }
         let ssid = parts.get("S").filter(|s| !s.is_empty())?.clone();
         let password = parts.get("P").cloned().unwrap_or_default();
@@ -295,7 +303,11 @@ impl Item {
             fields.insert("password".to_owned(), password);
         }
         fields.insert("security".to_owned(), security.to_owned());
-        Some(Item { kind: WIFI.to_owned(), title: ssid, fields })
+        Some(Item {
+            kind: WIFI.to_owned(),
+            title: ssid,
+            fields,
+        })
     }
 }
 
@@ -327,7 +339,15 @@ mod tests {
 
     #[test]
     fn a_wifi_qr_reads_back_into_an_item() {
-        let home = item(WIFI, "Home;5G", &[("ssid", "Home;5G"), ("password", r#"a:b\c,"d"#), ("security", "WPA")]);
+        let home = item(
+            WIFI,
+            "Home;5G",
+            &[
+                ("ssid", "Home;5G"),
+                ("password", r#"a:b\c,"d"#),
+                ("security", "WPA"),
+            ],
+        );
         let back = Item::from_wifi_qr(&home.wifi_qr().unwrap()).unwrap();
         assert_eq!(back, home);
         let open = Item::from_wifi_qr("WIFI:S:Cafe;T:nopass;;").unwrap();
@@ -336,7 +356,14 @@ mod tests {
         assert_eq!(open.title, "Cafe");
         // Android's and iOS's share codes: any order, lower case, WPA3 and hidden.
         let shared = Item::from_wifi_qr("wifi:P:pw123;S:Office;T:SAE;H:true;;").unwrap();
-        assert_eq!((shared.field("ssid"), shared.field("password"), shared.field("security")), ("Office", "pw123", "WPA"));
+        assert_eq!(
+            (
+                shared.field("ssid"),
+                shared.field("password"),
+                shared.field("security")
+            ),
+            ("Office", "pw123", "WPA")
+        );
         let wep = Item::from_wifi_qr("WIFI:T:wep;S:Old;P:x;;").unwrap();
         assert_eq!(wep.field("security"), "WEP");
         assert!(Item::from_wifi_qr("WIFI:T:WPA;P:x;;").is_none());

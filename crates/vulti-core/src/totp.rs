@@ -148,7 +148,9 @@ impl Totp {
         let key = decode_secret(&self.secret)?;
         if self.fixed {
             // The value itself; it does not roll over (0 seconds left).
-            return String::from_utf8(key).map(|v| (v, 0)).map_err(|_| Error::BadOtpauth);
+            return String::from_utf8(key)
+                .map(|v| (v, 0))
+                .map_err(|_| Error::BadOtpauth);
         }
 
         let counter = unix_seconds / period;
