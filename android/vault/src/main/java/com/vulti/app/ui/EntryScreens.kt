@@ -769,7 +769,6 @@ internal fun ItemDetail(e: Entry, inDecoy: Boolean, confirmOpen: Boolean, a: Act
     val kind = Items.kind(item.kind)
     val title = Items.title(item)
     var confirm by remember { mutableStateOf(confirmOpen) }
-    var qr by remember { mutableStateOf(false) }
     val filled = kind?.fields?.filter { !item.fields[it.key].isNullOrEmpty() } ?: emptyList()
     // Fields this version does not know: masked, since it cannot tell whether they are secret.
     val unknown = item.fields.filterKeys { k -> kind?.fields?.none { it.key == k } ?: true }.filterValues { it.isNotEmpty() }.toSortedMap()
@@ -816,16 +815,8 @@ internal fun ItemDetail(e: Entry, inDecoy: Boolean, confirmOpen: Boolean, a: Act
                     }
                 }
             }
-            val join = remember(item) { if (item.kind == "wifi") joinSuggestion(item) else null }
-            if ((item.kind == "wifi" && wifiQr(item) != null) || join != null) {
-                Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (wifiQr(item) != null) OutlinedButton(onClick = { qr = true }) {
-                        Icon(Icons.QrScan, contentDescription = null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Show QR")
-                    }
-                    if (join != null) JoinButton(join, item.fields["ssid"] ?: title)
-                }
+            if (item.kind == "wifi" && wifiQr(item) != null) {
+                Box(Modifier.align(Alignment.CenterHorizontally)) { WifiActions(item, title) }
             }
             if (e.notes.isNotEmpty()) {
                 RowCard {
@@ -876,20 +867,6 @@ internal fun ItemDetail(e: Entry, inDecoy: Boolean, confirmOpen: Boolean, a: Act
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
-        )
-    }
-    if (qr) {
-        // The standard join code: it carries the password in the clear to whoever sees the screen.
-        AlertDialog(
-            onDismissRequest = { qr = false },
-            title = { Text(item.fields["ssid"] ?: title) },
-            text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    wifiQr(item)?.let { QrCard(it) }
-                    Text("Scan with the camera to join", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            },
-            confirmButton = { TextButton(onClick = { qr = false }) { Text("Done") } },
         )
     }
 }

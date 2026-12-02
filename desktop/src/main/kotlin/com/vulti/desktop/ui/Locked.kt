@@ -377,6 +377,8 @@ private fun PaymentCard(c: FoundLogin, card: uniffi.vulti_ffi.FoundCard, a: Desk
 @Composable
 private fun FoundItemCard(c: FoundLogin, item: uniffi.vulti_ffi.FoundItem, a: DesktopActions) {
     val kind = com.vulti.engine.Items.kind(item.kind)
+    var qr by remember { mutableStateOf(false) }
+    val qrText = remember(item) { if (item.kind == "wifi") uniffi.vulti_ffi.wifiQr(uniffi.vulti_ffi.Item(item.kind, c.site, item.fields)) else null }
     VCard(Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {}) {
         Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(itemIcon(item.kind), contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
@@ -400,6 +402,25 @@ private fun FoundItemCard(c: FoundLogin, item: uniffi.vulti_ffi.FoundItem, a: De
                 Text("Unlock to see it", style = MaterialTheme.typography.bodyLarge)
             }
         }
+        // A Wi-Fi network's Show QR, as on its detail.
+        if (qrText != null) {
+            if (rows.isNotEmpty()) CardDivider()
+            Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                Secondary("Show QR", { qr = true }, icon = Icons.QrScan)
+            }
+        }
+    }
+    // The standard join code: it carries the password in the clear to whoever sees the screen.
+    if (qr && qrText != null) Overlay({ qr = false }) {
+        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(item.fields["ssid"] ?: c.site, style = MaterialTheme.typography.titleLarge)
+            QrCard(qrText, side = 280.dp)
+            Hint("Scan with the camera to join")
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
+            Small("Done", { qr = false })
+        }
     }
 }
 
@@ -415,6 +436,14 @@ private fun FoundList(logins: List<FoundLogin>, open: (Int) -> Unit) {
             val name = if (card != null || item != null) c.site else c.file ?: c.username.ifEmpty { if (c.totp != null && c.password.isEmpty()) "2FA code" else "(no username)" }
             Row(Modifier.fillMaxWidth().clickable { open(i) }.padding(start = Gutter, end = 12.dp, top = 12.dp, bottom = 12.dp)
                 .testTag("found-row"), verticalAlignment = Alignment.CenterVertically) {
+                // The vault list's icon: the site's letter, a card's or item's kind, a file.
+                when {
+                    c.file != null -> FileIcon()
+                    card != null -> ItemIcon("card")
+                    item != null -> ItemIcon(item.kind)
+                    else -> Monogram(c.site)
+                }
+                Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium,

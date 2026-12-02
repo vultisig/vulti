@@ -7,6 +7,8 @@
 // the system's "Save this network?" sheet, which WEP networks cannot use.
 package com.vulti.app.ui
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.AlertDialog
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -260,5 +262,38 @@ internal fun JoinButton(suggestion: WifiNetworkSuggestion, name: String, modifie
         Icon(Icons.Wifi, contentDescription = null, Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text("Join")
+    }
+}
+
+/**
+ * A Wi-Fi network's Show QR and Join (APP-UI.md "Cards, IDs, Wi-Fi, notes
+ * and SSH keys"), on its detail and on its card in a locked Get. Show QR
+ * opens the standard join code; Join is there when Android can add it.
+ */
+@Composable
+internal fun WifiActions(item: uniffi.vulti_ffi.Item, title: String) {
+    var qr by remember { mutableStateOf(false) }
+    val join = remember(item) { joinSuggestion(item) }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(onClick = { qr = true }) {
+            Icon(Icons.QrScan, contentDescription = null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Show QR")
+        }
+        if (join != null) JoinButton(join, item.fields["ssid"] ?: title)
+    }
+    if (qr) {
+        // The standard join code: it carries the password in the clear to whoever sees the screen.
+        AlertDialog(
+            onDismissRequest = { qr = false },
+            title = { Text(item.fields["ssid"] ?: title) },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    uniffi.vulti_ffi.wifiQr(item)?.let { QrCard(it) }
+                    Text("Scan with the camera to join", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = { TextButton(onClick = { qr = false }) { Text("Done") } },
+        )
     }
 }

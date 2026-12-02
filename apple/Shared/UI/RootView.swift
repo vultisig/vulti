@@ -863,6 +863,7 @@ struct FoundLogins: View {
                     CodePieces.shared.sendHeld(c) // its code to the other device (SPEC.md 6.23)
                 } label: {
                     HStack(spacing: 12) {
+                        FoundIcon(login: c)
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
                                 Text(c.card != nil || c.item != nil ? c.site : c.file ?? (c.username.isEmpty ? (c.totp != nil && c.password.isEmpty ? "2FA code" : "(no username)") : c.username))
@@ -978,6 +979,29 @@ struct FoundItemView: View {
     let login: FoundLogin
     let item: FoundItem
     @State private var revealed: Set<String> = []
+    /// Wi-Fi: Show QR, Join and its result, as on the network's detail.
+    @State private var showQR = false
+    @State private var joining = false
+    @State private var joinNote: String?
+
+    /// A Wi-Fi network as an item, for its join code.
+    private var wifi: Item? {
+        item.kind == "wifi" ? Item(kind: "wifi", title: login.site, fields: item.fields) : nil
+    }
+
+    #if os(iOS)
+    /// Join: iOS joins the network and remembers it (iOS asks first).
+    private func join() {
+        joining = true
+        joinNote = nil
+        Task {
+            let note = await WifiJoin.join(ssid: item.fields["ssid"] ?? "", password: item.fields["password"] ?? "",
+                                           security: item.fields["security"] ?? "WPA")
+            joining = false
+            joinNote = note
+        }
+    }
+    #endif
 
     private var rows: [(key: String, label: String, value: String, secret: Bool)] {
         (Items.kind(item.kind)?.fields ?? []).compactMap { f in
@@ -1019,7 +1043,32 @@ struct FoundItemView: View {
                 if !rows.isEmpty { divider }
                 row("Private key", "Unlock to see it") { EmptyView() }
             }
+            if let wifi, wifiQr(item: wifi) != nil {
+                if !rows.isEmpty { divider }
+                HStack(spacing: 20) {
+                    #if os(iOS)
+                    if !(item.fields["ssid"] ?? "").isEmpty {
+                        Button(action: join) {
+                            HStack(spacing: 6) {
+                                Label("Join", systemImage: "wifi")
+                                if joining { ProgressView() }
+                            }
+                        }
+                        .disabled(joining)
+                        .vultiLink()
+                    }
+                    #endif
+                    Button { showQR = true } label: { Label("Show QR", systemImage: "qrcode") }.vultiLink()
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 18).padding(.top, 12).padding(.bottom, joinNote == nil ? 12 : 4)
+                if let joinNote {
+                    Text(joinNote).font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                        .padding(.horizontal, 18).padding(.bottom, 12)
+                }
+            }
         }
+        .sheet(isPresented: $showQR) { if let wifi { WifiQRSheet(item: wifi).vultiTheme() } }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16))
         .contentShape(Rectangle())
@@ -1459,5 +1508,31 @@ struct ShareSendGraph: View {
                     .accessibilityLabel(items[i].1)
             }
         }
+    }
+}
+
+/// A locked Get list's row icon, as the vault's list draws them: a login's
+/// username letter in a circle, an item's or a card's kind, a file.
+struct FoundIcon: View {
+    let login: FoundLogin
+
+    var body: some View {
+        Group {
+            if login.file != nil {
+                Image(systemName: "doc").font(.body)
+            } else if login.card != nil {
+                Image(systemName: ItemLook.symbol("card")).font(.body)
+            } else if let item = login.item {
+                Image(systemName: ItemLook.symbol(item.kind)).font(.body)
+            } else if login.username.isEmpty, login.totp != nil, login.password.isEmpty {
+                Image(systemName: "number").font(.body)
+            } else {
+                Text(String((login.username.isEmpty ? "?" : login.username).prefix(1)).uppercased()).font(.headline)
+            }
+        }
+        .foregroundStyle(Palette.primary)
+        .frame(width: 34, height: 34)
+        .background(Palette.primary.opacity(0.14), in: Circle())
+        .accessibilityHidden(true)
     }
 }

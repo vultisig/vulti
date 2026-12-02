@@ -751,7 +751,11 @@ name, password and security; a note its text; an SSH key its public key
 and "Private key: Unlock to see it". Each result is a card like a
 login's: the kind's icon and the title, then each field with Copy, secret
 ones masked with a reveal button; in a list of several, the row's second
-line is the kind ("Wi-Fi", "SSH key"). Fill and the locked Add never offer
+line is the kind ("Wi-Fi", "SSH key"). A Wi-Fi network's card also has
+**Show QR** and **Join**, as on its detail (Join on iPhone and Android).
+Each row of a locked Get's list starts with the vault list's icon: the
+site's letter in a circle for a login (on iPhone and Mac, the username's
+letter), the kind's icon for a card or item, a document for a file. Fill and the locked Add never offer
 them.
 
 - **Add**: **+**, then the kind. A form with **Name** (a note: **Title**),

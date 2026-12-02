@@ -1029,6 +1029,16 @@ private fun FoundItemCard(c: FoundLogin, item: uniffi.vulti_ffi.FoundItem, a: Ac
                 Text("Unlock to see it", style = MaterialTheme.typography.bodyLarge)
             }
         }
+        if (item.kind == "wifi") {
+            // Show QR and Join, as on the network's detail.
+            val wifi = remember(item) { uniffi.vulti_ffi.Item(item.kind, c.site, item.fields) }
+            if (uniffi.vulti_ffi.wifiQr(wifi) != null) {
+                if (rows.isNotEmpty()) RowDivider()
+                Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                    WifiActions(wifi, c.site)
+                }
+            }
+        }
     }
 }
 
@@ -1057,6 +1067,14 @@ private fun FoundList(logins: List<FoundLogin>, open: (Int) -> Unit) {
             val name = if (card != null || item != null) c.site else c.file ?: c.username.ifEmpty { if (c.totp != null && c.password.isEmpty()) "2FA code" else "(no username)" }
             Row(Modifier.fillMaxWidth().clickable { open(i) }.padding(start = Gutter, end = 12.dp, top = 14.dp, bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
+                // The vault list's icon: the site's letter, a card's or item's kind, a file.
+                when {
+                    c.file != null -> FileIcon()
+                    card != null -> ItemIcon("card")
+                    item != null -> ItemIcon(item.kind)
+                    else -> Monogram(c.site)
+                }
+                Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium,
