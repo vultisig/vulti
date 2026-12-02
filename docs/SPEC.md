@@ -1926,6 +1926,16 @@ reason. The user picks logins and a time (15 minutes to 2 hours). The grant
 ends at that time, at lock (it is bound to that unlock's session), when the
 user presses End on the list's banner, or at `vulti_end_session`.
 
+**Listing.** A vault can hold hundreds of logins, too many for an agent's
+context at once. `vulti_request_access` answers with counts of the allowed
+logins (allowed, weak, reused, old, fine) and the 50 worst, worst first:
+most problems, then weak before reused before old, then the oldest
+password. `vulti_list_logins` gives the same counts and a page of the
+allowed logins in that order, filtered by `site` (contains, any case) and
+`problem` (`any`, `weak`, `reused`, `old`), `limit` 1 to 200 (default 50)
+from `offset`; `next_offset` is there while more match. Neither ever
+includes a password.
+
 **Rotation**, for one granted login:
 
 1. `vulti_start_rotation` makes a new password (the app's word style, or

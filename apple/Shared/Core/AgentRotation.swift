@@ -45,6 +45,18 @@ struct AgentLogin: Sendable, Equatable {
         if let changeUrl { out["start_url"] = changeUrl }
         return out
     }
+
+    var problems: Int { (weak ? 1 : 0) + (reused ? 1 : 0) + (old ? 1 : 0) }
+
+    /// Worst first: most problems, then weak before reused before old, then the oldest password.
+    static func weakestFirst(_ a: AgentLogin, _ b: AgentLogin) -> Bool {
+        func key(_ l: AgentLogin) -> (Int, Int, Int, Int, Int) {
+            (-l.problems, l.weak ? 0 : 1, l.reused ? 0 : 1, l.old ? 0 : 1, -l.ageDays)
+        }
+        let (ka, kb) = (key(a), key(b))
+        if ka != kb { return ka < kb }
+        return (a.site, a.username, a.id) < (b.site, b.username, b.id)
+    }
 }
 
 /// What the app shows the user when the agent asks for access.

@@ -187,6 +187,36 @@ enum AgentTest {
     }
 
     /// The Mac's Password health page: reused and weak in total, and the time to change them.
+    /// A big vault: request_access and list_logins give counts and one page, worst first.
+    static func listing() throws {
+        print("-- agent: counts and the worst logins first, a page at a time")
+        var logins: [AgentLogin] = []
+        for i in 0..<130 {
+            logins.append(AgentLogin(id: "id\(i)", site: i % 2 == 0 ? "s\(i).example" : "github\(i).com", username: "me",
+                                     ageDays: i, weak: i % 3 == 0, reused: i % 5 == 0, old: i % 7 == 0, changeUrl: nil))
+        }
+        let first = try AgentMCP.listing(logins, [:])
+        let counts = first["counts"] as? [String: Int]
+        check(counts == ["allowed": 130, "weak": 44, "reused": 26, "old": 19,
+                         "fine": logins.filter { $0.problems == 0 }.count], "counts of every allowed login (\(counts ?? [:]))")
+        let page = (first["logins"] as? [JSON]) ?? []
+        check(page.count == AgentMCP.page && first["next_offset"] as? Int == AgentMCP.page && first["matching"] as? Int == 130,
+              "one page of \(AgentMCP.page), and where the next starts")
+        // i = 105 is weak, reused and old, the oldest such; 0 too, but younger.
+        check(page.first?["login_id"] as? String == "id105" && page.dropFirst().first?["login_id"] as? String == "id0",
+              "worst first: all three problems, the oldest password first")
+        let problems = page.map { l in ["weak", "reused", "old"].filter { l[$0] as? Bool == true }.count }
+        check(problems == problems.sorted(by: >), "never fewer problems before more")
+        let last = try AgentMCP.listing(logins, ["offset": 100, "limit": 50])
+        check((last["logins"] as? [JSON])?.count == 30 && last["next_offset"] == nil, "the last page has no next_offset")
+        let weakGit = try AgentMCP.listing(logins, ["site": "GitHub", "problem": "weak"])
+        check(weakGit["matching"] as? Int == logins.filter { $0.site.hasPrefix("github") && $0.weak }.count
+              && ((weakGit["logins"] as? [JSON]) ?? []).allSatisfy { ($0["site"] as? String)?.hasPrefix("github") == true && $0["weak"] as? Bool == true },
+              "filter by site and problem")
+        check((try? AgentMCP.listing(logins, ["problem": "bad"])) == nil, "an unknown problem is refused")
+        check(((try AgentMCP.listing(logins + logins + logins, ["limit": 5000]))["logins"] as? [JSON])?.count == AgentMCP.maxPage, "at most \(AgentMCP.maxPage)")
+    }
+
     static func plan() throws {
         print("-- password health: what to change, and how long")
         let now = VaultOps.now()

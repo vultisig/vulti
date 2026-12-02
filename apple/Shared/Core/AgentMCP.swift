@@ -8,6 +8,9 @@ import Foundation
 
 enum AgentMCP {
     static let protocolVersion = "2025-06-18"
+    /// Logins per answer: a vault can hold hundreds, too many for an agent's context at once.
+    static let page = 50
+    static let maxPage = 200
 
     static let instructions = """
     Vulti is the user's password manager. These tools let you change the passwords of the logins the user \
@@ -26,10 +29,16 @@ enum AgentMCP {
 
     static let tools: [JSON] = [
         tool("vulti_request_access",
-             "Asks the user, in the Vulti app, which logins you may change and for how long. The vault must be unlocked. Returns the allowed logins (no passwords): site, username, password age, and whether the password is weak, reused or old.",
+             "Asks the user, in the Vulti app, which logins you may change and for how long. The vault must be unlocked. Returns counts of the allowed logins (weak, reused, old, fine) and the \(page) worst of them, worst first (no passwords): site, username, password age, and whether the password is weak, reused or old. vulti_list_logins gives the rest.",
              ["reason": ["type": "string", "description": "One sentence shown to the user: what you are about to do."]],
              required: ["reason"]),
-        tool("vulti_list_logins", "The logins you may change, as vulti_request_access returned them.", [:]),
+        tool("vulti_list_logins",
+             "The logins you may change, worst first, \(page) at a time (no passwords), with the counts. Filter by site or problem; next_offset pages on.",
+             ["site": ["type": "string", "description": "Only sites containing this text, e.g. \"github\"."],
+              "problem": ["type": "string", "enum": ["any", "weak", "reused", "old"],
+                          "description": "Only logins with this problem (any: with at least one)."],
+              "offset": ["type": "integer", "description": "Skip this many (from next_offset)."],
+              "limit": ["type": "integer", "description": "At most this many, 1 to \(maxPage) (default \(page))."]]),
         tool("vulti_start_rotation",
              "Vulti makes a new password for this login and holds it as a pending save (it reaches the user's other devices). Starting again for the same login drops the earlier new password, unless a form was already filled.",
              ["login_id": ["type": "string"],
@@ -186,9 +195,11 @@ enum AgentMCP {
         switch name {
         case "vulti_request_access":
             let (logins, until) = try await agent.requestAccess(reason: try string("reason"))
-            return ["logins": logins.map(\.json), "until": ISO8601DateFormatter().string(from: until)]
+            var out = try listing(logins, [:])
+            out["until"] = ISO8601DateFormatter().string(from: until)
+            return out
         case "vulti_list_logins":
-            return ["logins": try await agent.logins().map(\.json)]
+            return try listing(try await agent.logins(), args)
         case "vulti_start_rotation":
             var style = AgentPasswordStyle()
             if let k = args["kind"] as? String {
@@ -212,6 +223,35 @@ enum AgentMCP {
         default:
             throw UnknownTool(name: name)
         }
+    }
+
+    /// Counts of all [logins], then one page of those [args] picks (site, problem, offset, limit), worst first.
+    static func listing(_ logins: [AgentLogin], _ args: JSON) throws -> JSON {
+        var picked = logins
+        if let site = (args["site"] as? String)?.trimmingCharacters(in: .whitespaces).lowercased(), !site.isEmpty {
+            picked = picked.filter { $0.site.lowercased().contains(site) }
+        }
+        switch args["problem"] as? String {
+        case nil, "": break
+        case "any": picked = picked.filter { $0.problems > 0 }
+        case "weak": picked = picked.filter(\.weak)
+        case "reused": picked = picked.filter(\.reused)
+        case "old": picked = picked.filter(\.old)
+        default: throw AgentFailure("problem is any, weak, reused or old")
+        }
+        picked.sort(by: AgentLogin.weakestFirst)
+        let offset = max(0, (args["offset"] as? NSNumber)?.intValue ?? 0)
+        let limit = min(max(1, (args["limit"] as? NSNumber)?.intValue ?? page), maxPage)
+        let shown = Array(picked.dropFirst(offset).prefix(limit))
+        var out: JSON = [
+            "counts": ["allowed": logins.count, "weak": logins.filter(\.weak).count,
+                       "reused": logins.filter(\.reused).count, "old": logins.filter(\.old).count,
+                       "fine": logins.filter { $0.problems == 0 }.count],
+            "matching": picked.count,
+            "logins": shown.map(\.json),
+        ]
+        if offset + shown.count < picked.count { out["next_offset"] = offset + shown.count }
+        return out
     }
 }
 #endif
