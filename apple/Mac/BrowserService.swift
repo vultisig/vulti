@@ -138,6 +138,9 @@ extension AppModel {
             let stale = device?.staleEntries()
             let found = try await quick.get(site: host, rebuildFirst: stale, recent: device?.recentIds() ?? []) ?? []
             if stale != nil { device?.markFresh() }
+            // Its piece of each code to the vault's devices that are here,
+            // which show "site · username · 2FA" (SPEC.md 6.23).
+            CodePieces.shared.send(found, host: host)
             return .success(found)
         } catch is AuthCancelled {
             return .failure(BrowserFailure("Cancelled"))

@@ -271,6 +271,16 @@ enum AutoSyncTest {
         await lg.connect(androidAt)
         check(await eventually { le.count(.linked) == 1 && macAlone.isLinked(to: 3) && c.guest.isLinked(to: 1) },
               "the lower id connects at once and the two unlocked devices link")
+        // Codes need two devices (SPEC.md 6.23): a piece goes over a link between unlocked devices too.
+        let linkArrived = Box<[CodePieces.Piece]>()
+        linkArrived.value = []
+        CodePieces.shared.onArrived { p in linkArrived.value = (linkArrived.value ?? []) + [p] }
+        var linkPiece = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "Gh", account: "u")
+        linkPiece.piece = 1
+        let linkSent = CodePieces.shared.send([Credential(username: "u", password: "p", totp: linkPiece)], host: "link-code.example")
+        let linkGot = await eventually { (linkArrived.value ?? []).contains { $0.host == "link-code.example" && $0.totp == linkPiece } }
+        check(linkSent && linkGot, "codes: a piece sent after a browser Get goes over the link between two unlocked devices")
+        CodePieces.shared.onArrived { _ in }
         _ = await waiting.value
         check(he.seen.isEmpty && hg.openSessions == 0, "the higher id, after its wait, finds the link and does not connect")
         // The phone (id 2) and the Mac (id 1): the Mac does not connect, so

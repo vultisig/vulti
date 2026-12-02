@@ -71,7 +71,11 @@ enum BrowserRequests {
     static func credential(_ c: Credential, now: Date = Date()) -> JSON {
         var out: JSON = ["username": c.username, "password": c.password]
         if c.recent { out["recent"] = true }
-        if let totp = c.totp, let code = try? totpCode(totp: totp, unixSeconds: UInt64(now.timeIntervalSince1970)) {
+        if let totp = c.totp, totp.isPiece {
+            // Needs two devices (SPEC.md 6.23): the Get sent this piece on;
+            // the popup says the code is ready on the other device.
+            out["codeElsewhere"] = true
+        } else if let totp = c.totp, let code = try? totpCode(totp: totp, unixSeconds: UInt64(now.timeIntervalSince1970)) {
             out["totp"] = ["code": code.code, "remaining": Int(code.secondsRemaining)]
         }
         return out

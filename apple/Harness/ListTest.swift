@@ -97,6 +97,16 @@ enum ListTest {
         check(BrowserRequests.credential(Credential(username: "u", password: "p", recent: true))["recent"] as? Bool == true
               && BrowserRequests.credential(Credential(username: "u", password: "p"))["recent"] == nil,
               "the browser gets which logins are in Recent")
+        let whole = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "Gh", account: "u")
+        var piece = whole
+        piece.piece = 2
+        let asPiece = BrowserRequests.credential(Credential(username: "u", password: "p", totp: piece))
+        var alone = whole
+        alone.alone = true
+        let kept = BrowserRequests.credential(Credential(username: "u", password: "p", totp: alone))
+        check(asPiece["totp"] == nil && asPiece["codeElsewhere"] as? Bool == true
+              && (kept["totp"] as? JSON)?["code"] != nil && kept["codeElsewhere"] == nil,
+              "the browser gets no code for one that needs two devices, only that it is ready on the other device (SPEC.md 6.23)")
         #endif
         do {
             let d = tmp.appendingPathComponent("ranked")

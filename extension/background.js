@@ -302,6 +302,7 @@ async function fill(tab, host, credential) {
   return {
     ok: true, filledUser: false, filledPassword: false, filledCode: false, ...result?.result,
     username: credential.username, password: credential.password, totp: credential.totp || null,
+    codeElsewhere: !credential.totp && credential.codeElsewhere === true,
   };
 }
 

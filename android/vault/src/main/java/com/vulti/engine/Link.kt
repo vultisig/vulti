@@ -103,6 +103,14 @@ class Link internal constructor(
     /** Lock / app closed: send `bye` and close. The other side stays unlocked. */
     fun bye() { if (linked) events.put(Bye) }
 
+    /** Another device's piece of a one-time code, after its Get (SPEC.md 6.23); set by automatic sync. */
+    @Volatile var onCodePiece: ((JsonObject) -> Unit)? = null
+
+    private class CodePieceOut(val m: Map<String, Any?>)
+
+    /** This device's piece of a code, to the linked device (SPEC.md 6.23). */
+    fun sendCodePiece(m: Map<String, Any?>) { if (linked) events.put(CodePieceOut(m)) }
+
     /** How the link goes, for the status line: "tailcat", or "Wi-Fi" for anything on the local network. */
     val way: String get() = if (channel.conn.viaTailcat) "tailcat" else "Wi-Fi"
 
@@ -127,6 +135,7 @@ class Link internal constructor(
                     LocalChanged -> send(mapOf("t" to "changed"))
                     SendPiece -> { pieceQueued = false; sendPiece() }
                     AskMissing -> askForMissing()
+                    is CodePieceOut -> send(ev.m)
                     Bye -> {
                         try { send(mapOf("t" to "bye")) } catch (_: Exception) {}
                         end("bye sent"); return
@@ -168,6 +177,7 @@ class Link internal constructor(
             "blob_none" -> (m["id"] as? String)?.let { dropIncoming(it) }
             "changed" -> send(mapOf("t" to "summary", "summary" to B64.encode(vault.summary())))
             "bye" -> end("bye received")
+            "code_piece" -> onCodePiece?.invoke(m)
             else -> {} // ping and unknown t: nothing to do
         }
     }

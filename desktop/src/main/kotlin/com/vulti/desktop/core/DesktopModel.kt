@@ -2828,7 +2828,10 @@ class DesktopModel(
                     else {
                         openKeyWindow()
                         if (quick.isDirty) try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) }
-                        Result.success(quick.lookup(site))
+                        // Its piece of each code to the vault's devices that are here (SPEC.md 6.23).
+                        Result.success(quick.lookup(site).also { found ->
+                            sendCodePieces(found.map { FoundLogin(site, it.username, "", it.totp) })
+                        })
                     }
                 } catch (e: GetThrottledException) {
                     Result.failure(BrowserFailure(tooManyTries(e.seconds)))

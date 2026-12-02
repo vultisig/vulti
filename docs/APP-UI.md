@@ -1070,7 +1070,10 @@ answers "No vault".
   Several logins: those in Recent first under "Recent", then "All", once
   the app marks them.
   The code shows only for a login whose code is kept on one device (SPEC.md
-  6.23); shared logins never have one. Several logins: first a page listing them ("2 logins",
+  6.23); shared logins never have one. A code that needs two devices shows
+  as "XXX XXX" with no Copy, and under it "Code ready on your other
+  device": the Get sent the app's piece on, and the 2FA ask is waiting
+  there. Several logins: first a page listing them ("2 logins",
   back arrow); picking one fills it and opens its page. Back returns to the
   list to pick another, for a minute with no new approval.
 - **Save** = the Add flow prefilled with site, username and password. If

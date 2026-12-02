@@ -364,6 +364,7 @@ class AutoSync(
                     lateinit var l: Link
                     l = Link(ch, q, peerName(state, gid), session, config.pingMs, config.deadMs,
                         onEnd = { linked.remove(gid, token); links.remove(l) }, peerId = gid)
+                    l.onCodePiece = { takeCodePiece(it) }
                     links.add(l)
                     try { listener.onLink(l) } catch (_: Exception) {}
                     l.start()
@@ -639,7 +640,10 @@ class AutoSync(
         val m = CodePiece(mapOf("t" to "code_piece", "host" to host, "username" to username, "totp" to codePieceJson(piece)))
         val to = codeSessions.toList()
         to.forEach { it.sendCode(m) }
-        return to.isNotEmpty()
+        // And an unlocked device linked by automatic sync.
+        val ls = links.toList()
+        ls.forEach { it.sendCodePiece(m.message) }
+        return to.isNotEmpty() || ls.isNotEmpty()
     }
 
     private fun takeCodePiece(m: JsonObject) {
@@ -917,6 +921,7 @@ class AutoSync(
                 lateinit var l: Link
                 l = Link(ch, q, peerName(unlocked.slot.state, hid), unlocked, config.pingMs, config.deadMs,
                     onEnd = { linked.remove(hid, t); links.remove(l) }, peerId = hid, pending = listOf(first))
+                l.onCodePiece = { takeCodePiece(it) }
                 handedOver = true
                 token = null
                 links.add(l)

@@ -71,6 +71,9 @@ final class Link: @unchecked Sendable {
 
     var isOpen: Bool { lock.lock(); defer { lock.unlock() }; return !ended }
 
+    /// This link in the code-piece relay while it runs (`CodePieces`).
+    private var codeToken: UUID?
+
     /// The blob being received, if one is part way (tests).
     var receivingBlob: String? { lock.withLock { incoming?.id } }
 
@@ -89,7 +92,9 @@ final class Link: @unchecked Sendable {
             guard let self else { return }
             await self.timerLoop()
         }
-        lock.lock(); tasks = [reader, timers]; lock.unlock()
+        let channel = self.channel
+        let codes = CodePieces.shared.register(send: { m in try? channel.send(m) }, isOpen: { [weak self] in self?.isOpen == true })
+        lock.lock(); tasks = [reader, timers]; codeToken = codes; lock.unlock()
         Task.detached { [weak self] in
             guard let self else { return }
             await self.session.setOnLogChanged(self.hook) { [weak self] in
@@ -157,6 +162,9 @@ final class Link: @unchecked Sendable {
                     }
                 case "changed":
                     try channel.send(["t": "summary", "summary": Wire.b64(try await session.summary())])
+                case "code_piece":
+                    // Another device's piece of a code, after its Get (SPEC.md 6.23).
+                    CodePieces.shared.received(m)
                 case "bye":
                     finish(.bye)
                     return
@@ -307,6 +315,8 @@ final class Link: @unchecked Sendable {
         ended = true
         let cb = onEnd
         let all = tasks
+        if let codeToken { CodePieces.shared.unregister(codeToken) }
+        codeToken = nil
         onEnd = nil
         onSynced = nil
         // A partly received blob is thrown away; it is asked for again on

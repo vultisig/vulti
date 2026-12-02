@@ -88,6 +88,20 @@ function hideCode() {
   $("code").hidden = true;
 }
 
+// A code that needs two devices (docs/SPEC.md 6.23): this Get sent the
+// app's piece of it to the vault's other devices, where Show code joins it.
+function showCodeElsewhere() {
+  clearInterval(codeTimer);
+  $("code-text").textContent = "XXX XXX";
+  $("code-left").textContent = "";
+  $("code-bar").style.width = "0%";
+  $("code-copy").disabled = true;
+  $("code").classList.remove("expired");
+  $("code").classList.add("elsewhere");
+  $("code").hidden = false;
+  show($("account-status"), "Code ready on your other device");
+}
+
 function showCode(totp) {
   clearInterval(codeTimer);
   const code = totp.code;
@@ -96,7 +110,7 @@ function showCode(totp) {
   $("code-text").textContent = code.length > 4 ? `${code.slice(0, Math.ceil(code.length / 2))} ${code.slice(Math.ceil(code.length / 2))}` : code;
   $("code-copy").textContent = "Copy";
   $("code-copy").disabled = false;
-  $("code").classList.remove("expired");
+  $("code").classList.remove("expired", "elsewhere");
   $("code").hidden = false;
   const tick = () => {
     const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
@@ -167,6 +181,7 @@ function showAccount(reply) {
   $("account-edit").hidden = false;
   $("account-edit").onclick = () => openEdit(reply.username || "", reply.password);
   if (reply.totp) showCode(reply.totp);
+  else if (reply.codeElsewhere) showCodeElsewhere();
 }
 
 // The login on its page, by username and place in the site's list: its

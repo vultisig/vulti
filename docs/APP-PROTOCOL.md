@@ -1444,10 +1444,11 @@ A device package carries the receiving device's piece of each code (its
 roster id in `piece`), never the whole code, unless the login keeps its
 code on one device (`alone`).
 
-After a Get that found logins with a piece, the device sends, on every
-automatic session it has open with another device of its own vault (a
-locked device with an unlocked host, either side; two locked devices,
-either side), for at most 3 of them:
+After a Get that found logins with a piece (on the home screen, or from
+the browser extension), the device sends, on every automatic session it
+has open with another device of its own vault (a locked device with an
+unlocked host, either side; two locked devices, either side; a link
+between two unlocked devices), for at most 3 of them:
 
 `{"t":"code_piece","host":"<site>","username":"<username>","totp":{"secret":"<base32 piece>","piece":<1-255>,"issuer":"...","account":"...","digits":<6-8>,"period":<seconds>,"algorithm":"SHA1"|"SHA256"|"SHA512"}}`
 

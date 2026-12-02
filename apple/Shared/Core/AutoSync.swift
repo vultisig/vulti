@@ -1205,7 +1205,11 @@ final class CodePieces: @unchecked Sendable {
     }
 
     private let lock = NSLock()
-    private var sessions: [UUID: KeptSession] = [:]
+    private struct Peer {
+        let send: @Sendable (JSON) -> Void
+        let isOpen: @Sendable () -> Bool
+    }
+    private var sessions: [UUID: Peer] = [:]
     private var arrivedHandler: (@Sendable (Piece) -> Void)?
 
     /// Called when a piece arrives (on any thread).
@@ -1214,19 +1218,30 @@ final class CodePieces: @unchecked Sendable {
     /// A session between two of the owner's devices: pieces go over it
     /// while it is open. Returns the token for `unregister`.
     func register(_ s: KeptSession) -> UUID {
+        register(send: { [weak s] m in s?.send(m) }, isOpen: { [weak s] in s?.isOpen == true })
+    }
+
+    /// The same for any channel between two of the owner's devices (a link
+    /// between two unlocked ones).
+    func register(send: @escaping @Sendable (JSON) -> Void, isOpen: @escaping @Sendable () -> Bool) -> UUID {
         let id = UUID()
-        lock.withLock { sessions[id] = s }
+        lock.withLock { sessions[id] = Peer(send: send, isOpen: isOpen) }
         return id
     }
 
     func unregister(_ id: UUID) { _ = lock.withLock { sessions.removeValue(forKey: id) } }
+
+    /// After a fill from the browser: the same for what `QuickTier.get` found.
+    @discardableResult func send(_ found: [Credential], host: String) -> Bool {
+        send(found.map { FoundLogin(site: host, username: $0.username, password: "", totp: $0.totp) })
+    }
 
     /// Sends this device's pieces of the found logins' codes. A whole code
     /// is never sent. Returns whether any session took one.
     @discardableResult func send(_ found: [FoundLogin]) -> Bool {
         let pieces = found.filter { !$0.shared && $0.totp?.isPiece == true }.prefix(Self.maxPerGet)
         guard !pieces.isEmpty else { return false }
-        let open = lock.withLock { sessions.values.filter(\.isOpen) }
+        let open = lock.withLock { sessions.values.filter { $0.isOpen() } }
         for f in pieces {
             guard let t = f.totp else { continue }
             let m: JSON = ["t": "code_piece", "host": f.site, "username": f.username, "totp": Self.json(t)]

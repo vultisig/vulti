@@ -46,6 +46,8 @@ interface BrowserActions {
 object BrowserRequests {
     /** One login for the extension: with its current one-time code, if it has one. */
     fun credential(c: Credential, nowMs: Long = System.currentTimeMillis()): JsonObject {
+        // Needs two devices (SPEC.md 6.23): the Get sent this piece on; the popup says the code is ready there.
+        if ((c.totp?.piece?.toInt() ?: 0) != 0) return mapOf("username" to c.username, "password" to c.password, "codeElsewhere" to true)
         val code = c.totp?.let { runCatching { totpCode(it, (nowMs / 1000).toULong()) }.getOrNull() }
         return if (code == null) mapOf("username" to c.username, "password" to c.password)
         else mapOf("username" to c.username, "password" to c.password,
