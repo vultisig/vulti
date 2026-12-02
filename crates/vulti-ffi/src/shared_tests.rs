@@ -288,7 +288,10 @@ fn members_never_get_codes() {
         };
         let got = shared_logins(state, entries.clone());
         assert_eq!(got.len(), 1, "a login with only a code is not shared");
-        assert_eq!((got[0].id.as_str(), got[0].password.as_str(), &got[0].totp), ("both", "pw", &None));
+        assert_eq!(
+            (got[0].id.as_str(), got[0].password.as_str(), &got[0].totp),
+            ("both", "pw", &None)
+        );
     }
 }
 

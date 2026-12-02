@@ -137,14 +137,28 @@ impl Totp {
         }
         let secret = decode_secret(&self.secret)?;
         let coeffs = coefficients(key, &secret);
-        let piece: Vec<u8> = secret.iter().zip(&coeffs).map(|(s, a)| s ^ gf_mul(*a, x)).collect();
-        Ok(Totp { secret: encode_secret(&piece), piece: x, ..self.clone() })
+        let piece: Vec<u8> = secret
+            .iter()
+            .zip(&coeffs)
+            .map(|(s, a)| s ^ gf_mul(*a, x))
+            .collect();
+        Ok(Totp {
+            secret: encode_secret(&piece),
+            piece: x,
+            ..self.clone()
+        })
     }
 
     /// The whole secret from two devices' pieces of the same code.
     pub fn join(a: &Totp, b: &Totp) -> Result<Totp> {
         let (x1, x2) = (a.piece, b.piece);
-        if x1 == 0 || x2 == 0 || x1 == x2 || a.digits != b.digits || a.period != b.period || a.algorithm != b.algorithm {
+        if x1 == 0
+            || x2 == 0
+            || x1 == x2
+            || a.digits != b.digits
+            || a.period != b.period
+            || a.algorithm != b.algorithm
+        {
             return Err(Error::BadOtpauth);
         }
         let (y1, y2) = (decode_secret(&a.secret)?, decode_secret(&b.secret)?);
@@ -153,8 +167,16 @@ impl Totp {
         }
         // f(0) = (y1*x2 + y2*x1) / (x1 + x2), with + = xor.
         let inv = gf_inv(x1 ^ x2);
-        let secret: Vec<u8> = y1.iter().zip(&y2).map(|(p, q)| gf_mul(gf_mul(*p, x2) ^ gf_mul(*q, x1), inv)).collect();
-        Ok(Totp { secret: encode_secret(&secret), piece: 0, ..a.clone() })
+        let secret: Vec<u8> = y1
+            .iter()
+            .zip(&y2)
+            .map(|(p, q)| gf_mul(gf_mul(*p, x2) ^ gf_mul(*q, x1), inv))
+            .collect();
+        Ok(Totp {
+            secret: encode_secret(&secret),
+            piece: 0,
+            ..a.clone()
+        })
     }
 }
 
@@ -432,11 +454,20 @@ mod tests {
         let pieces: Vec<Totp> = (1..=3).map(|x| whole.piece_for(x, &key).unwrap()).collect();
         let want = whole.code_at(59).unwrap();
         for a in 0..3 {
-            assert!(matches!(pieces[a].code_at(59), Err(Error::CodeNeedsTwoDevices)));
-            assert_ne!(decode_secret(&pieces[a].secret).unwrap(), decode_secret(&whole.secret).unwrap());
+            assert!(matches!(
+                pieces[a].code_at(59),
+                Err(Error::CodeNeedsTwoDevices)
+            ));
+            assert_ne!(
+                decode_secret(&pieces[a].secret).unwrap(),
+                decode_secret(&whole.secret).unwrap()
+            );
             for b in 0..3 {
                 if a == b {
-                    assert!(Totp::join(&pieces[a], &pieces[b]).is_err(), "one device twice is not two");
+                    assert!(
+                        Totp::join(&pieces[a], &pieces[b]).is_err(),
+                        "one device twice is not two"
+                    );
                 } else {
                     let joined = Totp::join(&pieces[a], &pieces[b]).unwrap();
                     assert_eq!(joined.piece, 0);
@@ -446,7 +477,10 @@ mod tests {
         }
         // Every unlocked device makes the same pieces; another vault's key makes others.
         assert_eq!(whole.piece_for(2, &key).unwrap(), pieces[1]);
-        assert_ne!(whole.piece_for(2, &[8u8; 32]).unwrap().secret, pieces[1].secret);
+        assert_ne!(
+            whole.piece_for(2, &[8u8; 32]).unwrap().secret,
+            pieces[1].secret
+        );
         assert!(whole.piece_for(0, &key).is_err() && pieces[0].piece_for(2, &key).is_err());
         // No byte is left in the clear: every coefficient is nonzero.
         let c = coefficients(&key, &[0u8; 300]);

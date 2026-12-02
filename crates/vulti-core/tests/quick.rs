@@ -283,7 +283,7 @@ fn get_finds_files_by_label_but_autofill_does_not() {
         file: Some(name.into()),
         notes: String::new(),
         recent: false,
-        };
+    };
 
     let before = device.count();
     assert_eq!(
@@ -438,11 +438,37 @@ fn a_rebuild_marks_the_logins_in_recent() {
     let device = SoftwareDeviceKey::generate(&mut OsRng);
     let a = login("a", "github.com", "alice", "pw1", 1);
     let b = login("b", "github.com", "bob", "pw2", 1);
-    let store = QuickStore::rebuild_ranked(&device, &[a.clone(), b.clone()], &["b".to_owned()], 0, &mut OsRng).unwrap();
+    let store = QuickStore::rebuild_ranked(
+        &device,
+        &[a.clone(), b.clone()],
+        &["b".to_owned()],
+        0,
+        &mut OsRng,
+    )
+    .unwrap();
     let got = store.get(&device, "github.com").unwrap().unwrap();
-    assert_eq!(got.iter().map(|c| (c.username.as_str(), c.recent)).collect::<Vec<_>>(), [("alice", false), ("bob", true)]);
+    assert_eq!(
+        got.iter()
+            .map(|c| (c.username.as_str(), c.recent))
+            .collect::<Vec<_>>(),
+        [("alice", false), ("bob", true)]
+    );
     let found = store.find_with_files(&device, "github").unwrap();
-    assert_eq!(found.iter().filter(|f| f.recent).map(|f| f.username.as_str()).collect::<Vec<_>>(), ["bob"]);
+    assert_eq!(
+        found
+            .iter()
+            .filter(|f| f.recent)
+            .map(|f| f.username.as_str())
+            .collect::<Vec<_>>(),
+        ["bob"]
+    );
     let early = QuickStore::find_in_entries_ranked(&[a, b], &["a".to_owned()], "github").unwrap();
-    assert_eq!(early.iter().filter(|f| f.recent).map(|f| f.username.as_str()).collect::<Vec<_>>(), ["alice"]);
+    assert_eq!(
+        early
+            .iter()
+            .filter(|f| f.recent)
+            .map(|f| f.username.as_str())
+            .collect::<Vec<_>>(),
+        ["alice"]
+    );
 }

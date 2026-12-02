@@ -245,7 +245,9 @@ mod tests {
 
     #[test]
     fn agent_fills_never_start_the_app() {
-        assert!(!starts_app(br#"{"type":"agent-fill","host":"example.com"}"#));
+        assert!(!starts_app(
+            br#"{"type":"agent-fill","host":"example.com"}"#
+        ));
         assert!(!starts_app(br#"{"type":"agent-filled","rotation":"r"}"#));
         assert!(starts_app(br#"{"type":"query","host":"example.com"}"#));
         assert!(starts_app(br#"{"type":"status"}"#));

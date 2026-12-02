@@ -562,8 +562,7 @@ pub fn quick_find_in_entries_ranked(
     query: String,
 ) -> Result<Vec<FoundLogin>> {
     let entries: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
-    let found =
-        vulti_core::quick::QuickStore::find_in_entries_ranked(&entries, &recent, &query)?;
+    let found = vulti_core::quick::QuickStore::find_in_entries_ranked(&entries, &recent, &query)?;
     Ok(found.into_iter().map(found_out).collect())
 }
 
@@ -1542,7 +1541,12 @@ impl UnlockedVault {
     /// to `QuickStore.rebuild`; never save it in the vault.
     pub fn code_pieces(&self, entries: Vec<Entry>, me: u8) -> Result<Vec<Entry>> {
         let core: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
-        Ok(self.0.code_pieces(&core, me)?.into_iter().map(Into::into).collect())
+        Ok(self
+            .0
+            .code_pieces(&core, me)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
     }
 
     /// Create this vault's decoy vault. Do it once per vault, then save
@@ -2052,7 +2056,9 @@ pub fn recent_entry(device: u8, uses: Vec<RecentUse>, at: u64) -> Result<Entry> 
     uses.sort_by(|a, b| b.used_at.cmp(&a.used_at).then_with(|| a.id.cmp(&b.id)));
     uses.truncate(RECENT_KEPT);
     let pairs: Vec<(String, u64)> = uses.into_iter().map(|u| (u.id, u.used_at)).collect();
-    let notes = serde_json::to_string(&pairs).map_err(|e| VultiError::Malformed { reason: e.to_string() })?;
+    let notes = serde_json::to_string(&pairs).map_err(|e| VultiError::Malformed {
+        reason: e.to_string(),
+    })?;
     Ok(Entry {
         id: format!("{RECENT_ENTRY_PREFIX}{device}"),
         notes,
@@ -2805,12 +2811,7 @@ pub fn shared_logins(state: SharedState, entries: Vec<Entry>) -> Vec<Entry> {
     let ids: std::collections::BTreeSet<&str> = state.ids.iter().map(String::as_str).collect();
     let mut out: Vec<Entry> = entries
         .into_iter()
-        .filter(|e| {
-            !e.deleted
-                && e.file.is_none()
-                && e.item.is_none()
-                && !e.password.is_empty()
-        })
+        .filter(|e| !e.deleted && e.file.is_none() && e.item.is_none() && !e.password.is_empty())
         .filter(|e| state.all || ids.contains(e.id.as_str()))
         // Members get the current password only: no login page, and never
         // a one-time code. A code shows only with two of the owner's own

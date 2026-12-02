@@ -41,7 +41,8 @@ use zeroize::Zeroize;
 /// a passkey. Items (cards, keys, ...) are full tier only and never come
 /// here. [`crate::device::quick_view`] applies the same test.
 pub(crate) fn in_quick(e: &Entry) -> bool {
-    e.item.is_none() && (!e.password.is_empty() || quick_code(e.totp.as_ref()).is_some() || e.passkey.is_some())
+    e.item.is_none()
+        && (!e.password.is_empty() || quick_code(e.totp.as_ref()).is_some() || e.passkey.is_some())
 }
 
 /// The code a quick store may hold: a device's piece, or a whole code the
@@ -507,7 +508,10 @@ impl QuickStore {
         let found: Option<Vec<Credential>> = self.read(&self.slot_for(device, host)?)?;
         Ok(found.map(|v| {
             v.into_iter()
-                .map(|c| Credential { totp: quick_code(c.totp.as_ref()), ..c })
+                .map(|c| Credential {
+                    totp: quick_code(c.totp.as_ref()),
+                    ..c
+                })
                 .collect()
         }))
     }
@@ -684,7 +688,10 @@ impl QuickStore {
         // A whole code goes into a quick store only when the user keeps it
         // on one device alone. One saved while locked waits for the next
         // unlock, which puts this device's piece in (SPEC.md 6.23).
-        let cred = Credential { totp: quick_code(cred.totp.as_ref()), ..cred };
+        let cred = Credential {
+            totp: quick_code(cred.totp.as_ref()),
+            ..cred
+        };
         let slot = self.slot_for(device, host)?;
         let mut creds: Vec<Credential> = self.read(&slot)?.unwrap_or_default();
         if let Some(pk) = &cred.passkey {

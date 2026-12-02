@@ -56,7 +56,12 @@ fn vault_entries() -> Vec<Entry> {
         entry("b", "github.io", "jo2", "pw2"),
         Entry {
             // The receiving device's piece, as `code_pieces` gives it.
-            totp: Some(Totp::from_secret("JBSWY3DPEHPK3PXP", "Bank", "jo").unwrap().piece_for(2, &[3u8; 32]).unwrap()),
+            totp: Some(
+                Totp::from_secret("JBSWY3DPEHPK3PXP", "Bank", "jo")
+                    .unwrap()
+                    .piece_for(2, &[3u8; 32])
+                    .unwrap(),
+            ),
             ..entry("c", "bank.co.uk", "jo", "")
         },
         Entry {
