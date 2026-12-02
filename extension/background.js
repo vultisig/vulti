@@ -164,7 +164,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           at: Date.now(),
         },
       });
-      chrome.action.setBadgeBackgroundColor({ color: "#2f6fed" });
+      chrome.action.setBadgeBackgroundColor({ color: "#7d581d" });
       chrome.action.setBadgeText({ tabId: sender.tab.id, text: "+" });
       return;
     }
@@ -199,7 +199,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         mine && tab && mine.tabId === tab.id && Date.now() - mine.at < HELD_TTL_MS
           ? mine.credentials.find((c) => c.username === msg.username)
           : null;
-      if (!credential) return { ok: false, error: "That took too long. Press Fill again." };
+      if (!credential) return { ok: false, error: "That took too long. Press Get again." };
       return fill(tab, mine.host, credential);
     }
     if (msg.type === "save-pending") {

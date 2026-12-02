@@ -4,70 +4,137 @@
     <meta charset="utf-8" />
     <title>Vulti</title>
     <style>
+      /* The apps' colours (desktop Theme.kt): warm paper, gold actions. */
       :root {
         color-scheme: light dark;
-        --bg: #ffffff; --fg: #15171a; --muted: #6b7280; --line: #e3e6ea;
-        --accent: #2f6fed; --accent-fg: #ffffff; --warn: #a15c00; --soft: #f4f6f8;
+        --bg: #fff8f4; --fg: #3a3125; --muted: #695d4f; --line: #e9dccb;
+        --card: #f7ecdf; --field: #ffffff;
+        --gold: #7d581d; --on-gold: #fff8f2; --tonal: #ffdeb4; --on-tonal: #644206;
+        --error: #a73b21;
       }
       @media (prefers-color-scheme: dark) {
-        :root { --bg: #17191c; --fg: #eceef1; --muted: #9aa1ab; --line: #2c3036; --warn: #e0a34a; --soft: #20242a; }
+        :root {
+          --bg: #120d08; --fg: #f3e3d1; --muted: #b7a998; --line: #2d2419;
+          --card: #1f1810; --field: #18120b;
+          --gold: #e9c088; --on-gold: #3f2c0a; --tonal: #4a3820; --on-tonal: #ffdeb4;
+          --error: #f97758;
+        }
       }
       * { box-sizing: border-box; }
-      body { margin: 0; width: 300px; background: var(--bg); color: var(--fg);
-             font: 13px/1.4 -apple-system, system-ui, sans-serif; }
-      header { display: flex; justify-content: space-between; align-items: baseline;
-               padding: 12px 14px 8px; border-bottom: 1px solid var(--line); }
-      header b { font-size: 14px; }
-      #host { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
-      section { padding: 10px 14px; border-bottom: 1px solid var(--line); }
-      section:last-child { border-bottom: 0; }
-      h2 { margin: 0 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase;
-           letter-spacing: 0.04em; color: var(--muted); }
-      button { font: inherit; border: 1px solid var(--line); background: var(--soft); color: var(--fg);
-               border-radius: 6px; padding: 6px 10px; cursor: pointer; }
-      button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
-      button:disabled { opacity: 0.5; cursor: default; }
-      .row { display: flex; gap: 6px; align-items: center; }
-      .row > :first-child { flex: 1; min-width: 0; }
-      .login { width: 100%; text-align: left; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; }
-      input { font: inherit; width: 100%; padding: 6px 8px; margin-bottom: 6px; border: 1px solid var(--line);
-              border-radius: 6px; background: var(--bg); color: var(--fg); }
-      .note { color: var(--muted); margin: 0; }
-      .warn { color: var(--warn); }
+      body { margin: 0; width: 320px; background: var(--bg); color: var(--fg);
+             font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+      svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2;
+            stroke-linecap: round; stroke-linejoin: round; }
+
+      header { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; }
+      header img { width: 22px; height: 22px; }
+      header b { font-size: 15px; font-weight: 600; }
+      #host { margin-left: auto; max-width: 190px; padding: 3px 10px; border-radius: 999px;
+              background: var(--card); color: var(--muted); font-size: 12px;
+              overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+      main { padding: 4px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+      .card { background: var(--card); border-radius: 14px; padding: 12px; }
+      .card p { margin: 0 0 10px; }
+      .card .who { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+      button { font: inherit; cursor: pointer; border: 0; }
+      button:disabled { cursor: default; opacity: 0.6; }
+      .pill { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%;
+              height: 44px; border-radius: 22px; font-size: 15px; font-weight: 600; }
+      .primary { background: var(--gold); color: var(--on-gold); }
+      .tonal { background: var(--tonal); color: var(--on-tonal); }
+      .pill:not(:disabled):hover { filter: brightness(1.06); }
+      .pill:focus-visible, .row:focus-visible, .word:focus-visible, input:focus-visible {
+        outline: 2px solid var(--gold); outline-offset: 2px; }
+      .pair { display: flex; gap: 8px; }
+      .pair .pill { height: 36px; font-size: 14px; }
+      .word { background: none; color: var(--gold); font-weight: 600; padding: 6px 8px; border-radius: 8px; }
+
+      .hint { margin: 0; color: var(--muted); text-align: center; font-size: 12px; }
+      .status { margin: 0; text-align: center; }
+      .status.error { color: var(--error); }
+      kbd { font: inherit; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; }
+
+      .list { display: flex; flex-direction: column; background: var(--card); border-radius: 14px; overflow: hidden; }
+      .list h2 { margin: 0; padding: 10px 12px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+      .row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; text-align: left;
+             background: none; color: var(--fg); }
+      .row + .row { border-top: 1px solid var(--line); }
+      .row:hover { background: var(--tonal); color: var(--on-tonal); }
+      .row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+      .spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid currentColor;
+              border-right-color: transparent; animation: spin 0.8s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+
+      .bar { display: flex; align-items: center; gap: 4px; margin: -4px 0 0 -8px; }
+      .bar b { font-size: 15px; }
+      label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 4px 4px; }
+      .field { display: flex; align-items: center; background: var(--field); border: 1px solid var(--line);
+               border-radius: 12px; padding: 0 4px 0 12px; }
+      .field:focus-within { border-color: var(--gold); }
+      input { font: inherit; flex: 1; min-width: 0; height: 38px; border: 0; background: none; color: var(--fg); outline: none; }
+      input[readonly] { color: var(--muted); }
+      .field .word { font-size: 12px; }
+      form { display: flex; flex-direction: column; gap: 10px; }
       [hidden] { display: none !important; }
     </style>
   </head>
   <body>
-    <header><b>Vulti</b><span id="host"></span></header>
+    <header><img src="icons/icon-32.png" alt="" /><b>Vulti</b><span id="host" hidden></span></header>
 
-    <section id="notice" hidden><p class="note warn" id="notice-text"></p></section>
+    <main id="home">
+      <p class="status error" id="notice" hidden></p>
 
-    <section id="pending" hidden>
-      <h2>Save this login?</h2>
-      <div class="row">
-        <span id="pending-user"></span>
-        <button id="pending-dismiss">Not now</button>
-        <button id="pending-save" class="primary">Save</button>
+      <div class="card" id="pending" hidden>
+        <p>Save the login you just used<span id="pending-for"></span>?</p>
+        <div class="pair">
+          <button id="pending-dismiss" class="pill tonal">Not now</button>
+          <button id="pending-save" class="pill primary">Save</button>
+        </div>
       </div>
-    </section>
 
-    <section id="fill">
-      <h2>Fill</h2>
-      <button id="fill-find" class="primary">Fill</button>
-      <div id="logins"></div>
-      <p class="note" id="fill-status"></p>
-    </section>
+      <div id="actions">
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <button id="get" class="pill primary">
+            <svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4" /><path d="M10.8 12.2 20 3M17 6l3 3M15 8l2 2" /></svg>
+            <span>Get</span>
+          </button>
+          <button id="add" class="pill tonal">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
+            <span>Add</span>
+          </button>
+        </div>
+        <p class="hint" id="shortcut" hidden></p>
+      </div>
 
-    <section id="add">
-      <h2>Add login</h2>
+      <div class="list" id="logins" hidden><h2>Choose a login</h2></div>
+      <p class="status" id="status" hidden></p>
+    </main>
+
+    <main id="add-page" hidden>
+      <div class="bar">
+        <button id="back" class="word" aria-label="Back">
+          <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+        <b>Add</b>
+      </div>
       <form id="add-form">
-        <input id="add-user" placeholder="Username or email" autocomplete="off" />
-        <input id="add-pass" type="password" placeholder="Password" autocomplete="off" required />
-        <button class="primary">Save</button>
+        <div><label for="add-site">Site</label><div class="field"><input id="add-site" readonly tabindex="-1" /></div></div>
+        <div><label for="add-user">Username</label>
+          <div class="field"><input id="add-user" autocomplete="off" spellcheck="false" /></div></div>
+        <div><label for="add-pass">Password</label>
+          <div class="field">
+            <input id="add-pass" type="password" autocomplete="new-password" required />
+            <button type="button" id="reveal" class="word">Show</button>
+          </div></div>
+        <button class="pill primary" id="add-save">Save</button>
+        <p class="status" id="add-status" hidden></p>
       </form>
-      <p class="note" id="add-status"></p>
-    </section>
+    </main>
 
+    <template id="get-icon"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4" /><path d="M10.8 12.2 20 3M17 6l3 3M15 8l2 2" /></svg></template>
     <script src="popup.js"></script>
   </body>
 </html>
