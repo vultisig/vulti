@@ -36,6 +36,8 @@ interface BrowserActions {
     fun save(host: String, username: String, password: String): Result<Boolean>
     /** A login the extension got and filled: noted for Recent, as a Copy from a locked Get is. */
     fun used(host: String, username: String) {}
+    /** A new password, as the forms' Generate makes it. Null: none. */
+    fun generate(): String? = null
     /** The login on [host] named [before] gets [username] and [password], after one user check. True: a locked Edit. */
     fun edit(host: String, before: String, username: String, password: String): Result<Boolean> =
         Result.failure(BrowserFailure("unrecognised request"))
@@ -74,6 +76,7 @@ object BrowserRequests {
                 actions.edit(host, before, req["new_username"] as? String ?: before, password)
                     .fold({ mapOf("ok" to true, "locked" to it) }, ::failure)
             }
+            "generate" -> actions.generate()?.let { mapOf("ok" to true, "password" to it) } ?: fail("unrecognised request")
             "used" -> {
                 val host = (req["host"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing host")
                 actions.used(host, req["username"] as? String ?: "")

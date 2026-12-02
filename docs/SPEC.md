@@ -2115,7 +2115,11 @@ Trust rules as coded in `background.js`:
 - **Fast save.** The content script watches submit, button clicks and Enter,
   captures the username and password typed into the form, and sends them to
   the worker. The worker keeps them in `chrome.storage.session` for 5 minutes
-  per tab and shows a "+" badge. Saving needs a click in the popup. The popup
+  per tab and shows a "+" badge. Saving needs a click in the popup. A form
+  sent with a password Vulti put into that tab (a Get, or a new password
+  after the popup's Edit or Add) is not offered: the worker keeps the
+  SHA-256 of each such password with its site in `chrome.storage.session`
+  (the newest five per tab, for the same 5 minutes) and drops a match. The popup
   also has a manual "Add login" form.
 - Messages other than "submitted" are accepted only from the extension's own
   popup page.
@@ -2132,6 +2136,7 @@ Sources: `apple/Shared/Core/BrowserBridge.swift`, `apple/Mac/BrowserService.swif
 | `{"type":"query","host":H}` | `{"ok":true,"credentials":[{username,password,totp?}...]}`. `totp`, for a login with a one-time code: `{"code","remaining"}`, the current code and its whole seconds left, worked out by the app (Mac app and desktop app; the dev host sends none). The secret never leaves the app |
 | `{"type":"save","host":H,"username":U,"password":P}`, optionally `"url":PAGE` | Mac app: `{"ok":true,"locked":Bool}`, where `locked` says it was a locked save. Dev host: `{"ok":true}` |
 | `{"type":"edit","host":H,"username":U,"new_username":N,"password":P}` | The login on H named U gets username N and password P, its notes and code kept, after one user check ("Save H"); no form. Unlocked: the vault's login changes. Locked: a locked Edit (the quick store has it at once; the vault at the next unlock). `{"ok":true,"locked":Bool}`, or an error ("Cancelled", or the login is gone). Not on the dev host |
+| `{"type":"generate"}` | `{"ok":true,"password":P}`: a new password from the forms' Generate, with its kept options. No user check: nothing of the vault goes out. Not on the dev host |
 | `{"type":"used","host":H,"username":U}` | `{"ok":true}`. A login the extension got and filled, noted for Recent as a Copy from a locked Get is (APP-UI.md "Locked home"). Not on the dev host |
 | `{"type":"agent-fill","host":H}` | Mac app: `{"ok":true,"fill":{rotation,form,username,current,new,code?}}` while an agent's rotation is armed for H's site, else `"fill":null` (6.22). The helpers do not start the app for it. Others: an error |
 | `{"type":"agent-filled","rotation":R,"filled":{username,current_password,new_password_fields,code}}` | Mac app: `{"ok":true}`; which fields the extension filled, no values (6.22) |
@@ -2198,7 +2203,9 @@ extension cannot take part in an unlock.
 
 **Android autofill** (`android/.../app/Autofill.kt`, `FillActivity.kt`,
 `engine/AutofillPolicy.kt`). Fill is offered only to the browsers listed in
-`AutofillPolicy.browsers`, on https pages (http for localhost only), for the
+`AutofillPolicy.browsers`, and only when the installed package's signing
+certificate matches `res/raw/privileged_browsers.json` (the passkey check;
+another app installed under a browser's name is treated as any app), on https pages (http for localhost only), for the
 web domain the browser reports for the top document: one approval, one exact
 lookup. Native apps are neither filled nor saved, because there is no
 verified mapping from package to site. Save opens the app's Add form

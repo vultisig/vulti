@@ -48,7 +48,7 @@ class FormInfo(
 )
 
 object FormParser {
-    fun parse(structure: AssistStructure): FormInfo {
+    fun parse(context: android.content.Context, structure: AssistStructure): FormInfo {
         val domains = ArrayList<String>()
         val schemes = ArrayList<String?>()
         val text = ArrayList<AssistStructure.ViewNode>() // username candidates, in order
@@ -81,7 +81,7 @@ object FormParser {
         val pkg = structure.activityComponent?.packageName
         return FormInfo(
             packageName = pkg,
-            site = AutofillPolicy.site(pkg, domains, schemes),
+            site = AutofillPolicy.site(pkg, pkg in AutofillPolicy.browsers && PasskeyOrigins.signedAsListed(context, pkg), domains, schemes),
             usernameIds = listOfNotNull(user?.autofillId),
             passwordIds = passwords.mapNotNull { it.autofillId },
             otpIds = otps.mapNotNull { it.autofillId },
@@ -178,7 +178,7 @@ class VultiAutofillService : AutofillService() {
 
     override fun onFillRequest(request: FillRequest, cancellationSignal: CancellationSignal, callback: FillCallback) {
         val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onSuccess(null)
-        val form = FormParser.parse(structure)
+        val form = FormParser.parse(this, structure)
         val controller = Controller.get(this)
         if (form.site == null || (form.passwordIds.isEmpty() && form.otpIds.isEmpty())) return callback.onSuccess(null)
         // Fill uses the main vault. Without one there is nothing to offer; while a
@@ -218,7 +218,7 @@ class VultiAutofillService : AutofillService() {
 
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
         val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onSuccess()
-        val form = FormParser.parse(structure)
+        val form = FormParser.parse(this, structure)
         val site = form.site
         val controller = Controller.get(this)
         // Unlocked: a normal entry in that vault. Locked: a locked save, which needs a main vault.

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- The generated bindings use java.lang.ref.Cleaner (API 33) only after
+         finding it with Class.forName; lint cannot see that guard. -->
+    <issue id="NewApi">
+        <ignore path="**/bindings/kotlin/**" />
+    </issue>
+    <!-- No Play services on purpose: androidx.credentials without
+         credentials-play-services-auth. -->
+    <issue id="CredentialDependency" severity="ignore" />
+</lint>

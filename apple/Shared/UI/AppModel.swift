@@ -584,7 +584,12 @@ final class AppModel: ObservableObject {
             screen = .emergencyOpen(text: text)
             return
         }
-        // A share QR carries no vault name: `splitQr` fails on it.
+        // A share QR with the owner's tailcat address (under a fixed name, not the vault's).
+        if let parts = try? splitQr(text: text), let info = try? readOffer(qr: parts.qr), info.purpose == .share {
+            scannedShare(parts.qr, id, tailcat: parts.tailcat)
+            return
+        }
+        // A share QR without one is the bare offer: `splitQr` fails on it.
         if (try? splitQr(text: text)) == nil, let info = try? readOffer(qr: text), info.purpose == .share {
             scannedShare(text, id)
             return

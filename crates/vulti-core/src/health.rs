@@ -293,6 +293,16 @@ fn unleet(c: char) -> char {
     }
 }
 
+/// A capital first letter and no other: "Password", "Ölkanne". By
+/// character, not by byte: the first letter may be longer than one byte.
+fn capitalised(piece: &[char]) -> bool {
+    let rest: String = piece[1..].iter().collect();
+    piece[0].is_uppercase() && rest == rest.to_lowercase()
+}
+
+/// Longer than any row in `KEYBOARD_ROWS`.
+const KEYBOARD_ROW_MAX: usize = 32;
+
 /// Bits of the cheapest way to build `pw` from the pieces above.
 fn estimate_bits(pw: &str) -> f64 {
     let chars: Vec<char> = pw.chars().collect();
@@ -321,10 +331,7 @@ fn estimate_bits(pw: &str) -> f64 {
             let plain: String = chars[i..j].iter().map(|&c| unleet(c)).collect();
             let case_bits = if piece == lower {
                 0.0
-            } else if piece.chars().next().is_some_and(char::is_uppercase)
-                && piece[1..] == lower[1..]
-                || piece == piece.to_uppercase()
-            {
+            } else if capitalised(&chars[i..j]) || piece == piece.to_uppercase() {
                 1.0
             } else {
                 (j - i) as f64
@@ -375,7 +382,11 @@ fn estimate_bits(pw: &str) -> f64 {
                 relax(k, class_bits(chars[i]) + 1.0 + ((k - i) as f64).log2());
             }
         }
-        let lower_rest: String = chars[i..].iter().collect::<String>().to_lowercase();
+        // No longer than a keyboard row: all a run can match.
+        let lower_rest: String = chars[i..n.min(i + KEYBOARD_ROW_MAX)]
+            .iter()
+            .collect::<String>()
+            .to_lowercase();
         for row in KEYBOARD_ROWS {
             for (a, _) in row.char_indices() {
                 let mut len = 0;
@@ -545,6 +556,38 @@ pub fn change_password_url(host: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::totp::Totp;
+
+    #[test]
+    fn passwords_outside_ascii_are_scored_not_crashed_on() {
+        for pw in [
+            "Ölkanne",
+            "meinÖlkännchen1",
+            "Пароль123",
+            "ÉCOLE",
+            "Ωmega-Ωmega",
+            "İstanbul1",
+            "ǅungla",
+            "ßtraße",
+            "密码密码密码",
+            "🔑🔑🔑🔑",
+            "e\u{301}cole\u{301}",
+        ] {
+            assert!(estimate_bits(pw).is_finite(), "{pw}");
+            let _ = is_weak(pw);
+            let _ = weak_line(pw);
+        }
+        assert!(capitalised(&['Ö', 'l', 'k']));
+        assert!(!capitalised(&['Ö', 'L', 'k']));
+        assert!(!capitalised(&['ö', 'l', 'k']));
+    }
+
+    #[test]
+    fn a_very_long_password_is_scored_quickly() {
+        let pw: String = "qwertyuiop-Zx9".chars().cycle().take(20_000).collect();
+        let start = std::time::Instant::now();
+        assert!(estimate_bits(&pw) > 100.0);
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    }
 
     fn login(id: &str, host: &str, password: &str, updated_at: u64) -> Entry {
         Entry {

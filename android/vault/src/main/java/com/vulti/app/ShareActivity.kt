@@ -67,7 +67,7 @@ class ShareActivity : FragmentActivity() {
         if (files.isNotEmpty()) {
             val clip = android.content.ClipData.newRawUri("", files[0]).apply { files.drop(1).forEach { addItem(android.content.ClipData.Item(it)) } }
             val open = Intent(this, MainActivity::class.java)
-                .putParcelableArrayListExtra(EXTRA_SHARED_FILES, ArrayList(files))
+                .putExtra(EXTRA_FILES_TOKEN, FilesHandoff.put(files))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             open.clipData = clip
             startActivity(open)

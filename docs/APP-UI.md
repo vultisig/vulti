@@ -521,7 +521,39 @@ never see it). The decoy vault shows the same on what it holds.
   `<vault name>` segment of the pill), with the number of logins whose
   password wants changing (breached, reused, weak or old; a missing code
   alone does not count). Shown once the vault holds a login.
-- **The page**: one line, "N of M logins need a new password." (or "No
+- **The page on the Mac**: no list of logins (each login's detail still
+  says what is wrong with it). Three sections:
+  - **Reused and weak passwords**: **Reused** "12 logins share 4
+    passwords", **Weak** "7 logins" (or "None"), **To change** "15 of 120
+    logins" (reused or weak, each login once; red when not 0). Footer:
+    "Each login shows what is wrong with it on its own page."
+  - **Estimated time to change** (only with something to change): **By
+    hand** "About 1 hour" (4 minutes a login), **With an agent** "About 30
+    minutes, mostly unattended" (2 minutes a login).
+  - **Let an agent change them** (the same): four numbered steps.
+    1. "Add Vulti to your AI agent as an MCP server (once). It works with
+       any agent that runs local MCP servers, whatever its model." A
+       segmented picker **Claude Code | Codex | Other**, a line saying where
+       it goes, and what to paste with **Copy**, all naming this copy's
+       `<app>/Contents/MacOS/vulti-mcp`: Claude Code, "In Terminal:"
+       `claude mcp add --scope user vulti -- <path>`; Codex, "In
+       ~/.codex/config.toml:" `[mcp_servers.vulti]` `command = "<path>"`;
+       Other, "In the tool's MCP settings (Cursor, Cline, Cherry Studio and
+       most others take this):" `{"mcpServers":{"vulti":{"command":"<path>"}}}`.
+    2. "Let the agent use Chrome with the Vulti extension in it: Claude in
+       Chrome, or a browser MCP server that attaches to your Chrome, such as
+       Chrome DevTools MCP. A new browser profile has no Vulti extension."
+    3. "Keep Vulti unlocked, and ask the agent:" with "Vulti is unlocked.
+       Use the vulti tools to change my weak and reused passwords in
+       Chrome." and **Copy**.
+    4. "Vulti asks which logins it may change. Pick them, and Allow."
+
+    Footer: "Chat websites (ChatGPT, Grok, Kimi, DeepSeek) cannot run it;
+    their models can, through a tool like these. The agent never sees a
+    password: the Vulti extension fills them in on each site. Every new
+    password waits under pending saves until the agent says the site took
+    it." (Agent access, below.)
+- **The page elsewhere**: one line, "N of M logins need a new password." (or "No
   password needs changing."), and "Turn on the breach check in Settings."
   while it is off. Then one section per issue, with its count, in this
   order: **Breached**, **Reused**, **Weak**, **Old**, **No one-time code**.
@@ -1005,11 +1037,16 @@ answers "No vault".
   on the first page; on a login's page **Get: github.com:jpthor**, which
   gets that login only (a new approval, a fresh code, filled again).
   **Edit** at the top right of a login's page opens a form (Site, Username,
-  Password with Show) and **Save**: the app asks its user check ("Save
+  Password with **Generate** and Show) and **Save**: the app asks its user check ("Save
   github.com") and saves, with no form of its own; the login's notes and
   code stay. Unlocked, the login changes ("Saved."). Locked, it is a locked
   Edit ("Saved. Approve it at next unlock."), and Get here has the change
-  at once. A login got through the extension counts as used for Recent.
+  at once. **Generate** (also on the popup's Add) asks the app for a new
+  password, the forms' Generate with its kept options, and shows it. Once
+  Vulti has saved a new password, the extension also fills it into the
+  page's new-password fields (new and confirm) and the old one into a
+  current-password field, and adds "New password filled on this page.";
+  it never presses the page's button. A login got through the extension counts as used for Recent.
   Several logins: those in Recent first under "Recent", then "All", once
   the app marks them.
   Shared logins have no code when **Share 2FA codes** is off. Several logins: first a page listing them ("2 logins",

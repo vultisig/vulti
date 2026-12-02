@@ -268,7 +268,8 @@ fun readScan(text: String): Scanned {
     }
     return try {
         val purpose = readOffer(parts.qr).purpose
-        if (purpose == SessionPurpose.SHARE) throw ProtocolException("not a Vulti code") // a share QR has no name in it
+        // A share code with the owner's tailcat address (the name in it is a fixed word, not a vault's).
+        if (purpose == SessionPurpose.SHARE) return Scanned(parts.qr, "", SessionPurpose.SHARE, Tailcat.parse(parts.tailcat) ?: "")
         if (purpose == SessionPurpose.SYNC) throw ProtocolException("not a Vulti code") // automatic sync has no QR
         // Every code carries the host's address when it has one.
         val tc = Tailcat.parse(parts.tailcat) ?: ""
@@ -415,7 +416,11 @@ class Engine(
      * ("Get shared logins?") is asked for when the package arrives, through
      * [EngineListener.onShareApproval].
      */
-    fun joinShare(qr: String): Outcome = exec(null) { it.joinShare(qr) }
+    fun joinShare(qr: String, tailcat: String = ""): Outcome = exec(null) {
+        // The scanned text as it is, or already split by [readScan].
+        val scan = try { readScan(qr).takeIf { s -> s.purpose == SessionPurpose.SHARE } } catch (e: Exception) { null }
+        it.joinShare(scan?.qr ?: qr, tailcat.ifEmpty { scan?.tailcat ?: "" })
+    }
 
     /** The slots stay open only with the unlocked vault that uses them. */
     private fun exec(at: Located?, body: (Run) -> Outcome): Outcome {
@@ -531,7 +536,10 @@ class Engine(
             if (offer.purpose != purpose) throw ProtocolException("wrong code type")
             val sid = hex(offer.sessionId)
             val node = tc
-            if (node == null || tailcat.isNullOrEmpty()) return adopt(searchLocal(qr, sid, allowedPeers, also))
+            if (node == null || tailcat.isNullOrEmpty()) {
+                System.err.println("[vulti] open: local network only (" + (if (node == null) "no tailcat library" else "no tailcat address for the host") + ")")
+                return adopt(searchLocal(qr, sid, allowedPeers, also))
+            }
 
             val results = LinkedBlockingQueue<Any>()
             val dial = node.Dial(tailcat, Tailcat.QR_PORT)
@@ -582,6 +590,7 @@ class Engine(
                 val outstanding = started - received
                 if (outstanding > 0) thread(name = "vulti-open-loser", isDaemon = true) {
                     repeat(outstanding) { (results.poll(60, TimeUnit.SECONDS) as? Opened)?.conn?.close() }
+                            System.err.println("[vulti] open: " + (if (r.local) "local network" else "tailcat") + " failed (${r.error::class.java.simpleName}: ${r.error.message})")
                 }
             }
         }
@@ -870,6 +879,17 @@ class Engine(
             /** The names in `assigned` and `roster`, for the join picture. */
             var assignedNames: Map<Int, String> = emptyMap()
             var rosterNames: Map<Int, String> = emptyMap()
+        /**
+         * The share code: with this device's tailcat address when it has one,
+         * so the other person's device can answer from any network (under a
+         * fixed name, never the vault's); else the bare offer.
+         */
+        private fun shareQr(offer: String): String {
+            val address = tc?.address(waitMs = 5_000)
+            if (address != null) try { return qrWithTailcat(offer, Tailcat.SHARE_NAME, address) } catch (_: VultiException) {}
+            return offer
+        }
+
             /** The tailcat addresses in `assigned` and `roster` (APP-PROTOCOL.md "Over tailcat"). */
             var assignedTcs: Map<Int, String> = emptyMap()
             var rosterTcs: Map<Int, String> = emptyMap()
@@ -1326,7 +1346,8 @@ class Engine(
             thread(name = "vulti-accept", isDaemon = true) {
                 while (!srv.isClosed) {
                     val socket = try { srv.accept() } catch (_: Exception) { break }
-                    socket.tcpNoDelay = true
+                    // A peer that has already gone makes this throw; the next one is still served.
+                    try { socket.tcpNoDelay = true } catch (_: Exception) { runCatching { socket.close() }; continue }
                     thread(name = "vulti-hello", isDaemon = true) { onConnection(FrameConnection(socket)) }
                 }
             }
@@ -1974,7 +1995,7 @@ class Engine(
             if (session.isLocked) throw ProtocolException("locked")
             session.ensureReady()
             val initiator = SessionInitiator(SessionPurpose.SHARE, identity)
-            val ch = listen(initiator, null, initiator.qr())
+            val ch = listen(initiator, null, shareQr(initiator.qr()))
             val peer = ch.session.peerIdentity()
 
             // 1. share_hello
@@ -2115,11 +2136,11 @@ class Engine(
          * so keep looking for up to [config.shareFindMs]: one look can miss it
          * (Wi-Fi asleep, a slow answer, other Vulti devices answering first).
          */
-        private fun openShareHost(qr: String, pinned: List<ByteArray>?): Channel {
+        private fun openShareHost(qr: String, pinned: List<ByteArray>?, tailcat: String): Channel {
             val deadline = System.currentTimeMillis() + config.shareFindMs
             while (true) {
                 try {
-                    return open(qr, SessionPurpose.SHARE, pinned)
+                    return open(qr, SessionPurpose.SHARE, pinned, tailcat = tailcat.ifEmpty { null })
                 } catch (e: VultiException) {
                     throw e // the host owning this code failed verification
                 } catch (e: CancelledException) {
@@ -2189,7 +2210,7 @@ class Engine(
          * take a while to answer); opening the package and building the quick
          * store run under that approval ([quick]), asked again if it lapsed.
          */
-        fun joinShare(qr: String): Outcome {
+        fun joinShare(qr: String, tailcat: String = ""): Outcome {
             val q = quick ?: throw ProtocolException("no quick tier")
             val own = (deviceKey ?: throw ProtocolException("no device key"))()
             val offer = offerOf(qr)
@@ -2199,7 +2220,7 @@ class Engine(
             listener.onFinding(m?.from?.takeIf { it.isNotBlank() } ?: "device")
             listener.onShareProgress(ShareProgress(ShareProgress.Step.FINDING))
             // Pinning: a member only reaches its own owner's devices.
-            val ch = openShareHost(qr, m?.pinned())
+            val ch = openShareHost(qr, m?.pinned(), tailcat)
             listener.onShareProgress(ShareProgress(ShareProgress.Step.WAITING, owner = hostName))
 
             // 1. share_hello, with the inbox when a member.

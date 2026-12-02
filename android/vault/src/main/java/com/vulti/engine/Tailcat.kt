@@ -61,6 +61,8 @@ class TailcatException(val status: Int, message: String) : SocketException("tail
 
 object Tailcat {
     /** Inside the tunnel: QR sessions (`pair`, `unlock`, `reshare`; the guest speaks first). */
+    /** A share code with an address in it is `qrWithTailcat` under this fixed name: the vault's own name is not for the other person. */
+    const val SHARE_NAME = "share"
     const val QR_PORT = 47823
     /** Inside the tunnel: automatic sync (the host speaks first). */
     const val SYNC_PORT = 47824
@@ -479,7 +481,9 @@ class TailcatNode private constructor(private val files: DeviceStore, private va
                 val conn = LongByReference()
                 Tailcat.check("dial") { Tailcat.lib.tc_client_dial(client, t, port.toShort(), Tailcat.TCP, conn, it) }
                 return FrameConnection(TailcatConnection(conn.value, owner = client)).also { client = 0L }
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                // The reason, never the address.
+                System.err.println("[vulti] tailcat: dial failed (${e::class.java.simpleName}: ${(e.message ?: "").replace(address, "<address>")})")
                 return null
             } finally {
                 token = 0L

@@ -6,6 +6,20 @@ struct VultiMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel(platform: MacPlatform.info)
 
+    /// One copy of Vulti per account: every copy has the same tailcat
+    /// address, so a connection for the copy showing a code could reach
+    /// another one, which closes it. A second copy brings the first to the
+    /// front and quits, before it makes a model or starts anything.
+    init() {
+        guard let id = Bundle.main.bundleIdentifier else { return }
+        let me = ProcessInfo.processInfo.processIdentifier
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+            .filter { $0.processIdentifier != me && !$0.isTerminated }
+        guard let first = others.first else { return }
+        first.activate(options: [.activateAllWindows])
+        exit(0)
+    }
+
     var body: some Scene {
         Window("Vulti", id: "main") {
             RootView(model: model)

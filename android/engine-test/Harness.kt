@@ -377,7 +377,7 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000, val config
     fun shareScan(text: String) = async {
         val s = readScan(text)
         if (s.purpose != SessionPurpose.SHARE || s.vaultName.isNotEmpty()) error("not a share code")
-        it.joinShare(s.qr)
+        it.joinShare(s.qr, s.tailcat)
     }
 
     /** Settings, Sharing, Share with a phone: host the share QR from the unlocked vault. */

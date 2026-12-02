@@ -49,6 +49,30 @@ cd android
 After any change to `vulti-ffi`, run `scripts/build-bindings.sh` first so
 that `bindings/kotlin` and the libraries come from the same build; a
 mismatch is a UniFFI checksum error at startup.
+## Release
+
+```sh
+cd android
+./gradlew :vault:bundleRelease      # vault/build/outputs/bundle/release/vault-release.aab, for Google Play
+```
+
+The release build is minified (R8, `vault/proguard-rules.pro` keeps JNA and
+the generated bindings) and signed with the upload key when one is named,
+either in `android/keystore.properties` (ignored by git):
+
+```
+storeFile=/path/to/vulti-upload.jks
+storePassword=...
+keyAlias=upload
+keyPassword=...
+```
+
+or in `VULTI_UPLOAD_STORE_FILE`, `VULTI_UPLOAD_STORE_PASSWORD`,
+`VULTI_UPLOAD_KEY_ALIAS` and `VULTI_UPLOAD_KEY_PASSWORD`. With neither, the
+bundle is left unsigned. The `app` test module has no release variant, so
+the vault's bundle is the only one a release build writes. Raise
+`versionCode` in `vault/build.gradle.kts` for every upload.
+
 
 ## Test
 
@@ -126,7 +150,8 @@ its screens are not `FLAG_SECURE`.
 → Vulti; in Chrome (135+) and Chromium-based browsers also Settings →
 Autofill services → "Autofill using another service", then restart the
 browser. Fill is offered only to the browsers in `AutofillPolicy.browsers`
-(Vanadium, Chrome, Chrome Beta, Firefox, Brave), on https pages (http only
+(Vanadium, Chrome, Chrome Beta, Firefox, Brave), signed with the certificate
+in `res/raw/privileged_browsers.json`, on https pages (http only
 for localhost), for the web domain of the top document. Native apps are
 neither filled nor saved (no verified package-to-site mapping). Save opens
 Vulti's Add form prefilled; the password stays in the app process and the

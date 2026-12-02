@@ -2,12 +2,15 @@
 
 # Vulti
 
-Vulti is a password manager with no servers and no master password. The
-vault's key is split 2-of-3 across your own devices: three devices, or two
-devices and an offline emergency key. Any two shares open the vault; one
-device alone can only look up one site's login at a time, after biometrics.
-The devices sync directly with each other on the local network (or over
-Tailscale). It holds logins, passkeys, one-time codes, files and photos,
+Vulti is a password manager with no servers of its own and no master
+password. The vault's key is split 2-of-3 across your own devices: three
+devices, or two devices and an offline emergency key. Any two shares open
+the vault; one device alone, after biometrics or its passcode, can look up
+one site's logins per approval (a limit the app enforces) and add new
+logins. The devices sync directly with each other on the local network or
+over Tailscale; when they are apart, their encrypted traffic goes through
+Tailscale's public relays (tailcat), which see the devices' network
+addresses but not the contents. It holds logins, passkeys, one-time codes, files and photos,
 cards, IDs, Wi-Fi networks, secure notes and SSH keys, and has a decoy vault
 that any wrong vault name opens.
 
@@ -22,6 +25,8 @@ and Firefox. Not independently audited.
 - [docs/APP-PROTOCOL.md](docs/APP-PROTOCOL.md): the wire protocol between
   the apps (v3) and what each device stores.
 - [docs/APP-UI.md](docs/APP-UI.md): every screen, on every platform.
+- [docs/store/](docs/store): drafts for release: the privacy policy, the
+  store listings and review notes, and the third-party notices.
 - Per app: [apple/README.md](apple/README.md),
   [android/README.md](android/README.md),
   [desktop/README.md](desktop/README.md),

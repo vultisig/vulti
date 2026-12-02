@@ -31,7 +31,7 @@ function savedText(reply) {
 
 // background.js API: a worker started before the files changed answers with
 // another number (or none), so the extension reloads and starts the new one.
-const API = 5;
+const API = 6;
 
 async function init() {
   const state = await send({ type: "state" });
@@ -273,6 +273,33 @@ $("account-get").addEventListener("click", async () => {
   showAccount(reply);
 });
 
+// Generate: a new password from the app (its generator and kept options),
+// shown in the field. Saved, it is also filled into the page's
+// new-password fields.
+async function generate(input, reveal, status) {
+  const reply = await send({ type: "generate" });
+  if (!reply?.ok) {
+    show(status, reply?.error === "unrecognised request" ? "Update the Vulti app to generate passwords." : reply?.error, true);
+    return false;
+  }
+  input.value = reply.password;
+  input.type = "text";
+  reveal.textContent = "Hide";
+  show(status, "");
+  return true;
+}
+
+// What a save says once the page has the new password.
+function filledText(saved, reply) {
+  return reply.filledNew ? `${saved} New password filled on this page.` : saved;
+}
+
+$("edit-gen").addEventListener("click", () => generate($("edit-pass"), $("edit-reveal"), $("edit-status")));
+let addGenerated = false;
+$("add-gen").addEventListener("click", async () => {
+  if (await generate($("add-pass"), $("reveal"), $("add-status"))) addGenerated = true;
+});
+
 $("edit-back").addEventListener("click", () => page("account-page"));
 $("edit-reveal").addEventListener("click", () => {
   const p = $("edit-pass");
@@ -290,11 +317,12 @@ $("edit-form").addEventListener("submit", async (e) => {
   }
   $("edit-save").disabled = true;
   show($("edit-status"), "Approve in Vulti…");
-  const reply = await send({ type: "edit", username: editing.username, newUsername, password });
+  const reply = await send({ type: "edit", username: editing.username, newUsername, password,
+    current: editing.password, fillPage: password !== editing.password });
   $("edit-save").disabled = false;
   if (reply.ok) {
     page("home");
-    show($("status"), reply.locked ? "Saved. Approve it at next unlock." : "Saved.");
+    show($("status"), filledText(reply.locked ? "Saved. Approve it at next unlock." : "Saved.", reply));
   } else {
     show($("edit-status"), reply.error, true);
   }
@@ -322,13 +350,15 @@ $("pending-dismiss").addEventListener("click", async () => {
 $("add-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("add-save").disabled = true;
-  const reply = await send({ type: "save", username: $("add-user").value.trim(), password: $("add-pass").value });
+  const reply = await send({ type: "save", username: $("add-user").value.trim(), password: $("add-pass").value,
+    fillPage: addGenerated });
   $("add-save").disabled = false;
   if (reply.ok) {
+    addGenerated = false;
     $("add-form").reset();
     $("add-site").value = $("host").textContent;
     page("home");
-    show($("status"), savedText(reply));
+    show($("status"), filledText(savedText(reply), reply));
   } else {
     show($("add-status"), reply.error, true);
   }

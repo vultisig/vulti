@@ -9,6 +9,9 @@
 //     left; the secret itself never leaves the app
 //   {"type":"save","host":H,"username":U,"password":P} -> {"ok":true,"locked":Bool}
 //     optional "url": the page it was saved on, for the form's Login page
+//   {"type":"generate"}                                -> {"ok":true,"password":P}
+//     a new password in the style the app's generator keeps (no user check:
+//     nothing of the vault goes out)
 //   {"type":"used","host":H,"username":U}              -> {"ok":true}
 //     a login the extension got and filled: noted for Recent, as a Copy
 //     from a locked Get is (docs/APP-UI.md "Locked home")
@@ -36,6 +39,8 @@ protocol BrowserActions: Sendable {
     func save(host: String, username: String, password: String, url: String) async -> Result<Bool, BrowserFailure>
     /// A login the extension got and filled: noted for Recent.
     func used(host: String, username: String) async
+    /// A new password, as the forms' Generate makes it. Nil: none.
+    func generate() async -> String?
     /// The login on `host` named `before` gets `username` and `password`,
     /// after one user check; `locked` says it was a locked Edit.
     func edit(host: String, before: String, username: String, password: String) async -> Result<Bool, BrowserFailure>
@@ -47,6 +52,7 @@ protocol BrowserActions: Sendable {
 
 extension BrowserActions {
     func used(host: String, username: String) async {}
+    func generate() async -> String? { nil }
     func edit(host: String, before: String, username: String, password: String) async -> Result<Bool, BrowserFailure> {
         .failure(BrowserFailure("unrecognised request"))
     }
@@ -99,6 +105,9 @@ enum BrowserRequests {
             case .success(let locked): return ["ok": true, "locked": locked]
             case .failure(let e): return fail(e.message)
             }
+        case "generate":
+            guard let p = await actions.generate() else { return fail("unrecognised request") }
+            return ["ok": true, "password": p]
         case "used":
             guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }
             await actions.used(host: host, username: req["username"] as? String ?? "")
