@@ -18,6 +18,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -116,9 +117,8 @@ class UiFlowTest {
     }
 
     @Test
-    fun share2faCodesSwitchesOff() = uiTest(Fixtures.unlocked(screen = Screen.Settings)) { fake ->
-        onNodeWithTag("shareCodes").performClick()
-        assertTrue("setShareCodes:false" in fake.calls, fake.calls.toString())
+    fun noShare2faCodesSwitch() = uiTest(Fixtures.unlocked(screen = Screen.Settings)) { _ ->
+        onAllNodesWithTag("shareCodes").assertCountEquals(0)
     }
 
     @Test

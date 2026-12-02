@@ -41,7 +41,15 @@ use zeroize::Zeroize;
 /// a passkey. Items (cards, keys, ...) are full tier only and never come
 /// here. [`crate::device::quick_view`] applies the same test.
 pub(crate) fn in_quick(e: &Entry) -> bool {
-    e.item.is_none() && (!e.password.is_empty() || e.totp.is_some() || e.passkey.is_some())
+    e.item.is_none() && (!e.password.is_empty() || quick_code(e.totp.as_ref()).is_some() || e.passkey.is_some())
+}
+
+/// The code a quick store may hold: a device's piece, or a whole code the
+/// user keeps on one device alone. Never a whole code otherwise, so a quick
+/// store that was not given pieces has no codes rather than whole ones
+/// (SPEC.md 6.23).
+pub(crate) fn quick_code(t: Option<&Totp>) -> Option<Totp> {
+    t.filter(|t| t.piece != 0 || t.alone).cloned()
 }
 
 /// What goes into a name slot (read on the home screen) and what `find` and
@@ -159,7 +167,7 @@ fn group(
             by_host.entry(host).or_default().push(Credential {
                 username: e.username.clone(),
                 password: e.password.clone(),
-                totp: e.totp.clone(),
+                totp: quick_code(e.totp.as_ref()),
                 notes: e.notes.clone(),
                 passkey: e.passkey.clone(),
             });
@@ -636,6 +644,10 @@ impl QuickStore {
         whole: bool,
         rng: &mut impl CryptoRngCore,
     ) -> Result<()> {
+        // A whole code goes into a quick store only when the user keeps it
+        // on one device alone. One saved while locked waits for the next
+        // unlock, which puts this device's piece in (SPEC.md 6.23).
+        let cred = Credential { totp: quick_code(cred.totp.as_ref()), ..cred };
         let slot = self.slot_for(device, host)?;
         let mut creds: Vec<Credential> = self.read(&slot)?.unwrap_or_default();
         if let Some(pk) = &cred.passkey {

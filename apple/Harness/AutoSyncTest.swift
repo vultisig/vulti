@@ -86,6 +86,39 @@ enum AutoSyncTest {
         check(await eventually { exists(android.store.main.devicePackageURL) }, "a change on the host sends a new package")
         let livePackage = try Data(contentsOf: android.store.main.devicePackageURL)
         check(try await ShareTest.found(android, "auto-live.example").count == 1, "and the next Get finds it")
+
+        // Codes need two devices (SPEC.md 6.23).
+        var withCode = EntryList.new(site: "auto-code.example", username: "otto", password: "otp-pw")
+        let code = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "Otp", account: "otto")
+        withCode.totp = code
+        try await owner.save(withCode)
+        check(await eventually { exists(android.store.main.devicePackageURL) }, "codes: a login with a code sends a new package")
+        let gotCode = try await ShareTest.found(android, "auto-code.example")
+        let mine = gotCode.first?.totp
+        check(mine?.piece == 3 && mine?.alone == false && OneTimeCode.now(mine) == nil,
+              "codes: the locked device's package holds its own piece (device 3), which alone gives no code")
+        let arrived = Box<[CodePieces.Piece]>()
+        arrived.value = []
+        CodePieces.shared.onArrived { p in arrived.value = (arrived.value ?? []) + [p] }
+        let sentPiece = CodePieces.shared.send(gotCode)
+        let gotPiece = await eventually {
+            (arrived.value ?? []).contains { $0.host == "auto-code.example" && $0.username == "otto" && $0.totp == mine }
+        }
+        check(sentPiece && gotPiece, "codes: after its Get the locked device sends its piece over the open session (code_piece)")
+        let entry = await owner.session.contents.entries.first { $0.host == "auto-code.example" && !$0.deleted }!
+        let macPiece = try owner.session.unlocked.codePieces(entries: [entry], me: 1).first!.totp!
+        let whole = try totpCode(totp: code, unixSeconds: 59).code
+        let authCode = android.auth.count
+        let shown = try await android.quick.codeWith(site: "auto-code.example", username: "otto", theirs: macPiece)
+        check(shown.map { try? totpCode(totp: $0, unixSeconds: 59).code } == whole && android.auth.count == authCode + 1,
+              "codes: Show code on the locked device joins its piece with the Mac's, under one approval")
+        let twice = try await android.quick.codeWith(site: "auto-code.example", username: "otto", theirs: mine!)
+        let other = try await android.quick.codeWith(site: "auto-code.example", username: "nobody", theirs: macPiece)
+        check(twice == nil && other == nil, "codes: its own piece twice, or another login, is no code")
+        check(!CodePieces.shared.send([FoundLogin(site: "auto-code.example", username: "otto", password: "", totp: code,
+                                                  file: nil, notes: "", shared: false)]),
+              "codes: a whole code is never sent")
+        CodePieces.shared.onArrived { _ in }
         // A package not newer than the last one used is dropped.
         try livePackage.write(to: android.store.main.devicePackageURL)
         _ = try await ShareTest.found(android, "nothing.example")

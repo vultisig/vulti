@@ -69,7 +69,12 @@ fn quick_lookup_returns_only_the_asked_site() {
 #[test]
 fn quick_tier_carries_one_time_codes_including_standalone() {
     let device = SoftwareDeviceKey::generate(&mut OsRng);
-    let totp = Totp::from_secret("GEZDGNBVGY3TQOJQ", "Westpac", "jo").unwrap();
+    // This device's piece of the code, as `code_pieces` gives it (a whole
+    // one is never put in: tests/codes.rs).
+    let totp = Totp::from_secret("GEZDGNBVGY3TQOJQ", "Westpac", "jo")
+        .unwrap()
+        .piece_for(1, &[5u8; 32])
+        .unwrap();
     // A login that also has a code, and a standalone code (empty password).
     let login = Entry {
         totp: Some(totp.clone()),

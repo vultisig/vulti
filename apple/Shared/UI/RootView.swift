@@ -46,6 +46,10 @@ struct RootView: View {
             AgentAccessSheet(model: model, ask: $0).vultiTheme()
         }
         #endif
+        // Another device did a Get for a login whose code needs two devices (SPEC.md 6.23).
+        .sheet(item: $model.codeAsk) { ask in
+            CodeAskSheet(model: model, ask: ask).vultiTheme()
+        }
         // Passwords > Export to app (and other apps' credential exchange).
         .onContinueUserActivity("ASCredentialExchangeActivity") { a in
             if let t = CredentialExchange.token(a) { model.receiveExchange(t) }
@@ -893,7 +897,42 @@ struct LoginCard: View {
 
 /// The live one-time code inside a locked-home Get result: grouped digits, a
 /// countdown ring and a copy button, styled to match `LoginCard`'s rows.
-private struct TotpCardRow: View {
+/// "site · username · 2FA": Show code (one user check) joins this device's
+/// piece of the code with the one the other device sent after its Get.
+struct CodeAskSheet: View {
+    @ObservedObject var model: AppModel
+    let ask: AppModel.CodeAsk
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(ask.host).font(.title2.weight(.semibold)).foregroundStyle(Palette.primary)
+            Text("\(ask.username.isEmpty ? "—" : ask.username) · 2FA").font(.headline).foregroundStyle(Palette.onSurface)
+            if let code = model.codeAsk?.code {
+                TotpCardRow(totp: code)
+                    .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16))
+            } else if model.codeAsk?.failed == true {
+                Text("No code here for this login. It comes after this device's next unlock.")
+                    .font(.callout).foregroundStyle(Palette.onSurfaceVariant)
+            } else {
+                Button { Task { await model.showCode() } } label: {
+                    Text("Show code").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+            }
+            Button("Done") { model.codeAsk = nil }
+                .frame(maxWidth: .infinity)
+        }
+        .padding(24)
+        #if os(macOS)
+        .frame(width: 360)
+        #else
+        .presentationDetents([.medium])
+        #endif
+    }
+}
+
+struct TotpCardRow: View {
     let totp: Totp
     var onCopy: (() -> Void)?
     @State private var code = ""
@@ -906,7 +945,10 @@ private struct TotpCardRow: View {
         HStack(spacing: 18) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("One-time code").font(.caption).foregroundStyle(Palette.onSurfaceVariant)
-                if failed {
+                if totp.isPiece {
+                    // This device's piece only: the code shows on another device of the vault.
+                    Text("On your other device: open Vulti there").font(.body).foregroundStyle(Palette.onSurfaceVariant)
+                } else if failed {
                     Text("Invalid code").font(.body).foregroundStyle(Palette.error)
                 } else {
                     Text(grouped(code))
@@ -917,7 +959,7 @@ private struct TotpCardRow: View {
                 }
             }
             Spacer(minLength: 0)
-            if !failed {
+            if !failed && !totp.isPiece {
                 CountdownRing(remaining: remaining, period: period)
                 Button { Clipboard.copy(code, secret: true); onCopy?() } label: {
                     Image(systemName: "doc.on.doc")

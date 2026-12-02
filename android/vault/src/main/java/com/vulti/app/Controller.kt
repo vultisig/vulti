@@ -63,6 +63,7 @@ import com.vulti.engine.previewOf
 import com.vulti.engine.readScan
 import com.vulti.engine.siteToHost
 import com.vulti.engine.getQuery
+import com.vulti.engine.siteKey
 import uniffi.vulti_ffi.Credential
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.FoundLogin
@@ -107,6 +108,13 @@ sealed class Screen {
     /** Share guest: the picture of taking in shared logins, while it runs and at its end ([line] then). */
     data class Sharing(val progress: com.vulti.engine.ShareProgress, val end: com.vulti.app.ui.ShareEnd = com.vulti.app.ui.ShareEnd.RUNNING,
                        val line: String? = null, val sending: Boolean = false) : Screen()
+    /**
+     * "<site> 2FA" (SPEC.md 6.23): another device of the vault did a Get of
+     * this login and sent its piece of the code. Show code asks for this
+     * device's approval, then shows [code], joined from both pieces, in
+     * memory only until the screen closes. [failed]: no code to show.
+     */
+    data class CodeAsk(val host: String, val username: String, val code: Totp? = null, val failed: Boolean = false) : Screen()
     /** Locked home: Scan and Unlock; Get and Add when this phone has a main vault. */
     data class Home(val found: Found? = null, val notFound: String? = null, val note: String? = null) : Screen()
     /**
@@ -326,6 +334,16 @@ class Controller private constructor(context: Context) {
             data()
         }
         /** A locked phone of the vault: its saves were taken; the next Get uses the package. */
+        override fun onCodePiece(host: String, username: String, piece: Totp) {
+            pieces[host to username] = Piece(piece, System.currentTimeMillis())
+            // The home screen or the list turns to it; a form or a QR session is not interrupted.
+            onMain {
+                val now = screen
+                if (now is Screen.Home || now == Screen.VaultList || now is Screen.CodeAsk) {
+                    stack.clear(); stack.addLast(base()); show(Screen.CodeAsk(host, username))
+                }
+            }
+        }
         override fun onDeviceSynced(atMs: Long) {
             updateReminder()
             // The host took the inbox, notes and all: the label follows.
@@ -1566,9 +1584,6 @@ class Controller private constructor(context: Context) {
     /** "Share all logins" is on. */
     fun shareAll(): Boolean = vault?.sharedState()?.all == true
 
-    /** "Share 2FA codes" is on (it is unless switched off). */
-    fun shareCodes(): Boolean = vault?.sharedState()?.codes != false
-
     /** "Shared with": phones and Mac accounts. */
     fun members(): List<SharedMember> = vault?.sharedState()?.members ?: emptyList()
 
@@ -1597,13 +1612,6 @@ class Controller private constructor(context: Context) {
         }
     }
 
-    fun setShareCodes(on: Boolean) {
-        val v = vault ?: return
-        io.execute {
-            try { v.setShareCodes(on) } catch (e: Exception) { Log.w(TAG, "share codes: ${e::class.java.simpleName}") }
-            data()
-        }
-    }
 
     /** Remove, after "Stop sharing with <name>?". */
     fun removeMember(id: String) {
@@ -2417,8 +2425,49 @@ class Controller private constructor(context: Context) {
                     getting = false
                     if (result == null) show(Screen.Result(false, "Not approved"))
                     else if (result.isEmpty()) show(Screen.Home(notFound = host))
-                    else show(Screen.Home(found = Found(host, result)))
+                    else {
+                        show(Screen.Home(found = Found(host, result)))
+                        sendCodePieces(result)
+                    }
                 }
+            }
+        }
+    }
+
+    // --------------------------------------------- codes need two devices
+
+    /** A piece another device sent after its Get, by site and username; in memory only, for [PIECE_MS]. */
+    private class Piece(val piece: Totp, val atMs: Long)
+    private val pieces = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Piece>()
+
+    /** After a locked Get: this device's piece of each found code goes to the vault's other devices that are here now. */
+    private fun sendCodePieces(found: List<FoundLogin>) {
+        val withCodes = found.filter { !it.shared && (it.totp?.piece?.toInt() ?: 0) != 0 }.take(MAX_CODE_PIECES)
+        if (withCodes.isNotEmpty()) auto { a -> withCodes.forEach { a.sendCodePiece(it.site, it.username, it.totp!!) } }
+    }
+
+    /** "<site> 2FA", Show code: this device's approval, then the code from both pieces. */
+    fun showCode(host: String, username: String) {
+        val p = pieces[host to username]?.takeIf { System.currentTimeMillis() - it.atMs < PIECE_MS }
+        if (p == null) { show(Screen.CodeAsk(host, username, failed = true)); return }
+        val u = ui ?: return
+        u.authenticate("Show the code for $host") { ok ->
+            if (!ok) return@authenticate
+            val v = vault
+            // Unlocked: the vault itself has the whole code.
+            if (v != null && !v.isDecoy) {
+                val t = v.contents.entries.firstOrNull {
+                    !it.deleted && it.username == username && it.totp != null && siteKey(it.host) == siteKey(host)
+                }?.totp
+                pieces.remove(host to username)
+                show(Screen.CodeAsk(host, username, code = t, failed = t == null))
+                return@authenticate
+            }
+            quick.approved()
+            io.execute {
+                val t = try { quick.codeWith(host, username, p.piece) } catch (e: Exception) { null }
+                pieces.remove(host to username)
+                show(Screen.CodeAsk(host, username, code = t, failed = t == null))
             }
         }
     }
@@ -2558,6 +2607,10 @@ class Controller private constructor(context: Context) {
         /** At most this many files from one share. */
         const val SHARE_LIMIT = 20
         const val STALE_KEY = "This key no longer opens the vault"
+        /** How long another device's piece of a code waits for Show code. */
+        const val PIECE_MS = 120_000L
+        /** At most this many codes' pieces go out after one Get. */
+        const val MAX_CODE_PIECES = 3
 
         @Volatile private var instance: Controller? = null
         fun get(context: Context): Controller =

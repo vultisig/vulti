@@ -193,12 +193,6 @@ actor VaultSession {
         try changeShared { $0.all = on }
     }
 
-    /// Share 2FA codes.
-    func setShareCodes(_ on: Bool) throws {
-        guard ShareOps.state(contents).codes != on else { return }
-        try changeShared { $0.codes = on }
-    }
-
     /// Adds a member (a phone with the same identity, or the same Mac
     /// account, is replaced) and returns it as saved.
     @discardableResult func addMember(_ m: SharedMember) throws -> SharedMember {

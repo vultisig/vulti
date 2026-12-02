@@ -766,6 +766,11 @@ int8_t uniffi_vulti_ffi_fn_method_unlockedvault_add_activity(uint64_t ptr, uint6
 RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_backup_header(uint64_t ptr, uint64_t vault, uint64_t log, RustBuffer blobs, int8_t with_files, uint64_t now, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_CODE_PIECES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_CODE_PIECES
+RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_code_pieces(uint64_t ptr, RustBuffer entries, uint8_t me, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_CREATE_DECOY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_CREATE_DECOY
 uint64_t uniffi_vulti_ffi_fn_method_unlockedvault_create_decoy(uint64_t ptr, uint64_t share, RustCallStatus *_Nonnull out_status
@@ -1314,6 +1319,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_totp_code(RustBuffer totp, uint64_t unix_sec
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TOTP_FROM_SECRET
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TOTP_FROM_SECRET
 RustBuffer uniffi_vulti_ffi_fn_func_totp_from_secret(RustBuffer secret, RustBuffer issuer, RustBuffer account, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TOTP_JOIN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TOTP_JOIN
+RustBuffer uniffi_vulti_ffi_fn_func_totp_join(RustBuffer mine, RustBuffer theirs, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WIFI_QR
@@ -2015,6 +2025,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_totp_from_secret(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_JOIN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_JOIN
+uint16_t uniffi_vulti_ffi_checksum_func_totp_join(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_WIFI_QR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_WIFI_QR
 uint16_t uniffi_vulti_ffi_checksum_func_wifi_qr(void
@@ -2330,6 +2346,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_add_activity(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_BACKUP_HEADER
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_BACKUP_HEADER
 uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_CODE_PIECES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_CODE_PIECES
+uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_code_pieces(void
     
 );
 #endif

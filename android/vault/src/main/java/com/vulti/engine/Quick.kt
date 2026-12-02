@@ -212,6 +212,26 @@ class QuickTier(
     }
 
     /**
+     * "<site> 2FA" on this device, after another device's Get sent its piece
+     * of the code ([theirs]): under this device's own approval, its own piece
+     * from its own quick store, joined with [theirs]. The whole code is for
+     * showing now and is kept in memory only. Null when this device has no
+     * piece for that login (a code made since its last unlock). One key
+     * operation, like any Get.
+     */
+    fun codeWith(site: String, username: String, theirs: Totp): Totp? {
+        val host = siteToHost(site) ?: return null
+        if (!vaults.hasMain() || theirs.piece.toInt() == 0) return null
+        allowed()
+        synchronized(this) { takeApproval() }
+        useWaiting()
+        val mine = loadStore().get(Limited(key, 1), host).firstOrNull { it.username == username && it.totp?.piece?.toInt() != 0 && it.totp != null }?.totp
+        throttle?.record(mine != null)
+        if (mine == null || mine.piece == theirs.piece) return null
+        return try { totpJoin(mine, theirs) } catch (e: VultiException) { null }
+    }
+
+    /**
      * Get for what a person types on the home screen: "github" finds every
      * login whose site is named github, each with its site, and any file
      * labelled github; "github.com" is that site only. One approval, one key
@@ -529,7 +549,9 @@ class QuickTier(
     fun noteEntries(vault: ByteArray, entries: List<Entry>, session: VaultSession? = null) {
         val main = vaults.isMain(vault)
         // Each site's logins most recently used first, so a locked Get lists them that way.
-        val ordered = if (main && session != null) byRecent(entries, session.recent) else entries
+        val recent = if (main && session != null) byRecent(entries, session.recent) else entries
+        // This device's piece of each code, never a whole one (SPEC.md 6.23).
+        val ordered = if (main && session != null) session.codePieces(recent) else recent
         synchronized(this) {
             if (main) { lastEntries = entries; lastSession = session }
             wanted = if (!main || built == signature(ordered)) null else ordered

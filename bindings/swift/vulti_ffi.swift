@@ -3421,6 +3421,14 @@ public protocol UnlockedVaultProtocol: AnyObject, Sendable {
     func backupHeader(vault: Vault, log: VaultLog, blobs: [BackupBlob], withFiles: Bool, now: UInt64) throws  -> Data
     
     /**
+     * [entries] as device [me] (its roster id) puts them in its quick
+     * store: every one-time code replaced by this device's piece of it,
+     * except one kept on one device alone (SPEC.md 6.23). Give the result
+     * to `QuickStore.rebuild`; never save it in the vault.
+     */
+    func codePieces(entries: [Entry], me: UInt8) throws  -> [Entry]
+    
+    /**
      * Create this vault's decoy vault. Do it once per vault, then save
      * `decoy_entry` with its bytes so every device gets the same one.
      */
@@ -3604,6 +3612,23 @@ open func backupHeader(vault: Vault, log: VaultLog, blobs: [BackupBlob], withFil
         FfiConverterSequenceTypeBackupBlob.lower(blobs),
         FfiConverterBool.lower(withFiles),
         FfiConverterUInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * [entries] as device [me] (its roster id) puts them in its quick
+     * store: every one-time code replaced by this device's piece of it,
+     * except one kept on one device alone (SPEC.md 6.23). Give the result
+     * to `QuickStore.rebuild`; never save it in the vault.
+     */
+open func codePieces(entries: [Entry], me: UInt8)throws  -> [Entry]  {
+    return try  FfiConverterSequenceTypeEntry.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_unlockedvault_code_pieces(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceTypeEntry.lower(entries),
+        FfiConverterUInt8.lower(me),uniffiCallStatus
     )
 })
 }
@@ -7598,9 +7623,9 @@ public struct SharedState: Equatable, Hashable {
      */
     public var base: String
     /**
-     * Share 2FA codes: shared logins carry their one-time code. Off, members
-     * get passwords only, and a login with a code and no password is not
-     * shared at all. Last, so positional constructors keep working.
+     * The old "Share 2FA codes" switch, kept so records still read. It no
+     * longer does anything: members never get codes (`shared_logins`).
+     * Last, so positional constructors keep working.
      */
     public var codes: Bool
 
@@ -7621,9 +7646,9 @@ public struct SharedState: Equatable, Hashable {
          * from this what changed. Empty for a vault that never shared.
          */base: String = "", 
         /**
-         * Share 2FA codes: shared logins carry their one-time code. Off, members
-         * get passwords only, and a login with a code and no password is not
-         * shared at all. Last, so positional constructors keep working.
+         * The old "Share 2FA codes" switch, kept so records still read. It no
+         * longer does anything: members never get codes (`shared_logins`).
+         * Last, so positional constructors keep working.
          */codes: Bool = true) {
         self.all = all
         self.ids = ids
@@ -7772,6 +7797,18 @@ public struct Totp: Equatable, Hashable {
      */
     public var period: UInt32
     public var algorithm: TotpAlgorithm
+    /**
+     * 0: `secret` is the whole secret. Otherwise this is only that
+     * device's piece (its roster id), as a quick store holds it: no code
+     * without a second device's piece (`totp_join`). Never save an entry
+     * with a piece in the vault.
+     */
+    public var piece: UInt8
+    /**
+     * The user keeps this code on one device alone ("Code on one
+     * device"): never split, and it fills like a password.
+     */
+    public var alone: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -7790,13 +7827,25 @@ public struct Totp: Equatable, Hashable {
          */digits: UInt8, 
         /**
          * Seconds per step.
-         */period: UInt32, algorithm: TotpAlgorithm) {
+         */period: UInt32, algorithm: TotpAlgorithm, 
+        /**
+         * 0: `secret` is the whole secret. Otherwise this is only that
+         * device's piece (its roster id), as a quick store holds it: no code
+         * without a second device's piece (`totp_join`). Never save an entry
+         * with a piece in the vault.
+         */piece: UInt8 = UInt8(0), 
+        /**
+         * The user keeps this code on one device alone ("Code on one
+         * device"): never split, and it fills like a password.
+         */alone: Bool = false) {
         self.secret = secret
         self.issuer = issuer
         self.account = account
         self.digits = digits
         self.period = period
         self.algorithm = algorithm
+        self.piece = piece
+        self.alone = alone
     }
 
     
@@ -7820,7 +7869,9 @@ public struct FfiConverterTypeTotp: FfiConverterRustBuffer {
                 account: FfiConverterString.read(from: &buf), 
                 digits: FfiConverterUInt8.read(from: &buf), 
                 period: FfiConverterUInt32.read(from: &buf), 
-                algorithm: FfiConverterTypeTotpAlgorithm.read(from: &buf)
+                algorithm: FfiConverterTypeTotpAlgorithm.read(from: &buf), 
+                piece: FfiConverterUInt8.read(from: &buf), 
+                alone: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -7831,6 +7882,8 @@ public struct FfiConverterTypeTotp: FfiConverterRustBuffer {
         FfiConverterUInt8.write(value.digits, into: &buf)
         FfiConverterUInt32.write(value.period, into: &buf)
         FfiConverterTypeTotpAlgorithm.write(value.algorithm, into: &buf)
+        FfiConverterUInt8.write(value.piece, into: &buf)
+        FfiConverterBool.write(value.alone, into: &buf)
     }
 }
 
@@ -8487,6 +8540,11 @@ enum VultiError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
      * The pending save or entry named in the call does not exist (any more).
      */
     case NotFound
+    /**
+     * A one-time code that is only this device's piece: it shows with a
+     * second device's piece (`totp_join`).
+     */
+    case NeedsSecondDevice
     case Other(reason: String
     )
 
@@ -8533,7 +8591,8 @@ public struct FfiConverterTypeVultiError: FfiConverterRustBuffer {
         case 6: return .HandshakeFailed
         case 7: return .StaleShare
         case 8: return .NotFound
-        case 9: return .Other(
+        case 9: return .NeedsSecondDevice
+        case 10: return .Other(
             reason: try FfiConverterString.read(from: &buf)
             )
 
@@ -8584,8 +8643,12 @@ public struct FfiConverterTypeVultiError: FfiConverterRustBuffer {
             writeInt(&buf, Int32(8))
         
         
-        case let .Other(reason):
+        case .NeedsSecondDevice:
             writeInt(&buf, Int32(9))
+        
+        
+        case let .Other(reason):
+            writeInt(&buf, Int32(10))
             FfiConverterString.write(reason, into: &buf)
             
         }
@@ -10119,9 +10182,7 @@ public func sharedEntry(state: SharedState)throws  -> Entry  {
 /**
  * The logins that go to members: every login when `state.all`, otherwise
  * those in `state.ids`. Never a file or an item (card, ID, ...), and never
- * an entry with neither a password nor a one-time code. Without
- * `state.codes`, no one-time code, so a code-only login is not sent.
- * Sorted by id. Every platform must use this.
+ * an entry without a password, and never a one-time code. Sorted by id. Every platform must use this.
  */
 public func sharedLogins(state: SharedState, entries: [Entry]) -> [Entry]  {
     return try!  FfiConverterSequenceTypeEntry.lift(try! rustCall() {
@@ -10142,7 +10203,7 @@ public func splitQr(text: String)throws  -> ScannedQr  {
 }
 /**
  * The code for `totp` at `unix_seconds`. Call it each second to drive a live
- * display with a countdown.
+ * display with a countdown. A piece fails with `NeedsSecondDevice`.
  */
 public func totpCode(totp: Totp, unixSeconds: UInt64)throws  -> TotpCode  {
     return try  FfiConverterTypeTotpCode_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
@@ -10164,6 +10225,20 @@ public func totpFromSecret(secret: String, issuer: String, account: String)throw
         FfiConverterString.lower(secret),
         FfiConverterString.lower(issuer),
         FfiConverterString.lower(account),uniffiCallStatus
+    )
+})
+}
+/**
+ * The whole code from two devices' pieces of it (`Totp.piece`): this
+ * device's own, from its quick store, and the one another device of the
+ * vault sent after its Get (SPEC.md 6.23). Keep the result in memory only.
+ */
+public func totpJoin(mine: Totp, theirs: Totp)throws  -> Totp  {
+    return try  FfiConverterTypeTotp_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_totp_join(
+        FfiConverterTypeTotp_lower(mine),
+        FfiConverterTypeTotp_lower(theirs),uniffiCallStatus
     )
 })
 }
@@ -10453,16 +10528,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_shared_entry() != 37330) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_shared_logins() != 31980) {
+    if (uniffi_vulti_ffi_checksum_func_shared_logins() != 55710) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_split_qr() != 64726) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_totp_code() != 36551) {
+    if (uniffi_vulti_ffi_checksum_func_totp_code() != 39097) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_totp_from_secret() != 29866) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_totp_join() != 41760) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_wifi_qr() != 91) {
@@ -10622,6 +10700,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header() != 7601) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_code_pieces() != 32159) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_create_decoy() != 12240) {

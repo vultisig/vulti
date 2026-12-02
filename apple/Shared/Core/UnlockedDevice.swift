@@ -119,7 +119,15 @@ final class UnlockedDevice: @unchecked Sendable {
     }
 
     /// The entries to rebuild from if the quick store is stale, else nil.
-    func staleEntries() -> [Entry]? { lock.withLock { stale ? _state.contents.entries : nil } }
+    func staleEntries() -> [Entry]? { lock.withLock { stale ? _state.contents.entries : nil }.map(quickEntries) }
+
+    /// What the quick store gets of `entries`: this device's piece of each
+    /// one-time code, never the whole code (SPEC.md 6.23); a code kept on
+    /// one device stays whole.
+    func quickEntries(_ entries: [Entry]) -> [Entry] {
+        (try? session.unlocked.codePieces(entries: entries, me: session.stored.deviceId))
+            ?? entries.map { e in var e = e; if e.totp?.alone != true { e.totp = nil }; return e }
+    }
 
     /// A Get rebuilt the store under its own check.
     func markFresh() { lock.withLock { stale = false } }
@@ -305,7 +313,6 @@ final class UnlockedDevice: @unchecked Sendable {
 
     func setShared(_ id: String, _ on: Bool) async throws { try await session.setShared(id, on) }
     func setShareAll(_ on: Bool) async throws { try await session.setShareAll(on) }
-    func setShareCodes(_ on: Bool) async throws { try await session.setShareCodes(on) }
     @discardableResult func addMember(_ m: SharedMember) async throws -> SharedMember { try await session.addMember(m) }
     func removeMember(_ id: String) async throws { try await session.removeMember(id) }
     func takeIn(_ saves: [Data], from member: String = "") async throws { try await session.takeIn(saves, from: member) }
@@ -364,7 +371,10 @@ final class UnlockedDevice: @unchecked Sendable {
                 // Each site's logins most recently used first, so a locked Get lists them that way.
                 let entries = EntryList.byRecent(all, used: self.recent())
                 do {
-                    try await quick.rebuild(entries: entries, session: self.grant, memo: memo,
+                    // This device's piece of each one-time code, never the whole
+                    // code (SPEC.md 6.23); a code kept on one device stays whole.
+                    let written = self.quickEntries(entries)
+                    try await quick.rebuild(entries: written, session: self.grant, memo: memo,
                                             unlocked: self.session.unlocked)
                     self.lock.withLock { self.builtOrder = QuickTier.order(entries) }
                     // No longer the main vault: what was just written goes.

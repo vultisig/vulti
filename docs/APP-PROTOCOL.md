@@ -963,8 +963,8 @@ not shared.
 
 `VaultContents.shared` is the vault's `SharedState`: `all` (share every
 login), `ids` (the entries marked as shared), `members` and `codes`
-(Share 2FA codes; on unless switched off, and on for a record from before
-the switch). It is stored
+(once Share 2FA codes; kept for older records and ignored: members never
+get one-time codes, SPEC.md 6.23). It is stored
 in the vault's log by saving `sharedEntry(state)` like an edited entry
 (`updatedAt = max(now, old + 1)`), so it syncs between the owner's devices.
 `reconcile` never returns it among `entries`. A vault that has never shared
@@ -1422,6 +1422,29 @@ of this device for the daily reminder: it counts only this device's own. The loc
 with a peer note as the saving device does, one without as "Saved on <name>", without a site (APP-UI). A copy cannot be found by
 Get: it is sealed to the vault, and the device that made it is the only
 one whose quick store has it.
+
+### One-time code pieces
+
+A one-time code shows only with two of the vault's devices (SPEC.md 6.23).
+A device package carries the receiving device's piece of each code (its
+roster id in `piece`), never the whole code, unless the login keeps its
+code on one device (`alone`).
+
+After a Get that found logins with a piece, the device sends, on every
+automatic session it has open with another device of its own vault (a
+locked device with an unlocked host, either side; two locked devices,
+either side), for at most 3 of them:
+
+`{"t":"code_piece","host":"<site>","username":"<username>","totp":{"secret":"<base32 piece>","piece":<1-255>,"issuer":"...","account":"...","digits":<6-8>,"period":<seconds>,"algorithm":"SHA1"|"SHA256"|"SHA512"}}`
+
+Never on a member's session, and never a whole code. The receiver drops
+anything malformed (no site, a piece out of 1 to 255, digits out of 6 to
+8, a secret empty or over 256 characters), keeps the piece in memory only
+for two minutes, and shows "site · username · 2FA" with **Show code**
+(APP-UI). Show code takes one user check, reads its own piece for that
+login from its quick store and joins the two (`totp_join`); an unlocked
+device uses the vault's code. Unknown messages are ignored as before, so an
+older device just never shows the ask.
 
 ### A member
 

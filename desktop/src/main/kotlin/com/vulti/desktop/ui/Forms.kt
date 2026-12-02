@@ -139,6 +139,8 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
                 val code = totp
                 if (code != null) {
                     VCard { TotpRow(code, now = LocalEnv.current::now) }
+                    // Off (the default): the code shows only with two of the vault's devices (SPEC.md 6.23).
+                    VCard { SwitchRow("Code on one device", code.alone, tag = "codeAlone") { totp = code.copy(alone = it) } }
                     Small("Remove code", { totp = null }, color = MaterialTheme.colorScheme.error)
                 } else {
                     Small("Enter key", { addingCode = true })

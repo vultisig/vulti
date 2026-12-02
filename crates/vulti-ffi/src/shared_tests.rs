@@ -248,7 +248,7 @@ fn share_2fa_codes_is_on_for_an_old_record_and_the_later_switch_wins() {
 }
 
 #[test]
-fn without_share_2fa_codes_members_get_no_codes() {
+fn members_never_get_codes() {
     let code = Totp {
         secret: "JBSWY3DPEHPK3PXP".into(),
         issuer: String::new(),
@@ -256,6 +256,8 @@ fn without_share_2fa_codes_members_get_no_codes() {
         digits: 6,
         period: 30,
         algorithm: TotpAlgorithm::Sha1,
+        piece: 0,
+        alone: false,
     };
     let entries = vec![
         Entry {
@@ -272,31 +274,20 @@ fn without_share_2fa_codes_members_get_no_codes() {
             ..Entry::default()
         },
     ];
-    let mut state = SharedState {
-        all: true,
-        codes: true,
-        ids: vec![],
-        members: vec![],
-        created_at: 0,
-        updated_at: 0,
-        base: String::new(),
-    };
-    let with = shared_logins(state.clone(), entries.clone());
-    assert_eq!(with.len(), 2);
-    assert!(with.iter().all(|e| e.totp.is_some()));
-    let digest_with = shared_digest(state.clone(), entries.clone());
-
-    state.codes = false;
-    let without = shared_logins(state.clone(), entries.clone());
-    assert_eq!(without.len(), 1, "a login with only a code is not shared");
-    assert_eq!(without[0].id, "both");
-    assert_eq!(
-        (without[0].password.as_str(), &without[0].totp),
-        ("pw", &None)
-    );
-    assert_ne!(
-        shared_digest(state, entries),
-        digest_with,
-        "members show Update waiting until they get the change"
-    );
+    // Whatever the old "Share 2FA codes" switch says: a code shows only with
+    // two of the owner's devices, so a member gets the password alone.
+    for codes in [true, false] {
+        let state = SharedState {
+            all: true,
+            codes,
+            ids: vec![],
+            members: vec![],
+            created_at: 0,
+            updated_at: 0,
+            base: String::new(),
+        };
+        let got = shared_logins(state, entries.clone());
+        assert_eq!(got.len(), 1, "a login with only a code is not shared");
+        assert_eq!((got[0].id.as_str(), got[0].password.as_str(), &got[0].totp), ("both", "pw", &None));
+    }
 }
