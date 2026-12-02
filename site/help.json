@@ -276,14 +276,16 @@
     "id": "codes",
     "group": "What the vault holds",
     "title": "2FA codes",
-    "desc": "Vulti stores a site's 2FA secret with its login and shows the current code.",
+    "desc": "Vulti stores a site's 2FA secret with its login. By default a code shows only with two of your devices together.",
     "use": [
      {
       "ul": [
        "Edit a login, add a code, then scan the setup QR code or type the key.",
-       "Or choose Vulti under \"Set Up Codes In\" (Apple), or open the setup link with Vulti (Android).",
-       "The code shows with a countdown and Copy. Get and AutoFill return it too.",
-       "Shared logins include their code unless **Share 2FA codes** is off."
+       "Or choose Vulti under \"Set Up Codes In\" (Apple), or open the setup link with Vulti (Android). In a browser, the extension's **Save 2FA code** reads the QR code on the page.",
+       "After a Get, the code reads \"On your other device: open Vulti there\". Your other device shows **Show code**: approve, and the code appears with a countdown and Copy.",
+       "An unlocked vault shows the code directly.",
+       "Turn on **Code on one device** in a login's Edit form to have every device show and fill its code alone, as other managers do.",
+       "Shared logins and agents never get codes."
       ]
      }
     ],
@@ -293,7 +295,10 @@
       "p": "The `otpauth://` secret is a field of the entry, sealed and synced with it. Codes are computed on the device."
      },
      {
-      "p": "Both factors sit in one vault, behind the same protection: two devices, or one approval per site."
+      "p": "Each device's quick store holds only its own piece of the secret: a 2-of-n Shamir split over GF(2⁸), byte by byte, with coefficients derived from the entry key so every device makes the same pieces. One piece says nothing about the secret. A Get sends this device's piece to your other devices over the automatic-sync session; the other device joins it with its own piece after a user check, shows the code from memory, and drops the piece after two minutes."
+     },
+     {
+      "p": "Browser fill and AutoFill have no second device at hand, so they fill a code only for a login set to **Code on one device**."
      }
     ]
    },
@@ -580,7 +585,7 @@
     "id": "sharing",
     "group": "Sharing, moving and devices",
     "title": "Sharing",
-    "desc": "Share chosen logins with someone else's phone or another account on your computer. They can use and add to those logins, and see nothing else.",
+    "desc": "Share chosen logins with someone else's phone, another account on your computer, or an AI agent on its own server. They can use and add to those logins, and see nothing else.",
     "use": [
      {
       "p": "**You, with the vault unlocked:**"
@@ -588,20 +593,20 @@
      {
       "ol": [
        "Swipe a login and choose **Share**, or turn on **Share all logins** in Settings.",
-       "Pick the **shared** filter, then **Show share code**.",
-       "They choose **Scan** in Vulti. You confirm with **Share**."
+       "Pick the **shared** filter, then **Show share code**. **Copy code** or **Send code…** gives it as text for someone who isn't next to you.",
+       "They choose **Scan** in Vulti, or paste the code. You confirm with **Share**."
       ]
      },
      {
-      "p": "For another account on the same computer, use Settings, Sharing, **Share**."
+      "p": "For another account on the same computer, use Settings, Sharing, **Share**. For an AI agent on a server, see [AI agents](#agents)."
      },
      {
-      "p": "**The other person** can Get, AutoFill and add logins, which come back to you. They can't unlock or browse your vault, or see notes or files. **Leave** removes the shared logins."
+      "p": "**The other person** can Get, AutoFill and add logins, which come back to you. They can't unlock or browse your vault, or see notes, files or 2FA codes. **Leave** removes the shared logins."
      },
      {
       "ul": [
        "\"Shared with\" shows each person and whether they're up to date.",
-       "**Share 2FA codes** can be turned off.",
+       "Sharing works across networks: the share code carries the address your devices use to reach each other.",
        "**Remove** stops sharing, but they keep what they have. Change those passwords if it matters."
       ]
      }
@@ -613,13 +618,63 @@
     },
     "tech": [
      {
-      "p": "The vault log has one sharing record (members, shared entries, whether codes are included), writable only while unlocked. Members have a device key but no key share."
+      "p": "The vault log has one sharing record (members and shared entries), writable only while unlocked. Members have a device key but no key share."
      },
      {
       "p": "The owner seals a package of the shared logins (no notes or files) to the member's device key with ECIES. The member builds a quick store from it, so it can only look up one site at a time."
      },
      {
       "p": "Member saves are proposals sealed to `E`. New logins become entries, and changes wait for the owner. Phones get packages over a session started from the QR code, then by automatic sync. Other accounts on the computer get them through a shared folder."
+     }
+    ]
+   },
+   {
+    "id": "agents",
+    "group": "Sharing, moving and devices",
+    "title": "AI agents",
+    "desc": "Vulti has MCP servers for AI agents. On a Mac, an agent can change the passwords you pick without seeing them. On a server, a bot can use the logins you share with it.",
+    "use": [
+     {
+      "p": "**Have an agent change your passwords (Mac).**"
+     },
+     {
+      "ol": [
+       "Open **Password health**. Under **Let an agent change them**, pick your agent (Claude Code, Codex or Other) and choose **Copy prompt**.",
+       "Paste the prompt into the agent. It installs Vulti's MCP server and uses your Chrome, Brave or Firefox with the Vulti extension.",
+       "Keep Vulti unlocked. When it asks which logins the agent may change, pick them (weak, reused and old ones start ticked), choose how long (15 minutes to 2 hours) and **Allow**.",
+       "A banner shows while access lasts. **End** or locking stops it."
+      ]
+     },
+     {
+      "p": "Each new password shows under pending saves until the agent says the site took it. One left open is yours to **Update** or reject."
+     },
+     {
+      "p": "**Give a bot its own logins (server).** Share the logins as you would with a person, then paste the share code to the bot. **Grok bot** in Password health gives you a prompt that does this. On its server the bot runs:"
+     },
+     {
+      "ul": [
+       "`curl -fsSL https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz | tar xz` (on ARM: `vulti-agent-linux-arm64.tar.gz`)",
+       "`vulti-agent join '<share code>'`",
+       "`vulti-agent mcp`, the MCP server its agent connects to"
+      ]
+     },
+     {
+      "p": "Confirm with **Share** when your device asks. The bot can then get, add and edit those logins. Its edits wait for you under pending saves. When a site asks it for a 2FA code, it asks you in its chat."
+     }
+    ],
+    "image": null,
+    "tech": [
+     {
+      "p": "**Mac.** The agent's MCP client starts `vulti-mcp`, a helper inside Vulti.app, over stdio. It holds no keys and forwards each JSON-RPC message to the app over a local socket that only that helper may use. Tools: `vulti_request_access`, `vulti_list_logins`, `vulti_start_rotation`, `vulti_arm_fill`, `vulti_rotation_status`, `vulti_commit_rotation`, `vulti_abort_rotation`, `vulti_end_session`."
+     },
+     {
+      "p": "`vulti_list_logins` returns sites and usernames, never passwords. `vulti_start_rotation` makes a new password and saves it at once as a pending save, so it is in the vault and synced before any site sees it. `vulti_arm_fill` lets the extension fill that login once, for two minutes, into a page whose host is the login's site: the current password into the current field and the new one into the new and confirm fields. The extension reports which fields it filled, not their values. Commit makes the new password the login's password and moves the old one to its history."
+     },
+     {
+      "p": "No password crosses the MCP connection. A page can still hold the filled passwords, so an agent that reads field values or runs script in the page could see them; its instructions tell it not to, but nothing enforces that."
+     },
+     {
+      "p": "**Server.** `vulti-agent` is a command-line Vulti member for Linux. It joins like a phone, holds a package of the shared logins under software keys in `~/.vulti-agent`, and syncs with your devices over the local network or tailcat. Tools: `vulti_list`, `vulti_get`, `vulti_add`, `vulti_edit`, `vulti_generate_password`, `vulti_need_code`, `vulti_status`. It sees every password it is given, and a server with no user check means whoever can read that folder has them."
      }
     ]
    },
@@ -785,6 +840,13 @@
          "Import from Apple Passwords (Export to app)",
          "macOS 26+",
          "iOS 26+",
+         "No",
+         "No"
+        ],
+        [
+         "AI agent changes passwords",
+         "Yes",
+         "No",
          "No",
          "No"
         ],

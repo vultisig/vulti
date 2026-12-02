@@ -27,7 +27,7 @@
   </div>
   <div class="docs">
     <nav class="toc" aria-label="Contents">
-      <b>Getting started</b><a href="#create">Creating a vault</a><a href="#name">The vault name</a><a href="#unlock">Unlocking</a><b>Every day</b><a href="#get">Get</a><a href="#autofill">AutoFill and browsers</a><a href="#locked-save">Saving while locked</a><b>What the vault holds</b><a href="#logins">Logins</a><a href="#passkeys">Passkeys</a><a href="#codes">2FA codes</a><a href="#generator">Password generator</a><a href="#health">Password health</a><a href="#files">Files and photos</a><a href="#items">Cards</a><b>Protection and recovery</b><a href="#decoy">The decoy vault</a><a href="#emergency">Emergency key</a><a href="#lost">Replacing a lost device</a><a href="#activity">Activity</a><a href="#limits">What Vulti protects against</a><b>Sharing, moving and devices</b><a href="#sharing">Sharing</a><a href="#import">Importing passwords</a><a href="#backup">Backup and export</a><a href="#sync">Syncing and connections</a><a href="#settings">Settings and your devices</a><a href="#platforms">Platforms</a>
+      <b>Getting started</b><a href="#create">Creating a vault</a><a href="#name">The vault name</a><a href="#unlock">Unlocking</a><b>Every day</b><a href="#get">Get</a><a href="#autofill">AutoFill and browsers</a><a href="#locked-save">Saving while locked</a><b>What the vault holds</b><a href="#logins">Logins</a><a href="#passkeys">Passkeys</a><a href="#codes">2FA codes</a><a href="#generator">Password generator</a><a href="#health">Password health</a><a href="#files">Files and photos</a><a href="#items">Cards</a><b>Protection and recovery</b><a href="#decoy">The decoy vault</a><a href="#emergency">Emergency key</a><a href="#lost">Replacing a lost device</a><a href="#activity">Activity</a><a href="#limits">What Vulti protects against</a><b>Sharing, moving and devices</b><a href="#sharing">Sharing</a><a href="#agents">AI agents</a><a href="#import">Importing passwords</a><a href="#backup">Backup and export</a><a href="#sync">Syncing and connections</a><a href="#settings">Settings and your devices</a><a href="#platforms">Platforms</a>
     </nav>
     <div>
 <section class="feature" id="create">
@@ -161,17 +161,17 @@
 <section class="feature" id="codes">
   <p class="group">What the vault holds</p>
   <h2>2FA codes</h2>
-  <p class="desc">Vulti stores a site's 2FA secret with its login and shows the current code.</p>
+  <p class="desc">Vulti stores a site's 2FA secret with its login. By default a code shows only with two of your devices together.</p>
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
-      <ul><li>Edit a login, add a code, then scan the setup QR code or type the key.</li><li>Or choose Vulti under "Set Up Codes In" (Apple), or open the setup link with Vulti (Android).</li><li>The code shows with a countdown and Copy. Get and AutoFill return it too.</li><li>Shared logins include their code unless <b>Share 2FA codes</b> is off.</li></ul>
+      <ul><li>Edit a login, add a code, then scan the setup QR code or type the key.</li><li>Or choose Vulti under "Set Up Codes In" (Apple), or open the setup link with Vulti (Android). In a browser, the extension's <b>Save 2FA code</b> reads the QR code on the page.</li><li>After a Get, the code reads "On your other device: open Vulti there". Your other device shows <b>Show code</b>: approve, and the code appears with a countdown and Copy.</li><li>An unlocked vault shows the code directly.</li><li>Turn on <b>Code on one device</b> in a login's Edit form to have every device show and fill its code alone, as other managers do.</li><li>Shared logins and agents never get codes.</li></ul>
     </div>
     
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>The <code>otpauth://</code> secret is a field of the entry, sealed and synced with it. Codes are computed on the device.</p><p>Both factors sit in one vault, behind the same protection: two devices, or one approval per site.</p>
+    <p>The <code>otpauth://</code> secret is a field of the entry, sealed and synced with it. Codes are computed on the device.</p><p>Each device's quick store holds only its own piece of the secret: a 2-of-n Shamir split over GF(2<sup>8</sup>), byte by byte, with coefficients derived from the entry key so every device makes the same pieces. One piece says nothing about the secret. A Get sends this device's piece to your other devices over the automatic-sync session; the other device joins it with its own piece after a user check, shows the code from memory, and drops the piece after two minutes.</p><p>Browser fill and AutoFill have no second device at hand, so they fill a code only for a login set to <b>Code on one device</b>.</p>
   </div>
 </section>
 <section class="feature" id="generator">
@@ -321,17 +321,33 @@
 <section class="feature" id="sharing">
   <p class="group">Sharing, moving and devices</p>
   <h2>Sharing</h2>
-  <p class="desc">Share chosen logins with someone else's phone or another account on your computer. They can use and add to those logins, and see nothing else.</p>
+  <p class="desc">Share chosen logins with someone else's phone, another account on your computer, or an AI agent on its own server. They can use and add to those logins, and see nothing else.</p>
   <div class="body">
     <div>
       <h3>How to use</h3>
-      <p><b>You, with the vault unlocked:</b></p><ol><li>Swipe a login and choose <b>Share</b>, or turn on <b>Share all logins</b> in Settings.</li><li>Pick the <b>shared</b> filter, then <b>Show share code</b>.</li><li>They choose <b>Scan</b> in Vulti. You confirm with <b>Share</b>.</li></ol><p>For another account on the same computer, use Settings, Sharing, <b>Share</b>.</p><p><b>The other person</b> can Get, AutoFill and add logins, which come back to you. They can't unlock or browse your vault, or see notes or files. <b>Leave</b> removes the shared logins.</p><ul><li>"Shared with" shows each person and whether they're up to date.</li><li><b>Share 2FA codes</b> can be turned off.</li><li><b>Remove</b> stops sharing, but they keep what they have. Change those passwords if it matters.</li></ul>
+      <p><b>You, with the vault unlocked:</b></p><ol><li>Swipe a login and choose <b>Share</b>, or turn on <b>Share all logins</b> in Settings.</li><li>Pick the <b>shared</b> filter, then <b>Show share code</b>. <b>Copy code</b> or <b>Send code…</b> gives it as text for someone who isn't next to you.</li><li>They choose <b>Scan</b> in Vulti, or paste the code. You confirm with <b>Share</b>.</li></ol><p>For another account on the same computer, use Settings, Sharing, <b>Share</b>. For an AI agent on a server, see <a href="#agents">AI agents</a>.</p><p><b>The other person</b> can Get, AutoFill and add logins, which come back to you. They can't unlock or browse your vault, or see notes, files or 2FA codes. <b>Leave</b> removes the shared logins.</p><ul><li>"Shared with" shows each person and whether they're up to date.</li><li>Sharing works across networks: the share code carries the address your devices use to reach each other.</li><li><b>Remove</b> stops sharing, but they keep what they have. Change those passwords if it matters.</li></ul>
     </div>
     <div class="iphone"><picture><source srcset="img/ios-settings-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-settings-light.png" alt="Settings with the Sharing section" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>The vault log has one sharing record (members, shared entries, whether codes are included), writable only while unlocked. Members have a device key but no key share.</p><p>The owner seals a package of the shared logins (no notes or files) to the member's device key with ECIES. The member builds a quick store from it, so it can only look up one site at a time.</p><p>Member saves are proposals sealed to <code>E</code>. New logins become entries, and changes wait for the owner. Phones get packages over a session started from the QR code, then by automatic sync. Other accounts on the computer get them through a shared folder.</p>
+    <p>The vault log has one sharing record (members and shared entries), writable only while unlocked. Members have a device key but no key share.</p><p>The owner seals a package of the shared logins (no notes or files) to the member's device key with ECIES. The member builds a quick store from it, so it can only look up one site at a time.</p><p>Member saves are proposals sealed to <code>E</code>. New logins become entries, and changes wait for the owner. Phones get packages over a session started from the QR code, then by automatic sync. Other accounts on the computer get them through a shared folder.</p>
+  </div>
+</section>
+<section class="feature" id="agents">
+  <p class="group">Sharing, moving and devices</p>
+  <h2>AI agents</h2>
+  <p class="desc">Vulti has MCP servers for AI agents. On a Mac, an agent can change the passwords you pick without seeing them. On a server, a bot can use the logins you share with it.</p>
+  <div class="body noimg">
+    <div>
+      <h3>How to use</h3>
+      <p><b>Have an agent change your passwords (Mac).</b></p><ol><li>Open <b>Password health</b>. Under <b>Let an agent change them</b>, pick your agent (Claude Code, Codex or Other) and choose <b>Copy prompt</b>.</li><li>Paste the prompt into the agent. It installs Vulti's MCP server and uses your Chrome, Brave or Firefox with the Vulti extension.</li><li>Keep Vulti unlocked. When it asks which logins the agent may change, pick them (weak, reused and old ones start ticked), choose how long (15 minutes to 2 hours) and <b>Allow</b>.</li><li>A banner shows while access lasts. <b>End</b> or locking stops it.</li></ol><p>Each new password shows under pending saves until the agent says the site took it. One left open is yours to <b>Update</b> or reject.</p><p><b>Give a bot its own logins (server).</b> Share the logins as you would with a person, then paste the share code to the bot. <b>Grok bot</b> in Password health gives you a prompt that does this. On its server the bot runs:</p><ul><li><code>curl -fsSL https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz | tar xz</code> (on ARM: <code>vulti-agent-linux-arm64.tar.gz</code>)</li><li><code>vulti-agent join '&lt;share code&gt;'</code></li><li><code>vulti-agent mcp</code>, the MCP server its agent connects to</li></ul><p>Confirm with <b>Share</b> when your device asks. The bot can then get, add and edit those logins. Its edits wait for you under pending saves. When a site asks it for a 2FA code, it asks you in its chat.</p>
+    </div>
+
+  </div>
+  <div class="tech">
+    <h3>How it works</h3>
+    <p><b>Mac.</b> The agent's MCP client starts <code>vulti-mcp</code>, a helper inside Vulti.app, over stdio. It holds no keys and forwards each JSON-RPC message to the app over a local socket that only that helper may use. Tools: <code>vulti_request_access</code>, <code>vulti_list_logins</code>, <code>vulti_start_rotation</code>, <code>vulti_arm_fill</code>, <code>vulti_rotation_status</code>, <code>vulti_commit_rotation</code>, <code>vulti_abort_rotation</code>, <code>vulti_end_session</code>.</p><p><code>vulti_list_logins</code> returns sites and usernames, never passwords. <code>vulti_start_rotation</code> makes a new password and saves it at once as a pending save, so it is in the vault and synced before any site sees it. <code>vulti_arm_fill</code> lets the extension fill that login once, for two minutes, into a page whose host is the login's site: the current password into the current field and the new one into the new and confirm fields. The extension reports which fields it filled, not their values. Commit makes the new password the login's password and moves the old one to its history.</p><p>No password crosses the MCP connection. A page can still hold the filled passwords, so an agent that reads field values or runs script in the page could see them; its instructions tell it not to, but nothing enforces that.</p><p><b>Server.</b> <code>vulti-agent</code> is a command-line Vulti member for Linux. It joins like a phone, holds a package of the shared logins under software keys in <code>~/.vulti-agent</code>, and syncs with your devices over the local network or tailcat. Tools: <code>vulti_list</code>, <code>vulti_get</code>, <code>vulti_add</code>, <code>vulti_edit</code>, <code>vulti_generate_password</code>, <code>vulti_need_code</code>, <code>vulti_status</code>. It sees every password it is given, and a server with no user check means whoever can read that folder has them.</p>
   </div>
 </section>
 <section class="feature" id="import">
@@ -413,6 +429,7 @@
 <tr><td>Passkeys</td><td>Yes</td><td>Yes</td><td>Android 14+</td><td>No</td></tr>
 <tr><td>Import passwords from CSV</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
 <tr><td>Import from Apple Passwords (Export to app)</td><td>macOS 26+</td><td>iOS 26+</td><td>No</td><td>No</td></tr>
+<tr><td>AI agent changes passwords</td><td>Yes</td><td>No</td><td>No</td><td>No</td></tr>
 <tr><td>Share sheet</td><td>No</td><td>Yes</td><td>Yes</td><td>No</td></tr>
 <tr><td>Take Photo</td><td>With an iPhone nearby</td><td>Yes</td><td>Yes</td><td>No</td></tr>
 <tr><td>Browser fill</td><td>Safari, Chrome, Brave, Firefox</td><td>Safari and apps</td><td>Browsers</td><td>Chrome, Edge, Brave, Chromium, Firefox</td></tr>

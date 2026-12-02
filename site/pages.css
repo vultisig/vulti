@@ -89,3 +89,4 @@ th { font-weight: 600; }
   header nav a.opt { display: none; }
 }
 .feature ol + ul, .feature ul + ol { margin-top: 10px; }
+.feature code { overflow-wrap: anywhere; }
