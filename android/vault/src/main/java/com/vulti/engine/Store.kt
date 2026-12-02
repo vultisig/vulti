@@ -279,6 +279,19 @@ interface DeviceStore {
     fun addInbox(item: ByteArray, note: ByteArray?, meta: ByteArray?) = addInbox(item, note)
     /** The meta kept beside inbox items, by item id. */
     fun inboxMeta(): Map<String, ByteArray> = emptyMap()
+    /**
+     * A save with, beside its own note and meta, its notes for the vault's
+     * other devices (APP-PROTOCOL "Two locked devices"): `{"<key id>":"<b64
+     * sealed note>"}`, kept as the item's ".notes" and going with it. A store
+     * that keeps none passes no details on: the other devices list the save
+     * as "Saved on <name>".
+     */
+    fun addInbox(item: ByteArray, note: ByteArray?, meta: ByteArray?, peerNotes: ByteArray?) = addInbox(item, note, meta)
+    /** The notes for other devices kept beside inbox items, by item id. */
+    fun inboxPeerNotes(): Map<String, ByteArray> = emptyMap()
+    /** The quick keys of the main vault's other devices, `peers.json` ([Vaults.peerKeys]); null: none. */
+    fun loadPeers(): ByteArray? = null
+    fun savePeers(bytes: ByteArray?) {}
     /** The done list beside the main vault ([Vaults.inboxDone]): hashes of saves known to be in it. Null: none. */
     fun loadInboxDone(): ByteArray? = null
     fun saveInboxDone(bytes: ByteArray?) {}
@@ -628,6 +641,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             files.savePasskeys(null)
             files.saveActivity(null)
             files.saveInboxDone(null)
+            files.savePeers(null)
             files.inbox().keys.forEach { files.removeInbox(it) }
             files.deleteLegacy()
             // What someone shared is not a vault of this device's: it stays.
@@ -694,6 +708,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             files.saveMain(vault)
             files.saveMainRoster(null)
             files.saveDevicePackage(null)
+            files.savePeers(null)
             // There from the start, so its being there says nothing.
             if (files.keepsActivity && files.loadActivity() == null) files.saveActivity(ActivityBox().toBytes())
         }
@@ -708,6 +723,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.savePasskeys(null)
         files.saveActivity(null)
         files.saveInboxDone(null)
+        files.savePeers(null)
     }
 
     /** The first vault set up on a device becomes its main vault; [roster] is kept beside it for automatic sync. */
@@ -794,13 +810,48 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * unlocked. [note]: what was saved, sealed to this device's quick key
      * (`sealUnsyncedNote`), for the locked home's list of unsynced changes.
      */
-    fun addToInbox(vault: ByteArray, sealedEntry: ByteArray, note: ByteArray? = null, blob: String = "") =
-        files.addInbox(inboxMark(vault) + sealedEntry, note, if (blob.isEmpty()) null else InboxMeta(blob, false).toBytes())
+    fun addToInbox(vault: ByteArray, sealedEntry: ByteArray, note: ByteArray? = null, blob: String = "", peerNotes: ByteArray? = null) =
+        files.addInbox(inboxMark(vault) + sealedEntry, note, if (blob.isEmpty()) null else InboxMeta(blob, false).toBytes(), peerNotes)
+
+    // ------------------------------- notes for the other devices (APP-PROTOCOL "Two locked devices")
+
+    /** The quick keys of the main vault's other devices this device has heard, oldest first. */
+    fun peerKeys(): List<ByteArray> = synchronized(files) { readPeers() }
+
+    private fun readPeers(): List<ByteArray> = try {
+        files.loadPeers()?.let { b ->
+            (Json.parseObject(String(b, Charsets.UTF_8))["keys"] as? List<*>).orEmpty().mapNotNull { k ->
+                (k as? String)?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } }?.takeIf(::isDeviceKey)
+            }
+        }.orEmpty()
+    } catch (_: Exception) { emptyList() }
+
+    /**
+     * Keys another device of the main vault sent (`keys` in `device_hello` /
+     * `inbox`): kept, newest last, at most [MAX_PEERS], never [own]. Nothing
+     * without a main vault: they go with it.
+     */
+    fun rememberPeerKeys(keys: List<ByteArray>, own: ByteArray?) = synchronized(files) {
+        if (files.loadMain() == null) return@synchronized
+        val add = keys.filter { isDeviceKey(it) && (own == null || !it.contentEquals(own)) }
+        if (add.isEmpty()) return@synchronized
+        val old = readPeers()
+        val next = (old.filter { o -> add.none { it.contentEquals(o) } } + add.distinctBy { hex(it) }).takeLast(MAX_PEERS)
+        if (next.size == old.size && next.zip(old).all { (a, b) -> a.contentEquals(b) }) return@synchronized
+        files.savePeers(Json.write(mapOf("v" to 1, "keys" to next.map { B64.encode(it) })).toByteArray(Charsets.UTF_8))
+    }
+
+    /** A locked save's notes for every known peer: `{"<key id>":"<b64>"}`, or null when there are none. */
+    fun sealPeerNotes(note: UnsyncedNote): ByteArray? {
+        val out = LinkedHashMap<String, String>()
+        for (k in peerKeys()) try { out[keyId(k)] = B64.encode(sealUnsyncedNote(k, note)) } catch (_: Exception) {}
+        return if (out.isEmpty()) null else Json.write(out).toByteArray(Charsets.UTF_8)
+    }
 
     // ------------------------------------- carrying saves (APP-PROTOCOL "Two locked devices")
 
     /** A main-vault save as it goes out: item id, the whole item, its blob id ("" for none). */
-    class OutSave(val id: String, val item: ByteArray, val blob: String) {
+    class OutSave(val id: String, val item: ByteArray, val blob: String, val notes: Map<String, String> = emptyMap()) {
         val hash: String get() = itemHash(item)
     }
 
@@ -837,17 +888,32 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * the done list, or the item is not for the main vault. [note] makes the
      * kept copy's unsynced note. Returns the blob ids of the kept copies.
      */
-    fun keepCarried(saves: List<Pair<ByteArray, String>>, note: () -> ByteArray?): List<String> = synchronized(files) {
+    fun keepCarried(saves: List<Pair<ByteArray, String>>, note: () -> ByteArray?): List<String> =
+        keepCarried(saves.map { Triple(it.first, it.second, emptyMap<String, String>()) }, null, note)
+
+    /**
+     * The same, each save with the notes the device that made it sealed to
+     * the vault's devices (`notes`, by key id). The one sealed to [ownKey]
+     * becomes the copy's note, so it lists as on that device; [note] is the
+     * copy's note without one. All of them are kept, to pass on.
+     */
+    fun keepCarried(saves: List<Triple<ByteArray, String, Map<String, String>>>, ownKey: ByteArray?,
+                    note: () -> ByteArray?): List<String> = synchronized(files) {
         val main = files.loadMain() ?: return@synchronized emptyList()
         val mark = inboxMark(main)
         val have = files.inbox().values.mapTo(HashSet()) { itemHash(it) }
         have.addAll(readDone())
+        val mine = ownKey?.let(::keyId)
         val wanted = ArrayList<String>()
-        for ((item, blob) in saves.take(MAX_SHARE_SAVES)) {
+        for ((item, blob, notes) in saves.take(MAX_SHARE_SAVES)) {
             if (!item.startsWith(mark) || item.size <= mark.size || item.size > MAX_SHARE_SAVE + mark.size) continue
             if (!have.add(itemHash(item))) continue
             val b = blob.takeIf { isFileBlobId(it) } ?: ""
-            files.addInbox(item, note(), InboxMeta(b, true).toBytes())
+            val kept = cleanNotes(notes)
+            val forMe = mine?.let { kept[it] }?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } }
+                ?.takeIf { it.isNotEmpty() && it.size <= MAX_NOTE }
+            files.addInbox(item, forMe ?: note(), InboxMeta(b, true).toBytes(),
+                if (kept.isEmpty()) null else Json.write(kept).toByteArray(Charsets.UTF_8))
             if (b.isNotEmpty()) wanted += b
         }
         wanted
@@ -1076,15 +1142,17 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         val main = files.loadMain() ?: return@synchronized emptyList()
         val mark = inboxMark(main)
         val meta = files.inboxMeta()
+        val peerNotes = files.inboxPeerNotes()
         val out = ArrayList<OutSave>()
         var size = 0
         for ((id, item) in files.inbox().entries.sortedWith(compareBy({ files.inboxTime(it.key) }, { it.key }))) {
             if (!item.startsWith(mark) || item.size <= mark.size) continue
             if (item.size > MAX_SHARE_SAVE + mark.size) continue
-            val encoded = (item.size + 2) / 3 * 4 + 3 + 70
+            val notes = peerNotes[id]?.let(::parseNotes).orEmpty()
+            val encoded = (item.size + 2) / 3 * 4 + 3 + 70 + notes.entries.sumOf { it.key.length + it.value.length + 6 }
             if (out.size >= MAX_SHARE_SAVES || size + encoded > maxEncoded) continue
             size += encoded
-            out += OutSave(id, item, meta[id]?.let { InboxMeta.from(it) }?.blob ?: "")
+            out += OutSave(id, item, meta[id]?.let { InboxMeta.from(it) }?.blob ?: "", notes)
         }
         out
     }
@@ -1121,6 +1189,33 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     companion object {
         /** Most hashes on the done list. */
         const val MAX_DONE = 4096
+        /** Most peer keys kept ([rememberPeerKeys]). */
+        const val MAX_PEERS = 8
+        /** Most notes kept beside one carried save, and the largest one (bytes; base64 at most 4096 characters). */
+        const val MAX_SAVE_NOTES = 16
+        const val MAX_NOTE = 3072
+
+        /** A quick device key as sent: X9.63, uncompressed P-256. */
+        fun isDeviceKey(k: ByteArray): Boolean = k.size == 65 && k[0] == 4.toByte()
+
+        /** A quick key's id in a save's notes: hex of the first 8 bytes of its SHA-256. */
+        fun keyId(key: ByteArray): String = hex(MessageDigest.getInstance("SHA-256").digest(key).copyOf(8))
+
+        private fun isKeyId(s: String) = s.length == 16 && s.all { it in '0'..'9' || it in 'a'..'f' }
+
+        /** A save's notes as received or kept: at most [MAX_SAVE_NOTES], by key id, none over 4096 base64 characters. */
+        fun cleanNotes(notes: Map<*, *>): Map<String, String> {
+            val out = LinkedHashMap<String, String>()
+            for ((k, v) in notes) {
+                if (out.size >= MAX_SAVE_NOTES) break
+                if (k is String && isKeyId(k) && v is String && v.isNotEmpty() && v.length <= 4096) out[k] = v
+            }
+            return out
+        }
+
+        /** A kept ".notes" file, read back. */
+        fun parseNotes(bytes: ByteArray): Map<String, String> =
+            try { cleanNotes(Json.parseObject(String(bytes, Charsets.UTF_8))) } catch (_: Exception) { emptyMap() }
 
         /** An inbox item's name between devices: hex of the first 16 bytes of SHA-256 of the whole item. */
         fun itemHash(item: ByteArray): String = hex(MessageDigest.getInstance("SHA-256").digest(item).copyOf(16))

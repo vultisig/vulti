@@ -534,8 +534,22 @@ class AutoSync(
             val blobs = strings(m["blobs"])
             saves.forEach { known.add(Vaults.itemHash(it)) }
             val from = (m["name"] as? String)?.trim()?.take(64)?.ifEmpty { null } ?: "another device"
+            val own = ownKey()
+            // The keys first: this device's next saves are noted for them too.
+            val keys = (m["keys"] as? List<*>).orEmpty().take(Vaults.MAX_PEERS + 1).mapNotNull { k ->
+                (k as? String)?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } }
+            }
+            try { vaults.rememberPeerKeys(keys, own) } catch (_: Exception) {}
+            // `notes` runs beside `saves` (raw: decodeAll drops bad items, so index the raw list).
+            val notes = (m["notes"] as? List<*>).orEmpty()
+            val raw = (m["saves"] as? List<*>).orEmpty().take(MAX_SHARE_SAVES)
+            val withNotes = raw.mapIndexedNotNull { i, s ->
+                val item = (s as? String)?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } }
+                    ?.takeIf { it.isNotEmpty() && it.size <= MAX_SHARE_SAVE + 8 } ?: return@mapIndexedNotNull null
+                Triple(item, blobs.getOrNull(i) ?: "", (notes.getOrNull(i) as? Map<*, *>)?.let(Vaults::cleanNotes).orEmpty())
+            }
             val wanted = try {
-                vaults.keepCarried(saves.mapIndexed { i, it -> it to (blobs.getOrNull(i) ?: "") }) { carriedNote(from) }
+                vaults.keepCarried(withNotes, own) { carriedNote(from) }
             } catch (_: Exception) { emptyList() }
             pipe.want(wanted.filter { !vaults.blobs.has(it) })
             if (try { vaults.unsyncedCount() } catch (_: Exception) { -1 } != before) listener.onDeviceSynced(System.currentTimeMillis())
@@ -558,10 +572,16 @@ class AutoSync(
         private fun fields(saves: List<Vaults.OutSave>, done: List<String>): JsonObject {
             saves.forEach { known.add(it.hash) }
             doneSent.addAll(done)
+            // This device's quick key and those it knows, so the other side notes its saves for all of them.
+            val keys = listOfNotNull(ownKey()) + (try { vaults.peerKeys() } catch (_: Exception) { emptyList() })
             return mapOf("t" to "inbox", "saves" to saves.map { B64.encode(it.item) }, "blobs" to saves.map { it.blob },
+                "notes" to saves.map { it.notes }, "keys" to keys.map { B64.encode(it) },
                 "done" to done, "name" to myName)
         }
     }
+
+    /** This device's quick key, public half; null without one. */
+    private fun ownKey(): ByteArray? = try { deviceKey?.invoke() } catch (_: Exception) { null }
 
     /** The unsynced note of a copy carried for [from], sealed to this device's own quick key; null without one. */
     private fun carriedNote(from: String): ByteArray? = try {

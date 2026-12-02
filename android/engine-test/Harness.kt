@@ -118,8 +118,15 @@ class MemoryStore : DeviceStore {
     override fun loadInboxDone() = done
     override fun saveInboxDone(bytes: ByteArray?) { done = bytes }
     @Synchronized override fun inboxMeta(): Map<String, ByteArray> = metas.toMap()
-    @Synchronized override fun addInbox(item: ByteArray, note: ByteArray?, meta: ByteArray?) {
+    val peerNotes = LinkedHashMap<String, ByteArray>()
+    @Volatile var peers: ByteArray? = null
+    override fun loadPeers() = peers
+    override fun savePeers(bytes: ByteArray?) { peers = bytes }
+    @Synchronized override fun inboxPeerNotes(): Map<String, ByteArray> = peerNotes.toMap()
+    @Synchronized override fun addInbox(item: ByteArray, note: ByteArray?, meta: ByteArray?) = addInbox(item, note, meta, null)
+    @Synchronized override fun addInbox(item: ByteArray, note: ByteArray?, meta: ByteArray?, peerNotes: ByteArray?) {
         val id = "item${next++}"
+        if (peerNotes != null) this.peerNotes[id] = peerNotes
         items[id] = item
         if (meta != null) metas[id] = meta
         // Never two at the same time, so "newest first" is the order they were saved in.
@@ -127,7 +134,7 @@ class MemoryStore : DeviceStore {
         times[id] = clock
         if (note != null) notes[id] = note
     }
-    @Synchronized override fun removeInbox(id: String) { items.remove(id); notes.remove(id); times.remove(id); metas.remove(id) }
+    @Synchronized override fun removeInbox(id: String) { items.remove(id); notes.remove(id); times.remove(id); metas.remove(id); peerNotes.remove(id) }
     @Synchronized override fun inboxNotes(): Map<String, ByteArray> = notes.toMap()
     @Synchronized override fun inboxTime(id: String) = times[id] ?: 0L
     @Volatile var membership: ByteArray? = null

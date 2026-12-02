@@ -91,9 +91,19 @@ class QuickTier(
     private val publicKey: (() -> ByteArray)? = null,
 ) {
     /** The note kept beside a queued save (never its password), or null when it cannot be made: the save stands without it. */
-    private fun unsyncedNote(site: String, username: String, kind: String, at: ULong): ByteArray? = try {
-        publicKey?.let { sealUnsyncedNote(it(), UnsyncedNote(site, username, kind, at)) }
+    private fun unsyncedNote(note: UnsyncedNote): ByteArray? = try {
+        publicKey?.let { sealUnsyncedNote(it(), note) }
     } catch (e: Exception) { null }
+
+    /**
+     * Queues a locked save with its note, and for the main vault the same
+     * note sealed to each of its other devices this device has heard, so a
+     * copy they carry lists as it does here (APP-PROTOCOL "Two locked devices").
+     */
+    private fun queue(vault: ByteArray, sealedEntry: ByteArray, note: UnsyncedNote, blob: String = "") {
+        val peers = if (publicKey != null && vaults.isMain(vault)) try { vaults.sealPeerNotes(note) } catch (_: Exception) { null } else null
+        vaults.addToInbox(vault, sealedEntry, unsyncedNote(note), blob, peers)
+    }
 
     /**
      * The locked home's list of unsynced changes: under one approval, each
@@ -250,8 +260,7 @@ class QuickTier(
         // the username and notes too, once approved at the next unlock.
         val entry = Entry(newEntryId(), host, username, password, notes, true, t, t, false, totp = totp, editOf = editOf,
             loginUrl = if (editOf == null) loginUrl else null)
-        vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(entry),
-            unsyncedNote(host, username, if (editOf == null) "add" else "edit", t))
+        queue(main, Vault.fromBytes(main).sealEntry(entry), UnsyncedNote(host, username, if (editOf == null) "add" else "edit", t))
         val quick = if (shared) loadShared() ?: QuickStore() else loadStore()
         // Two operations: the site's slot and its name slot.
         if (editOf != null) quick.upsertEdit(Limited(key, 2), host, editOf, Credential(username, password, totp, notes))
@@ -280,7 +289,7 @@ class QuickTier(
         val file = FileRef(label.trim().ifEmpty { defaultLabel(name) }, name, mime, bytes.size.toULong(), sealed.blobId, sealed.key, folderPath(folder))
         val entry = Entry(newEntryId(), "", "", "", notes, false, t, t, false, file)
         try {
-            vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(entry), unsyncedNote(file.label, name, "file", t), sealed.blobId)
+            queue(main, Vault.fromBytes(main).sealEntry(entry), UnsyncedNote(file.label, name, "file", t), sealed.blobId)
         } catch (e: Throwable) {
             vaults.blobs.delete(sealed.blobId) // no entry names it: nothing would ever remove it
             throw e
@@ -325,7 +334,7 @@ class QuickTier(
         val t = clockS().toULong()
         val entry = Entry(newEntryId(), pk.rpId, pk.userName, "", "", true, t, t, false, passkey = pk)
         if (propose != null) propose(entry)
-        else vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(entry), unsyncedNote(host, pk.userName, "passkey", t))
+        else queue(main, Vault.fromBytes(main).sealEntry(entry), UnsyncedNote(host, pk.userName, "passkey", t))
         quick.upsert(k, host, Credential(pk.userName, "", null, "", pk))
         vaults.saveQuick(quick.toBytes())
         vaults.addPasskey(PasskeyIdentity(pk.rpId, pk.credentialId, pk.userHandle, pk.userName))
@@ -344,8 +353,8 @@ class QuickTier(
         if (password.isEmpty()) return false
         val main = vaults.mainVault() ?: return false
         val t = clockS().toULong()
-        vaults.addToInbox(main, Vault.fromBytes(main).sealEntry(Entry(newEntryId(), host, username, password, "", true, t, t, false)),
-            unsyncedNote(host, username, "add", t))
+        queue(main, Vault.fromBytes(main).sealEntry(Entry(newEntryId(), host, username, password, "", true, t, t, false)),
+            UnsyncedNote(host, username, "add", t))
         return true
     }
 

@@ -463,7 +463,8 @@ name. Nothing on the device lists the vaults or their names.
   Windows and Linux the note is `inbox/<id>.note` too. A note without its item is
   ignored (and removed at the next import); an item without a note is
   counted and listed without a site. When the main vault changes, the notes
-  of the one before are removed. Notes never leave the device. The quick store is rebuilt only from the main
+  of the one before are removed. A note leaves the device only sealed to
+  another device of the vault (**peer notes**, "Two locked devices"). The quick store is rebuilt only from the main
   vault. A vault is the main vault if its `Vault.toBytes()` equals the stored
   one. A device's one real vault is its main vault: it is marked at setup,
   and again whenever a real vault that is not marked is unlocked. There is
@@ -1292,12 +1293,12 @@ cannot merge records. What it can use at once is its quick store, so the
 host sends it what Get needs, and the log itself catches up at the
 device's next unlock, as before.
 
-1. G→H `{"t":"device_hello","key":"<b64 X9.63 of its quick device key>","seq":<seq of the last device package a Get used, or 0>,"saves":["<b64 inbox item>",...],"blobs":["<blob id or empty>",...],"done":["<inbox item hash>",...],"name":"<its device name>"}`.
+1. G→H `{"t":"device_hello","key":"<b64 X9.63 of its quick device key>","seq":<seq of the last device package a Get used, or 0>,"saves":["<b64 inbox item>",...],"blobs":["<blob id or empty>",...],"notes":[{"<key id>":"<b64 sealed note>",...},...],"done":["<inbox item hash>",...],"keys":["<b64 X9.63>",...],"name":"<its device name>"}`.
    `saves` is its inbox (at most 256 items), its own saves and those
    another locked device gave it. `blobs` runs beside `saves`: for a file
    save, the id of its blob, else `""`. `done` is its list of saves known
    to be in the vault ("Two locked devices"); an unlocked host ignores it,
-   and `name` too. A device from before this sends none of the three;
+   and `name`, `notes` and `keys` too. A device from before this sends none of the three;
    missing means empty.
 2. H takes in the saves (`VaultLog.add`, then reconcile, as when an inbox
    is merged on unlock) and the guest deletes them once H answers. A save
@@ -1362,20 +1363,37 @@ nothing is lost if either goes away.
   and those a locked peer lists as done. At most 4096, the oldest dropped.
   A save whose hash is on it is deleted from the inbox and never taken in
   again. It goes with the main vault.
+- **Peer keys.** Each owner device remembers the quick device keys of the
+  vault's other devices that a locked session told it (`keys` below),
+  beside its main vault in `peers.json` (`{"v":1,"keys":["<b64>",...]}`,
+  oldest first, at most 8, never its own). They go with the main vault.
+- **Peer notes.** A locked save of the main vault seals its unsynced note
+  (APP-UI "Locked home") to the device's own key as before and also to each
+  peer key, kept beside the item as `<item>.notes`:
+  `{"<key id>":"<b64 sealUnsyncedNote(peer key, the same note)>",...}`.
+  A key id is the hex of the first 8 bytes of SHA-256 of the key's X9.63
+  bytes. They travel with the save as `notes` (an object per save, `{}`
+  when none; at most 16 entries of at most 4096 characters) and go
+  wherever the item goes. So another device lists the save just as the
+  device that made it does. A save made before the two devices first met
+  has no note for the other, which lists it as "Saved on <name>".
 
 1. G, locked, sends `sync_hello` (`"unlocked":false`) and `device_hello`
    as for an unlocked host.
 2. H, locked, deletes from its inbox the saves in G's `done` and adds
    them to its own done list, then keeps a copy of every save in G's
    `saves` that it has neither (by hash) nor on its done list, with its
-   blob id beside it. A kept copy has no unsynced note from G (G's notes
-   are sealed to G's own key); H writes one of its own, sealed to its own
+   blob id and `notes` beside it. First it remembers G's `keys` (G's own
+   key and those G knows), minus its own. A kept copy's note is the
+   entry in its `notes` under H's own key id, as G sealed it; without one,
+   H writes one of its own, sealed to its own
    quick device key: `UnsyncedNote(site: <G's name from device_hello, or
    "another device" when empty>, username: "", kind: "carried", at: now)`
    (a locked device knows no other device's name but this one).
-   H→G `{"t":"inbox","saves":[...],"blobs":[...],"done":[...],"name":"<H's device name>"}`
-   with its own inbox, blob ids and done list in the same form, and its
-   `tc` as on any host's first message.
+   H→G `{"t":"inbox","saves":[...],"blobs":[...],"notes":[...],"done":[...],"keys":[...],"name":"<H's device name>"}`
+   with its own inbox, blob ids, notes, done list and keys (its own, then
+   its peer keys) in the same form, and its `tc` as on any host's first
+   message.
 3. G does the same with H's `inbox`.
 4. Each side then asks with `blob_want` for the blob ids of the copies it
    kept that are not in its blob store, and answers the other's
@@ -1391,7 +1409,7 @@ nothing is lost if either goes away.
 The store marks a copy as carried, in the clear beside the item (with its
 blob id), so no key is needed to tell copies apart. A copy is not a save
 of this device for the daily reminder: it counts only this device's own. The locked home lists a copy
-as "Saved on <name>", without a site (APP-UI). A copy cannot be found by
+with a peer note as the saving device does, one without as "Saved on <name>", without a site (APP-UI). A copy cannot be found by
 Get: it is sealed to the vault, and the device that made it is the only
 one whose quick store has it.
 

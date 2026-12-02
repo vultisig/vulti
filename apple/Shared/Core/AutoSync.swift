@@ -167,7 +167,7 @@ extension SharedContainer {
     func dropDevicePackage() { try? FileManager.default.removeItem(at: devicePackageURL) }
 
     func clearSyncFiles() {
-        for u in [rosterURL, devicePackageURL, deviceSyncURL] { try? FileManager.default.removeItem(at: u) }
+        for u in [rosterURL, devicePackageURL, deviceSyncURL, peersURL] { try? FileManager.default.removeItem(at: u) }
     }
 
     /// Inbox items for the published vault, oldest first, with their
@@ -960,7 +960,7 @@ final class AutoSyncGuest: @unchecked Sendable {
         sync.sent(items, done: done)
         var hello: JSON = ["t": "sync_hello", "mark": mark, "device": Int(me), "unlocked": false, "member": ""]
         if let tc = ctx.tailcat { hello["tc"] = tc }
-        var dh = main.inboxFields(items, done: done)
+        var dh = main.inboxFields(items, done: done, ownKey: ctx.ownKey)
         dh["t"] = "device_hello"
         dh["key"] = Wire.b64(ctx.ownKey)
         dh["seq"] = main.usedDeviceSeq

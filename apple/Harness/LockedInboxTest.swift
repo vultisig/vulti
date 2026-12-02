@@ -44,6 +44,7 @@ enum LockedInboxTest {
         for d in [phone, android] {
             d.store.main.removeItems(d.store.main.inboxEntries(limit: Int.max).map(\.url))
             try? FileManager.default.removeItem(at: d.store.main.doneURL)
+            try? FileManager.default.removeItem(at: d.store.main.peersURL)
         }
 
         // 1. A login saved on the phone, a file saved on the Android device.
@@ -82,6 +83,15 @@ enum LockedInboxTest {
         let l2 = own(android).first { $0.hash != file1.hash }!
         check(await eventually { hashes(phone).contains(l2.hash) }, "a save made during the session reaches the other side")
         check(phone.store.main.inboxEntries().count == 3, "with no copy twice")
+        // The two met: each knows the other's quick key, so the new save's
+        // note was sealed to the phone too, and shows there as it does here.
+        check(try android.store.main.peerKeys() == [phone.quick.key.publicKey()]
+              && phone.store.main.peerKeys() == [try android.quick.key.publicKey()], "each side remembers the other's quick key")
+        let phoneRows = try await phone.quick.unsynced(main: phone.store.main).changes.map { "\($0.title)|\($0.what)" }
+        check(phoneRows.contains("carry-two.example|Added"),
+              "a copy saved after the two met is listed as on the device that saved it: \(phoneRows)")
+        check(phone.store.main.peerNotes(of: phone.store.main.inboxEntries().first { $0.hash == l2.hash }!.url).isEmpty == false,
+              "and keeps the saving device's notes, to pass on")
         pg.closeAll()
         check(await eventually { !ah.hasSession(with: 2) }, "the session ends with bye")
 

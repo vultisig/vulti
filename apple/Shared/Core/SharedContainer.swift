@@ -82,10 +82,14 @@ struct SharedContainer: Sendable {
         try (Self.inboxMark(bytes) + sealed).write(to: item, options: [.atomic, .completeFileProtectionUnlessOpen])
         // The save stands without its note.
         if let noteKey {
+            let note = Self.note(entry)
             do {
-                try sealUnsyncedNote(deviceKey: noteKey, note: Self.note(entry))
+                try sealUnsyncedNote(deviceKey: noteKey, note: note)
                     .write(to: Self.noteURL(item), options: [.atomic, .completeFileProtectionUnlessOpen])
             } catch { Log.net("unsynced note: \(error)") }
+            // The same note for the vault's other devices, so a copy shows
+            // the same there (docs/APP-PROTOCOL.md "Two locked devices").
+            writePeerNotes(sealForPeers(note), for: item)
         }
         // A file save: its blob id beside it, for another device to ask for
         // (docs/APP-PROTOCOL.md "Two locked devices").
@@ -106,7 +110,7 @@ struct SharedContainer: Sendable {
             hashes.append(Self.itemHash(d))
         }
         // Notes and sidecars whose item has gone (taken in between its writes).
-        for f in files where (f.pathExtension == Self.noteExtension || f.pathExtension == Self.metaExtension)
+        for f in files where [Self.noteExtension, Self.metaExtension, Self.peerNotesExtension].contains(f.pathExtension)
             && !FileManager.default.fileExists(atPath: f.deletingPathExtension().appendingPathExtension("bin").path) {
             try? FileManager.default.removeItem(at: f)
         }
@@ -125,6 +129,7 @@ struct SharedContainer: Sendable {
             try? FileManager.default.removeItem(at: u)
             try? FileManager.default.removeItem(at: Self.noteURL(u))
             try? FileManager.default.removeItem(at: Self.metaURL(u))
+            try? FileManager.default.removeItem(at: Self.peerNotesURL(u))
         }
     }
 
@@ -188,7 +193,8 @@ struct SharedContainer: Sendable {
             let carried = meta(of: item).carried
             if let sealed = try? Data(contentsOf: Self.noteURL(item)),
                let n = try? openUnsyncedNote(key: key, ownKey: ownKey, sealed: sealed) {
-                return UnsyncedChange(site: n.site, username: n.username, kind: carried ? "carried" : n.kind,
+                // A copy with the saving device's own note shows as it does there.
+                return UnsyncedChange(site: n.site, username: n.username, kind: n.kind,
                                       at: Date(timeIntervalSince1970: TimeInterval(n.at)), shared: shared)
             }
             // A copy without its note: still "Saved on" another device.
@@ -201,7 +207,7 @@ struct SharedContainer: Sendable {
     /// The main vault changed: the notes of the vault before go.
     func removeNotes() {
         for f in (try? FileManager.default.contentsOfDirectory(at: inboxURL, includingPropertiesForKeys: nil)) ?? []
-        where f.pathExtension == Self.noteExtension {
+        where f.pathExtension == Self.noteExtension || f.pathExtension == Self.peerNotesExtension {
             try? FileManager.default.removeItem(at: f)
         }
     }

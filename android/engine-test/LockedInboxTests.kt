@@ -40,6 +40,11 @@ fun lockedInboxTest(net: LocalNet) {
     b.biometrics()
     b.quick.saveLocked("later.example", "b", "l4ter")
     check(eventually { a.vaults.unsyncedCount() == 3 }, "carry: a save made while connected goes across within seconds")
+    // They met: each knows the other's quick key, so B's new save carries a note A can open.
+    a.biometrics()
+    val after = a.quick.unsynced().changes.map { "${it.title}|${it.what}" }
+    check(after.contains("later.example|Added") && after.count { it.startsWith("Saved on ") } == 1,
+        "carry: a save made after the two met lists on A as on B (site, Added): $after")
 
     // ---- B and C unlock: B takes in what it carries; A, still locked, hands over and is done ----
     check(unlockBoth(b, c, "carry"), "carry: B and C unlock")
@@ -67,6 +72,9 @@ fun lockedInboxTest(net: LocalNet) {
     a.quick.saveLocked("third.example", "a", "th1rd")
     b.auto.start()
     check(eventually { b.vaults.unsyncedCount() == 1 }, "carry: B, locked again, carries A's new save")
+    b.biometrics()
+    val third = b.quick.unsynced().changes.map { "${it.title}|${it.what}" }
+    check(third == listOf("third.example|Added"), "carry: A's save, noted for B's key, lists on B as on A: $third")
     b.auto.stop()
     check(unlockBoth(a, c, "carry"), "carry: A and C unlock (B away)")
     check(eventually { a.entries().any { it.host == "third.example" } } && a.vaults.inboxDone().isNotEmpty(),

@@ -322,9 +322,10 @@ Unlock: Add vault takes its place (Apple devices and Android).
   first: the site, the username if any, "Added" / "Edited" / "Passkey
   added", and when; a dropped file shows its label, its file name and "File
   added". A copy this device carries for another locked device of the
-  vault (APP-PROTOCOL "Two locked devices") shows "Saved on <that
-  device's name>" and "Not in the vault yet", with no site: the details
-  are sealed to the device that saved it. Copies count in the label like
+  vault (APP-PROTOCOL "Two locked devices") shows the same row as on the
+  device that saved it: the saving device seals its note to the devices it
+  has met. One saved before the two first met shows "Saved on <that
+  device's name>" and "Not in the vault yet", with no site. Copies count in the label like
   the device's own saves, but not in the daily reminder. Never a password. A save without a note (from a
   version before notes) is the row "Saved change". At most 50 are listed,
   then "and N more". Under the device's own, three lines, automatic sync

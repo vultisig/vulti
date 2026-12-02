@@ -53,6 +53,7 @@ class FileStore(context: Context) : DeviceStore {
     private val mainRosterFile = File(dir, "main.roster")
     private val devicePackageFile = File(dir, "device.bin")
     private val inboxDoneFile = File(dir, "inbox-done.txt")
+    private val peersFile = File(dir, "peers.json")
     private val waitingShareFile = File(memberDir, "waiting.bin")
     private val tailcatFile = File(dir, "tailcat.json")
 
@@ -65,6 +66,7 @@ class FileStore(context: Context) : DeviceStore {
     /** An inbox item's unsynced note: the item's name with this after it. */
     private val NOTE = ".note"
     private val META = ".meta"
+    private val NOTES = ".notes"
 
     private fun randomName() = hex(ByteArray(16).also { SecureRandom().nextBytes(it) })
 
@@ -237,7 +239,7 @@ class FileStore(context: Context) : DeviceStore {
 
     @Synchronized
     override fun inbox(): Map<String, ByteArray> =
-        inboxDir.listFiles().orEmpty().filter { it.isFile && !it.name.endsWith(NOTE) && !it.name.endsWith(META) && !it.name.endsWith(".tmp") }
+        inboxDir.listFiles().orEmpty().filter { it.isFile && !it.name.endsWith(NOTE) && !it.name.endsWith(META) && !it.name.endsWith(NOTES) && !it.name.endsWith(".tmp") }
             .associate { it.name to it.readBytes() }
 
     override fun addInbox(item: ByteArray) = addInbox(item, null)
@@ -248,14 +250,30 @@ class FileStore(context: Context) : DeviceStore {
 
     /** The meta is the item's name with ".meta", written first (the item's listing must find it), removed with it. */
     @Synchronized
-    override fun addInbox(item: ByteArray, note: ByteArray?, meta: ByteArray?) {
+    override fun addInbox(item: ByteArray, note: ByteArray?, meta: ByteArray?) = addInbox(item, note, meta, null)
+
+    /** The notes for other devices are the item's name with ".notes", written after it, removed with it. */
+    @Synchronized
+    override fun addInbox(item: ByteArray, note: ByteArray?, meta: ByteArray?, peerNotes: ByteArray?) {
         inboxDir.mkdirs()
         val name = randomName()
         if (meta != null) write(File(inboxDir, name + META), meta)
         write(File(inboxDir, name), item)
-        // The save stands without its note.
+        // The save stands without its notes.
         if (note != null) try { write(File(inboxDir, name + NOTE), note) } catch (_: Exception) {}
+        if (peerNotes != null) try { write(File(inboxDir, name + NOTES), peerNotes) } catch (_: Exception) {}
     }
+
+    @Synchronized
+    override fun inboxPeerNotes(): Map<String, ByteArray> =
+        inboxDir.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(NOTES) && File(inboxDir, it.name.removeSuffix(NOTES)).isFile }
+            .associate { it.name.removeSuffix(NOTES) to it.readBytes() }
+
+    @Synchronized
+    override fun loadPeers(): ByteArray? = peersFile.takeIf { it.isFile }?.readBytes()
+
+    @Synchronized
+    override fun savePeers(bytes: ByteArray?) = put(peersFile, bytes)
 
     @Synchronized
     override fun inboxMeta(): Map<String, ByteArray> =
@@ -273,6 +291,7 @@ class FileStore(context: Context) : DeviceStore {
         File(inboxDir, id).delete()
         File(inboxDir, id + NOTE).delete()
         File(inboxDir, id + META).delete()
+        File(inboxDir, id + NOTES).delete()
     }
 
     /** Notes whose item is still there; a lone note is ignored. */
@@ -319,7 +338,7 @@ class FileStore(context: Context) : DeviceStore {
             val main = File(dir, "main.vault").takeIf { it.isFile }?.readBytes() ?: return emptyList()
             // The same test as the locked home's count (Vaults.unsyncedCount); a note is not an item.
             // A copy carried for another device ("carried" in its .meta) is not this device's save.
-            return File(dir, "inbox").listFiles().orEmpty().filter { it.isFile && !it.name.endsWith(".note") && !it.name.endsWith(".meta") && !it.name.endsWith(".tmp") }
+            return File(dir, "inbox").listFiles().orEmpty().filter { it.isFile && !it.name.endsWith(".note") && !it.name.endsWith(".meta") && !it.name.endsWith(".notes") && !it.name.endsWith(".tmp") }
                 .filter { m -> File(m.path + ".meta").let { !it.isFile || com.vulti.engine.InboxMeta.from(it.readBytes())?.carried != true } }.mapNotNull { f ->
                 val head = try { f.inputStream().use { it.readNBytes(8) } } catch (e: IOException) { null }
                 if (head != null && com.vulti.engine.Vaults.isUnsynced(head, main)) f.lastModified() else null

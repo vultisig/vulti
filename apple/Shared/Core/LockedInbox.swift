@@ -7,8 +7,8 @@
 // which saves are known to be in the vault, so every copy goes in the end.
 //
 // Wire (inner messages of an automatic session):
-//   device_hello  {"t":"device_hello","key":..,"seq":..,"saves":[b64 item],"blobs":[id or ""],"done":[hash],"name":"<own name>"}
-//   inbox         {"t":"inbox","saves":[b64 item],"blobs":[id or ""],"done":[hash],"name":"<own name>"}
+//   device_hello  {"t":"device_hello","key":..,"seq":..,"saves":[b64 item],"blobs":[id or ""],"notes":[{key id: b64 note}],"done":[hash],"keys":[b64 key],"name":"<own name>"}
+//   inbox         {"t":"inbox","saves":[b64 item],"blobs":[id or ""],"notes":[{key id: b64 note}],"done":[hash],"keys":[b64 key],"name":"<own name>"}
 //   blob_want / blob / blob_none as on a link ("Blobs over the link").
 import CryptoKit
 import Foundation
@@ -35,6 +35,13 @@ struct InboxEntry: Sendable {
 
 extension SharedContainer {
     static let metaExtension = "meta"
+    static let peerNotesExtension = "notes"
+    /// At most this many peer keys are remembered, the oldest dropped.
+    static let peerLimit = 8
+    /// A save's peer notes: at most this many, each at most this long (b64).
+    static let peerNotesLimit = 16
+    static let peerNoteMax = 4096
+    private static let peersLock = NSLock()
     /// The done list keeps at most this many hashes, the oldest dropped.
     static let doneLimit = 4096
     private static let doneLock = NSLock()
@@ -52,6 +59,79 @@ extension SharedContainer {
 
     static func isItemHash(_ s: String) -> Bool {
         s.count == 32 && s.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
+    }
+
+    /// The quick keys of the vault's other devices, learned from locked
+    /// sessions, so a save's note can be sealed to them too.
+    ///   peers.json  {"v":1,"keys":["<b64 X9.63>",...]}   oldest first
+    var peersURL: URL { dir.appendingPathComponent("peers.json") }
+
+    /// A quick key's name in `notes`: hex of the first 8 bytes of its SHA-256.
+    static func keyId(_ key: Data) -> String { Wire.hex(Data(SHA256.hash(data: key).prefix(8))) }
+
+    func peerKeys() -> [Data] {
+        guard let d = try? Data(contentsOf: peersURL), let j = try? Wire.parse(d) else { return [] }
+        return ((j["keys"] as? [Any]) ?? []).compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
+            .filter(ShareOps.isDeviceKey)
+    }
+
+    /// Remembers other devices' quick keys (not `own`), newest last, at most
+    /// `peerLimit`. Nothing without a main vault: they go with it.
+    func rememberPeerKeys(_ keys: [Data], own: Data?) {
+        let new = keys.filter { ShareOps.isDeviceKey($0) && $0 != own }
+        guard !new.isEmpty, vaultBytes() != nil else { return }
+        Self.peersLock.withLock {
+            let had = peerKeys()
+            var all = had.filter { !new.contains($0) }
+            for k in new where !all.contains(k) { all.append(k) }
+            if all.count > Self.peerLimit { all.removeFirst(all.count - Self.peerLimit) }
+            guard all != had else { return }
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try Wire.json(["v": 1, "keys": all.map(Wire.b64)]).write(to: peersURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+            } catch { Log.net("peer keys: \(error)") }
+        }
+    }
+
+    /// `keys` as `device_hello` and `inbox` send them: this device's, then the peers'.
+    func knownKeys(own: Data?) -> [String] { ((own.map { [$0] } ?? []) + peerKeys().filter { $0 != own }).map(Wire.b64) }
+
+    /// The notes of a save sealed to other devices' quick keys, by key id:
+    /// the same name as the item, another extension.
+    static func peerNotesURL(_ item: URL) -> URL { item.deletingPathExtension().appendingPathExtension(peerNotesExtension) }
+
+    func peerNotes(of item: URL) -> [String: String] {
+        guard let d = try? Data(contentsOf: Self.peerNotesURL(item)), let j = try? Wire.parse(d) else { return [:] }
+        return Self.cleanPeerNotes(j)
+    }
+
+    /// Only key ids with a note of sane size, at most `peerNotesLimit`.
+    static func cleanPeerNotes(_ any: Any?) -> [String: String] {
+        guard let o = any as? [String: Any] else { return [:] }
+        var out: [String: String] = [:]
+        for (k, v) in o.sorted(by: { $0.key < $1.key }) {
+            guard out.count < peerNotesLimit, k.count == 16, k.allSatisfy({ ("0"..."9").contains($0) || ("a"..."f").contains($0) }),
+                  let s = v as? String, s.count <= peerNoteMax, Data(base64Encoded: s) != nil else { continue }
+            out[k] = s
+        }
+        return out
+    }
+
+    func writePeerNotes(_ notes: [String: String], for item: URL) {
+        guard !notes.isEmpty else { return }
+        do {
+            try Wire.json(notes).write(to: Self.peerNotesURL(item), options: [.atomic, .completeFileProtectionUnlessOpen])
+        } catch { Log.net("peer notes: \(error)") }
+    }
+
+    /// A locked save's note sealed to each remembered peer key.
+    func sealForPeers(_ note: UnsyncedNote) -> [String: String] {
+        var out: [String: String] = [:]
+        for k in peerKeys() {
+            guard let s = try? sealUnsyncedNote(deviceKey: k, note: note) else { continue }
+            out[Self.keyId(k)] = Wire.b64(s)
+        }
+        return out
     }
 
     func meta(of item: URL) -> InboxMeta {
@@ -109,11 +189,13 @@ extension SharedContainer {
 
     /// Keeps a copy of another locked device's save, unless it is not for
     /// the main vault, is already here (by hash) or on the done list. With
-    /// it: its blob id and "carried" in the clear, and a note sealed to this
-    /// device's own quick key, `UnsyncedNote(site: <from>, kind: "carried")`.
-    /// True: kept.
+    /// it: its blob id and "carried" in the clear, and its note: the one the
+    /// saving device sealed to this device's quick key when `notes` has it,
+    /// else `UnsyncedNote(site: <from>, kind: "carried")` sealed to it here.
+    /// `notes` is kept beside it too, for the next device. True: kept.
     @discardableResult
-    func keepCopy(_ item: Data, blob: String, from name: String, noteKey: Data?, held: Set<String>) -> Bool {
+    func keepCopy(_ item: Data, blob: String, from name: String, noteKey: Data?, notes: [String: String] = [:],
+                  held: Set<String>) -> Bool {
         guard let bytes = vaultBytes() else { return false }
         let prefix = Self.inboxMark(bytes)
         guard item.count > prefix.count, item.prefix(prefix.count) == prefix,
@@ -125,7 +207,12 @@ extension SharedContainer {
             let url = inboxURL.appendingPathComponent("\(UUID().uuidString).bin")
             try item.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
             writeMeta(InboxMeta(blob: isFileBlobId(id: blob) ? blob : "", carried: true), for: url)
-            if let noteKey {
+            writePeerNotes(notes, for: url)
+            if let noteKey, let mine = notes[Self.keyId(noteKey)].flatMap({ Data(base64Encoded: $0) }) {
+                do {
+                    try mine.write(to: Self.noteURL(url), options: [.atomic, .completeFileProtectionUnlessOpen])
+                } catch { Log.net("carried note: \(error)") }
+            } else if let noteKey {
                 let note = UnsyncedNote(site: name.isEmpty ? UnsyncedChange.otherDevice : name, username: "", kind: "carried",
                                         at: UInt64(max(0, Date().timeIntervalSince1970)))
                 do {
@@ -140,9 +227,10 @@ extension SharedContainer {
         }
     }
 
-    /// `saves`, `blobs` and `done` as `device_hello` and `inbox` send them.
-    func inboxFields(_ entries: [InboxEntry], done: [String]) -> JSON {
-        ["saves": entries.map { Wire.b64($0.item) }, "blobs": entries.map(\.meta.blob), "done": done]
+    /// `saves`, `blobs`, `notes`, `done` and `keys` as `device_hello` and `inbox` send them.
+    func inboxFields(_ entries: [InboxEntry], done: [String], ownKey: Data?) -> JSON {
+        ["saves": entries.map { Wire.b64($0.item) }, "blobs": entries.map(\.meta.blob),
+         "notes": entries.map { peerNotes(of: $0.url) }, "done": done, "keys": knownKeys(own: ownKey)]
     }
 }
 
@@ -359,7 +447,7 @@ final class LockedInboxSync: @unchecked Sendable {
             guard always || !new.isEmpty || !newDone.isEmpty else { return nil }
             known.formUnion(new.map(\.hash))
             knownDone.formUnion(newDone)
-            var m = main.inboxFields(new, done: newDone)
+            var m = main.inboxFields(new, done: newDone, ownKey: noteKey)
             m["t"] = "inbox"
             m["name"] = name
             return m
@@ -374,6 +462,10 @@ final class LockedInboxSync: @unchecked Sendable {
     @discardableResult func take(_ m: JSON) -> [String] {
         let saves = ((m["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves).map { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
         let ids = (m["blobs"] as? [Any]) ?? []
+        let notes = (m["notes"] as? [Any]) ?? []
+        // Its keys first: this device's own saves are sealed to them from now on.
+        main.rememberPeerKeys(((m["keys"] as? [Any]) ?? []).prefix(SharedContainer.peerLimit + 1)
+            .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }, own: noteKey)
         let done = ((m["done"] as? [Any]) ?? []).prefix(SharedContainer.doneLimit).compactMap { ($0 as? String)?.lowercased() }
             .filter(SharedContainer.isItemHash)
         let from = DeviceNames.clean(m["name"] as? String) ?? ""
@@ -388,7 +480,8 @@ final class LockedInboxSync: @unchecked Sendable {
         for (i, s) in saves.enumerated() {
             guard let item = s else { continue }
             let blob = i < ids.count ? (ids[i] as? String ?? "") : ""
-            if main.keepCopy(item, blob: blob, from: from, noteKey: noteKey, held: held) {
+            let n = SharedContainer.cleanPeerNotes(i < notes.count ? notes[i] : nil)
+            if main.keepCopy(item, blob: blob, from: from, noteKey: noteKey, notes: n, held: held) {
                 held.insert(SharedContainer.itemHash(item))
                 touched = true
                 if isFileBlobId(id: blob) { want.append(blob) }

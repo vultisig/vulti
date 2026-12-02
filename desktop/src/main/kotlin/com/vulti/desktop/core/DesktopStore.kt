@@ -53,6 +53,7 @@ class DesktopStore(val dir: Path) : DeviceStore {
     private val mainRosterFile = dir.resolve("main.roster")
     private val devicePackageFile = dir.resolve("device.bin")
     private val inboxDoneFile = dir.resolve("inbox-done.txt")
+    private val peersFile = dir.resolve("peers.json")
     private val activityFile = dir.resolve("activity.bin")
     /** This computer's tailcat identity (secret keys) and last address (APP-PROTOCOL.md "Over tailcat"). */
     private val tailcatFile = dir.resolve("tailcat.json")
@@ -187,7 +188,7 @@ class DesktopStore(val dir: Path) : DeviceStore {
     @Synchronized fun unsyncedSaves(): List<Long> = unsyncedSaves(dir)
 
     @Synchronized override fun inbox(): Map<String, ByteArray> =
-        files(inboxDir).filter { !it.name.endsWith(NOTE) && !it.name.endsWith(META) }.associate { it.name to Files.readAllBytes(it) }
+        files(inboxDir).filter { !it.name.endsWith(NOTE) && !it.name.endsWith(META) && !it.name.endsWith(NOTES) }.associate { it.name to Files.readAllBytes(it) }
 
     override fun addInbox(item: ByteArray) = addInbox(item, null)
 
@@ -195,20 +196,32 @@ class DesktopStore(val dir: Path) : DeviceStore {
     @Synchronized override fun addInbox(item: ByteArray, note: ByteArray?) = addInbox(item, note, null)
 
     /** The meta is the item's name with ".meta", written before the item, removed with it. */
-    @Synchronized override fun addInbox(item: ByteArray, note: ByteArray?, meta: ByteArray?) {
+    @Synchronized override fun addInbox(item: ByteArray, note: ByteArray?, meta: ByteArray?) = addInbox(item, note, meta, null)
+
+    /** The notes for other devices are the item's name with ".notes", written after it, removed with it. */
+    @Synchronized override fun addInbox(item: ByteArray, note: ByteArray?, meta: ByteArray?, peerNotes: ByteArray?) {
         Fs.ensureDir(inboxDir)
         val name = Fs.randomName()
         if (meta != null) Fs.writeAtomic(inboxDir.resolve(name + META), meta)
         Fs.writeAtomic(inboxDir.resolve(name), item)
-        // The save stands without its note.
+        // The save stands without its notes.
         if (note != null) try { Fs.writeAtomic(inboxDir.resolve(name + NOTE), note) } catch (_: Exception) {}
+        if (peerNotes != null) try { Fs.writeAtomic(inboxDir.resolve(name + NOTES), peerNotes) } catch (_: Exception) {}
     }
+
+    @Synchronized override fun inboxPeerNotes(): Map<String, ByteArray> =
+        files(inboxDir).filter { it.name.endsWith(NOTES) && inboxDir.resolve(it.name.removeSuffix(NOTES)).isRegularFile() }
+            .associate { it.name.removeSuffix(NOTES) to Files.readAllBytes(it) }
+
+    @Synchronized override fun loadPeers(): ByteArray? = read(peersFile)
+    @Synchronized override fun savePeers(bytes: ByteArray?) = put(peersFile, bytes)
 
     @Synchronized override fun removeInbox(id: String) {
         require(id.all { it.isLetterOrDigit() }) { "not an inbox id" }
         Files.deleteIfExists(inboxDir.resolve(id))
         Files.deleteIfExists(inboxDir.resolve(id + NOTE))
         Files.deleteIfExists(inboxDir.resolve(id + META))
+        Files.deleteIfExists(inboxDir.resolve(id + NOTES))
     }
 
     @Synchronized override fun inboxMeta(): Map<String, ByteArray> =
@@ -251,6 +264,7 @@ class DesktopStore(val dir: Path) : DeviceStore {
         /** An inbox item's unsynced note: the item's name with this after it. */
         private const val NOTE = ".note"
         private const val META = ".meta"
+        private const val NOTES = ".notes"
 
         /**
          * The daily reminder (APP-PROTOCOL.md "Daily reminder: saves not
@@ -267,7 +281,7 @@ class DesktopStore(val dir: Path) : DeviceStore {
             if (!inbox.isDirectory()) return emptyList()
             // The same test as the locked home's count (Vaults.unsyncedCount); a note is not an item.
             // A copy carried for another device ("carried" in its .meta) is not this device's save.
-            return inbox.listDirectoryEntries().filter { it.isRegularFile() && !it.name.endsWith(".tmp") && !it.name.endsWith(NOTE) && !it.name.endsWith(META) }
+            return inbox.listDirectoryEntries().filter { it.isRegularFile() && !it.name.endsWith(".tmp") && !it.name.endsWith(NOTE) && !it.name.endsWith(META) && !it.name.endsWith(NOTES) }
                 .filter { f -> f.resolveSibling(f.name + META).let { m -> !m.isRegularFile() || com.vulti.engine.InboxMeta.from(Files.readAllBytes(m))?.carried != true } }
                 .mapNotNull { f ->
                 try {
