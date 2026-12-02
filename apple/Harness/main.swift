@@ -97,6 +97,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     if CommandLine.arguments.contains("--files") { try await SetupTest.run(); try await FilesTest.run(); try await FilesTest.dropped() }
     if CommandLine.arguments.contains("--tailcat") { try await TailcatTest.run() }
     if CommandLine.arguments.contains("--agent") {
+        try AgentTest.plan()
         try await SetupTest.run()
         try await AgentTest.run()
         if let i = CommandLine.arguments.firstIndex(of: "--mcp-helper"), i + 1 < CommandLine.arguments.count {
@@ -128,6 +129,7 @@ try await LongListTest.run()
 try await UnlockTest.tailnet()
 try await ShareTest.run()
 try await HealthTest.run()
+try AgentTest.plan()
 try await AgentTest.run()
 try await HistoryPhotoTest.run()
 

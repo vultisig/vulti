@@ -120,7 +120,8 @@ struct HealthListRow: View {
     }
 }
 
-/// The page: flagged logins grouped by issue, with counts.
+/// The page. Mac: what to change, how long it takes, and how an agent can
+/// do it (docs/SPEC.md 6.22). iPhone: flagged logins grouped by issue.
 struct HealthPage: View {
     /// The list's navigation value for this page.
     static let route = "health"
@@ -133,9 +134,76 @@ struct HealthPage: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        macPage
+        #else
+        loginList
+        #endif
+    }
+
+    #if os(macOS)
+    /// The agent's helper inside this copy of the app: the one the app accepts.
+    static var helperPath: String { Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/vulti-mcp").path }
+    static var addCommand: String {
+        let p = helperPath
+        return "claude mcp add --scope user vulti -- " + (p.contains(" ") ? "'\(p)'" : p)
+    }
+    static let prompt = "Vulti is unlocked. Use the vulti tools to change my weak and reused passwords in Chrome."
+
+    private var macPage: some View {
+        let r = health.report
+        let plan = HealthPlan(r, passwords: Dictionary(model.contents.entries.map { ($0.id, $0.password) },
+                                                       uniquingKeysWith: { a, _ in a }))
+        return Form { Group {
+            Section {
+                LabeledContent("Reused") {
+                    Text(plan.reusedLogins == 0 ? "None"
+                         : "\(plan.reusedLogins) logins share \(plan.reusedPasswords) \(plan.reusedPasswords == 1 ? "password" : "passwords")")
+                }
+                LabeledContent("Weak") {
+                    Text(plan.weak == 0 ? "None" : plan.weak == 1 ? "1 login" : "\(plan.weak) logins")
+                }
+                LabeledContent("To change") {
+                    Text(plan.toChange == 1 ? "1 of \(r.checked) logins" : "\(plan.toChange) of \(r.checked) logins")
+                        .foregroundStyle(plan.toChange > 0 ? Palette.error : Palette.onSurfaceVariant)
+                }
+            } header: {
+                Text("Reused and weak passwords")
+            } footer: {
+                Text("Each login shows what is wrong with it on its own page.")
+            }
+            if plan.toChange > 0 {
+                Section("Estimated time to change") {
+                    LabeledContent("By hand", value: "About \(plan.byHand)")
+                    LabeledContent("With an agent", value: "About \(plan.withAgent), mostly unattended")
+                }
+                Section {
+                    step(1, "Add Vulti to Claude Code (once). In Terminal:")
+                    CopyRow(label: "Command", value: Self.addCommand)
+                    step(2, "In Chrome, have the Vulti extension and Claude in Chrome.")
+                    step(3, "Keep Vulti unlocked, and ask the agent:")
+                    CopyRow(label: "Ask", value: Self.prompt)
+                    step(4, "Vulti asks which logins it may change. Pick them, and Allow.")
+                } header: {
+                    Text("Let an agent change them")
+                } footer: {
+                    Text("The agent never sees a password: the Vulti extension fills them in on each site. Every new password waits under pending saves until the agent says the site took it.")
+                }
+            }
+        }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
+        .formStyle(.grouped)
+        .navigationTitle(HealthWords.title)
+    }
+
+    private func step(_ n: Int, _ text: String) -> some View {
+        Label { Text(text) } icon: { Text("\(n)").font(.callout.weight(.semibold)).foregroundStyle(Palette.primary) }
+    }
+    #endif
+
+    private var loginList: some View {
         let r = health.report
         let entries = byId
-        Form { Group {
+        return Form { Group {
             Section {
                 Text(r.atRisk == 0 ? "No password needs changing."
                      : r.atRisk == 1 ? "1 of \(r.checked) logins needs a new password."

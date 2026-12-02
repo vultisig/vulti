@@ -517,7 +517,27 @@ never see it). The decoy vault shows the same on what it holds.
   `<vault name>` segment of the pill), with the number of logins whose
   password wants changing (breached, reused, weak or old; a missing code
   alone does not count). Shown once the vault holds a login.
-- **The page**: one line, "N of M logins need a new password." (or "No
+- **The page on the Mac**: no list of logins (each login's detail still
+  says what is wrong with it). Three sections:
+  - **Reused and weak passwords**: **Reused** "12 logins share 4
+    passwords", **Weak** "7 logins" (or "None"), **To change** "15 of 120
+    logins" (reused or weak, each login once; red when not 0). Footer:
+    "Each login shows what is wrong with it on its own page."
+  - **Estimated time to change** (only with something to change): **By
+    hand** "About 1 hour" (4 minutes a login), **With an agent** "About 30
+    minutes, mostly unattended" (2 minutes a login).
+  - **Let an agent change them** (the same): four numbered steps: "Add
+    Vulti to Claude Code (once). In Terminal:" with the command
+    `claude mcp add --scope user vulti -- <this app>/Contents/MacOS/vulti-mcp`
+    and **Copy**; "In Chrome, have the Vulti extension and Claude in
+    Chrome."; "Keep Vulti unlocked, and ask the agent:" with "Vulti is
+    unlocked. Use the vulti tools to change my weak and reused passwords in
+    Chrome." and **Copy**; "Vulti asks which logins it may change. Pick
+    them, and Allow." Footer: "The agent never sees a password: the Vulti
+    extension fills them in on each site. Every new password waits under
+    pending saves until the agent says the site took it." (Agent access,
+    below.)
+- **The page elsewhere**: one line, "N of M logins need a new password." (or "No
   password needs changing."), and "Turn on the breach check in Settings."
   while it is off. Then one section per issue, with its count, in this
   order: **Breached**, **Reused**, **Weak**, **Old**, **No one-time code**.

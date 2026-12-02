@@ -186,6 +186,31 @@ enum AgentTest {
         await agent.end()
     }
 
+    /// The Mac's Password health page: reused and weak in total, and the time to change them.
+    static func plan() throws {
+        print("-- password health: what to change, and how long")
+        let now = VaultOps.now()
+        let strong = try generatePassword(style: defaultPasswordStyle())
+        let entries = [
+            EntryList.new(site: "a.example", username: "me", password: "hT8@qL2!zR5w", now: now),
+            EntryList.new(site: "b.example", username: "me", password: "hT8@qL2!zR5w", now: now),
+            EntryList.new(site: "c.example", username: "me", password: "hT8@qL2!zR5w", now: now),
+            EntryList.new(site: "d.example", username: "me", password: "Summer2024!", now: now),
+            EntryList.new(site: "e.example", username: "me", password: "Summer2024!", now: now),
+            EntryList.new(site: "f.example", username: "me", password: "password1", now: now),
+            EntryList.new(site: "g.example", username: "me", password: strong, now: now),
+        ]
+        let r = passwordHealth(entries: entries, now: now, ranges: [:])
+        let p = HealthPlan(r, passwords: Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0.password) }))
+        check(p.reusedLogins == 5 && p.reusedPasswords == 2, "reused: 5 logins share 2 passwords (\(p.reusedLogins), \(p.reusedPasswords))")
+        check(p.weak == 3 && p.toChange == 6, "weak: 3; to change: 6, a reused weak login counted once (\(p.weak), \(p.toChange))")
+        check(p.byHand == "24 minutes" && p.withAgent == "12 minutes", "time: \(p.byHand) by hand, \(p.withAgent) with an agent")
+        check(HealthPlan.duration(1) == "1 minute" && HealthPlan.duration(60) == "1 hour"
+              && HealthPlan.duration(125) == "2 hours 5 min", "durations read naturally")
+        let none = HealthPlan(passwordHealth(entries: [entries[6]], now: now, ranges: [:]), passwords: [:])
+        check(none.toChange == 0 && none.reusedLogins == 0 && none.weak == 0, "a strong unique password: nothing to change")
+    }
+
     /// The real vulti-mcp helper: lines in, lines out, through a bridge served here.
     static func relay(helper path: String, dir: URL) async throws {
         print("-- agent MCP through \(URL(fileURLWithPath: path).lastPathComponent)")
