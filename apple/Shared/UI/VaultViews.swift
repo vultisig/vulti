@@ -1473,6 +1473,7 @@ struct SettingsView: View {
                 } footer: {
                     Text(keepsLine)
                 }
+                AboutSection()
             }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
             .formStyle(.grouped)
             // Delete vault, confirmed by typing DELETE in a dialog.

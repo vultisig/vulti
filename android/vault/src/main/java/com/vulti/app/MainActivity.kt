@@ -408,6 +408,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun openSettings() = c.openSettings()
         override fun openActivity() = c.openActivity()
         override fun openBackup() = c.openBackup()
+        override fun openHelp(kind: com.vulti.engine.HelpPages.Kind, topic: String?) = c.openHelp(kind, topic)
         override fun openUnsynced() = c.openUnsynced()
         override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
                                loginPage: String, error: (String) -> Unit) =

@@ -303,6 +303,10 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun openHealth() { note("openHealth"); state = state.copy(screen = Screen.Health) }
     override fun setBreachCheck(on: Boolean) { note("setBreachCheck:$on"); state = state.copy(breachCheck = on) }
     override fun openActivity() { note("openActivity"); state = state.copy(screen = Screen.Activity) }
+    override fun openDocs(kind: com.vulti.engine.HelpPages.Kind, topic: String?) {
+        note("openDocs:$kind:$topic"); state = state.copy(screen = Screen.Docs(kind, topic))
+    }
+    override fun reloadDocs() = note("reloadDocs")
     override fun openBackup() { note("openBackup"); state = state.copy(screen = Screen.Backup) }
     override fun saveBackup(target: Path, withFiles: Boolean) = note("saveBackup:${target.fileName}:$withFiles")
     override fun restoreBackup(file: Path) = note("restoreBackup:${file.fileName}")

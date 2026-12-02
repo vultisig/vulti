@@ -48,6 +48,7 @@ import com.vulti.desktop.ui.pickPasswordsToImport
 import com.vulti.desktop.ui.search
 import com.vulti.desktop.ui.shortcut
 import com.vulti.desktop.ui.title
+import com.vulti.engine.HelpPages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -132,12 +133,22 @@ fun main(args: Array<String>) {
                 }
                 Menu("Help", mnemonic = 'H') {
                     Help.entries.forEach { h -> Item(h.title, onClick = { model.showHelp(h) }) }
+                    // The site's pages (Settings, About), locked too; not over a flow or a form.
+                    Separator()
+                    val docsOk = docsFrom(state.screen)
+                    Item("Docs", enabled = docsOk, onClick = { model.openDocs(HelpPages.Kind.DOCS) })
+                    Item("Privacy", enabled = docsOk, onClick = { model.openDocs(HelpPages.Kind.PRIVACY) })
+                    Item("Terms", enabled = docsOk, onClick = { model.openDocs(HelpPages.Kind.TERMS) })
                 }
             }
             VultiApp(state, model, env, bus, dark)
         }
     }
 }
+
+/** Screens the Help menu's Docs, Privacy and Terms open over: back returns to them as they were. */
+private fun docsFrom(s: Screen) = s is Screen.Home || s is Screen.Docs || s == Screen.VaultList || s == Screen.Settings ||
+    s is Screen.Detail || s is Screen.Site || s == Screen.Pending || s == Screen.Health || s == Screen.Activity || s == Screen.Backup
 
 /** `Vulti --remind`: see the header. */
 private fun remindOnce(platform: Platform) {

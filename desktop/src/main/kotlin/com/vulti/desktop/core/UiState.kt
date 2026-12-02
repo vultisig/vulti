@@ -282,6 +282,13 @@ sealed class Screen {
     object Backup : Screen()
 
     /**
+     * Settings, About (and the Help menu, locked too): Docs ([topic] null:
+     * the list; else that topic's page), Privacy or Terms, drawn from the
+     * state's `docs` (docs/APP-UI.md "Settings", About).
+     */
+    data class Docs(val kind: com.vulti.engine.HelpPages.Kind, val topic: String? = null) : Screen()
+
+    /**
      * Export emergency key (docs/APP-UI.md "Settings"): the choice and
      * warnings of [KeyForm] under "Export emergency key" and its hint, with
      * **Export** ([DesktopActions.makeEmergencyKey]) and Cancel. Then the
@@ -302,6 +309,9 @@ sealed class Screen {
         override fun toString() = "OpenKey"
     }
 }
+
+/** Settings, About: the site's pages; [help] null while loading, or with [failed]: "Couldn't load.". */
+data class DocsState(val help: com.vulti.engine.HelpPages.Help? = null, val failed: Boolean = false)
 
 /** One row of Settings, Activity: what happened ([text]), on which device, and when. */
 data class ActivityRow(val id: String, val text: String, val device: String, val atMs: Long)
@@ -526,6 +536,8 @@ data class UiState(
     val exportNote: String? = null,
     /** The CSV just saved: "CSV saved" with Move CSV to Trash and Keep. */
     val csvSaved: Path? = null,
+    /** Settings, About: Docs, Privacy and Terms, once one has been opened. */
+    val docs: DocsState = DocsState(),
     /**
      * The vault was opened with the emergency key: no link. The bar says
      * "Opened with your emergency key" with **Add device** in place of "Not linked".
@@ -625,6 +637,13 @@ interface DesktopActions {
     fun setBreachCheck(on: Boolean)
     /** Settings, Activity. */
     fun openActivity()
+    /**
+     * Settings, About (or the Help menu): Docs, Privacy or Terms, or one of the
+     * docs ([topic]); locked too. The last copy at once, a newer one in the background.
+     */
+    fun openDocs(kind: com.vulti.engine.HelpPages.Kind, topic: String? = null)
+    /** Try again on "Couldn't load.". */
+    fun reloadDocs()
     /** Settings, Backup and export. */
     fun openBackup()
     /** Save encrypted backup…: the backup streamed into [target], which the "save as" dialog chose. */

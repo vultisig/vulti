@@ -205,6 +205,7 @@ fun VultiApp(
                 is Screen.OpenKey -> OpenKeyScreen(s.text, a)
                 Screen.ActivityPage -> ActivityScreen(state, a)
                 Screen.BackupPage -> BackupScreen(state, a)
+                is Screen.HelpPage -> HelpScreen(s.kind, s.topic, a)
                 is Screen.KeyPicture -> KeyPictureScreen(s.image, state.checkingKey, a)
                 is Screen.OpenPicture -> OpenPictureScreen(a)
             }
@@ -217,6 +218,7 @@ fun VultiApp(
 private fun screenKey(s: Screen): Any = when (s) {
     is Screen.Detail -> "detail:${s.id}"
     is Screen.Edit -> "edit:${s.id}:${s.kind}"
+    is Screen.HelpPage -> "help:${s.kind}:${s.topic}"
     else -> s::class
 }
 

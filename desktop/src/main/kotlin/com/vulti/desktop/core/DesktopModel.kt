@@ -449,6 +449,7 @@ class DesktopModel(
             exportBusy = exportBusy,
             exportNote = exportNote,
             csvSaved = csvSaved,
+            docs = docs,
             openedWithKey = v != null && emergency != null,
         )
     }
@@ -1509,6 +1510,42 @@ class DesktopModel(
     }
 
     override fun openActivity() = onMain { if (vault != null) push(Screen.Activity) }
+
+    // ---- Settings, About: the site's pages, locked or unlocked
+
+    private val helpDir = platform.dataDir.resolve("help").toFile()
+    /** The download, away from everything else (it can wait 15 s for a server). */
+    private val helpIo = Executors.newSingleThreadExecutor(named("vulti-help"))
+    private var docs = DocsState()
+    private var docsLoading = false
+    /** A newer copy came this run: no more downloads. */
+    private var docsFresh = false
+
+    override fun openDocs(kind: com.vulti.engine.HelpPages.Kind, topic: String?) = onMain {
+        if (docs.help == null) com.vulti.engine.HelpPages.cached(helpDir)?.let { docs = DocsState(it) }
+        push(Screen.Docs(kind, topic))
+        loadDocs()
+    }
+
+    override fun reloadDocs() = onMain {
+        docs = DocsState()
+        publish()
+        loadDocs()
+    }
+
+    private fun loadDocs() {
+        if (docsLoading || docsFresh) return
+        docsLoading = true
+        helpIo.execute {
+            val got = try { com.vulti.engine.HelpPages.download(helpDir) } catch (e: Exception) { warn("help", e); null }
+            onMain {
+                docsLoading = false
+                if (got != null) { docsFresh = true; docs = DocsState(got) }
+                else if (docs.help == null) docs = DocsState(failed = true)
+                publish()
+            }
+        }
+    }
 
     override fun openDetail(id: String) = onMain { if (vault != null) push(Screen.Detail(id)) }
     override fun openSitePage(host: String) = onMain { if (vault != null) push(Screen.Site(host)) }

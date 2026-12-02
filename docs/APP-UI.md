@@ -849,6 +849,31 @@ never show them, and they are never in the quick store.
   home. The device's identity key and quick key stay: other vaults use
   them. Line under it and in the confirmation: "Your other two devices keep
   the vault." (two-device vault: "Your other device keeps the vault.").
+- **About** (the last section, every device): rows **Docs**, **Privacy**
+  and **Terms**, each with a chevron, and **Version** with the app's version
+  and build ("1.0 (1)"), not tappable. The three pages are the site's own
+  (site/docs.html, privacy.html, terms.html), downloaded when one is opened
+  from https://vulti.org/help.json (made by `scripts/build-help.py`) and
+  drawn by the app in its own style, not in a web view:
+  - **Docs**: a list of the topics under their group names ("Getting
+    started", "Every day", ...), with the line under the title. A topic opens
+    its own page: its title, the line that says what it is, **How to use**
+    (steps, lists, the platform table as one card per row), the iPhone
+    screenshot from the site (light or dark to match), and **How it works**
+    folded shut under its heading (a tap opens it). A link to another topic
+    opens that topic; Privacy and Terms open those pages; any other link
+    opens the browser.
+  - **Privacy**, **Terms**: the title, the opening lines, "Last updated
+    <date>", the site's note while there is one, then the text with its
+    headings and lists.
+  - The last copy is kept on the device, so a page opens at once (and
+    offline) after the first time; a newer copy replaces it in the
+    background. With no copy and no network: "Couldn't load. Check the
+    connection." with **Try again** and **Open in browser**. Nothing is sent
+    but the requests for the file and the screenshots (privacy.html "What
+    leaves your device").
+  - Windows and Linux: Docs, Privacy and Terms are also in the Help menu,
+    under the help sheets. Mac: Help > Vulti Help opens Docs.
 
 ## Opening with the emergency key
 

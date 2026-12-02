@@ -126,6 +126,7 @@ private fun screenKey(s: Screen): Any = when (s) {
     is Screen.Detail -> "detail:${s.id}"
     is Screen.Edit -> "edit:${s.id}"
     is Screen.Busy, is Screen.Result -> "status"
+    is Screen.Docs -> "docs:${s.kind}:${s.topic}"
     else -> s::class
 }
 
@@ -186,6 +187,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
             is Screen.CheckKey -> CheckKeyScreen(s, state.formError, a)
             Screen.Health -> HealthScreen(state, a)
             Screen.Activity -> ActivityScreen(state, a)
+            is Screen.Docs -> DocsScreen(s, state.docs, a)
             Screen.Backup -> BackupScreen(state, a)
             Screen.ExportKey -> KeyFormScreen(state.formError, a, export = true, twoDevices = state.twoDevices)
             is Screen.OpenKey -> OpenKeyScreen(s, state.formError, a)

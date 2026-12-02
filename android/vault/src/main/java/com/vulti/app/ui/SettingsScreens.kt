@@ -172,6 +172,7 @@ internal fun SettingsScreen(state: UiState, a: Actions) {
                 ) { Text("Delete vault") }
                 Hint(if (state.twoDevices) "Your other device keeps the vault." else "Your other two devices keep the vault.", Modifier.padding(top = 12.dp))
             }
+            AboutSection(a)
         }
     }
     if (deleting) DeleteVaultDialog(state.twoDevices, onDismiss = { deleting = false }, onDelete = { deleting = false; a.deleteVault() })

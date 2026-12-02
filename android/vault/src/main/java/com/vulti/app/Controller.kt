@@ -167,6 +167,8 @@ sealed class Screen {
     /** Settings, Activity (APP-UI.md "Activity"). */
     object ActivityPage : Screen()
     object BackupPage : Screen()
+    /** Settings, About: Docs, Privacy or Terms; [topic] one Docs topic (APP-UI.md "Settings"). */
+    data class HelpPage(val kind: com.vulti.engine.HelpPages.Kind, val topic: String? = null) : Screen()
     /**
      * The emergency key just made, as a picture: Another, Save image, Done.
      * [image] is one drawing of [picture]; Another draws it anew.
@@ -1362,6 +1364,11 @@ class Controller private constructor(context: Context) {
     }
     fun openActivity() = push(Screen.ActivityPage)
     fun openBackup() = push(Screen.BackupPage)
+    /** A topic's link to another topic replaces it, so back returns to the list. */
+    fun openHelp(kind: com.vulti.engine.HelpPages.Kind, topic: String?) {
+        val s = Screen.HelpPage(kind, topic)
+        if (topic != null && (screen as? Screen.HelpPage)?.topic != null) show(s) else push(s)
+    }
 
     /** Save from the entry form ("+" or Edit). [loginPage]: the Login page field; only what `normalizeLoginUrl` keeps is stored. */
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quickAccess: Boolean, totp: Totp?,

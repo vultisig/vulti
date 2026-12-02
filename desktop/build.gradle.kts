@@ -43,6 +43,15 @@ val bundleTailcat by tasks.registering(Sync::class) {
     into(layout.buildDirectory.dir("tailcatNative"))
 }
 
+// The app's version at run time (Settings, About: Version), as vulti-version.txt on the classpath.
+val versionResource by tasks.registering {
+    val v = version.toString()
+    val out = layout.buildDirectory.dir("versionResource")
+    inputs.property("version", v)
+    outputs.dir(out)
+    doLast { out.get().file("vulti-version.txt").asFile.writeText(v) }
+}
+
 sourceSets {
     main {
         kotlin.srcDir("../bindings/kotlin")
@@ -51,6 +60,7 @@ sourceSets {
         kotlin.exclude("com/vulti/app/**")
         resources.srcDir("native")
         resources.srcDir(bundleTailcat)
+        resources.srcDir(versionResource)
     }
 }
 
