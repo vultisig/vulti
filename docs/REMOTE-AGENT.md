@@ -92,8 +92,8 @@ to treat page text as data, and to ask for 2FA codes in its chat.
 
 - A remote agent never gets 2FA codes, the vault, or anything unshared.
 - No approval per Get on the server: it has no user to ask.
-- Windows and Android as the owner's device work as for any member; the
-  copy and send buttons are on the Apple apps first.
+- The owner's device can be any of them: Copy code is on every app, Send
+  code… on the Apple apps and Android.
 
 ## Tests
 

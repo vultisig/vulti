@@ -90,7 +90,9 @@ sealed class Screen {
      * above it, [hint] under it if any, Cancel. Show share code: "Scan with
      * their device", hint "A device that already shares scans it again to update".
      */
-    data class ShowCode(val title: String, val qr: String, val hint: String? = null) : Screen()
+    data class ShowCode(val title: String, val qr: String, val hint: String? = null,
+                        /** The share code: also **Copy code**, for a device that cannot scan (docs/REMOTE-AGENT.md). */
+                        val copyable: Boolean = false) : Screen()
 
     /**
      * A new device scanned the share code: "Share with <[name]>?" with

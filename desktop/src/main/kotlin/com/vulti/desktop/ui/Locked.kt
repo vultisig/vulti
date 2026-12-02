@@ -482,6 +482,10 @@ fun ScanScreen(s: Screen.Scan, formError: String?, a: DesktopActions) = Centered
 fun ShowCodeScreen(s: Screen.ShowCode, a: DesktopActions) = CenteredPage {
     Guide(s.title, s.hint)
     QrCard(s.qr)
+    if (s.copyable) {
+        Secondary("Copy code", { a.copy(s.qr, true) })
+        Hint("Keep this open until they answer.")
+    }
     Secondary("Cancel", { a.done() })
 }
 

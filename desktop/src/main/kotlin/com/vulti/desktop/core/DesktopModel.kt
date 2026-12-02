@@ -2138,7 +2138,7 @@ class DesktopModel(
     @Volatile private var sendProgress: com.vulti.engine.ShareProgress? = null
 
     private fun shareHostListener(id: Int) = object : EngineListener {
-        override fun onQr(qr: String) = show(Screen.ShowCode("Scan with their device", qr, "A device that already shares scans it again to update"), id)
+        override fun onQr(qr: String) = show(Screen.ShowCode("Scan with their device", qr, "A device that already shares scans it again to update", copyable = true), id)
         override fun onShareAsk(name: String) = show(Screen.ShareAsk(name), id)
         // The other phone's progress, as the picture it shows, from this side.
         override fun onShareSending(progress: com.vulti.engine.ShareProgress) {

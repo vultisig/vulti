@@ -531,6 +531,12 @@ private fun ShowCodeScreen(qr: String, title: String, a: Actions, join: JoinProg
 private fun ShareCodeScreen(qr: String, a: Actions) = CenteredPage {
     Guide("Scan with their device", "A device that already shares scans it again to update")
     QrCard(qr)
+    // For a device that cannot scan (an agent on a server, docs/REMOTE-AGENT.md): the same code as text.
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Secondary("Copy code", { a.copy(qr, true) })
+        Secondary("Send code…", { a.sendText(qr) })
+    }
+    Hint("Keep this open until they answer.")
     CancelButton { a.cancel() }
 }
 

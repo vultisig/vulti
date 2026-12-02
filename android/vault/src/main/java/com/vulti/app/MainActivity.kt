@@ -484,6 +484,10 @@ class MainActivity : FragmentActivity(), Ui {
         override fun checkChoosePicture() = c.checkChoosePicture()
         override fun checkPassphrase(text: String, passphrase: String) = c.checkPassphrase(text, passphrase)
         override fun copy(text: String, secret: Boolean) = Clip.copy(this@MainActivity, text, secret)
+        override fun sendText(text: String) {
+            try { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)) }
+            catch (_: ActivityNotFoundException) {}
+        }
         override fun usedLogin(site: String, username: String) = c.usedLogin(site, username)
         override fun openHealth() = c.openHealth()
         override fun setBreachCheck(on: Boolean) { c.breachCheck = on; render() }
