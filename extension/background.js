@@ -20,6 +20,11 @@
 // scripts/build-extension.sh adds. This file runs unchanged in both, as
 // Chrome's service worker and as Firefox's background script.
 const NATIVE_HOST = "com.vulti.host";
+// Raised whenever the popup and this worker change what they say to each
+// other. Brave and Chrome read an unpacked popup from disk on every open but
+// keep this worker until the extension reloads; the popup reloads it when
+// the numbers differ (popup.js API).
+const API = 3;
 const PENDING_TTL_MS = 5 * 60 * 1000; // a captured login waiting to be saved
 const HELD_TTL_MS = 60 * 1000; // several logins: a minute from the last pick
 const HTTPS_ONLY = "Vulti only works on https pages";
@@ -211,6 +216,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const pending = host ? await getPending(tab.id, host) : null;
       const status = await native({ type: "status" });
       return {
+        api: API,
         host,
         app: status.ok ? (status.dev ? "dev" : "ok") : "missing",
         pending: pending && { username: pending.username },

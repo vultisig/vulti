@@ -29,8 +29,18 @@ function savedText(reply) {
   return reply.locked === false ? "Saved." : "Saved. Joins the vault at next unlock.";
 }
 
+// background.js API: a worker started before the files changed answers with
+// another number (or none), so the extension reloads and starts the new one.
+const API = 3;
+
 async function init() {
   const state = await send({ type: "state" });
+  if (state?.api !== API) {
+    notice("Vulti was updated. Open it again.");
+    $("actions").hidden = true;
+    chrome.runtime.reload();
+    return;
+  }
   if (state.host) {
     $("host").textContent = state.host;
     $("host").title = state.host;
@@ -143,7 +153,8 @@ function showAccount(reply) {
   $("account-filled").textContent = line || "Nothing to fill on this page";
   $("account-filled").classList.toggle("none", !line);
   $("account-filled").hidden = false;
-  $("account-name").textContent = reply.username || "(no username)";
+  // The row's name stays the title; the login's own username fills the row below.
+  if (typeof reply.username === "string" && reply.username) $("account-name").textContent = reply.username;
   $("d-user").textContent = reply.username || "(no username)";
   $("d-user-copy").hidden = !reply.username;
   $("d-user-copy").onclick = () => copy(reply.username, $("d-user-copy"));
