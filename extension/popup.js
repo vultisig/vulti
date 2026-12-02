@@ -171,11 +171,11 @@ function openAccountPage(title) {
 }
 
 // A login picked from the list: filled, then shown on its own page.
-async function openAccount(name) {
+async function openAccount(name, index) {
   fromList = true;
   openAccountPage(name);
   $("account-busy").hidden = false;
-  showAccount(await send({ type: "fill-choice", username: name }));
+  showAccount(await send({ type: "fill-choice", index }));
 }
 
 $("get").addEventListener("click", async () => {
@@ -195,13 +195,13 @@ $("get").addEventListener("click", async () => {
   } else {
     // Several logins: a page of them; the popup only ever sees the usernames.
     $("logins").replaceChildren(
-      ...reply.usernames.map((name) => {
+      ...reply.usernames.map((name, index) => {
         const b = document.createElement("button");
         b.className = "row";
         b.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>';
         b.append(Object.assign(document.createElement("span"), { textContent: name || "(no username)" }));
         b.insertAdjacentHTML("beforeend", '<svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>');
-        b.addEventListener("click", () => openAccount(name));
+        b.addEventListener("click", () => openAccount(name, index));
         return b;
       })
     );

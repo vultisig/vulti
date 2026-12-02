@@ -7,7 +7,9 @@
 //    keyboard shortcut), for the top frame of the active tab. One request is
 //    one approval in the app. The login picked is shown in the popup (its
 //    username, password and code, with Copy). They are not stored; when a site has several
-//    logins they are held in memory for up to a minute while the user picks
+//    logins they are held in session storage (memory, not readable by pages,
+//    and kept when the browser stops this worker) for a minute after the
+//    last pick while the user picks
 //    (and may go back and pick another).
 //  * A captured login waiting to be saved lives only in session storage
 //    (memory, not readable by pages) and expires after a few minutes.
@@ -19,7 +21,7 @@
 // Chrome's service worker and as Firefox's background script.
 const NATIVE_HOST = "com.vulti.host";
 const PENDING_TTL_MS = 5 * 60 * 1000; // a captured login waiting to be saved
-const HELD_TTL_MS = 60 * 1000; // several logins, while the user picks one
+const HELD_TTL_MS = 60 * 1000; // several logins: a minute from the last pick
 const HTTPS_ONLY = "Vulti only works on https pages";
 
 function hostOf(url) {
@@ -60,7 +62,12 @@ async function activeTab() {
   return tab;
 }
 
-let held = null; // { tabId, host, credentials, at } while the user picks a login
+// Several logins while the user picks: { tabId, host, credentials, at (the
+// lookup), used (the last pick) }. In session storage, not a variable: the
+// browser stops an idle worker after about 30 s, and a variable with it.
+const HELD_KEY = "held";
+const getHeld = async () => (await chrome.storage.session.get(HELD_KEY))[HELD_KEY] || null;
+const setHeld = (held) => (held ? chrome.storage.session.set({ [HELD_KEY]: held }) : chrome.storage.session.remove(HELD_KEY));
 
 const pendingKey = (tabId) => `pending:${tabId}`;
 
@@ -210,24 +217,29 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       };
     }
     if (msg.type === "fill") {
-      held = null;
+      await setHeld(null);
       const found = await query(tab);
       if (!found.ok) return found;
       if (found.credentials.length === 0) return { ok: true, count: 0 };
       if (found.credentials.length === 1) {
         return { count: 1, ...(await fill(tab, found.host, found.credentials[0])) };
       }
-      held = { tabId: tab.id, host: found.host, credentials: found.credentials, at: Date.now() };
+      await setHeld({ tabId: tab.id, host: found.host, credentials: found.credentials, at: Date.now(), used: Date.now() });
       return { ok: true, count: found.credentials.length, usernames: found.credentials.map((c) => c.username) };
     }
     if (msg.type === "fill-choice") {
       // Kept for the rest of the minute: back to the list, another login, no new approval.
-      const mine = held;
+      // By its place in the list: two logins may share a username.
+      const mine = await getHeld();
       const credential =
-        mine && tab && mine.tabId === tab.id && Date.now() - mine.at < HELD_TTL_MS
-          ? mine.credentials.find((c) => c.username === msg.username)
+        mine && tab && mine.tabId === tab.id && Date.now() - mine.used < HELD_TTL_MS
+          ? mine.credentials[msg.index]
           : null;
-      if (!credential) return { ok: false, error: "That took too long. Press Get again." };
+      if (!credential) {
+        await setHeld(null);
+        return { ok: false, error: "That took too long. Press Get again." };
+      }
+      await setHeld({ ...mine, used: Date.now() });
       // The code's seconds count from the lookup.
       const left = credential.totp ? credential.totp.remaining - Math.floor((Date.now() - mine.at) / 1000) : 0;
       if (!credential.totp || left > 0) {
