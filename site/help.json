@@ -909,13 +909,13 @@
    "Vulti has no servers and no accounts. We never receive your vault, your passwords, your vault name or any information about how you use the app."
   ],
   "updated": "Last updated 2 December 2026.",
-  "note": "Draft. A contact address still has to be added before launch.",
+  "note": null,
   "body": [
    {
     "h": "Who we are"
    },
    {
-    "p": "Vulti is published by Vulti Holdings Limited, the company behind Vultisig, of Intershore Chambers, Road Town, Tortola, British Virgin Islands. \"We\" in this policy means Vulti Holdings Limited."
+    "p": "Vulti is published by Vulti Holdings Limited, the company behind Vultisig, of Intershore Chambers, Road Town, Tortola, British Virgin Islands. \"We\" in this policy means Vulti Holdings Limited. You can reach us at [info@vultisig.com](https://vulti.org/mailto:info@vultisig.com)."
    },
    {
     "h": "What we collect"
@@ -1019,13 +1019,13 @@
    "These terms cover the Vulti apps, the browser extension and this website. By using them you agree to these terms."
   ],
   "updated": "Last updated 2 December 2026.",
-  "note": "Draft. A contact address still has to be added before launch.",
+  "note": null,
   "body": [
    {
     "h": "Who we are"
    },
    {
-    "p": "Vulti is published by Vulti Holdings Limited, the company behind Vultisig, of Intershore Chambers, Road Town, Tortola, British Virgin Islands. \"We\" in this document means Vulti Holdings Limited."
+    "p": "Vulti is published by Vulti Holdings Limited, the company behind Vultisig, of Intershore Chambers, Road Town, Tortola, British Virgin Islands. \"We\" in this document means Vulti Holdings Limited. You can reach us at [info@vultisig.com](https://vulti.org/mailto:info@vultisig.com)."
    },
    {
     "h": "What Vulti is"
@@ -1092,7 +1092,7 @@
     "h": "Governing law and disputes"
    },
    {
-    "p": "These terms are governed by the laws of Australia, excluding the UN Convention on Contracts for the International Sale of Goods. Before starting a dispute, tell us about it in writing and give us 60 days to resolve it. If it is not resolved, it goes to arbitration seated in Melbourne, Australia. If arbitration is not available, the courts of Melbourne, Australia have exclusive jurisdiction. Nothing here removes rights that the law of your country gives you and that cannot be waived."
+    "p": "These terms are governed by the laws of Australia, excluding the UN Convention on Contracts for the International Sale of Goods. Before starting a dispute, tell us about it by email at [info@vultisig.com](https://vulti.org/mailto:info@vultisig.com) and give us 60 days to resolve it. If it is not resolved, it goes to arbitration seated in Melbourne, Australia. If arbitration is not available, the courts of Melbourne, Australia have exclusive jurisdiction. Nothing here removes rights that the law of your country gives you and that cannot be waived."
    },
    {
     "h": "Changes to these terms"
