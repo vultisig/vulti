@@ -44,6 +44,10 @@
               height: 44px; border-radius: 22px; font-size: 15px; font-weight: 600; }
       .primary { background: var(--gold); color: var(--on-gold); }
       .tonal { background: var(--tonal); color: var(--on-tonal); }
+      /* A less used action under the others: no fill, smaller, muted. */
+      .quiet { background: none; color: var(--muted); height: 34px; font-size: 13px; font-weight: 500; }
+      .quiet svg { width: 15px; height: 15px; }
+      .quiet:not(:disabled):hover { color: var(--gold); filter: none; }
       .pill .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .pill { padding: 0 16px; }
       .pill:not(:disabled):hover { filter: brightness(1.06); }
@@ -136,7 +140,7 @@
             <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
             <span>Add</span>
           </button>
-          <button id="add-code" class="pill tonal">
+          <button id="add-code" class="pill quiet">
             <svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2" /></svg>
             <span class="label">Save 2FA code</span><span class="spin" hidden></span>
           </button>
