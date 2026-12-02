@@ -191,7 +191,7 @@ struct HealthPage: View {
                 } header: {
                     Text("Let an agent change them")
                 } footer: {
-                    Text("Chat websites (ChatGPT, Grok, Kimi, DeepSeek) cannot run it; their models can, through a tool like these. The agent never sees a password: the Vulti extension fills them in on each site. Every new password waits under pending saves until the agent says the site took it.")
+                    Text("Chat websites (chatgpt.com, grok.com, Kimi, DeepSeek) cannot run it; their models can, through a tool like these. The agent never sees a password: the Vulti extension fills them in on each site. Every new password waits under pending saves until the agent says the site took it.")
                 }
             }
         }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()

@@ -212,6 +212,7 @@ enum AgentTest {
               && AgentMCP.Setup.claudeCode.snippet(helper: "/My Apps/vulti-mcp") == "claude mcp add --scope user vulti -- '/My Apps/vulti-mcp'",
               "setup: Claude Code's command, quoted when the path has a space")
         check(AgentMCP.Setup.codex.snippet(helper: helper) == "[mcp_servers.vulti]\ncommand = \"\(helper)\"", "setup: Codex's config.toml")
+        check(AgentMCP.Setup.grok.snippet(helper: helper) == AgentMCP.Setup.json.snippet(helper: helper), "setup: Grok bot takes the usual mcpServers JSON")
         let json = try Wire.parse(Data(AgentMCP.Setup.json.snippet(helper: helper).utf8))
         check(((json["mcpServers"] as? JSON)?["vulti"] as? JSON)?["command"] as? String == helper, "setup: the mcpServers JSON most tools take")
         let none = HealthPlan(passwordHealth(entries: [entries[6]], now: now, ranges: [:]), passwords: [:])

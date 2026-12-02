@@ -546,11 +546,13 @@ never see it). The decoy vault shows the same on what it holds.
   - **Let an agent change them** (the same): four numbered steps.
     1. "Add Vulti to your AI agent as an MCP server (once). It works with
        any agent that runs local MCP servers, whatever its model." A
-       segmented picker **Claude Code | Codex | Other**, a line saying where
+       segmented picker **Claude Code | Codex | Grok bot | Other**, a line saying where
        it goes, and what to paste with **Copy**, all naming this copy's
        `<app>/Contents/MacOS/vulti-mcp`: Claude Code, "In Terminal:"
        `claude mcp add --scope user vulti -- <path>`; Codex, "In
        ~/.codex/config.toml:" `[mcp_servers.vulti]` `command = "<path>"`;
+       Grok bot, "In Grok bot's MCP servers, as a local (stdio) server on
+       this Mac:" and the same JSON as Other;
        Other, "In the tool's MCP settings (Cursor, Cline, Cherry Studio and
        most others take this):" `{"mcpServers":{"vulti":{"command":"<path>"}}}`.
     2. "Let the agent use Chrome with the Vulti extension in it: Claude in

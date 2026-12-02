@@ -81,6 +81,10 @@ command = "/Applications/Vulti.app/Contents/MacOS/vulti-mcp"
 { "mcpServers": { "vulti": { "command": "/Applications/Vulti.app/Contents/MacOS/vulti-mcp" } } }
 ```
 
+The last one is also what Grok bot takes, as a local (stdio) MCP server on
+the Mac. A bot on its own server cannot use `vulti-mcp`; it joins as a
+sharing member instead (docs/REMOTE-AGENT.md).
+
 The last form is what most other tools take. The Mac's Password health
 page shows all three with this copy's own path.
 
