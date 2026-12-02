@@ -166,8 +166,12 @@ for ((kind, tasksNamed) in listOf("deb" to listOf("packageDeb", "packageReleaseD
         inputs.files(layout.projectDirectory.dir("packaging/linux").asFileTree.matching { include("postinst", "postrm", "repack.sh") })
         doLast {
             outputs.files.asFileTree.matching { include("**/*.$kind") }.forEach { pkg ->
-                val p = ProcessBuilder("sh", repackScript.asFile.path, kind, pkg.path, temporaryDir.resolve(kind).path).inheritIO().start()
-                check(p.waitFor() == 0) { "packaging/linux/repack.sh $kind ${pkg.name} failed" }
+                // Its output captured, not inherited: a forked Gradle daemon's own stdout is not the build log.
+                val p = ProcessBuilder("sh", repackScript.asFile.path, kind, pkg.path, temporaryDir.resolve(kind).path)
+                    .redirectErrorStream(true).start()
+                val out = p.inputStream.bufferedReader().readText().trim()
+                if (out.isNotEmpty()) logger.lifecycle(out)
+                check(p.waitFor() == 0) { "packaging/linux/repack.sh $kind ${pkg.name} failed:\n$out" }
             }
         }
     }

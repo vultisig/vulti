@@ -320,7 +320,8 @@ class DesktopModel(
             }
             onMain { browsers = rows; publish() }
         }
-        val uid = try { platform.accounts.currentUid } catch (e: Exception) { null }
+        // LinkageError too: the dev platform's libc lookup fails that way on Windows, which has no uid.
+        val uid = try { platform.accounts.currentUid } catch (e: Exception) { null } catch (e: LinkageError) { null }
         val b = BrowserBridge(platform.browserSocket, PeerCheck(uid, relay), browserActions)
         try {
             b.start()
