@@ -143,9 +143,11 @@ extension AppModel {
             let stale = device?.staleEntries()
             let found = try await quick.get(site: host, rebuildFirst: stale, recent: device?.recentIds() ?? []) ?? []
             if stale != nil { device?.markFresh() }
-            // Its piece of each code to the vault's devices that are here,
-            // which show "site · username · 2FA" (SPEC.md 6.23).
-            CodePieces.shared.send(found, host: host)
+            // Its piece of a code goes to the vault's devices that are here,
+            // which show "site · username · 2FA" (SPEC.md 6.23), once the
+            // extension fills that login (`browserUsed`): not every login's
+            // when the site has several.
+            CodePieces.shared.hold(found, host: host)
             return .success(found)
         } catch is AuthCancelled {
             return .failure(BrowserFailure("Cancelled"))
@@ -199,9 +201,10 @@ extension AppModel {
         }
     }
 
-    /// A login the extension got and filled: noted for Recent, as a Copy
-    /// from a locked Get is. Read in at the main vault's next unlock.
+    /// A login the extension got and filled: its code's piece to the other
+    /// devices, and noted for Recent, as a Copy from a locked Get is. Read in at the main vault's next unlock.
     func browserUsed(host: String, username: String) async {
+        CodePieces.shared.sendHeld(host: host, username: username)
         guard hasMain, let quick else { return }
         await quick.used(site: host, username: username)
     }

@@ -1450,13 +1450,19 @@ has open with another device of its own vault (a locked device with an
 unlocked host, either side; two locked devices, either side; a link
 between two unlocked devices), for at most 3 of them:
 
-`{"t":"code_piece","host":"<site>","username":"<username>","totp":{"secret":"<base32 piece>","piece":<1-255>,"issuer":"...","account":"...","digits":<6-8>,"period":<seconds>,"algorithm":"SHA1"|"SHA256"|"SHA512"}}`
+`{"t":"code_piece","id":"<UUID>","host":"<site>","username":"<username>","totp":{"secret":"<base32 piece>","piece":<1-255>,"issuer":"...","account":"...","digits":<6-8>,"period":<seconds>,"algorithm":"SHA1"|"SHA256"|"SHA512"}}`
 
 Never on a member's session, and never a whole code. The receiver drops
 anything malformed (no site, a piece out of 1 to 255, digits out of 6 to
 8, a secret empty or over 256 characters), keeps the piece in memory only
 for two minutes, and shows "site · username · 2FA" with **Show code**
-(APP-UI). Show code takes one user check, reads its own piece for that
+(APP-UI). The receiver answers `{"t":"code_piece_ack","id":"<id>"}` on
+the same session. The sender keeps each piece not yet acknowledged in
+memory for two minutes from the Get and sends it again on every session
+that starts in that time (after that session's first message), so a
+device that was locked or had Vulti closed gets it when Vulti opens there
+and syncs. A piece whose `id` already came shows nothing again; it is only
+acknowledged again. Show code takes one user check, reads its own piece for that
 login from its quick store and joins the two (`totp_join`); an unlocked
 device uses the vault's code. Unknown messages are ignored as before, so an
 older device just never shows the ask.

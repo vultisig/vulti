@@ -2007,7 +2007,9 @@ network, with the app open; docs/APP-PROTOCOL.md). Device B shows
 "site · username · 2FA" with **Show code**: one user check (one key
 operation) reads B's own piece from its quick store, and the two join to
 the code, shown in memory only. B keeps A's piece in memory for two
-minutes. An unlocked B shows the vault's code. The same piece twice, or no
+minutes. A keeps each piece until a device acknowledges it, at most two
+minutes, and sends it again on each session that starts in that time, so
+a B that was locked gets it when Vulti opens there. An unlocked B shows the vault's code. The same piece twice, or no
 piece for that login on B, is no code.
 
 **Fill.** Browser fill and system AutoFill have no second device at hand:
@@ -2179,12 +2181,12 @@ Sources: `apple/Shared/Core/BrowserBridge.swift`, `apple/Mac/BrowserService.swif
 | Request | Reply |
 |---|---|
 | `{"type":"status"}` | Mac app: `{"ok":true}`. Dev host: `{"ok":true,"dev":true}`; the popup warns when `dev` is set |
-| `{"type":"query","host":H}` | `{"ok":true,"credentials":[{username,password,totp?}...]}`. `totp`, for a login with a one-time code kept on one device (6.23): `{"code","remaining"}`, the current code and its whole seconds left, worked out by the app (Mac app and desktop app; the dev host sends none). The secret never leaves the app. A login whose code needs two devices has no `totp` but `"codeElsewhere":true`: the Get sent the piece to the vault's other devices (6.23) |
+| `{"type":"query","host":H}` | `{"ok":true,"credentials":[{username,password,totp?}...]}`. `totp`, for a login with a one-time code kept on one device (6.23): `{"code","remaining"}`, the current code and its whole seconds left, worked out by the app (Mac app and desktop app; the dev host sends none). The secret never leaves the app. A login whose code needs two devices has no `totp` but `"codeElsewhere":true`: its piece goes to the vault's other devices (6.23) when the extension fills that login (`used`), not at the query, so a Get on a site with several logins sends no code until one is picked. The app keeps the query's pieces in memory for 60 seconds for that |
 | `{"type":"save","host":H,"username":U,"password":P}`, optionally `"url":PAGE` | Mac app: `{"ok":true,"locked":Bool}`, where `locked` says it was a locked save. Dev host: `{"ok":true}` |
 | `{"type":"edit","host":H,"username":U,"new_username":N,"password":P}` | The login on H named U gets username N and password P, its notes and code kept, after one user check ("Save H"); no form. Unlocked: the vault's login changes. Locked: a locked Edit (the quick store has it at once; the vault at the next unlock). `{"ok":true,"locked":Bool}`, or an error ("Cancelled", or the login is gone). Not on the dev host |
 | `{"type":"add-code","host":H,"username":U,"images":[PNG...],"text":T}` | Save 2FA code (Mac app and desktop app). `text`, when set, is what the user typed: an `otpauth://` link or a setup key (spaces and dashes dropped, base32, named after H's site). Otherwise `images` are base64 PNGs the extension cut from the visible tab, likeliest QR first (at most 8, read in order); the first QR holding an `otpauth://` link is used. The code goes on H's login named U (empty: H's only login) after one user check ("Save H"), like `edit`; the login's "Code on one device" stays as it was. Unlocked: the vault's login changes, the app comes forward on its page, and it sends its piece of the new code as `code_piece` (6.23), so the vault's other devices show "site · username · 2FA". Locked: a locked Edit, and no code here until the next unlock (its pieces need the vault). `{"ok":true,"locked":Bool,"username":U}`; several logins and no U: `{"ok":false,"error":"pick","usernames":[...]}`; no QR or key: `{"ok":false,"error":"no-code"}`. The secret never comes back to the browser. Not on the dev host |
 | `{"type":"generate"}` | `{"ok":true,"password":P}`: a new password from the forms' Generate, with its kept options. No user check: nothing of the vault goes out. Not on the dev host |
-| `{"type":"used","host":H,"username":U}` | `{"ok":true}`. A login the extension got and filled, noted for Recent as a Copy from a locked Get is (APP-UI.md "Locked home"). Not on the dev host |
+| `{"type":"used","host":H,"username":U}` | `{"ok":true}`. A login the extension got and filled, noted for Recent as a Copy from a locked Get is (APP-UI.md "Locked home"). The Mac app also sends that login's held code piece (`query`) to the vault's other devices. Not on the dev host |
 | `{"type":"agent-fill","host":H}` | Mac app: `{"ok":true,"fill":{rotation,form,username,current,new,code?}}` while an agent's rotation is armed for H's site, else `"fill":null` (6.22). The helpers do not start the app for it. Others: an error |
 | `{"type":"agent-filled","rotation":R,"filled":{username,current_password,new_password_fields,code}}` | Mac app: `{"ok":true}`; which fields the extension filled, no values (6.22) |
 | any error | `{"ok":false,"error":"..."}` |

@@ -106,6 +106,8 @@ final class Link: @unchecked Sendable {
                 var first: JSON = ["t": "summary", "summary": Wire.b64(try await self.session.summary())]
                 first.merge(self.firstExtra) { a, _ in a }
                 try self.channel.send(first)
+                // Then the code pieces this device has not had acknowledged.
+                CodePieces.shared.opened(codes)
             } catch {
                 self.finish(.lost)
             }
@@ -164,7 +166,9 @@ final class Link: @unchecked Sendable {
                     try channel.send(["t": "summary", "summary": Wire.b64(try await session.summary())])
                 case "code_piece":
                     // Another device's piece of a code, after its Get (SPEC.md 6.23).
-                    CodePieces.shared.received(m)
+                    CodePieces.shared.received(m) { try? channel.send($0) }
+                case "code_piece_ack":
+                    CodePieces.shared.acked(m)
                 case "bye":
                     finish(.bye)
                     return

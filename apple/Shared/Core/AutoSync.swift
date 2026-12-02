@@ -653,7 +653,8 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         let watch = device.watch { _ in coalesce.trigger() }
         let codes = CodePieces.shared.register(session)
         session.start(handle: { [weak self] m in
-            if m.t == "code_piece" { CodePieces.shared.received(m); return true }
+            if m.t == "code_piece" { CodePieces.shared.received(m) { session.send($0) }; return true }
+            if m.t == "code_piece_ack" { CodePieces.shared.acked(m); return true }
             if await pieces.handle(m) { return true }
             if m.t == "device_done" {
                 // 5. Settings shows it as the device's last sync.
@@ -670,6 +671,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         })
         pieces.want(Array(await vault.missing))
         push(true)
+        CodePieces.shared.opened(codes)
     }
 
     // MARK: a phone member
@@ -987,7 +989,10 @@ final class AutoSyncGuest: @unchecked Sendable {
         session.start(handle: { m in
             switch m.t {
             case "code_piece":
-                CodePieces.shared.received(m)
+                CodePieces.shared.received(m) { session.send($0) }
+                return true
+            case "code_piece_ack":
+                CodePieces.shared.acked(m)
                 return true
             case "sync_none":
                 events(.synced)
@@ -1029,6 +1034,7 @@ final class AutoSyncGuest: @unchecked Sendable {
             sync.stop()
             self?.drop(token)
         })
+        CodePieces.shared.opened(codes)
     }
 
     private func asMember(_ ch: SecureChannel, _ ctx: AutoSyncContext, _ m: Membership) async throws {
@@ -1211,6 +1217,13 @@ final class CodePieces: @unchecked Sendable {
     }
     private var sessions: [UUID: Peer] = [:]
     private var arrivedHandler: (@Sendable (Piece) -> Void)?
+    /// Pieces sent and not yet acknowledged (`code_piece_ack`), by id: sent
+    /// again on each session that opens within `keepFor` of the Get, so a
+    /// device that was locked or closed gets the code when Vulti opens there.
+    private var pending: [String: (m: JSON, at: Date)] = [:]
+    /// Ids of pieces that arrived here (`keepFor`): one sent again shows no
+    /// second ask, only another acknowledgement.
+    private var seen: [String: Date] = [:]
 
     /// Called when a piece arrives (on any thread).
     func onArrived(_ f: @escaping @Sendable (Piece) -> Void) { lock.withLock { arrivedHandler = f } }
@@ -1231,9 +1244,54 @@ final class CodePieces: @unchecked Sendable {
 
     func unregister(_ id: UUID) { _ = lock.withLock { sessions.removeValue(forKey: id) } }
 
+    /// The session `register` returned `id` for has started: the pieces not
+    /// yet acknowledged go over it.
+    func opened(_ id: UUID) {
+        let (peer, waiting): (Peer?, [JSON]) = lock.withLock {
+            let now = Date()
+            pending = pending.filter { now.timeIntervalSince($0.value.at) < Self.keepFor }
+            return (sessions[id], pending.values.sorted { $0.at < $1.at }.map(\.m))
+        }
+        guard let peer, peer.isOpen() else { return }
+        for m in waiting { peer.send(m) }
+    }
+
+    /// `{"t":"code_piece_ack","id":I}`: a device got piece I; it is not sent again.
+    func acked(_ m: JSON) {
+        guard let id = m["id"] as? String else { return }
+        _ = lock.withLock { pending.removeValue(forKey: id) }
+    }
+
     /// After a fill from the browser: the same for what `QuickTier.get` found.
     @discardableResult func send(_ found: [Credential], host: String) -> Bool {
         send(found.map { FoundLogin(site: host, username: $0.username, password: "", totp: $0.totp) })
+    }
+
+    /// How long a browser Get's pieces wait for the login the user picks
+    /// (the extension holds its list as long: background.js HELD_TTL_MS).
+    static let holdFor: TimeInterval = 60
+    private var held: (host: String, logins: [FoundLogin], at: Date)?
+
+    /// A browser Get: its pieces wait here, in memory, until the extension
+    /// fills one of its logins (`sendHeld`), so a Get on a site with several
+    /// logins sends no code until one is picked. A new Get replaces them.
+    func hold(_ found: [Credential], host: String) {
+        let h = Sites.lookupHost(host) ?? host
+        let logins = found.filter { $0.totp?.isPiece == true }
+            .map { FoundLogin(site: h, username: $0.username, password: "", totp: $0.totp) }
+        lock.withLock { held = logins.isEmpty ? nil : (h, logins, Date()) }
+    }
+
+    /// The extension filled `username` on `host`: that login's held piece
+    /// goes to the vault's other devices. Returns whether one was sent.
+    @discardableResult func sendHeld(host: String, username: String) -> Bool {
+        let h = Sites.lookupHost(host) ?? host
+        let login: FoundLogin? = lock.withLock {
+            guard let held, held.host == h, Date().timeIntervalSince(held.at) < Self.holdFor else { return nil }
+            return held.logins.first { $0.username == username }
+        }
+        guard let login else { return false }
+        return send([login])
     }
 
     /// Sends this device's pieces of the found logins' codes. A whole code
@@ -1241,20 +1299,37 @@ final class CodePieces: @unchecked Sendable {
     @discardableResult func send(_ found: [FoundLogin]) -> Bool {
         let pieces = found.filter { !$0.shared && $0.totp?.isPiece == true }.prefix(Self.maxPerGet)
         guard !pieces.isEmpty else { return false }
-        let open = lock.withLock { sessions.values.filter { $0.isOpen() } }
+        let now = Date()
+        let open: [Peer] = lock.withLock {
+            pending = pending.filter { now.timeIntervalSince($0.value.at) < Self.keepFor }
+            return sessions.values.filter { $0.isOpen() }
+        }
         for f in pieces {
             guard let t = f.totp else { continue }
-            let m: JSON = ["t": "code_piece", "host": f.site, "username": f.username, "totp": Self.json(t)]
+            let id = UUID().uuidString
+            let m: JSON = ["t": "code_piece", "id": id, "host": f.site, "username": f.username, "totp": Self.json(t)]
+            lock.withLock { pending[id] = (m, now) }
             for s in open { s.send(m) }
         }
         return !open.isEmpty
     }
 
-    /// An incoming `code_piece`; anything malformed is dropped.
-    func received(_ m: JSON) {
+    /// An incoming `code_piece`; anything malformed is dropped. `reply`
+    /// sends on the session it came over: the acknowledgement.
+    func received(_ m: JSON, reply: (JSON) -> Void) {
         guard let host = m["host"] as? String, let h = Sites.lookupHost(host),
               let username = m["username"] as? String, username.count <= 512,
               let t = Self.totp(m["totp"]) else { return }
+        if let id = m["id"] as? String, id.count <= 64 {
+            reply(["t": "code_piece_ack", "id": id])
+            let now = Date()
+            let again: Bool = lock.withLock {
+                seen = seen.filter { now.timeIntervalSince($0.value) < Self.keepFor }
+                defer { seen[id] = now }
+                return seen[id] != nil
+            }
+            if again { return }
+        }
         let p = Piece(host: h, username: username, totp: t, at: Date())
         lock.withLock { arrivedHandler }?(p)
     }

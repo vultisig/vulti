@@ -655,7 +655,8 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
             if let tc = tailcat?.address { first["tc"] = tc }
             let codes = CodePieces.shared.register(session)
             session.start(handle: { m in
-                if m.t == "code_piece" { CodePieces.shared.received(m); return true }
+                if m.t == "code_piece" { CodePieces.shared.received(m) { session.send($0) }; return true }
+                if m.t == "code_piece_ack" { CodePieces.shared.acked(m); return true }
                 return await sync.handle(m)
             }, end: { [weak self] in
                 CodePieces.shared.unregister(codes)
@@ -663,6 +664,7 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
                 self?.lock.withLock { if self?.sessions[id] === session { self?.sessions[id] = nil } }
             })
             session.send(first)
+            CodePieces.shared.opened(codes)
             // 4. Then the blobs of the copies kept.
             sync.pieces.want(wanted)
             lock.withLock { served += 1 }
