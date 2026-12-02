@@ -66,6 +66,9 @@ interface AutoSyncListener {
     fun onCodePiece(host: String, username: String, piece: Totp) {}
 }
 
+/** How long a code piece is sent again until acknowledged, and how long its id is remembered where it came (SPEC.md 6.23). */
+internal const val CODE_KEEP_MS = 120_000L
+
 /** The `totp` of a `code_piece` message: a piece only, never a whole code. */
 internal fun codePieceJson(t: Totp): Map<String, Any?> = mapOf(
     "secret" to t.secret, "piece" to t.piece.toInt(), "issuer" to t.issuer, "account" to t.account,
@@ -366,10 +369,12 @@ class AutoSync(
                     lateinit var l: Link
                     l = Link(ch, q, peerName(state, gid), session, config.pingMs, config.deadMs,
                         onEnd = { linked.remove(gid, token); links.remove(l) }, peerId = gid)
-                    l.onCodePiece = { takeCodePiece(it) }
+                    l.onCodePiece = { m, reply -> takeCodePiece(m, reply) }
+                    l.onCodeAck = { codeAcked(it) }
                     links.add(l)
                     try { listener.onLink(l) } catch (_: Exception) {}
                     l.start()
+                    codesWaiting().forEach { l.sendCodePiece(it) }
                     if (stopped) l.bye()
                 } else {
                     // Recorded so this device does not also dial it (a locked host would answer sync_none).
@@ -499,6 +504,8 @@ class AutoSync(
             if (ownDevices) codeSessions.add(this)
             try {
                 begin()
+                // The pieces not yet acknowledged, after this session's first message.
+                if (ownDevices) codesWaiting().forEach { send(it) }
                 while (open) {
                     // One blob piece per turn, so messages keep being read while a blob goes out.
                     val busy = pipe?.busy == true
@@ -507,7 +514,8 @@ class AutoSync(
                             lastReceived = System.currentTimeMillis()
                             val m = ch.unwrap(e.frame)
                             if (m?.type == "bye") { open = false; break }
-                            if (m?.type == "code_piece") { if (ownDevices) takeCodePiece(m) }
+                            if (m?.type == "code_piece") { if (ownDevices) takeCodePiece(m) { send(it) } }
+                            else if (m?.type == "code_piece_ack") { if (ownDevices) codeAcked(m) }
                             else if (m != null && pipe?.handle(m) != true) handle(m)
                         }
                         is Channel.Closed -> { open = false; break }
@@ -639,7 +647,9 @@ class AutoSync(
      */
     fun sendCodePiece(host: String, username: String, piece: Totp): Boolean {
         if (piece.piece.toInt() == 0) return false
-        val m = CodePiece(mapOf("t" to "code_piece", "host" to host, "username" to username, "totp" to codePieceJson(piece)))
+        val id = java.util.UUID.randomUUID().toString()
+        val m = CodePiece(mapOf("t" to "code_piece", "id" to id, "host" to host, "username" to username, "totp" to codePieceJson(piece)))
+        synchronized(codesSent) { dropOldSent(); codesSent[id] = m.message to System.currentTimeMillis() }
         val to = codeSessions.toList()
         to.forEach { it.sendCode(m) }
         // And an unlocked device linked by automatic sync.
@@ -648,10 +658,43 @@ class AutoSync(
         return to.isNotEmpty() || ls.isNotEmpty()
     }
 
-    private fun takeCodePiece(m: JsonObject) {
+    /**
+     * Pieces sent and not yet acknowledged (`code_piece_ack`), by id, with
+     * when: sent again on each session with another device of the vault
+     * that starts within [CODE_KEEP_MS] of the Get, so a device that was
+     * locked or had Vulti closed gets the code when Vulti opens there.
+     * In memory only.
+     */
+    private val codesSent = LinkedHashMap<String, Pair<JsonObject, Long>>()
+    /** Ids of pieces that came here ([CODE_KEEP_MS]): one sent again is only acknowledged again. */
+    private val codesSeen = HashMap<String, Long>()
+
+    /** How many sent pieces wait for an acknowledgement (tests). */
+    internal val codesUnacked: Int get() = codesWaiting().size
+
+    /** The pieces still waiting for an acknowledgement, oldest first. */
+    private fun codesWaiting(): List<JsonObject> = synchronized(codesSent) { dropOldSent(); codesSent.values.map { it.first } }
+
+    /** Under codesSent's lock. */
+    private fun dropOldSent() { val now = System.currentTimeMillis(); codesSent.values.removeIf { now - it.second >= CODE_KEEP_MS } }
+
+    /** `{"t":"code_piece_ack","id":I}`: a device got piece I; it is not sent again. */
+    private fun codeAcked(m: JsonObject) {
+        val id = m["id"] as? String ?: return
+        synchronized(codesSent) { codesSent.remove(id) }
+    }
+
+    /** An incoming `code_piece`; anything malformed is dropped. [reply]: on the session it came over, for the acknowledgement. */
+    private fun takeCodePiece(m: JsonObject, reply: (JsonObject) -> Unit) {
         val host = (m["host"] as? String)?.takeIf { it.length in 1..253 } ?: return
         val username = (m["username"] as? String)?.takeIf { it.length <= 1024 } ?: return
         val piece = codePieceFrom(m["totp"]) ?: return
+        val id = (m["id"] as? String)?.takeIf { it.length in 1..64 }
+        if (id != null) {
+            try { reply(mapOf("t" to "code_piece_ack", "id" to id)) } catch (_: Exception) {}
+            val again = synchronized(codesSeen) { val now = System.currentTimeMillis(); codesSeen.values.removeIf { now - it >= CODE_KEEP_MS }; codesSeen.put(id, System.currentTimeMillis()) != null }
+            if (again) return
+        }
         try { listener.onCodePiece(host, username, piece) } catch (_: Exception) {}
     }
 
@@ -928,12 +971,14 @@ class AutoSync(
                 lateinit var l: Link
                 l = Link(ch, q, peerName(unlocked.slot.state, hid), unlocked, config.pingMs, config.deadMs,
                     onEnd = { linked.remove(hid, t); links.remove(l) }, peerId = hid, pending = listOf(first))
-                l.onCodePiece = { takeCodePiece(it) }
+                l.onCodePiece = { m, reply -> takeCodePiece(m, reply) }
+                    l.onCodeAck = { codeAcked(it) }
                 handedOver = true
                 token = null
                 links.add(l)
                 try { listener.onLink(l) } catch (_: Exception) {}
                 l.start()
+                codesWaiting().forEach { l.sendCodePiece(it) }
                 if (gen != generation || session !== unlocked) l.bye()
                 return
             }

@@ -103,8 +103,13 @@ class Link internal constructor(
     /** Lock / app closed: send `bye` and close. The other side stays unlocked. */
     fun bye() { if (linked) events.put(Bye) }
 
-    /** Another device's piece of a one-time code, after its Get (SPEC.md 6.23); set by automatic sync. */
-    @Volatile var onCodePiece: ((JsonObject) -> Unit)? = null
+    /**
+     * Another device's piece of a one-time code, after its Get (SPEC.md 6.23),
+     * with a reply on this link (its `code_piece_ack`); set by automatic sync.
+     */
+    @Volatile var onCodePiece: ((JsonObject, (JsonObject) -> Unit) -> Unit)? = null
+    /** `code_piece_ack`: the other device got a piece this one sent. */
+    @Volatile var onCodeAck: ((JsonObject) -> Unit)? = null
 
     private class CodePieceOut(val m: Map<String, Any?>)
 
@@ -158,11 +163,6 @@ class Link internal constructor(
         }
     }
 
-    private fun handle(m: JsonObject) {
-        when (m.type) {
-            // A big vault's delta does not fit one frame: in parts, each a delta of its own.
-            "summary" -> vault.answerSummary(m.bytes("summary"), this).forEach { send(mapOf("t" to "delta", "delta" to B64.encode(it))) }
-            "delta" -> {
     /**
      * This device's log changed: what the other side lacks goes to it as a
      * delta at once. Only before its first summary has come is it asked to
@@ -174,6 +174,11 @@ class Link internal constructor(
         else parts.forEach { send(mapOf("t" to "delta", "delta" to B64.encode(it))) }
     }
 
+    private fun handle(m: JsonObject) {
+        when (m.type) {
+            // A big vault's delta does not fit one frame: in parts, each a delta of its own.
+            "summary" -> vault.answerSummary(m.bytes("summary"), this).forEach { send(mapOf("t" to "delta", "delta" to B64.encode(it))) }
+            "delta" -> {
                 val reconcileChanged = vault.applyDelta(m.bytes("delta"), this)
                 syncedAtMs = System.currentTimeMillis()
                 notifyState()
@@ -188,7 +193,8 @@ class Link internal constructor(
             "blob_none" -> (m["id"] as? String)?.let { dropIncoming(it) }
             "changed" -> send(mapOf("t" to "summary", "summary" to B64.encode(vault.summary())))
             "bye" -> end("bye received")
-            "code_piece" -> onCodePiece?.invoke(m)
+            "code_piece" -> onCodePiece?.invoke(m) { send(it) }
+            "code_piece_ack" -> onCodeAck?.invoke(m)
             else -> {} // ping and unknown t: nothing to do
         }
     }
@@ -275,12 +281,12 @@ class Link internal constructor(
         linked = false
         endReason = reason
         vault.listeners.remove(vaultListener)
+        vault.endPush(this)
         // Partly received blobs are thrown away; they are asked for again on the next link.
         inId = null; inBytes = ByteArrayOutputStream(); outId = null; outBytes = ByteArray(0)
         channel.close()
         try { vault.ensureReady() } catch (_: Exception) {}
         try { onEnd() } catch (_: Exception) {}
         notifyState()
-        vault.endPush(this)
     }
 }
