@@ -982,7 +982,18 @@ answers "No vault".
 
 - **Fill** = the Get flow for that site: biometrics, then the login is
   returned to the browser. No login: nothing is filled, and the user sees
-  "None found".
+  "None found". A login with a one-time code also sends its current code
+  (never the secret). The browser extension's **Get** fills what the page
+  has (username, password, and the code in a one-time-code field) and then
+  always opens the login's page in the popup (back arrow, its username as
+  the title): what was filled ("Filled username and password", or "Nothing
+  to fill on this page"), the **Username** with **Copy**, the **Password**
+  hidden with **Show** and **Copy**, and the 2FA code ("287 082") with the
+  seconds it has left and **Copy**; once it runs out, "Expired. Press Get
+  again." with **Get again**. Shared logins have no code when **Share 2FA
+  codes** is off. Several logins: first a page listing them ("2 logins",
+  back arrow); picking one fills it and opens its page. Back returns to the
+  list to pick another, for a minute with no new approval.
 - **Save** = the Add flow prefilled with site, username and password. If
   the device is unlocked it is saved as a normal (authenticated) entry;
   if locked, as a locked save. Where the full address of the page is given

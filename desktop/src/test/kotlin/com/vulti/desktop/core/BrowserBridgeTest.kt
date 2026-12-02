@@ -60,6 +60,13 @@ class BrowserBridgeTest : LoopbackHarness() {
             BrowserRequests.handle(mapOf("type" to "save", "host" to "a.com", "username" to "u", "password" to "p"), f))
     }
 
+    /** A login with 2FA carries its current code and seconds left, never the secret (RFC 6238 vector, T = 59). */
+    @Test fun queryCarriesTheCurrentCode() {
+        val totp = uniffi.vulti_ffi.Totp("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "", "", 8u, 30u, uniffi.vulti_ffi.TotpAlgorithm.SHA1)
+        val c = BrowserRequests.credential(Credential("me", "pw", totp), nowMs = 59_000)
+        assertEquals(mapOf("username" to "me", "password" to "pw", "totp" to mapOf("code" to "94287082", "remaining" to 1)), c)
+    }
+
     @Test fun frames() {
         val out = ByteArrayOutputStream()
         NativeFrame.write(out, "{}".toByteArray())

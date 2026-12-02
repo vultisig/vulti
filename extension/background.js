@@ -5,8 +5,10 @@
 //    (tab URL / message sender), never from anything the page says.
 //  * Credentials are requested only on a user action (popup click or the
 //    keyboard shortcut), for the top frame of the active tab. One request is
-//    one approval in the app. They are not stored; when a site has several
-//    logins they are held in memory for up to a minute while the user picks.
+//    one approval in the app. The login picked is shown in the popup (its
+//    username, password and code, with Copy). They are not stored; when a site has several
+//    logins they are held in memory for up to a minute while the user picks
+//    (and may go back and pick another).
 //  * A captured login waiting to be saved lives only in session storage
 //    (memory, not readable by pages) and expires after a few minutes.
 
@@ -78,8 +80,9 @@ async function clearPending(tabId) {
   chrome.action.setBadgeText({ tabId, text: "" }).catch(() => {});
 }
 
-// Runs inside the page. Must be self-contained.
-function fillInPage(username, password) {
+// Runs inside the page. Must be self-contained. `code`: the login's current
+// one-time code ("" for none), put in a one-time-code field when the page has one.
+function fillInPage(host, username, password, code) {
   const visible = (el) => {
     const r = el.getBoundingClientRect();
     const s = getComputedStyle(el);
@@ -93,20 +96,39 @@ function fillInPage(username, password) {
     el.dispatchEvent(new Event("change", { bubbles: true }));
   };
   const usable = (el) => visible(el) && !el.disabled && !el.readOnly;
+  const textish = 'input[type="text"], input[type="email"], input[type="tel"], input[type="number"], input:not([type])';
+  // The one-time-code field: marked as one, or named like one and short or numeric.
+  // Or a row of one-character boxes, one per digit.
+  let codeField = null;
+  let codeBoxes = [];
+  if (code) {
+    const fields = [...document.querySelectorAll(textish)].filter(usable);
+    const label = (el) => `${el.name} ${el.id} ${el.placeholder} ${el.getAttribute("aria-label") || ""}`;
+    const short = (el) => el.inputMode === "numeric" || el.type === "tel" || el.type === "number" || (el.maxLength >= 4 && el.maxLength <= 10);
+    codeField =
+      fields.find((el) => /one-time-code/.test(el.autocomplete)) ||
+      fields.find((el) => /otp|totp|2fa|mfa|one.?time|passcode|verif/i.test(label(el))) ||
+      fields.find((el) => /code|token/i.test(label(el)) && short(el)) ||
+      null;
+    if (!codeField) {
+      const ones = fields.filter((el) => el.maxLength === 1);
+      if (ones.length === code.length) codeBoxes = ones;
+    }
+  }
+  const notCode = (el) => el !== codeField && !codeBoxes.includes(el);
   const passwords = [...document.querySelectorAll('input[type="password"]')].filter(usable);
   const pw = passwords.find((p) => p.autocomplete !== "new-password") || passwords[0];
-  const textish = 'input[type="text"], input[type="email"], input[type="tel"], input:not([type])';
   let user = null;
   if (pw) {
     const scope = pw.form || document;
-    const candidates = [...scope.querySelectorAll(textish)].filter(usable);
+    const candidates = [...scope.querySelectorAll(textish)].filter(usable).filter(notCode);
     user =
       candidates.find((c) => /username|email/.test(c.autocomplete)) ||
       candidates.filter((c) => c.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING).pop() ||
       null;
   } else {
     // Username-first flows: no password box on this step yet.
-    const candidates = [...document.querySelectorAll(textish)].filter(usable);
+    const candidates = [...document.querySelectorAll(textish)].filter(usable).filter(notCode);
     user =
       candidates.find((c) => /username|email/.test(c.autocomplete)) ||
       candidates.find((c) => /user|email|login/i.test(`${c.name} ${c.id}`)) ||
@@ -114,7 +136,9 @@ function fillInPage(username, password) {
   }
   if (user && username) set(user, username);
   if (pw) set(pw, password);
-  return { filledUser: !!(user && username), filledPassword: !!pw };
+  if (codeField) set(codeField, code);
+  codeBoxes.forEach((el, i) => set(el, code[i]));
+  return { filledUser: !!(user && username), filledPassword: !!pw, filledCode: !!(codeField || codeBoxes.length) };
 }
 
 async function query(tab) {
@@ -132,9 +156,13 @@ async function fill(tab, host, credential) {
   const [result] = await chrome.scripting.executeScript({
     target: { tabId: tab.id, frameIds: [0] },
     func: fillInPage,
-    args: [credential.username, credential.password],
+    args: [host, credential.username, credential.password, credential.totp?.code || ""],
   });
-  return { ok: true, filledUser: false, filledPassword: false, ...result?.result };
+  // The popup shows the login too (username, password, code), whatever the page took.
+  return {
+    ok: true, filledUser: false, filledPassword: false, filledCode: false, ...result?.result,
+    username: credential.username, password: credential.password, totp: credential.totp || null,
+  };
 }
 
 // `page`: where a captured login was submitted. A login typed into the
@@ -193,14 +221,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return { ok: true, count: found.credentials.length, usernames: found.credentials.map((c) => c.username) };
     }
     if (msg.type === "fill-choice") {
+      // Kept for the rest of the minute: back to the list, another login, no new approval.
       const mine = held;
-      held = null;
       const credential =
         mine && tab && mine.tabId === tab.id && Date.now() - mine.at < HELD_TTL_MS
           ? mine.credentials.find((c) => c.username === msg.username)
           : null;
       if (!credential) return { ok: false, error: "That took too long. Press Get again." };
-      return fill(tab, mine.host, credential);
+      // The code's seconds count from the lookup.
+      const left = credential.totp ? credential.totp.remaining - Math.floor((Date.now() - mine.at) / 1000) : 0;
+      if (!credential.totp || left > 0) {
+        return fill(tab, mine.host, credential.totp ? { ...credential, totp: { code: credential.totp.code, remaining: left } } : credential);
+      }
+      // Run out while the user picked: not put in the page; the popup says so.
+      const result = await fill(tab, mine.host, { ...credential, totp: null });
+      return { ...result, totp: { code: credential.totp.code, remaining: 0 } };
     }
     if (msg.type === "save-pending") {
       const host = tabHost(tab);

@@ -3,7 +3,9 @@
 // the browser's: a 4-byte length in native byte order, then UTF-8 JSON, at
 // most 1 MiB. Like apple/Shared/Core/BrowserBridge.swift:
 //   {"type":"status"}                                  -> {"ok":true}
-//   {"type":"query","host":H}                          -> {"ok":true,"credentials":[{username,password}]}
+//   {"type":"query","host":H}                          -> {"ok":true,"credentials":[{username,password,totp?}]}
+//     totp: {"code","remaining"}, the current one-time code and its seconds
+//     left; the secret itself never leaves the app
 //   {"type":"save","host":H,"username":U,"password":P} -> {"ok":true,"locked":Bool}
 //   errors                                             -> {"ok":false,"error":"..."}
 // One thread per connection; each request is answered before the next is read.
@@ -12,6 +14,7 @@ package com.vulti.desktop.core
 import com.vulti.engine.Json
 import com.vulti.engine.JsonObject
 import uniffi.vulti_ffi.Credential
+import uniffi.vulti_ffi.totpCode
 import java.io.DataInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -34,6 +37,14 @@ interface BrowserActions {
 }
 
 object BrowserRequests {
+    /** One login for the extension: with its current one-time code, if it has one. */
+    fun credential(c: Credential, nowMs: Long = System.currentTimeMillis()): JsonObject {
+        val code = c.totp?.let { runCatching { totpCode(it, (nowMs / 1000).toULong()) }.getOrNull() }
+        return if (code == null) mapOf("username" to c.username, "password" to c.password)
+        else mapOf("username" to c.username, "password" to c.password,
+            "totp" to mapOf("code" to code.code, "remaining" to code.secondsRemaining.toInt()))
+    }
+
     fun handle(req: JsonObject, actions: BrowserActions): JsonObject {
         fun fail(s: String): JsonObject = mapOf("ok" to false, "error" to s)
         fun failure(e: Throwable) = fail((e as? BrowserFailure)?.message ?: "Failed")
@@ -42,7 +53,7 @@ object BrowserRequests {
             "query" -> {
                 val host = (req["host"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing host")
                 actions.query(host).fold(
-                    { creds -> mapOf("ok" to true, "credentials" to creds.map { mapOf("username" to it.username, "password" to it.password) }) },
+                    { creds -> mapOf("ok" to true, "credentials" to creds.map { credential(it) }) },
                     ::failure)
             }
             "save" -> {

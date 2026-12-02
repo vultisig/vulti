@@ -4,7 +4,9 @@
 // order, then UTF-8 JSON, at most 1 MiB. Requests and replies are those
 // of crates/vulti-host (docs/SPEC.md 8.4):
 //   {"type":"status"}                                  -> {"ok":true}
-//   {"type":"query","host":H}                          -> {"ok":true,"credentials":[{username,password}]}
+//   {"type":"query","host":H}                          -> {"ok":true,"credentials":[{username,password,totp?}]}
+//     totp: {"code","remaining"}, the current one-time code and its seconds
+//     left; the secret itself never leaves the app
 //   {"type":"save","host":H,"username":U,"password":P} -> {"ok":true,"locked":Bool}
 //     optional "url": the page it was saved on, for the form's Login page
 //   errors                                             -> {"ok":false,"error":"..."}
@@ -28,6 +30,15 @@ struct BrowserFailure: Error, Equatable {
 }
 
 enum BrowserRequests {
+    /// One login for the extension: with its current one-time code, if it has one.
+    static func credential(_ c: Credential, now: Date = Date()) -> JSON {
+        var out: JSON = ["username": c.username, "password": c.password]
+        if let totp = c.totp, let code = try? totpCode(totp: totp, unixSeconds: UInt64(now.timeIntervalSince1970)) {
+            out["totp"] = ["code": code.code, "remaining": Int(code.secondsRemaining)]
+        }
+        return out
+    }
+
     static func handle(_ req: JSON, _ actions: BrowserActions) async -> JSON {
         func fail(_ s: String) -> JSON { ["ok": false, "error": s] }
         switch req["type"] as? String {
@@ -37,7 +48,7 @@ enum BrowserRequests {
             guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }
             switch await actions.query(host: host) {
             case .success(let creds):
-                return ["ok": true, "credentials": creds.map { ["username": $0.username, "password": $0.password] }]
+                return ["ok": true, "credentials": creds.map { Self.credential($0) }]
             case .failure(let e):
                 return fail(e.message)
             }

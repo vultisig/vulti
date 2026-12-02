@@ -57,6 +57,23 @@
       kbd { font: inherit; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; }
 
       .list { display: flex; flex-direction: column; background: var(--card); border-radius: 14px; overflow: hidden; }
+      #list-page .list { max-height: 380px; overflow-y: auto; }
+      .row .chev { width: 16px; height: 16px; color: var(--muted); }
+      .bar b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .done { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 14px;
+              background: var(--card); font-weight: 600; }
+      .done::before { content: "✓"; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+                      background: var(--gold); color: var(--on-gold); font-size: 12px; flex: none; }
+      .done.none { font-weight: 400; color: var(--muted); }
+      .done.none::before { content: "–"; background: var(--line); color: var(--muted); }
+      .detail { display: flex; align-items: center; gap: 2px; padding: 8px 6px 8px 12px; }
+      .detail + .detail { border-top: 1px solid var(--line); }
+      .detail > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+      .detail small { font-size: 11px; color: var(--muted); }
+      .detail span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+      .detail span:not(.masked) { user-select: all; }
+      #d-pass:not(.masked) { font-family: ui-monospace, "SF Mono", Menlo, monospace; white-space: normal; word-break: break-all; }
+      .center { display: flex; justify-content: center; padding: 16px 0; color: var(--gold); }
       .list h2 { margin: 0; padding: 10px 12px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
       .row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; text-align: left;
              background: none; color: var(--fg); }
@@ -64,6 +81,14 @@
       .row:hover { background: var(--tonal); color: var(--on-tonal); }
       .row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+      .code-top { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+      .code-row { display: flex; align-items: center; gap: 10px; }
+      .digits { flex: 1; font: 600 26px/1.1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.06em;
+                font-variant-numeric: tabular-nums; }
+      .code-row .pill { width: auto; height: 34px; padding: 0 16px; font-size: 14px; }
+      .meter { height: 3px; border-radius: 2px; background: var(--line); margin-top: 10px; overflow: hidden; }
+      .meter i { display: block; height: 100%; background: var(--gold); transition: width 1s linear; }
+      .card.expired .digits { color: var(--muted); text-decoration: line-through; }
       .spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid currentColor;
               border-right-color: transparent; animation: spin 0.8s linear infinite; }
       @keyframes spin { to { transform: rotate(360deg); } }
@@ -109,8 +134,46 @@
         <p class="hint" id="shortcut" hidden></p>
       </div>
 
-      <div class="list" id="logins" hidden><h2>Choose a login</h2></div>
       <p class="status" id="status" hidden></p>
+    </main>
+
+    <!-- Get found several logins: one page for the list, one for the login picked. -->
+    <main id="list-page" hidden>
+      <div class="bar">
+        <button id="list-back" class="word" aria-label="Back">
+          <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+        <b id="list-title">Logins</b>
+      </div>
+      <div class="list" id="logins"></div>
+    </main>
+
+    <main id="account-page" hidden>
+      <div class="bar">
+        <button id="account-back" class="word" aria-label="Back">
+          <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+        <b id="account-name"></b>
+      </div>
+      <div class="center" id="account-busy" hidden><span class="spin"></span></div>
+      <p class="done" id="account-filled" hidden></p>
+      <div class="list" id="details" hidden>
+        <div class="detail"><div><small>Username</small><span id="d-user"></span></div>
+          <button class="word" id="d-user-copy">Copy</button></div>
+        <div class="detail"><div><small>Password</small><span id="d-pass" class="masked"></span></div>
+          <button class="word" id="d-pass-show">Show</button><button class="word" id="d-pass-copy">Copy</button></div>
+      </div>
+      <div class="card" id="code" hidden>
+        <div class="code-top"><span>2FA code</span><span id="code-left"></span></div>
+        <div class="code-row">
+          <span class="digits" id="code-text"></span>
+          <button id="code-copy" class="pill primary">Copy</button>
+        </div>
+        <div class="meter"><i id="code-bar"></i></div>
+      </div>
+
+      <p class="status" id="account-status" hidden></p>
+      <button id="account-again" class="pill tonal" hidden>Get again</button>
     </main>
 
     <main id="add-page" hidden>
