@@ -233,8 +233,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const mine = await getHeld();
       const credential =
         mine && tab && mine.tabId === tab.id && Date.now() - mine.used < HELD_TTL_MS
-          ? mine.credentials[msg.index]
+          ? (Number.isInteger(msg.index) ? mine.credentials[msg.index] : mine.credentials.find((c) => c.username === msg.username))
           : null;
+      if (credential && typeof msg.username === "string" && credential.username !== msg.username) {
+        return { ok: false, error: "The list changed. Press Get again." };
+      }
       if (!credential) {
         await setHeld(null);
         return { ok: false, error: "That took too long. Press Get again." };

@@ -175,7 +175,9 @@ async function openAccount(name, index) {
   fromList = true;
   openAccountPage(name);
   $("account-busy").hidden = false;
-  showAccount(await send({ type: "fill-choice", index }));
+  // Both: the place in the list picks it, the username checks it (and is
+  // what a background worker started before this popup changed looks for).
+  showAccount(await send({ type: "fill-choice", index, username: name }));
 }
 
 $("get").addEventListener("click", async () => {
