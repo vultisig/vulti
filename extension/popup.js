@@ -31,7 +31,7 @@ function savedText(reply) {
 
 // background.js API: a worker started before the files changed answers with
 // another number (or none), so the extension reloads and starts the new one.
-const API = 6;
+const API = 8;
 
 async function init() {
   const state = await send({ type: "state" });
@@ -63,6 +63,12 @@ async function init() {
     const who = state.pending.username;
     $("pending-for").textContent = who ? ` as ${who}` : "";
     $("pending").hidden = false;
+  }
+  // Still on the site Vulti last filled in this tab: that login's card,
+  // with its Get (a fresh approval shows the password and code again).
+  if (state.last) {
+    fromList = false;
+    openAccountPage(state.last.username, -1);
   }
   // The keyboard shortcut, if the user kept one.
   const cmd = (await chrome.commands.getAll()).find((c) => c.name === "fill");

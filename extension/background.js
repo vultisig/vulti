@@ -30,7 +30,7 @@ const NATIVE_HOST = "com.vulti.host";
 // other. Brave and Chrome read an unpacked popup from disk on every open but
 // keep this worker until the extension reloads; the popup reloads it when
 // the numbers differ (popup.js API).
-const API = 6;
+const API = 8;
 const PENDING_TTL_MS = 5 * 60 * 1000; // a captured login waiting to be saved
 const HELD_TTL_MS = 60 * 1000; // several logins: a minute from the last pick
 const HTTPS_ONLY = "Vulti only works on https pages";
@@ -45,6 +45,22 @@ function hostOf(url) {
 }
 
 const tabHost = (tab) => (tab ? hostOf(tab.url) : null);
+
+// No host for the tab: an http page, or one Vulti may no longer read. The
+// toolbar click lets Vulti read the tab until it goes to another site
+// (account.proton.me -> mail.proton.me), so then it asks to be opened again.
+const MOVED = "This tab went to another site. Close Vulti and open it again.";
+const noHost = (tab) => ({ ok: false, error: tab && !tab.url ? MOVED : HTTPS_ONLY });
+
+// The site a host belongs to: mail.proton.me and account.proton.me are
+// proton.me; www.bbc.co.uk is bbc.co.uk. Near enough for the popup's card
+// (the app looks logins up by the same site).
+function siteOf(host) {
+  const parts = String(host || "").split(".");
+  if (parts.length <= 2 || /^\d+$/.test(parts.at(-1))) return host;
+  const two = parts.at(-1).length === 2 && /^(co|com|org|net|ac|gov|edu|ne|or)$/.test(parts.at(-2));
+  return parts.slice(two ? -3 : -2).join(".");
+}
 
 // The page a login was submitted on, without its query or fragment: sent
 // with a save as the login page. The app normalises it again.
@@ -87,6 +103,8 @@ const pendingKey = (tabId) => `pending:${tabId}`;
 // a login Vulti already has, so no Save is offered for it. Session storage
 // only, the newest few per tab, for as long as a captured login waits.
 const filledKey = (tabId) => `filled:${tabId}`;
+// The login Vulti last filled in a tab, by site (no password): the popup's card.
+const lastKey = (tabId) => `last:${tabId}`;
 const digest = async (s) =>
   [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))]
     .map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -276,7 +294,7 @@ async function agentCheck(tab, url) {
 
 async function query(tab) {
   const host = tabHost(tab);
-  if (!host) return { ok: false, error: HTTPS_ONLY };
+  if (!host) return noHost(tab);
   const reply = await native({ type: "query", host });
   if (!reply.ok) return reply;
   // Those in Recent first (the app sends them so; a stable order otherwise).
@@ -295,6 +313,8 @@ async function fill(tab, host, credential) {
   });
   if (result?.result?.moved) return { ok: false, error: "The page changed; nothing was filled" };
   if (result?.result?.filledPassword) await noteFilled(tab.id, host, credential.password);
+  // The popup opens on this login's card while the tab stays on the site.
+  await chrome.storage.session.set({ [lastKey(tab.id)]: { host, username: credential.username } });
   // A login got here is used, as a Copy from Get is: it moves up the site's
   // list (Recent) at the vault's next unlock. Not waited for.
   native({ type: "used", host, username: credential.username }).catch(() => {});
@@ -327,7 +347,7 @@ async function fillNew(tab, host, current, next) {
 
 async function save(tab, username, password, page) {
   const host = tabHost(tab);
-  if (!host) return { ok: false, error: HTTPS_ONLY };
+  if (!host) return noHost(tab);
   const message = { type: "save", host, username, password };
   if (page) message.url = page;
   const reply = await native(message);
@@ -369,12 +389,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === "state") {
       const host = tabHost(tab);
       const pending = host ? await getPending(tab.id, host) : null;
+      const last = host ? (await chrome.storage.session.get(lastKey(tab.id)))[lastKey(tab.id)] : null;
       const status = await native({ type: "status" });
       return {
         api: API,
         host,
         app: status.ok ? (status.dev ? "dev" : "ok") : "missing",
         pending: pending && { username: pending.username },
+        // The login last filled in this tab, while it is still on that site.
+        last: last && siteOf(last.host) === siteOf(host) ? { username: last.username } : null,
       };
     }
     if (msg.type === "fill") {
@@ -441,7 +464,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === "edit") {
       // The app saves the changes to that login after its user check.
       const host = tabHost(tab);
-      if (!host) return { ok: false, error: HTTPS_ONLY };
+      if (!host) return noHost(tab);
       const password = String(msg.password || "");
       const reply = await native({ type: "edit", host, username: String(msg.username || ""),
         new_username: String(msg.newUsername || ""), password });
@@ -455,7 +478,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // for the login named `username` (empty: the site's only one).
     if (msg.type === "add-code") {
       const host = tabHost(tab);
-      if (!host) return { ok: false, error: HTTPS_ONLY };
+      if (!host) return noHost(tab);
       const text = String(msg.text || "");
       const images = text ? [] : await pageCodes(tab);
       return native({ type: "add-code", host, username: String(msg.username || ""), images, text });
@@ -547,5 +570,13 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   agentTabs.delete(tabId);
-  chrome.storage.session.remove([pendingKey(tabId), filledKey(tabId)]);
+  chrome.storage.session.remove([pendingKey(tabId), filledKey(tabId), lastKey(tabId)]);
+});
+
+// The tab left the site (another site, not another page of it): the popup
+// opens on Get again.
+chrome.tabs.onUpdated.addListener(async (tabId, change) => {
+  if (!change.url) return;
+  const last = (await chrome.storage.session.get(lastKey(tabId)))[lastKey(tabId)];
+  if (last && siteOf(hostOf(change.url)) !== siteOf(last.host)) chrome.storage.session.remove(lastKey(tabId));
 });
