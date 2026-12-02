@@ -99,6 +99,15 @@ private struct ModelActions: BrowserActions {
         return await model.browserSave(host: host, username: username, password: password, url: url)
     }
 
+    func used(host: String, username: String) async {
+        await model?.browserUsed(host: host, username: username)
+    }
+
+    func edit(host: String, before: String, username: String, password: String) async -> Result<Bool, BrowserFailure> {
+        guard let model else { return .failure(BrowserFailure("Vulti is closing")) }
+        return await model.browserEdit(host: host, before: before, username: username, password: password)
+    }
+
     func agentFill(host: String) async -> AgentFill? {
         guard let agent = await MainActor.run(body: { model?.agent }) else { return nil }
         return await agent.fill(host: host)
@@ -127,6 +136,13 @@ extension AppModel {
         }
     }
 
+    /// A login the extension got and filled: noted for Recent, as a Copy
+    /// from a locked Get is. Read in at the main vault's next unlock.
+    func browserUsed(host: String, username: String) async {
+        guard hasMain, let quick else { return }
+        await quick.used(site: host, username: username)
+    }
+
     /// Save: the Add flow prefilled with the browser's login. The answer
     /// comes when the user saves or closes the form. `url`: the page it was
     /// saved on, shown in the form as the login page when it is one.
@@ -139,5 +155,38 @@ extension AppModel {
         let saved = await requestAdd(AddDraft(site: host, username: username, password: password,
                                                loginPage: EntryList.loginPage(url, site: host) ?? ""))
         return saved ? .success(wasLocked) : .failure(BrowserFailure("Not saved"))
+    }
+
+    /// Edit from the browser extension: the login on `host` named `before`
+    /// gets `username` and `password`, its notes and code kept. No form:
+    /// one user check ("Save host"). Unlocked, the vault's login changes.
+    /// Locked, it is a locked Edit, approved at the next unlock. True:
+    /// saved while locked.
+    func browserEdit(host: String, before: String, username: String, password: String) async -> Result<Bool, BrowserFailure> {
+        guard hasMain else { return .failure(BrowserFailure("No vault")) }
+        do {
+            if let device {
+                let h = try? normalizeHost(host: host)
+                guard let e = contents.entries.first(where: {
+                    !$0.deleted && $0.username == before && (try? normalizeHost(host: $0.host)) == h
+                }) else { return .failure(BrowserFailure("This login is no longer in the vault.")) }
+                let grant = try await auth.authenticate(reason: "Save \(h ?? host)")
+                grant.invalidate() // no key operation: the check is the user's yes
+                try await device.save(EntryList.edited(e, site: e.host, username: username, password: password, notes: e.notes,
+                                                       quick: e.quick, totp: e.totp, loginPage: e.loginUrl))
+                return .success(false)
+            }
+            guard let quick else { return .failure(BrowserFailure("No device key")) }
+            guard try await quick.browserEdit(site: host, before: before, username: username, password: password,
+                                              main: store.main) else {
+                return .failure(BrowserFailure("This login is no longer saved for this site."))
+            }
+            refreshUnsynced()
+            return .success(true)
+        } catch is AuthCancelled {
+            return .failure(BrowserFailure("Cancelled"))
+        } catch {
+            return .failure(BrowserFailure(FailureText.describe(error)))
+        }
     }
 }

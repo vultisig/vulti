@@ -335,6 +335,32 @@ actor QuickTier {
         }
     }
 
+    /// An Edit from the browser extension while locked: one user check
+    /// ("Save host"), then the login saved as `before` on that site becomes
+    /// `username` and `password`, its notes and code kept: a locked Edit,
+    /// approved at the next unlock. False: no such login here.
+    func browserEdit(site: String, before: String, username: String, password: String,
+                     main: SharedContainer) async throws -> Bool {
+        guard let host = Sites.lookupHost(site), !password.isEmpty else { throw SiteError() }
+        try allowed()
+        let grant = try await auth.authenticate(reason: "Save \(host)")
+        defer { grant.invalidate() }
+        await applyPending(grant)
+        let k = key.provider(grant)
+        let s = load(url)
+        guard let was = try s.get(key: k, host: host).first(where: { $0.username == before }) else { return false }
+        var entry = EntryList.new(site: host, username: username, password: password, notes: was.notes, quick: true,
+                                  totp: was.totp, loginPage: "")
+        entry.editOf = before
+        try main.addProposal(entry, noteKey: noteKey)
+        UnsyncedReminder.saved(main)
+        let credential = Credential(username: username, password: password, totp: was.totp, notes: was.notes)
+        try s.upsertEdit(key: k, host: host, wasUsername: before, credential: credential)
+        try save(s, to: url)
+        activity?.recordActivity("edit", site: host)
+        return true
+    }
+
     /// Files that reach the locked app (a drop, Open With): the one user
     /// check for the whole drop, before any is saved ([lockedAddFile]).
     func fileDropCheck(count: Int, first: String) async throws {
