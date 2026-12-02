@@ -5,6 +5,7 @@
 //   VultiHarness            run everything
 //   VultiHarness -v         with a frame log
 //   VultiHarness --probe    find running hosts over Bonjour
+//   VultiHarness --card-scan    the Scan card parser only
 //   VultiHarness --two-device   setup and the two-device tests only
 //   VultiHarness --long-list    the long-list tests only
 //   VultiHarness --import       setup and the password-import tests only
@@ -31,6 +32,13 @@ setvbuf(stdout, nil, _IOLBF, 0)
 PasskeyList.enabled = false
 UnsyncedReminder.enabled = false
 if !CommandLine.arguments.contains("-v") { Log.enabled = false }
+
+// `--card-scan`: the Scan card parser alone (no devices, no network).
+if CommandLine.arguments.contains("--card-scan") {
+    CardScanTest.run()
+    print("all checks passed")
+    exit(0)
+}
 
 // `--probe`: find running hosts over Bonjour (as a guest does) and send each
 // a hello for a session it does not own; a host must answer `error`.

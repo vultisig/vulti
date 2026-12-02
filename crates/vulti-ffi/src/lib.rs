@@ -382,6 +382,10 @@ pub struct Totp {
     /// device"): never split, and it fills like a password.
     #[uniffi(default = false)]
     pub alone: bool,
+    /// A fixed value, not a time-based code: a card's CVV. Its "code" is
+    /// the value; it never rolls over. Show it as "CVV", with no countdown.
+    #[uniffi(default = false)]
+    pub fixed: bool,
 }
 
 impl From<Totp> for vulti_core::totp::Totp {
@@ -395,6 +399,7 @@ impl From<Totp> for vulti_core::totp::Totp {
             algorithm: t.algorithm.into(),
             piece: t.piece,
             alone: t.alone,
+            fixed: t.fixed,
         }
     }
 }
@@ -410,6 +415,7 @@ impl From<vulti_core::totp::Totp> for Totp {
             algorithm: t.algorithm.into(),
             piece: t.piece,
             alone: t.alone,
+            fixed: t.fixed,
         }
     }
 }
@@ -437,6 +443,13 @@ pub fn parse_otpauth(uri: String) -> Result<Totp> {
 #[uniffi::export]
 pub fn totp_from_secret(secret: String, issuer: String, account: String) -> Result<Totp> {
     Ok(vulti_core::totp::Totp::from_secret(&secret, &issuer, &account)?.into())
+}
+
+/// A card's CVV as a `fixed` code (SPEC.md 6.24), for showing it the way
+/// a code shows: its "code" is the value. None for an empty value.
+#[uniffi::export]
+pub fn totp_fixed_value(value: String) -> Option<Totp> {
+    vulti_core::totp::Totp::fixed_value(&value).map(Into::into)
 }
 
 /// The whole code from two devices' pieces of it (`Totp.piece`): this
@@ -544,6 +557,20 @@ pub struct FoundLogin {
     /// code is needed, show none (`Entry.owner_code`).
     #[uniffi(default = false)]
     pub owner_code: bool,
+    /// A card (SPEC.md 6.24): `site` is its title and `username` its holder;
+    /// `totp` is this device's piece of its CVV (`fixed`), which shows on
+    /// another device of the vault. Never the PIN.
+    #[uniffi(default = None)]
+    pub card: Option<FoundCard>,
+}
+
+/// What a locked Get shows of a card besides its CVV.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct FoundCard {
+    pub holder: String,
+    pub number: String,
+    /// As typed, MM/YY.
+    pub expiry: String,
 }
 
 /// The locked home screen's Get on `entries` (what a device or share
@@ -581,6 +608,11 @@ fn found_out(c: vulti_core::quick::Found) -> FoundLogin {
         notes: c.notes,
         shared: false,
         recent: c.recent,
+        card: c.card.map(|k| FoundCard {
+            holder: k.holder,
+            number: k.number,
+            expiry: k.expiry,
+        }),
     }
 }
 
@@ -3176,6 +3208,10 @@ struct DeviceEntryNote {
     passkey: Option<vulti_core::passkey::Passkey>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     file: Option<DeviceFileNote>,
+    /// A card: title, holder, number and expiry only (`quick_view`); its
+    /// CVV is `totp`, the receiving device's piece.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    card: Option<vulti_core::item::Item>,
     /// In the sender's Recent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     recent: bool,
@@ -3223,6 +3259,7 @@ pub fn seal_device_package(device_key: Vec<u8>, package: DevicePackage) -> Resul
                     label: f.label.clone(),
                     name: f.name.clone(),
                 }),
+                card: e.item.clone(),
                 recent: mark && e.file.is_none(),
             })
             .collect(),
@@ -3291,6 +3328,7 @@ pub fn open_device_package(
                 }),
                 totp: n.totp.map(Into::into),
                 passkey: n.passkey.map(Into::into),
+                item: n.card.map(Into::into),
                 ..Entry::default()
             })
             .collect(),

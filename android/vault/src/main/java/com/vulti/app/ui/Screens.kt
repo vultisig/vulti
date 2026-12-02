@@ -887,7 +887,7 @@ internal fun FixedRow(label: String, value: String) {
 @Composable
 private fun CodeAskScreen(s: Screen.CodeAsk, a: Actions) = CenteredPage {
     Text(s.host, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-    Text(listOf(s.username, "2FA").filter { it.isNotEmpty() }.joinToString(" · "),
+    Text(listOf(s.username, if (s.cvv) "CVV" else "2FA").filter { it.isNotEmpty() }.joinToString(" · "),
         style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(24.dp))
     val code = s.code
@@ -895,8 +895,9 @@ private fun CodeAskScreen(s: Screen.CodeAsk, a: Actions) = CenteredPage {
         code != null -> Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
             TotpRow(code, a)
         }
-        s.failed -> Hint("No code here for this login. It comes after this device's next unlock.")
-        else -> Primary("Show code", { a.showCode(s.host, s.username) })
+        s.failed -> Hint(if (s.cvv) "No CVV here for this card. It comes after this device's next unlock."
+            else "No code here for this login. It comes after this device's next unlock.")
+        else -> Primary(if (s.cvv) "Show CVV" else "Show code", { a.showCode(s.host, s.username) })
     }
     Spacer(Modifier.height(16.dp))
     Secondary("Done", { a.home() })
@@ -916,6 +917,7 @@ private fun FoundCard(c: FoundLogin, a: Actions) {
         override fun copy(text: String, secret: Boolean) { a.copy(text, secret); a.usedLogin(c.site, c.username) }
         override fun revealed() = a.usedLogin(c.site, c.username)
     }
+    c.card?.let { card -> PaymentCard(c, card, a); return }
     // Taps on a card stay on the card.
     Card(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
@@ -956,6 +958,38 @@ private fun FoundCard(c: FoundLogin, a: Actions) {
     }
 }
 
+/**
+ * A payment card Get found (SPEC.md 6.24): its title, then holder, number
+ * (masked, with reveal) and expiry with Copy, and its CVV, which shows on
+ * another device of the vault.
+ */
+@Composable
+private fun PaymentCard(c: FoundLogin, card: uniffi.vulti_ffi.FoundCard, a: Actions) {
+    Card(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 12.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.CreditCard, contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(c.site, Modifier.padding(start = 8.dp).weight(1f, fill = false),
+                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            if (c.recent) RecentMark(Modifier.padding(start = 6.dp))
+        }
+        if (card.holder.isNotEmpty()) {
+            ValueRow("Cardholder", card.holder, secret = false, a)
+            RowDivider()
+        }
+        ValueRow("Number", card.number, secret = true, a, shown = spacedCardNumber(card.number))
+        if (card.expiry.isNotEmpty()) {
+            RowDivider()
+            ValueRow("Expiry", card.expiry, secret = false, a)
+        }
+        c.totp?.let { cvv ->
+            RowDivider()
+            TotpRow(cvv, a)
+        }
+    }
+}
+
 /** A shared login's one-time code, which only its owner has: that it is needed, never a code. */
 @Composable
 private fun OwnerCodeRow() {
@@ -976,7 +1010,8 @@ private fun FoundList(logins: List<FoundLogin>, open: (Int) -> Unit) {
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         logins.forEachIndexed { i, c ->
             if (i > 0) RowDivider()
-            val name = c.file ?: c.username.ifEmpty { if (c.totp != null && c.password.isEmpty()) "2FA code" else "(no username)" }
+            val card = c.card
+            val name = if (card != null) c.site else c.file ?: c.username.ifEmpty { if (c.totp != null && c.password.isEmpty()) "2FA code" else "(no username)" }
             Row(Modifier.fillMaxWidth().clickable { open(i) }.padding(start = Gutter, end = 12.dp, top = 14.dp, bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -986,10 +1021,13 @@ private fun FoundList(logins: List<FoundLogin>, open: (Int) -> Unit) {
                         if (c.recent) RecentMark(Modifier.padding(start = 6.dp))
                         if (c.shared) Box(Modifier.padding(start = 8.dp)) { SharedLabel() }
                     }
-                    if (sites) Text(c.site, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (card != null) Text("Card ending ${card.number.filter { it.isDigit() }.takeLast(4)}",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else if (sites) Text(c.site, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     // A 2FA code is never shown in the list; one held in pieces is on the other device (APP-UI.md "Locked home").
                     c.totp?.let { code ->
-                        Text(if (code.piece.toInt() != 0) "2FA code on your other device" else "Has a 2FA code",
+                        Text(if (code.fixed) "CVV on your other device"
+                            else if (code.piece.toInt() != 0) "2FA code on your other device" else "Has a 2FA code",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (c.ownerCode) Text(OWNER_CODE_LINE, style = MaterialTheme.typography.bodySmall,
@@ -1130,8 +1168,15 @@ private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>) {
 
 
 /** A labelled value with Copy; a secret is masked until revealed. */
+/** A card number as printed on the card: groups of four, Amex 4-6-5. Display only; copies stay digits. */
+internal fun spacedCardNumber(number: String): String {
+    val d = number.filter(Char::isDigit)
+    if (d.length == 15 && (d.startsWith("34") || d.startsWith("37"))) return "${d.substring(0, 4)} ${d.substring(4, 10)} ${d.substring(10)}"
+    return d.chunked(4).joinToString(" ")
+}
+
 @Composable
-internal fun ValueRow(label: String, value: String, secret: Boolean, a: Actions) {
+internal fun ValueRow(label: String, value: String, secret: Boolean, a: Actions, shown: String = value) {
     var reveal by remember(value) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -1141,8 +1186,8 @@ internal fun ValueRow(label: String, value: String, secret: Boolean, a: Actions)
             when {
                 value.isEmpty() -> Text(dash, style = MaterialTheme.typography.bodyLarge)
                 secret && !reveal -> Text("••••••••••", style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Monospace)
-                secret -> SelectionContainer { Text(value, style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Monospace) }
-                else -> SelectionContainer { Text(value, style = MaterialTheme.typography.bodyLarge) }
+                secret -> SelectionContainer { Text(shown, style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Monospace) }
+                else -> SelectionContainer { Text(shown, style = MaterialTheme.typography.bodyLarge) }
             }
         }
         if (secret && value.isNotEmpty()) {

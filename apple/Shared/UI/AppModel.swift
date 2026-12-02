@@ -319,6 +319,17 @@ final class AppModel: ObservableObject {
         guard let ask = codeAsk else { return }
         guard Date().timeIntervalSince(ask.at) < CodePieces.keepFor else { codeAsk?.failed = true; return }
         if let device {
+            if ask.theirs.fixed {
+                // A card's CVV: the card titled `host` with that holder.
+                let item = device.state.contents.entries.first {
+                    guard !$0.deleted, let i = $0.item, i.kind == "card" else { return false }
+                    let title = i.title.trimmingCharacters(in: .whitespaces)
+                    return (title.isEmpty ? "Card" : title) == ask.host
+                        && (i.fields["cardholder"] ?? "").trimmingCharacters(in: .whitespaces) == ask.username
+                }?.item
+                if let t = item?.fields["cvv"].flatMap({ totpFixedValue(value: $0) }) { codeAsk?.code = t } else { codeAsk?.failed = true }
+                return
+            }
             let e = device.state.contents.entries.first {
                 !$0.deleted && $0.username == ask.username && $0.totp != nil && Sites.lookupHost($0.host) == ask.host
             }

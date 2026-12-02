@@ -301,6 +301,7 @@ private fun LoginCard(c: FoundLogin, actions: DesktopActions) {
     val a = if (c.shared) actions else object : DesktopActions by actions {
         override fun copy(text: String, secret: Boolean) { actions.copy(text, secret); actions.usedLogin(c.site, c.username) }
     }
+    c.card?.let { PaymentCard(c, it, a); return }
     VCard(Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {}) {
         // A code saved alone has no username or password; only the code shows.
         val standalone = c.username.isEmpty() && c.password.isEmpty() && c.totp != null
@@ -336,6 +337,36 @@ private fun LoginCard(c: FoundLogin, actions: DesktopActions) {
     }
 }
 
+/**
+ * A payment card Get found (SPEC.md 6.24): its title, then holder, number
+ * (masked, with reveal) and expiry with Copy, and its CVV, which shows on
+ * another device of the vault.
+ */
+@Composable
+private fun PaymentCard(c: FoundLogin, card: uniffi.vulti_ffi.FoundCard, a: DesktopActions) {
+    VCard(Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {}) {
+        Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.CreditCard, contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(c.site, Modifier.padding(start = 8.dp).weight(1f, fill = false), style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary)
+            if (c.recent) RecentMark(Modifier.padding(start = 6.dp))
+        }
+        if (card.holder.isNotEmpty()) {
+            ValueRow("Cardholder", card.holder, secret = false, a)
+            CardDivider()
+        }
+        ValueRow("Number", card.number, secret = true, a, shown = spacedCardNumber(card.number))
+        if (card.expiry.isNotEmpty()) {
+            CardDivider()
+            ValueRow("Expiry", card.expiry, secret = false, a)
+        }
+        c.totp?.let { cvv ->
+            CardDivider()
+            TotpRow(cvv, a, LocalEnv.current::now)
+        }
+    }
+}
+
 /** Several logins Get found: one row each, the username (and the site when they differ); a click opens its card. */
 @Composable
 private fun FoundList(logins: List<FoundLogin>, open: (Int) -> Unit) {
@@ -343,7 +374,8 @@ private fun FoundList(logins: List<FoundLogin>, open: (Int) -> Unit) {
     VCard {
         logins.forEachIndexed { i, c ->
             if (i > 0) CardDivider()
-            val name = c.file ?: c.username.ifEmpty { if (c.totp != null && c.password.isEmpty()) "2FA code" else "(no username)" }
+            val card = c.card
+            val name = if (card != null) c.site else c.file ?: c.username.ifEmpty { if (c.totp != null && c.password.isEmpty()) "2FA code" else "(no username)" }
             Row(Modifier.fillMaxWidth().clickable { open(i) }.padding(start = Gutter, end = 12.dp, top = 12.dp, bottom = 12.dp)
                 .testTag("found-row"), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -353,10 +385,13 @@ private fun FoundList(logins: List<FoundLogin>, open: (Int) -> Unit) {
                         if (c.recent) RecentMark(Modifier.padding(start = 6.dp))
                         if (c.shared) Box(Modifier.padding(start = 8.dp)) { RowLabel(SHARED) }
                     }
-                    if (sites) Text(c.site, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (card != null) Text("Card ending ${card.number.filter { it.isDigit() }.takeLast(4)}",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else if (sites) Text(c.site, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     // A 2FA code is never shown in the list; one held in pieces is on the other device (APP-UI.md "Locked home").
                     c.totp?.let { code ->
-                        Text(if (code.piece.toInt() != 0) "2FA code on your other device" else "Has a 2FA code",
+                        Text(if (code.fixed) "CVV on your other device"
+                            else if (code.piece.toInt() != 0) "2FA code on your other device" else "Has a 2FA code",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (c.ownerCode) Text("Needs a 2FA code from the owner", style = MaterialTheme.typography.bodySmall,

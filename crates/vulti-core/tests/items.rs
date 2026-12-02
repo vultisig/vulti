@@ -218,7 +218,15 @@ fn items_never_reach_the_quick_tier_or_come_from_a_locked_device() {
     }
     let got = u.reconcile(&vault, &mut log, NOW, &mut OsRng).unwrap();
     let device = SoftwareDeviceKey::generate(&mut OsRng);
-    let quick = QuickStore::rebuild(&device, &got.entries, 0, &mut OsRng).unwrap();
+    // Cards are the one kind a locked Get shows (SPEC.md 6.24, tests/cards.rs).
+    let not_cards: Vec<Entry> = got
+        .entries
+        .iter()
+        .filter(|e| e.item.as_ref().is_some_and(|i| i.kind != item::CARD))
+        .cloned()
+        .collect();
+    assert_eq!(not_cards.len(), got.entries.len() - 1);
+    let quick = QuickStore::rebuild(&device, &not_cards, 0, &mut OsRng).unwrap();
     assert_eq!(quick.len(), 0);
 
     // A locked device cannot add an item, even with a password set.

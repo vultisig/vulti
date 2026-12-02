@@ -221,13 +221,22 @@ actor QuickTier {
     /// sent after its Get. nil: no piece here for that login, or the same
     /// piece twice.
     func codeWith(site: String, username: String, theirs: Totp) async throws -> Totp? {
-        guard let host = Sites.lookupHost(site), theirs.isPiece else { return nil }
+        // A card's CVV (SPEC.md 6.24): `site` is the card's title, `username` its holder.
+        let host = theirs.fixed ? nil : Sites.lookupHost(site)
+        guard theirs.isPiece, theirs.fixed || host != nil else { return nil }
         try allowed()
-        let grant = try await auth.authenticate(reason: "Show the code for \(host)")
+        let grant = try await auth.authenticate(reason: theirs.fixed ? "Show the CVV for \(site)" : "Show the code for \(host ?? site)")
         defer { grant.invalidate() }
         await applyPending(grant)
         let k = key.provider(grant)
-        let mine = try load().get(key: k, host: host).first { $0.username == username && $0.totp?.isPiece == true }?.totp
+        let mine: Totp?
+        if let host {
+            mine = try load().get(key: k, host: host).first { $0.username == username && $0.totp?.isPiece == true }?.totp
+        } else {
+            mine = try load().findWithFiles(key: k, query: site).first {
+                $0.card != nil && $0.site == site && $0.username == username && $0.totp?.fixed == true && $0.totp?.isPiece == true
+            }?.totp
+        }
         throttle?.record(found: mine != nil)
         guard let mine, mine.piece != theirs.piece else { return nil }
         return try? totpJoin(mine: mine, theirs: theirs)

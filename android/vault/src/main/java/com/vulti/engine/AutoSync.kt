@@ -70,7 +70,8 @@ interface AutoSyncListener {
 internal fun codePieceJson(t: Totp): Map<String, Any?> = mapOf(
     "secret" to t.secret, "piece" to t.piece.toInt(), "issuer" to t.issuer, "account" to t.account,
     "digits" to t.digits.toInt(), "period" to t.period.toLong(), "algorithm" to t.algorithm.name,
-)
+    // A card's CVV (SPEC.md 6.24): the value itself, not a time-based code.
+) + (if (t.fixed) mapOf("fixed" to true) else emptyMap())
 
 internal fun codePieceFrom(v: Any?): Totp? = try {
     val o = v as Map<*, *>
@@ -78,7 +79,8 @@ internal fun codePieceFrom(v: Any?): Totp? = try {
     val digits = (o["digits"] as Number).toInt()
     if (piece !in 1..255 || digits !in 6..8) null
     else Totp(o["secret"] as String, o["issuer"] as? String ?: "", o["account"] as? String ?: "", digits.toUByte(),
-        (o["period"] as Number).toLong().coerceIn(1, 3600).toUInt(), TotpAlgorithm.valueOf(o["algorithm"] as String), piece.toUByte(), false)
+        (o["period"] as Number).toLong().coerceIn(1, 3600).toUInt(), TotpAlgorithm.valueOf(o["algorithm"] as String), piece.toUByte(), false,
+        fixed = o["fixed"] == true)
         .takeIf { it.secret.length in 1..256 }
 } catch (e: Exception) { null }
 

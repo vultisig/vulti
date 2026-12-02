@@ -1342,9 +1342,12 @@ final class CodePieces: @unchecked Sendable {
     /// An incoming `code_piece`; anything malformed is dropped. `reply`
     /// sends on the session it came over: the acknowledgement.
     func received(_ m: JSON, reply: (JSON) -> Void) {
-        guard let host = m["host"] as? String, let h = Sites.lookupHost(host),
+        guard let host = m["host"] as? String,
               let username = m["username"] as? String, username.count <= 512,
               let t = Self.totp(m["totp"]) else { return }
+        // A card's CVV (SPEC.md 6.24): `host` is the card's title, not a site.
+        let title = host.trimmingCharacters(in: .whitespaces)
+        guard let h = t.fixed ? (title.isEmpty || title.count > 256 ? nil : title) : Sites.lookupHost(host) else { return }
         if let id = m["id"] as? String, id.count <= 64 {
             reply(["t": "code_piece_ack", "id": id])
             let now = Date()
@@ -1366,8 +1369,11 @@ final class CodePieces: @unchecked Sendable {
         case .sha256: alg = "SHA256"
         case .sha512: alg = "SHA512"
         }
-        return ["secret": t.secret, "piece": Int(t.piece), "issuer": t.issuer, "account": t.account,
-                "digits": Int(t.digits), "period": Int(t.period), "algorithm": alg]
+        var j: JSON = ["secret": t.secret, "piece": Int(t.piece), "issuer": t.issuer, "account": t.account,
+                       "digits": Int(t.digits), "period": Int(t.period), "algorithm": alg]
+        // A card's CVV (SPEC.md 6.24): the value itself, not a time-based code.
+        if t.fixed { j["fixed"] = true }
+        return j
     }
 
     static func totp(_ v: Any?) -> Totp? {
@@ -1384,6 +1390,6 @@ final class CodePieces: @unchecked Sendable {
         }
         return Totp(secret: secret, issuer: o["issuer"] as? String ?? "", account: o["account"] as? String ?? "",
                     digits: UInt8(digits), period: UInt32(min(max(period, 1), 3600)), algorithm: alg,
-                    piece: UInt8(piece), alone: false)
+                    piece: UInt8(piece), alone: false, fixed: o["fixed"] as? Bool == true)
     }
 }

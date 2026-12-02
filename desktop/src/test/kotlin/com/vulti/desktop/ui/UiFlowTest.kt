@@ -693,6 +693,23 @@ class UiFlowTest {
         onAllNodesWithText("Needs a 2FA code from the owner").assertCountEquals(2)
     }
 
+    /** Get finds a card: holder, number (masked) and expiry, and its CVV on the other device, never here. */
+    @Test
+    fun aCardInGetShowsItsDetailsAndTheCvvIsOnTheOtherDevice() {
+        val piece = uniffi.vulti_ffi.Totp("GEZDG", "", "", 6u, 30u, uniffi.vulti_ffi.TotpAlgorithm.SHA1, 1u, false, fixed = true)
+        val card = uniffi.vulti_ffi.FoundLogin("Visa Gold", "JO SMITH", "", piece, null, "",
+            card = uniffi.vulti_ffi.FoundCard("JO SMITH", "4111 1111 1111 1111", "04/29"))
+        uiTest(Fixtures.locked.copy(screen = Screen.Home(found = com.vulti.desktop.core.Found("visa gold", listOf(card))))) { _ ->
+            mainClock.autoAdvance = true
+            onNodeWithText("Visa Gold").assertExists()
+            onNodeWithText("JO SMITH").assertExists()
+            onNodeWithText("04/29").assertExists()
+            onNodeWithText("4111 1111 1111 1111").assertDoesNotExist()
+            onNodeWithText("CVV").assertExists()
+            onNodeWithText("On your other device: open Vulti there").assertExists()
+        }
+    }
+
     @Test
     fun gridHidesWhileAResultShows() = uiTest(Fixtures.locked) { fake ->
         onNodeWithTag("lattice", useUnmergedTree = true).assertExists()

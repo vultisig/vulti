@@ -258,6 +258,7 @@ fn members_never_get_codes() {
         algorithm: TotpAlgorithm::Sha1,
         piece: 0,
         alone: false,
+        fixed: false,
     };
     let entries = vec![
         Entry {
@@ -328,6 +329,7 @@ fn a_member_sees_a_code_is_needed_but_never_the_code() {
             algorithm: TotpAlgorithm::Sha1,
             piece: 0,
             alone: false,
+            fixed: false,
         }),
         ..plain.clone()
     };

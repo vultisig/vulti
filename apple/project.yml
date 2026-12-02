@@ -149,11 +149,12 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSLocalNetworkUsageDescription: Vulti talks to your other devices on this network.
         NSBonjourServices: [_vulti._tcp]
-        # Scan: another device's code; + Take Photo: a photo into the vault.
+        # Scan: another device's code; + Take Photo: a photo into the vault;
+        # Scan card: the front of a card (read on the phone, not kept).
         # Picking photos needs no key (the system photo picker). Saving does:
         # the share sheet on the emergency key picture offers Save Image.
         NSPhotoLibraryAddUsageDescription: Vulti saves your emergency key picture to Photos when you choose Save Image.
-        NSCameraUsageDescription: Vulti scans the code on your other device, and takes photos you add to the vault.
+        NSCameraUsageDescription: Vulti scans the code on your other device, reads the front of a card you add, and takes photos you add to the vault.
         NSFaceIDUsageDescription: Vulti checks it is you before unlocking or showing a login.
         NSUserActivityTypes: [ASCredentialExchangeActivity]
         # Any file: "Open With" and a drop on the Dock icon (Mac), the share

@@ -202,7 +202,45 @@ fn group(
             file: Some(f.name.clone()),
             notes: String::new(),
             recent: false,
+            card: None,
         });
+    }
+    // Cards by title, and every card under "card": the number, holder and
+    // expiry, and the CVV only as this device's piece (from `code_pieces`).
+    for e in entries.iter().filter(|e| !e.deleted) {
+        let Some(item) = e.item.as_ref().filter(|i| i.kind == crate::item::CARD) else { continue };
+        let field = |k: &str| item.fields.get(k).map(|v| v.trim().to_owned()).unwrap_or_default();
+        let card = QuickCard {
+            holder: field("cardholder"),
+            number: field("number"),
+            expiry: field("expiry"),
+        };
+        if card.number.is_empty() {
+            continue;
+        }
+        let title = match item.title.trim() {
+            "" => "Card".to_owned(),
+            t => t.to_owned(),
+        };
+        let cvv = e.totp.as_ref().filter(|t| t.fixed && t.piece != 0).cloned();
+        let named = NamedCred {
+            host: title.clone(),
+            username: card.holder.clone(),
+            password: String::new(),
+            totp: cvv,
+            file: None,
+            notes: String::new(),
+            recent: recent.contains(&e.id),
+            card: Some(card),
+        };
+        let mut keys = vec![name_key(&title), "card".to_owned()];
+        keys.dedup();
+        for key in keys {
+            if key.is_empty() || key.contains('.') {
+                continue;
+            }
+            by_name.entry(key).or_default().push(named.clone());
+        }
     }
     (by_host, by_name)
 }
@@ -267,6 +305,22 @@ struct NamedCred {
     notes: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     recent: bool,
+    /// A card (`host` is its title): what Get shows of it. Its CVV is
+    /// `totp`, this device's piece of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    card: Option<QuickCard>,
+}
+
+/// What a quick store keeps of a card (SPEC.md 6.24): never its PIN, and
+/// its CVV only as this device's piece (the credential's `totp`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuickCard {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub holder: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub number: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub expiry: String,
 }
 
 impl NamedCred {
@@ -279,6 +333,7 @@ impl NamedCred {
             file: None,
             notes: c.notes.clone(),
             recent: c.recent,
+            card: None,
         }
     }
 }
@@ -314,6 +369,9 @@ pub struct Found {
     pub notes: String,
     /// In this device's Recent when the store was built.
     pub recent: bool,
+    /// A card: `site` is its title, `username` its holder, and `totp` this
+    /// device's piece of its CVV.
+    pub card: Option<QuickCard>,
 }
 
 /// The slot for a bare site name. ':' cannot appear in a host name, so a name
@@ -539,6 +597,7 @@ impl QuickStore {
                     file: None,
                     notes: c.notes,
                     recent: c.recent,
+                    card: None,
                 })
                 .collect());
         }
@@ -546,7 +605,7 @@ impl QuickStore {
         Ok(self
             .read_name(device, &name)?
             .into_iter()
-            .filter(|f| f.file.is_none())
+            .filter(|f| f.file.is_none() && f.card.is_none())
             .collect())
     }
 
@@ -599,6 +658,7 @@ impl QuickStore {
                     file: None,
                     notes: c.notes.clone(),
                     recent: c.recent,
+                    card: None,
                 })
                 .collect());
         }
@@ -614,6 +674,7 @@ impl QuickStore {
                 file: c.file.clone(),
                 notes: c.notes.clone(),
                 recent: c.recent,
+                card: c.card.clone(),
             })
             .collect())
     }
@@ -630,6 +691,7 @@ impl QuickStore {
                 file: c.file,
                 notes: c.notes,
                 recent: c.recent,
+                card: c.card,
             })
             .collect())
     }

@@ -324,6 +324,14 @@ Unlock: Add vault takes its place (Apple devices and Android).
     device: open Vulti there". The Get sends that piece to the vault's
     devices connected by automatic sync. A code kept on one device shows
     here as before, live with its seconds left and **Copy**.
+  - A card (SPEC.md 6.24): found by its title or "card". Its card shows
+    the title, Cardholder, Number (masked, with reveal) and Expiry, each
+    with **Copy**, and a CVV row that reads "On your other device: open
+    Vulti there" (never the PIN). In a list a card reads its title and
+    "Card ending 1234", with "CVV on your other device".
+- **CVV ask**: as the 2FA ask below, "<cardholder> · CVV" with **Show
+  CVV**; the CVV has no seconds left. No piece here: "No CVV here for this
+  card."
 - **2FA ask** (every device, locked or unlocked): when another device of
   the vault sends its piece after a Get, a sheet shows the site, then
   "<username> · 2FA", and **Show code** and **Done**. Show code: the user
@@ -751,6 +759,23 @@ never show them, and they are never in the quick store.
   passphrase) are masked while typing, with a reveal button; the number
   pad for card number, CVV and PIN. Save once anything is filled in. After
   Save the list shows the item and opens its detail.
+- **Scan card** (camera icon) at the top of the Card form (Add and Edit)
+  fills in Cardholder, Number and Expiry from the front of the card: on
+  iPhone the live camera (only where it supports reading text), on Android
+  Vulti's own camera (as "+, Take Photo"), on the Mac a photo of the card
+  chosen from a file. The text is read on the device (Vision; Android:
+  Tesseract with its bundled English model, over the photo and over a
+  contrast-cleaned copy, for embossed and low-contrast cards; nothing goes
+  to the network) and the photo is not kept. The number must pass the
+  Luhn check; the expiry is MM/YY (the date by "VALID THRU" / "EXP", else
+  the latest); the cardholder is a line of two or more words in capitals
+  that is not the bank's, the network's or a label. Nothing is saved: the
+  values show in the form (the number revealed) with "Check the details,
+  then add the CVV". The CVV is never read; it is on the back. Nothing
+  read: "Couldn't read the card. Type it in instead."
+- A card's number shows as printed, in groups of four ("4111 1111 1111
+  1111"; Amex 3782 822463 10005), in the item and in Get; **Copy** copies
+  the digits only.
 - **Row**: the kind's icon (card, ID, Wi-Fi, note, key / terminal), the
   title (without one: the first field that is not secret, e.g. the network
   name; then the kind's name) and under it the kind: "Card", "Wi-Fi". The

@@ -2034,6 +2034,25 @@ they fill a code only when it is kept on one device.
 On, the code is whole in every quick store and package, as before, and
 fills; it is a choice to trade the second factor for convenience.
 
+### 6.24 Payment cards
+
+A card is an item (`kind` "card": title, cardholder, number, expiry, CVV,
+PIN). **Scan** in the card form reads the cardholder, number and expiry
+from the camera (or a photo on the Mac), on the device; never the CVV.
+
+**Get, locked.** The quick store and the device package carry each card's
+title, cardholder, number and expiry, found by its title or "card". The
+CVV is split like a one-time code (6.23): a `fixed` Totp whose secret is
+the CVV, so its "code" is the value itself, and each device keeps only
+its piece. The Get sends the piece on; the other device shows **Show
+CVV** and joins it with its own. The PIN is never in the quick store or
+the package. Browser fill and system AutoFill lookups (`find`) never
+return cards; only Get does.
+
+**Fill, unlocked only.** A card form (number, expiry or month and year,
+CVV, cardholder) is offered the open vault's cards after one user check.
+Locked, nothing is offered: no device holds a whole card then.
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.

@@ -27,6 +27,7 @@ fn found(site: &str, u: &str, p: &str) -> Found {
         file: None,
         notes: String::new(),
         recent: false,
+        card: None,
     }
 }
 
@@ -283,6 +284,7 @@ fn get_finds_files_by_label_but_autofill_does_not() {
         file: Some(name.into()),
         notes: String::new(),
         recent: false,
+        card: None,
     };
 
     let before = device.count();

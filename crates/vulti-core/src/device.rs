@@ -49,14 +49,33 @@ pub fn open_on_own_device(
 ///   `notes` and `passkey`;
 /// * a live file entry: the file's `label` and `name` only (no blob id, no
 ///   key, no size or type);
+/// * a live card: its title, holder, number and expiry, and as `totp` the
+///   receiving device's piece of its CVV (never the PIN; SPEC.md 6.24);
 ///
 /// and nothing else: no id, no dates, no deleted entries, no entries that
 /// are not in the quick tier. An entry that is both keeps both parts.
 pub fn quick_view(entries: &[Entry]) -> Vec<Entry> {
     entries
         .iter()
-        .filter(|e| !e.deleted && ((e.quick && in_quick(e)) || e.file.is_some()))
+        .filter(|e| !e.deleted && ((e.quick && in_quick(e)) || e.file.is_some() || card_of(e).is_some()))
         .map(|e| {
+            if let Some(item) = card_of(e) {
+                let mut fields = std::collections::BTreeMap::new();
+                for k in ["cardholder", "number", "expiry"] {
+                    if let Some(v) = item.fields.get(k) {
+                        fields.insert(k.to_owned(), v.clone());
+                    }
+                }
+                return Entry {
+                    item: Some(crate::item::Item {
+                        kind: crate::item::CARD.to_owned(),
+                        title: item.title.clone(),
+                        fields,
+                    }),
+                    totp: e.totp.clone().filter(|t| t.fixed && t.piece != 0),
+                    ..Entry::default()
+                };
+            }
             let login = e.quick && in_quick(e);
             let file = e.file.as_ref().map(|f| FileRef {
                 label: f.label.clone(),
@@ -86,4 +105,9 @@ pub fn quick_view(entries: &[Entry]) -> Vec<Entry> {
             }
         })
         .collect()
+}
+
+/// A live entry that is a card.
+fn card_of(e: &Entry) -> Option<&crate::item::Item> {
+    e.item.as_ref().filter(|i| i.kind == crate::item::CARD)
 }

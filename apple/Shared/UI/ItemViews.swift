@@ -2,6 +2,14 @@
 // vault (docs/APP-UI.md "Cards, IDs, Wi-Fi, notes and SSH keys"): the add /
 // edit form and the detail, both built from the core's kinds.
 import SwiftUI
+import Vision
+#if os(iOS)
+import AVFoundation
+import VisionKit
+#else
+import AppKit
+import UniformTypeIdentifiers
+#endif
 
 extension ItemKind: Identifiable {
     public var id: String { kind }
@@ -42,12 +50,23 @@ struct ItemForm: View {
     @State private var notes = ""
     @State private var revealed: Set<String> = []
     @State private var saving = false
+    /// Scan card: the camera (iPhone) is up.
+    @State private var scanning = false
+    /// After a scan: what to do next, or that it could not be read.
+    @State private var scanNote: String?
 
     private var isNote: Bool { kind.kind == "note" }
 
     var body: some View {
         NavigationStack {
             Form { Group {
+                if kind.kind == "card", CardReader.available {
+                    Section {
+                        Button(action: scanCard) { Label("Scan card", systemImage: "camera") }.vultiLink()
+                    } footer: {
+                        if let scanNote { Text(scanNote) }
+                    }
+                }
                 TextField(isNote ? "Title" : "Name", text: $title)
                 if !kind.fields.isEmpty {
                     Section { ForEach(kind.fields, id: \.key) { fieldRow($0) } }
@@ -74,6 +93,8 @@ struct ItemForm: View {
         }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 360)
+        #else
+        .fullScreenCover(isPresented: $scanning) { CardScannerSheet(done: scanned).vultiTheme() }
         #endif
         .onAppear {
             guard let e = editing, let item = e.item else { return }
@@ -131,6 +152,40 @@ struct ItemForm: View {
         }
     }
 
+    /// Scan card: the live camera on iPhone; on the Mac, a photo of the card.
+    private func scanCard() {
+        #if os(iOS)
+        AVCaptureDevice.requestAccess(for: .video) { granted in
+            DispatchQueue.main.async {
+                if granted && DataScannerViewController.isAvailable { scanning = true } else { scanned(CardScan.Found()) }
+            }
+        }
+        #else
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.message = "Choose a photo of the front of the card"
+        panel.prompt = "Scan"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task {
+            let lines = await Task.detached { CardReader.lines(url: url) }.value
+            scanned(CardScan.read(lines))
+        }
+        #endif
+    }
+
+    /// The scan's values into the form for the user to check; nothing is
+    /// saved. The CVV is never read: it is on the back. nil: cancelled.
+    private func scanned(_ found: CardScan.Found?) {
+        guard let found else { return }
+        if found.isEmpty {
+            scanNote = "Couldn't read the card. Type it in instead."
+            return
+        }
+        for (key, value) in found.fields { values[key] = value }
+        if found.number != nil { revealed.insert("number") }
+        scanNote = "Check the details, then add the CVV"
+    }
+
     private func toggle(_ key: String) {
         if revealed.contains(key) { revealed.remove(key) } else { revealed.insert(key) }
     }
@@ -152,6 +207,131 @@ struct ItemForm: View {
         }
     }
 }
+
+/// Text recognition for Scan card, on the device (Vision; VisionKit's live
+/// scanner on iPhone). Nothing leaves the device.
+enum CardReader {
+    /// iPhone: a camera that the live text scanner supports. Mac: a photo.
+    @MainActor static var available: Bool {
+        #if os(iOS)
+        DataScannerViewController.isSupported
+        #else
+        true
+        #endif
+    }
+
+    /// The lines of text in a photo, upright as its orientation says.
+    static func lines(url: URL) -> [String] {
+        let opts = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 3000] as CFDictionary
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(src, 0, opts) else { return [] }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        try? VNImageRequestHandler(cgImage: image).perform([request])
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+    }
+}
+
+#if os(iOS)
+/// The live camera for Scan card: reads the front of the card until the
+/// number and expiry are found (a moment more for the name), or gives up
+/// after a while with what it has.
+struct CardScannerSheet: View {
+    let done: (CardScan.Found?) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            CardTextScanner { found in
+                dismiss()
+                done(found)
+            }
+            .ignoresSafeArea(edges: .bottom)
+            .overlay(alignment: .bottom) {
+                Text("Hold the front of the card in view")
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(.thinMaterial, in: Capsule())
+                    .padding(.bottom, 40)
+            }
+            .navigationTitle("Scan card")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss(); done(nil) }.vultiAction()
+                }
+            }
+        }
+    }
+}
+
+private struct CardTextScanner: UIViewControllerRepresentable {
+    let finish: (CardScan.Found) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
+
+    func makeUIViewController(context: Context) -> DataScannerViewController {
+        let vc = DataScannerViewController(recognizedDataTypes: [.text()], qualityLevel: .accurate,
+                                           recognizesMultipleItems: true, isHighFrameRateTrackingEnabled: false,
+                                           isHighlightingEnabled: true)
+        vc.delegate = context.coordinator
+        context.coordinator.start(vc)
+        return vc
+    }
+
+    func updateUIViewController(_ vc: DataScannerViewController, context: Context) {}
+
+    static func dismantleUIViewController(_ vc: DataScannerViewController, coordinator: Coordinator) {
+        vc.stopScanning()
+        coordinator.finished = true
+    }
+
+    @MainActor final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        let finish: (CardScan.Found) -> Void
+        var finished = false
+        private var found = CardScan.Found()
+        private var waiting = false
+
+        init(finish: @escaping (CardScan.Found) -> Void) { self.finish = finish }
+
+        func start(_ vc: DataScannerViewController) {
+            DispatchQueue.main.async {
+                do { try vc.startScanning() } catch { self.end() }
+            }
+            // Gives up after a while with what it has (nothing: "Couldn't read").
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15) { self.end() }
+        }
+
+        func dataScanner(_ s: DataScannerViewController, didAdd added: [RecognizedItem], allItems: [RecognizedItem]) { read(allItems) }
+        func dataScanner(_ s: DataScannerViewController, didUpdate updated: [RecognizedItem], allItems: [RecognizedItem]) { read(allItems) }
+
+        /// Each frame's text; what one frame finds is kept for the next.
+        private func read(_ items: [RecognizedItem]) {
+            let lines = items.compactMap { item -> String? in
+                if case .text(let t) = item { return t.transcript }
+                return nil
+            }
+            let now = CardScan.read(lines)
+            found.number = found.number ?? now.number
+            found.expiry = found.expiry ?? now.expiry
+            found.cardholder = found.cardholder ?? now.cardholder
+            guard found.number != nil, found.expiry != nil else { return }
+            if found.cardholder != nil { return end() }
+            // Number and expiry: a moment more for the name, then done.
+            guard !waiting else { return }
+            waiting = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.end() }
+        }
+
+        private func end() {
+            guard !finished else { return }
+            finished = true
+            finish(found)
+        }
+    }
+}
+#endif
 
 struct ItemDetail: View {
     @ObservedObject var model: AppModel
@@ -184,7 +364,8 @@ struct ItemDetail: View {
             if let kind, kind.fields.contains(where: { !(item.fields[$0.key] ?? "").isEmpty }) {
                 Section {
                     ForEach(kind.fields.filter { !(item.fields[$0.key] ?? "").isEmpty }, id: \.key) { f in
-                        ItemValueRow(label: f.label, value: item.fields[f.key] ?? "", secret: f.secret, multiline: f.multiline)
+                        ItemValueRow(label: f.label, value: item.fields[f.key] ?? "", secret: f.secret, multiline: f.multiline,
+                                     shown: item.kind == "card" && f.key == "number" ? spacedCardNumber(item.fields[f.key] ?? "") : nil)
                     }
                 }
             }
@@ -243,11 +424,22 @@ struct ItemDetail: View {
 
 /// One field of an item: masked until revealed when secret, with Copy.
 /// A key (several lines) shows in full under its label once revealed.
+/// A card number as printed on the card: groups of four, Amex 4-6-5. Display only; copies stay digits.
+func spacedCardNumber(_ number: String) -> String {
+    let d = Array(number.filter(\.isNumber))
+    if d.count == 15, d.starts(with: ["3", "4"]) || d.starts(with: ["3", "7"]) {
+        return "\(String(d[0..<4])) \(String(d[4..<10])) \(String(d[10...]))"
+    }
+    return stride(from: 0, to: d.count, by: 4).map { String(d[$0..<min($0 + 4, d.count)]) }.joined(separator: " ")
+}
+
 struct ItemValueRow: View {
     let label: String
     let value: String
     let secret: Bool
     let multiline: Bool
+    /// What is shown when visible; copies are always `value`.
+    var shown: String? = nil
     @State private var reveal = false
 
     var body: some View {
@@ -259,7 +451,7 @@ struct ItemValueRow: View {
                     buttons
                 }
                 if !secret || reveal {
-                    Text(value)
+                    Text(shown ?? value)
                         .font(.caption.monospaced())
                         .textSelection(.enabled)
                         .lineLimit(reveal ? nil : 3)
@@ -271,7 +463,7 @@ struct ItemValueRow: View {
         } else {
             LabeledContent(label) {
                 HStack(spacing: 10) {
-                    Text(secret && !reveal ? String(repeating: "•", count: 10) : value)
+                    Text(secret && !reveal ? String(repeating: "•", count: 10) : (shown ?? value))
                         .font(secret ? .body.monospaced() : .body)
                         .lineLimit(1)
                         .truncationMode(.middle)

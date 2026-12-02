@@ -1467,6 +1467,9 @@ the browser extension fills):
 
 `{"t":"code_piece","id":"<UUID>","host":"<site>","username":"<username>","totp":{"secret":"<base32 piece>","piece":<1-255>,"issuer":"...","account":"...","digits":<6-8>,"period":<seconds>,"algorithm":"SHA1"|"SHA256"|"SHA512"}}`
 
+A card's CVV (SPEC.md 6.24) uses the same message with `"fixed":true` in
+`totp` and the card's title (or "Card") as `host`, its cardholder as
+`username`; the joined secret is the CVV itself, not a TOTP key.
 Never on a member's session, and never a whole code. The receiver drops
 anything malformed (no site, a piece out of 1 to 255, digits out of 6 to
 8, a secret empty or over 256 characters), keeps the piece in memory only

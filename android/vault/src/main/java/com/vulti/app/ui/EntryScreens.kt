@@ -330,9 +330,11 @@ private fun parseTotp(text: String, issuer: String, account: String): Totp? {
 internal fun TotpRow(totp: Totp, a: Actions? = null) {
     // Only this device's piece (SPEC.md 6.23): the code shows on another of
     // the vault's devices, which this Get has just told.
+    // A card's CVV (`fixed`, SPEC.md 6.24) shows the same way, as "CVV".
+    val label = if (totp.fixed) "CVV" else "One-time code"
     if (totp.piece.toInt() != 0) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp)) {
-            Text("One-time code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(2.dp))
             Text("On your other device: open Vulti there", style = MaterialTheme.typography.bodyLarge)
         }
@@ -356,7 +358,7 @@ internal fun TotpRow(totp: Totp, a: Actions? = null) {
     Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("One-time code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(2.dp))
             if (failed) {
                 Text("Invalid code", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
@@ -367,7 +369,8 @@ internal fun TotpRow(totp: Totp, a: Actions? = null) {
             }
         }
         if (!failed) {
-            CountdownRing(remaining, period)
+            // A CVV does not roll over: no countdown.
+            if (!totp.fixed) CountdownRing(remaining, period)
             if (a != null) {
                 Spacer(Modifier.width(4.dp))
                 IconButton(onClick = { a.copy(code, true) }, enabled = code.isNotEmpty()) {
@@ -613,6 +616,7 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions) {
     val revealed = remember(key) { mutableStateMapOf<String, Boolean>() }
     var error by remember(key) { mutableStateOf<String?>(null) }
     var saving by remember(key) { mutableStateOf(false) }
+    val scan = rememberScanCard(key)
     val canSave = kind != null && !saving && Items.canSave(title, values, notes)
     val save = {
         if (canSave) {
@@ -624,21 +628,35 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (old != null) "Edit" else kind?.name ?: "Add") },
-                navigationIcon = { IconButton(onClick = { a.back() }) { Icon(Icons.Close, contentDescription = "Cancel") } },
+                title = { Text(if (scan.scanning) "Scan card" else if (old != null) "Edit" else kind?.name ?: "Add") },
+                navigationIcon = {
+                    IconButton(onClick = { if (scan.scanning) scan.scanning = false else a.back() }) {
+                        Icon(Icons.Close, contentDescription = if (scan.scanning) "Close" else "Cancel")
+                    }
+                },
                 actions = {
-                    TextButton(onClick = save, enabled = canSave, modifier = Modifier.padding(end = 4.dp)) {
+                    if (!scan.scanning) TextButton(onClick = save, enabled = canSave, modifier = Modifier.padding(end = 4.dp)) {
                         Text("Save", style = MaterialTheme.typography.titleSmall)
                     }
                 },
             )
         },
     ) { padding ->
+        if (scan.scanning) {
+            Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                ScanCardCamera(scan) { found ->
+                    values.putAll(found.fields)
+                    if (found.number != null) revealed["number"] = true
+                }
+            }
+            return@Scaffold
+        }
         Column(
             Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
                 .verticalScroll(rememberScrollState()).padding(horizontal = Gutter, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (kindName == "card") ScanCardButton(scan)
             OutlinedTextField(
                 value = title, onValueChange = { title = it; error = null },
                 label = { Text(if (isNote) "Title" else "Name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -754,7 +772,8 @@ internal fun ItemDetail(e: Entry, inDecoy: Boolean, confirmOpen: Boolean, a: Act
                 RowCard {
                     filled.forEachIndexed { i, f ->
                         if (i > 0) RowDivider()
-                        ValueRow(f.label, item.fields[f.key] ?: "", secret = f.secret, a)
+                        val v = item.fields[f.key] ?: ""
+                        ValueRow(f.label, v, secret = f.secret, a, shown = if (item.kind == "card" && f.key == "number") spacedCardNumber(v) else v)
                     }
                 }
             }

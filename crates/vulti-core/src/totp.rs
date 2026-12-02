@@ -55,6 +55,11 @@ pub struct Totp {
     /// it is then never split, and fills like a password.
     #[serde(default, skip_serializing_if = "is_false")]
     pub alone: bool,
+    /// Not a time-based code: the secret is the value itself, as text (a
+    /// card's CVV, `Totp::fixed_value`). Split and joined like any code, so
+    /// it too needs two devices; `code_at` gives it unchanged.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fixed: bool,
 }
 
 fn is_zero(n: &u8) -> bool {
@@ -80,7 +85,29 @@ impl Totp {
             algorithm: Algorithm::default(),
             piece: 0,
             alone: true,
+            fixed: false,
         }
+    }
+
+    /// A fixed value split like a code (a card's CVV): `code_at` gives
+    /// `value` back. None for an empty value.
+    pub fn fixed_value(value: &str) -> Option<Self> {
+        let v = value.trim();
+        if v.is_empty() {
+            return None;
+        }
+        Some(Self {
+            secret: encode_secret(v.as_bytes()),
+            issuer: String::new(),
+            account: String::new(),
+            // Unused for a fixed value; 6 keeps it inside every check on digits.
+            digits: 6,
+            period: 30,
+            algorithm: Algorithm::default(),
+            piece: 0,
+            alone: false,
+            fixed: true,
+        })
     }
 
     /// Whether this is [`Totp::owner_marker`].
@@ -100,6 +127,7 @@ impl Totp {
             algorithm: Algorithm::default(),
             piece: 0,
             alone: false,
+            fixed: false,
         };
         decode_secret(&totp.secret)?;
         Ok(totp)
@@ -118,6 +146,10 @@ impl Totp {
             return Err(Error::CodeNeedsTwoDevices);
         }
         let key = decode_secret(&self.secret)?;
+        if self.fixed {
+            // The value itself; it does not roll over (0 seconds left).
+            return String::from_utf8(key).map(|v| (v, 0)).map_err(|_| Error::BadOtpauth);
+        }
 
         let counter = unix_seconds / period;
         let msg = counter.to_be_bytes();
@@ -340,6 +372,7 @@ pub fn parse_otpauth(uri: &str) -> Result<Totp> {
         algorithm,
         piece: 0,
         alone: false,
+        fixed: false,
     })
 }
 
@@ -389,6 +422,7 @@ mod tests {
             algorithm: algo,
             piece: 0,
             alone: false,
+            fixed: false,
         }
         .code_at(t)
         .unwrap()

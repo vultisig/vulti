@@ -255,12 +255,16 @@ class QuickTier(
      * operation, like any Get.
      */
     fun codeWith(site: String, username: String, theirs: Totp): Totp? {
-        val host = siteToHost(site) ?: return null
+        // A card's CVV (SPEC.md 6.24): [site] is the card's title, [username] its holder.
+        val host = if (theirs.fixed) null else siteToHost(site) ?: return null
         if (!vaults.hasMain() || theirs.piece.toInt() == 0) return null
         allowed()
         synchronized(this) { takeApproval() }
         useWaiting()
-        val mine = loadStore().get(Limited(key, 1), host).firstOrNull { it.username == username && it.totp?.piece?.toInt() != 0 && it.totp != null }?.totp
+        val mine = if (host == null) {
+            loadStore().findWithFiles(Limited(key, 1), site)
+                .firstOrNull { it.card != null && it.site == site && it.username == username && it.totp?.fixed == true && it.totp?.piece?.toInt() != 0 }?.totp
+        } else loadStore().get(Limited(key, 1), host).firstOrNull { it.username == username && it.totp?.piece?.toInt() != 0 && it.totp != null }?.totp
         throttle?.record(mine != null)
         if (mine == null || mine.piece == theirs.piece) return null
         return try { totpJoin(mine, theirs) } catch (e: VultiException) { null }

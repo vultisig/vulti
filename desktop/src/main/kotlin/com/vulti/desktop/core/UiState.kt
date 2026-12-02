@@ -418,7 +418,9 @@ data class GenStyle(val words: Int = 3, val digits: Boolean = true, val special:
  * joins this computer's piece with it; [code] is then the whole code, in
  * memory only. [failed]: no piece here for that login, or the other's expired.
  */
-data class CodeAskState(val host: String, val username: String, val code: uniffi.vulti_ffi.Totp? = null, val failed: Boolean = false)
+data class CodeAskState(val host: String, val username: String, val code: uniffi.vulti_ffi.Totp? = null, val failed: Boolean = false,
+                        /** A card's CVV (SPEC.md 6.24): [host] is the card's title, [username] its holder. */
+                        val cvv: Boolean = false)
 
 data class UiState(
     val screen: Screen = Screen.Loading,

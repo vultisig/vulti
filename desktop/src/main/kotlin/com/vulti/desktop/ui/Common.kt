@@ -311,8 +311,15 @@ fun TrailingValue(text: String) {
 }
 
 /** A labelled value with Copy; a secret is masked until revealed. */
+/** A card number as printed on the card: groups of four, Amex 4-6-5. Display only; copies stay digits. */
+fun spacedCardNumber(number: String): String {
+    val d = number.filter(Char::isDigit)
+    if (d.length == 15 && (d.startsWith("34") || d.startsWith("37"))) return "${d.substring(0, 4)} ${d.substring(4, 10)} ${d.substring(10)}"
+    return d.chunked(4).joinToString(" ")
+}
+
 @Composable
-fun ValueRow(label: String, value: String, secret: Boolean, a: DesktopActions) {
+fun ValueRow(label: String, value: String, secret: Boolean, a: DesktopActions, shown: String = value) {
     var reveal by remember(value) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -321,8 +328,8 @@ fun ValueRow(label: String, value: String, secret: Boolean, a: DesktopActions) {
             when {
                 value.isEmpty() -> Text(DASH, style = MaterialTheme.typography.bodyLarge)
                 secret && !reveal -> Text("••••••••••", style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Monospace)
-                secret -> SelectionContainer { Text(value, style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Monospace) }
-                else -> SelectionContainer { Text(value, style = MaterialTheme.typography.bodyLarge) }
+                secret -> SelectionContainer { Text(shown, style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Monospace) }
+                else -> SelectionContainer { Text(shown, style = MaterialTheme.typography.bodyLarge) }
             }
         }
         if (secret && value.isNotEmpty()) {
@@ -361,7 +368,8 @@ fun TotpRow(totp: Totp, a: DesktopActions? = null, now: () -> Long = System::cur
     }
     Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("One-time code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // A card's CVV (`fixed`, SPEC.md 6.24) shows the same way, as "CVV".
+            Text(if (totp.fixed) "CVV" else "One-time code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(2.dp))
             // This computer's piece only (SPEC.md 6.23): the code shows on another device of the vault.
             if (totp.piece.toInt() != 0) Text("On your other device: open Vulti there", style = MaterialTheme.typography.bodyLarge,
@@ -370,7 +378,8 @@ fun TotpRow(totp: Totp, a: DesktopActions? = null, now: () -> Long = System::cur
             else SelectionContainer { Text(grouped(code), style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace) }
         }
         if (!failed && totp.piece.toInt() == 0) {
-            CountdownRing(remaining, period)
+            // A CVV does not roll over: no countdown.
+            if (!totp.fixed) CountdownRing(remaining, period)
             if (a != null) {
                 Spacer(Modifier.width(4.dp))
                 IconButton(onClick = { a.copy(code, true) }, enabled = code.isNotEmpty()) { Icon(Icons.Copy, contentDescription = "Copy code") }

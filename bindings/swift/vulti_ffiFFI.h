@@ -1331,6 +1331,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_split_qr(RustBuffer text, RustCallStatus *_N
 RustBuffer uniffi_vulti_ffi_fn_func_totp_code(RustBuffer totp, uint64_t unix_seconds, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TOTP_FIXED_VALUE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TOTP_FIXED_VALUE
+RustBuffer uniffi_vulti_ffi_fn_func_totp_fixed_value(RustBuffer value, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TOTP_FROM_SECRET
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TOTP_FROM_SECRET
 RustBuffer uniffi_vulti_ffi_fn_func_totp_from_secret(RustBuffer secret, RustBuffer issuer, RustBuffer account, RustCallStatus *_Nonnull out_status
@@ -2043,6 +2048,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_split_qr(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_CODE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_CODE
 uint16_t uniffi_vulti_ffi_checksum_func_totp_code(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_FIXED_VALUE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_FIXED_VALUE
+uint16_t uniffi_vulti_ffi_checksum_func_totp_fixed_value(void
     
 );
 #endif

@@ -68,6 +68,7 @@ import com.vulti.engine.siteKey
 import uniffi.vulti_ffi.Credential
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.FoundLogin
+import uniffi.vulti_ffi.totpFixedValue
 import uniffi.vulti_ffi.PasskeyIdentity
 import uniffi.vulti_ffi.PasswordHealth
 import uniffi.vulti_ffi.KeyShare
@@ -115,7 +116,9 @@ sealed class Screen {
      * device's approval, then shows [code], joined from both pieces, in
      * memory only until the screen closes. [failed]: no code to show.
      */
-    data class CodeAsk(val host: String, val username: String, val code: Totp? = null, val failed: Boolean = false) : Screen()
+    /** [cvv]: a card's CVV (SPEC.md 6.24): [host] is the card's title, [username] its holder. */
+    data class CodeAsk(val host: String, val username: String, val code: Totp? = null, val failed: Boolean = false,
+                       val cvv: Boolean = false) : Screen()
     /** Locked home: Scan and Unlock; Get and Add when this phone has a main vault. */
     data class Home(val found: Found? = null, val notFound: String? = null, val note: String? = null) : Screen()
     /**
@@ -347,7 +350,7 @@ class Controller private constructor(context: Context) {
             onMain {
                 val now = screen
                 if (now is Screen.Home || now == Screen.VaultList || now is Screen.CodeAsk) {
-                    stack.clear(); stack.addLast(base()); show(Screen.CodeAsk(host, username))
+                    stack.clear(); stack.addLast(base()); show(Screen.CodeAsk(host, username, cvv = piece.fixed))
                 }
             }
         }
@@ -2617,24 +2620,30 @@ class Controller private constructor(context: Context) {
     fun showCode(host: String, username: String) {
         val p = pieces[host to username]?.takeIf { System.currentTimeMillis() - it.atMs < PIECE_MS }
         if (p == null) { show(Screen.CodeAsk(host, username, failed = true)); return }
+        val cvv = p.piece.fixed
         val u = ui ?: return
         u.authenticate("Show the code for $host") { ok ->
             if (!ok) return@authenticate
             val v = vault
             // Unlocked: the vault itself has the whole code.
             if (v != null && !v.isDecoy) {
-                val t = v.contents.entries.firstOrNull {
+                val t = if (cvv) v.contents.entries.firstOrNull {
+                    val i = it.item
+                    !it.deleted && i != null && i.kind == "card" && i.fields["cardholder"].orEmpty().trim() == username &&
+                        (i.title.trim().ifEmpty { "Card" }) == host
+                }?.item?.fields?.get("cvv")?.let { totpFixedValue(it) }
+                else v.contents.entries.firstOrNull {
                     !it.deleted && it.username == username && it.totp != null && siteKey(it.host) == siteKey(host)
                 }?.totp
                 pieces.remove(host to username)
-                show(Screen.CodeAsk(host, username, code = t, failed = t == null))
+                show(Screen.CodeAsk(host, username, code = t, failed = t == null, cvv = cvv))
                 return@authenticate
             }
             quick.approved()
             io.execute {
                 val t = try { quick.codeWith(host, username, p.piece) } catch (e: Exception) { null }
                 pieces.remove(host to username)
-                show(Screen.CodeAsk(host, username, code = t, failed = t == null))
+                show(Screen.CodeAsk(host, username, code = t, failed = t == null, cvv = cvv))
             }
         }
     }

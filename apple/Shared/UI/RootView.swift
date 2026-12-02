@@ -844,6 +844,8 @@ struct FoundLogins: View {
     @ViewBuilder private func card(_ c: FoundLogin) -> some View {
         if let name = c.file {
             FileCard(label: c.site, fileName: name, unlock: unlock)
+        } else if let k = c.card {
+            PaymentCardView(login: c, card: k)
         } else {
             LoginCard(login: c, onEdit: { edit(c) }, onCopy: { copied(c) })
         }
@@ -860,16 +862,18 @@ struct FoundLogins: View {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
-                                Text(c.file ?? (c.username.isEmpty ? (c.totp != nil && c.password.isEmpty ? "2FA code" : "(no username)") : c.username))
+                                Text(c.card != nil ? c.site : c.file ?? (c.username.isEmpty ? (c.totp != nil && c.password.isEmpty ? "2FA code" : "(no username)") : c.username))
                                     .font(.body.weight(.semibold)).foregroundStyle(Palette.onSurface)
                                     .lineLimit(1).truncationMode(.middle)
                                 if c.recent { RecentMark() }
                                 if c.shared { DecoyLabel(text: "shared", spoken: "Shared", color: Palette.shared) }
                             }
-                            if sites { Text(c.site).font(.caption).foregroundStyle(Palette.onSurfaceVariant) }
+                            if let k = c.card {
+                                Text("Card ending \(String(k.number.filter(\.isNumber).suffix(4)))").font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                            } else if sites { Text(c.site).font(.caption).foregroundStyle(Palette.onSurfaceVariant) }
                             // A 2FA code is never shown in the list; one held in pieces is on the other device.
                             if let totp = c.totp {
-                                Text(totp.piece != 0 ? "2FA code on your other device" : "Has a 2FA code")
+                                Text(totp.fixed ? "CVV on your other device" : totp.piece != 0 ? "2FA code on your other device" : "Has a 2FA code")
                                     .font(.caption).foregroundStyle(Palette.onSurfaceVariant)
                             }
                             if c.ownerCode {
@@ -887,6 +891,76 @@ struct FoundLogins: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+/// A payment card a locked Get found (SPEC.md 6.24): its title, then holder,
+/// number (masked, with reveal) and expiry with Copy, and its CVV, which
+/// shows on another device of the vault.
+struct PaymentCardView: View {
+    let login: FoundLogin
+    let card: FoundCard
+    @State private var reveal = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "creditcard").foregroundStyle(Palette.primary)
+                Text(login.site).font(.headline).foregroundStyle(Palette.primary)
+                if login.recent { RecentMark() }
+                Spacer()
+            }
+            .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 2)
+            if !card.holder.isEmpty {
+                row("Cardholder", card.holder) { copy(card.holder, secret: false, label: "Copy cardholder") }
+                divider
+            }
+            row("Number", reveal ? spacedCardNumber(card.number) : "•••• " + String(card.number.filter(\.isNumber).suffix(4)), mono: !reveal) {
+                Button { reveal.toggle() } label: { icon(reveal ? "eye.slash" : "eye") }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(reveal ? "Hide" : "Reveal")
+                copy(card.number, secret: true, label: "Copy number")
+            }
+            if !card.expiry.isEmpty {
+                divider
+                row("Expiry", card.expiry) { copy(card.expiry, secret: false, label: "Copy expiry") }
+            }
+            if let cvv = login.totp {
+                divider
+                TotpCardRow(totp: cvv)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16))
+        .contentShape(Rectangle())
+        .onTapGesture {}
+    }
+
+    private var divider: some View { Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18) }
+
+    private func row<Buttons: View>(_ label: String, _ value: String, mono: Bool = false,
+                                    @ViewBuilder buttons: () -> Buttons) -> some View {
+        HStack(spacing: 18) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label).font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                Text(value).font(mono ? .body.monospaced() : .body).foregroundStyle(Palette.onSurface)
+                    .lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
+            buttons()
+        }
+        .padding(.horizontal, 18).padding(.vertical, 12)
+    }
+
+    private func icon(_ name: String) -> some View {
+        Image(systemName: name).font(.title3).foregroundStyle(Palette.onSurfaceVariant)
+            .frame(width: 32, height: 32).contentShape(Rectangle())
+    }
+
+    private func copy(_ value: String, secret: Bool, label: String) -> some View {
+        Button { Clipboard.copy(value, secret: secret) } label: { icon("doc.on.doc") }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
     }
 }
 
@@ -1002,16 +1076,17 @@ struct CodeAskSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(ask.host).font(.title2.weight(.semibold)).foregroundStyle(Palette.primary)
-            Text("\(ask.username.isEmpty ? "—" : ask.username) · 2FA").font(.headline).foregroundStyle(Palette.onSurface)
+            Text("\(ask.username.isEmpty ? "—" : ask.username) · \(ask.theirs.fixed ? "CVV" : "2FA")").font(.headline).foregroundStyle(Palette.onSurface)
             if let code = model.codeAsk?.code {
                 TotpCardRow(totp: code)
                     .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16))
             } else if model.codeAsk?.failed == true {
-                Text("No code here for this login. It comes after this device's next unlock.")
+                Text(ask.theirs.fixed ? "No CVV here for this card. It comes after this device's next unlock."
+                     : "No code here for this login. It comes after this device's next unlock.")
                     .font(.callout).foregroundStyle(Palette.onSurfaceVariant)
             } else {
                 Button { Task { await model.showCode() } } label: {
-                    Text("Show code").frame(maxWidth: .infinity)
+                    Text(ask.theirs.fixed ? "Show CVV" : "Show code").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
@@ -1040,7 +1115,8 @@ struct TotpCardRow: View {
     var body: some View {
         HStack(spacing: 18) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("One-time code").font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                // A card's CVV (`fixed`, SPEC.md 6.24) shows the same way, as "CVV".
+                Text(totp.fixed ? "CVV" : "One-time code").font(.caption).foregroundStyle(Palette.onSurfaceVariant)
                 if totp.isPiece {
                     // This device's piece only: the code shows on another device of the vault.
                     Text("On your other device: open Vulti there").font(.body).foregroundStyle(Palette.onSurfaceVariant)
@@ -1056,7 +1132,8 @@ struct TotpCardRow: View {
             }
             Spacer(minLength: 0)
             if !failed && !totp.isPiece {
-                CountdownRing(remaining: remaining, period: period)
+                // A CVV does not roll over: no countdown.
+                if !totp.fixed { CountdownRing(remaining: remaining, period: period) }
                 Button { Clipboard.copy(code, secret: true); onCopy?() } label: {
                     Image(systemName: "doc.on.doc")
                         .font(.title3).foregroundStyle(Palette.onSurfaceVariant)

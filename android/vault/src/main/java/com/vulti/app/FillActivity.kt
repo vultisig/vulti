@@ -31,6 +31,11 @@ class FillActivity : FragmentActivity() {
             intent.getParcelableExtra(AutofillManager.EXTRA_ASSIST_STRUCTURE)
         }
         val form = structure?.let { FormParser.parse(this, it) }
+        if (form != null && savedInstanceState == null && intent.getBooleanExtra(EXTRA_CARDS, false)) {
+            val controller = Controller.get(this)
+            window.decorView.post { askCard(controller, form) }
+            return
+        }
         val site = form?.site
         if (form == null || site == null || savedInstanceState != null) { finish(); return }
         val controller = Controller.get(this)
@@ -64,6 +69,22 @@ class FillActivity : FragmentActivity() {
             }
         }
     }
+
+    /** A card form: unlocked only; the cards come from the open vault, not the quick store. */
+    private fun askCard(controller: Controller, form: FormInfo) {
+        Biometrics.prompt(this, "Fill a card") { ok ->
+            val v = controller.vault
+            if (!ok || v == null || v.isDecoy) { finish(); return@prompt }
+            val datasets = CardForm.cards(v.contents.entries).mapNotNull { CardForm.dataset(packageName, form.cards, it) }
+            if (datasets.isEmpty()) { noneFound(); return@prompt }
+            val response = FillResponse.Builder()
+            datasets.forEach { response.addDataset(it) }
+            setResult(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, response.build()))
+            finish()
+        }
+    }
+
+    companion object { const val EXTRA_CARDS = "com.vulti.app.FILL_CARDS" }
 
     private fun noneFound() = setContent { NoneFoundDialog(onDone = ::finish) }
 

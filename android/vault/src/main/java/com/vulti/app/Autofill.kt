@@ -45,6 +45,8 @@ class FormInfo(
     /** Values typed into the form (for save). */
     val username: String,
     val password: String,
+    /** Payment-card fields (SPEC 6.24): filled only while unlocked. */
+    val cards: CardFields = CardFields(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList()),
 )
 
 object FormParser {
@@ -55,10 +57,16 @@ object FormParser {
         val passwords = ArrayList<AssistStructure.ViewNode>()
         val explicitUser = ArrayList<AssistStructure.ViewNode>()
         val otps = ArrayList<AssistStructure.ViewNode>()
+        val card = CardForm.Kind.entries.associateWith { ArrayList<AssistStructure.ViewNode>() }
 
         fun visit(n: AssistStructure.ViewNode) {
             n.webDomain?.let { domains.add(it); schemes.add(n.webScheme) }
-            if (n.autofillId != null && n.autofillType == View.AUTOFILL_TYPE_TEXT && n.visibility == View.VISIBLE) {
+            // Card fields first, of any type (month and year are often lists):
+            // a CVV field's name ("securityCode") reads like a code field.
+            val ck = if (n.autofillId != null && n.visibility == View.VISIBLE) CardForm.kind(n) else null
+            if (ck != null) {
+                card.getValue(ck).add(n)
+            } else if (n.autofillId != null && n.autofillType == View.AUTOFILL_TYPE_TEXT && n.visibility == View.VISIBLE) {
                 when {
                     isOtp(n) -> otps.add(n)
                     isPassword(n) -> passwords.add(n)
@@ -87,6 +95,8 @@ object FormParser {
             otpIds = otps.mapNotNull { it.autofillId },
             username = user?.autofillValue?.takeIf { it.isText }?.textValue?.toString() ?: "",
             password = passwords.firstNotNullOfOrNull { n -> n.autofillValue?.takeIf { it.isText }?.textValue?.toString()?.takeIf { it.isNotEmpty() } } ?: "",
+            cards = CardFields(card.getValue(CardForm.Kind.NUMBER), card.getValue(CardForm.Kind.EXPIRY), card.getValue(CardForm.Kind.MONTH),
+                card.getValue(CardForm.Kind.YEAR), card.getValue(CardForm.Kind.CVV), card.getValue(CardForm.Kind.HOLDER)),
         )
     }
 
@@ -187,6 +197,20 @@ class VultiAutofillService : AutofillService() {
         val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onSuccess(null)
         val form = FormParser.parse(this, structure)
         val controller = Controller.get(this)
+        // A card form: offered only while a vault is unlocked (FillActivity re-checks after biometrics).
+        if (form.cards.isCardForm && form.passwordIds.isEmpty()) {
+            val v = controller.vault
+            if (v == null || v.isDecoy || CardForm.cards(v.contents.entries).isEmpty()) return callback.onSuccess(null)
+            val sender = PendingIntent.getActivity(this, requestCodes.getAndIncrement(),
+                Intent(this, FillActivity::class.java).putExtra(FillActivity.EXTRA_CARDS, true),
+                PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender
+            val rv = FormParser.presentation(packageName, "Vulti: fill a card")
+            val response = FillResponse.Builder()
+            val ids = form.cards.ids.toTypedArray()
+            if (Build.VERSION.SDK_INT >= 33) response.setAuthentication(ids, sender, Presentations.Builder().setMenuPresentation(rv).build())
+            else @Suppress("DEPRECATION") response.setAuthentication(ids, sender, rv)
+            return callback.onSuccess(response.build())
+        }
         if (form.site == null || (form.passwordIds.isEmpty() && form.otpIds.isEmpty())) return callback.onSuccess(null)
         // Fill uses the main vault. Without one there is nothing to offer; while a
         // vault is unlocked a new login can still be saved into it.

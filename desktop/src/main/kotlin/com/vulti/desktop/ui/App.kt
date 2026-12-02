@@ -288,14 +288,15 @@ private fun ErrorAlert(text: String, onDismiss: () -> Unit) = Overlay(onDismiss,
 private fun CodeAskOverlay(ask: com.vulti.desktop.core.CodeAskState, a: DesktopActions) = Overlay({ a.dismissCode() }, width = 380.dp) {
     Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp)) {
         Text(ask.host, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-        Text("${ask.username.ifEmpty { DASH }} · 2FA", style = MaterialTheme.typography.titleMedium)
+        Text("${ask.username.ifEmpty { DASH }} · ${if (ask.cvv) "CVV" else "2FA"}", style = MaterialTheme.typography.titleMedium)
     }
     when {
         ask.code != null -> TotpRow(ask.code, a)
-        ask.failed -> Text("No code here for this login. It comes after this computer's next unlock.",
+        ask.failed -> Text(if (ask.cvv) "No CVV here for this card. It comes after this computer's next unlock."
+            else "No code here for this login. It comes after this computer's next unlock.",
             Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else -> Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) { Small("Show code", { a.showCode() }) }
+        else -> Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) { Small(if (ask.cvv) "Show CVV" else "Show code", { a.showCode() }) }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
         Small("Done", { a.dismissCode() })

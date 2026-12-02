@@ -921,6 +921,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_totp_code(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_totp_fixed_value(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_totp_from_secret(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_totp_join(
@@ -1574,6 +1576,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_totp_code(`totp`: RustBuffer.ByValue,`unixSeconds`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_totp_fixed_value(`value`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_totp_from_secret(`secret`: RustBuffer.ByValue,`issuer`: RustBuffer.ByValue,`account`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_totp_join(`mine`: RustBuffer.ByValue,`theirs`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1914,6 +1918,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_totp_code() and 0xFFFF) != 39097) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_totp_fixed_value() and 0xFFFF) != 55601) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_totp_from_secret() and 0xFFFF) != 29866) {
@@ -10036,6 +10043,55 @@ public object FfiConverterTypeFileRef: FfiConverterRustBuffer<FileRef> {
 
 
 /**
+ * What a locked Get shows of a card besides its CVV.
+ */
+data class FoundCard (
+    var `holder`: kotlin.String
+    , 
+    var `number`: kotlin.String
+    , 
+    /**
+     * As typed, MM/YY.
+     */
+    var `expiry`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFoundCard: FfiConverterRustBuffer<FoundCard> {
+    override fun read(buf: ByteBuffer): FoundCard {
+        return FoundCard(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FoundCard) = (
+            FfiConverterString.allocationSize(value.`holder`) +
+            FfiConverterString.allocationSize(value.`number`) +
+            FfiConverterString.allocationSize(value.`expiry`)
+    )
+
+    override fun write(value: FoundCard, buf: ByteBuffer) {
+            FfiConverterString.write(value.`holder`, buf)
+            FfiConverterString.write(value.`number`, buf)
+            FfiConverterString.write(value.`expiry`, buf)
+    }
+}
+
+
+
+/**
  * One result of `QuickStore.find`: a login and the site it is for.
  */
 data class FoundLogin (
@@ -10076,6 +10132,13 @@ data class FoundLogin (
      * code is needed, show none (`Entry.owner_code`).
      */
     var `ownerCode`: kotlin.Boolean = false 
+    , 
+    /**
+     * A card (SPEC.md 6.24): `site` is its title and `username` its holder;
+     * `totp` is this device's piece of its CVV (`fixed`), which shows on
+     * another device of the vault. Never the PIN.
+     */
+    var `card`: FoundCard? = null 
     
 ){
     
@@ -10101,6 +10164,7 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalTypeFoundCard.read(buf),
         )
     }
 
@@ -10113,7 +10177,8 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterString.allocationSize(value.`notes`) +
             FfiConverterBoolean.allocationSize(value.`shared`) +
             FfiConverterBoolean.allocationSize(value.`recent`) +
-            FfiConverterBoolean.allocationSize(value.`ownerCode`)
+            FfiConverterBoolean.allocationSize(value.`ownerCode`) +
+            FfiConverterOptionalTypeFoundCard.allocationSize(value.`card`)
     )
 
     override fun write(value: FoundLogin, buf: ByteBuffer) {
@@ -10126,6 +10191,7 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterBoolean.write(value.`shared`, buf)
             FfiConverterBoolean.write(value.`recent`, buf)
             FfiConverterBoolean.write(value.`ownerCode`, buf)
+            FfiConverterOptionalTypeFoundCard.write(value.`card`, buf)
     }
 }
 
@@ -11811,6 +11877,12 @@ data class Totp (
      * device"): never split, and it fills like a password.
      */
     var `alone`: kotlin.Boolean = false 
+    , 
+    /**
+     * A fixed value, not a time-based code: a card's CVV. Its "code" is
+     * the value; it never rolls over. Show it as "CVV", with no countdown.
+     */
+    var `fixed`: kotlin.Boolean = false 
     
 ){
     
@@ -11835,6 +11907,7 @@ public object FfiConverterTypeTotp: FfiConverterRustBuffer<Totp> {
             FfiConverterTypeTotpAlgorithm.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -11846,7 +11919,8 @@ public object FfiConverterTypeTotp: FfiConverterRustBuffer<Totp> {
             FfiConverterUInt.allocationSize(value.`period`) +
             FfiConverterTypeTotpAlgorithm.allocationSize(value.`algorithm`) +
             FfiConverterUByte.allocationSize(value.`piece`) +
-            FfiConverterBoolean.allocationSize(value.`alone`)
+            FfiConverterBoolean.allocationSize(value.`alone`) +
+            FfiConverterBoolean.allocationSize(value.`fixed`)
     )
 
     override fun write(value: Totp, buf: ByteBuffer) {
@@ -11858,6 +11932,7 @@ public object FfiConverterTypeTotp: FfiConverterRustBuffer<Totp> {
             FfiConverterTypeTotpAlgorithm.write(value.`algorithm`, buf)
             FfiConverterUByte.write(value.`piece`, buf)
             FfiConverterBoolean.write(value.`alone`, buf)
+            FfiConverterBoolean.write(value.`fixed`, buf)
     }
 }
 
@@ -12648,6 +12723,38 @@ public object FfiConverterOptionalTypeFileRef: FfiConverterRustBuffer<FileRef?> 
         } else {
             buf.put(1)
             FfiConverterTypeFileRef.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeFoundCard: FfiConverterRustBuffer<FoundCard?> {
+    override fun read(buf: ByteBuffer): FoundCard? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFoundCard.read(buf)
+    }
+
+    override fun allocationSize(value: FoundCard?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFoundCard.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FoundCard?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFoundCard.write(value, buf)
         }
     }
 }
@@ -14539,6 +14646,21 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterTypeTotp.lower(`totp`),
         FfiConverterULong.lower(`unixSeconds`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A card's CVV as a `fixed` code (SPEC.md 6.24), for showing it the way
+         * a code shows: its "code" is the value. None for an empty value.
+         */ fun `totpFixedValue`(`value`: kotlin.String): Totp? {
+            return FfiConverterOptionalTypeTotp.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_totp_fixed_value(
+    
+        
+        FfiConverterString.lower(`value`),_status)
 }
     )
     }

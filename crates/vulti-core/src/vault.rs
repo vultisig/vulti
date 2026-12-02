@@ -360,6 +360,13 @@ impl UnlockedVault {
                         e.totp = t.piece_for(me, &self.codes).ok();
                     }
                 }
+                // A card: its CVV goes in as this device's piece, like a
+                // code, and its PIN not at all (SPEC.md 6.24).
+                if let Some(item) = e.item.as_mut().filter(|i| i.kind == crate::item::CARD) {
+                    let cvv = item.fields.remove("cvv").unwrap_or_default();
+                    item.fields.remove("pin");
+                    e.totp = crate::totp::Totp::fixed_value(&cvv).and_then(|t| t.piece_for(me, &self.codes).ok());
+                }
                 e
             })
             .collect())

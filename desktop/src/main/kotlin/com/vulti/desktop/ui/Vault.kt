@@ -687,7 +687,8 @@ fun ItemDetail(e: Entry, state: UiState, a: DesktopActions) {
             if (filled.isNotEmpty()) VCard {
                 filled.forEachIndexed { i, f ->
                     if (i > 0) CardDivider()
-                    ValueRow(f.label, item.fields[f.key] ?: "", secret = f.secret, a)
+                    val v = item.fields[f.key] ?: ""
+                    ValueRow(f.label, v, secret = f.secret, a, shown = if (item.kind == "card" && f.key == "number") spacedCardNumber(v) else v)
                 }
             }
             if (unknown.isNotEmpty()) VCard {

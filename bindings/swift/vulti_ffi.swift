@@ -5633,6 +5633,73 @@ public func FfiConverterTypeFileRef_lift(_ buf: RustBuffer) throws -> FileRef {
 
 
 /**
+ * What a locked Get shows of a card besides its CVV.
+ */
+public struct FoundCard: Equatable, Hashable {
+    public var holder: String
+    public var number: String
+    /**
+     * As typed, MM/YY.
+     */
+    public var expiry: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(holder: String, number: String, 
+        /**
+         * As typed, MM/YY.
+         */expiry: String) {
+        self.holder = holder
+        self.number = number
+        self.expiry = expiry
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension FoundCard: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFoundCard: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FoundCard {
+        return
+            try FoundCard(
+                holder: FfiConverterString.read(from: &buf), 
+                number: FfiConverterString.read(from: &buf), 
+                expiry: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FoundCard, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.holder, into: &buf)
+        FfiConverterString.write(value.number, into: &buf)
+        FfiConverterString.write(value.expiry, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFoundCard_lift(_ buf: RustBuffer) throws -> FoundCard {
+    return try FfiConverterTypeFoundCard.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeFoundCard_lower(_ value: FoundCard) -> RustBuffer {
+    return FfiConverterTypeFoundCard.lower(value)
+}
+
+
+/**
  * One result of `QuickStore.find`: a login and the site it is for.
  */
 public struct FoundLogin: Equatable, Hashable {
@@ -5665,6 +5732,12 @@ public struct FoundLogin: Equatable, Hashable {
      * code is needed, show none (`Entry.owner_code`).
      */
     public var ownerCode: Bool
+    /**
+     * A card (SPEC.md 6.24): `site` is its title and `username` its holder;
+     * `totp` is this device's piece of its CVV (`fixed`), which shows on
+     * another device of the vault. Never the PIN.
+     */
+    public var card: FoundCard?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5688,7 +5761,12 @@ public struct FoundLogin: Equatable, Hashable {
         /**
          * A shared login with a one-time code that only its owner has: say a
          * code is needed, show none (`Entry.owner_code`).
-         */ownerCode: Bool = false) {
+         */ownerCode: Bool = false, 
+        /**
+         * A card (SPEC.md 6.24): `site` is its title and `username` its holder;
+         * `totp` is this device's piece of its CVV (`fixed`), which shows on
+         * another device of the vault. Never the PIN.
+         */card: FoundCard? = nil) {
         self.site = site
         self.username = username
         self.password = password
@@ -5698,6 +5776,7 @@ public struct FoundLogin: Equatable, Hashable {
         self.shared = shared
         self.recent = recent
         self.ownerCode = ownerCode
+        self.card = card
     }
 
     
@@ -5724,7 +5803,8 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
                 notes: FfiConverterString.read(from: &buf), 
                 shared: FfiConverterBool.read(from: &buf), 
                 recent: FfiConverterBool.read(from: &buf), 
-                ownerCode: FfiConverterBool.read(from: &buf)
+                ownerCode: FfiConverterBool.read(from: &buf), 
+                card: FfiConverterOptionTypeFoundCard.read(from: &buf)
         )
     }
 
@@ -5738,6 +5818,7 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
         FfiConverterBool.write(value.shared, into: &buf)
         FfiConverterBool.write(value.recent, into: &buf)
         FfiConverterBool.write(value.ownerCode, into: &buf)
+        FfiConverterOptionTypeFoundCard.write(value.card, into: &buf)
     }
 }
 
@@ -7960,6 +8041,11 @@ public struct Totp: Equatable, Hashable {
      * device"): never split, and it fills like a password.
      */
     public var alone: Bool
+    /**
+     * A fixed value, not a time-based code: a card's CVV. Its "code" is
+     * the value; it never rolls over. Show it as "CVV", with no countdown.
+     */
+    public var fixed: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -7988,7 +8074,11 @@ public struct Totp: Equatable, Hashable {
         /**
          * The user keeps this code on one device alone ("Code on one
          * device"): never split, and it fills like a password.
-         */alone: Bool = false) {
+         */alone: Bool = false, 
+        /**
+         * A fixed value, not a time-based code: a card's CVV. Its "code" is
+         * the value; it never rolls over. Show it as "CVV", with no countdown.
+         */fixed: Bool = false) {
         self.secret = secret
         self.issuer = issuer
         self.account = account
@@ -7997,6 +8087,7 @@ public struct Totp: Equatable, Hashable {
         self.algorithm = algorithm
         self.piece = piece
         self.alone = alone
+        self.fixed = fixed
     }
 
     
@@ -8022,7 +8113,8 @@ public struct FfiConverterTypeTotp: FfiConverterRustBuffer {
                 period: FfiConverterUInt32.read(from: &buf), 
                 algorithm: FfiConverterTypeTotpAlgorithm.read(from: &buf), 
                 piece: FfiConverterUInt8.read(from: &buf), 
-                alone: FfiConverterBool.read(from: &buf)
+                alone: FfiConverterBool.read(from: &buf), 
+                fixed: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -8035,6 +8127,7 @@ public struct FfiConverterTypeTotp: FfiConverterRustBuffer {
         FfiConverterTypeTotpAlgorithm.write(value.algorithm, into: &buf)
         FfiConverterUInt8.write(value.piece, into: &buf)
         FfiConverterBool.write(value.alone, into: &buf)
+        FfiConverterBool.write(value.fixed, into: &buf)
     }
 }
 
@@ -8914,6 +9007,30 @@ fileprivate struct FfiConverterOptionTypeFileRef: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeFileRef.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeFoundCard: FfiConverterRustBuffer {
+    typealias SwiftType = FoundCard?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeFoundCard.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeFoundCard.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -10449,6 +10566,18 @@ public func totpCode(totp: Totp, unixSeconds: UInt64)throws  -> TotpCode  {
 })
 }
 /**
+ * A card's CVV as a `fixed` code (SPEC.md 6.24), for showing it the way
+ * a code shows: its "code" is the value. None for an empty value.
+ */
+public func totpFixedValue(value: String) -> Totp?  {
+    return try!  FfiConverterOptionTypeTotp.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_totp_fixed_value(
+        FfiConverterString.lower(value),uniffiCallStatus
+    )
+})
+}
+/**
  * Build a generator from a hand-typed base32 setup key (spaces, lowercase
  * and padding are tolerated), with the usual 6-digit / 30-second defaults.
  */
@@ -10775,6 +10904,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_totp_code() != 39097) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_totp_fixed_value() != 55601) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_totp_from_secret() != 29866) {

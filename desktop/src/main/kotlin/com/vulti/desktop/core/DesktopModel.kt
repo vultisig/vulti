@@ -1414,7 +1414,7 @@ class DesktopModel(
             onMain {
                 if (screen !is Screen.Home && screen !is Screen.VaultList) return@onMain
                 codePiece = CodePiece(host, username, piece, System.currentTimeMillis())
-                codeAsk = CodeAskState(host, username)
+                codeAsk = CodeAskState(host, username, cvv = piece.fixed)
                 publish()
             }
         }
@@ -3017,7 +3017,12 @@ class DesktopModel(
         val v = vault
         if (v != null) {
             // Unlocked: the vault's own code.
-            val t = v.contents.entries.firstOrNull {
+            val t = if (p.theirs.fixed) v.contents.entries.firstOrNull {
+                val i = it.item
+                !it.deleted && i != null && i.kind == "card" && i.fields["cardholder"].orEmpty().trim() == p.username &&
+                    i.title.trim().ifEmpty { "Card" } == p.host
+            }?.item?.fields?.get("cvv")?.let { uniffi.vulti_ffi.totpFixedValue(it) }
+            else v.contents.entries.firstOrNull {
                 !it.deleted && it.username == p.username && it.totp != null && siteToHost(it.host) == p.host
             }?.totp?.takeIf { it.piece.toInt() == 0 }
             codeAsk = codeAsk?.copy(code = t, failed = t == null); publish(); return@onMain
