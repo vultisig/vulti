@@ -838,6 +838,13 @@ pub fn wifi_qr(item: Item) -> Option<String> {
     vulti_core::item::Item::from(item).wifi_qr()
 }
 
+/// A Wi-Fi item from a join-network QR code's text (a router's sticker,
+/// Android's or iOS's "Share Wi-Fi"), or `None` when the text is not one.
+#[uniffi::export]
+pub fn wifi_from_qr(text: String) -> Option<Item> {
+    vulti_core::item::Item::from_wifi_qr(&text).map(Item::from)
+}
+
 /// What a file entry says about its file.
 #[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
 pub struct FileRef {

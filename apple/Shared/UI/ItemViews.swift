@@ -52,6 +52,8 @@ struct ItemForm: View {
     @State private var saving = false
     /// Scan card: the camera (iPhone) is up.
     @State private var scanning = false
+    /// Scan on a Wi-Fi network: the camera is up.
+    @State private var scanningWifi = false
     /// After a scan: what to do next, or that it could not be read.
     @State private var scanNote: String?
 
@@ -65,6 +67,13 @@ struct ItemForm: View {
                         Button(action: scanCard) { Label("Scan card", systemImage: "camera") }.vultiLink()
                     } footer: {
                         if let scanNote { Text(scanNote) }
+                    }
+                }
+                if kind.kind == "wifi" {
+                    Section {
+                        Button { scanNote = nil; scanningWifi = true } label: { Label("Scan", systemImage: "qrcode.viewfinder") }.vultiLink()
+                    } footer: {
+                        Text(scanNote ?? "The code another phone shows to share its Wi-Fi, or the one on a router.")
                     }
                 }
                 TextField(isNote ? "Title" : "Name", text: $title)
@@ -93,8 +102,10 @@ struct ItemForm: View {
         }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 360)
+        .sheet(isPresented: $scanningWifi) { WifiScanSheet(done: scannedWifi).vultiTheme() }
         #else
         .fullScreenCover(isPresented: $scanning) { CardScannerSheet(done: scanned).vultiTheme() }
+        .fullScreenCover(isPresented: $scanningWifi) { WifiScanSheet(done: scannedWifi) }
         #endif
         .onAppear {
             guard let e = editing, let item = e.item else { return }
@@ -186,6 +197,19 @@ struct ItemForm: View {
         scanNote = "Check the details, then add the CVV"
     }
 
+    /// Scan on a Wi-Fi network: the code's name, password and security into
+    /// the form for the user to check; nothing is saved. Any other code
+    /// leaves the form as it was.
+    private func scannedWifi(_ text: String) {
+        scanningWifi = false
+        guard let found = WifiScan.read(text) else {
+            scanNote = "That isn't a Wi-Fi code."
+            return
+        }
+        (title, values) = WifiScan.fill(title: title, values: values, with: found)
+        scanNote = "Check the details, then save."
+    }
+
     private func toggle(_ key: String) {
         if revealed.contains(key) { revealed.remove(key) } else { revealed.insert(key) }
     }
@@ -231,6 +255,60 @@ enum CardReader {
         request.usesLanguageCorrection = false
         try? VNImageRequestHandler(cgImage: image).perform([request])
         return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+    }
+}
+
+/// Scan on the Wi-Fi form: the camera reads a join-network code (another
+/// phone's Share Wi-Fi, a router's sticker), or a picture of one is chosen
+/// (a screenshot). Reports the first code's text, whatever it is.
+struct WifiScanSheet: View {
+    let done: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    #if os(macOS)
+    @State private var choosing = false
+    @State private var noCode = false
+    #endif
+
+    var body: some View {
+        #if os(iOS)
+        ZStack(alignment: .bottom) {
+            QRScanner(onCode: done).ignoresSafeArea()
+            VStack(spacing: 16) {
+                Text("Point at the Wi-Fi code")
+                    .font(.callout.weight(.medium))
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(.ultraThinMaterial, in: Capsule())
+                // Choose image on the left; an equal space on the right keeps Cancel centred.
+                HStack(spacing: 8) {
+                    GalleryButton(onCode: done)
+                    Button("Cancel") { dismiss() }
+                        .buttonStyle(SecondaryStyle(filled: true))
+                    Color.clear.frame(width: 56, height: 56)
+                }
+            }
+            .padding(.bottom, 40)
+        }
+        #else
+        VStack(spacing: 20) {
+            Text("Hold the Wi-Fi code up to the camera").font(.headline)
+            Text("Or choose a picture of it, such as a screenshot.").foregroundStyle(.secondary)
+            QRScanner(onCode: done)
+                .frame(width: 420, height: 315)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            HStack(spacing: 12) {
+                Button { choosing = true } label: { Label("Choose image", systemImage: "photo") }
+                Button("Cancel", role: .cancel) { dismiss() }.buttonStyle(SecondaryStyle())
+            }
+        }
+        .padding(32)
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.image]) { result in
+            guard case .success(let url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            if let code = (try? Data(contentsOf: url)).flatMap(AppModel.qrText) { done(code) } else { noCode = true }
+        }
+        .alert("No code in that image", isPresented: $noCode) { Button("OK") {} }
+        #endif
     }
 }
 
@@ -341,9 +419,15 @@ struct ItemDetail: View {
     @State private var editing = false
     @State private var confirmDelete = false
     @State private var showQR = false
+    /// Join: iOS is joining the network.
+    @State private var joining = false
+    /// After Join: "Joined <name>", or why not.
+    @State private var joinNote: String?
 
     private var kind: ItemKind? { Items.kind(item.kind) }
     private var title: String { Items.title(item) }
+    /// A Wi-Fi network's name; Join needs one.
+    private var ssid: String { (item.fields["ssid"] ?? "").trimmingCharacters(in: .whitespaces) }
     /// Fields this version does not know: shown masked, since it cannot
     /// tell whether they are secret.
     private var unknown: [(String, String)] {
@@ -376,9 +460,21 @@ struct ItemDetail: View {
             }
             if item.kind == "wifi", wifiQr(item: item) != nil {
                 Section {
+                    #if os(iOS)
+                    if !ssid.isEmpty {
+                        Button(action: join) {
+                            HStack {
+                                Label("Join", systemImage: "wifi")
+                                if joining { Spacer(); ProgressView() }
+                            }
+                        }
+                        .disabled(joining)
+                        .vultiLink()
+                    }
+                    #endif
                     Button { showQR = true } label: { Label("Show QR", systemImage: "qrcode") }.vultiLink()
                 } footer: {
-                    Text("Another device joins the network by scanning it with its camera.")
+                    Text(joinNote ?? "Another device joins the network by scanning it with its camera.")
                 }
             }
             if !entry.notes.isEmpty {
@@ -421,6 +517,23 @@ struct ItemDetail: View {
         }
     }
 }
+
+#if os(iOS)
+extension ItemDetail {
+    /// Join: iOS joins the network and remembers it. The Mac has no Join:
+    /// macOS shows Wi-Fi names only to apps with Location access.
+    fileprivate func join() {
+        joining = true
+        joinNote = nil
+        Task {
+            let note = await WifiJoin.join(ssid: item.fields["ssid"] ?? "", password: item.fields["password"] ?? "",
+                                           security: item.fields["security"] ?? "WPA")
+            joining = false
+            joinNote = note
+        }
+    }
+}
+#endif
 
 /// One field of an item: masked until revealed when secret, with Copy.
 /// A key (several lines) shows in full under its label once revealed.

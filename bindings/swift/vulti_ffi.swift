@@ -10606,6 +10606,18 @@ public func totpJoin(mine: Totp, theirs: Totp)throws  -> Totp  {
 })
 }
 /**
+ * A Wi-Fi item from a join-network QR code's text (a router's sticker,
+ * Android's or iOS's "Share Wi-Fi"), or `None` when the text is not one.
+ */
+public func wifiFromQr(text: String) -> Item?  {
+    return try!  FfiConverterOptionTypeItem.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_wifi_from_qr(
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
  * A Wi-Fi item's join-network QR text (`WIFI:T:WPA;S:<name>;P:<password>;;`),
  * or `None` for another kind or a network with no name.
  */
@@ -10913,6 +10925,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_totp_join() != 34353) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_wifi_from_qr() != 27584) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_wifi_qr() != 91) {

@@ -73,6 +73,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -620,6 +622,16 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions) {
     var error by remember(key) { mutableStateOf<String?>(null) }
     var saving by remember(key) { mutableStateOf(false) }
     val scan = rememberScanCard(key)
+    val wifi = rememberWifiForm(key)
+    val scanning = scan.scanning || wifi.scanning
+    val passwordFocus = remember(key) { FocusRequester() }
+    var focusPassword by remember(key) { mutableStateOf(false) }
+    // A network from Scan or Use current network into the form; the Name too when it is empty.
+    val fill = { fields: Map<String, String>, name: String ->
+        values.putAll(fields)
+        if (title.isBlank()) title = name
+        if (fields["password"].isNullOrEmpty()) focusPassword = true
+    }
     val canSave = kind != null && !saving && Items.canSave(title, values, notes)
     val save = {
         if (canSave) {
@@ -631,14 +643,14 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (scan.scanning) "Scan card" else if (old != null) "Edit" else kind?.name ?: "Add") },
+                title = { Text(if (scan.scanning) "Scan card" else if (wifi.scanning) "Scan" else if (old != null) "Edit" else kind?.name ?: "Add") },
                 navigationIcon = {
-                    IconButton(onClick = { if (scan.scanning) scan.scanning = false else a.back() }) {
-                        Icon(Icons.Close, contentDescription = if (scan.scanning) "Close" else "Cancel")
+                    IconButton(onClick = { if (scan.scanning) scan.scanning = false else if (wifi.scanning) wifi.scanning = false else a.back() }) {
+                        Icon(Icons.Close, contentDescription = if (scanning) "Close" else "Cancel")
                     }
                 },
                 actions = {
-                    if (!scan.scanning) TextButton(onClick = save, enabled = canSave, modifier = Modifier.padding(end = 4.dp)) {
+                    if (!scanning) TextButton(onClick = save, enabled = canSave, modifier = Modifier.padding(end = 4.dp)) {
                         Text("Save", style = MaterialTheme.typography.titleSmall)
                     }
                 },
@@ -654,12 +666,22 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions) {
             }
             return@Scaffold
         }
+        if (wifi.scanning) {
+            Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                WifiScanCamera(wifi) { code -> wifi.network(code)?.let { fill(it.fields, it.title) } }
+            }
+            return@Scaffold
+        }
+        LaunchedEffect(focusPassword) {
+            if (focusPassword) { focusPassword = false; runCatching { passwordFocus.requestFocus() } }
+        }
         Column(
             Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
                 .verticalScroll(rememberScrollState()).padding(horizontal = Gutter, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (kindName == "card") ScanCardButton(scan)
+            if (kindName == "wifi") WifiFormButtons(wifi, adding = old == null) { ssid -> fill(mapOf("ssid" to ssid), ssid) }
             OutlinedTextField(
                 value = title, onValueChange = { title = it; error = null },
                 label = { Text(if (isNote) "Title" else "Name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -677,7 +699,8 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions) {
                         label = { Text(f.label) },
                         placeholder = if (f.hint.isEmpty()) null else ({ Text(f.hint) }),
                         singleLine = !f.multiline, minLines = if (f.multiline) 3 else 1, maxLines = if (f.multiline) 12 else 1,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
+                            .then(if (kindName == "wifi" && f.key == "password") Modifier.focusRequester(passwordFocus) else Modifier),
                         visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
                         textStyle = if (f.secret || f.multiline) MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace)
                             else MaterialTheme.typography.bodyLarge,
@@ -788,11 +811,15 @@ internal fun ItemDetail(e: Entry, inDecoy: Boolean, confirmOpen: Boolean, a: Act
                     }
                 }
             }
-            if (item.kind == "wifi" && wifiQr(item) != null) {
-                OutlinedButton(onClick = { qr = true }, modifier = Modifier.align(Alignment.CenterHorizontally).then(PageButton)) {
-                    Icon(Icons.QrScan, contentDescription = null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Show QR")
+            val join = remember(item) { if (item.kind == "wifi") joinSuggestion(item) else null }
+            if ((item.kind == "wifi" && wifiQr(item) != null) || join != null) {
+                Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (wifiQr(item) != null) OutlinedButton(onClick = { qr = true }) {
+                        Icon(Icons.QrScan, contentDescription = null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Show QR")
+                    }
+                    if (join != null) JoinButton(join, item.fields["ssid"] ?: title)
                 }
             }
             if (e.notes.isNotEmpty()) {

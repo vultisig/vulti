@@ -6,6 +6,7 @@
 //   VultiHarness -v         with a frame log
 //   VultiHarness --probe    find running hosts over Bonjour
 //   VultiHarness --card-scan    the Scan card parser only
+//   VultiHarness --wifi-scan    the Wi-Fi form's Scan only
 //   VultiHarness --two-device   setup and the two-device tests only
 //   VultiHarness --long-list    the long-list tests only
 //   VultiHarness --import       setup and the password-import tests only
@@ -36,6 +37,13 @@ if !CommandLine.arguments.contains("-v") { Log.enabled = false }
 // `--card-scan`: the Scan card parser alone (no devices, no network).
 if CommandLine.arguments.contains("--card-scan") {
     CardScanTest.run()
+    print("all checks passed")
+    exit(0)
+}
+
+// `--wifi-scan`: the Wi-Fi form's Scan alone (no devices, no network).
+if CommandLine.arguments.contains("--wifi-scan") {
+    WifiScanTest.run()
     print("all checks passed")
     exit(0)
 }

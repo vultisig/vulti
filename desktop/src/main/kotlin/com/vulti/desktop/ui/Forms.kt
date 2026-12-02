@@ -1,6 +1,6 @@
 // The forms: a login (locked Add and Edit; unlocked "+", Edit, a browser's
-// Save), with Generate password and its strength; a card, ID, Wi-Fi network,
-// note or SSH key; a file (Label, Notes); the one-time code typed in by hand.
+// Save), with Generate password and its strength; a card, ID, Wi-Fi network
+// (Scan: a join code in a picture), note or SSH key; a file (Label, Notes); the one-time code typed in by hand.
 package com.vulti.desktop.ui
 
 import androidx.compose.foundation.clickable
@@ -10,13 +10,18 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,16 +39,20 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.vulti.desktop.core.DesktopActions
+import com.vulti.desktop.core.QrCodes
 import com.vulti.desktop.core.Screen
 import com.vulti.desktop.core.TOO_LARGE
 import com.vulti.desktop.core.UiState
 import com.vulti.engine.Items
 import com.vulti.engine.defaultLabel
 import com.vulti.engine.fileSize
+import java.nio.file.Path
 import uniffi.vulti_ffi.Entry
+import uniffi.vulti_ffi.Item
 import uniffi.vulti_ffi.Totp
 import uniffi.vulti_ffi.parseOtpauth
 import uniffi.vulti_ffi.totpFromSecret
+import uniffi.vulti_ffi.wifiFromQr
 
 /**
  * Add and Edit of a login. Locked ([Screen.AddLocked]): Site, Username,
@@ -255,6 +264,8 @@ fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: 
         }
     }
     val revealed = remember(key) { mutableStateMapOf<String, Boolean>() }
+    var scanNote by remember(key) { mutableStateOf<String?>(null) }
+    val env = LocalEnv.current
     val canSave = kind != null && Items.canSave(title, values, notes)
     val save = { if (canSave) a.saveItem(old?.id, kindName, title, values.toMap(), notes) }
     BarPage(
@@ -263,6 +274,25 @@ fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: 
         actions = { Small("Save", save, Modifier.padding(end = 4.dp).testTag("save"), enabled = canSave) },
     ) {
         ScrollBody {
+            if (kindName == "wifi") Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        scanNote = null
+                        env.openFile("Choose image", picture = true)?.let { file ->
+                            wifiInPicture(file) { scanNote = it }?.let { net ->
+                                values.putAll(net.fields)
+                                if (title.isBlank()) title = net.title
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("scan-wifi"),
+                ) {
+                    Icon(Icons.QrScan, contentDescription = null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Scan")
+                }
+                scanNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
             OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(if (isNote) "Title" else "Name") },
                 singleLine = true, modifier = Modifier.fillMaxWidth().testTag("title"),
                 isError = formError != null, supportingText = formError?.let { { Text(it) } })
@@ -293,6 +323,20 @@ fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: 
                 minLines = if (isNote) 6 else 3, maxLines = if (isNote) 20 else 8, modifier = Modifier.fillMaxWidth().testTag("notes"))
         }
     }
+}
+
+internal const val NOT_WIFI = "That isn't a Wi-Fi code."
+internal const val NO_CODE = "No code in that image"
+
+/**
+ * Scan in the Wi-Fi form: the network in the QR code in the picture at
+ * [file] (a join-network code, or a phone's "Share Wi-Fi" one, saved or
+ * screenshotted), read by the core's wifiFromQr. Null when there is none,
+ * and [note] says why; the form is then left as it was.
+ */
+internal fun wifiInPicture(file: Path, note: (String) -> Unit): Item? {
+    val code = QrCodes.decode(file) ?: run { note(NO_CODE); return null }
+    return wifiFromQr(code) ?: run { note(NOT_WIFI); null }
 }
 
 /** A field with fixed choices (Wi-Fi security): the value, and a menu to pick another. */

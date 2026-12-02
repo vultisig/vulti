@@ -246,6 +246,59 @@ impl Item {
     }
 }
 
+impl Item {
+    /// A Wi-Fi item from a join-network QR code's text (`WIFI:T:WPA;S:<ssid>;
+    /// P:<password>;H:true;;`, fields in any order, `\` escapes, `T` any case;
+    /// what a router's sticker, Android's and iOS's "Share Wi-Fi" show).
+    /// Titled by the network name; `T:SAE` / WPA2 / WPA3 are kept as WPA,
+    /// `nopass` or no `T` and no `P` as None. `None` for other text or no
+    /// network name.
+    pub fn from_wifi_qr(text: &str) -> Option<Item> {
+        let body = text.trim();
+        let body = body.get(..5).filter(|p| p.eq_ignore_ascii_case("WIFI:")).map(|_| &body[5..])?;
+        let mut parts: BTreeMap<String, String> = BTreeMap::new();
+        let (mut key, mut value, mut in_value, mut chars) = (String::new(), String::new(), false, body.chars());
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' if in_value => {
+                    if let Some(n) = chars.next() {
+                        value.push(n);
+                    }
+                }
+                ':' if !in_value => in_value = true,
+                ';' => {
+                    if in_value && !key.is_empty() {
+                        parts.entry(key.trim().to_ascii_uppercase()).or_insert(std::mem::take(&mut value));
+                    }
+                    key.clear();
+                    value.clear();
+                    in_value = false;
+                }
+                c if in_value => value.push(c),
+                c => key.push(c),
+            }
+        }
+        if in_value && !key.is_empty() {
+            parts.entry(key.trim().to_ascii_uppercase()).or_insert(value);
+        }
+        let ssid = parts.get("S").filter(|s| !s.is_empty())?.clone();
+        let password = parts.get("P").cloned().unwrap_or_default();
+        let security = match parts.get("T").map(|t| t.to_ascii_uppercase()) {
+            Some(t) if t == "WEP" => "WEP",
+            Some(t) if t == "NOPASS" || t.is_empty() => "None",
+            None if password.is_empty() => "None",
+            _ => "WPA",
+        };
+        let mut fields = BTreeMap::new();
+        fields.insert("ssid".to_owned(), ssid.clone());
+        if security != "None" && !password.is_empty() {
+            fields.insert("password".to_owned(), password);
+        }
+        fields.insert("security".to_owned(), security.to_owned());
+        Some(Item { kind: WIFI.to_owned(), title: ssid, fields })
+    }
+}
+
 fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -270,6 +323,25 @@ mod tests {
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
         }
+    }
+
+    #[test]
+    fn a_wifi_qr_reads_back_into_an_item() {
+        let home = item(WIFI, "Home;5G", &[("ssid", "Home;5G"), ("password", r#"a:b\c,"d"#), ("security", "WPA")]);
+        let back = Item::from_wifi_qr(&home.wifi_qr().unwrap()).unwrap();
+        assert_eq!(back, home);
+        let open = Item::from_wifi_qr("WIFI:S:Cafe;T:nopass;;").unwrap();
+        assert_eq!(open.field("security"), "None");
+        assert_eq!(open.field("password"), "");
+        assert_eq!(open.title, "Cafe");
+        // Android's and iOS's share codes: any order, lower case, WPA3 and hidden.
+        let shared = Item::from_wifi_qr("wifi:P:pw123;S:Office;T:SAE;H:true;;").unwrap();
+        assert_eq!((shared.field("ssid"), shared.field("password"), shared.field("security")), ("Office", "pw123", "WPA"));
+        let wep = Item::from_wifi_qr("WIFI:T:wep;S:Old;P:x;;").unwrap();
+        assert_eq!(wep.field("security"), "WEP");
+        assert!(Item::from_wifi_qr("WIFI:T:WPA;P:x;;").is_none());
+        assert!(Item::from_wifi_qr("https://example.com").is_none());
+        assert!(Item::from_wifi_qr("").is_none());
     }
 
     #[test]

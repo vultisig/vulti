@@ -927,6 +927,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_totp_join(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_wifi_from_qr(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_wifi_qr(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_with_password_history(
@@ -1582,6 +1584,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_totp_join(`mine`: RustBuffer.ByValue,`theirs`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_wifi_from_qr(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_wifi_qr(`item`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_with_password_history(`previous`: RustBuffer.ByValue,`edited`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
@@ -1927,6 +1931,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_totp_join() and 0xFFFF) != 34353) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_wifi_from_qr() and 0xFFFF) != 27584) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_wifi_qr() and 0xFFFF) != 91) {
@@ -14697,6 +14704,21 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterTypeTotp.lower(`mine`),
         FfiConverterTypeTotp.lower(`theirs`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A Wi-Fi item from a join-network QR code's text (a router's sticker,
+         * Android's or iOS's "Share Wi-Fi"), or `None` when the text is not one.
+         */ fun `wifiFromQr`(`text`: kotlin.String): Item? {
+            return FfiConverterOptionalTypeItem.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_wifi_from_qr(
+    
+        
+        FfiConverterString.lower(`text`),_status)
 }
     )
     }

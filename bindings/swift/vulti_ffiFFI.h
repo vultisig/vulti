@@ -1346,6 +1346,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_totp_from_secret(RustBuffer secret, RustBuff
 RustBuffer uniffi_vulti_ffi_fn_func_totp_join(RustBuffer mine, RustBuffer theirs, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WIFI_FROM_QR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WIFI_FROM_QR
+RustBuffer uniffi_vulti_ffi_fn_func_wifi_from_qr(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WIFI_QR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WIFI_QR
 RustBuffer uniffi_vulti_ffi_fn_func_wifi_qr(RustBuffer item, RustCallStatus *_Nonnull out_status
@@ -2066,6 +2071,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_totp_from_secret(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_JOIN
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_JOIN
 uint16_t uniffi_vulti_ffi_checksum_func_totp_join(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_WIFI_FROM_QR
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_WIFI_FROM_QR
+uint16_t uniffi_vulti_ffi_checksum_func_wifi_from_qr(void
     
 );
 #endif

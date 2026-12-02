@@ -8,6 +8,12 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- To tell the user when the phone is not on Wi-Fi, where the Mac cannot be found. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Wi-Fi "Use current network": the name of the network the phone is on. Android gives
+         it only with precise location (asked for when the action is tapped, with coarse, as
+         Android 12 requires) and Location on. Join needs no permission: the system asks. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- NsdManager needs nothing more: mDNS runs in the system daemon, so no
          multicast lock / CHANGE_WIFI_MULTICAST_STATE, and NEARBY_WIFI_DEVICES
          is only for Wi-Fi Direct / Aware. -->

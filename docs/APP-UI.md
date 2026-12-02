@@ -773,6 +773,21 @@ never show them, and they are never in the quick store.
   values show in the form (the number revealed) with "Check the details,
   then add the CVV". The CVV is never read; it is on the back. Nothing
   read: "Couldn't read the card. Type it in instead."
+- **Scan** (QR icon) at the top of the Wi-Fi form (Add and Edit) reads a
+  network's join code: a router's sticker, a printed card, or the "Share
+  Wi-Fi" code Android and iOS show for a network the phone is on (a
+  screenshot of it works too). It fills in Network name, Password and
+  Security (WPA2 and WPA3 are WPA, `nopass` is None), and the Name when
+  empty (core `wifiFromQr`). Nothing is saved until Save. iPhone and
+  Android: the camera or a picture; Mac: the camera or an image file;
+  Windows and Linux: an image file. Another code: "That isn't a Wi-Fi
+  code."
+- **Use current network** (Android, Wi-Fi Add form): fills in Network
+  name with the network the phone is on. Android asks for location
+  permission the first time (it only gives apps the network's name with
+  it); nothing else is read, and the password is never readable from the
+  system. Without it: "Couldn't read the network name. Turn on Location
+  and try again."
 - A card's number shows as printed, in groups of four ("4111 1111 1111
   1111"; Amex 3782 822463 10005), in the item and in Get; **Copy** copies
   the digits only.
@@ -789,6 +804,14 @@ never show them, and they are never in the quick store.
   "Shared" switch.
   - Wi-Fi: **Show QR**: the network's join code (`WIFI:T:WPA;S:...;P:...;;`)
     large, with the network name and "Scan with the camera to join".
+    **Join** (iPhone and Android; hidden while the network has no name):
+    the phone joins the network. iPhone asks "Join <name>?" and keeps it
+    as a known network ("Joined <name>"; declining shows nothing); Android
+    11 and later shows the system's "Save this network?"
+    ("Saved <name>"; Android can't add WEP networks, so a WEP network has
+    no Join). A failure shows the system's reason; Copy and Show QR still
+    work. The Mac has no Join: macOS gives apps network names only with
+    Location permission, which Vulti does not ask for.
   - SSH key: **Copy** on the public key copies it as plain text; the
     private key and passphrase copy as secrets.
   - A field this version does not know (written by a newer app) is shown
