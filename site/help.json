@@ -127,6 +127,7 @@
       "ul": [
        "Copied passwords clear after 60 seconds where the system allows.",
        "If nothing is found, you can **Add** it.",
+       "Logins you used recently, on any of your devices, come first.",
        "After 5 misses you get one try every 10 minutes. After 30 hits, one every 2 minutes.",
        "Turn off **Quick access** on a login to keep it out of Get and AutoFill."
       ]
@@ -162,6 +163,7 @@
        "**Android:** set Vulti as the autofill service. Passkeys need Android 14.",
        "**Windows and Linux:** add the extension to Chrome, Edge, Brave, Chromium or Firefox.",
        "**Extension:** click the Vulti button or press Ctrl+Shift+L (Cmd+Shift+L on a Mac), then approve.",
+       "**Cards (Mac, Windows, Linux):** on a checkout page, the extension offers **Fill card** while the vault is unlocked. Approve, pick a card if you have several, and it fills the number, expiry, CVV and name. It never submits the form.",
        "**Share sheet:** share a page to Vulti, then choose **Get** or **New login**."
       ]
      }
@@ -173,6 +175,9 @@
      },
      {
       "p": "Fills match the page's registrable domain (from the Public Suffix List) exactly, so a look-alike domain gets nothing. Passkeys match their relying-party id exactly."
+     },
+     {
+      "p": "Cards never enter the quick store, so **Fill card** asks the unlocked app, after one user check, and is refused while locked. The PIN is never sent. Card fields go only into frames of the tab's own site."
      },
      {
       "p": "On Apple platforms and Android, the AutoFill extension shares the quick store and device key with the app but can't reach the unlocked vault."
@@ -224,7 +229,8 @@
        "**Find:** search, sort or filter.",
        "Logins are grouped by main domain, so `beta.example.com` is under `example.com`. Several accounts on one site share a row.",
        "Large vaults show Recent, then letter tiles.",
-       "**Password history** keeps the last 10 passwords."
+       "**Password history** keeps the last 10 passwords.",
+       "Each login, item and file shows when it was last used, on any of your devices."
       ]
      }
     ],
@@ -400,7 +406,8 @@
        "**+**, then pick the kind.",
        "Secret fields stay hidden until you tap the eye. Every field has Copy.",
        "A Wi-Fi network has **Show QR**, so another phone can join.",
-       "Items can go in the decoy, but they can't be shared or used while locked."
+       "Items can go in the decoy, but they can't be shared or used while locked.",
+       "In a browser on a computer, **Fill card** in the Vulti extension fills a card into a checkout page while the vault is unlocked."
       ]
      }
     ],

@@ -85,7 +85,7 @@
   <div class="body">
     <div>
       <h3>How to use</h3>
-      <ol><li>On the locked screen, type a site (<code>bank.com</code> or just <code>bank</code>).</li><li>Choose <b>Get</b> and approve.</li><li>Copy the username, password or 2FA code.</li></ol><ul><li>Copied passwords clear after 60 seconds where the system allows.</li><li>If nothing is found, you can <b>Add</b> it.</li><li>After 5 misses you get one try every 10 minutes. After 30 hits, one every 2 minutes.</li><li>Turn off <b>Quick access</b> on a login to keep it out of Get and AutoFill.</li></ul>
+      <ol><li>On the locked screen, type a site (<code>bank.com</code> or just <code>bank</code>).</li><li>Choose <b>Get</b> and approve.</li><li>Copy the username, password or 2FA code.</li></ol><ul><li>Copied passwords clear after 60 seconds where the system allows.</li><li>If nothing is found, you can <b>Add</b> it.</li><li>Logins you used recently, on any of your devices, come first.</li><li>After 5 misses you get one try every 10 minutes. After 30 hits, one every 2 minutes.</li><li>Turn off <b>Quick access</b> on a login to keep it out of Get and AutoFill.</li></ul>
     </div>
     <div class="iphone"><picture><source srcset="img/ios-locked-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-locked-light.png" alt="The locked home screen with the site field and Get" width="690" height="1500" loading="lazy"></picture></div>
   </div>
@@ -101,13 +101,13 @@
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
-      <ul><li><b>iPhone:</b> Settings, General, AutoFill &amp; Passwords, turn on Vulti. It fills passwords, passkeys and 2FA codes.</li><li><b>Mac:</b> System Settings, General, AutoFill &amp; Passwords for Safari and apps. For Chrome, Brave and Firefox, add the Vulti extension.</li><li><b>Android:</b> set Vulti as the autofill service. Passkeys need Android 14.</li><li><b>Windows and Linux:</b> add the extension to Chrome, Edge, Brave, Chromium or Firefox.</li><li><b>Extension:</b> click the Vulti button or press Ctrl+Shift+L (Cmd+Shift+L on a Mac), then approve.</li><li><b>Share sheet:</b> share a page to Vulti, then choose <b>Get</b> or <b>New login</b>.</li></ul>
+      <ul><li><b>iPhone:</b> Settings, General, AutoFill &amp; Passwords, turn on Vulti. It fills passwords, passkeys and 2FA codes.</li><li><b>Mac:</b> System Settings, General, AutoFill &amp; Passwords for Safari and apps. For Chrome, Brave and Firefox, add the Vulti extension.</li><li><b>Android:</b> set Vulti as the autofill service. Passkeys need Android 14.</li><li><b>Windows and Linux:</b> add the extension to Chrome, Edge, Brave, Chromium or Firefox.</li><li><b>Extension:</b> click the Vulti button or press Ctrl+Shift+L (Cmd+Shift+L on a Mac), then approve.</li><li><b>Cards (Mac, Windows, Linux):</b> on a checkout page, the extension offers <b>Fill card</b> while the vault is unlocked. Approve, pick a card if you have several, and it fills the number, expiry, CVV and name. It never submits the form.</li><li><b>Share sheet:</b> share a page to Vulti, then choose <b>Get</b> or <b>New login</b>.</li></ul>
     </div>
     
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>The extension makes no network requests. It sends the page's site to the Vulti app over native messaging. The app does the user check and the lookup and sends the login back.</p><p>Fills match the page's registrable domain (from the Public Suffix List) exactly, so a look-alike domain gets nothing. Passkeys match their relying-party id exactly.</p><p>On Apple platforms and Android, the AutoFill extension shares the quick store and device key with the app but can't reach the unlocked vault.</p>
+    <p>The extension makes no network requests. It sends the page's site to the Vulti app over native messaging. The app does the user check and the lookup and sends the login back.</p><p>Fills match the page's registrable domain (from the Public Suffix List) exactly, so a look-alike domain gets nothing. Passkeys match their relying-party id exactly.</p><p>Cards never enter the quick store, so <b>Fill card</b> asks the unlocked app, after one user check, and is refused while locked. The PIN is never sent. Card fields go only into frames of the tab's own site.</p><p>On Apple platforms and Android, the AutoFill extension shares the quick store and device key with the app but can't reach the unlocked vault.</p>
   </div>
 </section>
 <section class="feature" id="locked-save">
@@ -133,7 +133,7 @@
   <div class="body">
     <div>
       <h3>How to use</h3>
-      <ul><li><b>Add:</b> the round <b>+</b>, then <b>Login</b>.</li><li><b>Open:</b> tap a row for Copy, Edit, Delete and Open site.</li><li><b>Find:</b> search, sort or filter.</li><li>Logins are grouped by main domain, so <code>beta.example.com</code> is under <code>example.com</code>. Several accounts on one site share a row.</li><li>Large vaults show Recent, then letter tiles.</li><li><b>Password history</b> keeps the last 10 passwords.</li></ul>
+      <ul><li><b>Add:</b> the round <b>+</b>, then <b>Login</b>.</li><li><b>Open:</b> tap a row for Copy, Edit, Delete and Open site.</li><li><b>Find:</b> search, sort or filter.</li><li>Logins are grouped by main domain, so <code>beta.example.com</code> is under <code>example.com</code>. Several accounts on one site share a row.</li><li>Large vaults show Recent, then letter tiles.</li><li><b>Password history</b> keeps the last 10 passwords.</li><li>Each login, item and file shows when it was last used, on any of your devices.</li></ul>
     </div>
     <div class="iphone"><picture><source srcset="img/ios-login-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-login-light.png" alt="A login with its password, one-time code and switches" width="690" height="1500" loading="lazy"></picture></div>
   </div>
@@ -229,7 +229,7 @@
   <div class="body">
     <div>
       <h3>How to use</h3>
-      <ul><li><b>+</b>, then pick the kind.</li><li>Secret fields stay hidden until you tap the eye. Every field has Copy.</li><li>A Wi-Fi network has <b>Show QR</b>, so another phone can join.</li><li>Items can go in the decoy, but they can't be shared or used while locked.</li></ul>
+      <ul><li><b>+</b>, then pick the kind.</li><li>Secret fields stay hidden until you tap the eye. Every field has Copy.</li><li>A Wi-Fi network has <b>Show QR</b>, so another phone can join.</li><li>Items can go in the decoy, but they can't be shared or used while locked.</li><li>In a browser on a computer, <b>Fill card</b> in the Vulti extension fills a card into a checkout page while the vault is unlocked.</li></ul>
     </div>
     <div class="iphone"><picture><source srcset="img/ios-card-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-card-light.png" alt="A payment card in the vault" width="690" height="1500" loading="lazy"></picture></div>
   </div>
