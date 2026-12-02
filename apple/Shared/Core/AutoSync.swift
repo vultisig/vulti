@@ -1277,9 +1277,24 @@ final class CodePieces: @unchecked Sendable {
     /// logins sends no code until one is picked. A new Get replaces them.
     func hold(_ found: [Credential], host: String) {
         let h = Sites.lookupHost(host) ?? host
-        let logins = found.filter { $0.totp?.isPiece == true }
-            .map { FoundLogin(site: h, username: $0.username, password: "", totp: $0.totp) }
-        lock.withLock { held = logins.isEmpty ? nil : (h, logins, Date()) }
+        hold(found.map { FoundLogin(site: h, username: $0.username, password: "", totp: $0.totp) }, host: h)
+    }
+
+    /// The app's own Get with several logins: the same, until one is opened
+    /// from its list (`sendHeld(_:)`).
+    func hold(_ found: [FoundLogin], host: String = "") {
+        let logins = found.filter { !$0.shared && $0.totp?.isPiece == true }
+        lock.withLock { held = logins.isEmpty ? nil : (host, logins, Date()) }
+    }
+
+    /// A login opened from the app's Get list: its held piece goes out.
+    @discardableResult func sendHeld(_ login: FoundLogin) -> Bool {
+        let found: FoundLogin? = lock.withLock {
+            guard let held, Date().timeIntervalSince(held.at) < Self.holdFor else { return nil }
+            return held.logins.first { $0.site == login.site && $0.username == login.username }
+        }
+        guard let found else { return false }
+        return send([found])
     }
 
     /// The extension filled `username` on `host`: that login's held piece

@@ -2013,8 +2013,10 @@ accepted proposal drops it, and a locked Edit keeps the vault's code.
 Members never get codes (6.11).
 
 **Showing a code.** A Get on device A finds its piece, which shows as "On
-your other device: open Vulti there". A then sends its piece of each found
-code (at most 3 per Get) as `code_piece` over the automatic-sync sessions
+your other device: open Vulti there". A then sends its piece of the
+login's code as `code_piece`: at once when the Get found one login; with
+several, only the one opened from the list (the browser extension: the one
+it fills) over the automatic-sync sessions
 it has with the vault's other devices (pinned to the roster; on the same
 network, with the app open; docs/APP-PROTOCOL.md). Device B shows
 "site · username · 2FA" with **Show code**: one user check (one key

@@ -1448,7 +1448,9 @@ After a Get that found logins with a piece (on the home screen, or from
 the browser extension), the device sends, on every automatic session it
 has open with another device of its own vault (a locked device with an
 unlocked host, either side; two locked devices, either side; a link
-between two unlocked devices), for at most 3 of them:
+between two unlocked devices), for at most 3 of them; when the Get found
+several logins, only for the one the user then opens from the list (or
+the browser extension fills):
 
 `{"t":"code_piece","id":"<UUID>","host":"<site>","username":"<username>","totp":{"secret":"<base32 piece>","piece":<1-255>,"issuer":"...","account":"...","digits":<6-8>,"period":<seconds>,"algorithm":"SHA1"|"SHA256"|"SHA512"}}`
 

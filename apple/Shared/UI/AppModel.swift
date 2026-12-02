@@ -1109,9 +1109,10 @@ final class AppModel: ObservableObject {
             guard let found = try await quick.findWithFiles(site: site, refresh: refresh), !found.isEmpty else {
                 return GetOutcome.none
             }
-            // Its piece of each code to the vault's devices that are here,
-            // which show "site · username · 2FA" (SPEC.md 6.23).
-            CodePieces.shared.send(found)
+            // Its piece of the code to the vault's devices that are here,
+            // which show "site · username · 2FA" (SPEC.md 6.23): one login's
+            // now; with several, the one opened from the list (FoundLogins).
+            if found.count == 1 { CodePieces.shared.send(found) } else { CodePieces.shared.hold(found) }
             return .found(found)
         } catch is AuthCancelled {
             return nil
