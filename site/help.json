@@ -660,6 +660,19 @@
      },
      {
       "p": "Confirm with **Share** when your device asks. The bot can then get, add and edit those logins. Its edits wait for you under pending saves. When a site asks it for a 2FA code, it asks you in its chat."
+     },
+     {
+      "p": "**What you can ask.**"
+     },
+     {
+      "ul": [
+       "“Change my weak and reused passwords.” (Mac) Claude Code works through the logins you ticked while you do something else.",
+       "“My Dropbox password was in a breach. Change it.” (Mac) Codex changes that one login and nothing else.",
+       "“Use 32 random characters for my bank and email.” (Mac) For sites that limit length or symbols.",
+       "“Reorder last week's groceries.” (Server) Grok bot gets the grocery login from Vulti and signs in.",
+       "“Sign me up for the gym's booking site.” (Server) Your agent on a VPS creates the account and saves the login to your vault.",
+       "“Download this month's electricity bill.” (Server) When the site asks for a 2FA code, the bot asks you in its chat."
+      ]
      }
     ],
     "image": null,
