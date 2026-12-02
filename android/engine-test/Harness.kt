@@ -168,6 +168,9 @@ class MemoryStore : DeviceStore {
     @Volatile var uses: ByteArray? = null
     override fun loadUses() = uses
     override fun saveUses(bytes: ByteArray?) { uses = bytes }
+    @Volatile var lockedRecent: ByteArray? = null
+    override fun loadLockedRecent() = lockedRecent
+    override fun saveLockedRecent(bytes: ByteArray?) { lockedRecent = bytes }
     override fun legacyVault() = legacy?.vault
     override fun loadLegacy() = legacy
     override fun deleteLegacy() { legacy = null }

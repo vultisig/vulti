@@ -418,7 +418,8 @@ Unlock: Add vault takes its place (Apple devices and Android).
 - **Long lists.** With sort **Name**, no search and the pill on **All**:
   - **Recent** comes first: up to 5 entries of the current filter opened
     on any device of this vault, newest first, hidden while there are
-    none. An entry counts as used when its detail opens; it is on top here
+    none. An entry counts as used when its detail opens, and when it is
+    added or changed on this device while unlocked; it is on top here
     at once and on the other devices once they sync. Each device keeps its
     own ids and times (at most 20) with the vault's state, sealed like the
     rest of it, and syncs them in the vault as its Recent record
@@ -739,11 +740,19 @@ Photos are files (one file entry per photo) and follow everything above.
   re-encoded and sealed in memory, and never saved to the photo library,
   the gallery or a cache.
 
-## Cards, IDs, Wi-Fi, notes and SSH keys (unlocked only)
+## Cards, IDs, Wi-Fi, notes and SSH keys
 
 Typed items, stored and synced like logins (docs/APP-PROTOCOL.md "Items").
-Nothing about them is available while locked: Get, Fill and the locked Add
-never show them, and they are never in the quick store.
+While locked, Get finds them (SPEC.md 6.24, 6.25) by their title and by
+"card", "id", "wifi", "note" or "ssh" (an ID also by its kind of
+document): a card shows its holder, number and expiry, with its CVV on
+the other device and never its PIN; an ID its fields; a Wi-Fi network its
+name, password and security; a note its text; an SSH key its public key
+and "Private key: Unlock to see it". Each result is a card like a
+login's: the kind's icon and the title, then each field with Copy, secret
+ones masked with a reveal button; in a list of several, the row's second
+line is the kind ("Wi-Fi", "SSH key"). Fill and the locked Add never offer
+them.
 
 - **Add**: **+**, then the kind. A form with **Name** (a note: **Title**),
   the kind's fields in order, and **Notes** (a note: **Text**, larger):

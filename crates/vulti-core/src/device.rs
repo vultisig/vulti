@@ -57,8 +57,33 @@ pub fn open_on_own_device(
 pub fn quick_view(entries: &[Entry]) -> Vec<Entry> {
     entries
         .iter()
-        .filter(|e| !e.deleted && ((e.quick && in_quick(e)) || e.file.is_some() || card_of(e).is_some()))
+        .filter(|e| {
+            !e.deleted
+                && ((e.quick && in_quick(e))
+                    || e.file.is_some()
+                    || card_of(e).is_some()
+                    || e.item.as_ref().and_then(crate::quick::quick_item).is_some())
+        })
         .map(|e| {
+            // An ID, Wi-Fi network, secure note or SSH key: its kept fields
+            // only (never an SSH private key or passphrase), and a note's text.
+            if let Some(it) = e.item.as_ref().filter(|i| i.kind != crate::item::CARD) {
+                if let Some(q) = crate::quick::quick_item(it) {
+                    return Entry {
+                        notes: if it.kind == crate::item::NOTE {
+                            e.notes.clone()
+                        } else {
+                            String::new()
+                        },
+                        item: Some(crate::item::Item {
+                            kind: q.kind,
+                            title: it.title.clone(),
+                            fields: q.fields,
+                        }),
+                        ..Entry::default()
+                    };
+                }
+            }
             if let Some(item) = card_of(e) {
                 let mut fields = std::collections::BTreeMap::new();
                 for k in ["cardholder", "number", "expiry"] {
@@ -105,6 +130,22 @@ pub fn quick_view(entries: &[Entry]) -> Vec<Entry> {
             }
         })
         .collect()
+}
+
+/// How many live entries changed after `seen` (unix seconds) other than
+/// `mine`: what a locked device has not seen yet, counted for it by an
+/// unlocked one ("2 changes from your other devices", SPEC.md 6.25).
+/// `seen` is when the locked device last saved its vault; `mine` the entry
+/// ids its own locked saves will have (`accepted_entry_id`), which are
+/// changes it made, not news. New and edited entries count, logins, files
+/// and items alike; a deletion does not (it leaves no live entry).
+pub fn changed_since(entries: &[Entry], seen: u64, mine: &[String]) -> u32 {
+    let mine: std::collections::HashSet<&str> = mine.iter().map(String::as_str).collect();
+    let n = entries
+        .iter()
+        .filter(|e| !e.deleted && e.updated_at > seen && !mine.contains(e.id.as_str()))
+        .count();
+    u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 /// A live entry that is a card.

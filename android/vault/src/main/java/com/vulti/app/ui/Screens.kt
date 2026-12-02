@@ -917,7 +917,11 @@ private fun FoundCard(c: FoundLogin, a: Actions) {
         override fun copy(text: String, secret: Boolean) { a.copy(text, secret); a.usedLogin(c.site, c.username) }
         override fun revealed() = a.usedLogin(c.site, c.username)
     }
-    c.card?.let { card -> PaymentCard(c, card, a); return }
+    // Shown: a code in pieces goes to the other device now; the card says whether one took it.
+    var sent by remember(c) { mutableStateOf<Boolean?>(null) }
+    if (!c.shared && (c.totp?.piece?.toInt() ?: 0) != 0) LaunchedEffect(c) { a.pickedLogin(c) { sent = it } }
+    c.card?.let { card -> PaymentCard(c, card, a, sent); return }
+    c.item?.let { item -> FoundItemCard(c, item, a); return }
     // Taps on a card stay on the card.
     Card(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
@@ -948,7 +952,7 @@ private fun FoundCard(c: FoundLogin, a: Actions) {
         }
         c.totp?.let { code ->
             if (!standalone) RowDivider()
-            TotpRow(code, a)
+            TotpRow(code, a, sent = sent)
         }
         // Shared with this device: the login needs a code only its owner has.
         if (c.ownerCode) {
@@ -961,10 +965,10 @@ private fun FoundCard(c: FoundLogin, a: Actions) {
 /**
  * A payment card Get found (SPEC.md 6.24): its title, then holder, number
  * (masked, with reveal) and expiry with Copy, and its CVV, which shows on
- * another device of the vault.
+ * another device of the vault ([sent]: whether one took this Get's piece).
  */
 @Composable
-private fun PaymentCard(c: FoundLogin, card: uniffi.vulti_ffi.FoundCard, a: Actions) {
+private fun PaymentCard(c: FoundLogin, card: uniffi.vulti_ffi.FoundCard, a: Actions, sent: Boolean?) {
     Card(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 12.dp, bottom = 4.dp),
@@ -985,7 +989,45 @@ private fun PaymentCard(c: FoundLogin, card: uniffi.vulti_ffi.FoundCard, a: Acti
         }
         c.totp?.let { cvv ->
             RowDivider()
-            TotpRow(cvv, a)
+            TotpRow(cvv, a, sent = sent)
+        }
+    }
+}
+
+/**
+ * An ID, Wi-Fi network, secure note or SSH key Get found (SPEC.md 6.25):
+ * its title, then the fields the quick store keeps, in the form's order,
+ * secret ones masked with reveal, each with Copy. A note shows its text.
+ * An SSH key shows its public key; the private key needs an unlock.
+ */
+@Composable
+private fun FoundItemCard(c: FoundLogin, item: uniffi.vulti_ffi.FoundItem, a: Actions) {
+    val kind = com.vulti.engine.Items.kind(item.kind)
+    Card(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 12.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(itemIcon(item.kind), contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(c.site, Modifier.padding(start = 8.dp).weight(1f, fill = false),
+                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            if (c.recent) RecentMark(Modifier.padding(start = 6.dp))
+        }
+        val rows = kind?.fields.orEmpty().mapNotNull { f -> item.fields[f.key]?.takeIf { it.isNotEmpty() }?.let { f to it } }
+        rows.forEachIndexed { i, (f, v) ->
+            if (i > 0) RowDivider()
+            ValueRow(f.label, v, secret = f.secret, a)
+        }
+        if (c.notes.isNotEmpty()) {
+            if (rows.isNotEmpty()) RowDivider()
+            ValueRow(if (item.kind == "note") "Note" else "Notes", c.notes, secret = false, a)
+        }
+        if (item.kind == "ssh") {
+            if (rows.isNotEmpty()) RowDivider()
+            Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp)) {
+                Text("Private key", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(2.dp))
+                Text("Unlock to see it", style = MaterialTheme.typography.bodyLarge)
+            }
         }
     }
 }
@@ -1011,7 +1053,8 @@ private fun FoundList(logins: List<FoundLogin>, open: (Int) -> Unit) {
         logins.forEachIndexed { i, c ->
             if (i > 0) RowDivider()
             val card = c.card
-            val name = if (card != null) c.site else c.file ?: c.username.ifEmpty { if (c.totp != null && c.password.isEmpty()) "2FA code" else "(no username)" }
+            val item = c.item
+            val name = if (card != null || item != null) c.site else c.file ?: c.username.ifEmpty { if (c.totp != null && c.password.isEmpty()) "2FA code" else "(no username)" }
             Row(Modifier.fillMaxWidth().clickable { open(i) }.padding(start = Gutter, end = 12.dp, top = 14.dp, bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -1021,7 +1064,9 @@ private fun FoundList(logins: List<FoundLogin>, open: (Int) -> Unit) {
                         if (c.recent) RecentMark(Modifier.padding(start = 6.dp))
                         if (c.shared) Box(Modifier.padding(start = 8.dp)) { SharedLabel() }
                     }
-                    if (card != null) Text("Card ending ${card.number.filter { it.isDigit() }.takeLast(4)}",
+                    if (item != null) Text(com.vulti.engine.Items.kind(item.kind)?.name ?: "Item",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else if (card != null) Text("Card ending ${card.number.filter { it.isDigit() }.takeLast(4)}",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     else if (sites) Text(c.site, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     // A 2FA code is never shown in the list; one held in pieces is on the other device (APP-UI.md "Locked home").

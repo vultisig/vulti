@@ -10099,6 +10099,49 @@ public object FfiConverterTypeFoundCard: FfiConverterRustBuffer<FoundCard> {
 
 
 /**
+ * What a locked Get shows of an item that is not a card: its kind
+ * ("identity", "wifi", "note", "ssh") and the fields it keeps
+ * (`item_kinds()` gives their labels and which are secret).
+ */
+data class FoundItem (
+    var `kind`: kotlin.String
+    , 
+    var `fields`: Map<kotlin.String, kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFoundItem: FfiConverterRustBuffer<FoundItem> {
+    override fun read(buf: ByteBuffer): FoundItem {
+        return FoundItem(
+            FfiConverterString.read(buf),
+            FfiConverterMapStringString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FoundItem) = (
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterMapStringString.allocationSize(value.`fields`)
+    )
+
+    override fun write(value: FoundItem, buf: ByteBuffer) {
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterMapStringString.write(value.`fields`, buf)
+    }
+}
+
+
+
+/**
  * One result of `QuickStore.find`: a login and the site it is for.
  */
 data class FoundLogin (
@@ -10146,6 +10189,13 @@ data class FoundLogin (
      * another device of the vault. Never the PIN.
      */
     var `card`: FoundCard? = null 
+    , 
+    /**
+     * An ID, Wi-Fi network, secure note or SSH key (SPEC.md 6.25): `site`
+     * is its title; a note's text is `notes`. Never an SSH private key or
+     * passphrase.
+     */
+    var `item`: FoundItem? = null 
     
 ){
     
@@ -10172,6 +10222,7 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalTypeFoundCard.read(buf),
+            FfiConverterOptionalTypeFoundItem.read(buf),
         )
     }
 
@@ -10185,7 +10236,8 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterBoolean.allocationSize(value.`shared`) +
             FfiConverterBoolean.allocationSize(value.`recent`) +
             FfiConverterBoolean.allocationSize(value.`ownerCode`) +
-            FfiConverterOptionalTypeFoundCard.allocationSize(value.`card`)
+            FfiConverterOptionalTypeFoundCard.allocationSize(value.`card`) +
+            FfiConverterOptionalTypeFoundItem.allocationSize(value.`item`)
     )
 
     override fun write(value: FoundLogin, buf: ByteBuffer) {
@@ -10199,6 +10251,7 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterBoolean.write(value.`recent`, buf)
             FfiConverterBoolean.write(value.`ownerCode`, buf)
             FfiConverterOptionalTypeFoundCard.write(value.`card`, buf)
+            FfiConverterOptionalTypeFoundItem.write(value.`item`, buf)
     }
 }
 
@@ -12762,6 +12815,38 @@ public object FfiConverterOptionalTypeFoundCard: FfiConverterRustBuffer<FoundCar
         } else {
             buf.put(1)
             FfiConverterTypeFoundCard.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeFoundItem: FfiConverterRustBuffer<FoundItem?> {
+    override fun read(buf: ByteBuffer): FoundItem? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFoundItem.read(buf)
+    }
+
+    override fun allocationSize(value: FoundItem?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFoundItem.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FoundItem?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFoundItem.write(value, buf)
         }
     }
 }

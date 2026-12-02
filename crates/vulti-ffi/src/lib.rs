@@ -562,6 +562,20 @@ pub struct FoundLogin {
     /// another device of the vault. Never the PIN.
     #[uniffi(default = None)]
     pub card: Option<FoundCard>,
+    /// An ID, Wi-Fi network, secure note or SSH key (SPEC.md 6.25): `site`
+    /// is its title; a note's text is `notes`. Never an SSH private key or
+    /// passphrase.
+    #[uniffi(default = None)]
+    pub item: Option<FoundItem>,
+}
+
+/// What a locked Get shows of an item that is not a card: its kind
+/// ("identity", "wifi", "note", "ssh") and the fields it keeps
+/// (`item_kinds()` gives their labels and which are secret).
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
+pub struct FoundItem {
+    pub kind: String,
+    pub fields: std::collections::HashMap<String, String>,
 }
 
 /// What a locked Get shows of a card besides its CVV.
@@ -584,6 +598,15 @@ pub fn quick_find_in_entries(entries: Vec<Entry>, query: String) -> Result<Vec<F
     Ok(found.into_iter().map(found_out).collect())
 }
 
+/// For a locked device's `device_hello` (SPEC.md 6.25): how many of these
+/// live entries changed after `seen` (unix seconds), leaving out `mine`,
+/// the entry ids of that device's own locked saves (`accepted_entry_id`).
+#[uniffi::export]
+pub fn changed_since(entries: Vec<Entry>, seen: u64, mine: Vec<String>) -> u32 {
+    let entries: Vec<vulti_core::vault::Entry> = entries.into_iter().map(Into::into).collect();
+    vulti_core::device::changed_since(&entries, seen, &mine)
+}
+
 /// `quick_find_in_entries`, the logins whose entry id is in `recent` (this
 /// device's Recent) marked, as `QuickStore::rebuild_ranked` would.
 #[uniffi::export]
@@ -602,7 +625,10 @@ fn found_out(c: vulti_core::quick::Found) -> FoundLogin {
         site: c.site,
         username: c.username,
         password: c.password,
-        owner_code: c.totp.as_ref().is_some_and(vulti_core::totp::Totp::is_owner_marker),
+        owner_code: c
+            .totp
+            .as_ref()
+            .is_some_and(vulti_core::totp::Totp::is_owner_marker),
         totp: c.totp.filter(|t| !t.is_owner_marker()).map(Into::into),
         file: c.file,
         notes: c.notes,
@@ -612,6 +638,10 @@ fn found_out(c: vulti_core::quick::Found) -> FoundLogin {
             holder: k.holder,
             number: k.number,
             expiry: k.expiry,
+        }),
+        item: c.item.map(|i| FoundItem {
+            kind: i.kind,
+            fields: i.fields.into_iter().collect(),
         }),
     }
 }
@@ -996,7 +1026,10 @@ impl From<vault::Entry> for Entry {
             updated_at: e.updated_at,
             deleted: e.deleted,
             file: e.file.map(Into::into),
-            owner_code: e.totp.as_ref().is_some_and(vulti_core::totp::Totp::is_owner_marker),
+            owner_code: e
+                .totp
+                .as_ref()
+                .is_some_and(vulti_core::totp::Totp::is_owner_marker),
             totp: e.totp.filter(|t| !t.is_owner_marker()).map(Into::into),
             passkey: e.passkey.map(Into::into),
             edit_of: e.edit_of,
@@ -4387,7 +4420,10 @@ mod recent_record_tests {
 
     #[test]
     fn a_record_keeps_each_entry_once_at_its_newest_use() {
-        let u = |id: &str, t| RecentUse { id: id.into(), used_at: t };
+        let u = |id: &str, t| RecentUse {
+            id: id.into(),
+            used_at: t,
+        };
         let e = recent_entry(2, vec![u("a", 5), u("b", 9), u("a", 7)], 10).unwrap();
         assert_eq!(e.id, "vulti-recent-2");
         assert_eq!(uses(&e), vec![("b".into(), 9), ("a".into(), 7)]);
@@ -4395,7 +4431,12 @@ mod recent_record_tests {
 
     #[test]
     fn a_record_keeps_the_newest_500_uses() {
-        let all = (0..600).map(|i| RecentUse { id: format!("e{i}"), used_at: i }).collect();
+        let all = (0..600)
+            .map(|i| RecentUse {
+                id: format!("e{i}"),
+                used_at: i,
+            })
+            .collect();
         let kept = uses(&recent_entry(1, all, 1000).unwrap());
         assert_eq!(kept.len(), USES_KEPT);
         assert_eq!(kept.first().unwrap().1, 599);

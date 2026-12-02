@@ -203,13 +203,21 @@ fn group(
             notes: String::new(),
             recent: false,
             card: None,
+            item: None,
         });
     }
     // Cards by title, and every card under "card": the number, holder and
     // expiry, and the CVV only as this device's piece (from `code_pieces`).
     for e in entries.iter().filter(|e| !e.deleted) {
-        let Some(item) = e.item.as_ref().filter(|i| i.kind == crate::item::CARD) else { continue };
-        let field = |k: &str| item.fields.get(k).map(|v| v.trim().to_owned()).unwrap_or_default();
+        let Some(item) = e.item.as_ref().filter(|i| i.kind == crate::item::CARD) else {
+            continue;
+        };
+        let field = |k: &str| {
+            item.fields
+                .get(k)
+                .map(|v| v.trim().to_owned())
+                .unwrap_or_default()
+        };
         let card = QuickCard {
             holder: field("cardholder"),
             number: field("number"),
@@ -232,8 +240,44 @@ fn group(
             notes: String::new(),
             recent: recent.contains(&e.id),
             card: Some(card),
+            item: None,
         };
         let mut keys = vec![name_key(&title), "card".to_owned()];
+        keys.dedup();
+        for key in keys {
+            if key.is_empty() || key.contains('.') {
+                continue;
+            }
+            by_name.entry(key).or_default().push(named.clone());
+        }
+    }
+    // IDs, Wi-Fi networks, secure notes and SSH keys by title, and by their
+    // kind's word ("id", "wifi", "note", "ssh"); an ID also by its kind of
+    // document ("passport").
+    for e in entries.iter().filter(|e| !e.deleted) {
+        let Some(it) = e.item.as_ref() else { continue };
+        let Some(q) = quick_item(it) else { continue };
+        let title = it.display_title();
+        let named = NamedCred {
+            host: title.clone(),
+            username: String::new(),
+            password: String::new(),
+            totp: None,
+            file: None,
+            notes: if it.kind == crate::item::NOTE {
+                e.notes.clone()
+            } else {
+                String::new()
+            },
+            recent: recent.contains(&e.id),
+            card: None,
+            item: Some(q.clone()),
+        };
+        let mut keys = vec![name_key(&title), item_kind_word(&it.kind).to_owned()];
+        if let Some(doc) = q.fields.get("document") {
+            keys.push(name_key(doc));
+        }
+        keys.sort();
         keys.dedup();
         for key in keys {
             if key.is_empty() || key.contains('.') {
@@ -309,6 +353,61 @@ struct NamedCred {
     /// `totp`, this device's piece of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     card: Option<QuickCard>,
+    /// An ID, Wi-Fi network, secure note or SSH key (`host` is its title):
+    /// what Get shows of it (`quick_item`). A note's text is `notes`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    item: Option<QuickItem>,
+}
+
+/// What a quick store keeps of an item other than a card (SPEC.md 6.25):
+/// an ID's fields, a Wi-Fi network's name, password and security, and an
+/// SSH key's public key. Never an SSH private key or its passphrase.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuickItem {
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fields: BTreeMap<String, String>,
+}
+
+/// The fields of an item that a quick store and a device package keep;
+/// None for a kind they do not keep.
+pub(crate) fn quick_item_fields(kind: &str) -> Option<&'static [&'static str]> {
+    match kind {
+        crate::item::IDENTITY => {
+            Some(&["document", "name", "number", "issuer", "issued", "expires"])
+        }
+        crate::item::WIFI => Some(&["ssid", "password", "security"]),
+        crate::item::NOTE => Some(&[]),
+        crate::item::SSH => Some(&["public_key"]),
+        _ => None,
+    }
+}
+
+/// An item of a kind Get finds (not a card), with only its kept fields.
+pub(crate) fn quick_item(item: &crate::item::Item) -> Option<QuickItem> {
+    let keep = quick_item_fields(&item.kind)?;
+    let fields = keep
+        .iter()
+        .filter_map(|k| {
+            let v = item.fields.get(*k)?.trim();
+            (!v.is_empty()).then(|| ((*k).to_owned(), v.to_owned()))
+        })
+        .collect();
+    Some(QuickItem {
+        kind: item.kind.clone(),
+        fields,
+    })
+}
+
+/// The words that find an item kind besides its title: "id", "wifi",
+/// "note", "ssh".
+fn item_kind_word(kind: &str) -> &'static str {
+    match kind {
+        crate::item::IDENTITY => "id",
+        crate::item::WIFI => "wifi",
+        crate::item::NOTE => "note",
+        _ => "ssh",
+    }
 }
 
 /// What a quick store keeps of a card (SPEC.md 6.24): never its PIN, and
@@ -334,6 +433,7 @@ impl NamedCred {
             notes: c.notes.clone(),
             recent: c.recent,
             card: None,
+            item: None,
         }
     }
 }
@@ -372,6 +472,9 @@ pub struct Found {
     /// A card: `site` is its title, `username` its holder, and `totp` this
     /// device's piece of its CVV.
     pub card: Option<QuickCard>,
+    /// An ID, Wi-Fi network, secure note or SSH key: `site` is its title
+    /// (a note's text is `notes`).
+    pub item: Option<QuickItem>,
 }
 
 /// The slot for a bare site name. ':' cannot appear in a host name, so a name
@@ -598,6 +701,7 @@ impl QuickStore {
                     notes: c.notes,
                     recent: c.recent,
                     card: None,
+                    item: None,
                 })
                 .collect());
         }
@@ -605,7 +709,7 @@ impl QuickStore {
         Ok(self
             .read_name(device, &name)?
             .into_iter()
-            .filter(|f| f.file.is_none() && f.card.is_none())
+            .filter(|f| f.file.is_none() && f.card.is_none() && f.item.is_none())
             .collect())
     }
 
@@ -659,6 +763,7 @@ impl QuickStore {
                     notes: c.notes.clone(),
                     recent: c.recent,
                     card: None,
+                    item: None,
                 })
                 .collect());
         }
@@ -675,6 +780,7 @@ impl QuickStore {
                 notes: c.notes.clone(),
                 recent: c.recent,
                 card: c.card.clone(),
+                item: c.item.clone(),
             })
             .collect())
     }
@@ -692,6 +798,7 @@ impl QuickStore {
                 notes: c.notes,
                 recent: c.recent,
                 card: c.card,
+                item: c.item,
             })
             .collect())
     }

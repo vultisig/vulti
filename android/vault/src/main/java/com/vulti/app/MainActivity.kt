@@ -490,6 +490,7 @@ class MainActivity : FragmentActivity(), Ui {
             catch (_: ActivityNotFoundException) {}
         }
         override fun usedLogin(site: String, username: String) = c.usedLogin(site, username)
+        override fun pickedLogin(login: FoundLogin, sent: (Boolean) -> Unit) = c.pickedLogin(login, sent)
         override fun openHealth() = c.openHealth()
         override fun setBreachCheck(on: Boolean) { c.breachCheck = on; render() }
         override fun openSite(url: String) {

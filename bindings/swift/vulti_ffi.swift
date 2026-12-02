@@ -5700,6 +5700,65 @@ public func FfiConverterTypeFoundCard_lift(_ buf: RustBuffer) throws -> FoundCar
 
 
 /**
+ * What a locked Get shows of an item that is not a card: its kind
+ * ("identity", "wifi", "note", "ssh") and the fields it keeps
+ * (`item_kinds()` gives their labels and which are secret).
+ */
+public struct FoundItem: Equatable, Hashable {
+    public var kind: String
+    public var fields: [String: String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kind: String, fields: [String: String]) {
+        self.kind = kind
+        self.fields = fields
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension FoundItem: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFoundItem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FoundItem {
+        return
+            try FoundItem(
+                kind: FfiConverterString.read(from: &buf), 
+                fields: FfiConverterDictionaryStringString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FoundItem, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterDictionaryStringString.write(value.fields, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFoundItem_lift(_ buf: RustBuffer) throws -> FoundItem {
+    return try FfiConverterTypeFoundItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeFoundItem_lower(_ value: FoundItem) -> RustBuffer {
+    return FfiConverterTypeFoundItem.lower(value)
+}
+
+
+/**
  * One result of `QuickStore.find`: a login and the site it is for.
  */
 public struct FoundLogin: Equatable, Hashable {
@@ -5738,6 +5797,12 @@ public struct FoundLogin: Equatable, Hashable {
      * another device of the vault. Never the PIN.
      */
     public var card: FoundCard?
+    /**
+     * An ID, Wi-Fi network, secure note or SSH key (SPEC.md 6.25): `site`
+     * is its title; a note's text is `notes`. Never an SSH private key or
+     * passphrase.
+     */
+    public var item: FoundItem?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5766,7 +5831,12 @@ public struct FoundLogin: Equatable, Hashable {
          * A card (SPEC.md 6.24): `site` is its title and `username` its holder;
          * `totp` is this device's piece of its CVV (`fixed`), which shows on
          * another device of the vault. Never the PIN.
-         */card: FoundCard? = nil) {
+         */card: FoundCard? = nil, 
+        /**
+         * An ID, Wi-Fi network, secure note or SSH key (SPEC.md 6.25): `site`
+         * is its title; a note's text is `notes`. Never an SSH private key or
+         * passphrase.
+         */item: FoundItem? = nil) {
         self.site = site
         self.username = username
         self.password = password
@@ -5777,6 +5847,7 @@ public struct FoundLogin: Equatable, Hashable {
         self.recent = recent
         self.ownerCode = ownerCode
         self.card = card
+        self.item = item
     }
 
     
@@ -5804,7 +5875,8 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
                 shared: FfiConverterBool.read(from: &buf), 
                 recent: FfiConverterBool.read(from: &buf), 
                 ownerCode: FfiConverterBool.read(from: &buf), 
-                card: FfiConverterOptionTypeFoundCard.read(from: &buf)
+                card: FfiConverterOptionTypeFoundCard.read(from: &buf), 
+                item: FfiConverterOptionTypeFoundItem.read(from: &buf)
         )
     }
 
@@ -5819,6 +5891,7 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
         FfiConverterBool.write(value.recent, into: &buf)
         FfiConverterBool.write(value.ownerCode, into: &buf)
         FfiConverterOptionTypeFoundCard.write(value.card, into: &buf)
+        FfiConverterOptionTypeFoundItem.write(value.item, into: &buf)
     }
 }
 
@@ -9031,6 +9104,30 @@ fileprivate struct FfiConverterOptionTypeFoundCard: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeFoundCard.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeFoundItem: FfiConverterRustBuffer {
+    typealias SwiftType = FoundItem?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeFoundItem.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeFoundItem.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }

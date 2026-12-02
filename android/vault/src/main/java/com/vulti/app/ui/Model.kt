@@ -288,6 +288,12 @@ interface Actions {
     fun usedLogin(site: String, username: String) {}
     /** A secret on a locked Get's card shown: counts as a use, as a copy does. */
     fun revealed() {}
+    /**
+     * A locked Get's login card shown (the only one found, or the one picked
+     * from several): its piece of a 2FA code goes to the vault's other
+     * devices. [sent]: true if one was there to take it.
+     */
+    fun pickedLogin(login: FoundLogin, sent: (Boolean) -> Unit) {}
     /** The list's "Password health". */
     fun openHealth() {}
     /** Settings: the breach check on or off. */

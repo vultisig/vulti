@@ -329,7 +329,7 @@ private fun parseTotp(text: String, issuer: String, account: String): Totp? {
  * over each period, and a copy button. Shows an error if the secret is bad.
  */
 @Composable
-internal fun TotpRow(totp: Totp, a: Actions? = null,
+internal fun TotpRow(totp: Totp, a: Actions? = null, sent: Boolean? = null,
                      /** The receiving device's Show code / Show CVV: the digits large. */
                      large: Boolean = false) {
     // Only this device's piece (SPEC.md 6.23): the code shows on another of
@@ -340,7 +340,12 @@ internal fun TotpRow(totp: Totp, a: Actions? = null,
         Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(2.dp))
-            Text("On your other device: open Vulti there", style = MaterialTheme.typography.bodyLarge)
+            // [sent]: whether another device was there to take this Get's piece.
+            Text(when (sent) {
+                true -> "Ready on your other device"
+                false -> "Open Vulti on your other device"
+                null -> "Sending to your other device…"
+            }, style = MaterialTheme.typography.bodyLarge)
         }
         return
     }

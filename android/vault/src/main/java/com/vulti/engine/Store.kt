@@ -255,6 +255,13 @@ interface DeviceStore {
     fun loadUses(): ByteArray? = null
     fun saveUses(bytes: ByteArray?) {}
     /**
+     * The logins used from a locked Get, for the next locked Get's Recent
+     * marks (QuickTier.used): one note sealed to the quick key, kept across
+     * restarts and replaced at each use. Null: none.
+     */
+    fun loadLockedRecent(): ByteArray? = null
+    fun saveLockedRecent(bytes: ByteArray?) {}
+    /**
      * The main vault's passkeys as the system lists them ([Vaults.passkeys]):
      * site, credential id and user name in the clear, never a key. Read by the
      * credential provider before any approval.
@@ -755,6 +762,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     fun loadQuick(): ByteArray? = files.loadQuick()
     fun saveQuick(bytes: ByteArray) = files.saveQuick(bytes)
     fun loadQuickMemo(): ByteArray? = files.loadQuickMemo()
+    fun lockedRecent(): ByteArray? = synchronized(files) { files.loadLockedRecent() }
+    fun saveLockedRecent(bytes: ByteArray?) = synchronized(files) { files.saveLockedRecent(bytes) }
     fun saveQuickMemo(bytes: ByteArray?) = files.saveQuickMemo(bytes)
 
     /**

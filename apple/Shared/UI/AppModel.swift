@@ -1017,12 +1017,18 @@ final class AppModel: ObservableObject {
 
     /// An entry's detail opened: it goes to the top of Recent here at once,
     /// and into the vault for its other devices.
-    func noteUsed(_ e: Entry) {
+    func noteUsed(_ e: Entry) { noteUsed(id: e.id) }
+
+    /// An entry added or changed here (unlocked): a use, as an open is, so it
+    /// is on top of Recent here and on the vault's other devices.
+    private func noteSaved(_ id: String) { noteUsed(id: id) }
+
+    private func noteUsed(id: String) {
         guard let s = stored, let d = device else { return }
         // Coming back to the detail (from Edit, a minute later) keeps the use shown.
-        let before = d.lastUsed(e.id)
-        if usedBefore[e.id] == nil || (before ?? 0) + 60 < VaultOps.now() { usedBefore[e.id] = before ?? 0 }
-        let mine = store.noteUsed(e.id, in: s)
+        let before = d.lastUsed(id)
+        if usedBefore[id] == nil || (before ?? 0) + 60 < VaultOps.now() { usedBefore[id] = before ?? 0 }
+        let mine = store.noteUsed(id, in: s)
         recentUsed = mergedRecent(mine)
         d.shareRecent(mine)
         d.recentChanged()
@@ -1178,7 +1184,7 @@ final class AppModel: ObservableObject {
         var entry = EntryList.new(site: site, username: username, password: password, notes: notes, quick: isQuick, totp: totp,
                                   loginPage: loginPage)
         if let device {
-            do { try await device.save(entry); return true } catch {
+            do { try await device.save(entry); noteSaved(entry.id); return true } catch {
                 self.error = FailureText.describe(error)
                 return false
             }
@@ -1207,7 +1213,7 @@ final class AppModel: ObservableObject {
     func save(_ e: Entry) {
         guard let device else { return }
         Task {
-            do { try await device.save(e) } catch { self.error = FailureText.describe(error) }
+            do { try await device.save(e); noteSaved(e.id) } catch { self.error = FailureText.describe(error) }
         }
     }
 
@@ -1616,6 +1622,7 @@ final class AppModel: ObservableObject {
         let entry = Items.new(kind: kind, title: title, fields: fields, notes: notes)
         do {
             try await device.save(entry)
+            noteSaved(entry.id)
             return entry.id
         } catch {
             self.error = FailureText.describe(error)

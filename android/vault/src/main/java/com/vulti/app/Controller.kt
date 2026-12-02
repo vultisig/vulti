@@ -440,7 +440,7 @@ class Controller private constructor(context: Context) {
         // An entry's detail opened: it goes to the top of Recent (in memory; written with the next save or at lock),
         // and into the vault for its other devices.
         if (s is Screen.Detail && (screen as? Screen.Detail)?.id != s.id) try {
-            vault?.let { v -> v.notePreviousUse(s.id); io.execute { try { v.noteUsed(s.id); v.shareRecent() } catch (e: Exception) {} } }
+            vault?.let { v -> v.notePreviousUse(s.id); io.execute { try { v.noteUsed(s.id); v.shareRecent() } catch (e: Exception) {}; recentToQuick(v) } }
         } catch (e: Exception) {}
         screen = s
         // The join picture lasts to the end of its run's screens.
@@ -1359,6 +1359,17 @@ class Controller private constructor(context: Context) {
             // An unlock, or uses another device wrote: this device's Recent into the vault where it has more.
             try { v.shareRecent() } catch (e: Exception) {}
         }
+    }
+
+    /**
+     * An entry opened: a locked Get lists it first, with its mark. Rebuilt now,
+     * with the key answers this unlock already has (no prompt; a store that
+     * would need more stays as it was until the next unlock).
+     */
+    private fun recentToQuick(v: VaultSession) {
+        if (vault !== v || !v.ready || v.isDecoy) return
+        try { quick.noteEntries(v.vaultBytes, v.contents.entries, v); quick.rebuildIfApproved(memoOnly = true) }
+        catch (e: Exception) { Log.w(TAG, "quick recent: ${e::class.java.simpleName}") }
     }
 
     /** One "Update quick access" prompt at a time; after a No, none until the next lock (the Lock button still asks). */
@@ -2596,8 +2607,8 @@ class Controller private constructor(context: Context) {
                     if (result == null) show(Screen.Result(false, "Not approved"))
                     else if (result.isEmpty()) show(Screen.Home(notFound = host))
                     else {
+                        // A code's piece goes when its card shows (pickedLogin): with several logins, the one picked.
                         show(Screen.Home(found = Found(host, result)))
-                        sendCodePieces(result)
                     }
                 }
             }
@@ -2610,10 +2621,14 @@ class Controller private constructor(context: Context) {
     private class Piece(val piece: Totp, val atMs: Long)
     private val pieces = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Piece>()
 
-    /** After a locked Get: this device's piece of each found code goes to the vault's other devices that are here now. */
-    private fun sendCodePieces(found: List<FoundLogin>) {
-        val withCodes = found.filter { !it.shared && (it.totp?.piece?.toInt() ?: 0) != 0 }.take(MAX_CODE_PIECES)
-        if (withCodes.isNotEmpty()) auto { a -> withCodes.forEach { a.sendCodePiece(it.site, it.username, it.totp!!) } }
+    /**
+     * A locked Get's login card shown: this device's piece of its code goes
+     * to the vault's other devices that are here now. [sent] (on main): true
+     * if one was there.
+     */
+    fun pickedLogin(login: FoundLogin, sent: (Boolean) -> Unit) {
+        val piece = login.totp?.takeIf { !login.shared && it.piece.toInt() != 0 } ?: return
+        auto { a -> val ok = a.sendCodePiece(login.site, login.username, piece); onMain { sent(ok) } }
     }
 
     /** "<site> 2FA", Show code: this device's approval, then the code from both pieces. */
@@ -2786,7 +2801,6 @@ class Controller private constructor(context: Context) {
         /** How long another device's piece of a code waits for Show code. */
         const val PIECE_MS = 120_000L
         /** At most this many codes' pieces go out after one Get. */
-        const val MAX_CODE_PIECES = 3
 
         @Volatile private var instance: Controller? = null
         fun get(context: Context): Controller =

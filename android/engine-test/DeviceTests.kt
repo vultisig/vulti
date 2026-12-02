@@ -1006,6 +1006,76 @@ fun recentSyncTest(net: LocalNet) {
     check(lastUsedText(noon - 3600, noon, utc).startsWith("today ") && lastUsedText(noon - 86_400, noon, utc).startsWith("yesterday ")
         && !lastUsedText(noon - 3 * 86_400, noon, utc).startsWith("yesterday"), "last used: today, yesterday, then the day")
 
+    // An open past the approval window: the quick store takes the new Recent with the key answers it has.
+    val w = a.vault!!.add("w.example", "w", "w-pass", "")
+    a.rebuildQuick()
+    Thread.sleep(2_200)
+    // Later than the uses the last-used checks put ahead of now.
+    a.vault!!.noteUsedAt(mapOf(w.id to System.currentTimeMillis() / 1000 + 600))
+    a.quick.noteEntries(a.vault!!.vaultBytes, a.entries(), a.vault)
+    check(!a.quick.rebuildIfApproved() && a.quick.isDirty, "recent: past the window, an ordinary rebuild waits")
+    check(a.quick.rebuildIfApproved(memoOnly = true) && !a.quick.isDirty, "recent: an open marks the quick store with no key operation")
+    a.biometrics()
+    check(a.quick.find("w.example").firstOrNull()?.recent == true, "recent: a locked Get marks what was opened")
+    Thread.sleep(2_200)
+    a.vault!!.add("z.example", "z", "z-pass", "")
+    a.quick.noteEntries(a.vault!!.vaultBytes, a.entries(), a.vault)
+    check(!a.quick.rebuildIfApproved(memoOnly = true) && a.quick.isDirty, "recent: a new site still waits for an approval")
+    // A login used from a locked Get keeps its mark after Android ends the app.
+    a.vault!!.add("v.example", "v1", "v1-pass", ""); a.vault!!.add("v.example", "v2", "v2-pass", "")
+    a.rebuildQuick()
+    val before = QuickTier(a.vaults, a.key, authWindowMs = 2_000, publicKey = { a.key.publicKey })
+    a.key.authenticate(); before.approved()
+    check(before.find("v.example").map { it.username to it.recent } == listOf("v1" to false, "v2" to false), "recent: two logins, neither recent")
+    before.used("v.example", "v2")
+    val sealed = a.store.lockedRecent
+    check(sealed != null && "v.example" !in String(sealed, Charsets.ISO_8859_1), "recent: the use is kept sealed")
+    val after = QuickTier(a.vaults, a.key, authWindowMs = 2_000, publicKey = { a.key.publicKey })
+    a.key.authenticate(); after.approved()
+    check(after.find("v.example").map { it.username to it.recent } == listOf("v2" to true, "v1" to false),
+        "recent: after a restart, the next locked Get lists the used login first, marked")
+    after.used("v.example", "v1")
+    val third = QuickTier(a.vaults, a.key, authWindowMs = 2_000, publicKey = { a.key.publicKey })
+    a.key.authenticate(); third.approved()
+    check(third.find("v.example").map { it.username to it.recent } == listOf("v1" to true, "v2" to true),
+        "recent: and a later use adds to it, newest first")
+
+
+    // A card added while unlocked: the store is rebuilt, and a locked Get finds it by its title and by "card".
+    a.rebuildQuick()
+    Thread.sleep(2_200) // past the window: the sync's own rebuild waits, so the check sees what the add marked
+    a.vault!!.addItem("card", "NAB Visa", mapOf("cardholder" to "J Doe", "number" to "4111111111111111", "expiry" to "12/29"), "")
+    a.biometrics()
+    a.quick.noteEntries(a.vault!!.vaultBytes, a.entries(), a.vault)
+    check(a.quick.isDirty && a.quick.rebuildIfApproved(), "cards: a new card rebuilds the quick store")
+    a.biometrics()
+    val nab = a.quick.find("nab visa")
+    a.biometrics()
+    val any = a.quick.find("card")
+    check(nab.singleOrNull()?.card?.number == "4111111111111111" && any.any { it.card != null },
+        "cards: a locked Get finds it by its title and by \"card\" (${nab.size}, ${any.size})")
+    val card = a.entries().first { it.item?.title == "NAB Visa" }
+    a.vault!!.noteUsedAt(mapOf(card.id to System.currentTimeMillis() / 1000 + 900))
+    a.quick.noteEntries(a.vault!!.vaultBytes, a.entries(), a.vault)
+    a.biometrics()
+    check(a.quick.isDirty && a.quick.rebuildIfApproved(), "cards: opening one rebuilds the store with its mark")
+    a.biometrics()
+    check(a.quick.find("nab visa").singleOrNull()?.recent == true, "cards: a locked Get marks the card opened")
+    // IDs, Wi-Fi, notes and SSH keys (SPEC.md 6.25).
+    Thread.sleep(2_200)
+    a.vault!!.addItem("wifi", "Home", mapOf("ssid" to "HomeNet", "password" to "w1f1", "security" to "WPA"), "")
+    a.vault!!.addItem("ssh", "Server", mapOf("private_key" to "-----BEGIN OPENSSH PRIVATE KEY-----x", "public_key" to "ssh-ed25519 AAAA"), "")
+    a.biometrics()
+    a.quick.noteEntries(a.vault!!.vaultBytes, a.entries(), a.vault)
+    check(a.quick.isDirty && a.quick.rebuildIfApproved(), "items: a new Wi-Fi network and SSH key rebuild the quick store")
+    a.biometrics()
+    val wifi = a.quick.find("wifi").singleOrNull()
+    a.biometrics()
+    val ssh = a.quick.find("server").singleOrNull()
+    check(wifi?.item?.fields?.get("password") == "w1f1" && ssh?.item?.fields?.get("public_key") == "ssh-ed25519 AAAA" &&
+        ssh.item?.fields?.containsKey("private_key") == false,
+        "items: a locked Get finds them, an SSH key with its public key only")
+
     a.vault!!.delete(a.entry(x.id)!!)
     check(eventually { !b.vault!!.recent.containsKey(x.id) || b.vault!!.contents.recent.none { it.id == x.id } },
         "recent: a deleted entry leaves the synced Recent")

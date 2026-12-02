@@ -582,7 +582,25 @@ actor QuickTier {
             }
             .enumerated().sorted { $0.element.0 != $1.element.0 ? $0.element.0 < $1.element.0 : $0.offset < $1.offset }
             .map { $0.element.0 + "\u{0}" + $0.element.1 }
+            // Cards (SPEC.md 6.24): one opened is marked, so opening one is a new store too.
+            + entries.filter { isQuickItem($0) }
+                .map { "item\u{0}" + ($0.item?.title ?? "") + (recent.contains($0.id) ? "\u{0}recent" : "") }
     }
+
+    /// A card the core's rebuild writes: live, of kind "card", with a number.
+    static func isQuickCard(_ e: Entry) -> Bool {
+        !e.deleted && e.item?.kind == "card"
+            && !(e.item?.fields["number"]?.trimmingCharacters(in: .whitespaces).isEmpty ?? true)
+    }
+
+    /// Any item the core's rebuild writes: a card, an ID, a Wi-Fi network, a
+    /// secure note or an SSH key (SPEC.md 6.25).
+    static func isQuickItem(_ e: Entry) -> Bool {
+        isQuickCard(e) || (!e.deleted && ["identity", "wifi", "note", "ssh"].contains(e.item?.kind ?? ""))
+    }
+
+    /// The word each kind is also found by.
+    static let kindWords = ["card": "card", "identity": "id", "wifi": "wifi", "note": "note", "ssh": "ssh"]
 
     /// `found` with the logins in Recent first; a stable order otherwise
     /// (each store's own order after that).
@@ -655,7 +673,20 @@ actor QuickTier {
         let files = Set(entries.filter { !$0.deleted }.compactMap { $0.file?.label }
             .map { $0.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ") }
             .filter { !$0.isEmpty && !$0.contains(".") })
-        return sites.count + files.count
+        // Items: a name slot per title, one per kind's word, and an ID's kind of document
+        // (titles that are also a site's name share its slot).
+        func name(_ t: String) -> String { t.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        let items = entries.filter { isQuickItem($0) }
+        var itemNames = Set<String>()
+        for e in items {
+            guard let it = e.item else { continue }
+            itemNames.insert(name(itemTitle(item: it)))
+            itemNames.insert(kindWords[it.kind] ?? "card")
+            if let doc = it.fields["document"] { itemNames.insert(name(doc)) }
+        }
+        itemNames = itemNames.filter { !$0.isEmpty && !$0.contains(".") }
+        itemNames.subtract(files)
+        return sites.count + files.count + itemNames.count
     }
 }
 

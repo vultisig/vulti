@@ -2053,6 +2053,19 @@ return cards; only Get does.
 CVV, cardholder) is offered the open vault's cards after one user check.
 Locked, nothing is offered: no device holds a whole card then.
 
+### 6.25 IDs, Wi-Fi, notes and SSH keys in a locked Get
+
+**Get, locked.** The quick store and the device package carry each ID,
+Wi-Fi network, secure note and SSH key, found by its title and by its
+kind's word ("id", "wifi", "note", "ssh"), an ID also by its kind of
+document ("passport"). They keep an ID's fields, a Wi-Fi network's name,
+password and security, a note's text, and an SSH key's public key. An
+SSH key's private key and passphrase never go in: they need an unlock.
+Like a login's password, a Wi-Fi password is whole there, sealed to the
+device's quick key. Browser fill and system AutoFill lookups (`find`)
+never return items; only Get does. An item opened on any device is marked
+Recent in the store, as a login is.
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.

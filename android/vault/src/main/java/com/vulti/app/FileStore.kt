@@ -51,6 +51,7 @@ class FileStore(context: Context) : DeviceStore {
     private val packageFile = File(memberDir, "package.bin")
     private val activityFile = File(dir, "activity.bin")
     private val usesFile = File(dir, "uses.bin")
+    private val lockedRecentFile = File(dir, "locked-recent.bin")
     private val blobsDir = File(dir, "blobs")
     private val mainRosterFile = File(dir, "main.roster")
     private val devicePackageFile = File(dir, "device.bin")
@@ -100,7 +101,7 @@ class FileStore(context: Context) : DeviceStore {
         }
         // A real unlock may write the box (the decoy's key and logins), a decoy unlock never: so it is levelled too.
         // A real unlock empties the uses (logins copied while locked), a decoy unlock never: levelled too.
-        for (f in listOf(activityFile, usesFile)) if (f.isFile) {
+        for (f in listOf(activityFile, usesFile, lockedRecentFile)) if (f.isFile) {
             try { write(f, f.readBytes()) } catch (e: IOException) {}
             f.setLastModified(now)
         }
@@ -188,6 +189,8 @@ class FileStore(context: Context) : DeviceStore {
     override fun saveActivity(bytes: ByteArray?) = put(activityFile, bytes)
     override fun loadUses(): ByteArray? = usesFile.takeIf { it.isFile }?.readBytes()
     override fun saveUses(bytes: ByteArray?) = put(usesFile, bytes)
+    override fun loadLockedRecent(): ByteArray? = lockedRecentFile.takeIf { it.isFile }?.readBytes()
+    override fun saveLockedRecent(bytes: ByteArray?) = put(lockedRecentFile, bytes)
 
     @Synchronized
     override fun loadMembership(): ByteArray? = memberFile.takeIf { it.isFile }?.readBytes()

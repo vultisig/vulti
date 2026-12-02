@@ -846,6 +846,8 @@ struct FoundLogins: View {
             FileCard(label: c.site, fileName: name, unlock: unlock)
         } else if let k = c.card {
             PaymentCardView(login: c, card: k)
+        } else if let item = c.item {
+            FoundItemView(login: c, item: item)
         } else {
             LoginCard(login: c, onEdit: { edit(c) }, onCopy: { copied(c) })
         }
@@ -858,17 +860,20 @@ struct FoundLogins: View {
                 if i > 0 { Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18) }
                 Button {
                     withAnimation(.easeOut(duration: 0.2)) { picked = i }
+                    CodePieces.shared.sendHeld(c) // its code to the other device (SPEC.md 6.23)
                 } label: {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
-                                Text(c.card != nil ? c.site : c.file ?? (c.username.isEmpty ? (c.totp != nil && c.password.isEmpty ? "2FA code" : "(no username)") : c.username))
+                                Text(c.card != nil || c.item != nil ? c.site : c.file ?? (c.username.isEmpty ? (c.totp != nil && c.password.isEmpty ? "2FA code" : "(no username)") : c.username))
                                     .font(.body.weight(.semibold)).foregroundStyle(Palette.onSurface)
                                     .lineLimit(1).truncationMode(.middle)
                                 if c.recent { RecentMark() }
                                 if c.shared { DecoyLabel(text: "shared", spoken: "Shared", color: Palette.shared) }
                             }
-                            if let k = c.card {
+                            if let item = c.item {
+                                Text(Items.kind(item.kind)?.name ?? "Item").font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                            } else if let k = c.card {
                                 Text("Card ending \(String(k.number.filter(\.isNumber).suffix(4)))").font(.caption).foregroundStyle(Palette.onSurfaceVariant)
                             } else if sites { Text(c.site).font(.caption).foregroundStyle(Palette.onSurfaceVariant) }
                             // A 2FA code is never shown in the list; one held in pieces is on the other device.
@@ -945,6 +950,91 @@ struct PaymentCardView: View {
                 Text(label).font(.caption).foregroundStyle(Palette.onSurfaceVariant)
                 Text(value).font(mono ? .body.monospaced() : .body).foregroundStyle(Palette.onSurface)
                     .lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
+            buttons()
+        }
+        .padding(.horizontal, 18).padding(.vertical, 12)
+    }
+
+    private func icon(_ name: String) -> some View {
+        Image(systemName: name).font(.title3).foregroundStyle(Palette.onSurfaceVariant)
+            .frame(width: 32, height: 32).contentShape(Rectangle())
+    }
+
+    private func copy(_ value: String, secret: Bool, label: String) -> some View {
+        Button { Clipboard.copy(value, secret: secret) } label: { icon("doc.on.doc") }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+    }
+}
+
+/// An ID, Wi-Fi network, secure note or SSH key a locked Get found
+/// (SPEC.md 6.25): its title, then the fields the quick store keeps, in the
+/// form's order, secret ones masked with reveal, each with Copy. A note
+/// shows its text. An SSH key shows its public key; the private key needs
+/// an unlock.
+struct FoundItemView: View {
+    let login: FoundLogin
+    let item: FoundItem
+    @State private var revealed: Set<String> = []
+
+    private var rows: [(key: String, label: String, value: String, secret: Bool)] {
+        (Items.kind(item.kind)?.fields ?? []).compactMap { f in
+            guard let v = item.fields[f.key], !v.isEmpty else { return nil }
+            return (f.key, f.label, v, f.secret)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: ItemLook.symbol(item.kind)).foregroundStyle(Palette.primary)
+                Text(login.site).font(.headline).foregroundStyle(Palette.primary)
+                if login.recent { RecentMark() }
+                Spacer()
+            }
+            .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 2)
+            ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
+                if i > 0 { divider }
+                let shown = !r.secret || revealed.contains(r.key)
+                row(r.label, shown ? r.value : String(repeating: "•", count: 8)) {
+                    if r.secret {
+                        Button { if revealed.contains(r.key) { revealed.remove(r.key) } else { revealed.insert(r.key) } } label: {
+                            icon(shown ? "eye.slash" : "eye")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(shown ? "Hide" : "Reveal")
+                    }
+                    copy(r.value, secret: r.secret, label: "Copy \(r.label.lowercased())")
+                }
+            }
+            if !login.notes.isEmpty {
+                if !rows.isEmpty { divider }
+                row(item.kind == "note" ? "Note" : "Notes", login.notes, lines: 6) {
+                    copy(login.notes, secret: false, label: "Copy note")
+                }
+            }
+            if item.kind == "ssh" {
+                if !rows.isEmpty { divider }
+                row("Private key", "Unlock to see it") { EmptyView() }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16))
+        .contentShape(Rectangle())
+        .onTapGesture {}
+    }
+
+    private var divider: some View { Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18) }
+
+    private func row<Buttons: View>(_ label: String, _ value: String, lines: Int = 1,
+                                    @ViewBuilder buttons: () -> Buttons) -> some View {
+        HStack(spacing: 18) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label).font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                Text(value).font(.body).foregroundStyle(Palette.onSurface)
+                    .lineLimit(lines).truncationMode(.middle)
             }
             Spacer(minLength: 0)
             buttons()
