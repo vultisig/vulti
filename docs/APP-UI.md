@@ -311,7 +311,9 @@ Unlock: Add vault takes its place (Apple devices and Android).
   saving: "Saved. Joins the vault at next unlock."
 - **Unsynced changes**: above the Get field, only while this device holds
   saves made while locked that have not joined their vault yet: a quiet
-  amber label, "1 unsynced change" / "3 unsynced changes". It counts the
+  amber label, "1 unsynced change" / "3 unsynced changes". With none
+  waiting, the same place shows "Synced <time>" (quiet grey) after an
+  automatic sync while locked (Apple devices). It counts the
   inbox items for the main vault and, on a member, the saves waiting for
   the owner of the shared logins. The count needs no key and is read again
   when the app comes to the front, after a locked save, after every
@@ -328,14 +330,12 @@ Unlock: Add vault takes its place (Apple devices and Android).
   device's name>" and "Not in the vault yet", with no site. Copies count in the label like
   the device's own saves, but not in the daily reminder. Never a password. A save without a note (from a
   version before notes) is the row "Saved change". At most 50 are listed,
-  then "and N more". Under the device's own, three lines, automatic sync
-  first: "Saved on this phone while locked." ("Mac", "computer"), "Open
-  Vulti near your other devices to sync them: when one is unlocked, they
-  sync by themselves." and "Or unlock here with another of
-  your devices.", with Unlock and Scan (the home screen's own). Under the
-  saves for shared logins: "Saved for <name>.", "Open Vulti near <name>'s
-  device to send them: when it is unlocked on the same Wi-Fi, they go by
-  themselves." and "Or scan <name>'s share code." (a Mac or desktop
+  then "and N more". Under the device's own, two lines, automatic sync
+  first: "Saved on this phone while locked." ("Mac", "computer") and
+  "Syncs when one of your other devices is unlocked nearby, or unlock
+  here.", with Unlock and Scan (the home screen's own). Under the
+  saves for shared logins: "Saved for <name>." and "Sent when <name>'s
+  device is unlocked nearby, or scan <name>'s share code." (a Mac or desktop
   account, whose saves go through the shared folder: "<name> gets them at
   their next unlock."). Automatic sync has no switch, so the lines do not
   change. The list is gone when the app goes to the background. Mac and
@@ -479,6 +479,10 @@ Unlock: Add vault takes its place (Apple devices and Android).
 - **Preparing Get and AutoFill for these logins…** with a small spinner,
   above the entries, while a quick-store rebuild has run for over a second
   (the first after a large import asks the device key twice per site).
+  A rebuild needs a recent user check. When the vault changes after it has
+  lapsed (an unlock whose sync took a while), the app asks once
+  ("Update quick access") while the list is open; after a No it asks
+  again only at Lock.
 - **Password health** row above the entries (see "Password health").
 
 ## Password health (unlocked only)

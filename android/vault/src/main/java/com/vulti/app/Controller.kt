@@ -1280,8 +1280,37 @@ class Controller private constructor(context: Context) {
                 main.removeCallbacks(show)
                 if (quickBuilding) { quickBuilding = false; data() }
             }
+            // Past the approval window (an unlock whose sync took a while): ask now, as the
+            // Apple apps do, rather than leave Get and AutoFill without these logins.
+            if (quick.isDirty) onMain { askQuickUpdate(v) }
         }
     }
+
+    /** One "Update quick access" prompt at a time; after a No, none until the next lock (the Lock button still asks). */
+    private var askingQuick = false
+    private var quickDeclined = false
+
+    private fun askQuickUpdate(v: VaultSession) {
+        val u = ui ?: return
+        if (vault !== v || !foreground || askingQuick || quickDeclined || inSystemDialog || !quick.isDirty) return
+        askingQuick = true
+        u.authenticate("Update quick access") { ok ->
+            askingQuick = false
+            if (!ok) { quickDeclined = true; return@authenticate }
+            if (vault !== v) return@authenticate
+            quick.approved()
+            io.execute {
+                val show = Runnable { if (quick.building) { quickBuilding = true; data() } }
+                main.postDelayed(show, 1_000L)
+                try { quick.rebuildIfApproved() } catch (e: Exception) { Log.w(TAG, "quick rebuild: ${e::class.java.simpleName}") }
+                finally {
+                    main.removeCallbacks(show)
+                    if (quickBuilding) { quickBuilding = false; data() }
+                }
+            }
+        }
+    }
+
 
     /** The list's "Preparing Get and AutoFill" spinner: a quick-store rebuild has run for over a second. */
     @Volatile var quickBuilding = false
@@ -2242,6 +2271,7 @@ class Controller private constructor(context: Context) {
         autoLinks.clear()
         vault?.lock()
         quick.locked()
+        quickDeclined = false
         vault = null
         health.clear()
         healthReport = null

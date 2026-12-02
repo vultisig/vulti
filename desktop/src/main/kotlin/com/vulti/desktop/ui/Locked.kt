@@ -197,8 +197,7 @@ private fun UnsyncedLabel(count: Int, a: DesktopActions) {
 fun unsyncedOwnLines(): List<String> = listOf(
     "Saved on this computer while locked.",
     // Automatic sync first: it needs nothing done here.
-    "Open Vulti near your other devices to sync them: when one is unlocked, they sync by themselves.",
-    "Or unlock here with another of your devices.",
+    "Syncs when one of your other devices is unlocked nearby, or unlock here.",
 )
 
 /** The same for saves to the logins [from] shares with this computer. [folder]: they go through the shared folder. */
@@ -206,8 +205,7 @@ fun unsyncedSharedLines(from: String, folder: Boolean): List<String> =
     if (folder) listOf("Saved for $from.", "$from gets them at their next unlock.")
     else listOf(
         "Saved for $from.",
-        "Open Vulti near $from's device to send them: when it is unlocked on the same Wi-Fi, they go by themselves.",
-        "Or scan $from's share code.",
+        "Sent when $from's device is unlocked nearby, or scan $from's share code.",
     )
 
 /** The list behind the label: what was saved (never a password), then how it syncs. */

@@ -524,7 +524,7 @@ struct LockedHome: View {
             Spacer(minLength: 0)
             if model.canGet {
             VStack(spacing: 12) {
-                // Saves made while locked that have not joined the vault yet; a tap lists them.
+                // Saves made while locked that have not joined the vault yet (a tap lists them), else "Synced <time>".
                 if !usingGet { UnsyncedLabel(model: model) }
                 // Get is what the home screen is for: the biggest field and the filled button.
                 HStack(alignment: .top, spacing: 10) {
@@ -609,10 +609,6 @@ struct LockedHome: View {
             if !hideButtons {
             Group {
             if let notice = model.notice { Hint(notice) }
-            // Automatic sync while locked: the usual line, nothing else.
-            if model.hasMain, let at = model.lockedSync {
-                Hint("Synced \(at.formatted(date: .omitted, time: .shortened))")
-            }
             ShareLines(model: model)
             VStack(spacing: 12) {
                 // No vault: Add vault is the one filled button, Scan (to join one) under it.
