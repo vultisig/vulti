@@ -273,7 +273,8 @@ vulti-agent mcp</div>
       </ul>
     </div>
     <figure class="diagram">
-      <svg viewBox="0 0 900 200" role="img" aria-label="The agent asks Vulti's MCP server for a change. You pick the logins in Vulti. The extension fills the passwords into the site. Passwords never reach the agent.">
+      <svg viewBox="0 0 900 362" role="img" aria-label="On your Mac: the agent asks Vulti over MCP, you pick the logins, and the Vulti extension fills the passwords into the site, so they never pass through the agent. On a server: your devices share chosen logins with vulti-agent, the bot gets them over MCP and signs in to the site; it never gets 2FA codes or anything you didn't share, and its edits wait for your OK.">
+        <text class="d-s" x="20" y="22">ON YOUR MAC</text>
         <rect class="d-box" x="20" y="40" width="160" height="70" rx="12"/><text class="d-t" x="100" y="70" text-anchor="middle">AI agent</text><text class="d-s" x="100" y="90" text-anchor="middle">Claude Code, Codex…</text>
         <path class="d-line" d="M180 75h70m-8-6 8 6-8 6"/><text class="d-s" x="215" y="64" text-anchor="middle">MCP</text>
         <rect class="d-gold" x="255" y="40" width="170" height="70" rx="12"/><text class="d-t" x="340" y="70" text-anchor="middle">Vulti on your Mac</text><text class="d-s" x="340" y="90" text-anchor="middle">you pick the logins</text>
@@ -281,8 +282,18 @@ vulti-agent mcp</div>
         <rect class="d-gold" x="500" y="40" width="170" height="70" rx="12"/><text class="d-t" x="585" y="70" text-anchor="middle">Vulti extension</text><text class="d-s" x="585" y="90" text-anchor="middle">only on that site</text>
         <path class="d-line" d="M670 75h70m-8-6 8 6-8 6"/>
         <rect class="d-box" x="745" y="40" width="135" height="70" rx="12"/><text class="d-t" x="812" y="70" text-anchor="middle">The site</text><text class="d-s" x="812" y="90" text-anchor="middle">new password</text>
-        <path class="d-dash" d="M100 110v40h712v-40"/>
-        <text class="d-s" x="456" y="176" text-anchor="middle">the agent drives the browser; the passwords never pass through it</text>
+        <path class="d-dash" d="M100 110v34h712v-34"/>
+        <text class="d-s" x="456" y="166" text-anchor="middle">the agent drives the browser; the passwords never pass through it</text>
+        <path class="d-dash" d="M20 190h860" opacity=".5"/>
+        <text class="d-s" x="20" y="222">ON A SERVER</text>
+        <rect class="d-gold" x="20" y="240" width="160" height="70" rx="12"/><text class="d-t" x="100" y="270" text-anchor="middle">Your devices</text><text class="d-s" x="100" y="290" text-anchor="middle">you share logins</text>
+        <path class="d-line" d="M180 275h70m-8-6 8 6-8 6M188 269l-8 6 8 6"/><text class="d-s" x="215" y="264" text-anchor="middle">sync</text>
+        <rect class="d-gold" x="255" y="240" width="170" height="70" rx="12"/><text class="d-t" x="340" y="270" text-anchor="middle">vulti-agent</text><text class="d-s" x="340" y="290" text-anchor="middle">only what you shared</text>
+        <path class="d-line" d="M425 275h70m-8-6 8 6-8 6"/><text class="d-s" x="460" y="264" text-anchor="middle">MCP</text>
+        <rect class="d-box" x="500" y="240" width="170" height="70" rx="12"/><text class="d-t" x="585" y="270" text-anchor="middle">Bot</text><text class="d-s" x="585" y="290" text-anchor="middle">Grok bot, VPS agent</text>
+        <path class="d-line" d="M670 275h70m-8-6 8 6-8 6"/><text class="d-s" x="705" y="264" text-anchor="middle">sign in</text>
+        <rect class="d-box" x="745" y="240" width="135" height="70" rx="12"/><text class="d-t" x="812" y="270" text-anchor="middle">The site</text><text class="d-s" x="812" y="290" text-anchor="middle">shared login</text>
+        <text class="d-s" x="456" y="350" text-anchor="middle">no 2FA codes, nothing you didn't share; its edits wait for your OK</text>
       </svg>
     </figure>
   </div>
