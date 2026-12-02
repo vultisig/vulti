@@ -909,7 +909,7 @@
    "Vulti has no servers and no accounts. We never receive your vault, your passwords, your vault name or any information about how you use the app."
   ],
   "updated": "Last updated 2 December 2026.",
-  "note": "Draft. A contact address and the governing law still have to be added before launch.",
+  "note": "Draft. A contact address still has to be added before launch.",
   "body": [
    {
     "h": "Who we are"
@@ -1000,6 +1000,12 @@
     "p": "Vulti is not aimed at children, and we collect nothing from anyone, children included."
    },
    {
+    "h": "Governing law"
+   },
+   {
+    "p": "This policy is governed by the laws of Australia, like our [terms of service](terms)."
+   },
+   {
     "h": "Changes"
    },
    {
@@ -1013,7 +1019,7 @@
    "These terms cover the Vulti apps, the browser extension and this website. By using them you agree to these terms."
   ],
   "updated": "Last updated 2 December 2026.",
-  "note": "Draft. A contact address and the governing law still have to be added before launch.",
+  "note": "Draft. A contact address still has to be added before launch.",
   "body": [
    {
     "h": "Who we are"
@@ -1081,6 +1087,12 @@
    },
    {
     "p": "You can stop using Vulti at any time. Export your logins first if you want to keep them, then delete the vault from each device or uninstall the app. There is nothing to cancel."
+   },
+   {
+    "h": "Governing law and disputes"
+   },
+   {
+    "p": "These terms are governed by the laws of Australia, excluding the UN Convention on Contracts for the International Sale of Goods. Before starting a dispute, tell us about it in writing and give us 60 days to resolve it. If it is not resolved, it goes to arbitration seated in Melbourne, Australia. If arbitration is not available, the courts of Melbourne, Australia have exclusive jurisdiction. Nothing here removes rights that the law of your country gives you and that cannot be waived."
    },
    {
     "h": "Changes to these terms"
