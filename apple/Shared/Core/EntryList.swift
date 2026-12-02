@@ -172,6 +172,28 @@ enum EntryList {
             .prefix(recentShown).map { $0 }
     }
 
+    /// `entries` with the most recently used first (`used`: id to when),
+    /// the rest in their order: the order a site's logins take in the quick
+    /// store, and so in a locked Get (docs/APP-UI.md "Locked home").
+    static func byRecent(_ entries: [Entry], used: [String: UInt64]) -> [Entry] {
+        guard !used.isEmpty else { return entries }
+        return entries.enumerated().sorted { a, b in
+            let x = used[a.element.id].map(Int64.init) ?? -1, y = used[b.element.id].map(Int64.init) ?? -1
+            return x != y ? x > y : a.offset < b.offset
+        }.map(\.element)
+    }
+
+    /// A site page: the logins of `site` (a `rootKey`) among `entries`,
+    /// those in Recent (`used`) first, newest first, then the rest by username.
+    static func siteLogins(_ entries: [Entry], site: String, used: [String: UInt64] = [:]) -> [Entry] {
+        entries.filter { groupable($0) && rootKey($0.host) == site }.sorted { a, b in
+            let x = used[a.id].map(Int64.init) ?? -1, y = used[b.id].map(Int64.init) ?? -1
+            if x != y { return x > y }
+            let u = a.username.lowercased(), v = b.username.lowercased()
+            return u != v ? u < v : a.id < b.id
+        }
+    }
+
     /// `used` with `id` opened at `at`: the newest `recentKept`.
     static func noting(_ used: [String: UInt64], _ id: String, at: UInt64) -> [String: UInt64] {
         var u = used

@@ -269,6 +269,8 @@ interface Actions {
     /** The check's passphrase for a scanned QR key. */
     fun checkPassphrase(text: String, passphrase: String) {}
     fun copy(text: String, secret: Boolean)
+    /** Something copied from a locked Get's login: it moves up in the next Get's results (after the next unlock). */
+    fun usedLogin(site: String, username: String) {}
     /** The list's "Password health". */
     fun openHealth() {}
     /** Settings: the breach check on or off. */

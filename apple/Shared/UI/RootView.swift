@@ -578,7 +578,7 @@ struct LockedHome: View {
                                 if let name = c.file {
                                     FileCard(label: c.site, fileName: name) { model.askUnlock() }
                                 } else {
-                                    LoginCard(login: c) { openEdit(c) }
+                                    LoginCard(login: c, onEdit: { openEdit(c) }, onCopy: { model.copiedLocked(c) })
                                 }
                             }
                             // Only shared logins here: who shared them, and Leave, under what Get found.
@@ -798,6 +798,8 @@ struct FileCard: View {
 struct LoginCard: View {
     let login: FoundLogin
     var onEdit: (() -> Void)?
+    /// After any Copy (username, password, code): noted for Recent.
+    var onCopy: (() -> Void)?
     @State private var reveal = false
 
     var body: some View {
@@ -839,7 +841,7 @@ struct LoginCard: View {
             }
             if let totp = login.totp {
                 if !standalone { Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18) }
-                TotpCardRow(totp: totp)
+                TotpCardRow(totp: totp, onCopy: onCopy)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -876,7 +878,7 @@ struct LoginCard: View {
     }
 
     private func copy(_ value: String, secret: Bool, label: String) -> some View {
-        Button { Clipboard.copy(value, secret: secret) } label: { icon("doc.on.doc") }
+        Button { Clipboard.copy(value, secret: secret); onCopy?() } label: { icon("doc.on.doc") }
             .buttonStyle(.plain)
             .disabled(value.isEmpty)
             .accessibilityLabel(label)
@@ -887,6 +889,7 @@ struct LoginCard: View {
 /// countdown ring and a copy button, styled to match `LoginCard`'s rows.
 private struct TotpCardRow: View {
     let totp: Totp
+    var onCopy: (() -> Void)?
     @State private var code = ""
     @State private var remaining: UInt32 = 0
     @State private var period: UInt32 = 30
@@ -910,7 +913,7 @@ private struct TotpCardRow: View {
             Spacer(minLength: 0)
             if !failed {
                 CountdownRing(remaining: remaining, period: period)
-                Button { Clipboard.copy(code, secret: true) } label: {
+                Button { Clipboard.copy(code, secret: true); onCopy?() } label: {
                     Image(systemName: "doc.on.doc")
                         .font(.title3).foregroundStyle(Palette.onSurfaceVariant)
                         .frame(width: 32, height: 32).contentShape(Rectangle())

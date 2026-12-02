@@ -793,7 +793,7 @@ final class AppModel: ObservableObject {
         server = nil
         device = d
         self.stored = stored
-        recentUsed = store.recent(stored)
+        recentUsed = mergedRecent(store.recent(stored))
         deviceId = stored.deviceId
         vaultName = stored.name
         keyUnsaved = stored.keyNotChecked
@@ -814,7 +814,12 @@ final class AppModel: ObservableObject {
     private func refresh() {
         guard let s = device?.state else { return }
         // Most states change the link, not the entries: an unchanged list is not drawn again.
-        if s.contents != contents { contents = s.contents }
+        if s.contents != contents || s.usesTaken != usesTaken {
+            contents = s.contents
+            usesTaken = s.usesTaken
+            // Logins copied from a locked Get, once taken in.
+            if let stored { recentUsed = mergedRecent(store.recent(stored)) }
+        }
         missingBlobs = s.missingBlobs
         linkedTo = s.linkedLine
         if loadingVault != s.loading { loadingVault = s.loading }
@@ -848,6 +853,7 @@ final class AppModel: ObservableObject {
             Task.detached(priority: .utility) { store.saveRecent(s) }
         }
         recentUsed = [:]
+        usesTaken = 0
         emptyFolders = []
         fileFolder = ""
         stopFlow()
@@ -880,9 +886,25 @@ final class AppModel: ObservableObject {
 
     /// An entry's detail opened: it goes to the top of Recent.
     func noteUsed(_ e: Entry) {
-        guard let s = stored, device != nil else { return }
-        recentUsed = store.noteUsed(e.id, in: s)
+        guard let s = stored, let d = device else { return }
+        let mine = store.noteUsed(e.id, in: s)
+        recentUsed = mergedRecent(mine)
+        d.recentChanged()
     }
+
+    /// `UnlockedDevice.State.usesTaken` as last read.
+    private var usesTaken = 0
+
+    /// Copy on a locked Get result: a login of this device's own vault is
+    /// noted for Recent at the next unlock (docs/APP-UI.md "Locked home").
+    /// Shared logins are not this device's to order.
+    func copiedLocked(_ c: FoundLogin) {
+        guard !c.shared, hasMain, let quick else { return }
+        Task { await quick.used(site: c.site, username: c.username) }
+    }
+
+    /// Recent: opened on this device.
+    private func mergedRecent(_ mine: [String: UInt64]) -> [String: UInt64] { mine }
 
     private func stopLinkServer() {
         linkServer?.stop()

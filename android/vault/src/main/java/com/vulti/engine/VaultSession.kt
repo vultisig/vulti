@@ -738,6 +738,8 @@ class VaultSession(
     /** An entry's detail opened: it goes to the top of Recent (written with the next save, or at lock). */
     fun noteUsed(id: String): Map<String, Long> = if (isLocked) emptyMap() else slot.noteUsed(id, clock())
 
+    /** Logins used while locked (entry id to when), into Recent where later than what it has. */
+    fun noteUsedAt(used: Map<String, Long>): Map<String, Long> = if (isLocked || used.isEmpty()) recent else slot.mergeUsed(used)
     /** Forget the vault key and the slot, and with them the decoy vault's. Recent is written first. */
     fun lock() {
         synchronized(lock) {

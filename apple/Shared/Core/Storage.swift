@@ -311,7 +311,9 @@ final class VaultStore: @unchecked Sendable {
         for f in files + [slotsURL] { try? fm.setAttributes(same, ofItemAtPath: f.path) }
         // Times only: the quick store and the activity box have their own
         // writers (QuickTier, AutoFill), and a real unlock may rewrite the box.
-        for u in [main.quickURL, main.activityURL] where fm.fileExists(atPath: u.path) {
+        // A real unlock empties the uses (logins copied while locked), a
+        // decoy unlock never: their times follow too.
+        for u in [main.quickURL, main.activityURL, main.usesURL] where fm.fileExists(atPath: u.path) {
             try? fm.setAttributes(same, ofItemAtPath: u.path)
         }
     }
@@ -454,6 +456,18 @@ final class VaultStore: @unchecked Sendable {
 
     /// `id` opened now in `v`: kept in memory; written with the vault's next
     /// save or `saveRecent`.
+    /// Logins used while locked (`QuickTier.takeUses`: entry id to when)
+    /// into `v`'s Recent, each where later than what it has. In memory, as
+    /// `noteUsed`.
+    func noteUsedAt(_ used: [String: UInt64], in v: StoredVault) -> [String: UInt64] {
+        io.withLock {
+            var u = recents[v.slot.tag()] ?? [:]
+            for (id, at) in used where (u[id] ?? 0) < at { u = EntryList.noting(u, id, at: at) }
+            recents[v.slot.tag()] = u
+            return u
+        }
+    }
+
     func noteUsed(_ id: String, in v: StoredVault, at: UInt64 = VaultOps.now()) -> [String: UInt64] {
         io.withLock {
             let u = EntryList.noting(recents[v.slot.tag()] ?? [:], id, at: at)
@@ -666,6 +680,7 @@ final class VaultStore: @unchecked Sendable {
         try? FileManager.default.removeItem(at: main.vaultURL)
         main.clearSyncFiles()
         try? FileManager.default.removeItem(at: main.activityURL)
+        try? FileManager.default.removeItem(at: main.usesURL)
     }
 
     // MARK: vaults stored before slots existed

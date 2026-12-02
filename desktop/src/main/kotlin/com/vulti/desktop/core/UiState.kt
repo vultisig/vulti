@@ -777,6 +777,8 @@ interface DesktopActions {
 
     /** Copy; [secret] (a password, a code) is cleared from the clipboard after 60 s. */
     fun copy(text: String, secret: Boolean)
+    /** Something copied from a locked Get's login: it moves up in the next Get's results (after the next unlock). */
+    fun usedLogin(site: String, username: String) {}
     fun showHelp(h: Help)
     fun closeHelp()
     fun dismissError()

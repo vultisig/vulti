@@ -61,6 +61,15 @@ fun isBareName(asked: String): Boolean = asked.isNotEmpty() && '.' !in asked && 
 fun fullSite(asked: String): String = if (isBareName(asked)) "$asked.com" else asked
 
 /** Registrable domain, or null for an invalid host. */
+/**
+ * [entries] with the most recently used first ([recent]: entry id to when),
+ * the rest in their order: the order a site's logins take in the quick
+ * store, and so in a locked Get (APP-UI.md "Locked home").
+ */
+fun byRecent(entries: List<Entry>, recent: Map<String, Long>): List<Entry> =
+    if (recent.isEmpty()) entries
+    else entries.withIndex().sortedWith(compareByDescending<IndexedValue<Entry>> { recent[it.value.id] ?: -1L }.thenBy { it.index }).map { it.value }
+
 fun siteKey(host: String): String? = try { normalizeHost(host) } catch (e: VultiException) { null }
 
 /** A key that allows at most [uses] operations. */
@@ -153,7 +162,7 @@ class QuickTier(
         private set
     private var approvalUnused = false
     /** What the store was last built from during this unlock; null = not built since unlock. */
-    private var built: List<List<String>>? = null
+    private var built: Pair<List<List<String>>, List<String>>? = null
     /** Entries waiting for a rebuild; null = nothing to do. */
     private var wanted: List<Entry>? = null
 
@@ -519,8 +528,11 @@ class QuickTier(
      */
     fun noteEntries(vault: ByteArray, entries: List<Entry>, session: VaultSession? = null) {
         val main = vaults.isMain(vault)
+        // Each site's logins most recently used first, so a locked Get lists them that way.
+        val ordered = if (main && session != null) byRecent(entries, session.recent) else entries
         synchronized(this) {
-            wanted = if (!main || built == signature(entries)) null else entries
+            if (main) { lastEntries = entries; lastSession = session }
+            wanted = if (!main || built == signature(ordered)) null else ordered
             if (main && session != null && session !== memoSession) {
                 memoSession = session
                 memo.clear()
@@ -544,9 +556,59 @@ class QuickTier(
         } catch (e: Exception) {}
     }
 
+    /** The main vault's entries and session as last noted while unlocked, for [takeUses]. */
+    private var lastEntries: List<Entry>? = null
+    private var lastSession: VaultSession? = null
+
+    /**
+     * A login copied from a locked Get ([site] and [username], as Get showed
+     * them): noted for Recent, sealed to the quick key (no key operation, no
+     * approval). The next unlock reads it; until then Get keeps its order.
+     */
+    fun used(site: String, username: String) {
+        val host = siteToHost(site) ?: return
+        if (!vaults.hasMain()) return
+        try {
+            val own = publicKey?.invoke() ?: return
+            vaults.addUse(sealUnsyncedNote(own, UnsyncedNote(host, username, "used", clockS().toULong())))
+        } catch (e: Exception) {}
+    }
+
+    /**
+     * Unlocked, within an approval: the uses noted while locked go into
+     * Recent (one key operation each) and are emptied. True if any were taken.
+     */
+    private fun takeUses(): Boolean {
+        val notes = vaults.useNotes()
+        if (notes.isEmpty()) return false
+        val (entries, session) = synchronized(this) {
+            if (approvedAt == 0L || clockMs() - approvedAt > authWindowMs) return false
+            (lastEntries ?: return false) to (lastSession ?: return false)
+        }
+        val own = publicKey?.invoke() ?: return false
+        val k = Limited(key, notes.size)
+        val ids = HashMap<String, Long>()
+        for (sealed in notes) {
+            val n = try { openUnsyncedNote(k, own, sealed) } catch (e: VultiException.DeviceKey) { return false } catch (e: Exception) { null }
+                ?: continue // not readable (another key): dropped
+            if (n.kind != "used") continue
+            val key = siteKey(n.site)
+            for (e in entries) if (!e.deleted && e.username == n.username && siteKey(e.host) == key) {
+                val at = n.at.toLong()
+                if ((ids[e.id] ?: -1L) < at) ids[e.id] = at
+            }
+        }
+        // Any noted while these were read stay for next time.
+        vaults.keepUses(vaults.useNotes().drop(notes.size))
+        session.noteUsedAt(ids)
+        noteEntries(session.vaultBytes, entries, session)
+        return true
+    }
+
     /** Rebuild now if the store is dirty and an approval is recent enough. True if rebuilt. */
     fun rebuildIfApproved(): Boolean {
         settled()
+        try { takeUses() } catch (e: Exception) {}
         val entries = synchronized(this) {
             val w = wanted ?: return false
             // A store with nothing to seal (a new, empty vault) needs no key: it is built at any time.
@@ -584,6 +646,8 @@ class QuickTier(
     fun locked() {
         wanted = null
         built = null
+        lastEntries = null
+        lastSession = null
         memo.clear()
         memoSession = null
         approvalUnused = false
@@ -601,7 +665,15 @@ class QuickTier(
      * also marks it dirty, and each live file's label and name (Get finds a
      * file by its label).
      */
-    private fun signature(entries: List<Entry>) = (entries
+    /**
+     * What a rebuild writes, and in what order: a change of either is a new
+     * store. The order is each site's logins as [byRecent] put them.
+     */
+    private fun signature(entries: List<Entry>) = contents(entries) to entries
+        .filter { it.quick && !it.deleted && inQuick(it) && siteKey(it.host) != null }
+        .map { siteKey(it.host)!! + "\u0000" + it.username }
+
+    private fun contents(entries: List<Entry>) = (entries
         .filter { it.quick && !it.deleted && inQuick(it) && siteKey(it.host) != null }
         .map { listOf(siteKey(it.host)!!, it.username, it.password, it.totp?.let { t -> "${t.secret}|${t.digits}|${t.period}|${t.algorithm}" } ?: "", it.notes,
                 it.passkey?.let { p -> B64.encode(p.credentialId) } ?: "") } +

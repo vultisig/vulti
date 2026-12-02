@@ -1363,6 +1363,8 @@ class Controller private constructor(context: Context) {
         }
     }
     fun openActivity() = push(Screen.ActivityPage)
+    /** Copied from a locked Get: noted for Recent, read at the next unlock (QuickTier.used). */
+    fun usedLogin(site: String, username: String) = io.execute { quick.used(site, username) }
     fun openBackup() = push(Screen.BackupPage)
     /** A topic's link to another topic replaces it, so back returns to the list. */
     fun openHelp(kind: com.vulti.engine.HelpPages.Kind, topic: String?) {

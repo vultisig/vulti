@@ -165,6 +165,9 @@ class MemoryStore : DeviceStore {
     override val keepsActivity get() = true
     override fun loadActivity() = activity
     override fun saveActivity(bytes: ByteArray?) { activity = bytes }
+    @Volatile var uses: ByteArray? = null
+    override fun loadUses() = uses
+    override fun saveUses(bytes: ByteArray?) { uses = bytes }
     override fun legacyVault() = legacy?.vault
     override fun loadLegacy() = legacy
     override fun deleteLegacy() { legacy = null }

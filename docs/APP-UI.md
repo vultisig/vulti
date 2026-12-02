@@ -301,7 +301,13 @@ Unlock: Add vault takes its place (Apple devices and Android).
   name ("bank") returns every login whose site has that name (bank.com,
   bank.co.uk); a full host ("bank.com") returns that site only.
   - Found: for each login, username and password (password masked, with
-    reveal) each with a **Copy** button. Clears when leaving the screen;
+    reveal) each with a **Copy** button. A site's logins come most recently
+    used first: opened on any device of the vault (Recent), or copied from a
+    Get here. A copy from a locked Get is noted sealed to this device's
+    quick key (`uses.bin`, the newest 20, no user check) and read into
+    Recent at the vault's next unlock, so it moves up from the Get after
+    that; the quick store is rebuilt in Recent's order. Shared logins keep
+    their order. Clears when leaving the screen;
     copied passwords are cleared from the clipboard after 60 s where the
     platform allows.
   - Not found: "None found" and an "Add" button prefilled with that site.
@@ -393,8 +399,8 @@ Unlock: Add vault takes its place (Apple devices and Android).
   - **One row per site:** logins (not files or items) with the same site,
     two or more, are one row: the site and "N accounts". It opens a page
     titled with the site: a header (the site's letter on a gold tile, the
-    site, "N accounts"), then the logins on one inset rounded card, sorted
-    by username. Each row: the username's letter in a circle, the username
+    site, "N accounts"), then the logins on one inset rounded card: those
+    in Recent first, most recent first, then the rest by username. Each row: the username's letter in a circle, the username
     ("No username" when empty), and under it what tells two of the same
     name apart: another host if it differs, "Added <date>", and "changed
     <date>" once edited. A passkey icon, and the shared and decoy labels,

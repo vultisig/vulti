@@ -783,6 +783,10 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, a: Actions,
                             FileCard(c.site, fileName) { a.startUnlock() }
                             return@forEach
                         }
+                        // A copy from it counts as a use (APP-UI.md "Locked home"): logins of this device's own vault.
+                        val a = if (c.shared) a else object : Actions by a {
+                            override fun copy(text: String, secret: Boolean) { a.copy(text, secret); a.usedLogin(c.site, c.username) }
+                        }
                         // Taps on a card stay on the card.
                         Card(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {

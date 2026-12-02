@@ -1950,6 +1950,8 @@ class DesktopModel(
 
     /** Tests: as if the idle time had run out now. */
     internal fun idleCheckNow() = onMain { checkIdle() }
+    /** Tests: until what the io thread has queued (a rebuild, a noted use) is done. */
+    internal fun awaitIo() { io.submit {}.get(30, TimeUnit.SECONDS) }
 
     // ------------------------------------------------------------ list
 
@@ -2808,6 +2810,8 @@ class DesktopModel(
     }
 
     // ------------------------------------------------------------ everywhere
+
+    override fun usedLogin(site: String, username: String) = io.execute { quick.used(site, username) }
 
     override fun copy(text: String, secret: Boolean) {
         try { platform.copyToClipboard(text, secret) } catch (e: Exception) { warn("copy", e); return }

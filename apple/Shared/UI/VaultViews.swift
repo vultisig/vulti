@@ -1827,13 +1827,8 @@ struct SitePage: View {
     @ObservedObject var model: AppModel
     let site: String
 
-    private var logins: [Entry] {
-        model.contents.entries.filter { EntryList.groupable($0) && EntryList.rootKey($0.host) == site }
-            .sorted { a, b in
-                let u = a.username.lowercased(), v = b.username.lowercased()
-                return u != v ? u < v : a.id < b.id
-            }
-    }
+    /// Those in Recent first, newest first, then the rest by username.
+    private var logins: [Entry] { EntryList.siteLogins(model.contents.entries, site: site, used: model.recentUsed) }
 
     private var title: String { logins.first.map { Sites.shown($0.host) } ?? site }
 

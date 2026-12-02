@@ -148,10 +148,10 @@ private fun LetterTiles(sections: List<ListSection>) {
     }
 }
 
-/** A site row's page: its logins by username, with their shared and decoy labels; each opens its own detail. */
+/** A site row's page: its logins, recently used first then by username, with their shared and decoy labels; each opens its own detail. */
 @Composable
 internal fun SitePage(host: String, state: UiState, a: Actions) {
-    val logins = remember(state.entries, host) { siteLogins(state.entries, host) }
+    val logins = remember(state.entries, host, state.recent) { siteLogins(state.entries, host, state.recent) }
     Scaffold(topBar = { TopAppBar(title = { Text(logins.firstOrNull()?.host?.let(::shownSite) ?: host) }, navigationIcon = { BackArrow(a) }) }) { padding ->
         if (logins.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {

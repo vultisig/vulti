@@ -283,7 +283,11 @@ private fun GetRow(site: String, onSite: (String) -> Unit, get: () -> Unit, show
 
 /** One Get result: the site, then username and password (masked, reveal), each with Copy; Edit proposes a change. */
 @Composable
-private fun LoginCard(c: FoundLogin, a: DesktopActions) {
+private fun LoginCard(c: FoundLogin, actions: DesktopActions) {
+    // A copy from it counts as a use (docs/APP-UI.md "Locked home"): logins of this computer's own vault.
+    val a = if (c.shared) actions else object : DesktopActions by actions {
+        override fun copy(text: String, secret: Boolean) { actions.copy(text, secret); actions.usedLogin(c.site, c.username) }
+    }
     VCard(Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {}) {
         // A code saved alone has no username or password; only the code shows.
         val standalone = c.username.isEmpty() && c.password.isEmpty() && c.totp != null

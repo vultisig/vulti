@@ -17,6 +17,7 @@
 //   blobs/<id>    encrypted files of every vault, by blob id
 //   activity.bin  the main vault's activity box: what happened while locked,
 //                 sealed to the vault (fixed size; docs/SPEC.md 6.19)
+//   uses.bin      logins copied from a locked Get, sealed to the quick key, until the next unlock
 //
 // No file lists the vaults, and no name or tag is written anywhere else. What
 // the bytes mean is decided in the engine (Store.kt, Vaults); this only moves
@@ -55,6 +56,7 @@ class DesktopStore(val dir: Path) : DeviceStore {
     private val inboxDoneFile = dir.resolve("inbox-done.txt")
     private val peersFile = dir.resolve("peers.json")
     private val activityFile = dir.resolve("activity.bin")
+    private val usesFile = dir.resolve("uses.bin")
     /** This computer's tailcat identity (secret keys) and last address (APP-PROTOCOL.md "Over tailcat"). */
     private val tailcatFile = dir.resolve("tailcat.json")
 
@@ -86,8 +88,9 @@ class DesktopStore(val dir: Path) : DeviceStore {
         val now = FileTime.fromMillis(System.currentTimeMillis())
         all.forEach { Fs.setTimes(it, now) }
         if (slots.isDirectory()) Fs.setTimes(slots, now)
-        // A real unlock may write the activity box (the decoy's key and logins), a decoy unlock never: so it is levelled too.
-        for (f in listOf(quickFile, activityFile)) if (f.isRegularFile()) {
+        // A real unlock may write the activity box (the decoy's key and logins) and empties the uses, a decoy
+        // unlock never: so they are levelled too.
+        for (f in listOf(quickFile, activityFile, usesFile)) if (f.isRegularFile()) {
             try { Fs.writeAtomic(f, Files.readAllBytes(f)) } catch (e: IOException) {}
             Fs.setTimes(f, now)
         }
@@ -183,6 +186,8 @@ class DesktopStore(val dir: Path) : DeviceStore {
     override val keepsActivity: Boolean get() = true
     @Synchronized override fun loadActivity(): ByteArray? = read(activityFile)
     @Synchronized override fun saveActivity(bytes: ByteArray?) = put(activityFile, bytes)
+    @Synchronized override fun loadUses(): ByteArray? = read(usesFile)
+    @Synchronized override fun saveUses(bytes: ByteArray?) = put(usesFile, bytes)
 
     /** The daily reminder: [unsyncedSaves] of this store. */
     @Synchronized fun unsyncedSaves(): List<Long> = unsyncedSaves(dir)

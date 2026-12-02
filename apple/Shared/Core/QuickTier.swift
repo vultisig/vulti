@@ -434,6 +434,60 @@ actor QuickTier {
         return pk
     }
 
+    // MARK: Locked uses (docs/APP-UI.md "Locked home")
+
+    /// A login copied from a locked Get of this device's own vault (`site`
+    /// and `username` as Get showed them): noted for Recent, sealed to the
+    /// quick key's public half (no key operation, no approval). The next
+    /// unlock of the main vault reads it; until then Get keeps its order.
+    func used(site: String, username: String) {
+        guard let activity, activity.vault() != nil, let host = Sites.lookupHost(site),
+              let own = try? key.publicKey() else { return }
+        let note = UnsyncedNote(site: host, username: username, kind: "used", at: VaultOps.now())
+        do { try activity.addUse(try sealUnsyncedNote(deviceKey: own, note: note)) } catch { Log.net("locked use: \(error)") }
+    }
+
+    /// Unlocked, under the rebuild's approval: the uses noted while locked,
+    /// as entry id to when (the latest of each), for the main vault's
+    /// `entries` (live, same site and username). One key operation each;
+    /// they are emptied after, all but any noted meanwhile. Nothing to
+    /// write needs no approval, so then they wait for one.
+    func takeUses(entries: [Entry], session: SessionGrant) async -> [String: UInt64] {
+        guard let activity else { return [:] }
+        let notes = activity.useNotes()
+        guard !notes.isEmpty, Self.quickSites(entries) > 0, let own = try? key.publicKey(),
+              let grant = try? await session.grant(auth, reason: "Update quick access") else { return [:] }
+        let k = key.provider(grant)
+        var bySite: [String: [Entry]] = [:]
+        for e in entries where !e.deleted {
+            if let h = try? normalizeHost(host: e.host) { bySite[h, default: []].append(e) }
+        }
+        var used: [String: UInt64] = [:]
+        for sealed in notes {
+            let n: UnsyncedNote
+            do { n = try openUnsyncedNote(key: k, ownKey: own, sealed: sealed) } catch VultiError.DeviceKey {
+                return [:] // no approval: kept for the next unlock
+            } catch {
+                continue // not readable (another key): dropped
+            }
+            guard n.kind == "used", let h = try? normalizeHost(host: n.site) else { continue }
+            for e in bySite[h] ?? [] where e.username == n.username && (used[e.id] ?? 0) < n.at { used[e.id] = n.at }
+        }
+        // Any noted while these were read stay for next time.
+        activity.keepUses(Array(activity.useNotes().dropFirst(notes.count)))
+        return used
+    }
+
+    /// The order a rebuild writes each site's logins in: per site, its
+    /// quick logins' usernames as `entries` has them. A Recent change that
+    /// moves a site's logins is a new store; one that only moves sites is not.
+    static func order(_ entries: [Entry]) -> [String] {
+        entries.filter { $0.quick && !$0.deleted }
+            .compactMap { e in (try? normalizeHost(host: e.passkey?.rpId ?? e.host)).map { ($0, e.username) } }
+            .enumerated().sorted { $0.element.0 != $1.element.0 ? $0.element.0 < $1.element.0 : $0.offset < $1.offset }
+            .map { $0.element.0 + "\u{0}" + $0.element.1 }
+    }
+
     /// Rebuilds the store from an unlocked vault's entries. Needs one key
     /// operation per site; all of them run under the session's one grant,
     /// which is asked for only if there is at least one site to write and

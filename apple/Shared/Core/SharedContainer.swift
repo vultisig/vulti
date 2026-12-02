@@ -22,6 +22,48 @@ struct SharedContainer: Sendable {
     /// recording needs no key and only an unlocked vault reads it. The
     /// AutoFill extension writes it too.
     var activityURL: URL { dir.appendingPathComponent("activity.bin") }
+    /// Logins copied from a locked Get (docs/APP-UI.md "Locked home"):
+    /// notes sealed to the quick key, read into Recent and emptied at the
+    /// main vault's next unlock (`QuickTier.takeUses`).
+    var usesURL: URL { dir.appendingPathComponent("uses.bin") }
+    /// The newest uses kept; reading each is one key operation.
+    static let usesKept = 20
+
+    /// The sealed uses, oldest first: each a 4-byte big-endian length and its bytes.
+    func useNotes() -> [Data] {
+        guard let d = try? Data(contentsOf: usesURL) else { return [] }
+        let b = [UInt8](d)
+        var out: [Data] = []
+        var i = 0
+        while i + 4 <= b.count {
+            let n = Int(b[i]) << 24 | Int(b[i + 1]) << 16 | Int(b[i + 2]) << 8 | Int(b[i + 3])
+            guard i + 4 + n <= b.count else { break }
+            out.append(Data(b[(i + 4)..<(i + 4 + n)]))
+            i += 4 + n
+        }
+        return out
+    }
+
+    /// One more use, the newest `usesKept` kept.
+    func addUse(_ sealed: Data) throws {
+        try writeUses(Array((useNotes() + [sealed]).suffix(Self.usesKept)))
+    }
+
+    /// After they were read into Recent: only `kept` (any added meanwhile) stay.
+    func keepUses(_ kept: [Data]) {
+        if kept.isEmpty { try? FileManager.default.removeItem(at: usesURL) } else { try? writeUses(kept) }
+    }
+
+    private func writeUses(_ notes: [Data]) throws {
+        var out = Data()
+        for n in notes {
+            let c = UInt32(n.count)
+            out.append(contentsOf: [UInt8(c >> 24 & 0xff), UInt8(c >> 16 & 0xff), UInt8(c >> 8 & 0xff), UInt8(c & 0xff)])
+            out.append(n)
+        }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try out.write(to: usesURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+    }
 
     func publish(_ vault: Vault) throws {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -213,7 +255,7 @@ struct SharedContainer: Sendable {
     }
 
     func wipe() {
-        for u in [quickURL, vaultURL, inboxURL, activityURL] { try? FileManager.default.removeItem(at: u) }
+        for u in [quickURL, vaultURL, inboxURL, activityURL, usesURL] { try? FileManager.default.removeItem(at: u) }
         clearSyncFiles()
     }
 

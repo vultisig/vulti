@@ -25,6 +25,8 @@ final class UnlockedDevice: @unchecked Sendable {
         /// Unlocked with a link, and the first sync has not come yet: the
         /// list is empty until it does.
         var loading = false
+        /// Times logins copied from a locked Get went into Recent (the apps then read it again).
+        var usesTaken = 0
     }
 
     let session: VaultSession
@@ -49,6 +51,8 @@ final class UnlockedDevice: @unchecked Sendable {
     /// for new sites. Cleared at lock.
     private var quickMemo = QuickKeyMemo()
     private var stale = false
+    /// The order the store was last written in (`QuickTier.order`); nil: not yet this unlock.
+    private var builtOrder: [String]?
     private var locked = false
     /// Contents have been reported at least once (the first reconcile).
     private var firstContents = false
@@ -235,7 +239,7 @@ final class UnlockedDevice: @unchecked Sendable {
             return changed
         }
         emit()
-        if entriesChanged { scheduleRebuild() }
+        if entriesChanged || orderStale() { scheduleRebuild() }
         keepDecoy()
         lock.withLock { Array(watchers.values) }.forEach { $0(c) }
     }
@@ -274,6 +278,29 @@ final class UnlockedDevice: @unchecked Sendable {
         Task { try? await session.save(deviceEntry(seen: seen)) }
     }
 
+    // MARK: recent
+
+    /// Recent: opened on this device (`VaultStore.recent`).
+    private func recent() -> [String: UInt64] {
+        store?.recent(session.stored) ?? [:]
+    }
+
+    /// Recent changed so that a site's logins would sit in another order
+    /// in the quick store than they were written in.
+    private func orderStale() -> Bool {
+        guard quick != nil, let was = lock.withLock({ builtOrder }) else { return false }
+        let entries = lock.withLock { _state.contents.entries }
+        return QuickTier.order(EntryList.byRecent(entries, used: recent())) != was
+    }
+
+    /// After an open (`VaultStore.noteUsed`): the quick store follows
+    /// Recent, so a locked Get lists each site's logins in its order.
+    func recentChanged() {
+        Task.detached { [weak self] in
+            guard let self, self.orderStale() else { return }
+            self.scheduleRebuild()
+        }
+    }
     // MARK: sharing
 
     func setShared(_ id: String, _ on: Bool) async throws { try await session.setShared(id, on) }
@@ -324,12 +351,22 @@ final class UnlockedDevice: @unchecked Sendable {
         guard start else { return }
         Task.detached { [weak self] in
             while let self {
-                let (entries, memo) = self.lock.withLock { (self._state.contents.entries, self.quickMemo) }
+                let (all, memo) = self.lock.withLock { (self._state.contents.entries, self.quickMemo) }
                 self.update { $0.quickBuilding = true }
                 defer { self.update { $0.quickBuilding = false } }
+                // Logins copied from a locked Get go into Recent first, under
+                // the same approval (docs/APP-UI.md "Locked home").
+                let used = await quick.takeUses(entries: all, session: self.grant)
+                if !used.isEmpty, let store = self.store {
+                    _ = store.noteUsedAt(used, in: self.session.stored)
+                    self.update { $0.usesTaken += 1 }
+                }
+                // Each site's logins most recently used first, so a locked Get lists them that way.
+                let entries = EntryList.byRecent(all, used: self.recent())
                 do {
                     try await quick.rebuild(entries: entries, session: self.grant, memo: memo,
                                             unlocked: self.session.unlocked)
+                    self.lock.withLock { self.builtOrder = QuickTier.order(entries) }
                     // No longer the main vault: what was just written goes.
                     // Otherwise the system lists this vault's passkeys.
                     if self.quick == nil {

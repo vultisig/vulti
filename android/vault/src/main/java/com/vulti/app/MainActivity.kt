@@ -480,6 +480,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun checkChoosePicture() = c.checkChoosePicture()
         override fun checkPassphrase(text: String, passphrase: String) = c.checkPassphrase(text, passphrase)
         override fun copy(text: String, secret: Boolean) = Clip.copy(this@MainActivity, text, secret)
+        override fun usedLogin(site: String, username: String) = c.usedLogin(site, username)
         override fun openHealth() = c.openHealth()
         override fun setBreachCheck(on: Boolean) { c.breachCheck = on; render() }
         override fun openSite(url: String) {
