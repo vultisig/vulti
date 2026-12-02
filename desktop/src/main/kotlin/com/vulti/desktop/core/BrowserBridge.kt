@@ -52,6 +52,24 @@ interface BrowserActions {
         Result.failure(BrowserFailure("unrecognised request"))
     /** Save 2FA code: [code] read from the page goes to "Add code to" (locked: after the next unlock). True: it waits. */
     fun addCode(code: Totp, host: String, username: String): Result<AddedCode> = Result.failure(BrowserFailure("unrecognised request"))
+    /** Fill a card (SPEC.md 6.24): the open vault's cards after one user check. Locked: a failure ("locked"). */
+    fun cards(host: String): Result<List<BrowserCard>> = Result.failure(BrowserFailure("locked"))
+}
+
+/** A card for the extension to fill (SPEC.md 6.24): never its PIN. */
+data class BrowserCard(val title: String, val holder: String, val number: String, val expiry: String, val cvv: String) {
+    val json: Map<String, Any> get() = mapOf("title" to title, "holder" to holder, "number" to number, "expiry" to expiry, "cvv" to cvv)
+
+    companion object {
+        /** The live card items of an open vault that have a number. */
+        fun of(entries: List<uniffi.vulti_ffi.Entry>): List<BrowserCard> = entries.mapNotNull { e ->
+            val i = e.item
+            if (e.deleted || i == null || i.kind != "card") return@mapNotNull null
+            val number = i.fields["number"].orEmpty().filter(Char::isDigit)
+            if (number.isEmpty()) null
+            else BrowserCard(i.title, i.fields["cardholder"].orEmpty(), number, i.fields["expiry"].orEmpty(), i.fields["cvv"].orEmpty())
+        }
+    }
 }
 
 /** Save 2FA code: a site's two-factor setup, from pictures of its QR code or its setup key typed in. */
@@ -130,6 +148,10 @@ object BrowserRequests {
                         is AddedCode.Pick -> mapOf("ok" to false, "error" to "pick", "usernames" to it.usernames)
                     }
                 }, ::failure)
+            }
+            "cards" -> {
+                val host = (req["host"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing host")
+                actions.cards(host).fold({ mapOf("ok" to true, "cards" to it.map(BrowserCard::json)) }, { failure(it) })
             }
             "generate" -> actions.generate()?.let { mapOf("ok" to true, "password" to it) } ?: fail("unrecognised request")
             "used" -> {

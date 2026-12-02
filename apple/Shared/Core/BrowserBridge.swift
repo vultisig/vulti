@@ -28,6 +28,9 @@
 //     Unlocked the app opens the login; locked it is a locked Edit.
 //     {"ok":false,"error":"no-code"} when none reads;
 //     {"ok":false,"error":"pick","usernames":[...]} when H has several and U is empty
+//   {"type":"cards","host":H}                          -> {"ok":true,"cards":[{title,holder,number,expiry,cvv}]}
+//     Fill a card (SPEC.md 6.24): the open vault's cards after one user
+//     check ("Fill a card on H"); never the PIN. Locked: {"ok":false,"error":"locked"}
 //   {"type":"agent-fill","host":H}                     -> {"ok":true,"fill":{rotation,form,username,current,new,code?}|null}
 //     only while an agent rotation is armed for H's site (AgentRotation.swift);
 //     the helper does not start the app for it
@@ -57,6 +60,9 @@ protocol BrowserActions: Sendable {
     /// Save 2FA code: `code` read from the page goes to "Add code to"
     /// (locked: after the next unlock). `locked` says it waits.
     func addCode(_ code: Totp, host: String, username: String) async -> Result<AddedCode, BrowserFailure>
+    /// Fill a card: the open vault's cards after one user check. Locked:
+    /// a failure ("locked"); no device holds a whole card then.
+    func cards(host: String) async -> Result<[BrowserCard], BrowserFailure>
     /// The agent's armed fill for `host`'s site, if any (AgentRotations.fill).
     func agentFill(host: String) async -> AgentFill?
     /// What the extension filled for that rotation.
@@ -72,8 +78,31 @@ extension BrowserActions {
     func edit(host: String, before: String, username: String, password: String) async -> Result<Bool, BrowserFailure> {
         .failure(BrowserFailure("unrecognised request"))
     }
+    func cards(host: String) async -> Result<[BrowserCard], BrowserFailure> { .failure(BrowserFailure("locked")) }
     func agentFill(host: String) async -> AgentFill? { nil }
     func agentFilled(rotation: String, report: AgentFillReport) async {}
+}
+
+/// A card for the extension to fill (SPEC.md 6.24): never its PIN.
+struct BrowserCard: Equatable, Sendable {
+    let title: String
+    let holder: String
+    let number: String
+    let expiry: String
+    let cvv: String
+
+    var json: [String: Any] { ["title": title, "holder": holder, "number": number, "expiry": expiry, "cvv": cvv] }
+
+    /// The live card items of an open vault that have a number.
+    static func of(_ entries: [Entry]) -> [BrowserCard] {
+        entries.compactMap { e in
+            guard !e.deleted, let i = e.item, i.kind == "card" else { return nil }
+            let number = (i.fields["number"] ?? "").filter(\.isNumber)
+            guard !number.isEmpty else { return nil }
+            return BrowserCard(title: i.title, holder: i.fields["cardholder"] ?? "", number: number,
+                               expiry: i.fields["expiry"] ?? "", cvv: i.fields["cvv"] ?? "")
+        }
+    }
 }
 
 struct BrowserFailure: Error, Equatable {
@@ -135,6 +164,12 @@ enum BrowserRequests {
             switch await actions.addCode(code, host: host, username: req["username"] as? String ?? "") {
             case .success(.saved(let username, let locked)): return ["ok": true, "locked": locked, "username": username]
             case .success(.pick(let usernames)): return ["ok": false, "error": "pick", "usernames": usernames]
+            case .failure(let e): return fail(e.message)
+            }
+        case "cards":
+            guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }
+            switch await actions.cards(host: host) {
+            case .success(let cards): return ["ok": true, "cards": cards.map(\.json)]
             case .failure(let e): return fail(e.message)
             }
         case "generate":

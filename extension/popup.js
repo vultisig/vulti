@@ -15,7 +15,7 @@ function notice(text) {
 
 // One page at a time: home (Get, Add), add, list (several logins), account (the one picked).
 function page(name) {
-  for (const p of ["home", "add-page", "list-page", "account-page", "edit-page", "code-page"]) $(p).hidden = p !== name;
+  for (const p of ["home", "add-page", "list-page", "account-page", "edit-page", "code-page", "cards-page"]) $(p).hidden = p !== name;
   if (name === "add-page") {
     show($("add-status"), "");
     $("add-user").focus();
@@ -31,7 +31,7 @@ function savedText(reply) {
 
 // background.js API: a worker started before the files changed answers with
 // another number (or none), so the extension reloads and starts the new one.
-const API = 8;
+const API = 9;
 
 async function init() {
   const state = await send({ type: "state" });
@@ -64,6 +64,8 @@ async function init() {
     $("pending-for").textContent = who ? ` as ${who}` : "";
     $("pending").hidden = false;
   }
+  // A payment form on the page: Fill card (the open vault's cards).
+  $("fill-card").hidden = !state.cardForm;
   // Still on the site Vulti last filled in this tab: that login's card,
   // with its Get (a fresh approval shows the password and code again).
   if (state.last) {
@@ -279,6 +281,50 @@ $("get").addEventListener("click", async () => {
 });
 
 $("add").addEventListener("click", () => page("add-page"));
+
+// Fill card (SPEC.md 6.24): unlocked only, the open vault's cards after
+// Vulti's user check ("Fill a card on shop.com"). One card fills at once;
+// several are listed by title and last four digits. They stay in this
+// popup only, gone when it closes; never the PIN.
+const cardName = (c) => `${(c.title || "").trim() || "Card"} ending ${c.number.slice(-4)}`;
+
+function cardFilledText(reply) {
+  const words = { number: "number", expiry: "expiry", month: "expiry", year: "expiry", cvv: "CVV", holder: "name" };
+  const parts = [...new Set((reply.filled || []).map((k) => words[k]))];
+  if (!parts.length) return "Nothing to fill on this page";
+  return `Filled card ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}`;
+}
+
+async function fillCard(card, status) {
+  const reply = await send({ type: "fill-card", card });
+  if (!reply.ok) return show(status, reply.error, true);
+  show(status, cardFilledText(reply), !(reply.filled || []).length);
+}
+
+$("fill-card").addEventListener("click", async () => {
+  show($("status"), "");
+  busy(true, $("fill-card"));
+  const reply = await send({ type: "cards" });
+  busy(false, $("fill-card"));
+  if (!reply.ok) {
+    return show($("status"), reply.error === "locked" ? "Unlock Vulti to fill a card." : reply.error, true);
+  }
+  const cards = (reply.cards || []).filter((c) => c.number);
+  if (!cards.length) return show($("status"), "No cards in Vulti");
+  if (cards.length === 1) return fillCard(cards[0], $("status"));
+  $("cards").replaceChildren(...cards.map((c) => {
+    const b = document.createElement("button");
+    b.className = "row";
+    b.innerHTML = '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/></svg>';
+    b.append(Object.assign(document.createElement("span"), { textContent: cardName(c) }));
+    b.addEventListener("click", () => fillCard(c, $("cards-status")));
+    return b;
+  }));
+  show($("cards-status"), "");
+  page("cards-page");
+  $("cards").querySelector(".row")?.focus();
+});
+$("cards-back").addEventListener("click", () => page("home"));
 
 // Save 2FA code: the page's QR code (or a setup key typed in) goes to
 // Vulti, which reads it and, after its user check ("Save x.com"), saves it

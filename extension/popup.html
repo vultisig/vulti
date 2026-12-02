@@ -136,6 +136,10 @@
             <svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4" /><path d="M10.8 12.2 20 3M17 6l3 3M15 8l2 2" /></svg>
             <span class="label" id="get-label">Get</span><span class="spin" hidden></span>
           </button>
+          <button id="fill-card" class="pill tonal" hidden>
+            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18M7 15h4" /></svg>
+            <span class="label">Fill card</span><span class="spin" hidden></span>
+          </button>
           <button id="add" class="pill tonal">
             <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
             <span>Add</span>
@@ -160,6 +164,17 @@
         <b id="list-title">Logins</b>
       </div>
       <div class="list" id="logins"></div>
+    </main>
+
+    <main id="cards-page" hidden>
+      <div class="bar">
+        <button id="cards-back" class="word" aria-label="Back">
+          <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+        <b>Cards</b>
+      </div>
+      <div class="list" id="cards"></div>
+      <p class="status" id="cards-status" hidden></p>
     </main>
 
     <main id="account-page" hidden>

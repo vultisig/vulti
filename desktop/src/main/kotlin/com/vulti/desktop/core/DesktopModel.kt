@@ -2768,6 +2768,25 @@ class DesktopModel(
         /** The forms' Generate, with their kept options. */
         override fun generate(): String? = generatePassword().ifEmpty { null }
 
+        /** Fill a card (SPEC.md 6.24): unlocked only, the open vault's cards after one user check ("Fill a card on host"). */
+        override fun cards(host: String): Result<List<BrowserCard>> {
+            val v = vault ?: return Result.failure(BrowserFailure("locked"))
+            val cards = BrowserCard.of(v.contents.entries)
+            if (cards.isEmpty()) return Result.success(emptyList())
+            val site = siteToHost(host) ?: host
+            val answer = CompletableFuture<Result<List<BrowserCard>>>()
+            auth.execute {
+                answer.complete(try {
+                    if (!verify("Fill a card on $site")) Result.failure(BrowserFailure("Cancelled"))
+                    else { openKeyWindow(); Result.success(cards) }
+                } catch (e: Exception) {
+                    warn("browser cards", e)
+                    Result.failure(BrowserFailure("Cancelled"))
+                })
+            }
+            return try { answer.get() } catch (e: Exception) { Result.failure(BrowserFailure("Vulti is closing")) }
+        }
+
         /**
          * Edit from the browser extension: the login on [host] named [before]
          * gets [username] and [password], its notes and code kept. No form:

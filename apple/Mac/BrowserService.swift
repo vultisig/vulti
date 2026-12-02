@@ -123,6 +123,11 @@ private struct ModelActions: BrowserActions {
         return await model.browserEdit(host: host, before: before, username: username, password: password)
     }
 
+    func cards(host: String) async -> Result<[BrowserCard], BrowserFailure> {
+        guard let model else { return .failure(BrowserFailure("Vulti is closing")) }
+        return await model.browserCards(host: host)
+    }
+
     func agentFill(host: String) async -> AgentFill? {
         guard let agent = await MainActor.run(body: { model?.agent }) else { return nil }
         return await agent.fill(host: host)
@@ -194,6 +199,24 @@ extension AppModel {
             }
             refreshUnsynced()
             return .success(added)
+        } catch is AuthCancelled {
+            return .failure(BrowserFailure("Cancelled"))
+        } catch {
+            return .failure(BrowserFailure(FailureText.describe(error)))
+        }
+    }
+
+    /// Fill a card from the browser extension (SPEC.md 6.24): unlocked
+    /// only, the open vault's cards after one user check. Locked, none:
+    /// no device holds a whole card then.
+    func browserCards(host: String) async -> Result<[BrowserCard], BrowserFailure> {
+        guard device != nil else { return .failure(BrowserFailure("locked")) }
+        let cards = BrowserCard.of(contents.entries)
+        guard !cards.isEmpty else { return .success([]) }
+        do {
+            let grant = try await auth.authenticate(reason: "Fill a card on \(Sites.lookupHost(host) ?? host)")
+            grant.invalidate() // no key operation: the check is the user's yes
+            return .success(cards)
         } catch is AuthCancelled {
             return .failure(BrowserFailure("Cancelled"))
         } catch {

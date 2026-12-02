@@ -118,6 +118,24 @@ class BrowserBridgeTest : LoopbackHarness() {
         assertEquals(mapOf("ok" to true, "password" to "BridgeOrbitTiger482!"), BrowserRequests.handle(mapOf("type" to "generate"), gen))
     }
 
+    /** Cards (SPEC.md 6.24): locked, none; unlocked, each with its fields and never a PIN; only live items with a number. */
+    @Test fun cardsRequest() {
+        assertEquals(mapOf("ok" to false, "error" to "locked"), BrowserRequests.handle(mapOf("type" to "cards", "host" to "shop.com"), Fake()))
+        assertEquals(mapOf("ok" to false, "error" to "missing host"), BrowserRequests.handle(mapOf("type" to "cards"), Fake()))
+        fun item(title: String, fields: Map<String, String>, deleted: Boolean = false) =
+            uniffi.vulti_ffi.Entry(id = title, host = "", username = "", password = "", notes = "", quick = false, createdAt = 0uL,
+                updatedAt = 0uL, deleted = deleted, item = uniffi.vulti_ffi.Item("card", title, fields))
+        val cards = BrowserCard.of(listOf(
+            item("Visa", mapOf("cardholder" to "J P", "number" to "4111 1111 1111 1111", "expiry" to "09/29", "cvv" to "123", "pin" to "9999")),
+            item("Old", mapOf("number" to "4000"), deleted = true),
+            item("Empty", mapOf("cardholder" to "J P")),
+        ))
+        val unlocked = object : BrowserActions by Fake() { override fun cards(host: String) = Result.success(cards) }
+        val reply = BrowserRequests.handle(mapOf("type" to "cards", "host" to "shop.com"), unlocked)
+        assertEquals(mapOf("ok" to true, "cards" to listOf(mapOf("title" to "Visa", "holder" to "J P", "number" to "4111111111111111",
+            "expiry" to "09/29", "cvv" to "123"))), reply)
+    }
+
     /** A login the extension filled is noted for Recent; nothing comes back. */
     @Test fun usedIsNoted() {
         val f = Fake()

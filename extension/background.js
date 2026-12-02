@@ -30,7 +30,7 @@ const NATIVE_HOST = "com.vulti.host";
 // other. Brave and Chrome read an unpacked popup from disk on every open but
 // keep this worker until the extension reloads; the popup reloads it when
 // the numbers differ (popup.js API).
-const API = 8;
+const API = 9;
 const PENDING_TTL_MS = 5 * 60 * 1000; // a captured login waiting to be saved
 const HELD_TTL_MS = 60 * 1000; // several logins: a minute from the last pick
 const HTTPS_ONLY = "Vulti only works on https pages";
@@ -206,6 +206,85 @@ function fillInPage(host, username, password, code) {
   if (codeField) set(codeField, code);
   codeBoxes.forEach((el, i) => set(el, code[i]));
   return { filledUser: !!(user && username), filledPassword: !!pw, filledCode: !!(codeField || codeBoxes.length) };
+}
+
+// Runs inside the page (each frame of the tab's own site). Must be
+// self-contained. A payment-card form (SPEC.md 6.24): its fields told apart
+// by autocomplete (cc-number, cc-exp, cc-exp-month, cc-exp-year, cc-csc,
+// cc-name), else by an unmistakable name or id (android CardFill.kt's
+// rules). `card` null: only says whether the frame has a card number field.
+// Otherwise fills them: number, expiry (whole, or month and year, text or a
+// list), CVV and cardholder. Never submits.
+function cardInPage(host, card) {
+  if (location.hostname !== host || location.protocol !== "https:") return { moved: true };
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    const st = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none";
+  };
+  const kindOf = (el) => {
+    const ac = (el.autocomplete || el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
+    const has = (...t) => t.some((x) => ac.includes(x));
+    if (has("cc-number")) return "number";
+    if (has("cc-csc")) return "cvv";
+    if (has("cc-exp-month")) return "month";
+    if (has("cc-exp-year")) return "year";
+    if (has("cc-exp")) return "expiry";
+    if (has("cc-name")) return "holder";
+    const nm = `${el.name || ""} ${el.id || ""}`.toLowerCase();
+    if (/card.?num|cc.?num|ccnumber|cardno/.test(nm)) return "number";
+    if (/(^|[^a-z])(cvv|cvc|csc|cvv2|cid)([^a-z]|$)|card.?(security|verification)|card.?code/.test(nm)) return "cvv";
+    if (/(exp|expiry|expiration).?(month|mm)|cc.?month|card.?month/.test(nm)) return "month";
+    if (/(exp|expiry|expiration).?(year|yy)|cc.?year|card.?year/.test(nm)) return "year";
+    if (/cc.?exp|card.?exp|expiry.?date|expiration.?date/.test(nm)) return "expiry";
+    if (/card.?holder|name.?on.?card|cc.?name|holder.?name/.test(nm)) return "holder";
+    return null;
+  };
+  const fields = [...document.querySelectorAll("input, select")]
+    .filter((el) => visible(el) && !el.disabled && !el.readOnly && el.type !== "hidden" && el.type !== "password")
+    .map((el) => ({ el, kind: kindOf(el) }))
+    .filter((f) => f.kind);
+  const has = fields.some((f) => f.kind === "number");
+  if (!card) return { cardForm: has };
+  if (!has) return { filled: [] };
+  const set = (el, value) => {
+    if (el.tagName === "SELECT") {
+      const opt = [...el.options].find((o) => value.match(o));
+      if (!opt) return false;
+      el.value = opt.value;
+    } else {
+      const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")?.set;
+      setter ? setter.call(el, value.text) : (el.value = value.text);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  };
+  const text = (t) => ({ text: t, match: (o) => o.value.trim() === t || o.text.trim() === t });
+  const m = /^\s*(\d{1,2})\s*[/\-. ]?\s*(\d{2}|\d{4})\s*$/.exec(card.expiry || "");
+  const month = m && +m[1] >= 1 && +m[1] <= 12 ? +m[1] : null;
+  const year = m ? +m[2] % 100 : null;
+  const two = (n) => String(n).padStart(2, "0");
+  const filled = new Set();
+  for (const { el, kind } of fields) {
+    let v = null;
+    if (kind === "number" && card.number) v = text(card.number);
+    else if (kind === "cvv" && card.cvv) v = text(card.cvv);
+    else if (kind === "holder" && card.holder) v = text(card.holder);
+    else if (kind === "expiry" && month) {
+      // MM/YY unless the field is long enough for MM/YYYY and asks for it.
+      const long = el.maxLength >= 7 || /yyyy/i.test(el.placeholder || "");
+      v = text(`${two(month)}/${long && el.maxLength !== 5 ? 2000 + year : two(year)}`);
+      v.match = (o) => o.value.includes(two(month)) && o.value.includes(two(year));
+    } else if (kind === "month" && month) {
+      v = { text: two(month), match: (o) => +o.value === month || +o.text.trim().slice(0, 2) === month };
+    } else if (kind === "year" && year !== null) {
+      const four = el.tagName === "SELECT" ? null : !(el.maxLength > 0 && el.maxLength <= 3);
+      v = { text: four ? String(2000 + year) : two(year), match: (o) => +o.value % 100 === year && /^\d{2}(\d{2})?$/.test(o.value.trim()) };
+    }
+    if (v && set(el, v)) filled.add(kind);
+  }
+  return { filled: [...filled] };
 }
 
 // Runs inside the page. Must be self-contained. A change-password form:
@@ -398,6 +477,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         pending: pending && { username: pending.username },
         // The login last filled in this tab, while it is still on that site.
         last: last && siteOf(last.host) === siteOf(host) ? { username: last.username } : null,
+        // The page has a card form: the popup offers Fill card.
+        cardForm: host ? (await inFrames(tab, cardInPage, [host, null])).some((r) => r.cardForm) : false,
       };
     }
     if (msg.type === "fill") {
@@ -474,6 +555,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     // A new password from the app's generator (the forms' Generate).
     if (msg.type === "generate") return native({ type: "generate" });
+    // Fill a card (SPEC.md 6.24): the open vault's cards, after the app's
+    // user check; locked, none. The popup holds them only while it is open.
+    if (msg.type === "cards") {
+      const host = tabHost(tab);
+      if (!host) return noHost(tab);
+      return native({ type: "cards", host });
+    }
+    if (msg.type === "fill-card") {
+      const host = tabHost(tab);
+      if (!host) return noHost(tab);
+      const c = msg.card || {};
+      const card = { number: String(c.number || ""), expiry: String(c.expiry || ""), cvv: String(c.cvv || ""), holder: String(c.holder || "") };
+      const results = await inFrames(tab, cardInPage, [host, card]);
+      const filled = [...new Set(results.flatMap((r) => r?.filled || []))];
+      return { ok: true, filled };
+    }
     // Save 2FA code: the page's QR codes as pictures, or a setup key typed in,
     // for the login named `username` (empty: the site's only one).
     if (msg.type === "add-code") {
@@ -520,6 +617,19 @@ async function pngBase64(canvas) {
 // What the tab shows, cut to those pictures (with a margin, so a code's
 // quiet zone is there), as PNG. With none, the whole view, smaller. The
 // app reads the codes; every message to it stays under 1 MiB.
+// A page function in each frame of the tab that Vulti may read (the tab's
+// own site; a payment provider's frame on another site is out of reach),
+// falling back to the top frame. Its results, frames that moved left out.
+async function inFrames(tab, func, args) {
+  let runs;
+  try {
+    runs = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func, args });
+  } catch {
+    runs = await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, func, args }).catch(() => []);
+  }
+  return runs.map((r) => r?.result).filter((r) => r && !r.moved);
+}
+
 async function pageCodes(tab) {
   const budget = 900_000;
   let found = { rects: [], width: 0 };
