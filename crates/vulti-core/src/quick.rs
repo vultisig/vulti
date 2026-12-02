@@ -500,8 +500,16 @@ impl QuickStore {
     }
 
     /// Logins for exactly this host, or `None`. One user approval.
+    /// A whole code not kept on one device is left out, so a store written
+    /// before codes needed two devices gives none until its next rebuild
+    /// (SPEC.md 6.23).
     pub fn get(&self, device: &dyn DeviceKey, host: &str) -> Result<Option<Vec<Credential>>> {
-        self.read(&self.slot_for(device, host)?)
+        let found: Option<Vec<Credential>> = self.read(&self.slot_for(device, host)?)?;
+        Ok(found.map(|v| {
+            v.into_iter()
+                .map(|c| Credential { totp: quick_code(c.totp.as_ref()), ..c })
+                .collect()
+        }))
     }
 
     /// What a person types on the locked home screen. With a dot (or an IP
@@ -614,7 +622,7 @@ impl QuickStore {
                 site: c.host,
                 username: c.username,
                 password: c.password,
-                totp: c.totp,
+                totp: quick_code(c.totp.as_ref()),
                 file: c.file,
                 notes: c.notes,
                 recent: c.recent,

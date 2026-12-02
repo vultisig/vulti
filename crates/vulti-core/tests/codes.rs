@@ -84,3 +84,19 @@ fn a_piece_never_reaches_the_vault() {
     assert_eq!(bank.totp, Some(code()));
     assert_eq!(got.pending.len(), 1);
 }
+
+#[test]
+fn a_store_from_before_gives_no_whole_code_until_rebuilt() {
+    // A quick store written before codes needed two devices holds whole codes.
+    let d = SoftwareDeviceKey::generate(&mut OsRng);
+    let mut s = QuickStore::default();
+    let old = Credential { totp: Some(code()), ..cred("jo", "pw") };
+    let kept = Credential { totp: Some(Totp { alone: true, ..code() }), ..cred("al", "pw2") };
+    s.put(&d, "bank.com", &[old, kept], &mut OsRng).unwrap();
+    let got = s.get(&d, "bank.com").unwrap().unwrap();
+    assert_eq!(got[0].totp, None, "a whole code not kept on one device is not given out");
+    assert_eq!(got[0].password, "pw", "the login itself is");
+    assert!(got[1].totp.as_ref().is_some_and(|t| t.alone && t.piece == 0), "a code kept on one device still is");
+    let found = s.find(&d, "bank.com").unwrap();
+    assert!(found[0].totp.is_none() && found[1].totp.is_some(), "Get on the home screen the same");
+}

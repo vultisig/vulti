@@ -345,7 +345,11 @@ enum AutoSyncTest {
         let h = try AutoSyncHost(device: s.host, identity: mac.identity, from: mac.name)
         _ = try await h.start()
         let seen = Box<NWEndpoint>()
-        let browser = AutoSyncBrowser { seen.value = $0 }
+        // Only this host: a Vulti app running on the same network advertises too.
+        let mine = h.serviceName
+        let browser = AutoSyncBrowser { e in
+            if case .service(let name, _, _, _) = e, name == mine { seen.value = e }
+        }
         browser.start()
         let found = await eventually(8) { seen.value != nil }
         browser.stop()
