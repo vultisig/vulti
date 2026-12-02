@@ -478,6 +478,20 @@ fun autoSyncTest(net: LocalNet) {
     c.biometrics()
     check(c.quick.lookup("locked.example").map { it.password } == listOf("l0cked") && run { c.biometrics(); c.quick.lookup("kept.example").size == 1 },
         "auto: and finds everything the vault holds, its own locked save included")
+    // ---- Recent opened on an unlocked phone reaches the locked one's Get ----
+    val ra = a.vault!!.add("recent.example", "ann", "r-a", "")
+    val rb = a.vault!!.add("recent.example", "bob", "r-b", "")
+    check(eventually { c.store.devicePackage != null }, "recent: the new logins send C a package")
+    settled { c.store.devicePackage }
+    c.biometrics(); c.quick.lookup("recent.example")
+    a.vault!!.noteUsed(rb.id)
+    check(a.vault!!.shareRecent(), "recent: A writes its Recent into the vault")
+    check(eventually { c.store.devicePackage != null }, "recent: a Recent change alone sends C a new package")
+    settled { c.store.devicePackage }
+    c.biometrics()
+    val byRecent = c.quick.lookup("recent.example")
+    check(byRecent.map { it.username } == listOf("bob", "ann") && byRecent.map { it.recent } == listOf(true, false),
+        "recent: C's locked Get lists the login opened on A first, marked (${byRecent.map { it.username to it.recent }}, ${ra.id})")
     // ---- codes need two devices (SPEC.md 6.23) ----
     val code = totpFromSecret("JBSWY3DPEHPK3PXP", "Otp", "c")
     val withCode = a.vault!!.add("otp.example", "c", "0tp", "", totp = code)

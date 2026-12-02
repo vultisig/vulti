@@ -3127,9 +3127,17 @@ pub struct DevicePackage {
     /// entries). Sealing keeps only what `QuickStore.rebuild` reads: for a
     /// live quick login `host`, `username`, `password`, `notes`, `totp` and
     /// `passkey`; for a live file its `label` and `name`. Opened entries have
-    /// an empty `id`, zero dates, and a `file` with only `label` and `name`.
+    /// an empty `id` (one in `recent`: its own), zero dates, and a `file` with only `label` and `name`.
     /// Pass them straight to `QuickStore.rebuild`, never to a vault log.
+    /// In the sender's Recent order, so a locked Get lists them that way.
     pub entries: Vec<Entry>,
+    /// The entries in the sender's Recent (the vault's merged Recent), by
+    /// id. Sealing marks each login in it; an opened package gives those
+    /// entries an id of their own (`recent-<n>`) and lists them here, to
+    /// pass as `recent` to `QuickStore.rebuild`. A package from an older
+    /// version has none.
+    #[uniffi(default = [])]
+    pub recent: Vec<String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -3158,6 +3166,9 @@ struct DeviceEntryNote {
     passkey: Option<vulti_core::passkey::Passkey>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     file: Option<DeviceFileNote>,
+    /// In the sender's Recent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    recent: bool,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -3174,14 +3185,23 @@ pub fn seal_device_package(device_key: Vec<u8>, package: DevicePackage) -> Resul
     let recipient = PublicKey::from_sec1_bytes(&device_key).map_err(|_| VultiError::Malformed {
         reason: "bad device key".into(),
     })?;
+    let recent: std::collections::HashSet<String> = package.recent.into_iter().collect();
     let entries: Vec<vault::Entry> = package.entries.into_iter().map(Into::into).collect();
     let note = DevicePackageNote {
         v: 1,
         mark: package.mark,
         seq: package.seq,
-        entries: vulti_core::device::quick_view(&entries)
-            .into_iter()
-            .map(|e| DeviceEntryNote {
+        // One at a time, so each kept entry's Recent mark comes with it
+        // (`quick_view` drops ids).
+        entries: entries
+            .iter()
+            .flat_map(|e| {
+                let mark = recent.contains(&e.id);
+                vulti_core::device::quick_view(std::slice::from_ref(e))
+                    .into_iter()
+                    .map(move |v| (v, mark))
+            })
+            .map(|(e, mark)| DeviceEntryNote {
                 quick: e.quick,
                 host: e.host.clone(),
                 username: e.username.clone(),
@@ -3193,6 +3213,7 @@ pub fn seal_device_package(device_key: Vec<u8>, package: DevicePackage) -> Resul
                     label: f.label.clone(),
                     name: f.name.clone(),
                 }),
+                recent: mark && e.file.is_none(),
             })
             .collect(),
     };
@@ -3232,13 +3253,22 @@ pub fn open_device_package(
             reason: "unknown device package".into(),
         });
     }
+    let mut recent = Vec::new();
     Ok(DevicePackage {
         mark: note.mark,
         seq: note.seq,
         entries: note
             .entries
             .into_iter()
-            .map(|n| Entry {
+            .enumerate()
+            .map(|(i, n)| Entry {
+                id: if n.recent {
+                    let id = format!("recent-{i}");
+                    recent.push(id.clone());
+                    id
+                } else {
+                    String::new()
+                },
                 host: n.host,
                 username: n.username,
                 password: n.password,
@@ -3254,6 +3284,7 @@ pub fn open_device_package(
                 ..Entry::default()
             })
             .collect(),
+        recent,
     })
 }
 

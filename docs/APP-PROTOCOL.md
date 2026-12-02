@@ -1334,14 +1334,21 @@ device's next unlock, as before.
    its blob store with `blob` pieces or `blob_none`. A guest from before
    this answers neither, and the file shows as not on the device yet, as
    before.
-3. H→G `{"t":"device_package","package":"<b64 sealDevicePackage(key, DevicePackage(mark, seq: now, entries))>"}`,
+3. H→G `{"t":"device_package","package":"<b64 sealDevicePackage(key, DevicePackage(mark, seq: now, entries, recent))>"}`,
    where `entries` is what H's own quick store is rebuilt from for this
-   vault (`sealDevicePackage` keeps only what the quick store uses: the
-   opened entries have no ids or dates and go to `QuickStore.rebuild`
-   only, never into a log), and `seq` is above the guest's `seq` (as for share packages).
+   vault, in the vault's Recent order (`sealDevicePackage` keeps only what
+   the quick store uses: the opened entries have no ids or dates and go to
+   `QuickStore.rebuild` only, never into a log), `recent` the ids of the
+   entries in H's Recent (its own and the vault's merged), each such login
+   marked in the package, and `seq` is above the guest's `seq` (as for share packages).
+   The guest rebuilds with the marks (`DevicePackage.recent` as opened:
+   those entries get ids of their own), so its locked Get lists and marks
+   the logins opened on any device as H's does. A package from before
+   this has no marks.
    If the guest's `seq` is the seq of the package H last sent it and
-   nothing in `entries` changed since, H sends `{"t":"device_same"}`
-   instead. (A guest cannot read the seq of a package still waiting
+   nothing in `entries` or `recent` changed since, H sends
+   `{"t":"device_same"}` instead; a change of Recent alone sends a new
+   package. (A guest cannot read the seq of a package still waiting
    sealed, so a host may resend one it already sent.)
 4. The guest stores the sealed package beside its main vault, replacing
    the one it had, and answers `{"t":"device_done"}` (after `device_same` too). The **next Get** (or

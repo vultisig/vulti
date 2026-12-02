@@ -5098,10 +5098,19 @@ public struct DevicePackage: Equatable, Hashable {
      * entries). Sealing keeps only what `QuickStore.rebuild` reads: for a
      * live quick login `host`, `username`, `password`, `notes`, `totp` and
      * `passkey`; for a live file its `label` and `name`. Opened entries have
-     * an empty `id`, zero dates, and a `file` with only `label` and `name`.
+     * an empty `id` (one in `recent`: its own), zero dates, and a `file` with only `label` and `name`.
      * Pass them straight to `QuickStore.rebuild`, never to a vault log.
+     * In the sender's Recent order, so a locked Get lists them that way.
      */
     public var entries: [Entry]
+    /**
+     * The entries in the sender's Recent (the vault's merged Recent), by
+     * id. Sealing marks each login in it; an opened package gives those
+     * entries an id of their own (`recent-<n>`) and lists them here, to
+     * pass as `recent` to `QuickStore.rebuild`. A package from an older
+     * version has none.
+     */
+    public var recent: [String]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5121,12 +5130,21 @@ public struct DevicePackage: Equatable, Hashable {
          * entries). Sealing keeps only what `QuickStore.rebuild` reads: for a
          * live quick login `host`, `username`, `password`, `notes`, `totp` and
          * `passkey`; for a live file its `label` and `name`. Opened entries have
-         * an empty `id`, zero dates, and a `file` with only `label` and `name`.
+         * an empty `id` (one in `recent`: its own), zero dates, and a `file` with only `label` and `name`.
          * Pass them straight to `QuickStore.rebuild`, never to a vault log.
-         */entries: [Entry]) {
+         * In the sender's Recent order, so a locked Get lists them that way.
+         */entries: [Entry], 
+        /**
+         * The entries in the sender's Recent (the vault's merged Recent), by
+         * id. Sealing marks each login in it; an opened package gives those
+         * entries an id of their own (`recent-<n>`) and lists them here, to
+         * pass as `recent` to `QuickStore.rebuild`. A package from an older
+         * version has none.
+         */recent: [String] = []) {
         self.mark = mark
         self.seq = seq
         self.entries = entries
+        self.recent = recent
     }
 
     
@@ -5147,7 +5165,8 @@ public struct FfiConverterTypeDevicePackage: FfiConverterRustBuffer {
             try DevicePackage(
                 mark: FfiConverterString.read(from: &buf), 
                 seq: FfiConverterUInt64.read(from: &buf), 
-                entries: FfiConverterSequenceTypeEntry.read(from: &buf)
+                entries: FfiConverterSequenceTypeEntry.read(from: &buf), 
+                recent: FfiConverterSequenceString.read(from: &buf)
         )
     }
 
@@ -5155,6 +5174,7 @@ public struct FfiConverterTypeDevicePackage: FfiConverterRustBuffer {
         FfiConverterString.write(value.mark, into: &buf)
         FfiConverterUInt64.write(value.seq, into: &buf)
         FfiConverterSequenceTypeEntry.write(value.entries, into: &buf)
+        FfiConverterSequenceString.write(value.recent, into: &buf)
     }
 }
 

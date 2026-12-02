@@ -118,7 +118,7 @@ class AutoSync(
     /** This device on tailcat, or null (off in [config], or no library). */
     private val tc: TailcatNode? get() = if (config.tailcat) vaults.tailcat() else null
     /** Host: per device key (hex), the `seq` and entries of the device package last sent to it. */
-    private val sent = ConcurrentHashMap<String, Pair<Long, List<Entry>>>()
+    private val sent = ConcurrentHashMap<String, Pair<Long, Pair<List<Entry>, List<String>>>>()
 
     /**
      * A QR session (pair, unlock, reshare, share) is on screen or running:
@@ -736,18 +736,23 @@ class AutoSync(
         }
 
         private fun sendPackage(k: ByteArray, guestSeq: Long, onlyIfChanged: Boolean) {
-            val entries = session.contents.entries
+            // The logins in the vault's Recent order, those in Recent marked,
+            // so the device's locked Get lists them as this one's does.
+            val used = session.recent
+            val entries = byRecent(session.contents.entries, used)
+            val recent = used.keys.sorted()
+            val now = entries to recent
             val id = hex(k)
             val last = sent[id]
-            if (last != null && last.second == entries) {
+            if (last != null && last.second == now) {
                 if (onlyIfChanged) return
                 if (guestSeq == last.first) { send(mapOf("t" to "device_same")); return }
             }
             val seq = maxOf(nowSeconds(), guestSeq + 1, (last?.first ?: 0L) + 1)
             // The guest's piece of each code, never a whole one (SPEC.md 6.23).
-            val sealed = sealDevicePackage(k, DevicePackage(vaultMark(session.vaultBytes), seq.toULong(), session.codePieces(entries, gid)))
+            val sealed = sealDevicePackage(k, DevicePackage(vaultMark(session.vaultBytes), seq.toULong(), session.codePieces(entries, gid), recent))
             send(mapOf("t" to "device_package", "package" to B64.encode(sealed)))
-            sent[id] = seq to entries
+            sent[id] = seq to now
         }
     }
 

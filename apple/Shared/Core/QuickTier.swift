@@ -40,7 +40,7 @@ actor QuickTier {
         let waiting = pending.map { $0.isWaiting ? $0.refresh(key: key.provider(grant)) : [] } ?? []
         for r in waiting + extra {
             do {
-                try rebuild(r.entries, grant, to: target(r))
+                try rebuild(r.entries, grant, to: target(r), recent: r.recent)
                 try r.commit()
             } catch {
                 Log.net("quick refresh: \(error)")
@@ -83,7 +83,8 @@ actor QuickTier {
         }
         for (at, r) in newest.sorted(by: { ($0.key == url ? 0 : 1) < ($1.key == url ? 0 : 1) }) {
             let shared = sharedURL != nil && at == sharedURL
-            found += try quickFindInEntries(entries: r.entries, query: query).map { var f = $0; f.shared = shared; return f }
+            found += try quickFindInEntriesRanked(entries: r.entries, recent: r.recent, query: query)
+                .map { var f = $0; f.shared = shared; return f }
         }
         guard !opened.isEmpty else { return (found, false) }
         startRebuild(opened, grant)
@@ -104,7 +105,7 @@ actor QuickTier {
             let start = Date()
             for (r, at) in jobs {
                 do {
-                    try Self.write(r.entries, key.provider(grant), to: at)
+                    try Self.write(r.entries, key.provider(grant), recent: r.recent, to: at)
                     try r.commit()
                 } catch {
                     Log.net("quick refresh: \(error)")
@@ -703,6 +704,8 @@ struct UnsyncedList: Identifiable, Equatable, Sendable {
 struct QuickRefresh: @unchecked Sendable {
     let entries: [Entry]
     let commit: () throws -> Void
+    /// Those of `entries` in Recent, by id (a device package's `recent`).
+    var recent: [String] = []
     /// For the shared store (a member's package); false: this device's own
     /// store (a device package of the main vault).
     var shared = true

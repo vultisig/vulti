@@ -133,6 +133,7 @@ fn a_device_package_round_trips_what_the_quick_store_needs() {
         mark: "0123456789abcdef".into(),
         seq: 1_800_000_000,
         entries: entries(),
+        recent: vec![],
     };
     let sealed = seal_device_package(key.public(), package.clone()).unwrap();
     let before = key.uses();
@@ -213,6 +214,7 @@ fn only_the_receiving_device_opens_it() {
             mark: "m".into(),
             seq: 1,
             entries: entries(),
+            recent: vec![],
         },
     )
     .unwrap();
@@ -226,7 +228,8 @@ fn only_the_receiving_device_opens_it() {
         DevicePackage {
             mark: "m".into(),
             seq: 1,
-            entries: vec![]
+            entries: vec![],
+            recent: vec![],
         }
     )
     .is_err());
@@ -256,6 +259,7 @@ fn share_and_device_packages_do_not_open_as_each_other() {
             mark: "m".into(),
             seq: 1,
             entries: entries(),
+            recent: vec![],
         },
     )
     .unwrap();
@@ -285,6 +289,7 @@ fn a_package_that_would_not_fit_one_frame_is_refused() {
                 )
             })
             .collect(),
+        recent: vec![],
     };
     // Each entry is about 150 bytes of JSON: 3,000 fit, 4,000 do not.
     let sealed = seal_device_package(key.public(), big(3_000)).unwrap();
@@ -335,4 +340,36 @@ fn sync_purpose_survives_the_offer_and_the_handshake() {
         Err(VultiError::Malformed { .. })
     ));
     assert!(SessionResponder::new(unknown, guest, None).is_err());
+}
+
+#[test]
+fn a_device_package_carries_the_senders_recent() {
+    let key = Key::new();
+    let all = entries();
+    // github.com's login and the file are in the sender's Recent; a file is never marked.
+    let file_id = all.iter().find(|e| e.file.is_some()).unwrap().id.clone();
+    let gh_id = all.iter().find(|e| e.host == "github.com").unwrap().id.clone();
+    let package = DevicePackage {
+        mark: "0123456789abcdef".into(),
+        seq: 1_800_000_000,
+        entries: all,
+        recent: vec![gh_id, file_id, "gone".into()],
+    };
+    let sealed = seal_device_package(key.public(), package.clone()).unwrap();
+    let opened = open_device_package(key.clone(), key.public(), sealed).unwrap();
+    assert_eq!(opened.recent.len(), 1, "only the login: {:?}", opened.recent);
+    let marked: Vec<&Entry> = opened.entries.iter().filter(|e| !e.id.is_empty()).collect();
+    assert_eq!(marked.len(), 1);
+    assert_eq!((marked[0].host.as_str(), marked[0].id.clone()), ("github.com", opened.recent[0].clone()));
+
+    // Rebuilt with them, the locked Get marks it as the sender's store does.
+    let memo = QuickKeyMemo::new();
+    let b = QuickStore::rebuild_ranked(key.clone(), memo, opened.entries.clone(), opened.recent.clone(), 0).unwrap();
+    let got = b.get(key.clone(), "github.com".into()).unwrap();
+    assert!(got.iter().all(|c| c.recent), "{got:?}");
+
+    // Without Recent, nothing is marked and no entry gets an id.
+    let plain = DevicePackage { recent: vec![], ..package };
+    let opened = open_device_package(key.clone(), key.public(), seal_device_package(key.public(), plain).unwrap()).unwrap();
+    assert!(opened.recent.is_empty() && opened.entries.iter().all(|e| e.id.is_empty()));
 }

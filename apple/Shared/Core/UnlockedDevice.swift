@@ -133,6 +133,10 @@ final class UnlockedDevice: @unchecked Sendable {
     /// marked in the quick store, so a locked Get lists them first.
     func recentIds() -> [String] { Array(recent().keys) }
 
+    /// Recent, entry id to when it was last opened (any device): what a
+    /// device package marks and orders by.
+    func recentUses() -> [String: UInt64] { recent() }
+
     /// A Get rebuilt the store under its own check.
     func markFresh() { lock.withLock { stale = false } }
 

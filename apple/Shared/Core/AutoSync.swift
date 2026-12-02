@@ -279,7 +279,7 @@ struct PendingPackages: Sendable {
             return QuickRefresh(entries: p.entries, commit: {
                 main.usedDevicePackage(seq: p.seq)
                 PasskeyList.replace(with: p.entries)
-            }, shared: false)
+            }, recent: p.recent, shared: false)
         } catch VultiError.DeviceKey(let why) {
             // The approval did not cover it: try again at the next Get.
             Log.net("device package: \(why)")
@@ -443,7 +443,12 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
     let tailcat: TailcatNode?
     /// Per device id: the device package last sent and what it held, for
     /// `device_same`.
-    private var lastSent: [UInt8: (seq: UInt64, entries: [Entry])] = [:]
+    private var lastSent: [UInt8: (seq: UInt64, contents: PackageContents)] = [:]
+    /// What a device package holds: the logins, and those in Recent.
+    struct PackageContents: Equatable {
+        let entries: [Entry]
+        let recent: [String]
+    }
     private var lastSeq: UInt64 = 0
     private var _paused = false
 
@@ -614,7 +619,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         lock.withLock { deviceSessions[id] = session }
         guard let token = keep(session) else { ch.close(); return }
         let device = self.device
-        let sent = Box<[Entry]?>()
+        let sent = Box<PackageContents?>()
         let extraFirst = Box<JSON>()
         extraFirst.value = extra
         /// The first message carries `extra` (this host's `tc`).
@@ -627,11 +632,16 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         /// device has.
         let push: @Sendable (_ first: Bool) -> Void = { [weak self] first in
             guard let self, session.isOpen else { return }
-            let entries = device.state.contents.entries
-            if !first, sent.value == entries { return }
+            // The logins in the vault's Recent order, those in Recent marked,
+            // so the device's locked Get lists them as this one's does.
+            let used = device.recentUses()
+            let now = PackageContents(entries: EntryList.byRecent(device.state.contents.entries, used: used),
+                                      recent: used.keys.sorted())
+            let entries = now.entries
+            if !first, sent.value == now { return }
             let last = self.lock.withLock { self.lastSent[id] }
-            if first, let last, last.seq == held, last.entries == entries {
-                sent.value = entries
+            if first, let last, last.seq == held, last.contents == now {
+                sent.value = now
                 send(["t": "device_same"])
                 return
             }
@@ -640,9 +650,9 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                 // Its own piece of each code, never the whole code (SPEC.md 6.23).
                 let sealed = try sealDevicePackage(deviceKey: key, package: DevicePackage(
                     mark: ShareOps.mark(try device.session.stored.vault.toBytes()), seq: seq,
-                    entries: try device.session.unlocked.codePieces(entries: entries, me: id)))
-                sent.value = entries
-                self.lock.withLock { self.lastSent[id] = (seq, entries) }
+                    entries: try device.session.unlocked.codePieces(entries: entries, me: id), recent: now.recent))
+                sent.value = now
+                self.lock.withLock { self.lastSent[id] = (seq, now) }
                 send(["t": "device_package", "package": Wire.b64(sealed)])
             } catch {
                 Log.net("auto: device package: \(error)")

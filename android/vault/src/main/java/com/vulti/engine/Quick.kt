@@ -288,7 +288,7 @@ class QuickTier(
         val sharedNew = sources.lastOrNull { it.shared }
         // Files come back too, as names only ("Unlock to open").
         // Each result says whether it is from the shared logins: a locked Edit of one goes to the owner.
-        val own = ownNew?.let { quickFindInEntries(it.entries, query) } ?: loadStore().findWithFiles(Limited(storeKey(false), 1), query)
+        val own = ownNew?.let { quickFindInEntriesRanked(it.entries, it.recent, query) } ?: loadStore().findWithFiles(Limited(storeKey(false), 1), query)
         val shared = (sharedNew?.let { quickFindInEntries(it.entries, query) }
             ?: loadShared()?.findWithFiles(Limited(storeKey(true), 1), query))?.map { it.copy(shared = true) }.orEmpty()
         if (opened.isNotEmpty()) rebuildAfter(opened)
@@ -440,7 +440,9 @@ class QuickTier(
     }
 
     /** A package opened (one key operation) and checked: what its store is rebuilt from, then how it is kept or dropped. */
-    private class Opened(val entries: List<Entry>, val shared: Boolean, val use: (ByteArray) -> Unit, val discard: () -> Unit)
+    /** [recent]: those of [entries] in Recent, by id (a device package's `recent`). */
+    private class Opened(val entries: List<Entry>, val shared: Boolean, val use: (ByteArray) -> Unit, val discard: () -> Unit,
+                         val recent: List<String> = emptyList())
 
     /** What a Get opened and is still writing into the stores, oldest first: lookups meanwhile answer from it. */
     private var inFlight: List<Opened> = emptyList()
@@ -468,7 +470,9 @@ class QuickTier(
 
     private fun build(o: Opened): Boolean = try {
         val sites = o.entries.filter { it.quick && !it.deleted && inQuick(it) }.mapNotNull { siteKey(it.host) }.toSet().size
-        o.use(QuickStore.rebuild(key, o.entries, decoysFor(sites).toUInt()).toBytes())
+        val decoys = decoysFor(sites).toUInt()
+        o.use((if (o.recent.isEmpty()) QuickStore.rebuild(key, o.entries, decoys)
+               else QuickStore.rebuildRanked(key, QuickKeyMemo(), o.entries, o.recent, decoys)).toBytes())
         markBuilt(o.shared)
         true
     } catch (e: VultiException.DeviceKey) {
@@ -490,7 +494,7 @@ class QuickTier(
                 if (p.mark == vaultMark(main) && p.seq.toLong() > vaults.deviceSeq()) {
                     val seq = p.seq.toLong()
                     out += Opened(p.entries, false, { vaults.saveQuick(it); vaults.dropDevicePackage(dp, seq) },
-                        { vaults.dropDevicePackage(dp, 0L) })
+                        { vaults.dropDevicePackage(dp, 0L) }, p.recent)
                 } else vaults.dropDevicePackage(dp, 0L)
             } catch (e: VultiException.DeviceKey) {
                 return out // no approval in its window: kept for the next Get

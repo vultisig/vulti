@@ -9662,10 +9662,20 @@ data class DevicePackage (
      * entries). Sealing keeps only what `QuickStore.rebuild` reads: for a
      * live quick login `host`, `username`, `password`, `notes`, `totp` and
      * `passkey`; for a live file its `label` and `name`. Opened entries have
-     * an empty `id`, zero dates, and a `file` with only `label` and `name`.
+     * an empty `id` (one in `recent`: its own), zero dates, and a `file` with only `label` and `name`.
      * Pass them straight to `QuickStore.rebuild`, never to a vault log.
+     * In the sender's Recent order, so a locked Get lists them that way.
      */
     var `entries`: List<Entry>
+    , 
+    /**
+     * The entries in the sender's Recent (the vault's merged Recent), by
+     * id. Sealing marks each login in it; an opened package gives those
+     * entries an id of their own (`recent-<n>`) and lists them here, to
+     * pass as `recent` to `QuickStore.rebuild`. A package from an older
+     * version has none.
+     */
+    var `recent`: List<kotlin.String> = listOf() 
     
 ){
     
@@ -9685,19 +9695,22 @@ public object FfiConverterTypeDevicePackage: FfiConverterRustBuffer<DevicePackag
             FfiConverterString.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterSequenceTypeEntry.read(buf),
+            FfiConverterSequenceString.read(buf),
         )
     }
 
     override fun allocationSize(value: DevicePackage) = (
             FfiConverterString.allocationSize(value.`mark`) +
             FfiConverterULong.allocationSize(value.`seq`) +
-            FfiConverterSequenceTypeEntry.allocationSize(value.`entries`)
+            FfiConverterSequenceTypeEntry.allocationSize(value.`entries`) +
+            FfiConverterSequenceString.allocationSize(value.`recent`)
     )
 
     override fun write(value: DevicePackage, buf: ByteBuffer) {
             FfiConverterString.write(value.`mark`, buf)
             FfiConverterULong.write(value.`seq`, buf)
             FfiConverterSequenceTypeEntry.write(value.`entries`, buf)
+            FfiConverterSequenceString.write(value.`recent`, buf)
     }
 }
 

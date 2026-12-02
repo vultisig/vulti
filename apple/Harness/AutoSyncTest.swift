@@ -87,6 +87,19 @@ enum AutoSyncTest {
         let livePackage = try Data(contentsOf: android.store.main.devicePackageURL)
         check(try await ShareTest.found(android, "auto-live.example").count == 1, "and the next Get finds it")
 
+        // Recent opened on the unlocked device reaches the locked one's Get.
+        let ra = EntryList.new(site: "auto-recent.example", username: "ann", password: "r-a")
+        let rb = EntryList.new(site: "auto-recent.example", username: "bob", password: "r-b")
+        try await owner.save(ra)
+        try await owner.save(rb)
+        check(await eventually { exists(android.store.main.devicePackageURL) }, "recent: the new logins send a package")
+        _ = try await ShareTest.found(android, "auto-recent.example")
+        owner.shareRecent([rb.id: VaultOps.now()])
+        check(await eventually { exists(android.store.main.devicePackageURL) }, "recent: a Recent change alone sends a new package")
+        let byRecent = try await ShareTest.found(android, "auto-recent.example")
+        check(byRecent.map(\.username) == ["bob", "ann"] && byRecent.map(\.recent) == [true, false],
+              "recent: the locked device's Get lists the one opened elsewhere first, marked (\(byRecent.map { ($0.username, $0.recent) }))")
+
         // Codes need two devices (SPEC.md 6.23).
         var withCode = EntryList.new(site: "auto-code.example", username: "otto", password: "otp-pw")
         let code = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "Otp", account: "otto")
