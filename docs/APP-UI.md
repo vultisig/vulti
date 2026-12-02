@@ -1001,8 +1001,18 @@ answers "No vault".
   to fill on this page"), the **Username** with **Copy**, the **Password**
   hidden with **Show** and **Copy**, and the 2FA code ("287 082") with the
   seconds it has left and **Copy**; once it runs out, "Expired. Press Get
-  again." with **Get again**. Shared logins have no code when **Share 2FA
-  codes** is off. Several logins: first a page listing them ("2 logins",
+  for a new code." The popup's Get names what it gets: **Get: github.com**
+  on the first page; on a login's page **Get: github.com:jpthor**, which
+  gets that login only (a new approval, a fresh code, filled again).
+  **Edit** at the top right of a login's page opens a form (Site, Username,
+  Password with Show) and **Save**: the app asks its user check ("Save
+  github.com") and saves, with no form of its own; the login's notes and
+  code stay. Unlocked, the login changes ("Saved."). Locked, it is a locked
+  Edit ("Saved. Approve it at next unlock."), and Get here has the change
+  at once. A login got through the extension counts as used for Recent.
+  Several logins: those in Recent first under "Recent", then "All", once
+  the app marks them.
+  Shared logins have no code when **Share 2FA codes** is off. Several logins: first a page listing them ("2 logins",
   back arrow); picking one fills it and opens its page. Back returns to the
   list to pick another, for a minute with no new approval.
 - **Save** = the Add flow prefilled with site, username and password. If

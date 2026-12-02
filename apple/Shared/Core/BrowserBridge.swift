@@ -9,6 +9,13 @@
 //     left; the secret itself never leaves the app
 //   {"type":"save","host":H,"username":U,"password":P} -> {"ok":true,"locked":Bool}
 //     optional "url": the page it was saved on, for the form's Login page
+//   {"type":"used","host":H,"username":U}              -> {"ok":true}
+//     a login the extension got and filled: noted for Recent, as a Copy
+//     from a locked Get is (docs/APP-UI.md "Locked home")
+//   {"type":"edit","host":H,"username":U,"new_username":N,"password":P}
+//                                                      -> {"ok":true,"locked":Bool}
+//     the login on H named U gets N and P (notes and code kept), after one
+//     user check; unlocked it changes, locked it is a locked Edit
 //   {"type":"agent-fill","host":H}                     -> {"ok":true,"fill":{rotation,form,username,current,new,code?}|null}
 //     only while an agent rotation is armed for H's site (AgentRotation.swift);
 //     the helper does not start the app for it
@@ -27,6 +34,11 @@ protocol BrowserActions: Sendable {
     /// The Add flow prefilled; `locked` says it was a locked save.
     /// `url`: the page the browser saved on (empty: not given).
     func save(host: String, username: String, password: String, url: String) async -> Result<Bool, BrowserFailure>
+    /// A login the extension got and filled: noted for Recent.
+    func used(host: String, username: String) async
+    /// The login on `host` named `before` gets `username` and `password`,
+    /// after one user check; `locked` says it was a locked Edit.
+    func edit(host: String, before: String, username: String, password: String) async -> Result<Bool, BrowserFailure>
     /// The agent's armed fill for `host`'s site, if any (AgentRotations.fill).
     func agentFill(host: String) async -> AgentFill?
     /// What the extension filled for that rotation.
@@ -34,6 +46,10 @@ protocol BrowserActions: Sendable {
 }
 
 extension BrowserActions {
+    func used(host: String, username: String) async {}
+    func edit(host: String, before: String, username: String, password: String) async -> Result<Bool, BrowserFailure> {
+        .failure(BrowserFailure("unrecognised request"))
+    }
     func agentFill(host: String) async -> AgentFill? { nil }
     func agentFilled(rotation: String, report: AgentFillReport) async {}
 }
@@ -74,6 +90,19 @@ enum BrowserRequests {
             case .success(let locked): return ["ok": true, "locked": locked]
             case .failure(let e): return fail(e.message)
             }
+        case "edit":
+            guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }
+            guard let password = req["password"] as? String, !password.isEmpty else { return fail("empty password") }
+            let before = req["username"] as? String ?? ""
+            let username = req["new_username"] as? String ?? before
+            switch await actions.edit(host: host, before: before, username: username, password: password) {
+            case .success(let locked): return ["ok": true, "locked": locked]
+            case .failure(let e): return fail(e.message)
+            }
+        case "used":
+            guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }
+            await actions.used(host: host, username: req["username"] as? String ?? "")
+            return ["ok": true]
         case "agent-fill":
             guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }
             let fill = await actions.agentFill(host: host)

@@ -34,6 +34,11 @@ interface BrowserActions {
     fun query(host: String): Result<List<Credential>>
     /** The Add form prefilled; the answer comes when the user saves or closes it. True: a locked save. */
     fun save(host: String, username: String, password: String): Result<Boolean>
+    /** A login the extension got and filled: noted for Recent, as a Copy from a locked Get is. */
+    fun used(host: String, username: String) {}
+    /** The login on [host] named [before] gets [username] and [password], after one user check. True: a locked Edit. */
+    fun edit(host: String, before: String, username: String, password: String): Result<Boolean> =
+        Result.failure(BrowserFailure("unrecognised request"))
 }
 
 object BrowserRequests {
@@ -61,6 +66,18 @@ object BrowserRequests {
                 val password = (req["password"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("empty password")
                 val username = req["username"] as? String ?: ""
                 actions.save(host, username, password).fold({ mapOf("ok" to true, "locked" to it) }, ::failure)
+            }
+            "edit" -> {
+                val host = (req["host"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing host")
+                val password = (req["password"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("empty password")
+                val before = req["username"] as? String ?: ""
+                actions.edit(host, before, req["new_username"] as? String ?: before, password)
+                    .fold({ mapOf("ok" to true, "locked" to it) }, ::failure)
+            }
+            "used" -> {
+                val host = (req["host"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing host")
+                actions.used(host, req["username"] as? String ?: "")
+                mapOf("ok" to true)
             }
             else -> fail("unrecognised request")
         }
