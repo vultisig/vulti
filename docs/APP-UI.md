@@ -743,9 +743,10 @@ Photos are files (one file entry per photo) and follow everything above.
 ## Cards, IDs, Wi-Fi, notes and SSH keys
 
 Typed items, stored and synced like logins (docs/APP-PROTOCOL.md "Items").
-While locked, Get finds them (SPEC.md 6.24, 6.25) by their title and by
-"card", "id", "wifi", "note" or "ssh" (an ID also by its kind of
-document): a card shows its holder, number and expiry, with its CVV on
+While locked, Get finds them (SPEC.md 6.24, 6.25) by their title, by any
+word of a title of several words ("Starlink Farm" by "starlink" or "farm",
+then listed with starlink.com's logins), and by "card", "id", "wifi",
+"note" or "ssh" (an ID also by its kind of document): a card shows its holder, number and expiry, with its CVV on
 the other device and never its PIN; an ID its fields; a Wi-Fi network its
 name, password and security; a note its text; an SSH key its public key
 and "Private key: Unlock to see it". Each result is a card like a

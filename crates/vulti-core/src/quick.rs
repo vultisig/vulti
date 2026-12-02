@@ -243,6 +243,8 @@ fn group(
             item: None,
         };
         let mut keys = vec![name_key(&title), "card".to_owned()];
+        keys.extend(title_words(&title));
+        keys.sort();
         keys.dedup();
         for key in keys {
             if key.is_empty() || key.contains('.') {
@@ -274,6 +276,7 @@ fn group(
             item: Some(q.clone()),
         };
         let mut keys = vec![name_key(&title), item_kind_word(&it.kind).to_owned()];
+        keys.extend(title_words(&title));
         if let Some(doc) = q.fields.get("document") {
             keys.push(name_key(doc));
         }
@@ -441,6 +444,22 @@ impl NamedCred {
 /// The name-slot key for something a person types without a dot: a site
 /// name (`github`, keyed as `find` keys it) or a file's label (`Tax return`,
 /// lowercase with runs of spaces as one).
+/// Each word of a card's or item's title of several words, so Get finds
+/// "Starlink Farm" by "starlink" or "farm" too (beside the whole title).
+/// Lowercased, trimmed of punctuation at its ends; a word shorter than two
+/// letters, or one with a dot (a site name, kept to its own slot), is left out.
+fn title_words(title: &str) -> Vec<String> {
+    let words: Vec<String> = title
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase())
+        .filter(|w| w.chars().count() >= 2 && !w.contains('.'))
+        .collect();
+    if words.len() < 2 {
+        return Vec::new();
+    }
+    words
+}
+
 fn name_key(input: &str) -> String {
     let collapsed = input
         .trim()

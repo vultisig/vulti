@@ -141,3 +141,44 @@ fn a_locked_get_finds_ids_wifi_notes_and_ssh_keys() {
         .fields
         .contains_key("private_key"));
 }
+
+#[test]
+fn a_locked_get_finds_an_item_by_any_word_of_its_title() {
+    let (_, unlocked) = setup();
+    let d = SoftwareDeviceKey::generate(&mut OsRng);
+    let login = Entry {
+        id: "l".into(),
+        host: "starlink.com".into(),
+        username: "jo".into(),
+        password: "pw".into(),
+        quick: true,
+        created_at: 10,
+        updated_at: 10,
+        ..Entry::default()
+    };
+    let es = vec![
+        login,
+        item(
+            "w",
+            WIFI,
+            "Starlink Farm",
+            &[("ssid", "Starlink Farm"), ("password", "dish-pass"), ("security", "WPA")],
+            "",
+        ),
+        item("x", NOTE, "A b", &[], "short words"),
+    ];
+    let store =
+        QuickStore::rebuild(&d, &unlocked.code_pieces(&es, 1).unwrap(), 0, &mut OsRng).unwrap();
+    let get = |q: &str| store.find_with_files(&d, q).unwrap();
+    // "starlink": the site's login and the network, in one list.
+    let both = get("starlink");
+    assert_eq!(both.len(), 2, "{both:?}");
+    assert!(both.iter().any(|f| f.item.is_some() && f.site == "Starlink Farm"));
+    assert!(both.iter().any(|f| f.item.is_none() && f.username == "jo"));
+    assert_eq!(get("farm").len(), 1);
+    assert_eq!(get("Starlink Farm").len(), 1);
+    assert_eq!(get("FARM").len(), 1);
+    // One-letter words are not keys of their own.
+    assert!(get("a").is_empty() && get("b").is_empty());
+    assert_eq!(get("a b").len(), 1);
+}
