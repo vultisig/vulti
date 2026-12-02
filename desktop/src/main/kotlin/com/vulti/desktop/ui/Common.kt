@@ -345,7 +345,9 @@ fun ValueRow(label: String, value: String, secret: Boolean, a: DesktopActions, s
 
 /** A live one-time code: grouped digits, a countdown ring, and Copy (cleared from the clipboard after 60 s). */
 @Composable
-fun TotpRow(totp: Totp, a: DesktopActions? = null, now: () -> Long = System::currentTimeMillis) {
+fun TotpRow(totp: Totp, a: DesktopActions? = null, now: () -> Long = System::currentTimeMillis,
+            /** The receiving device's Show code / Show CVV: the digits large. */
+            large: Boolean = false) {
     var code by remember(totp) { mutableStateOf("") }
     var remaining by remember(totp) { mutableStateOf(0u) }
     var period by remember(totp) { mutableStateOf(30u) }
@@ -375,7 +377,10 @@ fun TotpRow(totp: Totp, a: DesktopActions? = null, now: () -> Long = System::cur
             if (totp.piece.toInt() != 0) Text("On your other device: open Vulti there", style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             else if (failed) Text("Invalid code", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
-            else SelectionContainer { Text(grouped(code), style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace) }
+            else SelectionContainer {
+                Text(grouped(code), style = if (large) MaterialTheme.typography.displaySmall else MaterialTheme.typography.titleLarge,
+                    fontFamily = FontFamily.Monospace)
+            }
         }
         if (!failed && totp.piece.toInt() == 0) {
             // A CVV does not roll over: no countdown.

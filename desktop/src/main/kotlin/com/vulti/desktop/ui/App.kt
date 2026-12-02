@@ -291,7 +291,7 @@ private fun CodeAskOverlay(ask: com.vulti.desktop.core.CodeAskState, a: DesktopA
         Text("${ask.username.ifEmpty { DASH }} · ${if (ask.cvv) "CVV" else "2FA"}", style = MaterialTheme.typography.titleMedium)
     }
     when {
-        ask.code != null -> TotpRow(ask.code, a)
+        ask.code != null -> TotpRow(ask.code, a, large = true)
         ask.failed -> Text(if (ask.cvv) "No CVV here for this card. It comes after this computer's next unlock."
             else "No code here for this login. It comes after this computer's next unlock.",
             Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,

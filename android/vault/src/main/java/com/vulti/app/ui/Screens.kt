@@ -893,7 +893,7 @@ private fun CodeAskScreen(s: Screen.CodeAsk, a: Actions) = CenteredPage {
     val code = s.code
     when {
         code != null -> Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-            TotpRow(code, a)
+            TotpRow(code, a, large = true)
         }
         s.failed -> Hint(if (s.cvv) "No CVV here for this card. It comes after this device's next unlock."
             else "No code here for this login. It comes after this device's next unlock.")

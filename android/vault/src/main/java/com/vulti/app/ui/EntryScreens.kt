@@ -327,7 +327,9 @@ private fun parseTotp(text: String, issuer: String, account: String): Totp? {
  * over each period, and a copy button. Shows an error if the secret is bad.
  */
 @Composable
-internal fun TotpRow(totp: Totp, a: Actions? = null) {
+internal fun TotpRow(totp: Totp, a: Actions? = null,
+                     /** The receiving device's Show code / Show CVV: the digits large. */
+                     large: Boolean = false) {
     // Only this device's piece (SPEC.md 6.23): the code shows on another of
     // the vault's devices, which this Get has just told.
     // A card's CVV (`fixed`, SPEC.md 6.24) shows the same way, as "CVV".
@@ -364,7 +366,8 @@ internal fun TotpRow(totp: Totp, a: Actions? = null) {
                 Text("Invalid code", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
             } else {
                 SelectionContainer {
-                    Text(grouped(code), style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace)
+                    Text(grouped(code), style = if (large) MaterialTheme.typography.displaySmall else MaterialTheme.typography.titleLarge,
+                        fontFamily = FontFamily.Monospace)
                 }
             }
         }

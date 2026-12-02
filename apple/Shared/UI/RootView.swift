@@ -1078,7 +1078,7 @@ struct CodeAskSheet: View {
             Text(ask.host).font(.title2.weight(.semibold)).foregroundStyle(Palette.primary)
             Text("\(ask.username.isEmpty ? "—" : ask.username) · \(ask.theirs.fixed ? "CVV" : "2FA")").font(.headline).foregroundStyle(Palette.onSurface)
             if let code = model.codeAsk?.code {
-                TotpCardRow(totp: code)
+                TotpCardRow(totp: code, large: true)
                     .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16))
             } else if model.codeAsk?.failed == true {
                 Text(ask.theirs.fixed ? "No CVV here for this card. It comes after this device's next unlock."
@@ -1106,6 +1106,8 @@ struct CodeAskSheet: View {
 struct TotpCardRow: View {
     let totp: Totp
     var onCopy: (() -> Void)?
+    /// The receiving device's Show code / Show CVV: the digits large.
+    var large = false
     @State private var code = ""
     @State private var remaining: UInt32 = 0
     @State private var period: UInt32 = 30
@@ -1124,7 +1126,7 @@ struct TotpCardRow: View {
                     Text("Invalid code").font(.body).foregroundStyle(Palette.error)
                 } else {
                     Text(grouped(code))
-                        .font(.title3.monospaced().weight(.medium))
+                        .font(large ? .largeTitle.monospaced().weight(.medium) : .title3.monospaced().weight(.medium))
                         .monospacedDigit()
                         .foregroundStyle(Palette.onSurface)
                         .textSelection(.enabled)

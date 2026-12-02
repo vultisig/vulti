@@ -335,7 +335,7 @@ Unlock: Add vault takes its place (Apple devices and Android).
 - **2FA ask** (every device, locked or unlocked): when another device of
   the vault sends its piece after a Get, a sheet shows the site, then
   "<username> · 2FA", and **Show code** and **Done**. Show code: the user
-  check, then the code, live with its seconds left and **Copy**, in memory
+  check, then the code in large digits, live with its seconds left and **Copy**, in memory
   only. No piece here for that login: "No code here for this login. It
   comes after this device's next unlock." The other device's piece is good
   for two minutes; it is never stored.
