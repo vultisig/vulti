@@ -526,17 +526,29 @@ never see it). The decoy vault shows the same on what it holds.
   - **Estimated time to change** (only with something to change): **By
     hand** "About 1 hour" (4 minutes a login), **With an agent** "About 30
     minutes, mostly unattended" (2 minutes a login).
-  - **Let an agent change them** (the same): four numbered steps: "Add
-    Vulti to Claude Code (once). In Terminal:" with the command
-    `claude mcp add --scope user vulti -- <this app>/Contents/MacOS/vulti-mcp`
-    and **Copy**; "In Chrome, have the Vulti extension and Claude in
-    Chrome."; "Keep Vulti unlocked, and ask the agent:" with "Vulti is
-    unlocked. Use the vulti tools to change my weak and reused passwords in
-    Chrome." and **Copy**; "Vulti asks which logins it may change. Pick
-    them, and Allow." Footer: "The agent never sees a password: the Vulti
-    extension fills them in on each site. Every new password waits under
-    pending saves until the agent says the site took it." (Agent access,
-    below.)
+  - **Let an agent change them** (the same): four numbered steps.
+    1. "Add Vulti to your AI agent as an MCP server (once). It works with
+       any agent that runs local MCP servers, whatever its model." A
+       segmented picker **Claude Code | Codex | Other**, a line saying where
+       it goes, and what to paste with **Copy**, all naming this copy's
+       `<app>/Contents/MacOS/vulti-mcp`: Claude Code, "In Terminal:"
+       `claude mcp add --scope user vulti -- <path>`; Codex, "In
+       ~/.codex/config.toml:" `[mcp_servers.vulti]` `command = "<path>"`;
+       Other, "In the tool's MCP settings (Cursor, Cline, Cherry Studio and
+       most others take this):" `{"mcpServers":{"vulti":{"command":"<path>"}}}`.
+    2. "Let the agent use Chrome with the Vulti extension in it: Claude in
+       Chrome, or a browser MCP server that attaches to your Chrome, such as
+       Chrome DevTools MCP. A new browser profile has no Vulti extension."
+    3. "Keep Vulti unlocked, and ask the agent:" with "Vulti is unlocked.
+       Use the vulti tools to change my weak and reused passwords in
+       Chrome." and **Copy**.
+    4. "Vulti asks which logins it may change. Pick them, and Allow."
+
+    Footer: "Chat websites (ChatGPT, Grok, Kimi, DeepSeek) cannot run it;
+    their models can, through a tool like these. The agent never sees a
+    password: the Vulti extension fills them in on each site. Every new
+    password waits under pending saves until the agent says the site took
+    it." (Agent access, below.)
 - **The page elsewhere**: one line, "N of M logins need a new password." (or "No
   password needs changing."), and "Turn on the breach check in Settings."
   while it is off. Then one section per issue, with its count, in this

@@ -101,6 +101,40 @@ enum AgentMCP {
 
     struct UnknownTool: Error { let name: String }
 
+    /// How to add Vulti to an agent: per kind of tool, what to paste
+    /// (the Mac's Password health page). `helper`: this copy's vulti-mcp.
+    enum Setup: String, CaseIterable, Identifiable {
+        case claudeCode, codex, json
+        var id: Self { self }
+        var name: String {
+            switch self {
+            case .claudeCode: "Claude Code"
+            case .codex: "Codex"
+            case .json: "Other"
+            }
+        }
+        /// Where it goes.
+        var place: String {
+            switch self {
+            case .claudeCode: "In Terminal:"
+            case .codex: "In ~/.codex/config.toml:"
+            case .json: "In the tool's MCP settings (Cursor, Cline, Cherry Studio and most others take this):"
+            }
+        }
+        func snippet(helper: String) -> String {
+            switch self {
+            case .claudeCode:
+                return "claude mcp add --scope user vulti -- " + (helper.contains(" ") ? "'\(helper)'" : helper)
+            case .codex:
+                return "[mcp_servers.vulti]\ncommand = \"\(helper)\""
+            case .json:
+                let out = try? JSONSerialization.data(withJSONObject: ["mcpServers": ["vulti": ["command": helper]]],
+                                                      options: [.sortedKeys, .withoutEscapingSlashes])
+                return out.map { String(decoding: $0, as: UTF8.self) } ?? ""
+            }
+        }
+    }
+
     static func call(_ name: String, _ args: JSON, _ agent: AgentRotations) async throws -> JSON {
         func string(_ key: String) throws -> String {
             guard let s = args[key] as? String, !s.isEmpty else { throw AgentFailure("missing \(key)") }
