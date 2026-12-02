@@ -25,6 +25,16 @@
 
     <uses-feature android:name="android.hardware.camera.any" android:required="true" />
 
+    <!-- The browsers autofill serves (AutofillPolicy, res/raw/privileged_browsers.json): visible
+         so their signing certificates can be checked. -->
+    <queries>
+        <package android:name="app.vanadium.browser" />
+        <package android:name="com.android.chrome" />
+        <package android:name="com.chrome.beta" />
+        <package android:name="org.mozilla.firefox" />
+        <package android:name="com.brave.browser" />
+    </queries>
+
     <application
         android:name=".VultiApp"
         android:label="Vulti"

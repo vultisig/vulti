@@ -126,6 +126,12 @@ async function clearPending(tabId) {
 // Runs inside the page. Must be self-contained. `code`: the login's current
 // one-time code ("" for none), put in a one-time-code field when the page has one.
 function fillInPage(host, username, password, code) {
+  // Checked again here, in the page that is about to be filled: it may have
+  // navigated between the background worker's check and this script running.
+  const local = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  if (location.hostname !== host || !(location.protocol === "https:" || (location.protocol === "http:" && local))) {
+    return { moved: true };
+  }
   const visible = (el) => {
     const r = el.getBoundingClientRect();
     const s = getComputedStyle(el);
@@ -287,6 +293,7 @@ async function fill(tab, host, credential) {
   });
   if (result?.result?.filledPassword) await noteFilled(tab.id, host, credential.password);
   // A login got here is used, as a Copy from Get is: it moves up the site's
+  if (result?.result?.moved) return { ok: false, error: "The page changed; nothing was filled" };
   // list (Recent) at the vault's next unlock. Not waited for.
   native({ type: "used", host, username: credential.username }).catch(() => {});
   // The popup shows the login too (username, password, code), whatever the page took.

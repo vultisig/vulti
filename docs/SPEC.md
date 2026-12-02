@@ -2203,7 +2203,9 @@ extension cannot take part in an unlock.
 
 **Android autofill** (`android/.../app/Autofill.kt`, `FillActivity.kt`,
 `engine/AutofillPolicy.kt`). Fill is offered only to the browsers listed in
-`AutofillPolicy.browsers`, on https pages (http for localhost only), for the
+`AutofillPolicy.browsers`, and only when the installed package's signing
+certificate matches `res/raw/privileged_browsers.json` (the passkey check;
+another app installed under a browser's name is treated as any app), on https pages (http for localhost only), for the
 web domain the browser reports for the top document: one approval, one exact
 lookup. Native apps are neither filled nor saved, because there is no
 verified mapping from package to site. Save opens the app's Add form

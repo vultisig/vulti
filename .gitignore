@@ -11,6 +11,9 @@ bindings/kotlin-smoke/out/
 # Per-project build output lives in each app's own .gitignore
 # (android/, apple/, desktop/).
 
+# Xcode build output from a build run at the repo root.
+/build/
+
 # Editors, OS and local tool state.
 .DS_Store
 .idea/

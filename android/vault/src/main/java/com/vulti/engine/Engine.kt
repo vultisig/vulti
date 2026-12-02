@@ -1326,7 +1326,8 @@ class Engine(
             thread(name = "vulti-accept", isDaemon = true) {
                 while (!srv.isClosed) {
                     val socket = try { srv.accept() } catch (_: Exception) { break }
-                    socket.tcpNoDelay = true
+                    // A peer that has already gone makes this throw; the next one is still served.
+                    try { socket.tcpNoDelay = true } catch (_: Exception) { runCatching { socket.close() }; continue }
                     thread(name = "vulti-hello", isDaemon = true) { onConnection(FrameConnection(socket)) }
                 }
             }

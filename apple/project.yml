@@ -13,7 +13,7 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1"
+    MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     DEAD_CODE_STRIPPING: YES
@@ -45,18 +45,22 @@ targets:
       # Chrome's native-messaging helper, in Contents/MacOS.
       - target: VultiNativeHost
         embed: true
-        codeSign: false
+        # Signed again on copy (its identifier is kept), so an exported app
+        # carries one identity throughout: notarization needs that.
+        codeSign: true
         copy:
           destination: executables
       # The MCP server for AI agents (Shared/Core/AgentMCP.swift), in Contents/MacOS.
       - target: VultiMCP
         embed: true
-        codeSign: false
+        codeSign: true
         copy:
           destination: executables
     info:
       path: Mac/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: Vulti
         LSApplicationCategoryType: public.app-category.utilities
         NSLocalNetworkUsageDescription: Vulti talks to your phones on this network.
@@ -65,7 +69,7 @@ targets:
         # camera), which need no permission of the Mac's.
         NSCameraUsageDescription: Vulti scans the code on your other device.
         NSBonjourServices: [_vulti._tcp]
-        NSHumanReadableCopyright: ""
+        NSHumanReadableCopyright: "© 2026 The Vulti contributors"
         # Passwords > Export to app launches the app with this activity.
         NSUserActivityTypes: [ASCredentialExchangeActivity]
         # Any file: "Open With" and a drop on the Dock icon. Launch Services
@@ -119,6 +123,9 @@ targets:
         excludes: ["Extension"]   # built into the extensions only
       - path: Phone
         excludes: ["*.entitlements"]
+      # Required-reason APIs; nothing collected (PrivacyInfo.xcprivacy).
+      - path: Privacy/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: ../bindings/swift/vulti_ffi.swift
         group: Bindings
     dependencies:
@@ -133,6 +140,9 @@ targets:
     info:
       path: Phone/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: true
         VultiSharedKeychainGroup: $(AppIdentifierPrefix)com.vulti.shared
         CFBundleDisplayName: Vulti
         UILaunchScreen: {}
@@ -140,8 +150,9 @@ targets:
         NSLocalNetworkUsageDescription: Vulti talks to your other devices on this network.
         NSBonjourServices: [_vulti._tcp]
         # Scan: another device's code; + Take Photo: a photo into the vault.
-        # No photo-library key: the system photo picker needs none, and
-        # Vulti never saves to the library.
+        # Picking photos needs no key (the system photo picker). Saving does:
+        # the share sheet on the emergency key picture offers Save Image.
+        NSPhotoLibraryAddUsageDescription: Vulti saves your emergency key picture to Photos when you choose Save Image.
         NSCameraUsageDescription: Vulti scans the code on your other device, and takes photos you add to the vault.
         NSFaceIDUsageDescription: Vulti checks it is you before unlocking or showing a login.
         NSUserActivityTypes: [ASCredentialExchangeActivity]
@@ -187,6 +198,9 @@ targets:
       - Shared/Extension
       - path: AutoFill
         excludes: ["*.entitlements"]
+      # Required-reason APIs; nothing collected (PrivacyInfo.xcprivacy).
+      - path: Privacy/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: ../bindings/swift/vulti_ffi.swift
         group: Bindings
     dependencies:
@@ -196,6 +210,8 @@ targets:
     info:
       path: AutoFill/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: Vulti
         NSFaceIDUsageDescription: Vulti checks it is you before filling a login.
         VultiSharedKeychainGroup: $(AppIdentifierPrefix)com.vulti.shared
@@ -235,6 +251,9 @@ targets:
       - Shared/Extension
       - path: ShareAction
         excludes: ["*.entitlements"]
+      # Required-reason APIs; nothing collected (PrivacyInfo.xcprivacy).
+      - path: Privacy/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: ../bindings/swift/vulti_ffi.swift
         group: Bindings
     dependencies:
@@ -243,6 +262,8 @@ targets:
     info:
       path: ShareAction/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: Vulti
         NSFaceIDUsageDescription: Vulti checks it is you before showing a login.
         VultiSharedKeychainGroup: $(AppIdentifierPrefix)com.vulti.shared
@@ -284,6 +305,8 @@ targets:
     info:
       path: MacAutoFill/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: Vulti
         VultiAppGroup: $(AppIdentifierPrefix)com.vulti.shared
         VultiSharedKeychainGroup: $(AppIdentifierPrefix)com.vulti.shared

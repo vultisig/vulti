@@ -30,7 +30,7 @@ class FillActivity : FragmentActivity() {
             @Suppress("DEPRECATION")
             intent.getParcelableExtra(AutofillManager.EXTRA_ASSIST_STRUCTURE)
         }
-        val form = structure?.let { FormParser.parse(it) }
+        val form = structure?.let { FormParser.parse(this, it) }
         val site = form?.site
         if (form == null || site == null || savedInstanceState != null) { finish(); return }
         val controller = Controller.get(this)

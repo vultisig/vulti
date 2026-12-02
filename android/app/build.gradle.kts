@@ -2,6 +2,12 @@ plugins {
     id("com.android.application")
 }
 
+// A test app, never a release: with no release variant, a root
+// `./gradlew bundleRelease` writes only the vault's bundle.
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { it.enable = false }
+}
+
 android {
     namespace = "com.vulti.devicetest"
     compileSdk = 36

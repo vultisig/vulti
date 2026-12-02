@@ -4,7 +4,9 @@
 #   scripts/build-extension.sh [out-dir]        (default: target/extension)
 # Writes:
 #   <out>/chromium/                 unpacked, = extension/ (Load unpacked)
-#   <out>/vulti-chromium-<ver>.zip  for the Chrome Web Store
+#   <out>/vulti-chromium-<ver>.zip  for the Chrome Web Store and Edge Add-ons:
+#                                   as chromium/ but without "key" (a store
+#                                   assigns its own id and refuses the field)
 #   <out>/firefox/                  unpacked (about:debugging, Load Temporary Add-on)
 #   <out>/vulti-firefox-<ver>.xpi   unsigned; addons.mozilla.org signs it
 #
@@ -63,6 +65,19 @@ PY
 version=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$src/manifest.json")
 rm -f "$out/vulti-chromium-$version.zip" "$out/vulti-firefox-$version.xpi"
 # -X: no extra file attributes; files at the archive root, as both stores expect.
-(cd "$out/chromium" && zip -qX -r "$out/vulti-chromium-$version.zip" $files)
+store=$(mktemp -d)
+mkdir -p "$store/icons"
+for f in $files; do cp "$out/chromium/$f" "$store/$f"; done
+python3 -I - "$src/manifest.json" "$store/manifest.json" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    m = json.load(f)
+m.pop("key")
+with open(sys.argv[2], "w", encoding="utf-8") as f:
+    json.dump(m, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+PY
+(cd "$store" && zip -qX -r "$out/vulti-chromium-$version.zip" $files)
+rm -rf "$store"
 (cd "$out/firefox" && zip -qX -r "$out/vulti-firefox-$version.xpi" $files)
 echo "Built $out/vulti-chromium-$version.zip and $out/vulti-firefox-$version.xpi"

@@ -77,14 +77,16 @@ fun listTests() {
         siteToHost("not a site") == null && siteToHost("") == null && siteToHost("user@shop.example") == "shop.example",
         "site field parsing (scheme, port, path, userinfo, invalid)")
     check(QuickTier.decoysFor(0) == 16 && QuickTier.decoysFor(12) == 4 && QuickTier.decoysFor(13) == 19, "decoy padding to multiples of 16, at least 4")
-    check(AutofillPolicy.site("app.vanadium.browser", listOf("accounts.bank.com", "ads.example"), listOf("https", "https")) == "accounts.bank.com",
+    check(AutofillPolicy.site("app.vanadium.browser", true, listOf("accounts.bank.com", "ads.example"), listOf("https", "https")) == "accounts.bank.com",
         "autofill: site is the browser's top web domain")
-    check(AutofillPolicy.site("com.evil.app", listOf("bank.com"), listOf("https")) == null,
+    check(AutofillPolicy.site("com.evil.app", true, listOf("bank.com"), listOf("https")) == null,
         "autofill: a web domain from a non-browser app is not trusted")
-    check(AutofillPolicy.site("com.android.chrome", listOf("bank.com"), listOf("http")) == null &&
-        AutofillPolicy.site("com.android.chrome", listOf("localhost"), listOf("http")) == "localhost",
+    check(AutofillPolicy.site("com.brave.browser", false, listOf("bank.com"), listOf("https")) == null,
+        "autofill: a browser's package name with another signing certificate is not trusted")
+    check(AutofillPolicy.site("com.android.chrome", true, listOf("bank.com"), listOf("http")) == null &&
+        AutofillPolicy.site("com.android.chrome", true, listOf("localhost"), listOf("http")) == "localhost",
         "autofill: http only for localhost")
-    check(AutofillPolicy.site("com.android.chrome", emptyList(), emptyList()) == null, "autofill: no web domain (native app view) -> nothing")
+    check(AutofillPolicy.site("com.android.chrome", true, emptyList(), emptyList()) == null, "autofill: no web domain (native app view) -> nothing")
     check(pendingTitle(1) == "1 saved login to review" && pendingTitle(2) == "2 saved logins to review", "pending banner text")
 
     // Files in the list.
