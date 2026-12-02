@@ -909,8 +909,14 @@
    "Vulti has no servers and no accounts. We never receive your vault, your passwords, your vault name or any information about how you use the app."
   ],
   "updated": "Last updated 2 December 2026.",
-  "note": "Draft. The name of the legal entity behind Vulti, a contact address and the governing law still have to be added before launch.",
+  "note": "Draft. A contact address and the governing law still have to be added before launch.",
   "body": [
+   {
+    "h": "Who we are"
+   },
+   {
+    "p": "Vulti is published by Vulti Holdings Limited, the company behind Vultisig, of Intershore Chambers, Road Town, Tortola, British Virgin Islands. \"We\" in this policy means Vulti Holdings Limited."
+   },
    {
     "h": "What we collect"
    },
@@ -1007,8 +1013,14 @@
    "These terms cover the Vulti apps, the browser extension and this website. By using them you agree to these terms."
   ],
   "updated": "Last updated 2 December 2026.",
-  "note": "Draft. The name of the legal entity behind Vulti, a contact address and the governing law still have to be added before launch.",
+  "note": "Draft. A contact address and the governing law still have to be added before launch.",
   "body": [
+   {
+    "h": "Who we are"
+   },
+   {
+    "p": "Vulti is published by Vulti Holdings Limited, the company behind Vultisig, of Intershore Chambers, Road Town, Tortola, British Virgin Islands. \"We\" in this document means Vulti Holdings Limited."
+   },
    {
     "h": "What Vulti is"
    },
