@@ -162,7 +162,8 @@ Notes on the table:
 - Only entries with `quick = true` and a non-empty password, a one-time
   code or a passkey are copied into quick stores. The `quick` flag is per entry and vault-wide: every device that
   rebuilds its quick store after a full unlock gets every quick entry,
-  including the backup device (`QuickStore::rebuild`).
+  including the backup device (`QuickStore::rebuild`). A one-time code is
+  there only as that device's piece, unless it is kept on one device (6.23).
 - Notes (entries with no valid host) are never in the quick tier.
 - A bare-name lookup (`QuickStore::find` with no dot in the query) returns
   the logins of every registrable domain with that site name, so one approval
@@ -1012,7 +1013,7 @@ device key (the quick-tier kind) and nothing else of the vault's.
 
 **What the owner keeps.** One record in the vault log, stored and synced
 like the decoy record and never shown as an entry: whether everything is
-shared, whether 2FA codes are shared, the ids of the entries marked as
+shared, the ids of the entries marked as
 shared, and the members (name,
 kind, device key public half; for a phone its identity key; for a Mac
 account its user id). Only an unlocked session can write it, so only two of
@@ -1020,9 +1021,10 @@ the owner's devices together can change what is shared or with whom.
 
 **What a member gets.** A package: the vault's public material, the
 identity keys of the owner's devices, the owner's name, a sequence number,
-and the shared logins (site, username, password, one-time code; no notes,
-no files). With Share 2FA codes off there are no one-time codes, and a
-login with only a code is left out. It is sealed to the member's device key with the same ECIES
+and the shared logins (site, username, password; no one-time codes, no
+notes, no files). A login with only a code is left out: a code needs two of
+the owner's devices (6.23). The record's old `codes` field is kept for
+compatibility and does nothing. It is sealed to the member's device key with the same ECIES
 construction as everything else (AAD `vulti/share/v1`). A hardware
 key-agreement key returns only the x-coordinate of the shared point, so
 opening tries both points with that x; the wrong one fails authentication.
@@ -1972,6 +1974,49 @@ to steer the agent (prompt injection), but it cannot widen the grant or
 send a fill to another site. Like any unlocked use, it relies on the
 unlocked Mac not being compromised (10.2).
 
+### 6.23 One-time codes need two devices
+
+A one-time code (TOTP) is the second factor. If the device that has the
+password could show the code alone, one stolen, unlocked phone would be
+both factors. So by default a code shows only with two of the vault's
+devices together.
+
+**Pieces.** The code's secret is split per device: a degree-1 Shamir share
+over GF(2^8) (the AES polynomial), byte by byte over the base32-decoded
+secret. Device `x` (its roster id, 1 to 255) holds `f(x)`; any two pieces
+give `f(0)`, the secret; one piece gives nothing about it. The line's
+coefficients are HMAC-SHA256 under a key derived from the vault's entry
+key (`vulti/code-piece-key/v1`), with `vulti/code-piece/v1`, the block and
+the secret, kept nonzero: every unlocked device makes the same pieces, so
+each device's piece stays the same across rebuilds
+(`crates/vulti-core/src/totp.rs`, `Totp::piece_for`, `Totp::join`).
+
+**Where they are.** The vault holds whole codes. A quick store, and a
+device package (6.5), hold only the receiving device's piece
+(`UnlockedVault::code_pieces`); a whole code that is not kept on one device
+is dropped there, so a code saved while locked waits for the next unlock.
+A piece never enters the vault: sealing an entry with one fails, an
+accepted proposal drops it, and a locked Edit keeps the vault's code.
+Members never get codes (6.11).
+
+**Showing a code.** A Get on device A finds its piece, which shows as "On
+your other device: open Vulti there". A then sends its piece of each found
+code (at most 3 per Get) as `code_piece` over the automatic-sync sessions
+it has with the vault's other devices (pinned to the roster; on the same
+network, with the app open; docs/APP-PROTOCOL.md). Device B shows
+"site · username · 2FA" with **Show code**: one user check (one key
+operation) reads B's own piece from its quick store, and the two join to
+the code, shown in memory only. B keeps A's piece in memory for two
+minutes. An unlocked B shows the vault's code. The same piece twice, or no
+piece for that login on B, is no code.
+
+**Fill.** Browser fill and system AutoFill have no second device at hand:
+they fill a code only when it is kept on one device.
+
+**Code on one device.** A per-login switch in the entry form (`alone`).
+On, the code is whole in every quick store and package, as before, and
+fills; it is a choice to trade the second factor for convenience.
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.
@@ -2012,7 +2057,7 @@ Defined in `crates/vulti-ffi/src/lib.rs` (with core equivalents in
 
 | Interface | Methods | Required behaviour (from the code comments) | Intended implementation |
 |---|---|---|---|
-| `DeviceKeyProvider` | `ecdh(peer X9.63) -> 32 bytes` | P-256 key agreement key that never leaves hardware and requires biometrics or the device passcode on every use. Returns the raw x-coordinate, no KDF. A key that stays unlocked for a time window "silently breaks" one site per approval. | Apple: `SecureEnclave.P256.KeyAgreement.PrivateKey` with a per-use biometric access control (per the Swift smoke test comment). Android: StrongBox or hardware Keystore key. |
+| `DeviceKeyProvider` | `ecdh(peer X9.63) -> 32 bytes` | P-256 key agreement key that never leaves hardware and needs biometrics or the device passcode. Returns the raw x-coordinate, no KDF. One approval covers several operations (a rebuild needs one per site name), so one site per approval is kept by the app (10.1). | Apple: `SecureEnclave.P256.KeyAgreement.PrivateKey` with `.userPresence`, used under one authenticated `LAContext` per action. Android: Keystore key usable for 15 s after an approval (StrongBox for the vault slots, the TEE for the quick store). |
 | `IdentityKeyProvider` | `public_key() -> X9.63`, `sign(message) -> DER` | ECDSA P-256 over SHA-256. Should not require biometrics per use; the app asks for approval before answering a session. | Apple: `SecureEnclave.P256.Signing.PrivateKey`. Android: Keystore EC key. |
 
 Both smoke tests implement these with software keys (CryptoKit in Swift,
@@ -2022,7 +2067,7 @@ What the apps implement:
 
 | | Apple (`apple/Shared/Core/DeviceKeys.swift`, `Storage.swift`) | Android (`android/.../app/Keys.kt`) |
 |---|---|---|
-| Device key | Secure Enclave key-agreement key, access control `privateKeyUsage + userPresence` (biometrics or passcode). Only its encrypted handle is stored, in the keychain; on the iPhone in a keychain group shared with the AutoFill extension. | AndroidKeyStore `PURPOSE_AGREE_KEY` key, StrongBox with TEE fallback, usable for 15 s after a strong biometric or the device credential. |
+| Device key | Secure Enclave key-agreement key, access control `privateKeyUsage + userPresence` (biometrics or passcode). Only its encrypted handle is stored, in the keychain; on the iPhone in a keychain group shared with the AutoFill extension. | Two AndroidKeyStore `PURPOSE_AGREE_KEY` keys, each usable for 15 s after a strong biometric or the device credential: the **slot key** (`vulti-quick`, StrongBox with TEE fallback) finds the vault slots; the **quick key** (`vulti-quick-tee`, TEE) seals the quick tier (stores, share and device packages, unsynced notes), about ten times faster, so a rebuild or share of hundreds of sites fits one approval. A quick store built before the quick key existed was sealed with the slot key and is read with it until its next rebuild (`quick.keyid`, `shared-quick.keyid` name the key that built each store). |
 | Identity key | Secure Enclave signing key, no user check per use. | AndroidKeyStore signing key, StrongBox with TEE fallback, no user authentication. |
 | Fallback | If a Secure Enclave key cannot be created, a software key is stored in the keychain, and Settings shows "Software". The user check is then enforced by the app only. | None: the quick key cannot be created without a secure lock screen. |
 
@@ -2047,7 +2092,8 @@ which is the authoritative list. By area:
   `reshare_finalize`, `read_offer`, `roster_fingerprint`, `qr_with_vault`,
   `split_qr`.
 - **Vaults on a device and the decoy**: `normalize_vault_name`,
-  `default_vault_name`, `decoy_vault_slot`, `decoy_entry`, `device_entry`.
+  `default_vault_name`, `decoy_vault_slot`, `decoy_entry`, `device_entry`,
+  `recent_entry`.
 - **Quick tier and logins**: `normalize_host`, `with_password_history`,
   `normalize_login_url`, `open_site_url`, `parse_otpauth`,
   `totp_from_secret`, `totp_code`, `default_password_style`,
@@ -2133,7 +2179,7 @@ Sources: `apple/Shared/Core/BrowserBridge.swift`, `apple/Mac/BrowserService.swif
 | Request | Reply |
 |---|---|
 | `{"type":"status"}` | Mac app: `{"ok":true}`. Dev host: `{"ok":true,"dev":true}`; the popup warns when `dev` is set |
-| `{"type":"query","host":H}` | `{"ok":true,"credentials":[{username,password,totp?}...]}`. `totp`, for a login with a one-time code: `{"code","remaining"}`, the current code and its whole seconds left, worked out by the app (Mac app and desktop app; the dev host sends none). The secret never leaves the app |
+| `{"type":"query","host":H}` | `{"ok":true,"credentials":[{username,password,totp?}...]}`. `totp`, for a login with a one-time code kept on one device (6.23): `{"code","remaining"}`, the current code and its whole seconds left, worked out by the app (Mac app and desktop app; the dev host sends none). The secret never leaves the app |
 | `{"type":"save","host":H,"username":U,"password":P}`, optionally `"url":PAGE` | Mac app: `{"ok":true,"locked":Bool}`, where `locked` says it was a locked save. Dev host: `{"ok":true}` |
 | `{"type":"edit","host":H,"username":U,"new_username":N,"password":P}` | The login on H named U gets username N and password P, its notes and code kept, after one user check ("Save H"); no form. Unlocked: the vault's login changes. Locked: a locked Edit (the quick store has it at once; the vault at the next unlock). `{"ok":true,"locked":Bool}`, or an error ("Cancelled", or the login is gone). Not on the dev host |
 | `{"type":"generate"}` | `{"ok":true,"password":P}`: a new password from the forms' Generate, with its kept options. No user check: nothing of the vault goes out. Not on the dev host |
@@ -2371,12 +2417,10 @@ independently audited.
 - Sharing: a member of two vaults; sharing files or notes; a member editing
   or deleting (6.11).
 - Per platform: what each app does not offer is listed in `docs/APP-UI.md`
-  "Where each feature exists". In short, the Windows and Linux app has no
-  Export emergency key or opening with it, no password health, activity,
-  login page field, encrypted backup or CSV export, and no screens to add
-  items (it lists existing items as logins, keeps their fields when it
-  edits and clears them when it deletes); Android has no CSV import; only
-  the computers host Rename vault.
+  "Where each feature exists". In short, what the operating system does
+  not offer: passkeys on Windows, Linux and Android before 14; credential
+  exchange import outside iOS and macOS 26; a share sheet on the
+  computers; Take Photo on Windows and Linux.
 - Files over 16 MiB, and replacing a stored file's contents (an edit
   changes the label and notes only).
 - Restoring a backup into a different vault (6.17).

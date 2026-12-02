@@ -1,9 +1,8 @@
 # Vulti for Android
 
 The Android app (Android 12+, `minSdk` 31, `targetSdk` 36). A full Vulti
-device: it can host or join setup, an unlock and Add device, and takes part
-in a rename and an emergency-key export as one of the other devices
-(docs/APP-PROTOCOL.md, protocol v3). The screens are docs/APP-UI.md; the
+device: it can host or join setup, an unlock, Add device, a rename and an
+emergency-key export (docs/APP-PROTOCOL.md, protocol v3). The screens are docs/APP-UI.md; the
 design is docs/SPEC.md.
 
 Two Gradle modules:
@@ -49,6 +48,7 @@ cd android
 After any change to `vulti-ffi`, run `scripts/build-bindings.sh` first so
 that `bindings/kotlin` and the libraries come from the same build; a
 mismatch is a UniFFI checksum error at startup.
+
 ## Release
 
 ```sh
@@ -72,7 +72,6 @@ or in `VULTI_UPLOAD_STORE_FILE`, `VULTI_UPLOAD_STORE_PASSWORD`,
 bundle is left unsigned. The `app` test module has no release variant, so
 the vault's bundle is the only one a release build writes. Raise
 `versionCode` in `vault/build.gradle.kts` for every upload.
-
 
 ## Test
 

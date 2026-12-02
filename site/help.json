@@ -54,7 +54,7 @@
        "Capitals and extra spaces are ignored.",
        "There are no suggestions or history. The field starts empty.",
        "A forgotten name can't be recovered, and the emergency key needs it too.",
-       "To change it, use Settings, **Rename vault** on a Mac, Windows or Linux computer, with every device taking part."
+       "To change it, choose **Edit** next to the name in Settings on any device, with every device taking part."
       ]
      }
     ],
@@ -787,13 +787,6 @@
          "iOS 26+",
          "No",
          "No"
-        ],
-        [
-         "Rename vault (as the device that starts it)",
-         "Yes",
-         "No",
-         "No",
-         "Yes"
         ],
         [
          "Share sheet",

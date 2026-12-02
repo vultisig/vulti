@@ -56,6 +56,10 @@ pub enum VultiError {
     /// The pending save or entry named in the call does not exist (any more).
     #[error("not found")]
     NotFound,
+    /// A one-time code that is only this device's piece: it shows with a
+    /// second device's piece (`totp_join`).
+    #[error("this code needs a second device")]
+    NeedsSecondDevice,
     #[error("{reason}")]
     Other { reason: String },
 }
@@ -79,6 +83,7 @@ impl From<vulti_core::Error> for VultiError {
             E::EpochMismatch => Self::StaleShare,
             E::BadRetirement => Self::BadPeer { device: 0, reason },
             E::NoSuchRecord => Self::NotFound,
+            E::CodeNeedsTwoDevices => Self::NeedsSecondDevice,
             _ => Self::Other { reason },
         }
     }
@@ -134,6 +139,10 @@ pub struct Credential {
     /// in with it (`QuickStore.passkeys`).
     #[uniffi(default = None)]
     pub passkey: Option<Passkey>,
+    /// In this device's Recent when the quick store was built: a locked Get
+    /// lists it first and marks it.
+    #[uniffi(default = false)]
+    pub recent: bool,
 }
 
 // ------------------------------------------------------------------ passkeys
@@ -363,6 +372,16 @@ pub struct Totp {
     /// Seconds per step.
     pub period: u32,
     pub algorithm: TotpAlgorithm,
+    /// 0: `secret` is the whole secret. Otherwise this is only that
+    /// device's piece (its roster id), as a quick store holds it: no code
+    /// without a second device's piece (`totp_join`). Never save an entry
+    /// with a piece in the vault.
+    #[uniffi(default = 0)]
+    pub piece: u8,
+    /// The user keeps this code on one device alone ("Code on one
+    /// device"): never split, and it fills like a password.
+    #[uniffi(default = false)]
+    pub alone: bool,
 }
 
 impl From<Totp> for vulti_core::totp::Totp {
@@ -374,6 +393,8 @@ impl From<Totp> for vulti_core::totp::Totp {
             digits: t.digits,
             period: t.period,
             algorithm: t.algorithm.into(),
+            piece: t.piece,
+            alone: t.alone,
         }
     }
 }
@@ -387,6 +408,8 @@ impl From<vulti_core::totp::Totp> for Totp {
             digits: t.digits,
             period: t.period,
             algorithm: t.algorithm.into(),
+            piece: t.piece,
+            alone: t.alone,
         }
     }
 }
@@ -416,8 +439,16 @@ pub fn totp_from_secret(secret: String, issuer: String, account: String) -> Resu
     Ok(vulti_core::totp::Totp::from_secret(&secret, &issuer, &account)?.into())
 }
 
+/// The whole code from two devices' pieces of it (`Totp.piece`): this
+/// device's own, from its quick store, and the one another device of the
+/// vault sent after its Get (SPEC.md 6.23). Keep the result in memory only.
+#[uniffi::export]
+pub fn totp_join(mine: Totp, theirs: Totp) -> Result<Totp> {
+    Ok(vulti_core::totp::Totp::join(&mine.into(), &theirs.into())?.into())
+}
+
 /// The code for `totp` at `unix_seconds`. Call it each second to drive a live
-/// display with a countdown.
+/// display with a countdown. A piece fails with `NeedsSecondDevice`.
 #[uniffi::export]
 pub fn totp_code(totp: Totp, unix_seconds: u64) -> Result<TotpCode> {
     let core: vulti_core::totp::Totp = totp.into();
@@ -506,6 +537,9 @@ pub struct FoundLogin {
     /// a shared login goes to the owner.
     #[uniffi(default = false)]
     pub shared: bool,
+    /// In this device's Recent when the quick store was built.
+    #[uniffi(default = false)]
+    pub recent: bool,
 }
 
 /// The locked home screen's Get on `entries` (what a device or share
@@ -519,6 +553,20 @@ pub fn quick_find_in_entries(entries: Vec<Entry>, query: String) -> Result<Vec<F
     Ok(found.into_iter().map(found_out).collect())
 }
 
+/// `quick_find_in_entries`, the logins whose entry id is in `recent` (this
+/// device's Recent) marked, as `QuickStore::rebuild_ranked` would.
+#[uniffi::export]
+pub fn quick_find_in_entries_ranked(
+    entries: Vec<Entry>,
+    recent: Vec<String>,
+    query: String,
+) -> Result<Vec<FoundLogin>> {
+    let entries: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
+    let found =
+        vulti_core::quick::QuickStore::find_in_entries_ranked(&entries, &recent, &query)?;
+    Ok(found.into_iter().map(found_out).collect())
+}
+
 fn found_out(c: vulti_core::quick::Found) -> FoundLogin {
     FoundLogin {
         site: c.site,
@@ -528,6 +576,7 @@ fn found_out(c: vulti_core::quick::Found) -> FoundLogin {
         file: c.file,
         notes: c.notes,
         shared: false,
+        recent: c.recent,
     }
 }
 
@@ -538,6 +587,7 @@ fn cred_in(c: Credential) -> vault::Credential {
         totp: c.totp.map(Into::into),
         notes: c.notes,
         passkey: c.passkey.map(Into::into),
+        recent: c.recent,
     }
 }
 
@@ -1486,6 +1536,15 @@ impl UnlockedVault {
 
 #[uniffi::export]
 impl UnlockedVault {
+    /// [entries] as device [me] (its roster id) puts them in its quick
+    /// store: every one-time code replaced by this device's piece of it,
+    /// except one kept on one device alone (SPEC.md 6.23). Give the result
+    /// to `QuickStore.rebuild`; never save it in the vault.
+    pub fn code_pieces(&self, entries: Vec<Entry>, me: u8) -> Result<Vec<Entry>> {
+        let core: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
+        Ok(self.0.code_pieces(&core, me)?.into_iter().map(Into::into).collect())
+    }
+
     /// Create this vault's decoy vault. Do it once per vault, then save
     /// `decoy_entry` with its bytes so every device gets the same one.
     pub fn create_decoy(&self, share: &KeyShare) -> Result<Arc<Vault>> {
@@ -1788,6 +1847,17 @@ impl UnlockedVault {
             .collect();
         devices.sort_by_key(|d| d.id);
         got.entries.retain(|e| device_of(&e.id).is_none());
+        // Recent records: every device's latest opens, merged (the newest open
+        // of each entry), of live entries only.
+        let mut used: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
+        for e in got.entries.iter().filter(|e| recent_of(&e.id).is_some()) {
+            let pairs: Vec<(String, u64)> = serde_json::from_str(&e.notes).unwrap_or_default();
+            for (id, t) in pairs {
+                let at = used.entry(id).or_insert(0);
+                *at = (*at).max(t);
+            }
+        }
+        got.entries.retain(|e| recent_of(&e.id).is_none());
         // Activity records: what happened, never logins.
         let activity = activity::events_of(&got.entries)
             .into_iter()
@@ -1850,8 +1920,25 @@ impl UnlockedVault {
                 base,
             })
         });
+        let recent = {
+            let live: std::collections::HashSet<&str> = got
+                .entries
+                .iter()
+                .filter(|e| !e.deleted && device_of(&e.id).is_none())
+                .map(|e| e.id.as_str())
+                .collect();
+            let mut r: Vec<RecentUse> = used
+                .into_iter()
+                .filter(|(id, _)| live.contains(id.as_str()))
+                .map(|(id, used_at)| RecentUse { id, used_at })
+                .collect();
+            r.sort_by(|a, b| b.used_at.cmp(&a.used_at).then_with(|| a.id.cmp(&b.id)));
+            r.truncate(RECENT_KEPT);
+            r
+        };
         Ok(VaultContents {
             activity,
+            recent,
             decoy,
             devices,
             shared,
@@ -1937,6 +2024,43 @@ pub enum SaveResolution {
 
 const DECOY_ENTRY_ID: &str = "vulti-decoy";
 const DEVICE_ENTRY_PREFIX: &str = "vulti-device-";
+const RECENT_ENTRY_PREFIX: &str = "vulti-recent-";
+/// How many opens a device's Recent record keeps, and the merged list at most.
+const RECENT_KEPT: usize = 20;
+
+/// The device id a Recent record is for, or None for any other entry.
+fn recent_of(id: &str) -> Option<u8> {
+    id.strip_prefix(RECENT_ENTRY_PREFIX)?.parse().ok()
+}
+
+/// One entry of Recent (docs/APP-UI.md "Long lists"): an entry and when its
+/// detail was last opened, on any device of the vault.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct RecentUse {
+    pub id: String,
+    /// Unix seconds.
+    pub used_at: u64,
+}
+
+/// The record that stores device `device`'s latest opens in the vault, so
+/// every device's Recent shows them (`VaultContents.recent`). `uses` newest
+/// first; at most 20 are kept. `at` (Unix seconds) must be newer than this
+/// device's last one. Save it like any edited entry (seal, add, reconcile).
+#[uniffi::export]
+pub fn recent_entry(device: u8, uses: Vec<RecentUse>, at: u64) -> Result<Entry> {
+    let mut uses = uses;
+    uses.sort_by(|a, b| b.used_at.cmp(&a.used_at).then_with(|| a.id.cmp(&b.id)));
+    uses.truncate(RECENT_KEPT);
+    let pairs: Vec<(String, u64)> = uses.into_iter().map(|u| (u.id, u.used_at)).collect();
+    let notes = serde_json::to_string(&pairs).map_err(|e| VultiError::Malformed { reason: e.to_string() })?;
+    Ok(Entry {
+        id: format!("{RECENT_ENTRY_PREFIX}{device}"),
+        notes,
+        created_at: at,
+        updated_at: at,
+        ..Entry::default()
+    })
+}
 
 /// The device id a device record is for, or None for any other entry.
 fn device_of(id: &str) -> Option<u8> {
@@ -2411,7 +2535,12 @@ impl SharedNote {
             .into_iter()
             .map(|m| {
                 let mut new = MemberNote::from(m);
-                new.at = old.iter().find(|o| o.id == new.id).map_or(at, |o| o.at);
+                // Unchanged: its old time. A new key or name is a change made
+                // now, so it wins over another device's copy of the member.
+                new.at = match old.iter().find(|o| o.id == new.id) {
+                    Some(o) if o.key == new.key && o.name == new.name => o.at,
+                    _ => at,
+                };
                 new
             })
             .collect();
@@ -2634,9 +2763,9 @@ pub struct SharedState {
     /// from this what changed. Empty for a vault that never shared.
     #[uniffi(default = "")]
     pub base: String,
-    /// Share 2FA codes: shared logins carry their one-time code. Off, members
-    /// get passwords only, and a login with a code and no password is not
-    /// shared at all. Last, so positional constructors keep working.
+    /// The old "Share 2FA codes" switch, kept so records still read. It no
+    /// longer does anything: members never get codes (`shared_logins`).
+    /// Last, so positional constructors keep working.
     #[uniffi(default = true)]
     pub codes: bool,
 }
@@ -2670,9 +2799,7 @@ pub fn shared_entry(state: SharedState) -> Result<Entry> {
 
 /// The logins that go to members: every login when `state.all`, otherwise
 /// those in `state.ids`. Never a file or an item (card, ID, ...), and never
-/// an entry with neither a password nor a one-time code. Without
-/// `state.codes`, no one-time code, so a code-only login is not sent.
-/// Sorted by id. Every platform must use this.
+/// an entry without a password, and never a one-time code. Sorted by id. Every platform must use this.
 #[uniffi::export]
 pub fn shared_logins(state: SharedState, entries: Vec<Entry>) -> Vec<Entry> {
     let ids: std::collections::BTreeSet<&str> = state.ids.iter().map(String::as_str).collect();
@@ -2682,15 +2809,17 @@ pub fn shared_logins(state: SharedState, entries: Vec<Entry>) -> Vec<Entry> {
             !e.deleted
                 && e.file.is_none()
                 && e.item.is_none()
-                && (!e.password.is_empty() || e.totp.is_some())
+                && !e.password.is_empty()
         })
         .filter(|e| state.all || ids.contains(e.id.as_str()))
-        .filter(|e| state.codes || !e.password.is_empty())
-        // Members get the current password only, and no login page.
+        // Members get the current password only: no login page, and never
+        // a one-time code. A code shows only with two of the owner's own
+        // devices (SPEC.md 6.23), so a member's one device cannot have both
+        // factors; a code-only login is not shared at all.
         .map(|e| Entry {
             password_history: Vec::new(),
             login_url: None,
-            totp: if state.codes { e.totp } else { None },
+            totp: None,
             ..e
         })
         .collect();
@@ -3120,6 +3249,10 @@ pub struct VaultContents {
     /// is missing.
     #[uniffi(default = [])]
     pub devices: Vec<DeviceSeen>,
+    /// Recent across the vault's devices (`recent_entry`): live entries by
+    /// their newest open on any device, newest first, at most 20.
+    #[uniffi(default = [])]
+    pub recent: Vec<RecentUse>,
     /// What this vault shares and with whom. `None` until something is
     /// shared for the first time.
     #[uniffi(default = None)]
@@ -3239,9 +3372,10 @@ impl VaultLog {
 /// hardware Keystore (Android).
 ///
 /// The key must be a P-256 key-agreement key that never leaves hardware and
-/// requires biometrics or the device passcode on EVERY use. That per-use
-/// gate is the whole "one site per approval" guarantee: a key that stays
-/// unlocked for a time window silently breaks it.
+/// needs biometrics or the device passcode. One approval has to cover several
+/// operations (a quick-store rebuild needs one per site name), so "one site
+/// per approval" is kept by the app: it counts the operations it asks for
+/// under each approval (docs/SPEC.md 10.1).
 #[uniffi::export(with_foreign)]
 pub trait DeviceKeyProvider: Send + Sync {
     /// ECDH with `peer_public_key` (X9.63 uncompressed, 65 bytes). Return the
@@ -3439,11 +3573,25 @@ impl QuickStore {
         entries: Vec<Entry>,
         decoys: u32,
     ) -> Result<Arc<Self>> {
+        Self::rebuild_ranked(key, memo, entries, Vec::new(), decoys)
+    }
+
+    /// `rebuild_with`, each login whose entry id is in `recent` (this
+    /// device's Recent) marked, so a locked Get lists it first with its mark.
+    #[uniffi::constructor]
+    pub fn rebuild_ranked(
+        key: Arc<dyn DeviceKeyProvider>,
+        memo: Arc<QuickKeyMemo>,
+        entries: Vec<Entry>,
+        recent: Vec<String>,
+        decoys: u32,
+    ) -> Result<Arc<Self>> {
         let entries: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
         let memoized = Memoized(key.as_ref(), &memo, Mutex::default());
-        let store = vulti_core::quick::QuickStore::rebuild(
+        let store = vulti_core::quick::QuickStore::rebuild_ranked(
             &memoized,
             &entries,
+            &recent,
             decoys as usize,
             &mut OsRng,
         )?;
@@ -3481,6 +3629,7 @@ impl QuickStore {
                 totp: c.totp.map(Into::into),
                 notes: c.notes,
                 passkey: None,
+                recent: c.recent,
             })
             .collect())
     }

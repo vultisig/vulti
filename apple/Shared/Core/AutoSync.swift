@@ -634,8 +634,10 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             }
             do {
                 let seq = self.nextSeq(after: max(held, last?.seq ?? 0))
+                // Its own piece of each code, never the whole code (SPEC.md 6.23).
                 let sealed = try sealDevicePackage(deviceKey: key, package: DevicePackage(
-                    mark: ShareOps.mark(try device.session.stored.vault.toBytes()), seq: seq, entries: entries))
+                    mark: ShareOps.mark(try device.session.stored.vault.toBytes()), seq: seq,
+                    entries: try device.session.unlocked.codePieces(entries: entries, me: id)))
                 sent.value = entries
                 self.lock.withLock { self.lastSent[id] = (seq, entries) }
                 send(["t": "device_package", "package": Wire.b64(sealed)])
@@ -646,7 +648,9 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         }
         let coalesce = Coalescer { push(false) }
         let watch = device.watch { _ in coalesce.trigger() }
+        let codes = CodePieces.shared.register(session)
         session.start(handle: { [weak self] m in
+            if m.t == "code_piece" { CodePieces.shared.received(m); return true }
             if await pieces.handle(m) { return true }
             if m.t == "device_done" {
                 // 5. Settings shows it as the device's last sync.
@@ -655,6 +659,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             }
             return true
         }, end: { [weak self] in
+            CodePieces.shared.unregister(codes)
             pieces.stop()
             device.unwatch(watch)
             self?.drop(token)
@@ -975,8 +980,12 @@ final class AutoSyncGuest: @unchecked Sendable {
         let delivered = Box<Bool>()
         let polling = Box<Bool>()
         let poll = ctx.pollInterval
+        let codes = CodePieces.shared.register(session)
         session.start(handle: { m in
             switch m.t {
+            case "code_piece":
+                CodePieces.shared.received(m)
+                return true
             case "sync_none":
                 events(.synced)
                 return false
@@ -1013,6 +1022,7 @@ final class AutoSyncGuest: @unchecked Sendable {
                 return true
             }
         }, end: { [weak self] in
+            CodePieces.shared.unregister(codes)
             sync.stop()
             self?.drop(token)
         })
@@ -1161,5 +1171,101 @@ final class AutoSyncDialer: @unchecked Sendable {
                 _ = self.lock.withLock { self.dialing.remove(id) }
             }
         }
+    }
+}
+
+// MARK: codes need two devices (SPEC.md 6.23)
+
+extension Totp {
+    /// This device's piece of a code (`piece` = its device id): alone it
+    /// gives no code; "Show code" joins it with another device's.
+    var isPiece: Bool { piece != 0 }
+}
+
+/// After a Get on one device, its piece of each code goes to the vault's
+/// other devices it has an automatic-sync session with (`code_piece`;
+/// docs/APP-PROTOCOL.md). The other device shows "site · username · 2FA";
+/// "Show code" there joins its own piece with this one. A piece arrived is
+/// kept in memory only, for two minutes.
+final class CodePieces: @unchecked Sendable {
+    static let shared = CodePieces()
+    static let keepFor: TimeInterval = 120
+    /// Pieces sent per Get.
+    static let maxPerGet = 3
+
+    struct Piece: Sendable, Identifiable {
+        let id = UUID()
+        let host: String
+        let username: String
+        let totp: Totp
+        let at: Date
+    }
+
+    private let lock = NSLock()
+    private var sessions: [UUID: KeptSession] = [:]
+    private var arrivedHandler: (@Sendable (Piece) -> Void)?
+
+    /// Called when a piece arrives (on any thread).
+    func onArrived(_ f: @escaping @Sendable (Piece) -> Void) { lock.withLock { arrivedHandler = f } }
+
+    /// A session between two of the owner's devices: pieces go over it
+    /// while it is open. Returns the token for `unregister`.
+    func register(_ s: KeptSession) -> UUID {
+        let id = UUID()
+        lock.withLock { sessions[id] = s }
+        return id
+    }
+
+    func unregister(_ id: UUID) { _ = lock.withLock { sessions.removeValue(forKey: id) } }
+
+    /// Sends this device's pieces of the found logins' codes. A whole code
+    /// is never sent. Returns whether any session took one.
+    @discardableResult func send(_ found: [FoundLogin]) -> Bool {
+        let pieces = found.filter { !$0.shared && $0.totp?.isPiece == true }.prefix(Self.maxPerGet)
+        guard !pieces.isEmpty else { return false }
+        let open = lock.withLock { sessions.values.filter(\.isOpen) }
+        for f in pieces {
+            guard let t = f.totp else { continue }
+            let m: JSON = ["t": "code_piece", "host": f.site, "username": f.username, "totp": Self.json(t)]
+            for s in open { s.send(m) }
+        }
+        return !open.isEmpty
+    }
+
+    /// An incoming `code_piece`; anything malformed is dropped.
+    func received(_ m: JSON) {
+        guard let host = m["host"] as? String, let h = Sites.lookupHost(host),
+              let username = m["username"] as? String, username.count <= 512,
+              let t = Self.totp(m["totp"]) else { return }
+        let p = Piece(host: h, username: username, totp: t, at: Date())
+        lock.withLock { arrivedHandler }?(p)
+    }
+
+    static func json(_ t: Totp) -> JSON {
+        let alg: String
+        switch t.algorithm {
+        case .sha1: alg = "SHA1"
+        case .sha256: alg = "SHA256"
+        case .sha512: alg = "SHA512"
+        }
+        return ["secret": t.secret, "piece": Int(t.piece), "issuer": t.issuer, "account": t.account,
+                "digits": Int(t.digits), "period": Int(t.period), "algorithm": alg]
+    }
+
+    static func totp(_ v: Any?) -> Totp? {
+        guard let o = v as? JSON, let secret = o["secret"] as? String, (1...256).contains(secret.count),
+              let piece = (o["piece"] as? NSNumber)?.intValue, (1...255).contains(piece),
+              let digits = (o["digits"] as? NSNumber)?.intValue, (6...8).contains(digits),
+              let period = (o["period"] as? NSNumber)?.intValue else { return nil }
+        let alg: TotpAlgorithm
+        switch o["algorithm"] as? String {
+        case "SHA1": alg = .sha1
+        case "SHA256": alg = .sha256
+        case "SHA512": alg = .sha512
+        default: return nil
+        }
+        return Totp(secret: secret, issuer: o["issuer"] as? String ?? "", account: o["account"] as? String ?? "",
+                    digits: UInt8(digits), period: UInt32(min(max(period, 1), 3600)), algorithm: alg,
+                    piece: UInt8(piece), alone: false)
     }
 }

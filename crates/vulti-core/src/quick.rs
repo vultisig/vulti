@@ -41,7 +41,15 @@ use zeroize::Zeroize;
 /// a passkey. Items (cards, keys, ...) are full tier only and never come
 /// here. [`crate::device::quick_view`] applies the same test.
 pub(crate) fn in_quick(e: &Entry) -> bool {
-    e.item.is_none() && (!e.password.is_empty() || e.totp.is_some() || e.passkey.is_some())
+    e.item.is_none() && (!e.password.is_empty() || quick_code(e.totp.as_ref()).is_some() || e.passkey.is_some())
+}
+
+/// The code a quick store may hold: a device's piece, or a whole code the
+/// user keeps on one device alone. Never a whole code otherwise, so a quick
+/// store that was not given pieces has no codes rather than whole ones
+/// (SPEC.md 6.23).
+pub(crate) fn quick_code(t: Option<&Totp>) -> Option<Totp> {
+    t.filter(|t| t.piece != 0 || t.alone).cloned()
 }
 
 /// What goes into a name slot (read on the home screen) and what `find` and
@@ -139,6 +147,7 @@ pub fn normalize_host(host: &str) -> Result<String> {
 #[allow(clippy::type_complexity)]
 fn group(
     entries: &[Entry],
+    recent: &[String],
 ) -> (
     BTreeMap<String, Vec<Credential>>,
     BTreeMap<String, Vec<NamedCred>>,
@@ -159,9 +168,10 @@ fn group(
             by_host.entry(host).or_default().push(Credential {
                 username: e.username.clone(),
                 password: e.password.clone(),
-                totp: e.totp.clone(),
+                totp: quick_code(e.totp.as_ref()),
                 notes: e.notes.clone(),
                 passkey: e.passkey.clone(),
+                recent: recent.contains(&e.id),
             });
         }
     }
@@ -190,6 +200,7 @@ fn group(
             totp: None,
             file: Some(f.name.clone()),
             notes: String::new(),
+            recent: false,
         });
     }
     (by_host, by_name)
@@ -224,7 +235,7 @@ pub(crate) fn site_name(normalized: &str) -> Option<String> {
 /// one per site name, IP address, and file label that is no site's name.
 /// For a progress bar; the platforms' memos count the same answers.
 pub fn key_operations(entries: &[Entry]) -> usize {
-    let (by_host, by_name) = group(entries);
+    let (by_host, by_name) = group(entries, &[]);
     let mut inputs: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for host in by_host.keys() {
         inputs.insert(match site_name(host) {
@@ -253,6 +264,8 @@ struct NamedCred {
     file: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     notes: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    recent: bool,
 }
 
 impl NamedCred {
@@ -264,6 +277,7 @@ impl NamedCred {
             totp: c.totp.clone(),
             file: None,
             notes: c.notes.clone(),
+            recent: c.recent,
         }
     }
 }
@@ -297,6 +311,8 @@ pub struct Found {
     pub file: Option<String>,
     /// The login's notes (empty for a file).
     pub notes: String,
+    /// In this device's Recent when the store was built.
+    pub recent: bool,
 }
 
 /// The slot for a bare site name. ':' cannot appear in a host name, so a name
@@ -307,7 +323,12 @@ fn derive_name(device: &dyn DeviceKey, name: &str) -> Result<Slot> {
 
 /// A name's key answer: its name slot and, from v2, its hosts' slots.
 fn name_z(device: &dyn DeviceKey, name: &str) -> Result<Secret> {
-    blind_z(device, format!("name:{name}").as_bytes(), H2C_DST, Error::BadHost)
+    blind_z(
+        device,
+        format!("name:{name}").as_bytes(),
+        H2C_DST,
+        Error::BadHost,
+    )
 }
 
 fn name_slot(z: &Secret) -> Slot {
@@ -412,7 +433,10 @@ pub struct QuickStore {
 
 impl Default for QuickStore {
     fn default() -> Self {
-        Self { slots: BTreeMap::new(), v: V2 }
+        Self {
+            slots: BTreeMap::new(),
+            v: V2,
+        }
     }
 }
 
@@ -502,6 +526,7 @@ impl QuickStore {
                     totp: c.totp,
                     file: None,
                     notes: c.notes,
+                    recent: c.recent,
                 })
                 .collect());
         }
@@ -533,11 +558,20 @@ impl QuickStore {
     /// that has just opened what sync delivered, so it can answer before
     /// the slower rebuild.
     pub fn find_in_entries(entries: &[Entry], query: &str) -> Result<Vec<Found>> {
+        Self::find_in_entries_ranked(entries, &[], query)
+    }
+
+    /// [`QuickStore::find_in_entries`], the logins in `recent` marked.
+    pub fn find_in_entries_ranked(
+        entries: &[Entry],
+        recent: &[String],
+        query: &str,
+    ) -> Result<Vec<Found>> {
         let q = query.trim().trim_end_matches('.');
         if q.is_empty() {
             return Ok(Vec::new());
         }
-        let (by_host, by_name) = group(entries);
+        let (by_host, by_name) = group(entries, recent);
         if q.contains('.') || q.contains(':') {
             let site = normalize_host(&q.to_ascii_lowercase())?;
             return Ok(by_host
@@ -552,6 +586,7 @@ impl QuickStore {
                     totp: c.totp.clone(),
                     file: None,
                     notes: c.notes.clone(),
+                    recent: c.recent,
                 })
                 .collect());
         }
@@ -566,6 +601,7 @@ impl QuickStore {
                 totp: c.totp.clone(),
                 file: c.file.clone(),
                 notes: c.notes.clone(),
+                recent: c.recent,
             })
             .collect())
     }
@@ -581,6 +617,7 @@ impl QuickStore {
                 totp: c.totp,
                 file: c.file,
                 notes: c.notes,
+                recent: c.recent,
             })
             .collect())
     }
@@ -636,6 +673,10 @@ impl QuickStore {
         whole: bool,
         rng: &mut impl CryptoRngCore,
     ) -> Result<()> {
+        // A whole code goes into a quick store only when the user keeps it
+        // on one device alone. One saved while locked waits for the next
+        // unlock, which puts this device's piece in (SPEC.md 6.23).
+        let cred = Credential { totp: quick_code(cred.totp.as_ref()), ..cred };
         let slot = self.slot_for(device, host)?;
         let mut creds: Vec<Credential> = self.read(&slot)?.unwrap_or_default();
         if let Some(pk) = &cred.passkey {
@@ -722,7 +763,19 @@ impl QuickStore {
         decoys: usize,
         rng: &mut impl CryptoRngCore,
     ) -> Result<Self> {
-        let (by_host, mut by_name) = group(entries);
+        Self::rebuild_ranked(device, entries, &[], decoys, rng)
+    }
+
+    /// [`rebuild`](Self::rebuild), each login whose entry id is in
+    /// `recent` (this device's Recent) marked, so a locked Get can show it.
+    pub fn rebuild_ranked(
+        device: &dyn DeviceKey,
+        entries: &[Entry],
+        recent: &[String],
+        decoys: usize,
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<Self> {
+        let (by_host, mut by_name) = group(entries, recent);
         let mut store = Self::default();
         // Hosts by name: one key answer each, for the name slot and its hosts.
         let mut hosts_of: BTreeMap<String, Vec<&String>> = BTreeMap::new();

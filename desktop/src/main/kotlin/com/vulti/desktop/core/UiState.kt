@@ -8,6 +8,7 @@
 // that vault is unlocked (Settings), never in a locked screen.
 package com.vulti.desktop.core
 
+import com.vulti.engine.ImportPlan
 import com.vulti.engine.Kind
 import com.vulti.engine.Sort
 import uniffi.vulti_ffi.Entry
@@ -208,8 +209,9 @@ sealed class Screen {
      * DELETE) with [deleteLine].
      *
      * Sharing: a switch **Share all logins** (`shareAll`,
-     * [DesktopActions.setShareAll]); a switch **Share 2FA codes**
-     * (`shareCodes`, [DesktopActions.setShareCodes]); **Show share code**; the **Shared with**
+     * [DesktopActions.setShareAll]); no switch for one-time codes (members
+     * never get them: a code needs two of the owner's devices, SPEC.md 6.23);
+     * **Show share code**; the **Shared with**
      * rows as on the list, each with **Remove** (confirm [removeMemberLine],
      * then [DesktopActions.removeMember]); **Share with a <OS> account**
      * (`accountLabel`): the state's `shareAccounts`, each with **Share**
@@ -408,8 +410,18 @@ data class GenStyle(val words: Int = 3, val digits: Boolean = true, val special:
 }
 
 /** Everything the window shows. Immutable; a new one comes for every change. */
+/**
+ * "site · username · 2FA" (SPEC.md 6.23): another device of the vault did a
+ * Get for a login whose code needs two devices and sent its piece. Show code
+ * joins this computer's piece with it; [code] is then the whole code, in
+ * memory only. [failed]: no piece here for that login, or the other's expired.
+ */
+data class CodeAskState(val host: String, val username: String, val code: uniffi.vulti_ffi.Totp? = null, val failed: Boolean = false)
+
 data class UiState(
     val screen: Screen = Screen.Loading,
+    /** Another device sent its piece of a code ([CodeAskState]); shown over any screen. */
+    val codeAsk: CodeAskState? = null,
     /** This computer has a main vault: the locked home offers Get. */
     val hasMain: Boolean = false,
     /** Saves made while locked that have not joined their vault yet: the locked home's label. */
@@ -450,8 +462,6 @@ data class UiState(
     val sharedIds: Set<String> = emptySet(),
     /** Share all logins is on: every login is shared and the per-item controls are disabled. */
     val shareAll: Boolean = false,
-    /** Share 2FA codes is on: shared logins carry their one-time codes. */
-    val shareCodes: Boolean = true,
     /** "Shared with": the unlocked vault's members. */
     val members: List<SharedRow> = emptyList(),
     /** Other accounts here to share with (Settings, Sharing). */
@@ -703,7 +713,6 @@ interface DesktopActions {
     /** Share / Stop sharing, the "Shared" switch. No confirmation. Never for a file, nor while Share all is on. */
     fun setShared(id: String, on: Boolean)
     fun setShareAll(on: Boolean)
-    fun setShareCodes(on: Boolean)
     /** Remove (confirmed) a member: a phone, or an account here (its package goes and it is told). */
     fun removeMember(id: String)
     /** Share with an account here: it becomes a member and gets its package. */
@@ -782,6 +791,10 @@ interface DesktopActions {
     fun showHelp(h: Help)
     fun closeHelp()
     fun dismissError()
+    /** The 2FA ask's Show code: one user check, then the code from both pieces. */
+    fun showCode()
+    /** The 2FA ask's Done. */
+    fun dismissCode()
 }
 
 const val TWO_DEVICES_LINE = "Plus an emergency key, if one is lost"

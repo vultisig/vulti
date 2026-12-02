@@ -109,10 +109,8 @@ fun shareTest(net: LocalNet) {
     check(m.quick.lookup("mail.example").map { it.password } == listOf("m41l") && run { m.biometrics(); m.quick.find("bank").size == 1 },
         "share: after the scan the member gets every login")
     check(a.vault!!.setShareAll(false) && eventually { b.vault!!.sharedIds() == setOf(bank.id) }, "share: Share all off: back to what is marked")
-    check(a.vault!!.sharedState().codes && a.vault!!.setShareCodes(false) && !a.vault!!.setShareCodes(false) &&
-        eventually { !b.vault!!.sharedState().codes } && sharedLogins(a.vault!!.sharedState(), a.entries()).none { it.totp != null },
-        "share: Share 2FA codes is on until switched off; off reaches the other phone and members get no codes")
-    check(b.vault!!.setShareCodes(true) && eventually { a.vault!!.sharedState().codes }, "share: and back on from the other phone")
+    check(sharedLogins(a.vault!!.sharedState(), a.entries()).none { it.totp != null },
+        "share: members never get one-time codes (a code needs two of the owner's devices)")
 
     // ---- a member's Add reaches the owner on the next scan ----
     m.biometrics()
@@ -480,6 +478,37 @@ fun autoSyncTest(net: LocalNet) {
     c.biometrics()
     check(c.quick.lookup("locked.example").map { it.password } == listOf("l0cked") && run { c.biometrics(); c.quick.lookup("kept.example").size == 1 },
         "auto: and finds everything the vault holds, its own locked save included")
+    // ---- codes need two devices (SPEC.md 6.23) ----
+    val code = totpFromSecret("JBSWY3DPEHPK3PXP", "Otp", "c")
+    val withCode = a.vault!!.add("otp.example", "c", "0tp", "", totp = code)
+    check(eventually { c.store.devicePackage != null }, "codes: the change sends C a package")
+    settled { c.store.devicePackage }
+    c.biometrics()
+    val mine = c.quick.lookup("otp.example").single().totp!!
+    check(mine.piece.toInt() == 1 && !mine.alone && throws<VultiException.NeedsSecondDevice> { totpCode(mine, 59u) },
+        "codes: the locked phone's package holds its own piece (device 1), which alone gives no code")
+    check(c.auto.sendCodePiece("otp.example", "c", mine) &&
+        eventually { listOf(a, b).all { d -> d.codePieces.any { it.first == "otp.example" && it.second == "c" && it.third == mine } } },
+        "codes: after its Get the locked phone sends its piece to the vault's devices that are here")
+    val aPiece = a.vault!!.codePieces(listOf(a.entry(withCode.id)!!), 2).single().totp!!
+    check(totpCode(totpJoin(mine, aPiece), 59u).code == totpCode(code, 59u).code && aPiece.piece.toInt() == 2,
+        "codes: with a second device's piece it is the code")
+    check(throws<NotApprovedException> { c.quick.codeWith("otp.example", "c", aPiece) }, "codes: Show code needs this device's own approval")
+    c.biometrics()
+    val shown = c.quick.codeWith("otp.example", "c", aPiece)
+    check(shown != null && shown.piece.toInt() == 0 && totpCode(shown, 59u).code == totpCode(code, 59u).code,
+        "codes: Show code on the locked phone joins its own piece with the other device's")
+    c.biometrics()
+    check(c.quick.codeWith("otp.example", "c", mine) == null && run { c.biometrics(); c.quick.codeWith("otp.example", "nobody", aPiece) == null },
+        "codes: its own piece twice, or another login, is no code")
+    check(!c.auto.sendCodePiece("otp.example", "c", code), "codes: a whole code is never sent")
+    val alone = a.vault!!.edit(a.entry(withCode.id)!!, "otp.example", "c", "0tp", "", true, code.copy(alone = true))
+    check(eventually { c.store.devicePackage != null }, "codes: Code on one device sends C a package")
+    settled { c.store.devicePackage }
+    c.biometrics()
+    check(c.quick.lookup("otp.example").single().totp == alone.totp && totpCode(alone.totp!!, 59u).code == totpCode(code, 59u).code,
+        "codes: a code kept on one device alone is whole there, as before")
+
     // The home Get answers from what arrived (one key operation, to open it) and rebuilds the store after.
     val added3 = a.vault!!.edit(a.entry(added.id)!!, "added.example", "n", "n3west", "", true)
     check(eventually { c.store.devicePackage != null }, "auto: another change sends another package")

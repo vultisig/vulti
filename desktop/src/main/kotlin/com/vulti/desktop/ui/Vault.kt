@@ -93,6 +93,7 @@ import com.vulti.engine.fileLine
 import com.vulti.engine.fileSize
 import com.vulti.engine.isLongList
 import com.vulti.engine.recentOf
+import com.vulti.engine.recentFirst
 import com.vulti.engine.sections
 import com.vulti.engine.updateTarget
 import uniffi.vulti_ffi.Entry
@@ -178,7 +179,10 @@ private fun PasswordRows(state: UiState, a: DesktopActions) {
     // Long lists (docs/APP-UI.md): Recent, letter sections or tiles, site rows; otherwise one flat list.
     val long = isLongList(state.sort, state.query, wholeVault = state.pill == Pill.ALL)
     val secs = remember(state.visible, long) { if (long) sections(state.visible) else emptyList() }
-    val recent = remember(state.visible, state.recent, long) { if (long) recentOf(state.visible, state.recent) else emptyList() }
+    val recent = remember(state.visible, state.recent) { recentOf(state.visible, state.recent) }
+    // A flat list (a search, a short vault, a filter): its Recent first, each with the clock, then the rest.
+    val flat = remember(state.visible, recent, long) { if (long) state.visible else recentFirst(state.visible, recent) }
+    val recentIds = remember(recent) { recent.mapTo(HashSet()) { it.id } }
     LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 88.dp)) {
         // Password health: the whole vault's logins only, once there is a report.
         val health = state.health
@@ -190,7 +194,10 @@ private fun PasswordRows(state: UiState, a: DesktopActions) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         }
         if (long) longListItems(recent, secs, row) { site -> a.openSitePage(site.host) }
-        else items(state.visible, key = { it.id }) { e -> row(e) }
+        else items(flat, key = { it.id }) { e ->
+            EntryRow(e, state, a, recent = e.id in recentIds)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        }
         if (state.visible.isEmpty()) item(key = "none") {
             Text("None found", Modifier.fillMaxWidth().padding(top = 48.dp), textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -424,6 +431,21 @@ internal fun FileIcon() {
     }
 }
 
+/** The small clock beside a login in Recent (docs/APP-UI.md "Recent"), in every list of logins. */
+@Composable
+internal fun RecentMark(modifier: Modifier = Modifier) =
+    Icon(Icons.Recent, contentDescription = "Recent", tint = MaterialTheme.colorScheme.primary, modifier = modifier.size(16.dp))
+
+/** A login's name with the Recent clock after it when [recent]. */
+@Composable
+internal fun WithRecent(recent: Boolean, text: @Composable () -> Unit) {
+    if (!recent) return text()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f, fill = false)) { text() }
+        RecentMark(Modifier.padding(start = 6.dp))
+    }
+}
+
 /** The small "shared" / "decoy" pill on a row. */
 @Composable
 fun RowLabel(text: String) {
@@ -440,7 +462,7 @@ fun RowLabel(text: String) {
  * folder but its own.
  */
 @Composable
-internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions, moveTargets: List<String>? = null) {
+internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions, moveTargets: List<String>? = null, recent: Boolean = false) {
     var menu by remember { mutableStateOf(false) }
     val f = e.file
     val inDecoy = e.id in state.decoyIds
@@ -473,7 +495,7 @@ internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions, moveTargets: 
                     item != null -> Items.title(item)
                     else -> shownSite(e.host)
                 }
-                Text(first.ifEmpty { DASH }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                WithRecent(recent) { Text(first.ifEmpty { DASH }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 val second = when {
                     f != null -> fileLine(f)
                     item != null -> Items.subtitle(item)
@@ -814,9 +836,13 @@ fun PendingList(state: UiState, a: DesktopActions) {
  * says "Replaces its code".
  */
 @Composable
-fun AddCodeScreen(totp: Totp, entries: List<Entry>, a: DesktopActions) {
+fun AddCodeScreen(totp: Totp, entries: List<Entry>, a: DesktopActions, used: Map<String, Long> = emptyMap()) {
     var query by remember { mutableStateOf("") }
-    val logins = remember(entries) { entries.filter { it.file == null && !it.deleted }.sortedBy { it.host } }
+    // Recent first (with the clock), then by site.
+    val loginsBySite = remember(entries) { entries.filter { it.file == null && !it.deleted }.sortedBy { it.host } }
+    val recent = remember(loginsBySite, used) { recentOf(loginsBySite, used) }
+    val recentIds = remember(recent) { recent.mapTo(HashSet()) { it.id } }
+    val logins = remember(loginsBySite, recent) { recentFirst(loginsBySite, recent) }
     val suggested = remember(logins, totp) { logins.filter { codeLooksLike(it, totp) } }
     val others = remember(logins, suggested, query) {
         val q = query.trim().lowercase()
@@ -839,23 +865,23 @@ fun AddCodeScreen(totp: Totp, entries: List<Entry>, a: DesktopActions) {
             }
             if (suggested.isNotEmpty()) {
                 item(key = "suggested") { SectionHeader("Suggested") }
-                items(suggested, key = { "s" + it.id }) { e -> CodeTargetRow(e) { a.addCode(e.id, totp) } }
+                items(suggested, key = { "s" + it.id }) { e -> CodeTargetRow(e, e.id in recentIds) { a.addCode(e.id, totp) } }
             }
             item(key = "all") {
                 SectionHeader("All logins")
                 PillSearch(query, { query = it }, Modifier.padding(vertical = 4.dp))
             }
-            items(others, key = { "o" + it.id }) { e -> CodeTargetRow(e) { a.addCode(e.id, totp) } }
+            items(others, key = { "o" + it.id }) { e -> CodeTargetRow(e, e.id in recentIds) { a.addCode(e.id, totp) } }
         }
     }
 }
 
 @Composable
-private fun CodeTargetRow(e: Entry, onClick: () -> Unit) {
+private fun CodeTargetRow(e: Entry, recent: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(shownSite(e.host).ifEmpty { DASH }, style = MaterialTheme.typography.bodyLarge)
+            WithRecent(recent) { Text(shownSite(e.host).ifEmpty { DASH }, style = MaterialTheme.typography.bodyLarge) }
             if (e.username.isNotEmpty()) Text(e.username, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (e.totp != null) Text("Replaces its code", style = MaterialTheme.typography.labelMedium, color = reviewAmber)

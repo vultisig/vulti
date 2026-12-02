@@ -207,7 +207,15 @@ private struct MacFillView: View {
                         List(Array(found.enumerated()), id: \.offset) { _, c in
                             Button { done(c) } label: {
                                 VStack(alignment: .leading) {
-                                    Text(FillLabel.title(c, codes: codes))
+                                    HStack(spacing: 6) {
+                                        Text(FillLabel.title(c, codes: codes))
+                                        // In Recent: listed first, with the small clock.
+                                        if c.recent {
+                                            Image(systemName: "clock.arrow.circlepath").font(.caption)
+                                                .foregroundStyle(Color.accentColor)
+                                                .accessibilityLabel("Recent")
+                                        }
+                                    }
                                     Text(c.site).font(.caption).foregroundStyle(.secondary)
                                 }
                             }
@@ -266,7 +274,7 @@ private struct MacFillView: View {
                 let r = try await quick.find(site: s) ?? []
                 busy = false
                 similar = false
-                found = codes ? r.filter { $0.totp != nil } : r
+                found = codes ? r.filter { $0.totp?.isPiece == false } : r
             } catch {
                 // Cancelled or failed: stay, the user can press Get again.
                 busy = false

@@ -298,6 +298,9 @@ interface DeviceStore {
     /** The quick keys of the main vault's other devices, `peers.json` ([Vaults.peerKeys]); null: none. */
     fun loadPeers(): ByteArray? = null
     fun savePeers(bytes: ByteArray?) {}
+    /** Which key built the quick store ([shared]: the shared logins' one): `Vaults.keyId` of its public half, or null (before this). */
+    fun loadStoreKeyId(shared: Boolean): String? = null
+    fun saveStoreKeyId(shared: Boolean, id: String?) {}
     /** The done list beside the main vault ([Vaults.inboxDone]): hashes of saves known to be in it. Null: none. */
     fun loadInboxDone(): ByteArray? = null
     fun saveInboxDone(bytes: ByteArray?) {}
@@ -869,6 +872,10 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
 
     /** The quick keys of the main vault's other devices this device has heard, oldest first. */
     fun peerKeys(): List<ByteArray> = synchronized(files) { readPeers() }
+
+    /** Which key built the quick store (QuickTier: read with that key until the next rebuild). */
+    fun storeKeyId(shared: Boolean): String? = synchronized(files) { files.loadStoreKeyId(shared) }
+    fun saveStoreKeyId(shared: Boolean, id: String) = synchronized(files) { files.saveStoreKeyId(shared, id) }
 
     private fun readPeers(): List<ByteArray> = try {
         files.loadPeers()?.let { b ->

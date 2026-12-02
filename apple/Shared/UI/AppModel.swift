@@ -283,6 +283,53 @@ final class AppModel: ObservableObject {
         if let agent { Task { await agent.end() } }
     }
     #endif
+
+    /// "site · username · 2FA": another device of the vault did a Get for a
+    /// login whose code needs two devices; Show code here joins this
+    /// device's piece with the one it sent (SPEC.md 6.23).
+    struct CodeAsk: Identifiable, Equatable {
+        let id: UUID
+        let host: String
+        let username: String
+        let theirs: Totp
+        let at: Date
+        var code: Totp? = nil
+        var failed = false
+    }
+    @Published var codeAsk: CodeAsk?
+
+    private func codeArrived(_ p: CodePieces.Piece) {
+        switch screen {
+        case .locked, .unlocked: break
+        default: return
+        }
+        codeAsk = CodeAsk(id: p.id, host: p.host, username: p.username, theirs: p.totp, at: p.at)
+    }
+
+    /// Show code: unlocked, the vault's own code; locked, one user check
+    /// and this device's piece joined with the other's. The other device's
+    /// piece is good for two minutes after it came.
+    func showCode() async {
+        guard let ask = codeAsk else { return }
+        guard Date().timeIntervalSince(ask.at) < CodePieces.keepFor else { codeAsk?.failed = true; return }
+        if let device {
+            let e = device.state.contents.entries.first {
+                !$0.deleted && $0.username == ask.username && $0.totp != nil && Sites.lookupHost($0.host) == ask.host
+            }
+            if let t = e?.totp, !t.isPiece { codeAsk?.code = t } else { codeAsk?.failed = true }
+            return
+        }
+        guard let quick else { return }
+        do {
+            let t = try await quick.codeWith(site: ask.host, username: ask.username, theirs: ask.theirs)
+            guard codeAsk?.id == ask.id else { return }
+            if let t { codeAsk?.code = t } else { codeAsk?.failed = true }
+        } catch is AuthCancelled {
+        } catch {
+            self.error = FailureText.describe(error)
+        }
+    }
+
     var task: Task<Void, Never>?
     /// Bumped whenever a flow starts or stops; late results of an older
     /// flow are dropped.
@@ -319,6 +366,8 @@ final class AppModel: ObservableObject {
         self.platform = platform
         let saved = UserDefaults.standard.integer(forKey: "autoLockMinutes")
         autoLockMinutes = [1, 5, 15].contains(saved) ? saved : 5
+        // Another device's piece of a code, after its Get (SPEC.md 6.23).
+        CodePieces.shared.onArrived { [weak self] p in Task { @MainActor in self?.codeArrived(p) } }
         #if os(iOS)
         // Other devices are found over the local network or Tailscale, or
         // over tailcat from anywhere: mobile data alone is enough once this
@@ -867,8 +916,14 @@ final class AppModel: ObservableObject {
         if s.contents != contents || s.usesTaken != usesTaken {
             contents = s.contents
             usesTaken = s.usesTaken
-            // Logins copied from a locked Get, once taken in.
-            if let stored { recentUsed = mergedRecent(store.recent(stored)) }
+            // Recent of the other devices too: it came with the contents.
+            // And logins copied from a locked Get, once taken in.
+            if let stored {
+                let mine = store.recent(stored)
+                recentUsed = mergedRecent(mine)
+                // An unlock, or uses another device wrote: this device's Recent into the vault where it has more.
+                device?.shareRecent(mine)
+            }
         }
         missingBlobs = s.missingBlobs
         linkedTo = s.linkedLine
@@ -938,11 +993,13 @@ final class AppModel: ObservableObject {
         screen = resting
     }
 
-    /// An entry's detail opened: it goes to the top of Recent.
+    /// An entry's detail opened: it goes to the top of Recent here at once,
+    /// and into the vault for its other devices.
     func noteUsed(_ e: Entry) {
         guard let s = stored, let d = device else { return }
         let mine = store.noteUsed(e.id, in: s)
         recentUsed = mergedRecent(mine)
+        d.shareRecent(mine)
         d.recentChanged()
     }
 
@@ -957,8 +1014,13 @@ final class AppModel: ObservableObject {
         Task { await quick.used(site: c.site, username: c.username) }
     }
 
-    /// Recent: opened on this device.
-    private func mergedRecent(_ mine: [String: UInt64]) -> [String: UInt64] { mine }
+    /// Recent: opened here (`mine`) or on any other device of the vault
+    /// (`contents.recent`), the newest open of each.
+    private func mergedRecent(_ mine: [String: UInt64]) -> [String: UInt64] {
+        var m = mine
+        for u in contents.recent where (m[u.id] ?? 0) < u.usedAt { m[u.id] = u.usedAt }
+        return m
+    }
 
     private func stopLinkServer() {
         linkServer?.stop()
@@ -1044,6 +1106,9 @@ final class AppModel: ObservableObject {
             guard let found = try await quick.findWithFiles(site: site, refresh: refresh), !found.isEmpty else {
                 return GetOutcome.none
             }
+            // Its piece of each code to the vault's devices that are here,
+            // which show "site · username · 2FA" (SPEC.md 6.23).
+            CodePieces.shared.send(found)
             return .found(found)
         } catch is AuthCancelled {
             return nil
@@ -1639,11 +1704,11 @@ final class AppModel: ObservableObject {
 
     // MARK: rename
 
-    /// Mac, unlocked: Rename vault. Every other device scans in turn, as in
-    /// setup, then all of them move the vault to the new name. The Mac locks
-    /// when it is done. False if `typed` is not a name.
+    /// Unlocked, on any device: Rename vault. Every other device scans in
+    /// turn, as in setup, then all of them move the vault to the new name.
+    /// This device locks when it is done. False if `typed` is not a name.
     @discardableResult func renameVault(_ typed: String) -> Bool {
-        guard isMac, let identity, let stored, let key = quickKey, device != nil,
+        guard let identity, let stored, let key = quickKey, device != nil,
               let newName = try? normalizeVaultName(name: typed) else { return false }
         let id = begin()
         let store = self.store

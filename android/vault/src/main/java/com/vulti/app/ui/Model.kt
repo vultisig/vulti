@@ -69,8 +69,6 @@ data class UiState(
     val sharedOnly: Boolean = false,
     /** "Share all logins" is on: every login is shared and the per-item controls are disabled. */
     val shareAll: Boolean = false,
-    /** "Share 2FA codes" is on: shared logins carry their one-time codes. */
-    val shareCodes: Boolean = true,
     /** "Shared with" (the shared filter and Settings), each with its `lastSeen` and `synced`. */
     val members: List<SharedMember> = emptyList(),
     /** `sharedDigest` of what members get now: compared with each member's `synced` for its status. */
@@ -107,6 +105,8 @@ data class UiState(
     val exportBusy: Boolean = false,
     /** A CSV was just saved: ask whether to delete it. */
     val csvSaved: Boolean = false,
+    /** "+", Import Passwords: the import page's contents; null when it is not open. */
+    val importSheet: ImportView? = null,
     /** Opened with the emergency key: the status bar's line "Opened with your emergency key" with Add device, in place of "Not linked". No link. */
     val openedWithKey: Boolean = false,
     /** Export emergency key: Export is enabled from this many characters. */
@@ -136,6 +136,8 @@ interface Actions {
     fun unlock(name: String, error: (String) -> Unit)
 
     fun get(site: String)
+    /** "<site> 2FA": approve, then the code from this device's piece and the other's. */
+    fun showCode(host: String, username: String) {}
     fun openAddLocked(site: String)
     /** The locked home's "unsynced changes" label: one user check, then the list. */
     fun openUnsynced() {}
@@ -205,7 +207,6 @@ interface Actions {
     /** Share / Stop sharing on a login's row; the "Shared" switch on its detail. No confirmation. */
     fun setShared(id: String, on: Boolean) {}
     fun setShareAll(on: Boolean) {}
-    fun setShareCodes(on: Boolean) {}
     /** Remove from "Shared with", after its confirmation. */
     fun removeMember(id: String) {}
     /** "Share with a phone": the share QR. */
@@ -234,6 +235,16 @@ interface Actions {
     fun exportCsv() {}
     /** After a CSV export: Delete CSV (true) or Keep. */
     fun doneWithCsv(delete: Boolean) {}
+    /** "+", Import Passwords: the system picker for a CSV, then the import page. */
+    fun pickPasswords() {}
+    /** The import page's Import: every new login in one save. */
+    fun confirmImport() {}
+    /** After an import: Delete CSV. */
+    fun discardImportFile() {}
+    /** Settings, the vault's name, Edit: the Rename vault form. */
+    fun openRenameVault() {}
+    /** The form's Rename: biometrics, then every other device of the vault scans in turn. */
+    fun renameVault(name: String, again: String, error: (String) -> Unit) {}
     /** Settings, Export emergency key: the passphrase form. */
     fun openExportKey() {}
     /** The form's Export: biometrics, then the codes for the two other devices. */
@@ -271,6 +282,8 @@ interface Actions {
     fun copy(text: String, secret: Boolean)
     /** Something copied from a locked Get's login: it moves up in the next Get's results (after the next unlock). */
     fun usedLogin(site: String, username: String) {}
+    /** A secret on a locked Get's card shown: counts as a use, as a copy does. */
+    fun revealed() {}
     /** The list's "Password health". */
     fun openHealth() {}
     /** Settings: the breach check on or off. */
@@ -327,3 +340,28 @@ data class ActivityRow(val id: String, val text: String, val device: String, val
 
 /** A device of the vault in Settings. [syncedAtMs]: its last sync, null if it never recorded one. */
 data class DeviceRow(val id: Int, val name: String, val syncedAtMs: Long?, val isThis: Boolean)
+
+/**
+ * The import page (APP-UI.md "Importing passwords"): [source] (the CSV's
+ * name), the counts New, Already in Vulti, Repeated in the file, Empty rows
+ * skipped, then the new logins as (site, username); nothing is saved before
+ * Import. After it, [imported] is the number saved and the page offers
+ * Delete CSV; [discarded] once it is gone. [error]: the file could not be
+ * imported, and why. Not a data class: the logins must never be logged.
+ */
+class ImportView(
+    val source: String,
+    val new: Int = 0,
+    val duplicates: Int = 0,
+    val repeated: Int = 0,
+    val unusable: Int = 0,
+    val rows: List<Pair<String, String>> = emptyList(),
+    val imported: Int? = null,
+    val discarded: Boolean = false,
+    val error: String? = null,
+    val busy: Boolean = false,
+) {
+    fun copy(imported: Int? = this.imported, discarded: Boolean = this.discarded, error: String? = this.error, busy: Boolean = false) =
+        ImportView(source, new, duplicates, repeated, unusable, rows, imported, discarded, error, busy)
+    override fun toString() = "ImportView"
+}

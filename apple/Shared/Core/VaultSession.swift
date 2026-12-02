@@ -193,12 +193,6 @@ actor VaultSession {
         try changeShared { $0.all = on }
     }
 
-    /// Share 2FA codes.
-    func setShareCodes(_ on: Bool) throws {
-        guard ShareOps.state(contents).codes != on else { return }
-        try changeShared { $0.codes = on }
-    }
-
     /// Adds a member (a phone with the same identity, or the same Mac
     /// account, is replaced) and returns it as saved.
     @discardableResult func addMember(_ m: SharedMember) throws -> SharedMember {
@@ -206,6 +200,19 @@ actor VaultSession {
         note(activityEvent(kind: "shared", site: "", name: m.name, count: 0, at: VaultOps.now()))
         keepShares()
         return m
+    }
+
+    /// A member's device made a new quick key (the same device identity):
+    /// only its key changes. Returns the member as it is now.
+    @discardableResult func updateMemberKey(_ id: String, _ key: Data) throws -> SharedMember? {
+        var out: SharedMember?
+        try changeShared { s in
+            guard let i = s.members.firstIndex(where: { $0.id == id }) else { return }
+            s.members[i].key = key
+            out = s.members[i]
+        }
+        keepShares()
+        return out
     }
 
     /// Remove: a Mac account's package goes and its `.removed` file says so.

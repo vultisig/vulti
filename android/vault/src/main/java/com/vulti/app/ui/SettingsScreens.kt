@@ -124,7 +124,8 @@ internal fun SettingsScreen(state: UiState, a: Actions) {
             SectionHeader("This vault")
             ListItem(
                 headlineContent = { Text("Name") },
-                trailingContent = { Text(state.vaultName ?: "", style = MaterialTheme.typography.bodyLarge) },
+                supportingContent = { Text(state.vaultName ?: "", style = MaterialTheme.typography.bodyLarge) },
+                trailingContent = { TextButton(onClick = { a.openRenameVault() }) { Text("Edit") } },
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
             // Each device, and when it last synced (recorded in the vault).
@@ -232,11 +233,8 @@ private fun SharingSection(state: UiState, a: Actions) {
         trailingContent = { Switch(checked = state.shareAll, onCheckedChange = null) },
         modifier = Modifier.selectable(selected = state.shareAll, role = Role.Switch) { a.setShareAll(!state.shareAll) }.padding(horizontal = 8.dp),
     )
-    ListItem(
-        headlineContent = { Text("Share 2FA codes") },
-        trailingContent = { Switch(checked = state.shareCodes, onCheckedChange = null) },
-        modifier = Modifier.selectable(selected = state.shareCodes, role = Role.Switch) { a.setShareCodes(!state.shareCodes) }.padding(horizontal = 8.dp),
-    )
+    // No "Share 2FA codes": a code shows only with two of your own devices,
+    // so members get passwords only (SPEC.md 6.23).
     // One list: what is shared, who gets it, and how to add someone.
     MemberRows(state.members, state.sharedDigest) { m -> removing = m }
     ShowShareCode(a)

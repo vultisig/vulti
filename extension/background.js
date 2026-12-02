@@ -279,7 +279,9 @@ async function query(tab) {
   if (!host) return { ok: false, error: HTTPS_ONLY };
   const reply = await native({ type: "query", host });
   if (!reply.ok) return reply;
-  return { ok: true, host, credentials: reply.credentials || [] };
+  // Those in Recent first (the app sends them so; a stable order otherwise).
+  const creds = reply.credentials || [];
+  return { ok: true, host, credentials: [...creds.filter((c) => c.recent === true), ...creds.filter((c) => c.recent !== true)] };
 }
 
 async function fill(tab, host, credential) {
@@ -291,9 +293,9 @@ async function fill(tab, host, credential) {
     func: fillInPage,
     args: [host, credential.username, credential.password, credential.totp?.code || ""],
   });
+  if (result?.result?.moved) return { ok: false, error: "The page changed; nothing was filled" };
   if (result?.result?.filledPassword) await noteFilled(tab.id, host, credential.password);
   // A login got here is used, as a Copy from Get is: it moves up the site's
-  if (result?.result?.moved) return { ok: false, error: "The page changed; nothing was filled" };
   // list (Recent) at the vault's next unlock. Not waited for.
   native({ type: "used", host, username: credential.username }).catch(() => {});
   // The popup shows the login too (username, password, code), whatever the page took.

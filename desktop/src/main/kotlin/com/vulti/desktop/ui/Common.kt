@@ -363,10 +363,13 @@ fun TotpRow(totp: Totp, a: DesktopActions? = null, now: () -> Long = System::cur
         Column(Modifier.weight(1f)) {
             Text("One-time code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(2.dp))
-            if (failed) Text("Invalid code", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
+            // This computer's piece only (SPEC.md 6.23): the code shows on another device of the vault.
+            if (totp.piece.toInt() != 0) Text("On your other device: open Vulti there", style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else if (failed) Text("Invalid code", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
             else SelectionContainer { Text(grouped(code), style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace) }
         }
-        if (!failed) {
+        if (!failed && totp.piece.toInt() == 0) {
             CountdownRing(remaining, period)
             if (a != null) {
                 Spacer(Modifier.width(4.dp))

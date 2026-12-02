@@ -286,6 +286,8 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000, val config
     val addQrs = LinkedBlockingQueue<Pair<Int, String>>()
     /** Export emergency key, host: the two codes, in order; guest: the host's name from "Making an emergency key". */
     val emergencyQrs = LinkedBlockingQueue<Pair<Int, String>>()
+    /** Rename vault, host: the codes, in order (step to code). */
+    val renameQrs = LinkedBlockingQueue<Pair<Int, String>>()
     /** Add vault, host: the setup codes, in order (step to code). */
     val setupQrs = LinkedBlockingQueue<Pair<Int, String>>()
     @Volatile var makingKeyFor: String? = null
@@ -308,7 +310,10 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000, val config
         override fun onDeviceSynced(atMs: Long) { deviceSynced++ }
         override fun onMemberUpdated(atMs: Long) { memberUpdated++ }
         override fun onNoLongerShared() { noLongerShared++ }
+        override fun onCodePiece(host: String, username: String, piece: Totp) { codePieces.add(Triple(host, username, piece)) }
     }, config, { key.publicKey })
+    /** Pieces of codes other devices sent after their Get ("Codes need two devices"). */
+    val codePieces = java.util.concurrent.CopyOnWriteArrayList<Triple<String, String, Totp>>()
     init { if (System.getenv("AUTO_LOG") != null) auto.log = { println("      [$name] $it") } }
     /** The auto links that are up now. */
     fun liveAutoLinks() = autoLinks.filter { it.linked }
@@ -339,6 +344,7 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000, val config
             override fun onAddingThisPhone() { addingHere = true }
             override fun onJoin(progress: JoinProgress) { joins.add(progress) }
             override fun onEmergencyQr(step: Int, qr: String) { emergencyQrs.put(step to qr) }
+            override fun onRenameQr(step: Int, qr: String) { renameQrs.put(step to qr) }
             override fun onSetupQr(step: Int, devices: Int, qr: String) { setupQrs.put(step to qr) }
             override fun onMakingKey(hostName: String) { makingKeyFor = hostName }
             override fun onQr(qr: String) { this@Device.qr = qr; qrs.put(qr) }
@@ -408,7 +414,7 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000, val config
         vault = u.vault
         link = u.link
         u.vault.listeners.add(object : VaultSession.Listener {
-            override fun onContents(contents: VaultContents) { quick.noteEntries(u.vault.vaultBytes, contents.entries); quick.rebuildIfApproved() }
+            override fun onContents(contents: VaultContents) { quick.noteEntries(u.vault.vaultBytes, contents.entries, u.vault); quick.rebuildIfApproved() }
         })
         u.link.start()
         auto.setUnlocked(u.vault, u.link)
@@ -424,7 +430,7 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000, val config
     }
 
     /** An approval, then the quick store rebuilt from the unlocked vault's entries now. */
-    fun rebuildQuick() { biometrics(); quick.noteEntries(vault!!.vaultBytes, entries()); quick.rebuildIfApproved() }
+    fun rebuildQuick() { biometrics(); quick.noteEntries(vault!!.vaultBytes, entries(), vault); quick.rebuildIfApproved() }
 
     fun entries() = vault?.contents?.entries ?: emptyList()
     fun entry(id: String) = vault?.entry(id)

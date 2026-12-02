@@ -111,6 +111,22 @@ Accounts): that creates and caches the profile, which `xcodebuild
 its extension instead of `build/…/Vulti.app`, re-register ours:
 `pluginkit -a apple/build/Build/Products/Debug/Vulti.app/Contents/PlugIns/VultiMacAutoFill.appex`.
 
+## Release
+
+The version and build number of every target come from `MARKETING_VERSION`
+and `CURRENT_PROJECT_VERSION` in `project.yml`; raise the build number for
+every upload, then `xcodegen generate`.
+
+- **iPhone**: archive the `VultiPhone` scheme and upload it to App Store
+  Connect. The app and both extensions carry `Privacy/PrivacyInfo.xcprivacy`
+  (required-reason APIs; nothing collected).
+- **Mac**: not the Mac App Store. The app is not sandboxed: it writes the
+  browsers' native-messaging manifests, its helper is started by the browser,
+  and it shares logins between Mac accounts through `/Users/Shared/Vulti`.
+  Archive the `Vulti` scheme, export with Developer ID, then notarize and
+  staple (`xcrun notarytool submit`, `xcrun stapler staple`). The Release
+  build is universal (Apple silicon and Intel).
+
 ## Test
 
 ```sh
@@ -129,22 +145,6 @@ with the tailcat tests, so it needs the internet.
 Run it with the Mac's screen unlocked: a locked screen makes the quick
 store unreadable and the first Get fails. The harness drives the real
 engines with software keys: setup (two and
-## Release
-
-The version and build number of every target come from `MARKETING_VERSION`
-and `CURRENT_PROJECT_VERSION` in `project.yml`; raise the build number for
-every upload, then `xcodegen generate`.
-
-- **iPhone**: archive the `VultiPhone` scheme and upload it to App Store
-  Connect. The app and both extensions carry `Privacy/PrivacyInfo.xcprivacy`
-  (required-reason APIs; nothing collected).
-- **Mac**: not the Mac App Store. The app is not sandboxed: it writes the
-  browsers' native-messaging manifests, its helper is started by the browser,
-  and it shares logins between Mac accounts through `/Users/Shared/Vulti`.
-  Archive the `Vulti` scheme, export with Developer ID, then notarize and
-  staple (`xcrun notarytool submit`, `xcrun stapler staple`). The Release
-  build is universal (Apple silicon and Intel).
-
 three devices), unlock, the link and files, Add device, the decoy vault,
 several vaults on a device, the quick tier and AutoFill hand-off, sharing
 (phones over loopback, Mac accounts through a temporary shared folder with

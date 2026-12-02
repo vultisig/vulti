@@ -38,6 +38,8 @@ import com.vulti.desktop.platform.Platform
 import com.vulti.engine.AutoSync
 import com.vulti.engine.AutoSyncListener
 import com.vulti.engine.Engine
+import com.vulti.engine.ImportException
+import com.vulti.engine.PasswordImport
 import com.vulti.engine.FileTree
 import com.vulti.engine.withoutWww
 import com.vulti.engine.EngineListener
@@ -408,7 +410,6 @@ class DesktopModel(
             pill = pill,
             sharedIds = sharedIds,
             shareAll = shared?.all == true,
-            shareCodes = shared?.codes != false,
             members = shared?.let { rows(it, entries) } ?: emptyList(),
             shareAccounts = shareAccounts,
             accountSharing = folder != null,
@@ -437,6 +438,7 @@ class DesktopModel(
             help = help,
             importSheet = importSheet,
             error = error,
+            codeAsk = codeAsk,
             formError = formError,
             raise = raise,
             asking = asking,
@@ -520,8 +522,11 @@ class DesktopModel(
         }
         if (s !is Screen.Edit) saveToMain = false
         formError = null
-        // An entry's detail opened: it goes to the top of Recent (in memory; written with the next save or at lock).
-        if (s is Screen.Detail && (screen as? Screen.Detail)?.id != s.id) try { vault?.noteUsed(s.id) } catch (e: Exception) {}
+        // An entry's detail opened: it goes to the top of Recent (in memory; written with the next save or at lock),
+        // and into the vault for its other devices.
+        if (s is Screen.Detail && (screen as? Screen.Detail)?.id != s.id) try {
+            vault?.let { v -> v.noteUsed(s.id); io.execute { try { v.shareRecent() } catch (e: Exception) {} } }
+        } catch (e: Exception) {}
         screen = s
         // Whatever led back to the home may have saved, taken in or delivered something.
         if (s is Screen.Home) refreshUnsynced()
@@ -1402,6 +1407,15 @@ class DesktopModel(
             // The host took the inbox, notes and all: the label follows.
             refreshUnsynced()
         }
+        /** Another device of the vault did a Get: its piece of a code, for the 2FA ask. */
+        override fun onCodePiece(host: String, username: String, piece: Totp) {
+            onMain {
+                if (screen !is Screen.Home && screen !is Screen.VaultList) return@onMain
+                codePiece = CodePiece(host, username, piece, System.currentTimeMillis())
+                codeAsk = CodeAskState(host, username)
+                publish()
+            }
+        }
         /** A member: "Updated <time>", whether or not anything changed. */
         override fun onMemberUpdated(atMs: Long) {
             prefs.set(MEMBER_UPDATED, atMs)
@@ -1467,7 +1481,11 @@ class DesktopModel(
         if (!session.ready || session.isDecoy) return
         // Only the main vault feeds the quick store; QuickTier ignores any other.
         try { quick.noteEntries(session.vaultBytes, session.contents.entries, session) } catch (e: Exception) { return }
-        io.execute { try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) } }
+        io.execute {
+            try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) }
+            // An unlock, or uses another device wrote: this device's Recent into the vault where it has more.
+            try { session.shareRecent() } catch (e: Exception) {}
+        }
     }
 
     // ------------------------------------------------------- password health
@@ -2040,14 +2058,6 @@ class DesktopModel(
         val v = vault ?: return
         io.execute {
             try { v.setShareAll(on) } catch (e: Exception) { warn("share all", e) }
-            onMain { publish() }
-        }
-    }
-
-    override fun setShareCodes(on: Boolean) {
-        val v = vault ?: return
-        io.execute {
-            try { v.setShareCodes(on) } catch (e: Exception) { warn("share codes", e) }
             onMain { publish() }
         }
     }
@@ -2673,6 +2683,8 @@ class DesktopModel(
                 result.isEmpty() -> Screen.Home(notFound = host)
                 else -> Screen.Home(found = Found(host, result))
             }, id)
+            // Its piece of each code to the vault's devices that are here (SPEC.md 6.23).
+            if (!result.isNullOrEmpty()) sendCodePieces(result)
         }
     }
 
@@ -2882,9 +2894,49 @@ class DesktopModel(
     override fun closeHelp() = onMain { help = null; publish() }
     override fun dismissError() = onMain { error = null; publish() }
 
+    // ------------------------------------------------- codes need two devices
+
+    /** The other device's piece behind the 2FA ask, and when it came (kept two minutes, in memory only). */
+    private class CodePiece(val host: String, val username: String, val theirs: Totp, val atMs: Long)
+    private var codePiece: CodePiece? = null
+    private var codeAsk: CodeAskState? = null
+
+    /** After a Get: this computer's piece of each code found, to the vault's devices connected by automatic sync. */
+    private fun sendCodePieces(found: List<FoundLogin>) {
+        val withCodes = found.filter { !it.shared && (it.totp?.piece?.toInt() ?: 0) != 0 }.take(MAX_CODE_PIECES)
+        if (withCodes.isNotEmpty()) auto { a -> withCodes.forEach { a.sendCodePiece(it.site, it.username, it.totp!!) } }
+    }
+
+    override fun showCode() = onMain {
+        val p = codePiece
+        if (p == null || System.currentTimeMillis() - p.atMs >= PIECE_MS) {
+            codeAsk = codeAsk?.copy(failed = true); publish(); return@onMain
+        }
+        val v = vault
+        if (v != null) {
+            // Unlocked: the vault's own code.
+            val t = v.contents.entries.firstOrNull {
+                !it.deleted && it.username == p.username && it.totp != null && siteToHost(it.host) == p.host
+            }?.totp?.takeIf { it.piece.toInt() == 0 }
+            codeAsk = codeAsk?.copy(code = t, failed = t == null); publish(); return@onMain
+        }
+        approve("Show the code for ${p.host}", null) {
+            val t = try { quick.codeWith(p.host, p.username, p.theirs) } catch (e: Exception) { warn("show code", e); null }
+            onMain {
+                if (codePiece === p) { codeAsk = codeAsk?.copy(code = t, failed = t == null); publish() }
+            }
+        }
+    }
+
+    override fun dismissCode() = onMain { codeAsk = null; codePiece = null; publish() }
+
     companion object {
         /** At most this many files from one drop. */
         private const val MAX_DROP = 20
+        /** How long another device's piece of a code is good for here (SPEC.md 6.23). */
+        private const val PIECE_MS = 120_000L
+        /** Pieces sent per Get. */
+        private const val MAX_CODE_PIECES = 3
         /** The extension's id, fixed by the `key` in extension/manifest.json (apple/Mac/BrowserService.swift). */
         const val EXTENSION_ID = "cdjidhmjomifpbpcpkfaafcplpjeffge"
         /** The argument the Linux reminder timer starts the app with (Main.kt). */

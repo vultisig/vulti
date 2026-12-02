@@ -21,7 +21,7 @@ import com.vulti.desktop.core.DeviceRow
 import com.vulti.desktop.core.Found
 import com.vulti.desktop.core.GenStyle
 import com.vulti.desktop.core.Help
-import com.vulti.desktop.core.ImportPlan
+import com.vulti.engine.ImportPlan
 import com.vulti.desktop.core.ImportSheet
 import com.vulti.desktop.core.Pill
 import com.vulti.desktop.core.Screen
@@ -335,7 +335,6 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun moveFile(id: String, folder: String) = note("moveFile:$id:$folder")
     override fun setShared(id: String, on: Boolean) = note("setShared:$id:$on")
     override fun setShareAll(on: Boolean) = note("setShareAll:$on")
-    override fun setShareCodes(on: Boolean) = note("setShareCodes:$on")
     override fun removeMember(id: String) = note("removeMember:$id")
     override fun shareWithAccount(uid: Long) = note("shareWithAccount")
     override fun showShareCode() = note("showShareCode")
@@ -367,6 +366,8 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun showHelp(h: Help) { note("showHelp:$h"); state = state.copy(help = h) }
     override fun closeHelp() { note("closeHelp"); state = state.copy(help = null) }
     override fun dismissError() = note("dismissError")
+    override fun showCode() = note("showCode")
+    override fun dismissCode() = note("dismissCode")
 }
 
 /** The screenshots' desktop: no dialogs, a fixed clock. */

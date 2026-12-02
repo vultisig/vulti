@@ -18,7 +18,9 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -116,9 +118,8 @@ class UiFlowTest {
     }
 
     @Test
-    fun share2faCodesSwitchesOff() = uiTest(Fixtures.unlocked(screen = Screen.Settings)) { fake ->
-        onNodeWithTag("shareCodes").performClick()
-        assertTrue("setShareCodes:false" in fake.calls, fake.calls.toString())
+    fun noShare2faCodesSwitch() = uiTest(Fixtures.unlocked(screen = Screen.Settings)) { _ ->
+        onAllNodesWithTag("shareCodes").assertCountEquals(0)
     }
 
     @Test
@@ -519,6 +520,20 @@ class UiFlowTest {
         onNodeWithTag("site-mail.example").assertDoesNotExist()
         onNodeWithTag("row-a2").assertExists()
         onNodeWithTag("row-a7").assertExists()
+    }
+
+    @Test
+    fun searchPutsRecentFirstWithTheClock() {
+        val base = Fixtures.unlocked()
+        val state = base.copy(query = "alex", visible = com.vulti.engine.visibleEntries(base.entries.filter { it.file == null }, "alex", com.vulti.engine.Sort.NAME),
+            recent = mapOf("a4" to 100L))
+        uiTest(state, height = 1600) { _ ->
+            val recentTop = onNodeWithTag("row-a4").fetchSemanticsNode().boundsInRoot.top
+            val firstByName = onNodeWithTag("row-a1").fetchSemanticsNode().boundsInRoot.top
+            assertTrue(recentTop < firstByName)
+            onAllNodesWithContentDescription("Recent").assertCountEquals(1)
+            onNodeWithTag("header-recent").assertDoesNotExist()
+        }
     }
 
     /** The fixtures' vault with 45 more logins, b0 to b44: long enough for the letter tiles. */

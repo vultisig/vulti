@@ -5,6 +5,9 @@
 package com.vulti.desktop.core
 
 import com.vulti.desktop.platform.dev.SoftwareDeviceKey
+import com.vulti.engine.ImportException
+import com.vulti.engine.PasswordImport
+import com.vulti.engine.Sites
 import com.vulti.engine.Vaults
 import uniffi.vulti_ffi.Entry
 import java.nio.file.Files
@@ -188,6 +191,12 @@ class PasswordImportTest {
         assertEquals(ImportException.empty.message, assertFailsWith<ImportException> { PasswordImport.plan("url,password\n".toByteArray(), emptyList()) }.message)
         assertEquals(ImportException.notText.message, assertFailsWith<ImportException> { PasswordImport.plan(byteArrayOf(0xff.toByte(), 0xfe.toByte(), 0), emptyList()) }.message)
         val two = PasswordImport.plan("url,password\na.com,1\nb.com,2".toByteArray(), emptyList())
+        // A subdomain is its root domain: the same login on login.dup.com is in the vault already,
+        // and www.sub.com / app.sub.com in one file are one login.
+        val sub = PasswordImport.plan("url,username,password\nhttps://login.dup.com/x,me,pw\nhttps://www.sub.com,a,1\nhttps://app.sub.com,a,1\nhttps://other.com,me,pw".toByteArray(), listOf(PasswordImport.newEntry("dup.com", "me", "pw")))
+        assertEquals(1, sub.duplicates)
+        assertEquals(1, sub.repeated)
+        assertEquals(listOf("sub.com", "other.com"), sub.entries.map { it.host })
         val already: List<Entry> = listOf(two.entries[0])
         assertEquals(listOf("b.com"), PasswordImport.notIn(already, two.entries).map { it.host })
         assertEquals("bank.com", Sites.clean("HTTPS://user@Bank.com:8443/x?y#z"))

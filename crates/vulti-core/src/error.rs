@@ -42,6 +42,8 @@ pub enum Error {
     BadVaultName,
     #[error("invalid one-time-code secret or otpauth URI")]
     BadOtpauth,
+    #[error("this code needs a second device")]
+    CodeNeedsTwoDevices,
     #[error("invalid passkey request")]
     BadPasskey,
     #[error("this file is not a Vulti backup")]

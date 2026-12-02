@@ -165,6 +165,7 @@ fun VultiApp(
                 is Screen.Sharing -> SharingScreen(s, a)
                 is Screen.Home -> LockedHome(s, state.hasMain, a, state.sharedBy, state.openDialog == "leave",
                     state.hasOwnVault, state.sharedUpdatedMs, state.unsynced, state.noVault, state.getting)
+                is Screen.CodeAsk -> CodeAskScreen(s, a)
                 is Screen.Unsynced -> UnsyncedScreen(s.list, state.sharedBy, a)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp,
                     // Add on a device with its own vault and shared logins: where to save it.
@@ -198,6 +199,7 @@ fun VultiApp(
                 Screen.ExportKey -> ExportKeyScreen(state.minPassphrase, a)
                 Screen.SaveKey -> ExportKeyScreen(state.minPassphrase, a, setup = true)
                 Screen.AddVault -> AddVaultScreen(a)
+                Screen.RenameVault -> RenameVaultScreen(state.twoDevices, a)
                 is Screen.CheckKey -> CheckKeyScreen(s.error, state.checkingPicture, a)
                 is Screen.CheckPassphrase -> CheckPassphraseScreen(s.text, a)
                 is Screen.EmergencyKeyCode -> EmergencyKeyScreen(s.qr, state.checkingKey, a)
@@ -205,6 +207,7 @@ fun VultiApp(
                 Screen.ActivityPage -> ActivityScreen(state, a)
                 Screen.BackupPage -> BackupScreen(state, a)
                 is Screen.HelpPage -> HelpScreen(s.kind, s.topic, a)
+                Screen.ImportPage -> ImportScreen(state.importSheet, a)
                 is Screen.KeyPicture -> KeyPictureScreen(s.image, state.checkingKey, a)
                 is Screen.OpenPicture -> OpenPictureScreen(a)
             }
@@ -786,6 +789,7 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, a: Actions,
                         // A copy from it counts as a use (APP-UI.md "Locked home"): logins of this device's own vault.
                         val a = if (c.shared) a else object : Actions by a {
                             override fun copy(text: String, secret: Boolean) { a.copy(text, secret); a.usedLogin(c.site, c.username) }
+                            override fun revealed() = a.usedLogin(c.site, c.username)
                         }
                         // Taps on a card stay on the card.
                         Card(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
@@ -796,6 +800,7 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, a: Actions,
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Text(c.site, Modifier.weight(1f, fill = false).padding(top = 8.dp),
                                     style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                                if (c.recent) RecentMark(Modifier.padding(start = 6.dp, top = 8.dp))
                                 // From the logins someone shared: an Edit goes to them.
                                 if (c.shared) Box(Modifier.padding(start = 8.dp, top = 8.dp)) { SharedLabel() }
                                 Spacer(Modifier.weight(1f))
@@ -891,6 +896,29 @@ internal fun FixedRow(label: String, value: String) {
         Spacer(Modifier.height(2.dp))
         Text(value.ifEmpty { "—" }, style = MaterialTheme.typography.bodyLarge)
     }
+}
+
+/**
+ * "<site> 2FA" (SPEC.md 6.23): another device of the vault just did a Get
+ * of this login. Show code is this device's approval; the code shows until
+ * Done, then is gone.
+ */
+@Composable
+private fun CodeAskScreen(s: Screen.CodeAsk, a: Actions) = CenteredPage {
+    Text(s.host, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+    Text(listOf(s.username, "2FA").filter { it.isNotEmpty() }.joinToString(" · "),
+        style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.height(24.dp))
+    val code = s.code
+    when {
+        code != null -> Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            TotpRow(code, a)
+        }
+        s.failed -> Hint("No code here for this login. It comes after this device's next unlock.")
+        else -> Primary("Show code", { a.showCode(s.host, s.username) })
+    }
+    Spacer(Modifier.height(16.dp))
+    Secondary("Done", { a.home() })
 }
 
 /** A file found by Get while locked: its name only. Opening it needs a full unlock. */
@@ -1039,7 +1067,7 @@ internal fun ValueRow(label: String, value: String, secret: Boolean, a: Actions)
             }
         }
         if (secret && value.isNotEmpty()) {
-            IconButton(onClick = { reveal = !reveal }) {
+            IconButton(onClick = { if (!reveal) a.revealed(); reveal = !reveal }) {
                 Icon(if (reveal) Icons.VisibilityOff else Icons.Visibility, contentDescription = if (reveal) "Hide" else "Reveal")
             }
         }
@@ -1339,6 +1367,30 @@ private fun AddVaultScreen(a: Actions) = CenteredPage {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Primary("Create vault", go, enabled = same)
         CancelButton { a.home() }
+    }
+}
+
+/**
+ * Rename vault (APP-UI.md "Settings"): the new name typed twice, the
+ * warning, Rename. Then biometrics and the codes for the other devices.
+ */
+@Composable
+private fun RenameVaultScreen(two: Boolean, a: Actions) = CenteredPage {
+    var name by remember { mutableStateOf("") }
+    var again by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val same = name.isNotBlank() && sameVaultName(name, again)
+    val go = { if (same) a.renameVault(name, again) { error = it } }
+    Guide("Rename vault", if (two) "Needs your other device" else "Needs both other devices")
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SecretField(name, { name = it; error = null }, "New name", error)
+        SecretField(again, { again = it; error = null }, "New name again",
+            if (again.isNotEmpty() && !same) NAMES_DIFFER else null, last = true, onGo = go)
+        if (again.isEmpty() || same) NameWarning()
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Primary("Rename", go, enabled = same)
+        CancelButton { a.back() }
     }
 }
 

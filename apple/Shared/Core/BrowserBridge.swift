@@ -4,9 +4,10 @@
 // order, then UTF-8 JSON, at most 1 MiB. Requests and replies are those
 // of crates/vulti-host (docs/SPEC.md 8.4):
 //   {"type":"status"}                                  -> {"ok":true}
-//   {"type":"query","host":H}                          -> {"ok":true,"credentials":[{username,password,totp?}]}
+//   {"type":"query","host":H}                          -> {"ok":true,"credentials":[{username,password,totp?,recent?}]}
 //     totp: {"code","remaining"}, the current one-time code and its seconds
 //     left; the secret itself never leaves the app
+//     recent: true for a login in Recent; those come first
 //   {"type":"save","host":H,"username":U,"password":P} -> {"ok":true,"locked":Bool}
 //     optional "url": the page it was saved on, for the form's Login page
 //   {"type":"generate"}                                -> {"ok":true,"password":P}
@@ -69,6 +70,7 @@ enum BrowserRequests {
     /// One login for the extension: with its current one-time code, if it has one.
     static func credential(_ c: Credential, now: Date = Date()) -> JSON {
         var out: JSON = ["username": c.username, "password": c.password]
+        if c.recent { out["recent"] = true }
         if let totp = c.totp, let code = try? totpCode(totp: totp, unixSeconds: UInt64(now.timeIntervalSince1970)) {
             out["totp"] = ["code": code.code, "remaining": Int(code.secondsRemaining)]
         }

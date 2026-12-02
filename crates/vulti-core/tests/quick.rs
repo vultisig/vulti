@@ -26,6 +26,7 @@ fn found(site: &str, u: &str, p: &str) -> Found {
         totp: None,
         file: None,
         notes: String::new(),
+        recent: false,
     }
 }
 
@@ -69,7 +70,12 @@ fn quick_lookup_returns_only_the_asked_site() {
 #[test]
 fn quick_tier_carries_one_time_codes_including_standalone() {
     let device = SoftwareDeviceKey::generate(&mut OsRng);
-    let totp = Totp::from_secret("GEZDGNBVGY3TQOJQ", "Westpac", "jo").unwrap();
+    // This device's piece of the code, as `code_pieces` gives it (a whole
+    // one is never put in: tests/codes.rs).
+    let totp = Totp::from_secret("GEZDGNBVGY3TQOJQ", "Westpac", "jo")
+        .unwrap()
+        .piece_for(1, &[5u8; 32])
+        .unwrap();
     // A login that also has a code, and a standalone code (empty password).
     let login = Entry {
         totp: Some(totp.clone()),
@@ -276,7 +282,8 @@ fn get_finds_files_by_label_but_autofill_does_not() {
         totp: None,
         file: Some(name.into()),
         notes: String::new(),
-    };
+        recent: false,
+        };
 
     let before = device.count();
     assert_eq!(
@@ -379,23 +386,63 @@ fn a_store_from_before_v2_still_answers_until_its_rebuild() {
     let device = Counting::new();
     // A store written before v2 has no "v": each host slot is keyed by its own operation.
     let mut old: QuickStore = serde_json::from_str(r#"{"slots":{}}"#).unwrap();
-    old.upsert(&device, "bank.com", cred("alice", "pw"), &mut OsRng).unwrap();
+    old.upsert(&device, "bank.com", cred("alice", "pw"), &mut OsRng)
+        .unwrap();
     let on_disk = serde_json::to_string(&old).unwrap();
     let old: QuickStore = serde_json::from_str(&on_disk).unwrap();
-    assert_eq!(old.get(&device, "bank.com").unwrap(), Some(vec![cred("alice", "pw")]));
-    assert_eq!(old.find(&device, "bank").unwrap(), vec![found("bank.com", "alice", "pw")]);
+    assert_eq!(
+        old.get(&device, "bank.com").unwrap(),
+        Some(vec![cred("alice", "pw")])
+    );
+    assert_eq!(
+        old.find(&device, "bank").unwrap(),
+        vec![found("bank.com", "alice", "pw")]
+    );
 
     // Its rebuild is v2: the same answers, keyed from the name, and a host
     // slot the old way finds nothing in it.
     let entries = vec![login("e1", "bank.com", "alice", "pw", 1_800_000_000)];
     let new = QuickStore::rebuild(&device, &entries, 0, &mut OsRng).unwrap();
     assert!(serde_json::to_string(&new).unwrap().contains("\"v\":2"));
-    assert_eq!(new.get(&device, "bank.com").unwrap(), Some(vec![cred("alice", "pw")]));
-    assert_eq!(new.find(&device, "bank").unwrap(), vec![found("bank.com", "alice", "pw")]);
-    let legacy: QuickStore = serde_json::from_str(&serde_json::to_string(&new).unwrap().replace("\"v\":2", "\"v\":0")).unwrap();
-    assert_eq!(legacy.get(&device, "bank.com").unwrap(), None, "v2 host slots are not the old ones");
+    assert_eq!(
+        new.get(&device, "bank.com").unwrap(),
+        Some(vec![cred("alice", "pw")])
+    );
+    assert_eq!(
+        new.find(&device, "bank").unwrap(),
+        vec![found("bank.com", "alice", "pw")]
+    );
+    let legacy: QuickStore = serde_json::from_str(
+        &serde_json::to_string(&new)
+            .unwrap()
+            .replace("\"v\":2", "\"v\":0"),
+    )
+    .unwrap();
+    assert_eq!(
+        legacy.get(&device, "bank.com").unwrap(),
+        None,
+        "v2 host slots are not the old ones"
+    );
     // A locked save into a v2 store keys the same way the rebuild did.
     let mut v2 = new.clone();
-    v2.upsert(&device, "login.bank.com", cred("bob", "pw2"), &mut OsRng).unwrap();
-    assert_eq!(v2.get(&device, "bank.com").unwrap(), Some(vec![cred("alice", "pw"), cred("bob", "pw2")]));
+    v2.upsert(&device, "login.bank.com", cred("bob", "pw2"), &mut OsRng)
+        .unwrap();
+    assert_eq!(
+        v2.get(&device, "bank.com").unwrap(),
+        Some(vec![cred("alice", "pw"), cred("bob", "pw2")])
+    );
+}
+
+#[test]
+fn a_rebuild_marks_the_logins_in_recent() {
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    let a = login("a", "github.com", "alice", "pw1", 1);
+    let b = login("b", "github.com", "bob", "pw2", 1);
+    let store = QuickStore::rebuild_ranked(&device, &[a.clone(), b.clone()], &["b".to_owned()], 0, &mut OsRng).unwrap();
+    let got = store.get(&device, "github.com").unwrap().unwrap();
+    assert_eq!(got.iter().map(|c| (c.username.as_str(), c.recent)).collect::<Vec<_>>(), [("alice", false), ("bob", true)]);
+    let found = store.find_with_files(&device, "github").unwrap();
+    assert_eq!(found.iter().filter(|f| f.recent).map(|f| f.username.as_str()).collect::<Vec<_>>(), ["bob"]);
+    let early = QuickStore::find_in_entries_ranked(&[a, b], &["a".to_owned()], "github").unwrap();
+    assert_eq!(early.iter().filter(|f| f.recent).map(|f| f.username.as_str()).collect::<Vec<_>>(), ["alice"]);
 }

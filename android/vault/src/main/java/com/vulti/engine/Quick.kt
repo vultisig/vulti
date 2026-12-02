@@ -98,7 +98,33 @@ class QuickTier(
      * device packages are never opened and no notes are kept.
      */
     private val publicKey: (() -> ByteArray)? = null,
+    /**
+     * The key that sealed the quick tier before [key] (Android: the slot key,
+     * in StrongBox), and its public half: a store built with it is read with
+     * it until it is next rebuilt, which uses [key]. Null: only [key].
+     */
+    private val legacyKey: DeviceKeyProvider? = null,
+    private val legacyPublic: (() -> ByteArray)? = null,
 ) {
+    private fun currentId(): String? = try { publicKey?.invoke()?.let(Vaults::keyId) } catch (_: Exception) { null }
+
+    /** The key a store was built with: its marker; none (a store from before the marker) is the legacy key's. */
+    private fun storeKey(shared: Boolean): DeviceKeyProvider {
+        val legacy = legacyKey ?: return key
+        val id = vaults.storeKeyId(shared) ?: return legacy
+        return if (id == currentId()) key else legacy
+    }
+
+    /** The key for something sealed to [public]: the legacy key for its own public half. */
+    private fun keyFor(public: ByteArray): DeviceKeyProvider {
+        val legacy = legacyKey ?: return key
+        val lp = try { legacyPublic?.invoke() } catch (_: Exception) { null }
+        return if (lp != null && lp.contentEquals(public)) legacy else key
+    }
+
+    /** A store was just built from scratch with [key]. */
+    fun markBuilt(shared: Boolean) { currentId()?.let { vaults.saveStoreKeyId(shared, it) } }
+
     /** The note kept beside a queued save (never its password), or null when it cannot be made: the save stands without it. */
     private fun unsyncedNote(note: UnsyncedNote): ByteArray? = try {
         publicKey?.let { sealUnsyncedNote(it(), note) }
@@ -123,7 +149,13 @@ class QuickTier(
         synchronized(this) { takeApproval() }
         val own = publicKey?.invoke() ?: return vaults.unsynced { null }
         val k = Limited(key, MAX_UNSYNCED_LISTED)
-        return vaults.unsynced { openUnsyncedNote(k, own, it) }
+        val old = legacyKey?.let { lk -> try { legacyPublic?.invoke() } catch (_: Exception) { null }?.let { Limited(lk, MAX_UNSYNCED_LISTED) to it } }
+        return vaults.unsynced { sealed ->
+            try { openUnsyncedNote(k, own, sealed) } catch (e: Exception) {
+                // A note from before the quick key moved: sealed to the legacy key.
+                old?.let { (lk, lp) -> openUnsyncedNote(lk, lp, sealed) } ?: throw e
+            }
+        }
     }
 
     /** Seconds until a lookup may run; 0 = now. Ask before the user check, so a refused Get never prompts. */
@@ -165,6 +197,8 @@ class QuickTier(
     private var built: Pair<List<List<String>>, List<String>>? = null
     /** Entries waiting for a rebuild; null = nothing to do. */
     private var wanted: List<Entry>? = null
+    /** The entry ids in Recent for [wanted]: marked in the store, so a locked Get lists them first with the Recent icon. */
+    private var wantedRecent: List<String> = emptyList()
 
     /** Stats for tests: number of rebuilds done. */
     @Volatile var rebuilds = 0
@@ -189,7 +223,8 @@ class QuickTier(
         else vaults.loadSharedQuick()?.let { QuickStore.fromBytes(it) }
 
     /** Every store a lookup searches: this device's own, then what was shared with it. */
-    private fun loadAll(): List<QuickStore> = listOfNotNull(loadStore(), loadShared())
+    private fun loadAll(): List<Pair<QuickStore, DeviceKeyProvider>> =
+        listOfNotNull(loadStore() to storeKey(false), loadShared()?.let { it to storeKey(true) })
 
     /** Something to look up: a vault of this device's own, or shared logins. */
     private fun canGet(): Boolean = vaults.hasMain() || vaults.sharedVault() != null
@@ -205,10 +240,30 @@ class QuickTier(
         synchronized(this) { takeApproval() }
         useWaiting()
         val stores = loadAll()
-        return stores.flatMap { it.get(Limited(key, 1), host) }.also { found ->
+        return recentOrder(stores.flatMap { (store, k) -> store.get(Limited(k, 1), host) }, { host }, { it.username }, { it.recent }, { it.copy(recent = true) }).also { found ->
             throttle?.record(found.isNotEmpty())
             note("fill", host, found.map { FoundLogin(host, it.username, it.password) })
         }
+    }
+
+    /**
+     * "<site> 2FA" on this device, after another device's Get sent its piece
+     * of the code ([theirs]): under this device's own approval, its own piece
+     * from its own quick store, joined with [theirs]. The whole code is for
+     * showing now and is kept in memory only. Null when this device has no
+     * piece for that login (a code made since its last unlock). One key
+     * operation, like any Get.
+     */
+    fun codeWith(site: String, username: String, theirs: Totp): Totp? {
+        val host = siteToHost(site) ?: return null
+        if (!vaults.hasMain() || theirs.piece.toInt() == 0) return null
+        allowed()
+        synchronized(this) { takeApproval() }
+        useWaiting()
+        val mine = loadStore().get(Limited(key, 1), host).firstOrNull { it.username == username && it.totp?.piece?.toInt() != 0 && it.totp != null }?.totp
+        throttle?.record(mine != null)
+        if (mine == null || mine.piece == theirs.piece) return null
+        return try { totpJoin(mine, theirs) } catch (e: VultiException) { null }
     }
 
     /**
@@ -233,11 +288,12 @@ class QuickTier(
         val sharedNew = sources.lastOrNull { it.shared }
         // Files come back too, as names only ("Unlock to open").
         // Each result says whether it is from the shared logins: a locked Edit of one goes to the owner.
-        val own = ownNew?.let { quickFindInEntries(it.entries, query) } ?: loadStore().findWithFiles(Limited(key, 1), query)
+        val own = ownNew?.let { quickFindInEntries(it.entries, query) } ?: loadStore().findWithFiles(Limited(storeKey(false), 1), query)
         val shared = (sharedNew?.let { quickFindInEntries(it.entries, query) }
-            ?: loadShared()?.findWithFiles(Limited(key, 1), query))?.map { it.copy(shared = true) }.orEmpty()
+            ?: loadShared()?.findWithFiles(Limited(storeKey(true), 1), query))?.map { it.copy(shared = true) }.orEmpty()
         if (opened.isNotEmpty()) rebuildAfter(opened)
-        return (own + shared).also {
+        // Recent first (a stable sort: each store's own order after that).
+        return recentOrder(own + shared, { it.site }, { it.username }, { it.recent }, { it.copy(recent = true) }).also {
             throttle?.record(it.isNotEmpty())
             note("get", query, it)
         }
@@ -272,8 +328,9 @@ class QuickTier(
         queue(main, Vault.fromBytes(main).sealEntry(entry), UnsyncedNote(host, username, if (editOf == null) "add" else "edit", t))
         val quick = if (shared) loadShared() ?: QuickStore() else loadStore()
         // Two operations: the site's slot and its name slot.
-        if (editOf != null) quick.upsertEdit(Limited(key, 2), host, editOf, Credential(username, password, totp, notes))
-        else quick.upsert(Limited(key, 2), host, Credential(username, password, totp, notes))
+        val k = Limited(storeKey(shared), 2)
+        if (editOf != null) quick.upsertEdit(k, host, editOf, Credential(username, password, totp, notes))
+        else quick.upsert(k, host, Credential(username, password, totp, notes))
         if (shared) vaults.saveSharedQuick(quick.toBytes()) else {
             vaults.saveQuick(quick.toBytes())
             vaults.recordActivity(if (editOf == null) "add" else "edit", host, now = t.toLong())
@@ -317,7 +374,7 @@ class QuickTier(
         allowed()
         synchronized(this) { takeApproval() }
         settled()
-        return loadStore().passkeys(Limited(key, 1), rp, allow).also { throttle?.record(it.isNotEmpty()) }
+        return loadStore().passkeys(Limited(storeKey(false), 1), rp, allow).also { throttle?.record(it.isNotEmpty()) }
     }
 
     /**
@@ -338,7 +395,7 @@ class QuickTier(
         settled()
         val quick = loadStore()
         // At most two operations: the exclude check and the site's slot.
-        val k = Limited(key, 2)
+        val k = Limited(storeKey(false), 2)
         if (excluded.isNotEmpty() && quick.passkeys(k, pk.rpId, excluded).isNotEmpty()) throw PasskeyExistsException()
         val t = clockS().toULong()
         val entry = Entry(newEntryId(), pk.rpId, pk.userName, "", "", true, t, t, false, passkey = pk)
@@ -412,6 +469,7 @@ class QuickTier(
     private fun build(o: Opened): Boolean = try {
         val sites = o.entries.filter { it.quick && !it.deleted && inQuick(it) }.mapNotNull { siteKey(it.host) }.toSet().size
         o.use(QuickStore.rebuild(key, o.entries, decoysFor(sites).toUInt()).toBytes())
+        markBuilt(o.shared)
         true
     } catch (e: VultiException.DeviceKey) {
         false // no approval in its window: kept for the next Get
@@ -444,7 +502,7 @@ class QuickTier(
         val m = vaults.membership()
         if (ws != null && m != null) {
             try {
-                val pkg = openSharePackage(key, m.key, ws)
+                val pkg = openSharePackage(keyFor(m.key), m.key, ws)
                 val roster = pkg.roster.mapKeys { it.key.toInt() }
                 Vault.fromBytes(pkg.vault).unlockChallenge() // parses and is usable
                 if (vaultMark(pkg.vault) == m.mark && pkg.member == m.member && m.older(pkg.version.toLong(), pkg.seq.toLong()) &&
@@ -469,7 +527,7 @@ class QuickTier(
      */
     fun openShare(ownKey: ByteArray, sealed: ByteArray): SharePackage {
         synchronized(this) { takeApproval() }
-        return openSharePackage(Limited(key, 1), ownKey, sealed)
+        return openSharePackage(Limited(keyFor(ownKey), 1), ownKey, sealed)
     }
 
     /**
@@ -481,7 +539,7 @@ class QuickTier(
         val m = vaults.membership() ?: return null
         val sealed = vaults.sharedPackage() ?: return null
         synchronized(this) { if (approvedAt == 0L || clockMs() - approvedAt > authWindowMs) throw NotApprovedException() }
-        val p = try { openSharePackage(Limited(key, 1), m.key, sealed) } catch (e: VultiException.DeviceKey) { throw NotApprovedException() }
+        val p = try { openSharePackage(Limited(keyFor(m.key), 1), m.key, sealed) } catch (e: VultiException.DeviceKey) { throw NotApprovedException() }
         return p.logins.filter { !it.deleted && it.file == null && it.host.isNotEmpty() }
             .map { siteKey(it.host) ?: it.host.lowercase() }.toSortedSet().toList()
     }
@@ -529,10 +587,14 @@ class QuickTier(
     fun noteEntries(vault: ByteArray, entries: List<Entry>, session: VaultSession? = null) {
         val main = vaults.isMain(vault)
         // Each site's logins most recently used first, so a locked Get lists them that way.
-        val ordered = if (main && session != null) byRecent(entries, session.recent) else entries
+        val recent = if (main && session != null) session.recent else emptyMap()
+        val byUse = byRecent(entries, recent)
+        // This device's piece of each code, never a whole one (SPEC.md 6.23).
+        val ordered = if (main && session != null) session.codePieces(byUse) else byUse
         synchronized(this) {
             if (main) { lastEntries = entries; lastSession = session }
-            wanted = if (!main || built == signature(ordered)) null else ordered
+            wanted = if (!main || built == signature(ordered, recent.keys)) null else ordered
+            if (wanted != null) wantedRecent = recent.keys.toList()
             if (main && session != null && session !== memoSession) {
                 memoSession = session
                 memo.clear()
@@ -556,6 +618,22 @@ class QuickTier(
         } catch (e: Exception) {}
     }
 
+    /** Logins used from a locked Get since this process started (site key and username to when): in memory only. */
+    private val lockedUses = HashMap<String, Long>()
+
+    /**
+     * Recent first: those used from a locked Get since, newest first, then
+     * those the store marks, then the rest as they were. Each of the first is
+     * marked too.
+     */
+    private fun <T> recentOrder(found: List<T>, site: (T) -> String, user: (T) -> String, marked: (T) -> Boolean, mark: (T) -> T): List<T> {
+        val uses = synchronized(lockedUses) { HashMap(lockedUses) }
+        fun usedAt(x: T): Long? = if (uses.isEmpty()) null else siteKey(site(x))?.let { uses[it + "\u0000" + user(x)] }
+        return found.withIndex().sortedWith(compareByDescending<IndexedValue<T>> { usedAt(it.value) ?: -1L }
+            .thenByDescending { marked(it.value) }.thenBy { it.index })
+            .map { if (usedAt(it.value) != null && !marked(it.value)) mark(it.value) else it.value }
+    }
+
     /** The main vault's entries and session as last noted while unlocked, for [takeUses]. */
     private var lastEntries: List<Entry>? = null
     private var lastSession: VaultSession? = null
@@ -568,6 +646,8 @@ class QuickTier(
     fun used(site: String, username: String) {
         val host = siteToHost(site) ?: return
         if (!vaults.hasMain()) return
+        // The next Get, still locked, lists it first and marks it (this process only: nothing on disk names it).
+        siteKey(host)?.let { k -> synchronized(lockedUses) { lockedUses[k + "\u0000" + username] = clockS() } }
         try {
             val own = publicKey?.invoke() ?: return
             vaults.addUse(sealUnsyncedNote(own, UnsyncedNote(host, username, "used", clockS().toULong())))
@@ -601,6 +681,7 @@ class QuickTier(
         // Any noted while these were read stay for next time.
         vaults.keepUses(vaults.useNotes().drop(notes.size))
         session.noteUsedAt(ids)
+        try { session.shareRecent() } catch (e: Exception) {}
         noteEntries(session.vaultBytes, entries, session)
         return true
     }
@@ -609,11 +690,11 @@ class QuickTier(
     fun rebuildIfApproved(): Boolean {
         settled()
         try { takeUses() } catch (e: Exception) {}
-        val entries = synchronized(this) {
+        val (entries, recent) = synchronized(this) {
             val w = wanted ?: return false
             // A store with nothing to seal (a new, empty vault) needs no key: it is built at any time.
             if (needsKey(w) && (approvedAt == 0L || clockMs() - approvedAt > authWindowMs)) return false
-            w
+            w to wantedRecent
         }
         val sites = entries.filter { it.quick && !it.deleted && inQuick(it) }
             .mapNotNull { siteKey(it.host) }.toSet().size
@@ -621,7 +702,7 @@ class QuickTier(
         building = true
         val fresh = try {
             // Only new sites cost a key operation: with a big vault a full rebuild is thousands.
-            QuickStore.rebuildWith(key, memo, entries, decoysFor(sites).toUInt())
+            QuickStore.rebuildRanked(key, memo, entries, recent, decoysFor(sites).toUInt())
         } catch (e: VultiException.DeviceKey) {
             return false // window passed; stays dirty
         } finally {
@@ -629,9 +710,10 @@ class QuickTier(
         }
         saveMemo(memo, session)
         vaults.saveQuick(fresh.toBytes())
+        markBuilt(false)
         vaults.savePasskeys(passkeyIdentities(entries))
         synchronized(this) {
-            built = signature(entries)
+            built = signature(entries, recent)
             if (wanted === entries) wanted = null
             rebuilds++
         }
@@ -669,9 +751,9 @@ class QuickTier(
      * What a rebuild writes, and in what order: a change of either is a new
      * store. The order is each site's logins as [byRecent] put them.
      */
-    private fun signature(entries: List<Entry>) = contents(entries) to entries
+    private fun signature(entries: List<Entry>, recent: Collection<String>) = contents(entries) to entries
         .filter { it.quick && !it.deleted && inQuick(it) && siteKey(it.host) != null }
-        .map { siteKey(it.host)!! + "\u0000" + it.username }
+        .map { siteKey(it.host)!! + "\u0000" + it.username + (if (it.id in recent) "\u0000recent" else "") }
 
     private fun contents(entries: List<Entry>) = (entries
         .filter { it.quick && !it.deleted && inQuick(it) && siteKey(it.host) != null }

@@ -65,6 +65,13 @@ interface EngineListener {
     fun onEmergencyQr(step: Int, qr: String) {}
     /** Export emergency key, host: both have scanned ("Making the emergency key"). */
     fun onEmergencyWorking() {}
+    /**
+     * Rename vault, host: show [qr]; [step] 1 "Scan with your other device",
+     * 2 "Now scan with your third device".
+     */
+    fun onRenameQr(step: Int, qr: String) {}
+    /** Rename vault, host: every other device is ready ("Renaming vault"). */
+    fun onRenameCommitting() {}
     /** Export emergency key, guest: the host's request checked out ("Making an emergency key"). */
     fun onMakingKey(hostName: String) {}
     /**
@@ -379,6 +386,13 @@ class Engine(
      */
     fun exportEmergencyKey(at: Located, passphrase: String?): Outcome = exec(at) { it.hostEmergency(at, passphrase) }
 
+    /**
+     * Rename vault, host: [at] as for [addDevice]; every other device of the
+     * vault scans in turn, then all of them move the vault to [newName]
+     * (normalised). Outcome.Renamed; this device stays locked.
+     */
+    fun renameVault(at: Located, newName: String): Outcome = exec(at) { it.hostRename(at, newName) }
+
     /** Host: show a QR (via onQr) and wait for a guest. */
     fun host(at: Located): Outcome = exec(at) { it.host(at) }
 
@@ -576,6 +590,7 @@ class Engine(
                     if (r != null) received++
                     when (r) {
                         is Failed -> {
+                            System.err.println("[vulti] open: " + (if (r.local) "local network" else "tailcat") + " failed (${r.error::class.java.simpleName}: ${r.error.message})")
                             if (r.local) { localError = r.error; startDial() } else tcError = r.error
                             // The host that owns this code refused this device: that is the answer.
                             if (r.error is VultiException) throw r.error
@@ -590,7 +605,6 @@ class Engine(
                 val outstanding = started - received
                 if (outstanding > 0) thread(name = "vulti-open-loser", isDaemon = true) {
                     repeat(outstanding) { (results.poll(60, TimeUnit.SECONDS) as? Opened)?.conn?.close() }
-                            System.err.println("[vulti] open: " + (if (r.local) "local network" else "tailcat") + " failed (${r.error::class.java.simpleName}: ${r.error.message})")
                 }
             }
         }
@@ -865,6 +879,17 @@ class Engine(
             return qrWithVault(offer, vaultName)
         }
 
+        /**
+         * The share code: with this device's tailcat address when it has one,
+         * so the other person's device can answer from any network (under a
+         * fixed name, never the vault's); else the bare offer.
+         */
+        private fun shareQr(offer: String): String {
+            val address = tc?.address(waitMs = 5_000)
+            if (address != null) try { return qrWithTailcat(offer, Tailcat.SHARE_NAME, address) } catch (_: VultiException) {}
+            return offer
+        }
+
         private fun sendVaultKey(keyShare: KeyShare) =
             send(mapOf("t" to "ready", "vault_key" to B64.encode(keyShare.vaultPublicKey())))
 
@@ -879,17 +904,6 @@ class Engine(
             /** The names in `assigned` and `roster`, for the join picture. */
             var assignedNames: Map<Int, String> = emptyMap()
             var rosterNames: Map<Int, String> = emptyMap()
-        /**
-         * The share code: with this device's tailcat address when it has one,
-         * so the other person's device can answer from any network (under a
-         * fixed name, never the vault's); else the bare offer.
-         */
-        private fun shareQr(offer: String): String {
-            val address = tc?.address(waitMs = 5_000)
-            if (address != null) try { return qrWithTailcat(offer, Tailcat.SHARE_NAME, address) } catch (_: VultiException) {}
-            return offer
-        }
-
             /** The tailcat addresses in `assigned` and `roster` (APP-PROTOCOL.md "Over tailcat"). */
             var assignedTcs: Map<Int, String> = emptyMap()
             var rosterTcs: Map<Int, String> = emptyMap()
@@ -1145,6 +1159,57 @@ class Engine(
                 if (move) target.save(slot.state!!.withRecent(slot.recent()))
                 send(mapOf("t" to "renamed"))
                 do { m = next(cancellable = false) } while (m.type != "rename_done")
+                if (move) vaults.retire(slot)
+                return Outcome.Renamed(newName)
+            } finally {
+                target.close()
+            }
+        }
+
+        // ------------------------------------------------------------- rename: host
+
+        /**
+         * "Renaming the vault" as the host: every other device of the vault
+         * (two, or one in a two-device vault) scans an unlock code in turn and
+         * gets `rename_request`; when all are ready, each moves its vault to the
+         * new name's slot, then this one. Nothing is written before
+         * `rename_commit`. In the decoy vault, and when the new name's slot is
+         * the vault's own, the same messages run and nothing is written or removed.
+         */
+        fun hostRename(at: Located, typed: String): Outcome {
+            val newName = try { normalizeVaultName(typed) } catch (e: VultiException) { throw ProtocolException("not a vault name") }
+            val slot = at.slot
+            val state = slot.state ?: throw ProtocolException("no vault")
+            val h = state.deviceId
+            val challenge = Vault.fromBytes(state.vault).unlockChallenge()
+            // One key operation, under the approval Rename asked for.
+            val target = try { vaults.slot(newName) } catch (e: VultiException) { throw ProtocolException("not approved") }
+            try {
+                val move = !at.isDecoy && target.tag != slot.tag
+                // Never over another vault.
+                if (move && target.state != null) throw ProtocolException("name in use")
+                val others = try { state.devices() } catch (e: Exception) { state.roster.keys.toList() }.count { it != h }.coerceAtLeast(1)
+                listenForGuests()
+                val guests = mutableListOf<Guest>()
+                for (step in 1..others) {
+                    listener.onRenameQr(step, offer(SessionPurpose.UNLOCK, state.others(), slot.name))
+                    val g = acceptGuest()
+                    val id = state.idOf(g.session.peerIdentity())
+                    if (id == null || id == h) throw ProtocolException("unknown device")
+                    if (guests.any { it.id == id }) throw ProtocolException("Scan with your third device")
+                    g.id = id
+                    g.send(mapOf("t" to "rename_request", "challenge" to B64.encode(challenge), "name" to newName, "host" to myName))
+                    expect(g, "rename_ready")
+                    guests += g
+                }
+                stopHosting()
+                listener.onRenameCommitting()
+                for (g in guests) g.send(mapOf("t" to "rename_commit"))
+                // From here a cancel changes nothing: the others may have written already.
+                for (g in guests) expect(g, "renamed", cancellable = false)
+                if (move) target.save(state.withRecent(slot.recent()))
+                for (g in guests) { try { g.send(mapOf("t" to "rename_done")) } catch (_: Exception) {} }
+                Thread.sleep(150) // let `rename_done` leave before the connections close
                 if (move) vaults.retire(slot)
                 return Outcome.Renamed(newName)
             } finally {
@@ -2034,9 +2099,10 @@ class Engine(
                     // Any saves are ignored: they were made for no one's vault.
                     SharedMember(newEntryId(), name, "phone", key, peer, 0u, nowSeconds().toULong()).also { session.addMember(it) }
                 }
-                known != null && known.identity.contentEquals(peer) && known.key.contentEquals(key) -> {
+                known != null && known.identity.contentEquals(peer) -> {
                     session.takeIn(savesOf(hello), from = known.name)
-                    known
+                    // The same device with a new quick key (moved out of StrongBox): sealed to the new one.
+                    if (known.key.contentEquals(key)) known else known.copy(key = key).also { session.updateMemberKey(known.id, key) }
                 }
                 else -> {
                     send(mapOf("t" to "share_removed"))
@@ -2186,12 +2252,8 @@ class Engine(
                     val before = memo.count()
                     try {
                         // Each key answer reaches the memo just after its callback: the last one is counted here.
-                        return q.buildShared(logins, memo) { progress() }.also {
-                            progress()
-                            System.err.println("[vulti] share: built, ${memo.count()} key ops of $total counted")
-                        }
+                        return q.buildShared(logins, memo) { progress() }.also { progress() }
                     } catch (e: NotApprovedException) {
-                        System.err.println("[vulti] share: approval window passed at ${memo.count()} of $total")
                         stuck = if (memo.count() > before) 0 else stuck + 1
                         if (stuck >= 2) throw ProtocolException("not approved")
                     }
@@ -2262,18 +2324,14 @@ class Engine(
             if (!moving) vaults.removeInbox(sending.map { it.first })
             // 4. Accept: its own member id, and newer than what it has; otherwise keep what it has.
             val accept = m == null || moving || (pkg.member == m.member && m.older(pkg.version.toLong(), pkg.seq.toLong()))
-            val t0 = System.currentTimeMillis()
-            System.err.println("[vulti] share: package opened, ${pkg.logins.size} logins, accept=$accept moving=$moving")
             if (accept) {
                 val store = buildShared(q, pkg.logins)
-                System.err.println("[vulti] share: quick store ${System.currentTimeMillis() - t0} ms")
                 if (moving) vaults.leave()
                 vaults.acceptShare(pkg, sealed, store, own)
-                System.err.println("[vulti] share: accepted ${System.currentTimeMillis() - t0} ms")
+                q.markBuilt(shared = true)
             }
             // The host may have given up waiting: what was accepted stays.
-            try { send(mapOf("t" to "share_done")) } catch (e: Exception) { System.err.println("[vulti] share: share_done: ${e::class.java.simpleName}") }
-            System.err.println("[vulti] share: done ${System.currentTimeMillis() - t0} ms")
+            try { send(mapOf("t" to "share_done")) } catch (_: Exception) {}
             conn?.close()
             return Outcome.SharedBy(if (accept) pkg.from else m.from, updated = m != null && !moving)
         }

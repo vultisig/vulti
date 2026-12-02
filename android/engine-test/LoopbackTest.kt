@@ -33,6 +33,10 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "carry") lockedInboxTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         else if (args.firstOrNull() == "drop") lockedDropTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         else if (args.firstOrNull() == "share") shareTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `recent`: only Recent shared between the devices of a vault.
+        else if (args.firstOrNull() == "recent") recentSyncTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `rename`: only a rename hosted by a phone.
+        else if (args.firstOrNull() == "rename") phoneRenameTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `two`: only the setup checks for two and three devices.
         else if (args.firstOrNull() == "two") twoDeviceTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `link`: only showing the unlock code again from an open vault.
@@ -196,8 +200,8 @@ fun runAll() {
     a.quick.saveLocked("shop.example", "bob", "sh0p2", code)
     a.biometrics()
     val edited = a.quick.find("shop")
-    check(edited.size == 1 && edited[0].password == "sh0p2" && edited[0].totp == code,
-        "locked Edit: Get shows the new password at once and keeps the code")
+    check(edited.size == 1 && edited[0].password == "sh0p2" && edited[0].totp == null,
+        "locked Edit: Get shows the new password at once; a code saved while locked waits for the next unlock (its pieces)")
     a.biometrics()
     check(a.quick.lookup("nothing.example").isEmpty(), "Get for an unknown site: None found")
     a.biometrics()

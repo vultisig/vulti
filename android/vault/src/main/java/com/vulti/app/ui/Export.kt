@@ -1,10 +1,28 @@
 // Settings, Backup and export (APP-UI.md "Settings"): save an encrypted
 // backup of the open vault, restore one into it, and export its logins as a
 // plain CSV behind a warning. The same in the decoy vault, on what it holds.
+// Also the import page: "+", Import Passwords (APP-UI.md "Importing passwords").
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.vulti.app.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBar
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -80,4 +98,89 @@ fun ExportSection(state: UiState, a: Actions) {
             dismissButton = { TextButton(onClick = { a.doneWithCsv(false) }) { Text("Keep") } },
         )
     }
+}
+
+private fun logins(n: Int) = if (n == 1) "1 login" else "$n logins"
+
+/**
+ * The import page: how many are New, Already in Vulti, Repeated in the file,
+ * Empty rows skipped, then the new logins; nothing is saved before Import.
+ * After it, Delete CSV, since the file holds every password in plain text.
+ */
+@Composable
+internal fun ImportScreen(sheet: ImportView?, a: Actions) {
+    Scaffold(topBar = { TopAppBar(title = { Text("Import passwords") }, navigationIcon = { BackArrow(a) }) }) { padding ->
+        if (sheet == null) return@Scaffold
+        LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item {
+                Text(sheet.source, Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
+            val imported = sheet.imported
+            if (imported != null) {
+                item {
+                    Row(Modifier.padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.CheckCircle, contentDescription = null, tint = linkedGreen)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Imported ${logins(imported)}", style = MaterialTheme.typography.titleMedium)
+                    }
+                    if (sheet.discarded) {
+                        Text("The CSV is deleted.", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                    } else {
+                        Text("The CSV holds every password in plain text. Delete it now that Vulti has them.",
+                            Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                        Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                            OutlinedButton(onClick = { a.discardImportFile() }, modifier = PageButton,
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                                Icon(Icons.Delete, contentDescription = null)
+                                Spacer(Modifier.width(10.dp))
+                                Text("Delete CSV", style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
+                    }
+                    sheet.error?.let { ImportError(it) }
+                    Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                        Primary("Done", { a.back() })
+                    }
+                }
+                return@LazyColumn
+            }
+            if (sheet.error != null && sheet.new == 0 && sheet.duplicates == 0) {
+                item { ImportError(sheet.error) }
+                return@LazyColumn
+            }
+            item {
+                ImportCount("New", logins(sheet.new))
+                if (sheet.duplicates > 0) ImportCount("Already in Vulti", "${sheet.duplicates}")
+                if (sheet.repeated > 0) ImportCount("Repeated in the file", "${sheet.repeated}")
+                if (sheet.unusable > 0) ImportCount("Empty rows skipped", "${sheet.unusable}")
+                sheet.error?.let { ImportError(it) }
+                Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                    Primary(if (sheet.busy) "Importing…" else "Import", { a.confirmImport() }, enabled = sheet.new > 0 && !sheet.busy)
+                }
+                if (sheet.rows.isNotEmpty()) SectionHeader("To import")
+            }
+            itemsIndexed(sheet.rows.take(500)) { _, (site, username) ->
+                ListItem(headlineContent = { Text(site.ifEmpty { "Note" }) },
+                    supportingContent = if (username.isEmpty()) null else ({ Text(username) }),
+                    modifier = Modifier.padding(horizontal = 8.dp))
+            }
+            if (sheet.rows.size > 500) item {
+                ListItem(headlineContent = { Text("and ${sheet.rows.size - 500} more", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    modifier = Modifier.padding(horizontal = 8.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImportCount(label: String, value: String) {
+    ListItem(headlineContent = { Text(label) }, trailingContent = { Text(value, style = MaterialTheme.typography.bodyLarge) },
+        modifier = Modifier.padding(horizontal = 8.dp))
+}
+
+@Composable
+private fun ImportError(text: String) {
+    Text(text, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.error)
 }

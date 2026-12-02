@@ -6,6 +6,7 @@ package com.vulti.desktop.core
 import com.vulti.desktop.platform.dev.SoftwareDeviceKey
 import com.vulti.engine.FileTree
 import com.vulti.engine.INDEX_FROM
+import com.vulti.engine.PasswordImport
 import com.vulti.engine.ListRow
 import com.vulti.engine.RECENT_KEPT
 import com.vulti.engine.RECENT_SHOWN
@@ -18,6 +19,7 @@ import com.vulti.engine.letterOf
 import com.vulti.engine.mergeRecent
 import com.vulti.engine.noting
 import com.vulti.engine.recentOf
+import com.vulti.engine.recentFirst
 import com.vulti.engine.rowCount
 import com.vulti.engine.sections
 import com.vulti.engine.shownSite
@@ -121,11 +123,11 @@ class LongListTest {
         assertEquals(emptyList(), visibleEntries(three, "com", Sort.NAME).map { it.id })
         assertEquals(emptyList(), visibleEntries(three, "login", Sort.NAME).map { it.id })
         assertEquals(listOf("uk"), visibleEntries(three, "bbc", Sort.NAME).map { it.id })
-        // Not a domain: shown as it is. What is stored, and an import's duplicates, keep the whole site.
+        // Not a domain: shown as it is. What is stored keeps the whole site; an import's duplicates go by the root.
         assertEquals("localhost", shownSite("localhost"))
         assertEquals("192.168.1.1", shownSite("192.168.1.1"))
         assertEquals("beta.foreflight.com", PasswordImport.newEntry("https://beta.foreflight.com/login", "u", "p").host)
-        assertTrue(com.vulti.engine.listSiteKey("beta.foreflight.com") != com.vulti.engine.listSiteKey("foreflight.com"))
+        assertEquals(com.vulti.engine.rootSiteKey("beta.foreflight.com"), com.vulti.engine.rootSiteKey("foreflight.com"))
     }
 
     @Test fun lettersFoldAccentsCaseAndWidth() {
@@ -185,6 +187,14 @@ class LongListTest {
         // Only what the current filter shows; a deleted entry drops out.
         assertEquals(listOf("e2", "e1"), recentOf(shown.take(2), used).map { it.id })
         assertTrue(recentOf(shown, emptyMap()).isEmpty())
+    }
+
+    /** A flat list (a search, a short vault, a filter): its Recent first, newest first, then the rest in their order. */
+    @Test fun flatListPutsRecentFirst() {
+        val shown = (1..6).map { login("e$it", "site$it.example") }
+        val used = mapOf("e5" to 10L, "e2" to 20L, "gone" to 30L)
+        assertEquals(listOf("e2", "e5", "e1", "e3", "e4", "e6"), recentFirst(shown, recentOf(shown, used)).map { it.id })
+        assertEquals(shown, recentFirst(shown, emptyList()))
     }
 
     @Test fun notingKeepsTheNewestTwenty() {

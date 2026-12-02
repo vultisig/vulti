@@ -46,6 +46,23 @@ pub struct Totp {
     pub period: u32,
     #[serde(default)]
     pub algorithm: Algorithm,
+    /// 0: `secret` is the whole secret. 1 to 255: `secret` is only this
+    /// device's piece of it (the device's roster id), and a code needs a
+    /// second device's piece too (`join`). Quick stores hold pieces.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub piece: u8,
+    /// The user's choice to have this code on one device alone, as before:
+    /// it is then never split, and fills like a password.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub alone: bool,
+}
+
+fn is_zero(n: &u8) -> bool {
+    *n == 0
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl Totp {
@@ -59,6 +76,8 @@ impl Totp {
             digits: DEFAULT_DIGITS,
             period: DEFAULT_PERIOD,
             algorithm: Algorithm::default(),
+            piece: 0,
+            alone: false,
         };
         decode_secret(&totp.secret)?;
         Ok(totp)
@@ -73,6 +92,9 @@ impl Totp {
             self.period
         } as u64;
         let digits = (self.digits.clamp(6, 8)) as u32;
+        if self.piece != 0 {
+            return Err(Error::CodeNeedsTwoDevices);
+        }
         let key = decode_secret(&self.secret)?;
 
         let counter = unix_seconds / period;
@@ -101,6 +123,90 @@ impl Totp {
         let remaining = (period - (unix_seconds % period)) as u32;
         Ok((code, remaining))
     }
+}
+
+impl Totp {
+    /// Device [x]'s piece of this code's secret (docs/SPEC.md 6.23): a
+    /// degree-one Shamir share over GF(2^8), byte by byte, with coefficients
+    /// derived from [key] (the vault's code-piece key) and the secret, so
+    /// every unlocked device makes the same pieces. Any two pieces give the
+    /// secret back; one alone says nothing about it.
+    pub fn piece_for(&self, x: u8, key: &[u8; 32]) -> Result<Totp> {
+        if x == 0 || self.piece != 0 {
+            return Err(Error::BadOtpauth);
+        }
+        let secret = decode_secret(&self.secret)?;
+        let coeffs = coefficients(key, &secret);
+        let piece: Vec<u8> = secret.iter().zip(&coeffs).map(|(s, a)| s ^ gf_mul(*a, x)).collect();
+        Ok(Totp { secret: encode_secret(&piece), piece: x, ..self.clone() })
+    }
+
+    /// The whole secret from two devices' pieces of the same code.
+    pub fn join(a: &Totp, b: &Totp) -> Result<Totp> {
+        let (x1, x2) = (a.piece, b.piece);
+        if x1 == 0 || x2 == 0 || x1 == x2 || a.digits != b.digits || a.period != b.period || a.algorithm != b.algorithm {
+            return Err(Error::BadOtpauth);
+        }
+        let (y1, y2) = (decode_secret(&a.secret)?, decode_secret(&b.secret)?);
+        if y1.len() != y2.len() {
+            return Err(Error::BadOtpauth);
+        }
+        // f(0) = (y1*x2 + y2*x1) / (x1 + x2), with + = xor.
+        let inv = gf_inv(x1 ^ x2);
+        let secret: Vec<u8> = y1.iter().zip(&y2).map(|(p, q)| gf_mul(gf_mul(*p, x2) ^ gf_mul(*q, x1), inv)).collect();
+        Ok(Totp { secret: encode_secret(&secret), piece: 0, ..a.clone() })
+    }
+}
+
+fn encode_secret(bytes: &[u8]) -> String {
+    base32::encode(Alphabet::Rfc4648 { padding: false }, bytes)
+}
+
+/// One nonzero coefficient per secret byte (a zero one would leave that
+/// byte in the clear in every piece).
+fn coefficients(key: &[u8; 32], secret: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(secret.len());
+    let mut block = 0u32;
+    while out.len() < secret.len() {
+        let mut m = Hmac::<Sha256>::new_from_slice(key).expect("HMAC takes any key length");
+        m.update(b"vulti/code-piece/v1");
+        m.update(&block.to_be_bytes());
+        m.update(secret);
+        for b in m.finalize().into_bytes() {
+            if b != 0 && out.len() < secret.len() {
+                out.push(b);
+            }
+        }
+        block += 1;
+    }
+    out
+}
+
+/// GF(2^8) multiplication, AES polynomial, constant time.
+fn gf_mul(mut a: u8, mut b: u8) -> u8 {
+    let mut p = 0u8;
+    for _ in 0..8 {
+        p ^= a & 0u8.wrapping_sub(b & 1);
+        let hi = 0u8.wrapping_sub(a >> 7);
+        a = (a << 1) ^ (0x1b & hi);
+        b >>= 1;
+    }
+    p
+}
+
+/// a^254 = a^-1 for a != 0.
+fn gf_inv(a: u8) -> u8 {
+    let mut r = 1u8;
+    let mut base = a;
+    let mut e = 254u8;
+    while e > 0 {
+        if e & 1 == 1 {
+            r = gf_mul(r, base);
+        }
+        base = gf_mul(base, base);
+        e >>= 1;
+    }
+    r
 }
 
 /// RFC 4226 dynamic truncation.
@@ -188,6 +294,8 @@ pub fn parse_otpauth(uri: &str) -> Result<Totp> {
         digits: digits.clamp(6, 8),
         period: if period == 0 { DEFAULT_PERIOD } else { period },
         algorithm,
+        piece: 0,
+        alone: false,
     })
 }
 
@@ -235,6 +343,8 @@ mod tests {
             digits: 8,
             period: 30,
             algorithm: algo,
+            piece: 0,
+            alone: false,
         }
         .code_at(t)
         .unwrap()
@@ -313,5 +423,41 @@ mod tests {
         assert!(parse_otpauth("otpauth://totp/x").is_err()); // no secret
         assert!(parse_otpauth("otpauth://totp/x?secret=10").is_err()); // "1","0" not base32
         assert!(Totp::from_secret("", "", "").is_err());
+    }
+
+    #[test]
+    fn any_two_pieces_give_the_code_and_one_gives_none() {
+        let whole = Totp::from_secret("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", "Shop", "bob").unwrap();
+        let key = [7u8; 32];
+        let pieces: Vec<Totp> = (1..=3).map(|x| whole.piece_for(x, &key).unwrap()).collect();
+        let want = whole.code_at(59).unwrap();
+        for a in 0..3 {
+            assert!(matches!(pieces[a].code_at(59), Err(Error::CodeNeedsTwoDevices)));
+            assert_ne!(decode_secret(&pieces[a].secret).unwrap(), decode_secret(&whole.secret).unwrap());
+            for b in 0..3 {
+                if a == b {
+                    assert!(Totp::join(&pieces[a], &pieces[b]).is_err(), "one device twice is not two");
+                } else {
+                    let joined = Totp::join(&pieces[a], &pieces[b]).unwrap();
+                    assert_eq!(joined.piece, 0);
+                    assert_eq!(joined.code_at(59).unwrap(), want);
+                }
+            }
+        }
+        // Every unlocked device makes the same pieces; another vault's key makes others.
+        assert_eq!(whole.piece_for(2, &key).unwrap(), pieces[1]);
+        assert_ne!(whole.piece_for(2, &[8u8; 32]).unwrap().secret, pieces[1].secret);
+        assert!(whole.piece_for(0, &key).is_err() && pieces[0].piece_for(2, &key).is_err());
+        // No byte is left in the clear: every coefficient is nonzero.
+        let c = coefficients(&key, &[0u8; 300]);
+        assert!(c.len() == 300 && c.iter().all(|&b| b != 0));
+    }
+
+    #[test]
+    fn gf256_inverse() {
+        for a in 1..=255u8 {
+            assert_eq!(gf_mul(a, gf_inv(a)), 1);
+        }
+        assert_eq!(gf_mul(0x57, 0x83), 0xc1); // FIPS-197 4.2
     }
 }

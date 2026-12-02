@@ -136,7 +136,7 @@ extension AppModel {
         guard let quick else { return .failure(BrowserFailure("No device key")) }
         do {
             let stale = device?.staleEntries()
-            let found = try await quick.get(site: host, rebuildFirst: stale) ?? []
+            let found = try await quick.get(site: host, rebuildFirst: stale, recent: device?.recentIds() ?? []) ?? []
             if stale != nil { device?.markFresh() }
             return .success(found)
         } catch is AuthCancelled {

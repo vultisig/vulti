@@ -56,10 +56,8 @@ enum EntryList {
     /// What a row is called: a file's label, an item's title, a login's site.
     static func title(_ e: Entry) -> String { e.file?.label ?? e.item.map(Items.title) ?? Sites.shown(e.host) }
 
-    /// The key an import tells duplicate logins by: one site with or without "www.".
-    static func siteKey(_ host: String) -> String { Sites.withoutWww(host).lowercased() }
-
-    /// The key site rows group logins by: one registrable domain.
+    /// The key site rows group logins by, and an import tells duplicates by:
+    /// one registrable domain.
     static func rootKey(_ host: String) -> String { Sites.shown(host).lowercased() }
 
     /// "PDF · 1.2 MB": the file name's extension in capitals ("FILE" if it
@@ -171,6 +169,14 @@ enum EntryList {
         return shown.filter { used[$0.id] != nil }
             .sorted { used[$0.id]! != used[$1.id]! ? used[$0.id]! > used[$1.id]! : $0.id < $1.id }
             .prefix(recentShown).map { $0 }
+    }
+
+    /// `shown` with `recent` (from `recent(_:used:)`) moved to the top, in
+    /// Recent order: a flat list, a search or a site's logins.
+    static func recentFirst(_ shown: [Entry], _ recent: [Entry]) -> [Entry] {
+        guard !recent.isEmpty else { return shown }
+        let ids = Set(recent.map(\.id))
+        return recent + shown.filter { !ids.contains($0.id) }
     }
 
     /// `entries` with the most recently used first (`used`: id to when),

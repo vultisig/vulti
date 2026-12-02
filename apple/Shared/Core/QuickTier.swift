@@ -199,17 +199,37 @@ actor QuickTier {
     /// stale; rebuilt under the same check before the lookup.
     /// Exact site only: browsers and AutoFill use this, so a page only
     /// ever gets the logins of its own site.
-    func get(site: String, rebuildFirst: [Entry]? = nil) async throws -> [Credential]? {
+    /// `recent`: the entry ids in Recent, marked in a `rebuildFirst` store.
+    /// The logins in Recent come first (a stable order otherwise).
+    func get(site: String, rebuildFirst: [Entry]? = nil, recent: [String] = []) async throws -> [Credential]? {
         guard let host = Sites.lookupHost(site) else { return nil }
         try allowed()
         let grant = try await auth.authenticate(reason: "Get \(host)")
         defer { grant.invalidate() }
-        if let entries = rebuildFirst { await settled(); try rebuild(entries, grant) } else { await applyPending(grant) }
+        if let entries = rebuildFirst { await settled(); try rebuild(entries, grant, recent: recent) } else { await applyPending(grant) }
         let k = key.provider(grant)
-        let found = try loadAll().flatMap { try $0.get(key: k, host: host) }
+        let found = try lockedFirst(Self.recentFirst(loadAll().flatMap { try $0.get(key: k, host: host) }, \.recent),
+                                    site: { _ in host }, user: { $0.username }, mark: { $0.recent = true })
         throttle?.record(found: !found.isEmpty)
         note("fill", host, found.map { FoundLogin(site: host, username: $0.username, password: $0.password) })
         return found
+    }
+
+    /// "Show code" (SPEC.md 6.23): a fresh user check, then this device's
+    /// own piece of the login's code joined with the piece another device
+    /// sent after its Get. nil: no piece here for that login, or the same
+    /// piece twice.
+    func codeWith(site: String, username: String, theirs: Totp) async throws -> Totp? {
+        guard let host = Sites.lookupHost(site), theirs.isPiece else { return nil }
+        try allowed()
+        let grant = try await auth.authenticate(reason: "Show the code for \(host)")
+        defer { grant.invalidate() }
+        await applyPending(grant)
+        let k = key.provider(grant)
+        let mine = try load().get(key: k, host: host).first { $0.username == username && $0.totp?.isPiece == true }?.totp
+        throttle?.record(found: mine != nil)
+        guard let mine, mine.piece != theirs.piece else { return nil }
+        return try? totpJoin(mine: mine, theirs: theirs)
     }
 
     /// Get for what a person types on the home screen: "github" finds every
@@ -225,7 +245,7 @@ actor QuickTier {
         let r = try lookupFirst(grant, extra: [], query: host) { try $0.find(key: k, query: host) }
         kept = r.keptGrant
         // `find` leaves files out; the in-memory answer is `findWithFiles`'.
-        let found = r.found.filter { $0.file == nil }
+        let found = lockedFirst(Self.recentFirst(r.found.filter { $0.file == nil }, \.recent))
         throttle?.record(found: !found.isEmpty)
         note("get", host, found)
         return found
@@ -258,7 +278,7 @@ actor QuickTier {
         let k = key.provider(grant)
         let r = try lookupFirst(grant, extra: extra, query: query) { try $0.findWithFiles(key: k, query: query) }
         kept = r.keptGrant
-        let found = r.found
+        let found = lockedFirst(Self.recentFirst(r.found, \.recent))
         throttle?.record(found: !found.isEmpty)
         note("get", query, found)
         return found
@@ -287,13 +307,13 @@ actor QuickTier {
         let stores = loadAll()
         let k = key.provider(grant)
         // A bare host ("intranet") is already a name lookup: nothing is exact.
-        let exact = host.contains(".") || host.contains(":") ? try stores.flatMap { try $0.find(key: k, query: host) } : []
+        let exact = host.contains(".") || host.contains(":") ? try lockedFirst(Self.recentFirst(stores.flatMap { try $0.find(key: k, query: host) }, \.recent)) : []
         guard exact.isEmpty, let name = Sites.siteName(host) else {
             throttle?.record(found: !exact.isEmpty)
             note("fill", host, exact)
             return FillMatches(exact: exact, similar: [])
         }
-        let similar = try stores.flatMap { try $0.find(key: k, query: name) }.filter { $0.site != host }
+        let similar = try lockedFirst(Self.recentFirst(stores.flatMap { try $0.find(key: k, query: name) }.filter { $0.site != host }, \.recent))
         throttle?.record(found: !similar.isEmpty)
         note("fill", host, similar)
         return FillMatches(exact: [], similar: similar)
@@ -469,6 +489,8 @@ actor QuickTier {
     func used(site: String, username: String) {
         guard let activity, activity.vault() != nil, let host = Sites.lookupHost(site),
               let own = try? key.publicKey() else { return }
+        // The next Get, still locked, lists it first and marks it (this process only: nothing on disk names it).
+        lockedUses[EntryList.rootKey(host) + "\u{0}" + username] = VaultOps.now()
         let note = UnsyncedNote(site: host, username: username, kind: "used", at: VaultOps.now())
         do { try activity.addUse(try sealUnsyncedNote(deviceKey: own, note: note)) } catch { Log.net("locked use: \(error)") }
     }
@@ -505,21 +527,54 @@ actor QuickTier {
     }
 
     /// The order a rebuild writes each site's logins in: per site, its
-    /// quick logins' usernames as `entries` has them. A Recent change that
-    /// moves a site's logins is a new store; one that only moves sites is not.
-    static func order(_ entries: [Entry]) -> [String] {
+    /// quick logins' usernames as `entries` has them, each marked when it
+    /// is in `recent` (entry ids). A Recent change that moves a site's
+    /// logins, or puts a login in or out of Recent, is a new store; one
+    /// that only moves sites is not.
+    static func order(_ entries: [Entry], recent: Set<String> = []) -> [String] {
         entries.filter { $0.quick && !$0.deleted }
-            .compactMap { e in (try? normalizeHost(host: e.passkey?.rpId ?? e.host)).map { ($0, e.username) } }
+            .compactMap { (e: Entry) -> (String, String)? in
+                guard let host = try? normalizeHost(host: e.passkey?.rpId ?? e.host) else { return nil }
+                let mark = recent.contains(e.id) ? "\u{0}recent" : ""
+                return (host, e.username + mark)
+            }
             .enumerated().sorted { $0.element.0 != $1.element.0 ? $0.element.0 < $1.element.0 : $0.offset < $1.offset }
             .map { $0.element.0 + "\u{0}" + $0.element.1 }
+    }
+
+    /// `found` with the logins in Recent first; a stable order otherwise
+    /// (each store's own order after that).
+    static func recentFirst<T>(_ found: [T], _ recent: KeyPath<T, Bool>) -> [T] {
+        found.filter { $0[keyPath: recent] } + found.filter { !$0[keyPath: recent] }
+    }
+
+    /// Logins used from a locked Get since this process started (site key
+    /// and username to when): in memory only.
+    private var lockedUses: [String: UInt64] = [:]
+
+    /// `found` (already Recent first) with those used from a locked Get
+    /// since on top, newest first, and marked.
+    private func lockedFirst<T>(_ found: [T], site: (T) -> String, user: (T) -> String, mark: (inout T) -> Void) -> [T] {
+        guard !lockedUses.isEmpty else { return found }
+        let at = found.map { lockedUses[EntryList.rootKey(site($0)) + "\u{0}" + user($0)] }
+        return found.indices.sorted { (at[$0] ?? 0, -$0) > (at[$1] ?? 0, -$1) }.map { i in
+            var x = found[i]
+            if at[i] != nil { mark(&x) }
+            return x
+        }
+    }
+    private func lockedFirst(_ found: [FoundLogin]) -> [FoundLogin] {
+        lockedFirst(found, site: { $0.site }, user: { $0.username }, mark: { $0.recent = true })
     }
 
     /// Rebuilds the store from an unlocked vault's entries. Needs one key
     /// operation per site; all of them run under the session's one grant,
     /// which is asked for only if there is at least one site to write and
     /// no grant yet.
+    /// `recent`: the entry ids in this device's Recent, marked in the store
+    /// so a locked Get lists them first with the Recent icon.
     func rebuild(entries: [Entry], session: SessionGrant, memo: QuickKeyMemo? = nil,
-                 unlocked: UnlockedVault? = nil) async throws {
+                 unlocked: UnlockedVault? = nil, recent: [String] = []) async throws {
         let grant: AuthGrant
         if Self.quickSites(entries) == 0 {
             grant = AuthGrant(context: nil) // no key operation will run
@@ -527,20 +582,24 @@ actor QuickTier {
             grant = try await session.grant(auth, reason: "Update quick access")
         }
         await settled()
-        try rebuild(entries, grant, memo: memo)
+        try rebuild(entries, grant, memo: memo, recent: recent)
         if let memo, let unlocked { saveMemo(memo, unlocked) }
     }
 
     /// `memo`: the session's remembered key answers, so only new sites
     /// cost a key operation (with a big vault a full rebuild is thousands).
-    private func rebuild(_ entries: [Entry], _ grant: AuthGrant, to at: URL? = nil, memo: QuickKeyMemo? = nil) throws {
-        try Self.write(entries, key.provider(grant), memo: memo, to: at ?? url)
+    private func rebuild(_ entries: [Entry], _ grant: AuthGrant, to at: URL? = nil, memo: QuickKeyMemo? = nil,
+                         recent: [String] = []) throws {
+        try Self.write(entries, key.provider(grant), memo: memo, recent: recent, to: at ?? url)
     }
 
-    private static func write(_ entries: [Entry], _ k: DeviceKeyProvider, memo: QuickKeyMemo? = nil, to at: URL) throws {
+    private static func write(_ entries: [Entry], _ k: DeviceKeyProvider, memo: QuickKeyMemo? = nil,
+                              recent: [String] = [], to at: URL) throws {
         let decoys = UInt32(16 - quickSites(entries) % 16)
-        let s = try memo.map { try QuickStore.rebuildWith(key: k, memo: $0, entries: entries, decoys: decoys) }
-            ?? QuickStore.rebuild(key: k, entries: entries, decoys: decoys)
+        let s = recent.isEmpty
+            ? try memo.map { try QuickStore.rebuildWith(key: k, memo: $0, entries: entries, decoys: decoys) }
+                ?? QuickStore.rebuild(key: k, entries: entries, decoys: decoys)
+            : try QuickStore.rebuildRanked(key: k, memo: memo ?? QuickKeyMemo(), entries: entries, recent: recent, decoys: decoys)
         try save(s, to: at)
     }
 
@@ -630,9 +689,10 @@ struct FillMatches: Sendable {
     var exact: [FoundLogin]
     var similar: [FoundLogin]
 
-    /// Only the logins that carry a one-time code, for a code field.
+    /// Only the logins that carry a one-time code, for a code field. A
+    /// piece of a code fills nothing: it needs a second device (SPEC.md 6.23).
     var withCodes: FillMatches {
-        FillMatches(exact: exact.filter { $0.totp != nil }, similar: similar.filter { $0.totp != nil })
+        FillMatches(exact: exact.filter { $0.totp?.isPiece == false }, similar: similar.filter { $0.totp?.isPiece == false })
     }
 }
 

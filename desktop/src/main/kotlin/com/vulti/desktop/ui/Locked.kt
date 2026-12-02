@@ -293,6 +293,7 @@ private fun LoginCard(c: FoundLogin, actions: DesktopActions) {
         val standalone = c.username.isEmpty() && c.password.isEmpty() && c.totp != null
         Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(c.site, Modifier.weight(1f, fill = false).padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            if (c.recent) RecentMark(Modifier.padding(start = 6.dp, top = 8.dp))
             // From the logins someone shared: an Edit goes to them.
             if (c.shared) Box(Modifier.padding(start = 8.dp, top = 8.dp)) { RowLabel(SHARED) }
             Spacer(Modifier.weight(1f))
