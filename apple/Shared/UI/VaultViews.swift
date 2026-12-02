@@ -1827,7 +1827,7 @@ struct SitePage: View {
     let site: String
 
     private var logins: [Entry] {
-        model.contents.entries.filter { EntryList.groupable($0) && EntryList.siteKey($0.host) == site }
+        model.contents.entries.filter { EntryList.groupable($0) && EntryList.rootKey($0.host) == site }
             .sorted { a, b in
                 let u = a.username.lowercased(), v = b.username.lowercased()
                 return u != v ? u < v : a.id < b.id

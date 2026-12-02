@@ -102,6 +102,25 @@ class LongListTest {
         assertEquals("bank.com", PasswordImport.newEntry("https://WWW.Bank.com/login", "u", "p").host)
     }
 
+    @Test fun aSubdomainIsNamedSortedGroupedAndFoundByItsRootDomain() {
+        val beta = login("beta", "beta.foreflight.com", "amy")
+        val root = login("root", "foreflight.com", "bob")
+        val uk = login("uk", "login.bbc.co.uk", "cy")
+        val secs = sections(byName(beta, root, uk, login("a", "apple.com")))
+        assertEquals("foreflight.com", titleOf(beta))
+        assertEquals("bbc.co.uk", titleOf(uk))
+        assertEquals(listOf("A", "B", "F"), secs.map { it.letter })
+        val site = secs.first { it.letter == "F" }.rows.single() as ListRow.Site
+        assertEquals("foreflight.com", site.host)
+        assertEquals(setOf("beta", "root"), siteLogins(listOf(beta, root, uk), "beta.foreflight.com").map { it.id }.toSet())
+        assertEquals(listOf("beta", "root"), visibleEntries(listOf(beta, root, uk), "foreflight", Sort.NAME).map { it.id })
+        // Not a domain: shown as it is. What is stored, and an import's duplicates, keep the whole site.
+        assertEquals("localhost", shownSite("localhost"))
+        assertEquals("192.168.1.1", shownSite("192.168.1.1"))
+        assertEquals("beta.foreflight.com", PasswordImport.newEntry("https://beta.foreflight.com/login", "u", "p").host)
+        assertTrue(com.vulti.engine.listSiteKey("beta.foreflight.com") != com.vulti.engine.listSiteKey("foreflight.com"))
+    }
+
     @Test fun lettersFoldAccentsCaseAndWidth() {
         assertEquals("E", letterOf("école.example"))
         assertEquals("E", letterOf("Émile"))

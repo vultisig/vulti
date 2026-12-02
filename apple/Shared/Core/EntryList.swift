@@ -56,8 +56,11 @@ enum EntryList {
     /// What a row is called: a file's label, an item's title, a login's site.
     static func title(_ e: Entry) -> String { e.file?.label ?? e.item.map(Items.title) ?? Sites.shown(e.host) }
 
-    /// The key site rows group logins by: one site with or without "www.".
-    static func siteKey(_ host: String) -> String { Sites.shown(host).lowercased() }
+    /// The key an import tells duplicate logins by: one site with or without "www.".
+    static func siteKey(_ host: String) -> String { Sites.withoutWww(host).lowercased() }
+
+    /// The key site rows group logins by: one registrable domain.
+    static func rootKey(_ host: String) -> String { Sites.shown(host).lowercased() }
 
     /// "PDF · 1.2 MB": the file name's extension in capitals ("FILE" if it
     /// has none) and the size.
@@ -139,13 +142,13 @@ enum EntryList {
     /// of one site (two or more) as one site row, its logins by username.
     static func sections(_ byName: [Entry]) -> [ListSection] {
         var bySite: [String: [Entry]] = [:]
-        for e in byName where groupable(e) { bySite[siteKey(e.host), default: []].append(e) }
+        for e in byName where groupable(e) { bySite[rootKey(e.host), default: []].append(e) }
         var rows: [String: [ListRow]] = [:]
         var placed = Set<String>()
         for e in byName {
             let key = letter(title(e))
-            if groupable(e), let same = bySite[siteKey(e.host)], same.count > 1 {
-                let site = siteKey(e.host)
+            if groupable(e), let same = bySite[rootKey(e.host)], same.count > 1 {
+                let site = rootKey(e.host)
                 guard placed.insert(site).inserted else { continue }
                 let logins = same.sorted { a, b in
                     let u = a.username.lowercased(), v = b.username.lowercased()
@@ -240,7 +243,7 @@ enum ListRow: Identifiable {
         }
     }
     /// The site page's route in the list's navigation.
-    static func siteRoute(_ host: String) -> String { "site:" + EntryList.siteKey(host) }
+    static func siteRoute(_ host: String) -> String { "site:" + EntryList.rootKey(host) }
 }
 
 /// A letter section of the long list.

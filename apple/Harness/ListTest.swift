@@ -31,6 +31,18 @@ enum ListTest {
         check(EntryList.title(w1) == "bank.com" && wSecs.map(\.letter) == ["B"]
               && wSecs[0].rows.contains { if case .site(let h, let l) = $0 { return h == "bank.com" && l.count == 2 } else { return false } },
               "a stored www. site is named, sorted and grouped without it")
+        let beta = Entry(id: "beta", host: "beta.foreflight.com", username: "amy", password: "x", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false)
+        let ff = Entry(id: "ff", host: "foreflight.com", username: "bob", password: "x", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false)
+        let uk = Entry(id: "uk", host: "login.bbc.co.uk", username: "cy", password: "x", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false)
+        let rSecs = EntryList.sections(EntryList.visible([beta, ff, uk], query: "", sort: .name))
+        check(EntryList.title(beta) == "foreflight.com" && EntryList.title(uk) == "bbc.co.uk" && rSecs.map(\.letter) == ["B", "F"]
+              && rSecs[1].rows.contains { if case .site(let h, let l) = $0 { return h == "foreflight.com" && l.count == 2 } else { return false } },
+              "a subdomain is named, sorted and grouped by its registrable domain (beta.foreflight.com under F)")
+        check(EntryList.visible([beta, ff, uk], query: "foreflight", sort: .name).map(\.id) == ["beta", "ff"]
+              && Sites.shown("localhost") == "localhost" && Sites.shown("10.0.0.1") == "10.0.0.1"
+              && EntryList.new(site: "https://beta.foreflight.com/x", username: "u", password: "p").host == "beta.foreflight.com"
+              && EntryList.siteKey("beta.foreflight.com") != EntryList.siteKey("foreflight.com"),
+              "found by its root name; what is stored and an import's duplicates keep the whole site")
         check(EntryList.pendingTitle(2) == "2 saved logins to review", "pending banner text")
         let f1 = Entry(id: "4", host: "", username: "", password: "", notes: "scan", quick: false, createdAt: 40, updatedAt: 60, deleted: false,
                        file: FileRef(label: "Birth certificate", name: "cert-2019.PDF", mime: "application/pdf", size: 1_200_000, blob: "", key: ""))

@@ -602,17 +602,31 @@ enum Sites {
         return s
     }
 
-    /// What a login's site is stored and shown as: `clean`, without a
-    /// leading "www." ("https://www.bank.com/login" -> "bank.com").
-    static func site(_ input: String) -> String { shown(clean(input)) }
+    /// What a login's site is stored as: `clean`, without a leading
+    /// "www." ("https://www.bank.com/login" -> "bank.com").
+    static func site(_ input: String) -> String { withoutWww(clean(input)) }
 
-    /// A stored site as the list names, sorts and groups it: without a
-    /// leading "www.", so logins saved with one (older imports) file under
-    /// their own name. "www.com" stays as it is.
-    static func shown(_ host: String) -> String {
+    /// A site without a leading "www." (what a new login is stored as, and
+    /// what an import tells duplicates by). "www.com" stays as it is.
+    static func withoutWww(_ host: String) -> String {
         let h = host.lowercased()
         guard h.hasPrefix("www."), h.dropFirst(4).contains(".") else { return host }
         return String(host.dropFirst(4))
+    }
+
+    private static let roots = RootCache()
+
+    /// A stored site as the list names, sorts and groups it: its
+    /// registrable domain (the core's `normalizeHost`, by the public suffix
+    /// list), so "beta.foreflight.com" is "foreflight.com", under F, with
+    /// the site's other logins. Anything that is not a domain (an address,
+    /// "localhost") is shown without a leading "www.".
+    static func shown(_ host: String) -> String {
+        if host.isEmpty { return host }
+        if let r = roots.get(host) { return r }
+        let root = (try? normalizeHost(host: host)) ?? withoutWww(host)
+        roots.set(host, root)
+        return root
     }
 
     /// True for a bare site name ("github"), false for a host or address.
@@ -632,5 +646,18 @@ enum Sites {
         let c = clean(input)
         guard !c.isEmpty else { return nil }
         return try? normalizeHost(host: c)
+    }
+}
+
+/// `Sites.shown` answers, so sorting a long list asks the core once per site.
+private final class RootCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var map: [String: String] = [:]
+    func get(_ k: String) -> String? { lock.withLock { map[k] } }
+    func set(_ k: String, _ v: String) {
+        lock.withLock {
+            if map.count > 50_000 { map.removeAll() }
+            map[k] = v
+        }
     }
 }

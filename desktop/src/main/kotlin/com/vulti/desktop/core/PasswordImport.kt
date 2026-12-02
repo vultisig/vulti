@@ -8,7 +8,7 @@ package com.vulti.desktop.core
 
 import com.vulti.engine.ProtocolException
 import com.vulti.engine.newEntryId
-import com.vulti.engine.shownSite
+import com.vulti.engine.withoutWww
 import com.vulti.engine.listSiteKey
 import com.vulti.engine.nowSeconds
 import uniffi.vulti_ffi.Entry
@@ -204,5 +204,5 @@ object PasswordImport {
     /** A new entry as the + form makes it: new id, added now, the site cleaned, the username trimmed. */
     fun newEntry(site: String, username: String, password: String, notes: String = "", quick: Boolean = true,
                  totp: Totp? = null, now: Long = nowSeconds()): Entry =
-        Entry(newEntryId(), shownSite(Sites.clean(site)), username.trim(), password, notes, quick, now.toULong(), now.toULong(), false, totp = totp)
+        Entry(newEntryId(), withoutWww(Sites.clean(site)), username.trim(), password, notes, quick, now.toULong(), now.toULong(), false, totp = totp)
 }
