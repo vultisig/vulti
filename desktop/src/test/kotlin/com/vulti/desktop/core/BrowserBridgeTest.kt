@@ -225,7 +225,8 @@ class BrowserBridgeTest : LoopbackHarness() {
     @Test fun modelFillAndSave() {
         val d = Desk(net, browser = true).also { desks += it }
         val path = d.platform.browserSocket
-        assertTrue(eventually { Files.exists(path) }, "socket up")
+        // Connecting, not Files.exists: Windows does not always report an AF_UNIX socket file.
+        assertTrue(eventually { try { LocalSocket.connect(path).close(); true } catch (e: Exception) { false } }, "socket up")
         fun request(req: JsonObject): JsonObject = LocalSocket.connect(path).use { ch ->
             ask(Channels.newInputStream(ch), Channels.newOutputStream(ch), req)!!
         }

@@ -263,6 +263,8 @@ class Desk(net: LocalNet, val name: String = "Test PC", val dir: Path = Files.cr
     val model = DesktopModel(platform, ModelConfig(
         finder = net.finder, advertiser = { net.advertiser() }, engine = fast,
         browserBridge = browser, registerBrowsers = false, firstContentsMs = 1_000, clipboardClearMs = 300,
+        // The tests talk to the browser socket themselves, not through the relay (whose path CI sets).
+        relay = { null },
         clock = { now.get() }, trash = { Files.deleteIfExists(it); true },
         syncAdvertiser = { net.syncAdvertiser() }, syncBrowser = { net.syncBrowser() },
         breachFetch = breachFetch, openUrl = { opened.add(it) },

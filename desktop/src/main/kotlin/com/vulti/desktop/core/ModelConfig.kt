@@ -31,6 +31,8 @@ class ModelConfig(
     val browserBridge: Boolean = true,
     /** Register the native-messaging host with the installed browsers at start. */
     val registerBrowsers: Boolean = true,
+    /** The bundled vulti-relay: what browsers start, and on Linux the only program the socket answers. Tests that talk to the socket themselves pass none. */
+    val relay: () -> Path? = { DesktopModel.bundledRelay() },
     /** Milliseconds now, for the idle time. */
     val clock: () -> Long = System::currentTimeMillis,
     /** Move CSV to Trash: true when the file is gone. */

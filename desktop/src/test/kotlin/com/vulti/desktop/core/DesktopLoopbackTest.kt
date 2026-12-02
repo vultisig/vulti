@@ -380,12 +380,14 @@ class DesktopLoopbackTest : LoopbackHarness() {
         assertTrue(eventually { a.vault?.sharedState()?.members?.singleOrNull()?.synced?.isNotEmpty() == true }, "tracking syncs")
         lockBoth(d, a)
 
-        // The decoy vault: the member is denied by the mark and keeps everything.
+        // The decoy vault: a member of the real vault is asked about like a new phone
+        // (its mark is another vault's); on Don't it is not shared and keeps everything.
         unlockHosted(d, a, name = "not my vault")
         val before = m.vaults.membership()!!.seq
         val q3 = m.joinShare(showCode(d))
-        assertTrue(q3.next() is Outcome.NotShared, "decoy: Not shared")
-        assertEquals("Not shared", d.screen<Screen.Result>("decoy denied") { !it.ok }.title)
+        assertEquals("Member One", d.screen<Screen.ShareAsk>("decoy asks").name)
+        d.model.answerShare(false)
+        assertTrue(q3.next() is Outcome.NotShared, "decoy, Don't: Not shared")
         assertEquals(before, m.vaults.membership()!!.seq)
         assertEquals(listOf("a-pw"), m.get("share-a").map { it.password })
         assertTrue(d.state.members.isEmpty(), "the decoy has its own state")
@@ -404,6 +406,8 @@ class DesktopLoopbackTest : LoopbackHarness() {
     }
 
     @Test fun sharingWithAnotherAccount() {
+        // Accounts on one computer through a shared folder: POSIX owners and modes (Windows has its own, untested here).
+        if (LocalSocket.isWindows) return
         val root = Files.createTempDirectory("vshared").resolve("Vulti")
         val owners = TestOwners()
         val names = mapOf(7001L to "Owner Account", 7002L to "Member Account")
@@ -630,7 +634,8 @@ class DesktopLoopbackTest : LoopbackHarness() {
         a.auto.start()
         d.await("the phone's locked save joined the vault") { login(it.entries, "phone-locked.example")?.password == "pl0cked" }
         assertTrue(eventually { a.store.devicePackage != null && a.store.inboxCount == 0 && a.deviceSynced > 0 }, "package stored, inbox taken")
-        assertNull(a.auto.instance, "a locked phone never advertises")
+        // A locked owner device hosts too, for the vault's other locked devices (APP-PROTOCOL.md "Two locked devices").
+        assertNotNull(a.auto.instance, "a locked owner phone advertises too")
         d.await("Settings shows the phone's sync") { s -> s.devices.firstOrNull { it.id == 2 }?.syncedAtMs != null }
         // A change while connected: a new package, and the phone's next Get finds it.
         val first = a.store.devicePackage
@@ -654,7 +659,7 @@ class DesktopLoopbackTest : LoopbackHarness() {
         assertTrue(q.next() is Outcome.SharedBy, "joined")
         // The share run has ended here (and with it the pause of automatic sync) once its result shows.
         // A guest that connects while the host is paused is closed and does not retry that appearance (AutoSync).
-        d.screen<Screen.Result>("shared with") { it.ok }
+        d.screen<Screen.Sharing>("shared with") { it.end == true && it.title == "Shared with Member One" }
         Thread.sleep(300)
         d.model.done()
         m.auto.start()
@@ -686,15 +691,18 @@ class DesktopLoopbackTest : LoopbackHarness() {
         d.await("the link ends when the phone locks") { it.linkedTo == null }
 
         // ---- the desktop in its decoy vault: nothing taken, nothing stored, nothing shown
+        val unlockedAs = deskInstance(d)
         d.lock()
-        assertTrue(eventually { net.autoAds.isEmpty() }, "nothing advertises once everything is locked")
+        // Locked owner devices host too ("Two locked devices"), under a new instance name.
+        assertTrue(eventually { deskInstance(d).let { it != null && it != unlockedAs } }, "the locked desktop advertises under a new name")
         a.addLocked("waits.example", "w", "w8")
+        unlockHosted(d, b, name = "not my vault")
+        assertTrue(eventually { deskInstance(d) != null }, "the decoy vault advertises like any vault")
+        // From here on (the locked desktop and phone may have swapped saves before): the decoy gives and takes nothing.
         val synced = a.deviceSynced
         val pkg = a.store.devicePackage
         val mSeq = m.vaults.membership()!!.seq
         val mUpdated = m.memberUpdated
-        unlockHosted(d, b, name = "not my vault")
-        assertTrue(eventually { deskInstance(d) != null }, "the decoy vault advertises like any vault")
         Thread.sleep(1_500)
         assertEquals(1, a.store.inboxCount, "the phone's save stays in its inbox")
         assertEquals(synced, a.deviceSynced)

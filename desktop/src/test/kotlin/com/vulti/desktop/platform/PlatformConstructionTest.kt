@@ -44,6 +44,8 @@ class PlatformConstructionTest {
     @Test fun linuxRegistersFirefoxAndReportsSandboxedOnes(): Unit = withHome { home ->
         // Only the temporary home is touched (XDG_CONFIG_HOME would point the Chromium folders elsewhere).
         if (System.getenv("XDG_CONFIG_HOME") != null) return@withHome
+        // Linux paths in the manifest: not on Windows, where /opt/... becomes D:\opt\...
+        if (System.getProperty("os.name").lowercase().startsWith("windows")) return@withHome
         Files.createDirectories(home.resolve(".mozilla/firefox"))
         Files.createDirectories(home.resolve("snap/firefox/common"))
         val rows = LinuxPlatform().registerBrowserHost(java.nio.file.Paths.get("/opt/vulti/vulti-relay"), "cdjidhmjomifpbpcpkfaafcplpjeffge")

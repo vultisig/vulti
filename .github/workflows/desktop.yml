@@ -67,7 +67,8 @@ jobs:
       - name: Linux packaging tools
         if: runner.os == 'Linux'
         # rpm, rpm2cpio and cpio: packaging/linux/repack.sh rebuilds the .rpm with its scripts.
-        run: sudo apt-get update && sudo apt-get install -y rpm rpm2cpio cpio fakeroot xvfb
+        # libegl1 / libgl1: Skia (skiko) needs libEGL.so.1, which the arm64 image lacks; the UI tests load it.
+        run: sudo apt-get update && sudo apt-get install -y rpm rpm2cpio cpio fakeroot xvfb libegl1 libgl1
 
       - name: Rust format and lints
         if: runner.os == 'Linux' && matrix.jna == 'linux-x86-64'

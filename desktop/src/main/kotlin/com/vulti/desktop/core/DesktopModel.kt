@@ -310,7 +310,7 @@ class DesktopModel(
     }
 
     private fun startBrowser() {
-        val relay = bundledRelay()
+        val relay = config.relay()
         if (config.registerBrowsers && relay != null) {
             val rows = try {
                 platform.registerBrowserHost(relay, EXTENSION_ID).map { BrowserRow(it.name, it.installed, it.note) }
@@ -3034,7 +3034,7 @@ class DesktopModel(
          * (development, tests), else the packaged app's resources folder
          * (compose.application.resources.dir). Null when there is none.
          */
-        private fun bundledRelay(): Path? {
+        internal fun bundledRelay(): Path? {
             val exe = if (System.getProperty("os.name").orEmpty().lowercase().startsWith("windows")) "vulti-relay.exe" else "vulti-relay"
             val candidates = listOfNotNull(
                 System.getProperty("vulti.relay")?.let { Path.of(it) },
