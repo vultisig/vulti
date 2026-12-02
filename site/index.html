@@ -146,6 +146,9 @@
   th { font-weight: 600; font-size: 14px; }
   td { color: var(--muted); }
   td:first-child { color: var(--text); font-weight: 600; }
+  tr.hl td { border-bottom: 2px solid var(--gold); }
+  tr.hl td:first-child { color: var(--gold); }
+  tr.hl td.v { color: var(--text); font-weight: 600; }
   td.v, th.v { background: var(--gold-bg); color: var(--text); }
 
   ul.plain { padding-left: 20px; display: grid; gap: 8px; color: var(--muted); }
@@ -434,6 +437,7 @@ vulti-agent mcp</div>
       <table>
         <thead><tr><th></th><th class="v">Vulti</th><th>iCloud Keychain</th><th>1Password</th><th>Bitwarden</th></tr></thead>
         <tbody>
+          <tr class="hl"><td>AI agents</td><td class="v">Any MCP client changes the passwords you pick without seeing them; a bot on a server uses only the logins you share</td><td>Apple's own agent changes passwords (iOS 27 beta); no outside agents</td><td>Claude and Browserbase sign in without seeing passwords</td><td>Experimental MCP server</td></tr>
           <tr><td>What unlocks it</td><td class="v">Two of your devices, or one and your emergency key</td><td>Device passcode</td><td>Account password</td><td>Master password</td></tr>
           <tr><td>Where the vault is stored</td><td class="v">Only on your devices</td><td>Apple's servers</td><td>1Password's servers</td><td>Bitwarden's servers, or your own</td></tr>
           <tr><td>Account needed</td><td class="v">No</td><td>Yes</td><td>Yes, paid</td><td>Yes</td></tr>
