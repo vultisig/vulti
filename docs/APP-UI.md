@@ -279,9 +279,8 @@ beside Get (its place kept, so the field doesn't widen), the unsynced
 label, and Unlock, Scan and the lines under them. What Get found shows
 under the field. Found logins scroll under
 the field, however many there are. Get and Add are shown only when this device has a main vault;
-without one the screen is the Unlock part, plus **Add vault** on Apple
-devices and Android (Windows and Linux create a vault through Unlock:
-"No vault on this device", below).
+without one the screen is the Unlock part: **Scan** and **Unlock**, and a
+vault is created through Unlock ("No vault on this device", below).
 A device known to hold no vault (it never had one, or its main vault was
 deleted here) shows only **Scan** and **Add vault**: there is nothing to
 unlock. The hint is then "Scan a Vulti code, or add a vault". It knows

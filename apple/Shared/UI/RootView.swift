@@ -695,9 +695,10 @@ struct LockedHome: View {
     private var hideButtons: Bool { usingGet }
 
     /// A device with no vault can host a new one (any device can host setup).
-    /// Add vault as a word: no vault of its own here, and either it may hold
-    /// one (Unlock shows) or Get leads for shared logins (docs/APP-UI.md).
-    private var addVaultWord: Bool { !model.hasMain && (!model.noVault || model.canGet) }
+    /// Add vault as a word: only shared logins here, so Get leads and Add vault
+    /// takes Unlock's place. A device that may hold a vault shows Unlock alone
+    /// (an unknown name there offers to create that vault) (docs/APP-UI.md).
+    private var addVaultWord: Bool { !model.hasMain && model.canGet && !showUnlock }
 
     /// The membership when this device's only logins are shared ones.
     private var sharedOnly: Membership? { model.hasMain ? nil : model.membership }

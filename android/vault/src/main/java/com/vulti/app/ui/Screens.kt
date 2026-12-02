@@ -653,7 +653,9 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, a: Actions,
                 Brand(Modifier.widthIn(max = 480.dp).padding(top = 28.dp, bottom = 16.dp))
             }
             Box(Modifier.fillMaxWidth().padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
-                UnlockButtons(null, a, addVault = true, unlock = !noVault)
+                // Known to hold no vault: Scan and Add vault. It may hold one: Scan and Unlock
+                // (an unknown name in Unlock offers to create that vault).
+                UnlockButtons(null, a, addVault = noVault, unlock = !noVault)
             }
         }
         return
