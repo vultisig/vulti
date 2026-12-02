@@ -1084,17 +1084,24 @@ answers "No vault".
   a URL), the form's Site is prefilled with it.
 
 - **Save 2FA code** (the popup's first page, under Add) = a site's
-  "set up an authenticator app" page, saved without a phone. The extension
-  takes a picture of the visible tab, cut to the square images that could
-  be a QR code, and the app reads them. Found: the app comes forward on
-  "Add code to" with the code from the QR, and the user picks the login
-  ("In Vulti, pick the login this code is for."); locked, the app asks to
-  unlock first ("Unlock to finish adding the code."). Not found: the popup
-  opens **Save 2FA code** (back arrow) with "No QR code on this page that
-  Vulti can read. Paste the setup key the site shows under "Can't scan the
-  QR code?"", a **Setup key** field and **Save**; a key that isn't one
-  says "That isn't a setup key." The secret never comes back to the
-  browser. Most sites then ask for a code to finish: Get on that page.
+  "set up an authenticator app" page, saved onto the site's login without
+  a phone, like an Edit. The extension takes a picture of the visible tab,
+  cut to the square images that could be a QR code, and the app reads them;
+  the app asks its user check ("Save x.com") and puts the code on the
+  login. Several logins on the site: the popup asks "Which login is this
+  2FA code for?" with a row each. Unlocked: Vulti comes forward on the
+  login's page with its code, and the vault's other devices on hand show
+  "x.com · jpthor · 2FA" with **Show code** at once; the popup says
+  "2FA code saved to jpthor. It's open in Vulti and ready on your other
+  device." Locked: a locked Edit ("2FA code saved to jpthor. Approve it at
+  next unlock."); the code shows after that unlock. No login on the site:
+  "No login for x.com in Vulti. Add it first, then save its 2FA code." No
+  QR found: the popup opens **Save 2FA code** (back arrow) with "No QR
+  code on this page that Vulti can read. Paste the setup key the site
+  shows under "Can't scan the QR code?"", a **Setup key** field and
+  **Save**; a key that isn't one says "That isn't a setup key." The
+  secret never comes back to the browser. Most sites then ask for a code
+  to finish: use the one Vulti shows.
 
 ## Agent access (Mac)
 

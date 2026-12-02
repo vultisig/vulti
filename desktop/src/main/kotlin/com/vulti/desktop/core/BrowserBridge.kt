@@ -7,9 +7,11 @@
 //     totp: {"code","remaining"}, the current one-time code and its seconds
 //     left; the secret itself never leaves the app
 //   {"type":"save","host":H,"username":U,"password":P} -> {"ok":true,"locked":Bool}
-//   {"type":"add-code","host":H,"images":["<b64 PNG>",...],"text":T} -> {"ok":true,"locked":Bool}
-//     Save 2FA code: the first QR (or `text`) holding a setup code opens
-//     "Add code to"; {"ok":false,"error":"no-code"} when none reads
+//   {"type":"add-code","host":H,"username":U,"images":["<b64 PNG>",...],"text":T} -> {"ok":true,"locked":Bool,"username":U}
+//     Save 2FA code: the first QR (or `text`) holding a setup code goes on
+//     H's login (U, or the only one) after one user check, like an edit;
+//     {"ok":false,"error":"no-code"} when none reads,
+//     {"ok":false,"error":"pick","usernames":[...]} when H has several and U is empty
 //   errors                                             -> {"ok":false,"error":"..."}
 // One thread per connection; each request is answered before the next is read.
 package com.vulti.desktop.core
@@ -49,10 +51,16 @@ interface BrowserActions {
     fun edit(host: String, before: String, username: String, password: String): Result<Boolean> =
         Result.failure(BrowserFailure("unrecognised request"))
     /** Save 2FA code: [code] read from the page goes to "Add code to" (locked: after the next unlock). True: it waits. */
-    fun addCode(code: Totp): Result<Boolean> = Result.failure(BrowserFailure("unrecognised request"))
+    fun addCode(code: Totp, host: String, username: String): Result<AddedCode> = Result.failure(BrowserFailure("unrecognised request"))
 }
 
 /** Save 2FA code: a site's two-factor setup, from pictures of its QR code or its setup key typed in. */
+/** Save 2FA code's outcome: saved on that login, or the site has several and the extension asks which. */
+sealed class AddedCode {
+    data class Saved(val username: String, val locked: Boolean) : AddedCode()
+    data class Pick(val usernames: List<String>) : AddedCode()
+}
+
 object SetupCode {
     /** [text] when given (an otpauth:// link, or a base32 setup key named after [host]), else the first QR in [images] holding an otpauth:// link. */
     fun find(images: List<ByteArray>, text: String, host: String): Totp? {
@@ -116,7 +124,12 @@ object BrowserRequests {
                     (v as? String)?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
                 }
                 val code = SetupCode.find(images, req["text"] as? String ?: "", host) ?: return fail("no-code")
-                actions.addCode(code).fold({ mapOf("ok" to true, "locked" to it) }, ::failure)
+                actions.addCode(code, host, req["username"] as? String ?: "").fold({
+                    when (it) {
+                        is AddedCode.Saved -> mapOf("ok" to true, "locked" to it.locked, "username" to it.username)
+                        is AddedCode.Pick -> mapOf("ok" to false, "error" to "pick", "usernames" to it.usernames)
+                    }
+                }, ::failure)
             }
             "generate" -> actions.generate()?.let { mapOf("ok" to true, "password" to it) } ?: fail("unrecognised request")
             "used" -> {

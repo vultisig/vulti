@@ -276,36 +276,73 @@ $("get").addEventListener("click", async () => {
 
 $("add").addEventListener("click", () => page("add-page"));
 
-// Save 2FA code: the page's QR code goes to Vulti, which reads it and asks
-// which login it is for (docs/APP-UI.md "Open in app"). Nothing is kept here.
-function codeSent(reply) {
-  return reply.locked ? "Unlock Vulti to finish adding the code." : "In Vulti, pick the login this code is for.";
+// Save 2FA code: the page's QR code (or a setup key typed in) goes to
+// Vulti, which reads it and, after its user check ("Save x.com"), saves it
+// on the site's login, like Edit (docs/APP-UI.md "Open in app"). Unlocked,
+// Vulti opens the login with its code, and the other device shows it too.
+// Nothing is kept here.
+let codeText = "";
+
+function codeSaved(reply) {
+  return reply.locked
+    ? `2FA code saved to ${reply.username}. Approve it at next unlock.`
+    : `2FA code saved to ${reply.username}. It's open in Vulti and ready on your other device.`;
 }
-$("add-code").addEventListener("click", async () => {
-  show($("status"), "");
-  busy(true, $("add-code"));
-  const reply = await send({ type: "add-code" });
-  busy(false, $("add-code"));
-  if (reply.ok) return show($("status"), codeSent(reply));
-  if (reply.error === "no-code") {
+
+async function saveCode(username, button) {
+  // The button's spinner where it has one; a picked row is just disabled.
+  const spin = !!button?.querySelector(".spin");
+  if (spin) busy(true, button); else if (button) button.disabled = true;
+  const reply = await send({ type: "add-code", text: codeText, username });
+  if (spin) busy(false, button); else if (button) button.disabled = false;
+  if (reply.ok) {
+    page("home");
+    return show($("status"), codeSaved(reply));
+  }
+  if (reply.error === "pick") return pickCodeLogin(reply.usernames || []);
+  if (reply.error === "no-code" && !codeText) {
     $("code-form").reset();
+    $("code-form").hidden = false;
+    $("code-pick").hidden = true;
     show($("code-status"), "");
     page("code-page");
     return $("code-key").focus();
   }
-  show($("status"), reply.error, true);
+  const why = reply.error === "no-code" ? "That isn't a setup key." : reply.error;
+  if (!$("code-page").hidden && !$("code-form").hidden) return show($("code-status"), why, true);
+  page("home");
+  show($("status"), why, true);
+}
+
+// Several logins on this site: which one gets the code.
+function pickCodeLogin(usernames) {
+  $("code-logins").replaceChildren(...usernames.map((name) => {
+    const b = document.createElement("button");
+    b.className = "row";
+    b.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>';
+    b.append(Object.assign(document.createElement("span"), { textContent: name || "(no username)" }));
+    b.addEventListener("click", () => saveCode(name, b));
+    return b;
+  }));
+  $("code-form").hidden = true;
+  $("code-pick").hidden = false;
+  page("code-page");
+  $("code-logins").querySelector(".row")?.focus();
+}
+
+$("add-code").addEventListener("click", () => {
+  show($("status"), "");
+  codeText = "";
+  saveCode("", $("add-code"));
 });
 $("code-back").addEventListener("click", () => page("home"));
 $("code-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  codeText = $("code-key").value.trim();
+  show($("code-status"), "");
   $("code-save").disabled = true;
-  const reply = await send({ type: "add-code", text: $("code-key").value.trim() });
+  await saveCode("", null);
   $("code-save").disabled = false;
-  if (reply.ok) {
-    page("home");
-    return show($("status"), codeSent(reply));
-  }
-  show($("code-status"), reply.error === "no-code" ? "That isn't a setup key." : reply.error, true);
 });
 $("back").addEventListener("click", () => page("home"));
 $("list-back").addEventListener("click", () => page("home"));

@@ -573,6 +573,12 @@ struct VaultList: View {
         }
         .sheet(item: $help) { HelpSheet(topic: $0).vultiTheme() }
         .sheet(item: $model.codeDraft) { AddCodeSheet(model: model, draft: $0).vultiTheme() }
+        // Save 2FA code from the browser: the login's detail, code showing.
+        .onChange(of: model.openEntry) { _, id in
+            guard let id else { return }
+            path = [id]
+            model.openEntry = nil
+        }
         // Filling in browsers: once, after the first unlock on this device.
         .helpOnce(.autofill)
         .sheet(item: $model.importDraft) { d in ImportSheet(model: model, draft: d).vultiTheme() }

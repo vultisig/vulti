@@ -103,9 +103,9 @@ private struct ModelActions: BrowserActions {
         await model?.browserUsed(host: host, username: username)
     }
 
-    func addCode(_ code: Totp) async -> Result<Bool, BrowserFailure> {
+    func addCode(_ code: Totp, host: String, username: String) async -> Result<AddedCode, BrowserFailure> {
         guard let model else { return .failure(BrowserFailure("Vulti is closing")) }
-        return await model.browserAddCode(code)
+        return await model.browserAddCode(code, host: host, username: username)
     }
 
     /// The forms' Generate, with their kept options (VaultViews `generator.*`).
@@ -154,15 +154,49 @@ extension AppModel {
         }
     }
 
-    /// Save 2FA code from the browser extension: "Add code to", in front,
-    /// as for a setup link. True: locked, so it waits for the next unlock.
-    func browserAddCode(_ code: Totp) async -> Result<Bool, BrowserFailure> {
-        guard hasVault else { return .failure(BrowserFailure("No vault")) }
-        guard screen == .locked || screen == .unlocked else { return .failure(BrowserFailure("Vulti is busy")) }
-        NSApp.activate()
-        NSApp.windows.first { $0.styleMask.contains(.titled) && $0.identifier?.rawValue.hasPrefix("help") != true }?.makeKeyAndOrderFront(nil)
-        receiveSetupCode(code)
-        return .success(!isUnlocked)
+    /// Save 2FA code from the browser extension: the code goes on the
+    /// site's login named `username` (or its only login) after one user
+    /// check ("Save host"), like an edit. Unlocked, the app comes forward
+    /// on the login's page, code showing, and sends its piece to the
+    /// vault's other devices, which show "site · username · 2FA" (SPEC.md
+    /// 6.23). Locked, it is a locked Edit.
+    func browserAddCode(_ code: Totp, host: String, username: String) async -> Result<AddedCode, BrowserFailure> {
+        guard hasMain else { return .failure(BrowserFailure("No vault")) }
+        let h = Sites.lookupHost(host) ?? host
+        let none = BrowserFailure("No login for \(h) in Vulti. Add it first, then save its 2FA code.")
+        do {
+            if let device {
+                let logins = contents.entries.filter {
+                    !$0.deleted && $0.file == nil && Sites.lookupHost($0.host) == h && (username.isEmpty || $0.username == username)
+                }
+                guard let e = logins.first else { return .failure(none) }
+                if logins.count > 1 { return .success(.pick(logins.map(\.username))) }
+                let grant = try await auth.authenticate(reason: "Save \(h)")
+                grant.invalidate() // no key operation: the check is the user's yes
+                var t = code
+                t.alone = e.totp?.alone == true
+                let saved = EntryList.edited(e, site: e.host, username: e.username, password: e.password, notes: e.notes,
+                                             quick: e.quick, totp: t, loginPage: e.loginUrl)
+                try await device.save(saved)
+                NSApp.activate()
+                NSApp.windows.first { $0.styleMask.contains(.titled) && $0.identifier?.rawValue.hasPrefix("help") != true }?.makeKeyAndOrderFront(nil)
+                openEntry = e.id
+                CodePieces.shared.send(device.quickEntries([saved]).map {
+                    FoundLogin(site: h, username: $0.username, password: "", totp: $0.totp)
+                })
+                return .success(.saved(username: e.username, locked: false))
+            }
+            guard let quick else { return .failure(BrowserFailure("No device key")) }
+            guard let added = try await quick.browserAddCode(site: host, username: username, code: code, main: store.main) else {
+                return .failure(none)
+            }
+            refreshUnsynced()
+            return .success(added)
+        } catch is AuthCancelled {
+            return .failure(BrowserFailure("Cancelled"))
+        } catch {
+            return .failure(BrowserFailure(FailureText.describe(error)))
+        }
     }
 
     /// A login the extension got and filled: noted for Recent, as a Copy

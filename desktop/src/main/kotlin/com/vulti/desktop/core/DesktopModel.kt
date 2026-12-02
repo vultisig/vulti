@@ -2885,21 +2885,77 @@ class DesktopModel(
             return if (saved) Result.success(locked) else Result.failure(BrowserFailure("Not saved"))
         }
 
-        /** Save 2FA code: "Add code to", in front, as for a setup link. True: locked, so it waits for the next unlock. */
-        override fun addCode(code: Totp): Result<Boolean> {
-            val answer = CompletableFuture<Boolean?>()
-            onMain {
-                val busy = screen !is Screen.Home && screen != Screen.VaultList && screen !is Screen.Detail
-                if ((!hasMain && vault == null) || busy) { answer.complete(null); return@onMain }
-                val locked = vault == null
-                receiveCode(code)
-                raise++
-                publish()
-                answer.complete(locked)
+        /**
+         * Save 2FA code: the code goes on the site's login named [username]
+         * (or its only login) after one user check ("Save site"), like an
+         * edit. Unlocked: Vulti comes forward on the login's page, code
+         * showing, and sends this computer's piece to the vault's other
+         * devices, which show "site · username · 2FA" (SPEC.md 6.23).
+         * Locked: a locked Edit, approved at the next unlock.
+         */
+        override fun addCode(code: Totp, host: String, username: String): Result<AddedCode> {
+            if (!hasMain && vault == null) return Result.failure(BrowserFailure("No vault"))
+            val site = siteToHost(host) ?: return Result.failure(BrowserFailure("Not a site"))
+            val wait = quick.waitSeconds()
+            if (wait > 0) return Result.failure(BrowserFailure(tooManyTries(wait)))
+            val none = BrowserFailure("No login for $site in Vulti. Add it first, then save its 2FA code.")
+            fun logins(v: VaultSession) = v.contents.entries.filter {
+                !it.deleted && it.file == null && it.item == null && siteToHost(it.host) == site &&
+                    (username.isEmpty() || it.username == username)
             }
-            val locked = try { answer.get(10, TimeUnit.SECONDS) } catch (e: Exception) { null }
-                ?: return Result.failure(BrowserFailure(if (!hasMain && vault == null) "No vault" else "Vulti is busy"))
-            return Result.success(locked)
+            vault?.let { v ->
+                val found = logins(v)
+                if (found.isEmpty()) return Result.failure(none)
+                if (found.size > 1) return Result.success(AddedCode.Pick(found.map { it.username }))
+            }
+            val answer = CompletableFuture<Result<AddedCode>>()
+            auth.execute {
+                answer.complete(try {
+                    if (keyProblem != null) Result.failure(BrowserFailure(keyProblem!!))
+                    else if (!verify("Save $site")) Result.failure(BrowserFailure("Cancelled"))
+                    else {
+                        openKeyWindow()
+                        val v = vault
+                        if (v != null) {
+                            val old = logins(v).singleOrNull()
+                            if (old == null) Result.failure(BrowserFailure("This login is no longer in the vault."))
+                            else {
+                                val saved = v.edit(old, old.host, old.username, old.password, old.notes, old.quick,
+                                    code.copy(alone = old.totp?.alone == true), old.loginUrl)
+                                sendCodePieces(v.codePieces(listOf(saved)).map { FoundLogin(site, it.username, "", it.totp) })
+                                onMain {
+                                    stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id))
+                                    raise++
+                                    publish()
+                                }
+                                Result.success(AddedCode.Saved(old.username, false))
+                            }
+                        } else {
+                            if (quick.isDirty) try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) }
+                            val found = quick.lookup(site).filter { username.isEmpty() || it.username == username }
+                            when {
+                                found.isEmpty() -> Result.failure(none)
+                                found.size > 1 -> Result.success(AddedCode.Pick(found.map { it.username }))
+                                else -> {
+                                    val was = found[0]
+                                    // The one "Save" check covers the lookup and the save, as for Edit.
+                                    quick.approved()
+                                    quick.saveLocked(site, was.username, was.password, code.copy(alone = was.totp?.alone == true),
+                                        was.notes, was.username, toShared = false, loginUrl = null)
+                                    io.execute { checkReminder() }
+                                    Result.success(AddedCode.Saved(was.username, true))
+                                }
+                            }
+                        }
+                    }
+                } catch (e: NotApprovedException) {
+                    Result.failure(BrowserFailure("Not approved"))
+                } catch (e: Exception) {
+                    warn("browser add code", e)
+                    Result.failure(BrowserFailure("Not saved"))
+                })
+            }
+            return try { answer.get() } catch (e: Exception) { Result.failure(BrowserFailure("Vulti is closing")) }
         }
     }
 

@@ -43,7 +43,12 @@ class BrowserBridgeTest : LoopbackHarness() {
         }
         override fun save(host: String, username: String, password: String) = Result.success(true)
         val codes = mutableListOf<uniffi.vulti_ffi.Totp>()
-        override fun addCode(code: uniffi.vulti_ffi.Totp): Result<Boolean> { codes += code; return Result.success(false) }
+        override fun addCode(code: uniffi.vulti_ffi.Totp, host: String, username: String): Result<AddedCode> {
+            // x.com has two logins: without a username the extension is asked to pick.
+            if (username.isEmpty()) return Result.success(AddedCode.Pick(listOf("jpthor", "work")))
+            codes += code
+            return Result.success(AddedCode.Saved(username, false))
+        }
     }
 
     /** A PNG of the QR code for [text], with a quiet zone, as a page shows one. */
@@ -68,11 +73,13 @@ class BrowserBridgeTest : LoopbackHarness() {
         val f = Fake()
         val uri = "otpauth://totp/X:jpthor?secret=JBSWY3DPEHPK3PXP&issuer=X"
         val noise = qrPng("https://example.com/not-a-code")
-        assertEquals(mapOf("ok" to true, "locked" to false),
-            BrowserRequests.handle(mapOf("type" to "add-code", "host" to "x.com", "images" to listOf(noise, qrPng(uri))), f))
+        assertEquals(mapOf("ok" to false, "error" to "pick", "usernames" to listOf("jpthor", "work")),
+            BrowserRequests.handle(mapOf("type" to "add-code", "host" to "x.com", "images" to listOf(qrPng(uri))), f))
+        assertEquals(mapOf("ok" to true, "locked" to false, "username" to "jpthor"),
+            BrowserRequests.handle(mapOf("type" to "add-code", "host" to "x.com", "username" to "jpthor", "images" to listOf(noise, qrPng(uri))), f))
         assertEquals(listOf("JBSWY3DPEHPK3PXP" to "X"), f.codes.map { it.secret to it.issuer }, "the QR holding a setup link is the one read")
-        assertEquals(mapOf("ok" to true, "locked" to false),
-            BrowserRequests.handle(mapOf("type" to "add-code", "host" to "x.com", "text" to "jbsw y3dp ehpk 3pxp"), f))
+        assertEquals(mapOf("ok" to true, "locked" to false, "username" to "work"),
+            BrowserRequests.handle(mapOf("type" to "add-code", "host" to "x.com", "username" to "work", "text" to "jbsw y3dp ehpk 3pxp"), f))
         assertEquals("JBSWY3DPEHPK3PXP" to "x.com", f.codes.last().let { it.secret to it.issuer }, "a setup key typed in, named after the site")
         assertEquals(mapOf("ok" to false, "error" to "no-code"),
             BrowserRequests.handle(mapOf("type" to "add-code", "host" to "x.com", "images" to listOf(noise)), f))

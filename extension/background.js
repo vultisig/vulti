@@ -451,13 +451,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     // A new password from the app's generator (the forms' Generate).
     if (msg.type === "generate") return native({ type: "generate" });
-    // Save 2FA code: the page's QR codes as pictures, or a setup key typed in.
+    // Save 2FA code: the page's QR codes as pictures, or a setup key typed in,
+    // for the login named `username` (empty: the site's only one).
     if (msg.type === "add-code") {
       const host = tabHost(tab);
       if (!host) return { ok: false, error: HTTPS_ONLY };
       const text = String(msg.text || "");
       const images = text ? [] : await pageCodes(tab);
-      return native({ type: "add-code", host, images, text });
+      return native({ type: "add-code", host, username: String(msg.username || ""), images, text });
     }
     if (msg.type === "save") {
       const password = String(msg.password || "");

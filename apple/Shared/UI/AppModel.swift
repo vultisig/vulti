@@ -297,6 +297,9 @@ final class AppModel: ObservableObject {
         var failed = false
     }
     @Published var codeAsk: CodeAsk?
+    /// A login to open in the list (Save 2FA code from the browser): the
+    /// vault view shows its detail and clears this.
+    @Published var openEntry: String?
 
     private func codeArrived(_ p: CodePieces.Piece) {
         switch screen {

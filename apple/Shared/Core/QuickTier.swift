@@ -381,6 +381,38 @@ actor QuickTier {
         return true
     }
 
+    /// Save 2FA code from the browser extension while locked: one user
+    /// check ("Save host"), then `code` goes on the site's login named
+    /// `username` (or its only login) as a locked Edit, approved at the next
+    /// unlock. The quick store keeps no code for it meanwhile: a whole code
+    /// is never kept here, and its piece needs the unlocked vault (SPEC.md
+    /// 6.23). `.pick`: several logins and no username; nil: none.
+    func browserAddCode(site: String, username: String, code: Totp, main: SharedContainer) async throws -> AddedCode? {
+        guard let host = Sites.lookupHost(site) else { throw SiteError() }
+        try allowed()
+        let grant = try await auth.authenticate(reason: "Save \(host)")
+        defer { grant.invalidate() }
+        await applyPending(grant)
+        let k = key.provider(grant)
+        let s = load(url)
+        let logins = try s.get(key: k, host: host)
+        let matching = username.isEmpty ? logins : logins.filter { $0.username == username }
+        guard let was = matching.first else { return nil }
+        if matching.count > 1 { return .pick(matching.map(\.username)) }
+        var t = code
+        t.alone = was.totp?.alone == true
+        var entry = EntryList.new(site: host, username: was.username, password: was.password, notes: was.notes, quick: true,
+                                  totp: t, loginPage: "")
+        entry.editOf = was.username
+        try main.addProposal(entry, noteKey: noteKey)
+        UnsyncedReminder.saved(main)
+        let credential = Credential(username: was.username, password: was.password, totp: t.alone ? t : nil, notes: was.notes)
+        try s.upsertEdit(key: k, host: host, wasUsername: was.username, credential: credential)
+        try save(s, to: url)
+        activity?.recordActivity("edit", site: host)
+        return .saved(username: was.username, locked: true)
+    }
+
     /// Files that reach the locked app (a drop, Open With): the one user
     /// check for the whole drop, before any is saved ([lockedAddFile]).
     func fileDropCheck(count: Int, first: String) async throws {
@@ -811,4 +843,11 @@ private final class RootCache: @unchecked Sendable {
             map[k] = v
         }
     }
+}
+
+/// Save 2FA code's outcome: saved on that login, or the site has several
+/// and the extension asks which.
+enum AddedCode: Equatable, Sendable {
+    case saved(username: String, locked: Bool)
+    case pick([String])
 }

@@ -20,12 +20,14 @@
 //                                                      -> {"ok":true,"locked":Bool}
 //     the login on H named U gets N and P (notes and code kept), after one
 //     user check; unlocked it changes, locked it is a locked Edit
-//   {"type":"add-code","host":H,"images":["<b64 PNG>",...],"text":T}
-//                                                      -> {"ok":true,"locked":Bool}
+//   {"type":"add-code","host":H,"username":U,"images":["<b64 PNG>",...],"text":T}
+//                                                      -> {"ok":true,"locked":Bool,"username":U}
 //     Save 2FA code: the page's QR codes as pictures (or `text`, a setup
-//     key or otpauth:// link typed in); the app reads the first setup code
-//     and opens "Add code to". Locked, it waits for the next unlock.
-//     {"ok":false,"error":"no-code"} when none reads
+//     key or otpauth:// link typed in); the first setup code read goes on
+//     H's login (U, or the only one) after one user check, like an edit.
+//     Unlocked the app opens the login; locked it is a locked Edit.
+//     {"ok":false,"error":"no-code"} when none reads;
+//     {"ok":false,"error":"pick","usernames":[...]} when H has several and U is empty
 //   {"type":"agent-fill","host":H}                     -> {"ok":true,"fill":{rotation,form,username,current,new,code?}|null}
 //     only while an agent rotation is armed for H's site (AgentRotation.swift);
 //     the helper does not start the app for it
@@ -54,7 +56,7 @@ protocol BrowserActions: Sendable {
     func edit(host: String, before: String, username: String, password: String) async -> Result<Bool, BrowserFailure>
     /// Save 2FA code: `code` read from the page goes to "Add code to"
     /// (locked: after the next unlock). `locked` says it waits.
-    func addCode(_ code: Totp) async -> Result<Bool, BrowserFailure>
+    func addCode(_ code: Totp, host: String, username: String) async -> Result<AddedCode, BrowserFailure>
     /// The agent's armed fill for `host`'s site, if any (AgentRotations.fill).
     func agentFill(host: String) async -> AgentFill?
     /// What the extension filled for that rotation.
@@ -62,7 +64,9 @@ protocol BrowserActions: Sendable {
 }
 
 extension BrowserActions {
-    func addCode(_ code: Totp) async -> Result<Bool, BrowserFailure> { .failure(BrowserFailure("unrecognised request")) }
+    func addCode(_ code: Totp, host: String, username: String) async -> Result<AddedCode, BrowserFailure> {
+        .failure(BrowserFailure("unrecognised request"))
+    }
     func used(host: String, username: String) async {}
     func generate() async -> String? { nil }
     func edit(host: String, before: String, username: String, password: String) async -> Result<Bool, BrowserFailure> {
@@ -128,8 +132,9 @@ enum BrowserRequests {
             guard let code = SetupCode.find(images: images, text: req["text"] as? String ?? "", host: host) else {
                 return fail("no-code")
             }
-            switch await actions.addCode(code) {
-            case .success(let locked): return ["ok": true, "locked": locked]
+            switch await actions.addCode(code, host: host, username: req["username"] as? String ?? "") {
+            case .success(.saved(let username, let locked)): return ["ok": true, "locked": locked, "username": username]
+            case .success(.pick(let usernames)): return ["ok": false, "error": "pick", "usernames": usernames]
             case .failure(let e): return fail(e.message)
             }
         case "generate":
