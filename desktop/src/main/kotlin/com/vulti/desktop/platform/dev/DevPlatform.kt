@@ -35,7 +35,7 @@ import java.security.spec.PKCS8EncodedKeySpec
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** The key pair kept under [name] in [secrets] (PKCS#8 then X9.63), made on first use. */
-private fun loadKeyPair(secrets: SecretStore, name: String): Pair<PrivateKey, ByteArray> {
+internal fun loadKeyPair(secrets: SecretStore, name: String): Pair<PrivateKey, ByteArray> {
     secrets.get(name)?.let { blob ->
         val n = ((blob[0].toInt() and 0xff) shl 8) or (blob[1].toInt() and 0xff)
         val pk8 = blob.copyOfRange(2, 2 + n)

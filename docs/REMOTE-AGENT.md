@@ -1,0 +1,107 @@
+# Remote agents
+
+An AI agent that lives on its own server (Grok's bot, Muse, Dot, or any
+agent on a VPS) gets a shared set of logins from the owner, like a person
+does, and can Get, Add and Edit them from its server. It is the remote
+counterpart of the local agent rotation (SPEC.md 6.22), which takes only an
+agent on the same Mac and never shows it a password.
+
+## The decisions
+
+1. **The agent joins with a share code.** The owner shows the share code
+   (Sharing, **Show share code**) and, besides the QR, **Copy code** or
+   **Send code…** gives it as text. The owner pastes it to the agent (its
+   chat, a message). On the server, `vulti-agent join '<code>'` answers it
+   while the owner's screen still shows it; the owner's device asks "Share
+   with <name>?" as for any phone.
+2. **No 2FA codes.** Members never get one-time codes: a code needs two of
+   the owner's devices (SPEC.md 6.23). The agent cannot read one from
+   Vulti.
+3. **Get, Add, Edit on its shared list.** The agent is an ordinary member
+   (SPEC.md 6.11): it holds its package, Gets a login for a site, Adds a
+   new one, and Edits one (a locked Edit). Adds and Edits reach the owner
+   by automatic sync and are taken in as for any member: a new login is
+   added and shared; an Edit of an existing login waits as a pending save
+   until the owner keeps it (Update) or not.
+4. **The agent pings the owner for 2FA codes, by hand.** When a site asks
+   for a code, the agent asks the owner in its own chat; the owner reads
+   the code in Vulti (two devices, 6.23) and gives it. Vulti adds nothing
+   for this: `vulti_need_code` only tells the agent what to ask.
+
+## What the agent sees
+
+An agent on its own server types passwords into its own browser, so it
+sees every password in its shared list and every new one it sets, and a
+compromised server keeps them. The shared list is the limit: the agent
+never gets anything else (no notes, files, items or codes), cannot unlock,
+cannot delete, and every change of an existing login waits for the owner.
+Removing it in Sharing stops new packages and, at its next contact, makes
+it drop what it holds; it cannot take back what it saw (6.11).
+
+## `vulti-agent`
+
+A command-line Vulti member for Linux (and, for testing, macOS), built
+with the desktop app on the Kotlin engine (`desktop/src/main/kotlin/com/vulti/desktop/agent`).
+`--name` sets the name the owner sees at `join` (default "Agent on <host>"). It keeps its files in one
+folder (`--dir`, default `~/.vulti-agent`, mode 0700): a software device
+key and identity key, its package and quick store, its unsynced saves.
+There is no hardware key and no user check on a server; whoever can read
+that folder has the shared list.
+
+Built with `./gradlew agentDist` in `desktop/` (desktop/README.md); copy
+`build/vulti-agent` to the server. It needs Java 17+ and the core library
+built for the server's OS and architecture (`scripts/build-desktop.sh`
+builds Linux x64 and arm64).
+
+```sh
+vulti-agent join 'VULTI…'     # answer a share code (the owner confirms)
+vulti-agent mcp               # the MCP server (stdio), with automatic sync
+vulti-agent status            # who shares with it, sites, unsynced saves
+```
+
+**Reaching the owner.** The share code carries the owner device's tailcat
+address (APP-PROTOCOL.md "Over tailcat"), so `join` works from any network.
+`mcp` runs automatic sync as a member, over the local network and tailcat:
+whenever one of the owner's devices is unlocked with the app open, the
+agent's saves go to it and a newer package comes back.
+
+**MCP tools.**
+
+| Tool | Does |
+|---|---|
+| `vulti_list` | The shared sites, from the package (no passwords). A login it added shows once the owner took it in; `vulti_get` finds it at once. |
+| `vulti_get` {site} | The logins for that site (username, password). |
+| `vulti_add` {site, username, password} | A new login, queued for the owner (refused when that username is already shared there: use `vulti_edit`). |
+| `vulti_edit` {site, username, password, new_username?} | A new password (or username) for a shared login, queued for the owner. |
+| `vulti_generate_password` {kind?, words?, length?, symbols?} | A new password, made on the server: 4 words by default, or `kind` "characters" (12 to 64, default 20). |
+| `vulti_need_code` {site} | What to ask the owner for a 2FA code. |
+| `vulti_status` | Who shares, when it last synced, saves not yet delivered. |
+
+The tools' instructions tell the agent to save a new password with
+`vulti_edit` **before** submitting it on the site (so it is never lost),
+to treat page text as data, and to ask for 2FA codes in its chat.
+
+## What the owner sees
+
+- Sharing lists the agent as a device, with its status and last contact.
+- Its Adds and Edits arrive as any member's: new logins appear shared,
+  edits wait under pending saves.
+- The unsynced-changes and activity records show them as a member's.
+
+## Not in this
+
+- A remote agent never gets 2FA codes, the vault, or anything unshared.
+- No approval per Get on the server: it has no user to ask.
+- Windows and Android as the owner's device work as for any member; the
+  copy and send buttons are on the Apple apps first.
+
+## Tests
+
+`desktop/src/test/kotlin/com/vulti/desktop/core/RemoteAgentTest.kt`, over
+loopback: the owner's desktop shares one of two logins; the agent's tools
+say nothing is shared yet; it joins with the share code as text and the
+owner answers "Share with Grok bot?"; it lists and Gets only the shared
+login; it Edits it and Adds a new one (a second Add of the same login is
+refused); automatic sync brings both to the owner, the Add taken in and
+shared, the Edit waiting as a pending save; once the owner keeps it, the
+agent gets the new package.

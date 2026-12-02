@@ -172,3 +172,27 @@ for ((kind, tasksNamed) in listOf("deb" to listOf("packageDeb", "packageReleaseD
         }
     }
 }
+
+// vulti-agent (docs/REMOTE-AGENT.md): the desktop's engine without its window,
+// for an AI agent's server. `./gradlew agentDist` puts it in
+// build/vulti-agent: lib/*.jar and bin/vulti-agent (needs Java 17+).
+// Only what the engine needs: no window on a server, so no Compose or Skia.
+val agentRuntime by configurations.creating
+dependencies {
+    agentRuntime(kotlin("stdlib"))
+    agentRuntime("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
+    agentRuntime("net.java.dev.jna:jna:5.17.0")
+    agentRuntime("org.jmdns:jmdns:3.6.5")
+}
+val agentDist by tasks.registering(Sync::class) {
+    val jar = tasks.named<Jar>("jar")
+    into(layout.buildDirectory.dir("vulti-agent"))
+    into("lib") {
+        from(jar)
+        from(agentRuntime)
+    }
+    into("bin") {
+        from(project.file("packaging/agent/vulti-agent"))
+        filePermissions { unix("rwxr-xr-x") }
+    }
+}

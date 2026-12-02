@@ -62,6 +62,11 @@ Linux. `.github/workflows/desktop.yml` does this for Windows x64, Linux x64
 and Linux arm64, after the Rust tests, the desktop tests and the Android
 engine test.
 
+`./gradlew agentDist` builds `vulti-agent` (docs/REMOTE-AGENT.md), the
+engine without a window for an AI agent's server, in `build/vulti-agent`:
+`bin/vulti-agent` and `lib/` (Java 17+). It uses the core in `native/`, so
+run `scripts/build-desktop.sh` first; `JAVA_OPTS` passes JVM options.
+
 | | Windows | Linux |
 |---|---|---|
 | Installs to | `%LOCALAPPDATA%\Programs\Vulti` (per user) | `/opt/vulti` |
@@ -82,7 +87,9 @@ cd desktop
   inbox, Get and its rate limit, a wrong name opening the decoy, rename,
   Add device in every role, import, auto-lock, sharing with a phone and
   with another account through a folder with simulated owners, generate
-  password, locked edit, automatic sync and the daily reminder.
+  password, locked edit, automatic sync and the daily reminder; and
+  `vulti-agent` joining with a share code, then Get, Add and Edit through
+  its MCP tools, its saves reaching the owner (RemoteAgentTest).
 - **Browser bridge**: over a real Unix socket, with the real relay (Chrome
   and Firefox arguments).
 - **Store and platform**: atomic writes, modes and the automatic-sync files;

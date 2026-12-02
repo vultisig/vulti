@@ -1,0 +1,116 @@
+// docs/REMOTE-AGENT.md over loopback: the owner's desktop shares two logins
+// with vulti-agent; the agent joins with the share code, then Gets, Adds and
+// Edits through its MCP tools; automatic sync brings the saves to the owner:
+// the Add is taken in and shared, the Edit waits as a pending save.
+package com.vulti.desktop.core
+
+import com.vulti.desktop.agent.AgentMcp
+import com.vulti.desktop.agent.AgentNet
+import com.vulti.desktop.agent.RemoteAgent
+import com.vulti.engine.Json
+import com.vulti.engine.JsonObject
+import com.vulti.engine.Outcome
+import uniffi.vulti_ffi.SaveResolution
+import java.nio.file.Files
+import java.util.concurrent.LinkedBlockingQueue
+import kotlin.concurrent.thread
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class RemoteAgentTest : LoopbackHarness() {
+    private val agents = mutableListOf<RemoteAgent>()
+
+    @kotlin.test.AfterTest fun closeAgents() = agents.forEach { it.close() }
+
+    private fun agent() = RemoteAgent(Files.createTempDirectory("va"), "Grok bot",
+        AgentNet(net.finder, net::advertiser, net.syncAdvertiser(), net.syncBrowser(), fast)).also { agents += it }
+
+    private var nextId = 1
+    @Suppress("UNCHECKED_CAST")
+    private fun call(mcp: AgentMcp, tool: String, args: Map<String, Any?> = emptyMap()): Pair<String, Boolean> {
+        val reply = Json.parseObject(mcp.handleLine(Json.write(mapOf("jsonrpc" to "2.0", "id" to nextId++, "method" to "tools/call",
+            "params" to mapOf("name" to tool, "arguments" to args))))!!)
+        val r = reply["result"] as JsonObject
+        return ((r["content"] as List<JsonObject>).single()["text"] as String) to (r["isError"] as Boolean)
+    }
+
+    @Test fun ownerSharesAgentGetsAddsEdits() {
+        val (d, _, _) = newVault()
+        d.add("mail.example", "bot@mail.example", "old-pw")
+        d.add("private.example", "me", "secret")
+        val mail = login(d.state.entries, "mail.example")!!
+        d.model.setShared(mail.id, true)
+        d.await("shared") { mail.id in it.sharedIds }
+
+        val agent = agent()
+        val mcp = AgentMcp(agent)
+        // Before joining: the tools say so.
+        val (none, noneErr) = call(mcp, "vulti_get", mapOf("site" to "mail"))
+        assertTrue(noneErr && none.startsWith("nothing shared yet"), none)
+
+        // MCP basics.
+        val init = Json.parseObject(mcp.handleLine("""{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}""")!!)
+        assertEquals("2025-06-18", (init["result"] as JsonObject)["protocolVersion"])
+        assertEquals(null, mcp.handleLine("""{"jsonrpc":"2.0","method":"notifications/initialized"}"""))
+        @Suppress("UNCHECKED_CAST")
+        val tools = ((Json.parseObject(mcp.handleLine("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""")!!)["result"] as JsonObject)["tools"] as List<JsonObject>)
+            .map { it["name"] }
+        assertEquals(listOf("vulti_list", "vulti_get", "vulti_add", "vulti_edit", "vulti_generate_password", "vulti_need_code", "vulti_status"), tools)
+
+        // Join: the owner shows the share code (as text: Copy code), the agent answers it, the owner says Share.
+        d.model.openSettings()
+        d.screen<Screen.Settings>("settings")
+        d.model.showShareCode()
+        val code = d.screen<Screen.ShowCode>("share code") { it.title == "Scan with their device" }.qr
+        val joined = LinkedBlockingQueue<Outcome>()
+        thread(isDaemon = true) { joined.put(agent.join(code)) }
+        assertEquals("Grok bot", d.screen<Screen.ShareAsk>("asked").name)
+        d.model.answerShare(true)
+        val o = joined.next()
+        assertTrue(o is Outcome.SharedBy && o.from == "Test PC", "joined: $o")
+        d.screen<Screen.Sharing>("shared with") { it.end == true && it.title == "Shared with Grok bot" }
+        Thread.sleep(300)
+        d.model.done()
+
+        // Get: only what is shared, never a code.
+        assertEquals("Shared sites (1):\nmail.example", call(mcp, "vulti_list").first)
+        val got = call(mcp, "vulti_get", mapOf("site" to "mail")).first
+        assertTrue("old-pw" in got && "bot@mail.example" in got, got)
+        assertTrue(call(mcp, "vulti_get", mapOf("site" to "private")).first.startsWith("No shared login"))
+        assertTrue("2FA" in call(mcp, "vulti_need_code", mapOf("site" to "mail.example")).first)
+
+        // Generate.
+        val words = call(mcp, "vulti_generate_password").first
+        assertTrue(words.length >= 12, words)
+        val chars = call(mcp, "vulti_generate_password", mapOf("kind" to "characters", "length" to 24)).first
+        assertEquals(24, chars.length)
+
+        // Edit and Add, saved here first; Get gives the new password at once.
+        val (edited, editErr) = call(mcp, "vulti_edit", mapOf("site" to "mail.example", "username" to "bot@mail.example", "password" to chars))
+        assertFalse(editErr, edited)
+        assertTrue(call(mcp, "vulti_get", mapOf("site" to "mail.example")).first.contains(chars))
+        assertTrue(call(mcp, "vulti_edit", mapOf("site" to "mail.example", "username" to "nobody", "password" to "x")).second, "no such login")
+        assertFalse(call(mcp, "vulti_add", mapOf("site" to "https://new.example/signup", "username" to "bot", "password" to "n3w-pw")).second)
+        assertTrue(call(mcp, "vulti_add", mapOf("site" to "new.example", "username" to "bot", "password" to "again")).second, "already there: use edit")
+        assertEquals(2, agent.unsynced())
+
+        // Automatic sync: the saves reach the owner.
+        agent.startSync()
+        val taken = d.await("the add is taken in") { login(it.entries, "new.example") != null }
+        assertTrue(login(taken.entries, "new.example")!!.id in taken.sharedIds, "and shared")
+        val pending = d.await("the edit waits for the owner") { s -> s.pending.any { it.host == "mail.example" } }
+            .pending.single { it.host == "mail.example" }
+        assertEquals("bot@mail.example", pending.editOf)
+        assertEquals("old-pw", login(d.state.entries, "mail.example")!!.password, "not changed until the owner keeps it")
+        assertTrue(eventually { agent.unsynced() == 0 }, "delivered saves leave the agent")
+
+        // The owner keeps it (Update): the old password goes to history, and the agent gets the update.
+        d.model.resolve(pending, SaveResolution.Update(mail.id))
+        d.await("updated") { login(it.entries, "mail.example")?.password == chars }
+        assertTrue(eventually(20_000) { call(mcp, "vulti_list").first.contains("new.example") }, "the new login comes back in a package")
+        assertTrue(call(mcp, "vulti_get", mapOf("site" to "mail.example")).first.contains(chars))
+        assertTrue(call(mcp, "vulti_status").first.startsWith("Shared by Test PC"))
+    }
+}

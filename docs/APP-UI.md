@@ -106,7 +106,10 @@ SSH keys) are never shared.
 - **The `shared` filter** (the middle segment of the pill) is where
   sharing is run from. Above its list:
   - the button **Show share code**: a QR with "Scan with their device" and
-    the hint "A device that already shares scans it again to update". When
+    the hint "A device that already shares scans it again to update". Under
+    the QR (Apple apps), **Copy code** and **Send code…** give the same code
+    as text, for a device that cannot scan, such as an AI agent on its own
+    server (REMOTE-AGENT.md), with "Keep this open until they answer". When
     a new phone scans: "Share with <name>?", **Share** / **Don't**; then
     the same picture as on that phone, from this side: this device and
     theirs with the link between them, and under it three steps (scanned,

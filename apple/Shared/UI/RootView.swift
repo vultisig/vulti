@@ -188,6 +188,15 @@ struct RootView: View {
             VStack(spacing: 24) {
                 Guide(title: "Scan with their device", hint: "A device that already shares scans it again to update")
                 QRImage(text: qr)
+                // For a device that cannot scan (an agent on a server, docs/REMOTE-AGENT.md):
+                // the same code as text, answered while this stays on screen.
+                HStack(spacing: 20) {
+                    Button { Clipboard.copy(qr, secret: true) } label: { Label("Copy code", systemImage: "doc.on.doc") }
+                    ShareLink(item: qr) { Label("Send code…", systemImage: "square.and.arrow.up") }
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(Palette.primary)
+                Text("Keep this open until they answer.").font(.caption).foregroundStyle(.secondary)
                 Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
             }
             .padding(32)
