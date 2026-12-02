@@ -629,6 +629,17 @@ enum Sites {
         return root
     }
 
+    /// What search matches a login's site by: its root name, the
+    /// registrable domain without its public suffix ("beta.foreflight.com"
+    /// -> "foreflight", "login.bbc.co.uk" -> "bbc"), so neither a subdomain
+    /// nor ".com" finds it. An address or "localhost" is matched whole.
+    static func rootName(_ host: String) -> String {
+        let r = shown(host).lowercased()
+        guard !r.contains(":"), !r.split(separator: ".").allSatisfy({ $0.allSatisfy(\.isNumber) }),
+              let first = r.split(separator: ".").first else { return r }
+        return String(first)
+    }
+
     /// True for a bare site name ("github"), false for a host or address.
     static func isBareName(_ asked: String) -> Bool {
         let c = clean(asked)

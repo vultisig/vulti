@@ -114,6 +114,13 @@ class LongListTest {
         assertEquals("foreflight.com", site.host)
         assertEquals(setOf("beta", "root"), siteLogins(listOf(beta, root, uk), "beta.foreflight.com").map { it.id }.toSet())
         assertEquals(listOf("beta", "root"), visibleEntries(listOf(beta, root, uk), "foreflight", Sort.NAME).map { it.id })
+        // Search goes by the root name: not a subdomain, not the suffix; a dotted query by the root domain.
+        val three = listOf(beta, root, uk)
+        assertEquals(listOf("beta", "root"), visibleEntries(three, "foreflight.com", Sort.NAME).map { it.id })
+        assertEquals(emptyList(), visibleEntries(three, "beta", Sort.NAME).map { it.id })
+        assertEquals(emptyList(), visibleEntries(three, "com", Sort.NAME).map { it.id })
+        assertEquals(emptyList(), visibleEntries(three, "login", Sort.NAME).map { it.id })
+        assertEquals(listOf("uk"), visibleEntries(three, "bbc", Sort.NAME).map { it.id })
         // Not a domain: shown as it is. What is stored, and an import's duplicates, keep the whole site.
         assertEquals("localhost", shownSite("localhost"))
         assertEquals("192.168.1.1", shownSite("192.168.1.1"))

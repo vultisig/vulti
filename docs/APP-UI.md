@@ -373,7 +373,10 @@ Unlock: Add vault takes its place (Apple devices and Android).
   core's `normalizeHost`, by the public suffix list): `beta.foreflight.com`
   and `www.foreflight.com` are both `foreflight.com`, under F, in one site
   row with `foreflight.com`'s own logins; `login.bbc.co.uk` is `bbc.co.uk`.
-  Search finds them by either name. What is stored is unchanged (the whole
+  Search matches a login's site by its root name, the registrable domain
+  without its suffix (`foreflight`, `bbc`), so neither a subdomain (`beta`)
+  nor a suffix (`com`) finds it; a query with a dot also matches the start
+  of the registrable domain (`foreflight.com`). What is stored is unchanged (the whole
   site, so the detail still shows `beta.foreflight.com`), and an import
   still tells duplicates apart by the whole site. An address or a name
   that is not a domain (`localhost`) is shown as it is.
@@ -434,12 +437,13 @@ Unlock: Add vault takes its place (Apple devices and Android).
   Password, Notes. New entries have
   `quick = true` and `createdAt = now`. Edit keeps `id` and `createdAt`.
   The form has a "Quick access" switch (default on) for `quick`.
-- **Login page**: an optional field under Site, in
-  Add (locked or unlocked) and in Edit, for the sign-in address when it is
-  not simply the site. What is kept is the address through
-  `normalizeLoginUrl` (scheme, host and path; SPEC 6.20); when that is
-  nothing, the form says "Not kept: it needs an address with a page, such
-  as https://accounts.example.com/signin." A locked Edit does not show it.
+- **Site takes the full sign-in address.** There is no separate Login page
+  field: Site in Add (locked or unlocked) and Edit takes the whole address
+  the user signs in at (`https://accounts.example.com/signin`). The site
+  kept is its host (a new login without "www."), and the login page is the
+  address through `normalizeLoginUrl` (scheme, host and path; SPEC 6.20),
+  kept only when it is more than the site itself. Edit shows the login page
+  in Site when there is one. A locked Edit keeps no login page.
   The detail shows **Login page** when there is one, and **Open site**,
   which opens it, or `https://<site>/` without one, in the browser.
 - **Generate password** (Add, Edit and the locked Change password): a wand
@@ -951,7 +955,7 @@ answers "No vault".
   the device is unlocked it is saved as a normal (authenticated) entry;
   if locked, as a locked save. Where the full address of the page is given
   (the browser extension's captured login on the Mac, iOS AutoFill Save for
-  a URL), the form's Login page field is prefilled with it.
+  a URL), the form's Site is prefilled with it.
 
 ## Share sheet (iPhone and Android)
 
@@ -964,8 +968,8 @@ shows the page's site and two choices. Not on the Mac.
   on the device. No login: "None found" (the iPhone lists logins saved for
   similar sites, as AutoFill does, with the same warning). Too many tries:
   the Get limit's line.
-- **New login**: the Add form with Site and Login page filled in from the
-  shared address; the user types or generates the password. iPhone: saved
+- **New login**: the Add form with Site filled in with the shared
+  address; the user types or generates the password. iPhone: saved
   from the share sheet as a locked save, then shown once with Copy
   ("Saved. Joins the vault at next unlock."). Android: the app opens on
   its Add form, as for a browser's Save.

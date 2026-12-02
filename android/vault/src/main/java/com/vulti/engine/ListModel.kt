@@ -76,6 +76,19 @@ fun shownSite(host: String): String {
 /** The key an import tells duplicate logins by: one site with or without "www.". */
 fun listSiteKey(host: String): String = withoutWww(host).lowercase()
 
+/**
+ * What search matches a login's site by: its root name, the registrable
+ * domain without its public suffix ("beta.foreflight.com" -> "foreflight",
+ * "login.bbc.co.uk" -> "bbc"), so neither a subdomain nor ".com" finds it.
+ * An address or "localhost" is matched whole. A query with a dot also
+ * matches the start of the registrable domain ("foreflight.com").
+ */
+fun rootName(host: String): String {
+    val r = shownSite(host).lowercase()
+    if (r.contains(':') || r.split('.').all { p -> p.all { it.isDigit() } }) return r
+    return r.substringBefore('.')
+}
+
 /** The key site rows group logins by: one registrable domain. */
 fun rootSiteKey(host: String): String = shownSite(host).lowercase()
 
@@ -86,7 +99,7 @@ private val byName = compareBy<Entry>({ nameOf(it) }, { it.username.lowercase() 
 
 /**
  * Entries of [kind] matching [query], in [sort] order. A login matches on its
- * site or username, a file on its label or file name, an item on its title,
+ * site's root name ([rootName]) or username, a file on its label or file name, an item on its title,
  * kind, fields that are not secret and notes; case-insensitive.
  * [only]: the "decoy" segment of the filter pill, the ids that are in the
  * decoy; null shows everything. Search, sort and kind apply within either.
@@ -100,7 +113,7 @@ fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind =
         val item = e.item
         if (f != null) f.label.lowercase().contains(q) || f.name.lowercase().contains(q)
         else if (item != null) itemSearchText(item).contains(q) || e.notes.lowercase().contains(q)
-        else e.host.lowercase().contains(q) || shownSite(e.host).lowercase().contains(q) || e.username.lowercase().contains(q)
+        else rootName(e.host).contains(q) || (q.contains('.') && shownSite(e.host).lowercase().startsWith(q)) || e.username.lowercase().contains(q)
     }
     return when (sort) {
         Sort.NAME -> matching.sortedWith(byName)

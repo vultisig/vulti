@@ -802,7 +802,6 @@ const val OPENED_WITH_KEY = "Opened with your emergency key"
 const val STALE_KEY = "This key no longer opens the vault"
 /** Scan with a camera, after four seconds with no code (a picture key cannot be read through the camera). */
 const val PICTURE_KEY_HINT = "An emergency key picture can't be scanned. Choose the image instead."
-const val NOT_KEPT_LOGIN_PAGE = "Not kept: it needs an address with a page, such as https://accounts.example.com/signin."
 const val TOO_LARGE = "Too large. 16 MB at most"
 const val NO_PREVIEW = "No preview. Use Export"
 

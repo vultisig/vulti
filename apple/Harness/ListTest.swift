@@ -43,6 +43,13 @@ enum ListTest {
               && EntryList.new(site: "https://beta.foreflight.com/x", username: "u", password: "p").host == "beta.foreflight.com"
               && EntryList.siteKey("beta.foreflight.com") != EntryList.siteKey("foreflight.com"),
               "found by its root name; what is stored and an import's duplicates keep the whole site")
+        let three = [beta, ff, uk]
+        check(EntryList.visible(three, query: "foreflight.com", sort: .name).map(\.id) == ["beta", "ff"]
+              && EntryList.visible(three, query: "beta", sort: .name).isEmpty
+              && EntryList.visible(three, query: "com", sort: .name).isEmpty
+              && EntryList.visible(three, query: "login", sort: .name).isEmpty
+              && EntryList.visible(three, query: "bbc", sort: .name).map(\.id) == ["uk"],
+              "search goes by the root name: not a subdomain or the suffix; a dotted query by the root domain")
         check(EntryList.pendingTitle(2) == "2 saved logins to review", "pending banner text")
         let f1 = Entry(id: "4", host: "", username: "", password: "", notes: "scan", quick: false, createdAt: 40, updatedAt: 60, deleted: false,
                        file: FileRef(label: "Birth certificate", name: "cert-2019.PDF", mime: "application/pdf", size: 1_200_000, blob: "", key: ""))

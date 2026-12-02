@@ -78,7 +78,8 @@ enum EntryList {
         return f.string(fromByteCount: Int64(bytes))
     }
 
-    /// Entries of the chosen kind matching `query` (site, username or
+    /// Entries of the chosen kind matching `query` (a login's root name,
+    /// not a subdomain or ".com" (`Sites.rootName`), username or
     /// notes; for a file its label and file name; for an item its title,
     /// kind and fields that are not secret; case-insensitive), in `sort`
     /// order. Ties fall back to name order; a file's name is its label, an
@@ -87,7 +88,7 @@ enum EntryList {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         let kind = entries.filter(filter.matches)
         let matching = q.isEmpty ? kind : kind.filter {
-            $0.host.lowercased().contains(q) || $0.username.lowercased().contains(q) || $0.notes.lowercased().contains(q)
+            Sites.rootName($0.host).contains(q) || (q.contains(".") && Sites.shown($0.host).lowercased().hasPrefix(q)) || $0.username.lowercased().contains(q) || $0.notes.lowercased().contains(q)
                 || ($0.file.map { $0.label.lowercased().contains(q) || $0.name.lowercased().contains(q) } ?? false)
                 || ($0.item.map { itemSearchText(item: $0).contains(q) } ?? false)
         }

@@ -107,7 +107,6 @@ import uniffi.vulti_ffi.PasswordStyle
 import uniffi.vulti_ffi.PastPassword
 import uniffi.vulti_ffi.Totp
 import uniffi.vulti_ffi.generatePassword
-import uniffi.vulti_ffi.normalizeLoginUrl
 import uniffi.vulti_ffi.openSiteUrl
 import uniffi.vulti_ffi.parseOtpauth
 import uniffi.vulti_ffi.passwordStrength
@@ -128,14 +127,14 @@ internal fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String,
     // "Save to": My vault, or the logins <name> shared (their owner gets it). The last choice is kept.
     val savePrefs = LocalContext.current.getSharedPreferences("saveTo", android.content.Context.MODE_PRIVATE)
     var toShared by remember(key) { mutableStateOf(savePrefs.getBoolean("shared", false)) }
-    var site by rememberSaveable(key) { mutableStateOf(old?.host ?: site0) }
+    // Site is where the login is: the full login address when there is one (the entry's, or one shared to Vulti).
+    var site by rememberSaveable(key) {
+        mutableStateOf(old?.let { it.loginUrl ?: it.host }
+            ?: ((key as? Screen.AddLocked)?.loginPage ?: (key as? Screen.Edit)?.loginPage)?.takeIf { it.isNotBlank() } ?: site0)
+    }
     var username by rememberSaveable(key) { mutableStateOf(old?.username ?: user0) }
     var password by rememberSaveable(key) { mutableStateOf(old?.password ?: pass0) }
     var notes by rememberSaveable(key) { mutableStateOf(old?.notes ?: (key as? Screen.AddLocked)?.notes ?: "") }
-    // The optional login page, as typed; prefilled from the entry, or from an address shared to Vulti.
-    var loginPage by rememberSaveable(key) {
-        mutableStateOf(old?.loginUrl ?: (key as? Screen.AddLocked)?.loginPage ?: (key as? Screen.Edit)?.loginPage ?: "")
-    }
     var quick by rememberSaveable(key) { mutableStateOf(old?.quick ?: true) }
     var reveal by rememberSaveable(key) { mutableStateOf(false) }
     var error by remember(key) { mutableStateOf<String?>(null) }
@@ -155,9 +154,9 @@ internal fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String,
             if (locked) {
                 if (saveToChoice != null) savePrefs.edit().putBoolean("shared", toShared).apply()
                 a.saveLocked(site, username, password, notes, if (saveToChoice != null) toShared else null,
-                    if (lockedEdit) "" else loginPage) { error = it }
+                    if (lockedEdit) "" else site) { error = it }
             }
-            else a.saveEntry((key as? Screen.Edit)?.id, site, username, password, notes, quick, totp, loginPage) { error = it }
+            else a.saveEntry((key as? Screen.Edit)?.id, site, username, password, notes, quick, totp, site) { error = it }
         }
     }
     Scaffold(
@@ -192,16 +191,6 @@ internal fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String,
                 value = site, onValueChange = { site = it; error = null },
                 label = { Text("Site") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 isError = error != null, supportingText = error?.let { { Text(it) } },
-                keyboardOptions = plain.copy(keyboardType = KeyboardType.Uri),
-            )
-            // The sign-in address, when it is not simply the site. Says so when what is typed is not kept.
-            val pageKept = loginPage.isBlank() || siteToHost(site)?.let { normalizeLoginUrl(loginPage, it) } != null
-            OutlinedTextField(
-                value = loginPage, onValueChange = { loginPage = it },
-                label = { Text("Login page (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                supportingText = if (pageKept) null else {
-                    { Text("Not kept: it needs an address with a page, such as https://accounts.example.com/signin.") }
-                },
                 keyboardOptions = plain.copy(keyboardType = KeyboardType.Uri),
             )
             OutlinedTextField(

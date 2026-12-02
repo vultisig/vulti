@@ -436,28 +436,13 @@ class UiFlowTest {
     }
 
     @Test
-    fun loginPageIsSavedWithTheLogin() = uiTest(Fixtures.unlocked(screen = Screen.Edit(null))) { fake ->
-        onNodeWithTag("site").performTextInput("example.com")
-        onNodeWithTag("loginPage").performTextInput("https://accounts.example.com/signin")
-        mainClock.advanceTimeBy(300)
-        onNodeWithText(com.vulti.desktop.core.NOT_KEPT_LOGIN_PAGE).assertDoesNotExist()
+    fun theFullLoginAddressInSiteIsSavedAsTheLoginPage() = uiTest(Fixtures.unlocked(screen = Screen.Edit(null))) { fake ->
+        // No separate Login page field: Site takes the full sign-in address.
+        onNodeWithTag("loginPage").assertDoesNotExist()
+        onNodeWithTag("site").performTextInput("https://accounts.example.com/signin")
         onNodeWithTag("save").performClick()
         mainClock.advanceTimeBy(300)
-        assertTrue("saveEntry:example.com:https://accounts.example.com/signin" in fake.calls, "${fake.calls}")
-    }
-
-    @Test
-    fun loginPageThatIsNotKeptSaysSo() = uiTest(Fixtures.unlocked(screen = Screen.Edit(null))) { _ ->
-        onNodeWithTag("site").performTextInput("example.com")
-        // Just the site itself: nothing to keep.
-        onNodeWithTag("loginPage").performTextInput("https://example.com/")
-        mainClock.advanceTimeBy(300)
-        onNodeWithText(com.vulti.desktop.core.NOT_KEPT_LOGIN_PAGE).assertExists()
-    }
-
-    @Test
-    fun lockedEditHasNoLoginPage() = uiTest(Fixtures.locked.copy(screen = Screen.AddLocked("bank.example", "alex", "fake", edit = true))) { _ ->
-        onNodeWithTag("loginPage").assertDoesNotExist()
+        assertTrue("saveEntry:https://accounts.example.com/signin:https://accounts.example.com/signin" in fake.calls, "${fake.calls}")
     }
 
     @Test

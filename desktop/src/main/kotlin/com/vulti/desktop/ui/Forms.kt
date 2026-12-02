@@ -37,14 +37,11 @@ import com.vulti.desktop.core.DesktopActions
 import com.vulti.desktop.core.Screen
 import com.vulti.desktop.core.TOO_LARGE
 import com.vulti.desktop.core.UiState
-import com.vulti.desktop.core.NOT_KEPT_LOGIN_PAGE
 import com.vulti.engine.Items
 import com.vulti.engine.defaultLabel
-import com.vulti.engine.siteToHost
 import com.vulti.engine.fileSize
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.Totp
-import uniffi.vulti_ffi.normalizeLoginUrl
 import uniffi.vulti_ffi.parseOtpauth
 import uniffi.vulti_ffi.totpFromSecret
 
@@ -58,7 +55,8 @@ import uniffi.vulti_ffi.totpFromSecret
 fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: DesktopActions) {
     val lockedForm = key as? Screen.AddLocked
     val editForm = key as? Screen.Edit
-    val site0 = old?.host ?: lockedForm?.site ?: editForm?.site ?: ""
+    // Site is where the login is: the full login address when there is one.
+    val site0 = old?.let { it.loginUrl ?: it.host } ?: lockedForm?.site ?: editForm?.site ?: ""
     val user0 = old?.username ?: lockedForm?.username ?: editForm?.username ?: ""
     val pass0 = old?.password ?: lockedForm?.password ?: editForm?.password ?: ""
     val notes0 = old?.notes ?: lockedForm?.notes ?: ""
@@ -66,8 +64,6 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
     var username by remember(key) { mutableStateOf(user0) }
     var password by remember(key) { mutableStateOf(pass0) }
     var notes by remember(key) { mutableStateOf(notes0) }
-    // The optional login page, as typed; prefilled from the login.
-    var loginPage by remember(key) { mutableStateOf(old?.loginUrl ?: "") }
     var quick by remember(key) { mutableStateOf(old?.quick ?: true) }
     var reveal by remember(key) { mutableStateOf(false) }
     var totp by remember(key) { mutableStateOf(old?.totp ?: editForm?.totp) }
@@ -82,8 +78,8 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
     val save = {
         if (canSave) {
             if (locked) a.saveLocked(site, username, password, notes, if (saveToChoice != null) toShared else null,
-                if (lockedEdit) "" else loginPage)
-            else a.saveEntry(editForm?.id, site, username, password, notes, quick, totp, loginPage)
+                if (lockedEdit) "" else site)
+            else a.saveEntry(editForm?.id, site, username, password, notes, quick, totp, site)
         }
     }
     val error = state.formError
@@ -108,11 +104,6 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
                 OutlinedTextField(value = site, onValueChange = { site = it }, label = { Text("Site") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("site"), isError = error != null && !lockedEdit,
                     supportingText = if (!lockedEdit) error?.let { { Text(it) } } else null)
-                // The sign-in address, when it is not simply the site. Says so when what is typed is not kept.
-                val pageKept = loginPage.isBlank() || siteToHost(site)?.let { normalizeLoginUrl(loginPage, it) } != null
-                OutlinedTextField(value = loginPage, onValueChange = { loginPage = it }, label = { Text("Login page (optional)") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth().testTag("loginPage"),
-                    supportingText = if (pageKept) null else ({ Text(NOT_KEPT_LOGIN_PAGE) }))
             }
             OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Username") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("username"))

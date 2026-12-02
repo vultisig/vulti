@@ -898,25 +898,6 @@ struct OpenSiteSection: View {
     }
 }
 
-/// The form's optional "Login page" field, under Site: the sign-in address
-/// when it is not simply the site. Says so when what is typed is not kept.
-struct LoginPageField: View {
-    @Binding var text: String
-    let site: String
-
-    var body: some View {
-        TextField("Login page (optional)", text: $text).plainEntry()
-            #if os(iOS)
-            .keyboardType(.URL)
-            #endif
-        if !text.trimmingCharacters(in: .whitespaces).isEmpty, EntryList.loginPage(text, site: site) == nil {
-            Text("Not kept: it needs an address with a page, such as https://accounts.example.com/signin.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-}
-
 /// "Password history": the login's earlier passwords, folded away until
 /// opened; each masked until revealed, with Copy.
 struct PasswordHistorySection: View {
@@ -950,8 +931,6 @@ struct EntryForm: View {
     @State private var username = ""
     @State private var password = ""
     @State private var notes = ""
-    /// The optional login page, as typed.
-    @State private var loginPage = ""
     @State private var quick = true
     @State private var reveal = false
     @State private var saving = false
@@ -1004,7 +983,6 @@ struct EntryForm: View {
                     #if os(iOS)
                     .keyboardType(.URL)
                     #endif
-                LoginPageField(text: $loginPage, site: site)
                 TextField("Username", text: $username).plainEntry()
                     #if os(iOS)
                     .textContentType(.username)
@@ -1117,10 +1095,11 @@ struct EntryForm: View {
 
     private func fill() {
         if let e = editing {
-            site = e.host; username = e.username; password = e.password; notes = e.notes; quick = e.quick; totp = e.totp
-            loginPage = e.loginUrl ?? ""
+            // The full login address when there is one: Site is where the login is.
+            site = e.loginUrl ?? e.host; username = e.username; password = e.password; notes = e.notes; quick = e.quick; totp = e.totp
         } else if let d = draft {
-            site = d.site; username = d.username; password = d.password; notes = d.notes; loginPage = d.loginPage
+            site = d.loginPage.isEmpty ? d.site : d.loginPage
+            username = d.username; password = d.password; notes = d.notes
             if let t = d.totp { totp = t }
         }
     }
@@ -1128,7 +1107,7 @@ struct EntryForm: View {
     private func save() {
         if let e = editing {
             model.save(EntryList.edited(e, site: site, username: username, password: password, notes: notes,
-                                        quick: quick, totp: totp, loginPage: loginPage))
+                                        quick: quick, totp: totp, loginPage: site))
             close(saved: true)
             return
         }
@@ -1139,7 +1118,7 @@ struct EntryForm: View {
                                      totp: locked ? (lockedEdit ? totp : nil) : totp,
                                      editOf: lockedEdit ? draft?.username : nil,
                                      toShared: lockedEdit ? draft?.shared == true : (saveToChoice != nil ? saveToShared : nil),
-                                     loginPage: lockedEdit ? "" : loginPage)
+                                     loginPage: lockedEdit ? "" : site)
             saving = false
             if ok { close(saved: true) }
         }
