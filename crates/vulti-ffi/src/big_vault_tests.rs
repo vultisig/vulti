@@ -38,6 +38,7 @@ fn login(i: usize) -> Entry {
         password_history: vec![],
         item: None,
         login_url: None,
+        owner_code: false,
     }
 }
 

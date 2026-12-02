@@ -1023,7 +1023,10 @@ the owner's devices together can change what is shared or with whom.
 identity keys of the owner's devices, the owner's name, a sequence number,
 and the shared logins (site, username, password; no one-time codes, no
 notes, no files). A login with only a code is left out: a code needs two of
-the owner's devices (6.23). The record's old `codes` field is kept for
+the owner's devices (6.23). A login that has a code carries only that
+fact (`owner_code`), so the member can say a code is needed; inside the
+core it rides as a marker code with no secret, which can never make a code.
+The record's old `codes` field is kept for
 compatibility and does nothing. It is sealed to the member's device key with the same ECIES
 construction as everything else (AAD `vulti/share/v1`). A hardware
 key-agreement key returns only the x-coordinate of the shared point, so

@@ -66,6 +66,28 @@ fn is_false(b: &bool) -> bool {
 }
 
 impl Totp {
+    /// Stands for "this shared login has a one-time code; its owner has it"
+    /// on a member's device (SPEC.md 6.11): no secret, so it can never make
+    /// a code (`code_at` fails), and kept on one device so a quick store
+    /// holds it as it is.
+    pub fn owner_marker() -> Self {
+        Self {
+            secret: String::new(),
+            issuer: String::new(),
+            account: String::new(),
+            digits: 6,
+            period: 30,
+            algorithm: Algorithm::default(),
+            piece: 0,
+            alone: true,
+        }
+    }
+
+    /// Whether this is [`Totp::owner_marker`].
+    pub fn is_owner_marker(&self) -> bool {
+        self.secret.is_empty() && self.piece == 0
+    }
+
     /// Build from a base32 setup key typed by hand, with the usual defaults.
     /// Validates that the secret decodes.
     pub fn from_secret(secret: &str, issuer: &str, account: &str) -> Result<Self> {

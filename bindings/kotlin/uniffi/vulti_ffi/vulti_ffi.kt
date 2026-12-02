@@ -9847,6 +9847,13 @@ data class Entry (
      * share package. Keep it unchanged on an edit that does not touch it.
      */
     var `loginUrl`: kotlin.String? = null 
+    , 
+    /**
+     * A login shared with this device (`SharePackage.logins`) that has a
+     * one-time code: the owner has the code, this device never does. Show
+     * that a code is needed, never a code. Always false in a vault.
+     */
+    var `ownerCode`: kotlin.Boolean = false 
     
 ){
     
@@ -9879,6 +9886,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterSequenceTypePastPassword.read(buf),
             FfiConverterOptionalTypeItem.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -9898,7 +9906,8 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterOptionalString.allocationSize(value.`editOf`) +
             FfiConverterSequenceTypePastPassword.allocationSize(value.`passwordHistory`) +
             FfiConverterOptionalTypeItem.allocationSize(value.`item`) +
-            FfiConverterOptionalString.allocationSize(value.`loginUrl`)
+            FfiConverterOptionalString.allocationSize(value.`loginUrl`) +
+            FfiConverterBoolean.allocationSize(value.`ownerCode`)
     )
 
     override fun write(value: Entry, buf: ByteBuffer) {
@@ -9918,6 +9927,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterSequenceTypePastPassword.write(value.`passwordHistory`, buf)
             FfiConverterOptionalTypeItem.write(value.`item`, buf)
             FfiConverterOptionalString.write(value.`loginUrl`, buf)
+            FfiConverterBoolean.write(value.`ownerCode`, buf)
     }
 }
 
@@ -10047,6 +10057,12 @@ data class FoundLogin (
      * In this device's Recent when the quick store was built.
      */
     var `recent`: kotlin.Boolean = false 
+    , 
+    /**
+     * A shared login with a one-time code that only its owner has: say a
+     * code is needed, show none (`Entry.owner_code`).
+     */
+    var `ownerCode`: kotlin.Boolean = false 
     
 ){
     
@@ -10071,6 +10087,7 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -10082,7 +10099,8 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterOptionalString.allocationSize(value.`file`) +
             FfiConverterString.allocationSize(value.`notes`) +
             FfiConverterBoolean.allocationSize(value.`shared`) +
-            FfiConverterBoolean.allocationSize(value.`recent`)
+            FfiConverterBoolean.allocationSize(value.`recent`) +
+            FfiConverterBoolean.allocationSize(value.`ownerCode`)
     )
 
     override fun write(value: FoundLogin, buf: ByteBuffer) {
@@ -10094,6 +10112,7 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterString.write(value.`notes`, buf)
             FfiConverterBoolean.write(value.`shared`, buf)
             FfiConverterBoolean.write(value.`recent`, buf)
+            FfiConverterBoolean.write(value.`ownerCode`, buf)
     }
 }
 

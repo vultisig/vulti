@@ -5327,6 +5327,12 @@ public struct Entry: Equatable, Hashable {
      * share package. Keep it unchanged on an edit that does not touch it.
      */
     public var loginUrl: String?
+    /**
+     * A login shared with this device (`SharePackage.logins`) that has a
+     * one-time code: the owner has the code, this device never does. Show
+     * that a code is needed, never a code. Always false in a vault.
+     */
+    public var ownerCode: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5385,7 +5391,12 @@ public struct Entry: Equatable, Hashable {
          * Always set it from `normalize_login_url`; open it with
          * `open_site_url`. Only in the vault: never in the quick store or a
          * share package. Keep it unchanged on an edit that does not touch it.
-         */loginUrl: String? = nil) {
+         */loginUrl: String? = nil, 
+        /**
+         * A login shared with this device (`SharePackage.logins`) that has a
+         * one-time code: the owner has the code, this device never does. Show
+         * that a code is needed, never a code. Always false in a vault.
+         */ownerCode: Bool = false) {
         self.id = id
         self.host = host
         self.username = username
@@ -5402,6 +5413,7 @@ public struct Entry: Equatable, Hashable {
         self.passwordHistory = passwordHistory
         self.item = item
         self.loginUrl = loginUrl
+        self.ownerCode = ownerCode
     }
 
     
@@ -5435,7 +5447,8 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
                 editOf: FfiConverterOptionString.read(from: &buf), 
                 passwordHistory: FfiConverterSequenceTypePastPassword.read(from: &buf), 
                 item: FfiConverterOptionTypeItem.read(from: &buf), 
-                loginUrl: FfiConverterOptionString.read(from: &buf)
+                loginUrl: FfiConverterOptionString.read(from: &buf), 
+                ownerCode: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -5456,6 +5469,7 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
         FfiConverterSequenceTypePastPassword.write(value.passwordHistory, into: &buf)
         FfiConverterOptionTypeItem.write(value.item, into: &buf)
         FfiConverterOptionString.write(value.loginUrl, into: &buf)
+        FfiConverterBool.write(value.ownerCode, into: &buf)
     }
 }
 
@@ -5626,6 +5640,11 @@ public struct FoundLogin: Equatable, Hashable {
      * In this device's Recent when the quick store was built.
      */
     public var recent: Bool
+    /**
+     * A shared login with a one-time code that only its owner has: say a
+     * code is needed, show none (`Entry.owner_code`).
+     */
+    public var ownerCode: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5645,7 +5664,11 @@ public struct FoundLogin: Equatable, Hashable {
          */shared: Bool = false, 
         /**
          * In this device's Recent when the quick store was built.
-         */recent: Bool = false) {
+         */recent: Bool = false, 
+        /**
+         * A shared login with a one-time code that only its owner has: say a
+         * code is needed, show none (`Entry.owner_code`).
+         */ownerCode: Bool = false) {
         self.site = site
         self.username = username
         self.password = password
@@ -5654,6 +5677,7 @@ public struct FoundLogin: Equatable, Hashable {
         self.notes = notes
         self.shared = shared
         self.recent = recent
+        self.ownerCode = ownerCode
     }
 
     
@@ -5679,7 +5703,8 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
                 file: FfiConverterOptionString.read(from: &buf), 
                 notes: FfiConverterString.read(from: &buf), 
                 shared: FfiConverterBool.read(from: &buf), 
-                recent: FfiConverterBool.read(from: &buf)
+                recent: FfiConverterBool.read(from: &buf), 
+                ownerCode: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -5692,6 +5717,7 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
         FfiConverterString.write(value.notes, into: &buf)
         FfiConverterBool.write(value.shared, into: &buf)
         FfiConverterBool.write(value.recent, into: &buf)
+        FfiConverterBool.write(value.ownerCode, into: &buf)
     }
 }
 

@@ -540,6 +540,10 @@ pub struct FoundLogin {
     /// In this device's Recent when the quick store was built.
     #[uniffi(default = false)]
     pub recent: bool,
+    /// A shared login with a one-time code that only its owner has: say a
+    /// code is needed, show none (`Entry.owner_code`).
+    #[uniffi(default = false)]
+    pub owner_code: bool,
 }
 
 /// The locked home screen's Get on `entries` (what a device or share
@@ -571,7 +575,8 @@ fn found_out(c: vulti_core::quick::Found) -> FoundLogin {
         site: c.site,
         username: c.username,
         password: c.password,
-        totp: c.totp.map(Into::into),
+        owner_code: c.totp.as_ref().is_some_and(vulti_core::totp::Totp::is_owner_marker),
+        totp: c.totp.filter(|t| !t.is_owner_marker()).map(Into::into),
         file: c.file,
         notes: c.notes,
         shared: false,
@@ -644,6 +649,11 @@ pub struct Entry {
     /// share package. Keep it unchanged on an edit that does not touch it.
     #[uniffi(default = None)]
     pub login_url: Option<String>,
+    /// A login shared with this device (`SharePackage.logins`) that has a
+    /// one-time code: the owner has the code, this device never does. Show
+    /// that a code is needed, never a code. Always false in a vault.
+    #[uniffi(default = false)]
+    pub owner_code: bool,
 }
 
 /// One earlier password of a login.
@@ -919,7 +929,13 @@ impl From<Entry> for vault::Entry {
             updated_at: e.updated_at,
             deleted: e.deleted,
             file: e.file.map(Into::into),
-            totp: e.totp.map(Into::into),
+            // A shared login's "the owner has a code" rides as the marker
+            // code, so stores and Get carry it with no new field.
+            totp: match e.totp {
+                Some(t) => Some(t.into()),
+                None if e.owner_code => Some(vulti_core::totp::Totp::owner_marker()),
+                None => None,
+            },
             passkey: e.passkey.map(Into::into),
             edit_of: e.edit_of,
             password_history: e.password_history.into_iter().map(Into::into).collect(),
@@ -941,7 +957,8 @@ impl From<vault::Entry> for Entry {
             updated_at: e.updated_at,
             deleted: e.deleted,
             file: e.file.map(Into::into),
-            totp: e.totp.map(Into::into),
+            owner_code: e.totp.as_ref().is_some_and(vulti_core::totp::Totp::is_owner_marker),
+            totp: e.totp.filter(|t| !t.is_owner_marker()).map(Into::into),
             passkey: e.passkey.map(Into::into),
             edit_of: e.edit_of,
             password_history: e.password_history.into_iter().map(Into::into).collect(),
@@ -2817,9 +2834,11 @@ pub fn shared_logins(state: SharedState, entries: Vec<Entry>) -> Vec<Entry> {
         // a one-time code. A code shows only with two of the owner's own
         // devices (SPEC.md 6.23), so a member's one device cannot have both
         // factors; a code-only login is not shared at all.
+        // Only that it has one goes: the member shows "a code is needed".
         .map(|e| Entry {
             password_history: Vec::new(),
             login_url: None,
+            owner_code: e.totp.is_some(),
             totp: None,
             ..e
         })
@@ -2844,6 +2863,8 @@ pub fn shared_digest(state: SharedState, entries: Vec<Entry>) -> String {
             .totp
             .map(|t| serde_json::to_vec(&vulti_core::totp::Totp::from(t)).unwrap_or_default());
         parts.push(totp.unwrap_or_default());
+        // Adding or removing a code changes what members show.
+        parts.push(vec![u8::from(e.owner_code)]);
     }
     vulti_core::share::digest(&parts)
 }
@@ -2959,6 +2980,9 @@ struct LoginNote {
     password: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     totp: Option<vulti_core::totp::Totp>,
+    /// The login has a one-time code; the owner keeps it (`Entry.owner_code`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    owner_code: bool,
 }
 
 fn hex_of(bytes: &[u8]) -> String {
@@ -3009,6 +3033,7 @@ pub fn seal_share_package(member_key: Vec<u8>, package: SharePackage) -> Result<
                 username: e.username,
                 password: e.password,
                 totp: e.totp.map(Into::into),
+                owner_code: e.owner_code,
             })
             .collect(),
     };
@@ -3067,6 +3092,7 @@ pub fn open_share_package(
                 created_at: note.seq,
                 updated_at: note.seq,
                 totp: l.totp.map(Into::into),
+                owner_code: l.owner_code,
                 ..Entry::default()
             })
             .collect(),

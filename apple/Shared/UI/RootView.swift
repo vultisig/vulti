@@ -593,13 +593,10 @@ struct LockedHome: View {
                         // However many logins Get finds, they scroll under the field.
                         ScrollView {
                         VStack(spacing: 12) {
-                            ForEach(Array(creds.enumerated()), id: \.offset) { _, c in
-                                if let name = c.file {
-                                    FileCard(label: c.site, fileName: name) { model.askUnlock() }
-                                } else {
-                                    LoginCard(login: c, onEdit: { openEdit(c) }, onCopy: { model.copiedLocked(c) })
-                                }
-                            }
+                            // One login: its card. Several: their usernames, each opening its card.
+                            FoundLogins(logins: creds, unlock: { model.askUnlock() },
+                                        edit: { openEdit($0) }, copied: { model.copiedLocked($0) })
+                                .id(creds)
                             // Only shared logins here: who shared them, and Leave, under what Get found.
                             if let m = sharedOnly { LeaveSharing(model: model, from: m.from).padding(.top, 4) }
                         }
@@ -814,6 +811,85 @@ struct FileCard: View {
 /// each a small label over its value with icon buttons on the right.
 /// Edit (locked) proposes a new username, password or notes; it joins the
 /// vault once approved at the next unlock.
+/// What a locked Get found: one login as its card; several as a list of
+/// usernames (the site too when they differ, a line for a 2FA code, never
+/// the code itself), each opening its card, with a way back to the list.
+struct FoundLogins: View {
+    let logins: [FoundLogin]
+    let unlock: () -> Void
+    let edit: (FoundLogin) -> Void
+    let copied: (FoundLogin) -> Void
+    @State private var picked: Int?
+
+    var body: some View {
+        if let one = logins.count == 1 ? logins.first : picked.flatMap({ logins.indices.contains($0) ? logins[$0] : nil }) {
+            VStack(alignment: .leading, spacing: 8) {
+                if logins.count > 1 {
+                    Button { withAnimation(.easeOut(duration: 0.2)) { picked = nil } } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left").font(.body.weight(.semibold))
+                            Text("\(logins.count) logins").font(.headline)
+                        }
+                        .foregroundStyle(Palette.primary)
+                    }
+                    .buttonStyle(.plain)
+                }
+                card(one)
+            }
+        } else {
+            list
+        }
+    }
+
+    @ViewBuilder private func card(_ c: FoundLogin) -> some View {
+        if let name = c.file {
+            FileCard(label: c.site, fileName: name, unlock: unlock)
+        } else {
+            LoginCard(login: c, onEdit: { edit(c) }, onCopy: { copied(c) })
+        }
+    }
+
+    private var list: some View {
+        let sites = Set(logins.map(\.site)).count > 1
+        return VStack(spacing: 0) {
+            ForEach(Array(logins.enumerated()), id: \.offset) { i, c in
+                if i > 0 { Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18) }
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) { picked = i }
+                } label: {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(c.file ?? (c.username.isEmpty ? (c.totp != nil && c.password.isEmpty ? "2FA code" : "(no username)") : c.username))
+                                    .font(.body.weight(.semibold)).foregroundStyle(Palette.onSurface)
+                                    .lineLimit(1).truncationMode(.middle)
+                                if c.recent { RecentMark() }
+                                if c.shared { DecoyLabel(text: "shared", spoken: "Shared", color: Palette.shared) }
+                            }
+                            if sites { Text(c.site).font(.caption).foregroundStyle(Palette.onSurfaceVariant) }
+                            // A 2FA code is never shown in the list; one held in pieces is on the other device.
+                            if let totp = c.totp {
+                                Text(totp.piece != 0 ? "2FA code on your other device" : "Has a 2FA code")
+                                    .font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                            }
+                            if c.ownerCode {
+                                Text("Needs a 2FA code from the owner").font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 18).padding(.vertical, 14)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
 struct LoginCard: View {
     let login: FoundLogin
     var onEdit: (() -> Void)?
@@ -863,6 +939,15 @@ struct LoginCard: View {
             if let totp = login.totp {
                 if !standalone { Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18) }
                 TotpCardRow(totp: totp, onCopy: onCopy)
+            }
+            // Shared with this device: the login needs a code only its owner has.
+            if login.ownerCode {
+                Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("One-time code").font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                    Text("Needed. Only the owner has it").font(.body).foregroundStyle(Palette.onSurface)
+                }
+                .padding(.horizontal, 18).padding(.vertical, 12)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

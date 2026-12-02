@@ -135,7 +135,10 @@ SSH keys) are never shared.
     disabled.
   - No switch for one-time codes: members never get them, since a code
     needs two of the owner's devices (SPEC.md 6.23). A login that has a
-    code and no password is not shared.
+    code and no password is not shared. A member is told a shared login
+    needs one: its Get card reads "One-time code" / "Needed. Only the
+    owner has it", and a list of several reads "Needs a 2FA code from the
+    owner" under it. Never the code.
   - **Remove** on each row (confirm: "Stop sharing with <name>? They
     keep what they already have. Change those passwords if it matters.").
   - **Other accounts on this computer** (Mac, Windows, Linux; Windows and
@@ -301,8 +304,12 @@ Unlock: Add vault takes its place (Apple devices and Android).
   spinner takes the place of the word Get until the answer shows. A bare
   name ("bank") returns every login whose site has that name (bank.com,
   bank.co.uk); a full host ("bank.com") returns that site only.
-  - Found: for each login, username and password (password masked, with
-    reveal) each with a **Copy** button. A site's logins come most recently
+  - Found: one login shows as its card: username and password (password
+    masked, with reveal) each with a **Copy** button. Several show as a
+    list of usernames only (the site under each when they differ, and
+    "2FA code on your other device" / "Has a 2FA code" for a login with a
+    code, never the code itself); a tap opens that login's card, and
+    "‹ N logins" (or Back) returns to the list. A site's logins come most recently
     used first: opened on any device of the vault (Recent), or copied from a
     Get here. A copy from a locked Get is noted sealed to this device's
     quick key (`uses.bin`, the newest 20, no user check) and read into

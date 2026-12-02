@@ -649,14 +649,48 @@ class UiFlowTest {
     @Test
     fun getResultsScrollUnderTheField() = uiTest(Fixtures.locked.copy(screen = Screen.Home(found = manyFound())), height = 700) { _ ->
         mainClock.advanceTimeBy(300)
-        // The last card is below the window until the cards scroll; the field stays.
-        onNodeWithText("shop12.example").assertIsNotDisplayed()
+        // The last row is below the window until the list scrolls; the field stays.
+        onNodeWithText("account12@example.com").assertIsNotDisplayed()
         // Scrolling waits for idle: let the clock run while it does.
         mainClock.autoAdvance = true
-        onNodeWithTag("found").performScrollToNode(hasText("shop12.example"))
+        onNodeWithTag("found").performScrollToNode(hasText("account12@example.com"))
         mainClock.advanceTimeBy(300)
-        onNodeWithText("shop12.example").assertIsDisplayed()
+        onNodeWithText("account12@example.com").assertIsDisplayed()
         onNodeWithTag("get").assertIsDisplayed()
+    }
+
+    /** Several found: usernames only; a click opens that login's card, and back returns to the list. */
+    @Test
+    fun severalFoundListUsernamesThenOne() = uiTest(Fixtures.locked.copy(screen = Screen.Home(found = manyFound()))) { _ ->
+        mainClock.autoAdvance = true
+        onNodeWithText("Password").assertDoesNotExist()
+        onNodeWithText("account3@example.com").performClick()
+        onNodeWithText("Password").assertExists()
+        onNodeWithText("account4@example.com").assertDoesNotExist()
+        onNodeWithText("12 logins").performClick()
+        onNodeWithText("Password").assertDoesNotExist()
+        onNodeWithText("account4@example.com").assertExists()
+    }
+
+    /** A login shared with this computer that has a 2FA code: the card and the list say a code is needed, never a code. */
+    @Test
+    fun aSharedLoginSaysTheOwnerHasTheCode() {
+        fun shared(user: String) = uniffi.vulti_ffi.FoundLogin("bank.example", user, "fake-password", null, null, "",
+            shared = true, ownerCode = true)
+        uiTest(Fixtures.locked.copy(screen = Screen.Home(found = com.vulti.desktop.core.Found("bank.example",
+            listOf(shared("me@example.com")))))) { _ ->
+            mainClock.autoAdvance = true
+            onNodeWithText("Needed. Only the owner has it").assertExists()
+        }
+    }
+
+    @Test
+    fun aSharedLoginInAListSaysTheOwnerHasTheCode() = uiTest(Fixtures.locked.copy(screen = Screen.Home(
+        found = com.vulti.desktop.core.Found("bank.example", listOf("a@example.com", "b@example.com").map {
+            uniffi.vulti_ffi.FoundLogin("bank.example", it, "fake-password", null, null, "", shared = true, ownerCode = true)
+        })))) { _ ->
+        mainClock.autoAdvance = true
+        onAllNodesWithText("Needs a 2FA code from the owner").assertCountEquals(2)
     }
 
     @Test

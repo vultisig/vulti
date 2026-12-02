@@ -143,9 +143,22 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                             .clickable(remember { MutableInteractionSource() }, indication = null) {}
                             .padding(bottom = 16.dp).testTag("found"),
                             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            s.found.logins.forEach { c ->
-                                val file = c.file
-                                if (file != null) FileCard(c.site, file) { a.startUnlock() } else LoginCard(c, a)
+                            // One login: its card. Several: their usernames, each opening its card.
+                            val logins = s.found.logins
+                            var picked by remember(s.found) { mutableStateOf<Int?>(null) }
+                            val one = logins.singleOrNull() ?: picked?.let { logins.getOrNull(it) }
+                            if (one != null) {
+                                if (logins.size > 1) {
+                                    Row(Modifier.clip(RoundedCornerShape(10.dp)).clickable { picked = null }.padding(vertical = 4.dp, horizontal = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.ChevronLeft, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Text("${logins.size} logins", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                                val file = one.file
+                                if (file != null) FileCard(one.site, file) { a.startUnlock() } else LoginCard(one, a)
+                            } else {
+                                FoundList(logins) { picked = it }
                             }
                             // Only shared logins here: who shared them, and Leave, under what Get found.
                             if (!state.hasOwnVault) SharedByLeave(state, a, Modifier.align(Alignment.CenterHorizontally))
@@ -311,6 +324,46 @@ private fun LoginCard(c: FoundLogin, actions: DesktopActions) {
         c.totp?.let { code ->
             if (!standalone) CardDivider()
             TotpRow(code, a, LocalEnv.current::now)
+        }
+        // Shared with this computer: the login needs a code only its owner has.
+        if (c.ownerCode) {
+            CardDivider()
+            Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp)) {
+                Text("One-time code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Needed. Only the owner has it", style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+    }
+}
+
+/** Several logins Get found: one row each, the username (and the site when they differ); a click opens its card. */
+@Composable
+private fun FoundList(logins: List<FoundLogin>, open: (Int) -> Unit) {
+    val sites = logins.map { it.site }.distinct().size > 1
+    VCard {
+        logins.forEachIndexed { i, c ->
+            if (i > 0) CardDivider()
+            val name = c.file ?: c.username.ifEmpty { if (c.totp != null && c.password.isEmpty()) "2FA code" else "(no username)" }
+            Row(Modifier.fillMaxWidth().clickable { open(i) }.padding(start = Gutter, end = 12.dp, top = 12.dp, bottom = 12.dp)
+                .testTag("found-row"), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        if (c.recent) RecentMark(Modifier.padding(start = 6.dp))
+                        if (c.shared) Box(Modifier.padding(start = 8.dp)) { RowLabel(SHARED) }
+                    }
+                    if (sites) Text(c.site, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // A 2FA code is never shown in the list; one held in pieces is on the other device (APP-UI.md "Locked home").
+                    c.totp?.let { code ->
+                        Text(if (code.piece.toInt() != 0) "2FA code on your other device" else "Has a 2FA code",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (c.ownerCode) Text("Needs a 2FA code from the owner", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

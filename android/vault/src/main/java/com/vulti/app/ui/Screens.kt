@@ -125,6 +125,7 @@ import com.vulti.engine.unsyncedLabel
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBar
 import androidx.compose.foundation.layout.consumeWindowInsets
+import uniffi.vulti_ffi.FoundLogin
 import uniffi.vulti_ffi.Totp
 
 /**
@@ -786,50 +787,23 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, a: Actions,
                           .pointerInput(Unit) { detectTapGestures { } }.padding(bottom = 16.dp),
                       verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     val found = lastFound ?: return@Column
-                    found.logins.forEach { c ->
-                        val fileName = c.file
-                        if (fileName != null) {
-                            FileCard(c.site, fileName) { a.startUnlock() }
-                            return@forEach
-                        }
-                        // A copy from it counts as a use (APP-UI.md "Locked home"): logins of this device's own vault.
-                        val a = if (c.shared) a else object : Actions by a {
-                            override fun copy(text: String, secret: Boolean) { a.copy(text, secret); a.usedLogin(c.site, c.username) }
-                            override fun revealed() = a.usedLogin(c.site, c.username)
-                        }
-                        // Taps on a card stay on the card.
-                        Card(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                            // A standalone code has no username/password; show only the code.
-                            val standalone = c.username.isEmpty() && c.password.isEmpty() && c.totp != null
-                            Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Text(c.site, Modifier.weight(1f, fill = false).padding(top = 8.dp),
-                                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                                if (c.recent) RecentMark(Modifier.padding(start = 6.dp, top = 8.dp))
-                                // From the logins someone shared: an Edit goes to them.
-                                if (c.shared) Box(Modifier.padding(start = 8.dp, top = 8.dp)) { SharedLabel() }
-                                Spacer(Modifier.weight(1f))
-                                if (!standalone) {
-                                    TextButton(onClick = { a.editLocked(c) }) {
-                                        Text("Edit", style = MaterialTheme.typography.titleSmall)
-                                    }
-                                }
-                            }
-                            if (!standalone) {
-                                ValueRow("Username", c.username, secret = false, a)
-                                RowDivider()
-                                ValueRow("Password", c.password, secret = true, a)
-                                if (c.notes.isNotEmpty()) {
-                                    RowDivider()
-                                    ValueRow("Notes", c.notes, secret = false, a)
-                                }
-                            }
-                            c.totp?.let { code ->
-                                if (!standalone) RowDivider()
-                                TotpRow(code, a)
+                    // One login: its card. Several: their usernames, each opening its card.
+                    var picked by remember(found) { mutableStateOf<Int?>(null) }
+                    val one = found.logins.singleOrNull() ?: picked?.let { found.logins.getOrNull(it) }
+                    // Back from a login goes to the list.
+                    androidx.activity.compose.BackHandler(picked != null && shownFound != null) { picked = null }
+                    if (one != null) {
+                        if (found.logins.size > 1) {
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { picked = null }
+                                .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.ChevronLeft, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Text("${found.logins.size} logins", style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary)
                             }
                         }
+                        FoundCard(one, a)
+                    } else {
+                        FoundList(found.logins) { picked = it }
                     }
                     // Only shared logins here: who shared them, and Leave, under what Get found.
                     sharedBy?.let { from -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { SharedByLine(from, leaveOpen, a, updatedMs) } }
@@ -928,6 +902,104 @@ private fun CodeAskScreen(s: Screen.CodeAsk, a: Actions) = CenteredPage {
 }
 
 /** A file found by Get while locked: its name only. Opening it needs a full unlock. */
+/** A login Get found, as a card: its site, then username, password, notes and 2FA code with Copy. */
+@Composable
+private fun FoundCard(c: FoundLogin, a: Actions) {
+    val fileName = c.file
+    if (fileName != null) {
+        FileCard(c.site, fileName) { a.startUnlock() }
+        return
+    }
+    // A copy from it counts as a use (APP-UI.md "Locked home"): logins of this device's own vault.
+    val a = if (c.shared) a else object : Actions by a {
+        override fun copy(text: String, secret: Boolean) { a.copy(text, secret); a.usedLogin(c.site, c.username) }
+        override fun revealed() = a.usedLogin(c.site, c.username)
+    }
+    // Taps on a card stay on the card.
+    Card(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        // A standalone code has no username/password; show only the code.
+        val standalone = c.username.isEmpty() && c.password.isEmpty() && c.totp != null
+        Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(c.site, Modifier.weight(1f, fill = false).padding(top = 8.dp),
+                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            if (c.recent) RecentMark(Modifier.padding(start = 6.dp, top = 8.dp))
+            // From the logins someone shared: an Edit goes to them.
+            if (c.shared) Box(Modifier.padding(start = 8.dp, top = 8.dp)) { SharedLabel() }
+            Spacer(Modifier.weight(1f))
+            if (!standalone) {
+                TextButton(onClick = { a.editLocked(c) }) {
+                    Text("Edit", style = MaterialTheme.typography.titleSmall)
+                }
+            }
+        }
+        if (!standalone) {
+            ValueRow("Username", c.username, secret = false, a)
+            RowDivider()
+            ValueRow("Password", c.password, secret = true, a)
+            if (c.notes.isNotEmpty()) {
+                RowDivider()
+                ValueRow("Notes", c.notes, secret = false, a)
+            }
+        }
+        c.totp?.let { code ->
+            if (!standalone) RowDivider()
+            TotpRow(code, a)
+        }
+        // Shared with this device: the login needs a code only its owner has.
+        if (c.ownerCode) {
+            RowDivider()
+            OwnerCodeRow()
+        }
+    }
+}
+
+/** A shared login's one-time code, which only its owner has: that it is needed, never a code. */
+@Composable
+private fun OwnerCodeRow() {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp)) {
+        Text("One-time code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(2.dp))
+        Text("Needed. Only the owner has it", style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** A list row's line for a shared login that needs the owner's one-time code. */
+private const val OWNER_CODE_LINE = "Needs a 2FA code from the owner"
+
+/** Several logins Get found: one row each, the username (and the site when they differ); a tap opens its card. */
+@Composable
+private fun FoundList(logins: List<FoundLogin>, open: (Int) -> Unit) {
+    val sites = logins.map { it.site }.distinct().size > 1
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        logins.forEachIndexed { i, c ->
+            if (i > 0) RowDivider()
+            val name = c.file ?: c.username.ifEmpty { if (c.totp != null && c.password.isEmpty()) "2FA code" else "(no username)" }
+            Row(Modifier.fillMaxWidth().clickable { open(i) }.padding(start = Gutter, end = 12.dp, top = 14.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        if (c.recent) RecentMark(Modifier.padding(start = 6.dp))
+                        if (c.shared) Box(Modifier.padding(start = 8.dp)) { SharedLabel() }
+                    }
+                    if (sites) Text(c.site, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // A 2FA code is never shown in the list; one held in pieces is on the other device (APP-UI.md "Locked home").
+                    c.totp?.let { code ->
+                        Text(if (code.piece.toInt() != 0) "2FA code on your other device" else "Has a 2FA code",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (c.ownerCode) Text(OWNER_CODE_LINE, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
 @Composable
 private fun FileCard(label: String, fileName: String, unlock: () -> Unit) {
     Card(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },

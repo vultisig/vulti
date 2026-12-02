@@ -292,7 +292,63 @@ fn members_never_get_codes() {
             (got[0].id.as_str(), got[0].password.as_str(), &got[0].totp),
             ("both", "pw", &None)
         );
+        assert!(got[0].owner_code, "the member is told a code is needed");
     }
+}
+
+/// A member sees that a shared login needs a code, never the code: through
+/// the package, its store and Get. Adding a code changes the digest, so
+/// members are sent it.
+#[test]
+fn a_member_sees_a_code_is_needed_but_never_the_code() {
+    let state = SharedState {
+        all: true,
+        codes: false,
+        ids: vec![],
+        members: vec![],
+        created_at: 0,
+        updated_at: 0,
+        base: String::new(),
+    };
+    let plain = Entry {
+        id: "a".into(),
+        host: "bank.com".into(),
+        username: "me".into(),
+        password: "pw".into(),
+        quick: true,
+        ..Entry::default()
+    };
+    let with_code = Entry {
+        totp: Some(Totp {
+            secret: "JBSWY3DPEHPK3PXP".into(),
+            issuer: String::new(),
+            account: String::new(),
+            digits: 6,
+            period: 30,
+            algorithm: TotpAlgorithm::Sha1,
+            piece: 0,
+            alone: false,
+        }),
+        ..plain.clone()
+    };
+    assert_ne!(
+        shared_digest(state.clone(), vec![plain]),
+        shared_digest(state.clone(), vec![with_code.clone()]),
+        "adding a code is a change for members"
+    );
+
+    // As the member's device has it after opening the package.
+    let mut got = shared_logins(state, vec![with_code]);
+    got[0].quick = true;
+    let found = quick_find_in_entries(got.clone(), "bank.com".into()).unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(found[0].owner_code);
+    assert_eq!(found[0].totp, None);
+    // A round trip through the vault's own type keeps it.
+    let back: Entry = vault::Entry::from(got[0].clone()).into();
+    assert!(back.owner_code && back.totp.is_none());
+    // The marker can never make a code.
+    assert!(vulti_core::totp::Totp::owner_marker().code_at(59).is_err());
 }
 
 #[test]
